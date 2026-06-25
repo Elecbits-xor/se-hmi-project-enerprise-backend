@@ -1,5 +1,5 @@
 {
-  "name": "xor-enterprise",
+  "name": "xor-enterprise-backend",
   "version": "0.1.0",
   "description": "XOR for Enterprise — multi-tenant B2B platform for the electronics manufacturing lifecycle",
   "license": "UNLICENSED",
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "dotenv": "^16.4.7",
-    "drizzle-orm": "^0.38.3",
+    "drizzle-orm": "^0.45.2",
     "express": "^4.21.2",
     "pg": "^8.13.1",
     "pino": "^9.6.0",
