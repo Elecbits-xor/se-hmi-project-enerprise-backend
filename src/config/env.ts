@@ -6,7 +6,6 @@ import { readFileSync } from 'node:fs';
  * Everything that reads from `process.env` should go through here so the rest
  * of the codebase stays free of stringly-typed env lookups.
  */
-
 function required(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
   if (value === undefined || value === '') {
@@ -21,6 +20,38 @@ function bool(name: string, fallback = false): boolean {
   return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
 }
 
+/** Parse a comma-separated env var into a trimmed, non-empty list. */
+function list(name: string): string[] {
+  return (process.env[name] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+const nodeEnv = process.env.NODE_ENV ?? 'development';
+const isProduction = nodeEnv === 'production';
+
+/**
+ * Express `trust proxy` setting. Behind an AWS ALB the real client IP is in
+ * `X-Forwarded-For`; we must tell Express how many proxy hops to trust so
+ * `req.ip` (and therefore rate-limiting) is correct and not spoofable.
+ *  - TRUST_PROXY=1            -> trust one hop (a single ALB). Default in prod.
+ *  - TRUST_PROXY=2            -> trust two hops (ALB -> internal proxy/Nginx).
+ *  - TRUST_PROXY=true/false   -> trust all / none.
+ *  - unset                    -> 1 in production, false in development.
+ */
+function resolveTrustProxy(): boolean | number {
+  const raw = process.env.TRUST_PROXY;
+  if (raw === undefined || raw === '') return isProduction ? 1 : false;
+  if (raw.toLowerCase() === 'true') return true;
+  if (raw.toLowerCase() === 'false') return false;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    throw new Error(`TRUST_PROXY must be a number or true/false, got "${raw}"`);
+  }
+  return n;
+}
+
 /**
  * Build a Postgres connection string. Prefer DATABASE_URL; otherwise assemble
  * one from the discrete PG* parts so RDS credentials can come from Secrets
@@ -30,7 +61,7 @@ function resolveDatabaseUrl(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
 
   const host = required('PGHOST');
-  const port = process.env.PGPORT ?? '5432';
+  const port = required('PGPORT');
   const database = required('PGDATABASE');
   const user = required('PGUSER');
   const password = required('PGPASSWORD');
@@ -61,16 +92,24 @@ function resolveSsl(): SslConfig {
   return { rejectUnauthorized: false };
 }
 
-const nodeEnv = process.env.NODE_ENV ?? 'development';
-
 export const env = {
   nodeEnv,
-  isProduction: nodeEnv === 'production',
+  isProduction,
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: resolveDatabaseUrl(),
+  // SSL/TLS connection config for PostgreSQL (e.g. AWS RDS).
   ssl: resolveSsl(),
   // Pino level. Default: quieter in prod, chatty in dev.
-  logLevel: process.env.LOG_LEVEL ?? (nodeEnv === 'production' ? 'info' : 'debug'),
+  logLevel: process.env.LOG_LEVEL ?? (isProduction ? 'info' : 'debug'),
+
+  // --- HTTP hardening -------------------------------------------------------
+  // Number of proxy hops to trust (ALB).
+  trustProxy: resolveTrustProxy(),
+  // Max JSON request body. Keeps a malicious client from exhausting memory.
+  bodyLimit: process.env.BODY_LIMIT ?? '100kb',
+  // Allowed CORS origins (comma-separated). Empty => no cross-origin in prod,
+  // reflect-any in development. Never use a wildcard with credentials.
+  corsOrigins: list('CORS_ORIGIN'),
 } as const;
 
 export type Env = typeof env;

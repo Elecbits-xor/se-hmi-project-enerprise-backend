@@ -15,7 +15,7 @@ import { env } from './env.js';
  */
 export const logger = pino({
   level: env.logLevel,
-  base: { service: 'xor-api', env: env.nodeEnv },
+  base: { service: 'xor-enterprise-backend', env: env.nodeEnv },
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: {
     // Emit the level name ("info") rather than the numeric code.
@@ -37,15 +37,15 @@ export const logger = pino({
   ...(env.isProduction
     ? {}
     : {
-        transport: {
-          target: 'pino-pretty',
-          options: {
-            colorize: true,
-            translateTime: 'SYS:standard',
-            ignore: 'pid,hostname,service,env',
-          },
+      transport: {
+        target: 'pino-pretty',
+        options: {
+          colorize: true,
+          translateTime: 'SYS:standard',
+          ignore: 'pid,hostname,service,env',
         },
-      }),
+      },
+    }),
 });
 
 export type Logger = typeof logger;

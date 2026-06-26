@@ -1,38 +1,56 @@
-import express, { type Express, type Request, type Response } from 'express';
+import 'express-async-errors'; // makes async route rejections reach errorHandler (Express 4)
+import express, { type Express } from 'express';
+import compression from 'compression';
+import cors from 'cors';
+import helmet from 'helmet';
+
+import { env } from './config/env.js';
 import { dbConnection } from './middleware/dbConnection.js';
+import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { healthRoutes } from './routes/health.js';
+import { apiV1 } from './routes/index.js';
 
 /**
  * Builds the Express application (no `listen` here — that lives in server.ts so
- * the app stays importable for tests). Global middleware is registered in the
- * order a request flows through it; routers get mounted on top as features land.
+ * the app stays importable for tests). Middleware is registered in the order a
+ * request flows through it; the error handler is registered last.
  */
 export function createApp(): Express {
   const app = express();
 
-  // --- Global middleware -----------------------------------------------------
+  // Trust the ALB so `req.ip` / rate-limiting see the real client address.
+  app.set('trust proxy', env.trustProxy);
   app.disable('x-powered-by');
-  app.use(requestLogger); // request id + per-request logging (req.log)
-  app.use(express.json());
-  app.use(dbConnection); // attaches req.db
 
-  // --- Health check ----------------------------------------------------------
-  app.get('/health', async (req: Request, res: Response) => {
-    try {
-      const ok = await req.db.healthcheck();
-      res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', db: ok });
-    } catch {
-      res.status(503).json({ status: 'degraded', db: false });
-    }
-  });
+  // --- Observability (first, so every request gets an id + a log line) ------
+  app.use(requestLogger);
 
-  // --- Feature routers go here -----------------------------------------------
-  // app.use('/api/v1/orgs', orgRouter);
+  // --- Security & transport -------------------------------------------------
+  app.use(helmet());
+  app.use(compression());
+  app.use(
+    cors({
+      // Explicit allow-list in prod; reflect any origin in dev for convenience.
+      origin: env.corsOrigins.length > 0 ? env.corsOrigins : !env.isProduction,
+      credentials: true,
+    }),
+  );
 
-  // --- Fallbacks -------------------------------------------------------------
-  app.use((_req: Request, res: Response) => {
-    res.status(404).json({ error: 'Not found' });
-  });
+  // Shared DB handle on every request (cheap; pool is lazy/persistent).
+  app.use(dbConnection);
+
+  // --- Probes (before rate-limiting so LB/health checks are never throttled) -
+  app.use(healthRoutes);
+
+  app.use(express.json({ limit: env.bodyLimit }));
+
+  // --- Feature routers ------------------------------------------------------
+  app.use('/api/v1', apiV1);
+
+  // --- Fallbacks (must be last) ---------------------------------------------
+  app.use(notFound);
+  app.use(errorHandler);
 
   return app;
 }
