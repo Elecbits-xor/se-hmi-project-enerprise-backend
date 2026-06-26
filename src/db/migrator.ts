@@ -38,7 +38,24 @@ export interface MigrationResult {
   skipped: string[];
 }
 
+// Arbitrary but fixed key so every instance contends for the same lock.
+const MIGRATION_LOCK_KEY = 4_812_007;
+
 export async function runMigrations(pool: Pool): Promise<MigrationResult> {
+  // Serialize migrations across instances: when several app tasks boot at once,
+  // only the lock holder applies; the rest block here, then find everything
+  // already applied. Session-level advisory lock on a dedicated connection.
+  const lock = await pool.connect();
+  try {
+    await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+    return await applyPending(pool);
+  } finally {
+    await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
+    lock.release();
+  }
+}
+
+async function applyPending(pool: Pool): Promise<MigrationResult> {
   await ensureMigrationsTable(pool);
   const already = await appliedMigrations(pool);
 
