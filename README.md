@@ -85,15 +85,15 @@ curl -o certs/global-bundle.pem \
   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 ```
 
-| Var | Purpose |
-|---|---|
-| `DATABASE_URL` | Full Postgres URL (takes precedence if set) |
-| `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` | Discrete connection parts |
-| `PGSSL` | `true` to enable TLS (RDS requires it) |
-| `PGSSL_CA` | Path to the CA bundle for verified TLS, e.g. `./certs/global-bundle.pem` |
-| `PORT` | HTTP port (default `3000`) |
-| `LOG_LEVEL` | pino level (default `info` in prod, `debug` in dev) |
-| `NODE_ENV` | `development` \| `production` |
+| Var                                                          | Purpose                                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `DATABASE_URL`                                               | Full Postgres URL (takes precedence if set)                              |
+| `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` | Discrete connection parts                                                |
+| `PGSSL`                                                      | `true` to enable TLS (RDS requires it)                                   |
+| `PGSSL_CA`                                                   | Path to the CA bundle for verified TLS, e.g. `./certs/global-bundle.pem` |
+| `PORT`                                                       | HTTP port (default `3000`)                                               |
+| `LOG_LEVEL`                                                  | pino level (default `info` in prod, `debug` in dev)                      |
+| `NODE_ENV`                                                   | `development` \| `production`                                            |
 
 > Paths like `PGSSL_CA` resolve relative to the working directory — run npm scripts from
 > the project root.
@@ -139,6 +139,7 @@ curl localhost:3000/ready       # {"status":"ready","db":true} readiness (checks
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm start` | Run the compiled server |
 | `npm run typecheck` | Type-check without emitting |
+| `npm run format` | Format the codebase with Prettier |
 | `npm run db:generate` | Generate a migration from the schema (Drizzle Kit) |
 | `npm run db:migrate` | Apply pending migrations |
 | `npm run db:trial` | RDS connectivity check through the wrapper |
@@ -152,8 +153,8 @@ Everything above the data layer depends on the `DbClient` **interface**
 
 ```ts
 interface DbClient {
-  orm: NodePgDatabase<Schema>;                         // typed query builder
-  query<T>(text: string, params?: unknown[]): Promise<T[]>;  // raw SQL escape hatch
+  orm: NodePgDatabase<Schema>; // typed query builder
+  query<T>(text: string, params?: unknown[]): Promise<T[]>; // raw SQL escape hatch
   transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T>;
   healthcheck(): Promise<boolean>;
   close(): Promise<void>;
@@ -205,4 +206,7 @@ The image is multi-stage (build → slim runtime), runs as the non-root `node` u
 - **Logging:** import `logger` from `src/config/logger.ts` for app logs, or use `req.log`
   inside request handlers to carry the request id automatically. Tokens and passwords are
   redacted.
+
+```
+
 ```
