@@ -25,7 +25,7 @@ export default defineConfig({
     port: Number(url.port || 5432),
     user: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
-    database: url.pathname.replace(/^\//, ''),
+    database: decodeURIComponent(url.pathname.replace(/^\//, '')),
     ssl: env.ssl,
   },
 });
