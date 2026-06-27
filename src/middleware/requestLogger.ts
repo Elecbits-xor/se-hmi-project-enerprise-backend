@@ -29,6 +29,5 @@ export const requestLogger = pinoHttp({
   },
 
   customSuccessMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
-  customErrorMessage: (req, _res, err) =>
-    `${req.method} ${req.url} failed: ${err.message}`,
+  customErrorMessage: (req, _res, err) => `${req.method} ${req.url} failed: ${err.message}`,
 });

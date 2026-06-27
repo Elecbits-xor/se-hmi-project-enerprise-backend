@@ -26,9 +26,7 @@ async function start(): Promise<void> {
   const ok = await db.healthcheck();
 
   if (!ok) {
-    throw new Error(
-      'Database healthcheck failed: Unable to establish a connection to the database.',
-    );
+    throw new Error('Database healthcheck failed: Unable to establish a connection to the database.');
   }
 
   try {
@@ -44,10 +42,7 @@ async function start(): Promise<void> {
   const app = createApp();
 
   const server: Server = app.listen(env.port, () => {
-    logger.info(
-      { port: env.port },
-      `Server started successfully at http://localhost:${env.port}`,
-    );
+    logger.info({ port: env.port }, `Server started successfully at http://localhost:${env.port}`);
   });
 
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
@@ -76,10 +71,7 @@ function registerShutdown(server: Server): void {
     // Hard cap: if draining stalls, exit anyway so the orchestrator isn't left
     // to SIGKILL us mid-write.
     const force = setTimeout(() => {
-      logger.error(
-        { signal, shutdownTimeout: SHUTDOWN_TIMEOUT_MS },
-        'Forced shutdown after timeout',
-      );
+      logger.error({ signal, shutdownTimeout: SHUTDOWN_TIMEOUT_MS }, 'Forced shutdown after timeout');
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS);
 
@@ -119,6 +111,6 @@ process.on('uncaughtException', (err) => {
 
 start().catch(async (err) => {
   logger.fatal({ err }, 'Application startup failed');
-  await db.close().catch(() => {});
+  await db.close().catch(() => { });
   process.exit(1);
 });

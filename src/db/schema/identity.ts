@@ -32,8 +32,7 @@ export const organizations = pgTable('organizations', {
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: text('email').notNull().unique(),
-  cognitoSub: text('cognito_sub').unique(), // links to the AWS Cognito identity
-  passwordHash: text('password_hash'), // unused under Cognito; kept for history
+  passwordHash: text('password_hash'), // null if SSO-only
   fullName: text('full_name'),
   isActive: boolean('is_active').notNull().default(true),
   mustResetPassword: boolean('must_reset_password').notNull().default(false),

@@ -34,9 +34,7 @@ async function main() {
     const rows = await db.orm.select().from(organizations).limit(1);
     console.log(`   ORM read on "organizations": OK (${rows.length} row sampled)`);
   } catch {
-    console.log(
-      '   ORM read on "organizations": table not found — run `npm run db:migrate` first',
-    );
+    console.log('   ORM read on "organizations": table not found — run `npm run db:migrate` first');
   }
 
   console.log('Trial complete.');
