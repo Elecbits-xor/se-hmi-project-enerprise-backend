@@ -20,7 +20,7 @@ changing the foundation.
 | Database | PostgreSQL (AWS RDS) |
 | Data access | Drizzle ORM, behind a swappable `DbClient` wrapper |
 | Driver | `pg` (connection pool) |
-| Migrations | Hand-written raw SQL + a small ORM-agnostic runner |
+| Migrations | Drizzle Kit — SQL generated from the schema |
 | Logging | pino (JSON in prod, pretty in dev) + pino-http |
 | Container | Multi-stage Dockerfile (non-root, RDS CA bundle baked in) |
 
@@ -31,8 +31,9 @@ changing the foundation.
 ```
 .
 ├── docs/                       # product / system / schema design docs
-├── migrations/
-│   └── 0001_init.sql           # base schema (source of truth, raw SQL)
+├── migrations/                 # Drizzle-generated SQL + meta journal
+│   ├── 0000_init.sql
+│   └── meta/
 ├── src/
 │   ├── config/
 │   │   ├── env.ts              # validated env access (DB URL, SSL, log level)
@@ -40,8 +41,7 @@ changing the foundation.
 │   ├── db/
 │   │   ├── client.ts           # DbClient interface + Drizzle impl  ← the swappable seam
 │   │   ├── index.ts            # the singleton `db`
-│   │   ├── migrator.ts         # ORM-agnostic migration runner (raw pg)
-│   │   └── schema/             # typed Drizzle tables (mirror the SQL)
+│   │   └── schema/             # typed Drizzle tables (source of truth)
 │   │       ├── enums.ts
 │   │       ├── identity.ts     # organizations, users, memberships
 │   │       ├── permissions.ts  # modules, module_actions, role_permissions, overrides
@@ -104,6 +104,9 @@ curl -o certs/global-bundle.pem \
 npm run db:migrate
 ```
 
+> Migration SQL in `migrations/` is generated from the schema with
+> `npm run db:generate -- --name add-email-to-users` — commit it, then apply it with `db:migrate`.
+
 ### 4. Verify the connection (optional)
 
 ```bash
@@ -122,7 +125,8 @@ On boot the server connects to the database **first** and fails fast if it can't
 healthy start logs `database connected` before `API listening`. Probe it:
 
 ```bash
-curl localhost:3000/health      # {"status":"ok","db":true}
+curl localhost:3000/health      # {"status":"ok"}              liveness
+curl localhost:3000/ready       # {"status":"ready","db":true} readiness (checks DB)
 ```
 
 ---
@@ -135,7 +139,8 @@ curl localhost:3000/health      # {"status":"ok","db":true}
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm start` | Run the compiled server |
 | `npm run typecheck` | Type-check without emitting |
-| `npm run db:migrate` | Apply pending SQL migrations |
+| `npm run db:generate` | Generate a migration from the schema (Drizzle Kit) |
+| `npm run db:migrate` | Apply pending migrations |
 | `npm run db:trial` | RDS connectivity check through the wrapper |
 
 ---
@@ -158,18 +163,19 @@ interface DbClient {
 `createDbClient()` is the single place the engine is chosen. To swap ORMs later, implement
 `DbClient` again and change that factory — nothing else in the codebase moves.
 
-**Migrations stay ORM-free on purpose:** `migrations/*.sql` is the schema's source of
-truth, run by a plain-`pg` runner. The Drizzle files under `src/db/schema/` are a typed
-*view* of that SQL; if they ever disagree, the SQL wins.
+**The schema is the source of truth:** the Drizzle tables under `src/db/schema/` define
+the schema; `npm run db:generate` produces the SQL in `migrations/` from them, and
+`npm run db:migrate` applies it.
 
 ---
 
 ## Migrations
 
-- Each migration is a numbered `*.sql` file in `migrations/`.
-- The runner applies pending files in filename order, each in a transaction, and records
-  them in a `schema_migrations` table so they never re-run.
-- To add one: create `migrations/0002_<name>.sql` and run `npm run db:migrate`.
+- Edit the schema in `src/db/schema/`, then run `npm run db:generate` to produce a new
+  SQL migration (plus snapshot) under `migrations/`. Review and commit it.
+- Apply pending migrations with `npm run db:migrate`. Drizzle records applied migrations
+  in its own `__drizzle_migrations` table, and the runner takes a Postgres advisory lock
+  so concurrent instances can't double-apply.
 
 ---
 

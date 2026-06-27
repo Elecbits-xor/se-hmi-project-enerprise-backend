@@ -12,8 +12,8 @@ import { membershipStatus, portalType, roleType } from './enums.js';
 /**
  * LAYER 1 — IDENTITY & TENANCY
  * organizations · users · memberships
- * Mirrors migrations/0001_init.sql. The SQL is the source of truth; this is the
- * typed view of it for the query builder.
+ * This schema is the source of truth; the SQL in ./migrations is generated from
+ * it via `npm run db:generate`.
  */
 
 // 1. organizations — one row per company; the tenant boundary.
