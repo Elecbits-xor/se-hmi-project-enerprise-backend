@@ -10,7 +10,8 @@ export const signupSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   // Cognito enforces the real policy; this is a cheap first gate.
   password: z.string().min(8).max(256),
-  fullName: z.string().trim().min(1).max(200).optional(),
+  // Required: the pool mandates given_name, which we derive from this.
+  fullName: z.string().trim().min(1).max(200),
 });
 
 export const confirmSchema = z.object({

@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import createError from 'http-errors';
 import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import type { AuthRepository } from './auth.repository.js';
 import type { AuthTokens, SignupResult } from './auth.types.js';
 import type { ConfirmInput, LoginInput, SignupInput } from './auth.schema.js';
@@ -37,6 +38,11 @@ export class AuthService {
   /** Register an email/password user in Cognito and mirror it locally. */
   async signup(input: SignupInput): Promise<SignupResult> {
     const hash = secretHash(input.email);
+    // The pool requires given_name (and family_name); derive both from fullName.
+    const parts = input.fullName.split(/\s+/);
+    const givenName = parts[0];
+    const familyName = parts.slice(1).join(' ') || givenName;
+
     let res;
     try {
       res = await cognito.send(
@@ -47,7 +53,9 @@ export class AuthService {
           ...(hash ? { SecretHash: hash } : {}),
           UserAttributes: [
             { Name: 'email', Value: input.email },
-            ...(input.fullName ? [{ Name: 'name', Value: input.fullName }] : []),
+            { Name: 'name', Value: input.fullName },
+            { Name: 'given_name', Value: givenName },
+            { Name: 'family_name', Value: familyName },
           ],
         }),
       );
@@ -133,6 +141,11 @@ export class AuthService {
  */
 function mapCognitoError(err: unknown): createError.HttpError | unknown {
   const name = (err as { name?: string }).name;
+  // Surface the raw Cognito reason (name + message) — the HTTP response hides it.
+  logger.warn(
+    { cognito: name, detail: (err as { message?: string }).message },
+    'cognito request failed',
+  );
   switch (name) {
     case 'UsernameExistsException':
       return createError(409, 'An account with this email already exists');
