@@ -1,0 +1,230 @@
+# CLAUDE.md
+
+Guidance for Claude (and any AI assistant) working in this repository. These are the
+house rules: how we structure code, comment it, and keep it production-grade. Follow them
+unless a maintainer explicitly overrides. When in doubt, **match the surrounding code.**
+
+> Product, system, and schema design live in [`docs/`](./docs). Read them before touching
+> identity, permissions, relationships, or audit logic. Setup and structure are in
+> [`README.md`](./README.md).
+
+---
+
+## 1. Golden rules (non-negotiable)
+
+1. **Match the existing code.** Naming, comment density, file layout, error handling — a
+   new file should look like it was written by the same person as the file next to it.
+2. **Respect the layers.** Routes/controllers → middleware → services → repositories →
+   the DB wrapper. Never skip a layer (e.g. no SQL in a controller).
+3. **The database is reached only through `DbClient`.** Do **not** import `drizzle-orm`
+   or `pg` anywhere except `src/db/client.ts` and the repository layer. See §4.
+4. **Read `process.env` only in `src/config/env.ts`.** Everything else imports `env`.
+5. **No `console.*` in application code.** Use the logger (§6). CLI scripts in
+   `src/scripts/` are the only exception.
+6. **It must typecheck.** `npm run typecheck` passes before you call something done.
+   `strict` is on, including `noUnusedLocals`/`noUnusedParameters`.
+7. **Never commit secrets.** No real credentials in code, `.env.example`, or comments.
+8. **Don't add a dependency without reason.** Prefer the standard library and what's
+   already installed. If you add one, say why.
+
+---
+
+## 2. Project conventions
+
+- **Language:** TypeScript, ESM (`"type": "module"`), Node 22.
+- **Import paths are extension-ful:** local imports end in `.js` (e.g.
+  `import { env } from './config/env.js'`) — required by NodeNext resolution even though
+  the source is `.ts`. Always include it.
+- **One responsibility per file.** Files are small and named for what they hold.
+- **`createApp()` builds the app; `server.ts` runs it.** Keep side-effects (listening,
+  signal handlers) out of importable modules so tests can import freely.
+
+---
+
+## 3. Architecture & layering
+
+A request flows top-to-bottom; each layer only knows the one below it:
+
+```
+route / controller   parse input, shape the HTTP response — NO business logic
+  → middleware        auth, org-context, validation, req.db, logging
+    → service         business rules (the "why"); pure, testable, no HTTP, no SQL
+      → repository    the ONLY place that builds queries (via req.db / DbClient)
+        → DbClient    the swappable DB seam (Drizzle + pg live behind it)
+```
+
+- **Controllers** stay thin: validate, call a service, return JSON. No `db` calls here.
+- **Services** hold the rules (permission resolution, last-super-admin protection,
+  relationship state machine…). They take dependencies (a repo, the logger) as arguments
+  — don't reach for singletons inside them where it makes them untestable.
+- **Repositories** are the only code that talks to the database, and only through the
+  `DbClient` they're given. Return domain types, not raw driver rows where avoidable.
+
+When you add a feature, add a route + service + repository that reuse the existing
+auth/permission/audit machinery. Don't modify the base (`src/db/schema`, the resolver)
+to bolt on a feature.
+
+---
+
+## 4. Database rules
+
+- **`DbClient` is the seam.** Code against the interface in `src/db/client.ts`
+  (`orm`, `query`, `transaction`, `healthcheck`, `close`). To change ORMs you rewrite that
+  one file — so don't leak Drizzle/`pg` types into services or controllers.
+- **Migrations are the source of truth.** Schema changes are a new numbered raw-SQL file
+  in `migrations/` (`0002_<name>.sql`), applied by `npm run db:migrate`. The Drizzle
+  tables in `src/db/schema/` are a typed _mirror_ — update them to match, but if they
+  disagree with the SQL, **the SQL wins.**
+- **Migrations never depend on the ORM.** The runner uses plain `pg` on purpose; keep it
+  that way.
+- **Parameterize every query.** Use bound params (`$1`) or the query builder. Never
+  string-concatenate user input into SQL.
+- **Multi-tenant scoping is mandatory.** Every query that reads tenant data is scoped by
+  the caller's `org_id` (and relationship for cross-org reads). Platform/god-mode access
+  is the audited exception, not the default.
+- **Mutations that matter are transactional and audited** — write the change and its
+  `audit_log` row in the same `transaction()`.
+
+---
+
+## 5. Config & secrets
+
+- All env access goes through `src/config/env.ts`; add new vars there with validation
+  (`required`, `bool`, `list`) and a one-line comment on what they do.
+- Document every new var in `.env.example` with a **placeholder**, never a real value.
+- Secrets come from the environment (Secrets Manager / SSM in prod), never from the repo.
+
+---
+
+## 6. Logging
+
+- Import `logger` from `src/config/logger.ts` for app/startup logs.
+- Inside request handlers prefer **`req.log`** — it carries the request id automatically.
+- **Structured, not interpolated:** `logger.info({ orgId, userId }, 'org created')`, not
+  `logger.info(\`org ${orgId} created\`)`. The object is queryable in CloudWatch; the
+  message is a stable human label.
+- Pick the level deliberately: `debug` (dev detail), `info` (normal events), `warn`
+  (recoverable/4xx), `error` (handled failure/5xx), `fatal` (process must exit).
+- Never log secrets, tokens, passwords, or full request bodies. Redaction exists as a
+  safety net, not a license to be careless.
+
+---
+
+## 7. Error handling
+
+- **Fail fast on startup** (e.g. missing env, no DB) — crash with a clear `fatal` log
+  rather than booting half-working.
+- In request flow, throw; let the central `errorHandler` translate to a response. Don't
+  scatter `try/catch` that swallows errors and returns `200`.
+- Catch only when you can add value (context, cleanup, a fallback). Re-throw otherwise.
+- Validate input at the boundary (middleware/controller); services may assume valid input.
+
+---
+
+## 8. Comments — how we write them
+
+Comments explain **why**, not **what**. The code already says what it does; a good comment
+captures the reasoning, the constraint, or the non-obvious consequence that the next person
+(or the next model) would otherwise have to rediscover.
+
+**Do:**
+
+- Explain intent and trade-offs:
+  ```ts
+  // Keep-alive must outlive the ALB idle timeout or the LB can reuse a socket the
+  // server just closed -> intermittent 502s. headersTimeout must be a touch higher.
+  const KEEP_ALIVE_TIMEOUT_MS = 65_000;
+  ```
+- Justify a deliberate, surprising choice:
+  ```ts
+  // Raw pg on purpose: migrations must not depend on the ORM they may outlive.
+  ```
+- Give modules/exports a short doc comment on their role and how they fit the layering
+  (see the headers in `client.ts`, `env.ts`, `requestLogger.ts` for the house style).
+- Flag the rule a piece of code enforces:
+  ```ts
+  // Last-super-admin protection: cannot remove the final super_admin of an (org, portal).
+  ```
+
+**Don't:**
+
+- Restate the code: `// increment i` above `i++`. Delete these.
+- Leave commented-out code. Git is the history; remove dead code.
+- Write a comment that will silently go stale (avoid repeating exact values/types the
+  code already states; describe the _reason_ they're set that way).
+- Over-comment trivial, self-evident lines. **Match the density of the surrounding file** —
+  hot, subtle code (timeouts, the permission resolver, transactions) earns more comments;
+  plain glue earns fewer.
+
+Style: full sentences, present tense, wrap around the file's width. Use `//` for inline
+reasoning and `/** ... */` doc blocks at the top of a module or exported function to state
+its purpose and contract.
+
+---
+
+## 9. TypeScript & code style
+
+- **No `any`.** Use precise types, generics, or `unknown` + narrowing. Prefer `type`
+  aliases for shapes; let inference work where it's obvious.
+- Model illegal states out of existence — enums/unions over loose strings, required fields
+  over optional-and-then-asserted.
+- Pure functions where practical; isolate side-effects (I/O, logging) at the edges.
+- Small functions with clear names; early-return over deep nesting.
+- `async/await` over raw promise chains; never leave a promise unawaited (floating).
+- Treat `const` as default; `let` only when reassigning; never `var`.
+- Don't disable lint/type rules to "make it pass" — fix the cause, or explain in a comment
+  why the suppression is correct.
+
+---
+
+## 10. Naming
+
+- `camelCase` for variables/functions, `PascalCase` for types/classes, `UPPER_SNAKE` for
+  true constants (timeouts, limits).
+- Database columns are `snake_case` (SQL); the Drizzle/TS field names are `camelCase` —
+  keep that mapping consistent with `src/db/schema`.
+- Names say intent, not type: `activeMemberships`, not `arr`. Booleans read as predicates:
+  `isProduction`, `mustResetPassword`.
+
+---
+
+## 11. Tooling, formatting & commits
+
+- **Prettier** owns formatting — don't hand-format; run `npm run format` (config in
+  `.prettierrc`). Don't fight it.
+- **Husky hooks** run automatically: `pre-commit` formats staged files (lint-staged) and
+  runs `typecheck`; `pre-push` runs `build`. Don't bypass with `--no-verify` to dodge a
+  real failure — fix the failure.
+- **Commit messages:** `type :message` (note the space), lower-case, imperative, concise.
+  Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `build`, `ci`.
+  Example: `feat :add relationship invite-link resolution`. Do **not** add AI/tool
+  attribution lines.
+- **Branches:** `type/short-kebab-desc`, e.g. `feat/invite-links`, `chore/dev-tooling`.
+
+---
+
+## 12. Security habits (production)
+
+- Parameterized queries only (§4). Validate and bound all external input.
+- Enforce tenant isolation on every data path; treat cross-org access as a deliberate,
+  audited decision.
+- Never trust client-supplied identity/role — resolve it server-side per request from the
+  caller's membership, not from the token payload.
+- Set sane limits (body size, timeouts, rate limits) and keep security middleware
+  (helmet/cors) configured, not removed.
+- Audit consequential actions. If it changes permissions, roles, relationships, or runs as
+  platform/god-mode, it gets an `audit_log` entry.
+
+---
+
+## 13. Before you say "done"
+
+- [ ] `npm run typecheck` passes.
+- [ ] `npm run format` applied (or hooks will do it on commit).
+- [ ] New env vars are in `env.ts` **and** `.env.example` (placeholder only).
+- [ ] Schema change has a migration **and** an updated Drizzle mirror.
+- [ ] DB access stays behind `DbClient`; no `pg`/`drizzle` imports leaked upward.
+- [ ] Logs are structured, secret-free, at the right level.
+- [ ] Consequential mutations write an `audit_log` row in the same transaction.
+- [ ] Comments explain _why_; no dead/commented-out code; density matches the file.
+- [ ] No unrelated changes bundled in. Scope the diff to the task.

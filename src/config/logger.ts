@@ -37,15 +37,15 @@ export const logger = pino({
   ...(env.isProduction
     ? {}
     : {
-      transport: {
-        target: 'pino-pretty',
-        options: {
-          colorize: true,
-          translateTime: 'SYS:standard',
-          ignore: 'pid,hostname,service,env',
+        transport: {
+          target: 'pino-pretty',
+          options: {
+            colorize: true,
+            translateTime: 'SYS:standard',
+            ignore: 'pid,hostname,service,env',
+          },
         },
-      },
-    }),
+      }),
 });
 
 export type Logger = typeof logger;
