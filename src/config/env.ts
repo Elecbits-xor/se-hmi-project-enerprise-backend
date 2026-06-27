@@ -110,6 +110,17 @@ export const env = {
   // Allowed CORS origins (comma-separated). Empty => no cross-origin in prod,
   // reflect-any in development. Never use a wildcard with credentials.
   corsOrigins: list('CORS_ORIGIN'),
+
+  // --- AWS Cognito (authentication) -----------------------------------------
+  // Cognito owns identity/passwords; our DB owns memberships/permissions.
+  // clientSecret is only set for a confidential app client (then SECRET_HASH is
+  // required on every call) — leave unset for a public client.
+  cognito: {
+    region: required('COGNITO_REGION'),
+    userPoolId: required('COGNITO_USER_POOL_ID'),
+    clientId: required('COGNITO_CLIENT_ID'),
+    clientSecret: process.env.COGNITO_CLIENT_SECRET || undefined,
+  },
 } as const;
 
 export type Env = typeof env;
