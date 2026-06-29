@@ -1,0 +1,36 @@
+import type { Request, Response } from 'express';
+import { createAuthRepository } from './auth.repository.js';
+import type { ConfirmInput, LoginInput, SignupInput } from './auth.schema.js';
+import { createAuthService } from './auth.service.js';
+
+/**
+ * HTTP layer for auth. The body is already validated by `validateBody(...)` on
+ * each route, so `req.body` is the parsed payload — we annotate it with the
+ * schema's input type. Delegate to the service, shape the response. No business
+ * logic here. `express-async-errors` routes any thrown error to the central
+ * errorHandler, so no try/catch is needed.
+ */
+
+// Composition root: build the auth service with a request-scoped repository.
+const service = (req: Request) =>
+  createAuthService({ repo: createAuthRepository(req.db) });
+
+export const authController = {
+  signup: async (req: Request, res: Response): Promise<void> => {
+    const data: SignupInput = req.body;
+    const result = await service(req).signup(data);
+    res.status(201).json(result);
+  },
+
+  confirm: async (req: Request, res: Response): Promise<void> => {
+    const data: ConfirmInput = req.body;
+    await service(req).confirm(data);
+    res.status(204).end();
+  },
+
+  login: async (req: Request, res: Response): Promise<void> => {
+    const data: LoginInput = req.body;
+    const tokens = await service(req).login(data);
+    res.json(tokens);
+  },
+};

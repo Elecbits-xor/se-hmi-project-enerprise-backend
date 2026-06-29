@@ -17,7 +17,10 @@ import { logger } from '../config/logger.js';
  */
 
 // dist/scripts/migrate.js -> ../../migrations === <app root>/migrations
-const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../migrations');
+const MIGRATIONS_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../migrations',
+);
 
 // Arbitrary but fixed key so every instance contends for the same lock.
 const MIGRATION_LOCK_KEY = 4_812_007;
@@ -36,7 +39,9 @@ async function main() {
     await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
     logger.info('Migrations up to date');
   } finally {
-    await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]).catch(() => {});
+    await lock
+      .query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY])
+      .catch(() => {});
     lock.release();
     await pool.end();
   }
