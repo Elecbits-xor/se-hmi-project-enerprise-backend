@@ -63,5 +63,5 @@ function errorCode(err: unknown, http: boolean, statusCode: number): string {
 }
 
 function statusText(statusCode: number): string {
-  return statusCode >= 500 ? 'Internal Server Error' : (createError(statusCode).message);
+  return statusCode >= 500 ? 'Internal Server Error' : createError(statusCode).message;
 }
