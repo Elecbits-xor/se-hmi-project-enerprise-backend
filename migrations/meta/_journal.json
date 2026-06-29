@@ -15,6 +15,13 @@
       "when": 1782545593432,
       "tag": "0001_curvy_triton",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782731964353,
+      "tag": "0002_minimal-identity-schema",
+      "breakpoints": true
     }
   ]
 }
