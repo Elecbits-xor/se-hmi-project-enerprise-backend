@@ -28,6 +28,14 @@ const secretHash = (username: string): string | undefined => {
     .digest('base64');
 };
 
+/** Normalise an organization name into its unique slug (lowercase, hyphenated). */
+const slugify = (name: string): string =>
+  name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
 /**
  * Translate Cognito SDK errors into safe HTTP errors. Login failures are
  * deliberately collapsed to one generic 401 so we never reveal whether an email
@@ -74,8 +82,27 @@ const mapCognitoError = (err: unknown): createError.HttpError | unknown => {
 export const createAuthService = (deps: { repo: AuthRepository }) => {
   const { repo } = deps;
 
-  /** Register an email/password user in Cognito and mirror it locally. */
+  /**
+   * Register an email/password user in Cognito, create their organization, and
+   * make them its owner — all mirrored into our DB. The org name must be unique.
+   */
   const signup = async (input: SignupInput): Promise<SignupResult> => {
+    const orgSlug = slugify(input.orgName);
+    if (!orgSlug) {
+      throw createError(400, 'Organization name must contain letters or numbers', {
+        code: 'INVALID_ORG_NAME',
+      });
+    }
+
+    // Reject a taken org name before creating the Cognito user, so a normal
+    // "name already exists" never orphans a Cognito identity.
+    const existingOrg = await repo.findOrgBySlug(orgSlug);
+    if (existingOrg) {
+      throw createError(409, 'An organization with this name already exists', {
+        code: 'ORG_EXISTS',
+      });
+    }
+
     const hash = secretHash(input.email);
     // The pool requires given_name (and family_name); derive both from fullName.
     const parts = input.fullName.split(/\s+/);
@@ -105,16 +132,20 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     const cognitoSub = res.UserSub;
     if (!cognitoSub) throw createError(502, 'Cognito did not return a user id');
 
-    const user = await repo.linkCognitoIdentity({
+    const { user, org, membership } = await repo.provisionSignup({
       email: input.email,
       cognitoSub,
       fullName: input.fullName,
+      orgName: input.orgName,
+      orgSlug,
     });
 
     return {
       userId: user.id,
       cognitoSub,
       email: user.email,
+      orgId: org.id,
+      role: membership.role,
       confirmed: res.UserConfirmed ?? false,
     };
   };

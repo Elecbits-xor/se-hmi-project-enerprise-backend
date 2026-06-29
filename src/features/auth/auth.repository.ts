@@ -1,45 +1,79 @@
 import { eq } from 'drizzle-orm';
+import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { users } from '../../db/schema/index.js';
+import { memberships, organizations, users } from '../../db/schema/index.js';
 
 /**
  * Auth data access — the only place the auth module touches the database, and
- * always through the injected DbClient. Keeps `users` in step with Cognito.
+ * always through the injected DbClient.
  *
  * Factory function: pass the request-scoped DbClient in; the returned object
  * closes over it. `AuthRepository` is the inferred shape of that object.
  */
 export type UserRow = typeof users.$inferSelect;
+export type OrgRow = typeof organizations.$inferSelect;
+export type MembershipRow = typeof memberships.$inferSelect;
 
 export const createAuthRepository = (db: DbClient) => ({
-  findByEmail: async (email: string): Promise<UserRow | undefined> => {
-    const rows = await db.orm.select().from(users).where(eq(users.email, email)).limit(1);
+  /** Look up an organization by its slug (the unique, normalized name). */
+  findOrgBySlug: async (slug: string): Promise<OrgRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(organizations)
+      .where(eq(organizations.slug, slug))
+      .limit(1);
     return rows[0];
   },
 
   /**
-   * Create the user row for a fresh Cognito signup, or attach the Cognito sub to
-   * a pre-existing row with the same email (e.g. one seeded by an admin). Idempotent.
+   * Provision a brand-new signup atomically: create the organization, mirror the
+   * Cognito identity into `users`, and make the signer the org `owner`. All three
+   * writes run in one transaction, so any failure rolls them all back.
+   *
+   * The org slug is unique — a clash means the name is already taken, so we throw
+   * 409. (The service also checks up front; this guards the rare concurrent race.)
    */
-  linkCognitoIdentity: async (input: {
+  provisionSignup: async (input: {
     email: string;
     cognitoSub: string;
     fullName?: string;
-  }): Promise<UserRow> => {
-    const rows = await db.orm
-      .insert(users)
-      .values({
-        email: input.email,
-        cognitoSub: input.cognitoSub,
-        fullName: input.fullName,
-      })
-      .onConflictDoUpdate({
-        target: users.email,
-        set: { cognitoSub: input.cognitoSub, updatedAt: new Date() },
-      })
-      .returning();
-    return rows[0];
-  },
+    orgName: string;
+    orgSlug: string;
+  }): Promise<{ user: UserRow; org: OrgRow; membership: MembershipRow }> =>
+    db.transaction(async (tx) => {
+      const [org] = await tx.orm
+        .insert(organizations)
+        .values({ name: input.orgName, slug: input.orgSlug })
+        .onConflictDoNothing({ target: organizations.slug })
+        .returning();
+      if (!org) {
+        throw createError(409, 'An organization with this name already exists', {
+          code: 'ORG_EXISTS',
+        });
+      }
+
+      // Mirror the Cognito identity; idempotent on email so a re-link is safe.
+      const [user] = await tx.orm
+        .insert(users)
+        .values({
+          email: input.email,
+          cognitoSub: input.cognitoSub,
+          fullName: input.fullName,
+        })
+        .onConflictDoUpdate({
+          target: users.email,
+          set: { cognitoSub: input.cognitoSub, updatedAt: new Date() },
+        })
+        .returning();
+
+      // First member of a brand-new org is its owner.
+      const [membership] = await tx.orm
+        .insert(memberships)
+        .values({ userId: user.id, orgId: org.id, role: 'owner' })
+        .returning();
+
+      return { user, org, membership };
+    }),
 
   /** Mark the email verified once Cognito confirms it. */
   markEmailVerified: async (email: string): Promise<void> => {

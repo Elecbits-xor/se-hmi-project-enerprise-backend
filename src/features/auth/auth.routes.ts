@@ -7,7 +7,7 @@ import { confirmSchema, loginSchema, signupSchema } from './auth.schema.js';
  * Auth routes (mounted at /api/v1/auth). All public — these are how a user
  * obtains a session in the first place. Each route validates its body first.
  *
- *   POST /signup   { email, password, fullName }  -> 201 SignupResult
+ *   POST /signup   { email, password, fullName, orgName }  -> 201 SignupResult
  *   POST /confirm  { email, code }                -> 204
  *   POST /login    { email, password }            -> 200 AuthTokens
  */

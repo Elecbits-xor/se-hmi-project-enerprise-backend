@@ -11,6 +11,8 @@ export const signupSchema = z.object({
   password: z.string().min(8).max(256),
   // Required: the pool mandates given_name, which we derive from this.
   fullName: z.string().trim().min(1).max(200),
+  // The signer's organization name. A new org is created and they become its owner.
+  orgName: z.string().trim().min(1).max(200),
 });
 
 export const confirmSchema = z.object({
