@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.1075.0",
+    "aws-jwt-verify": "^5.2.1",
     "compression": "^1.8.1",
     "cors": "^2.8.6",
     "dotenv": "^16.4.7",

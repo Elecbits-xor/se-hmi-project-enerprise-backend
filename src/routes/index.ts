@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import { authRoutes } from '../features/auth/index.js';
+import { componentSourcingRoutes } from '../features/component-sourcing/index.js';
+import { meRoutes } from '../features/me/index.js';
 
 /**
- * Versioned API router. Everything under `/api/v1` mounts here; feature routers
- * (orgs, users, …) get added as they land:
+ * Versioned API router. Everything under `/api/v1` mounts here.
  *
- *   import { orgRoutes } from './orgs.js';
- *   apiV1.use('/orgs', orgRoutes);
+ *  - `/auth/*`            is public (how a user gets a session).
+ *  - `/orgs/:orgId/*`     is org-scoped: feature routers nest here so every
+ *    request carries the org it acts in, and the auth chain resolves the
+ *    caller's membership/role for that specific org.
  *
  * Health/readiness probes deliberately live OUTSIDE this prefix (see health.ts)
  * so load balancers and the container can reach them at a stable path.
@@ -14,3 +17,9 @@ import { authRoutes } from '../features/auth/index.js';
 export const apiV1 = Router();
 
 apiV1.use('/auth', authRoutes);
+apiV1.use('/me', meRoutes);
+
+// Org-scoped feature routers. mergeParams so nested routers see `:orgId`.
+const orgScoped = Router({ mergeParams: true });
+orgScoped.use('/component-sourcing', componentSourcingRoutes);
+apiV1.use('/orgs/:orgId', orgScoped);

@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { meController } from './me.controller.js';
+
+/**
+ * `/me` route (mounted at /api/v1/me).
+ *
+ *   GET /   -> 200 MeProfile
+ *
+ * Authenticated but NOT org-scoped: it lists every org the caller belongs to, so
+ * the client can discover its org ids/roles after login. Only `authenticate`
+ * runs — no `loadMembership` (there's no single org in context here).
+ */
+export const meRoutes = Router();
+
+meRoutes.get('/', authenticate, meController.getMe);
