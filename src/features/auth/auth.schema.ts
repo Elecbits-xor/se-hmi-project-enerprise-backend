@@ -1,8 +1,10 @@
-import { z } from 'zod';
+import { z } from '../../shared/zod.js';
+import { ROLES } from '../../shared/constants/constants.js';
 
 /**
- * Request validation for the auth routes (Zod). Keep this separate from the DB
- * table definitions in src/db/schema — this validates HTTP input, nothing more.
+ * Request and response schemas for the auth routes (Zod). Requests are validated
+ * with these; responses double as the source for the OpenAPI docs and the TS
+ * types (see auth.types.ts). Keep separate from the DB tables in src/db/schema.
  */
 
 export const signupSchema = z.object({
@@ -28,3 +30,25 @@ export const loginSchema = z.object({
 export type SignupInput = z.infer<typeof signupSchema>;
 export type ConfirmInput = z.infer<typeof confirmSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+
+// --- Response schemas -------------------------------------------------------
+export const signupResultSchema = z
+  .object({
+    userId: z.string().uuid(),
+    cognitoSub: z.string(),
+    email: z.string().email(),
+    orgId: z.string().uuid(),
+    role: z.enum(ROLES),
+    confirmed: z.boolean(),
+  })
+  .openapi('SignupResult');
+
+export const authTokensSchema = z
+  .object({
+    accessToken: z.string(),
+    idToken: z.string(),
+    refreshToken: z.string().optional(),
+    expiresIn: z.number().int(),
+    tokenType: z.string(),
+  })
+  .openapi('AuthTokens');

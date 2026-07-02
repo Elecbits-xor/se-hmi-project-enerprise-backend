@@ -5,6 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 
 import { env } from './config/env.js';
+import { mountDocs } from './docs/swagger.js';
 import { dbConnection } from './middleware/dbConnection.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
@@ -25,6 +26,9 @@ export function createApp(): Express {
 
   // --- Observability (first, so every request gets an id + a log line) ------
   app.use(requestLogger);
+
+  // --- API docs (before helmet so Swagger UI's inline assets aren't CSP-blocked)
+  mountDocs(app);
 
   // --- Security & transport -------------------------------------------------
   app.use(helmet());

@@ -25,6 +25,9 @@ unless a maintainer explicitly overrides. When in doubt, **match the surrounding
 8. **Never commit secrets.** No real credentials in code, `.env.example`, or comments.
 9. **Don't add a dependency without reason.** Prefer the standard library and what's
    already installed. If you add one, say why.
+10. **Document every endpoint in Swagger.** Docs are generated from the Zod schemas —
+    adding/changing a route means registering it in the feature's `<feature>.docs.ts`
+    (request + response are Zod, no hand-written spec) in the same change. See §14.
 
 ---
 
@@ -290,5 +293,38 @@ its purpose and contract.
 - [ ] DB access stays behind `DbClient`; no `pg`/`drizzle` imports leaked upward.
 - [ ] Logs are structured, secret-free, at the right level.
 - [ ] Consequential mutations write an `audit_log` row in the same transaction.
+- [ ] New/changed endpoints are registered in the feature's `<feature>.docs.ts`
+      (Zod request + response), and `/docs.json` reflects them.
 - [ ] Comments explain _why_; no dead/commented-out code; density matches the file.
 - [ ] No unrelated changes bundled in. Scope the diff to the task.
+
+---
+
+## 14. API documentation (Swagger)
+
+Every endpoint is documented in an OpenAPI 3 document **generated from the Zod
+schemas** (`@asteasolutions/zod-to-openapi`) and served by Swagger UI. **This is
+mandatory, not optional** — an endpoint that isn't registered is considered
+unfinished. The doc is served at **`GET /docs`** (UI) and **`GET /docs.json`** (raw).
+
+**Everything comes from Zod — there is no hand-written spec.** Both request _and_
+response schemas are Zod, so the docs can't drift from the code or the types:
+
+- **Request** schemas: the same ones used by `validateBody(...)` in `<feature>.schema.ts`.
+- **Response** schemas: also Zod, in `<feature>.schema.ts`, tagged with `.openapi('Name')`
+  for a clean reusable component. The TS response types are `z.infer<>` of these (see
+  `<feature>.types.ts`) — **never** hand-write a response interface.
+- **Import `z` from `src/shared/zod.js`** (not from `'zod'`) in any file whose schemas
+  are documented — it applies the `.openapi()` extension in the correct order.
+
+To add/change an endpoint:
+
+1. Define request/response schemas in `<feature>.schema.ts` (response tagged `.openapi()`).
+2. Register the path in `<feature>.docs.ts` via `registry.registerPath({ ... })` — set
+   `tags`, `summary`, `security: [{ bearerAuth: [] }]` for protected routes, `request`
+   (`params`/`body` via the `jsonBody` helper), and `responses` (`jsonResponse` /
+   `errorResponse` helpers). Copy an existing entry as the template.
+3. Wire the feature's `register*Docs` into `buildOpenApiDocument()` in `src/docs/openapi.ts`
+   (once per feature).
+
+Errors use the shared `errorResponse(...)` / `apiErrorSchema` (`ErrorResponse` component).

@@ -13,16 +13,19 @@ changing the foundation.
 
 ## Stack
 
-| Concern     | Choice                                                    |
-| ----------- | --------------------------------------------------------- |
-| Language    | TypeScript (ESM, Node 22)                                 |
-| HTTP        | Express                                                   |
-| Database    | PostgreSQL (AWS RDS)                                      |
-| Data access | Drizzle ORM, behind a swappable `DbClient` wrapper        |
-| Driver      | `pg` (connection pool)                                    |
-| Migrations  | Drizzle Kit — SQL generated from the schema               |
-| Logging     | pino (JSON in prod, pretty in dev) + pino-http            |
-| Container   | Multi-stage Dockerfile (non-root, RDS CA bundle baked in) |
+| Concern     | Choice                                                       |
+| ----------- | ------------------------------------------------------------ |
+| Language    | TypeScript (ESM, Node 22)                                    |
+| HTTP        | Express                                                      |
+| Database    | PostgreSQL (AWS RDS)                                         |
+| Data access | Drizzle ORM, behind a swappable `DbClient` wrapper           |
+| Driver      | `pg` (connection pool)                                       |
+| Migrations  | Drizzle Kit — SQL generated from the schema                  |
+| Auth        | AWS Cognito (tokens) + per-org role membership               |
+| Validation  | Zod (also the source for the API docs)                       |
+| API docs    | OpenAPI generated from Zod, served via Swagger UI at `/docs` |
+| Logging     | pino (JSON in prod, pretty in dev) + pino-http               |
+| Container   | Multi-stage Dockerfile (non-root, RDS CA bundle baked in)    |
 
 ---
 
@@ -131,6 +134,43 @@ curl localhost:3000/ready       # {"status":"ready","db":true} readiness (checks
 
 ---
 
+## API documentation (Swagger)
+
+Interactive API docs are generated from the Zod schemas
+(`@asteasolutions/zod-to-openapi`) and served by Swagger UI — there is no hand-written
+spec, so the docs never drift from validation or the response types.
+
+- **`GET /docs`** — interactive Swagger UI
+- **`GET /docs.json`** — the raw OpenAPI 3 document
+
+```bash
+npm run dev
+# then open http://localhost:3000/docs
+```
+
+Protected endpoints use a bearer token: click **Authorize** in Swagger UI and paste a
+Cognito **access token** (obtained from `POST /api/v1/auth/login`).
+
+### Endpoints
+
+All API routes are under `/api/v1`. Auth routes are public; the rest need a bearer token,
+and org-scoped routes resolve the caller's role for the org in the path.
+
+| Method & path                                          | Auth   | Description                                            |
+| ------------------------------------------------------ | ------ | ------------------------------------------------------ |
+| `POST /api/v1/auth/signup`                             | public | Create user + organization; the signer becomes owner   |
+| `POST /api/v1/auth/confirm`                            | public | Confirm signup with the emailed code                   |
+| `POST /api/v1/auth/login`                              | public | Exchange email/password for Cognito tokens             |
+| `GET  /api/v1/me`                                      | bearer | Current user + their memberships (org ids and roles)   |
+| `POST /api/v1/orgs/:orgId/component-sourcing/projects` | owner  | Create a project in the org (owner only) — placeholder |
+| `GET  /health`                                         | none   | Liveness (process up)                                  |
+| `GET  /ready`                                          | none   | Readiness (checks the database)                        |
+
+> Health/readiness probes live outside `/api/v1` so load balancers and the container can
+> reach them at a stable path.
+
+---
+
 ## Scripts
 
 | Script                | Does                                               |
@@ -142,6 +182,7 @@ curl localhost:3000/ready       # {"status":"ready","db":true} readiness (checks
 | `npm run format`      | Format the codebase with Prettier                  |
 | `npm run db:generate` | Generate a migration from the schema (Drizzle Kit) |
 | `npm run db:migrate`  | Apply pending migrations                           |
+| `npm run db:studio`   | Browse tables in Drizzle Studio                    |
 | `npm run db:trial`    | RDS connectivity check through the wrapper         |
 
 ---

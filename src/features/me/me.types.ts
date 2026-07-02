@@ -1,21 +1,10 @@
-import type { Role } from '../../shared/constants/constants.js';
+import type { z } from 'zod';
+import type { meProfileSchema, membershipSummarySchema } from './me.schema.js';
 
 /**
- * `/me` response types — the authenticated user's profile and the organizations
- * they belong to. The client uses `memberships[].orgId` for subsequent
- * `/orgs/:orgId/...` calls and shows `orgName`/`role` in the UI.
+ * `/me` response types — inferred from the Zod schemas so types, runtime shapes,
+ * and the OpenAPI docs share one definition. The client uses
+ * `memberships[].orgId` for subsequent `/orgs/:orgId/...` calls.
  */
-export interface MembershipSummary {
-  orgId: string;
-  orgName: string;
-  orgSlug: string;
-  role: Role;
-}
-
-export interface MeProfile {
-  id: string;
-  email: string;
-  fullName: string | null;
-  emailVerifiedAt: string | null; // ISO timestamp or null
-  memberships: MembershipSummary[];
-}
+export type MembershipSummary = z.infer<typeof membershipSummarySchema>;
+export type MeProfile = z.infer<typeof meProfileSchema>;
