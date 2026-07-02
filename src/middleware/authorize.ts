@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import createError from 'http-errors';
 import { createIdentityRepository } from '../features/auth/identity.repository.js';
+import type { Role } from '../shared/constants/constants.js';
 
 /**
  * Authorization middleware. Runs after `authenticate`, on org-scoped routes
@@ -10,6 +11,8 @@ import { createIdentityRepository } from '../features/auth/identity.repository.j
  *    route** into `req.membership`. The org is taken from `:orgId`, and the
  *    membership (and thus the role) comes from the database, never the token —
  *    so a client can neither claim a role nor act in an org it doesn't belong to.
+ *  - `requireRole(...roles)` gates a route to the listed roles (403 otherwise).
+ *    Must run after `loadMembership`.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,3 +37,13 @@ export const loadMembership: RequestHandler = async (req, _res, next) => {
   };
   next();
 };
+
+export const requireRole =
+  (...allowed: Role[]): RequestHandler =>
+  (req, _res, next) => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    if (!allowed.includes(req.membership.role)) {
+      throw createError(403, 'Insufficient role for this action');
+    }
+    next();
+  };

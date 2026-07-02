@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authRoutes } from '../features/auth/index.js';
 import { componentSourcingRoutes } from '../features/component-sourcing/index.js';
+import {
+  invitationOwnerRoutes,
+  invitationPublicRoutes,
+} from '../features/invitations/index.js';
 import { meRoutes } from '../features/me/index.js';
 
 /**
@@ -18,8 +22,11 @@ export const apiV1 = Router();
 
 apiV1.use('/auth', authRoutes);
 apiV1.use('/me', meRoutes);
+// Public, token-based invitation acceptance (invitee has no membership yet).
+apiV1.use('/invitations', invitationPublicRoutes);
 
 // Org-scoped feature routers. mergeParams so nested routers see `:orgId`.
 const orgScoped = Router({ mergeParams: true });
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
+orgScoped.use('/invitations', invitationOwnerRoutes);
 apiV1.use('/orgs/:orgId', orgScoped);

@@ -28,6 +28,17 @@ function list(name: string): string[] {
     .filter(Boolean);
 }
 
+/** Parse a numeric env var, falling back when unset/empty; throws on garbage. */
+function int(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n)) {
+    throw new Error(`Environment variable ${name} must be an integer, got "${raw}"`);
+  }
+  return n;
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const isProduction = nodeEnv === 'production';
 
@@ -120,6 +131,20 @@ export const env = {
     userPoolId: required('COGNITO_USER_POOL_ID'),
     clientId: required('COGNITO_CLIENT_ID'),
     clientSecret: process.env.COGNITO_CLIENT_SECRET || undefined,
+  },
+
+  // --- App / invitations ----------------------------------------------------
+  // Frontend base URL used to build invitation links: `${appUrl}/invite?token=`.
+  appUrl: required('APP_URL'),
+  // How long an invitation stays valid.
+  inviteExpiryDays: int('INVITE_EXPIRY_DAYS', 7),
+
+  // --- Email (AWS SES) ------------------------------------------------------
+  // fromAddress must be a verified SES identity. When unset, email is not sent —
+  // sendEmail logs the message instead (handy in dev / before SES is configured).
+  email: {
+    fromAddress: process.env.SES_FROM_EMAIL || undefined,
+    region: process.env.SES_REGION ?? required('COGNITO_REGION'),
   },
 } as const;
 

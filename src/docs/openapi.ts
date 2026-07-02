@@ -1,6 +1,7 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
 import { registerAuthDocs } from '../features/auth/auth.docs.js';
 import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
+import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
 import { apiErrorSchema } from './helpers.js';
 
@@ -30,6 +31,7 @@ export const buildOpenApiDocument = () => {
   registerAuthDocs(registry);
   registerMeDocs(registry);
   registerComponentSourcingDocs(registry);
+  registerInvitationsDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: '3.0.3',

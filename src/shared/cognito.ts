@@ -1,0 +1,161 @@
+import { createHmac } from 'node:crypto';
+import {
+  CognitoIdentityProviderClient,
+  ConfirmSignUpCommand,
+  InitiateAuthCommand,
+  SignUpCommand,
+  type AuthenticationResultType,
+} from '@aws-sdk/client-cognito-identity-provider';
+import createError from 'http-errors';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+
+/**
+ * Thin wrapper around AWS Cognito. Both the auth feature (signup that creates an
+ * org) and the invitations feature (signup that joins an org) go through here so
+ * the client, SECRET_HASH handling, and error mapping live in one place.
+ */
+
+// One client per process (stateless, reuses connections).
+const cognito = new CognitoIdentityProviderClient({ region: env.cognito.region });
+
+/**
+ * SECRET_HASH = base64(HMAC-SHA256(username + clientId, clientSecret)).
+ * Required on every call for a confidential app client; omitted for a public one.
+ */
+const secretHash = (username: string): string | undefined => {
+  const secret = env.cognito.clientSecret;
+  if (!secret) return undefined;
+  return createHmac('sha256', secret)
+    .update(username + env.cognito.clientId)
+    .digest('base64');
+};
+
+/** Split a display name into Cognito's required given/family names. */
+const splitName = (name: string): { given: string; family: string } => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const given = parts[0] ?? name;
+  return { given, family: parts.slice(1).join(' ') || given };
+};
+
+/**
+ * Register a user in Cognito. `fullName` is optional — the pool mandates
+ * given_name, so we fall back to the email's local part when it's absent.
+ * Returns the Cognito `sub`.
+ */
+export const cognitoSignUp = async (input: {
+  email: string;
+  password: string;
+  fullName?: string;
+}): Promise<string> => {
+  const display = input.fullName?.trim() || input.email.split('@')[0];
+  const { given, family } = splitName(display);
+  const hash = secretHash(input.email);
+
+  try {
+    const res = await cognito.send(
+      new SignUpCommand({
+        ClientId: env.cognito.clientId,
+        Username: input.email,
+        Password: input.password,
+        ...(hash ? { SecretHash: hash } : {}),
+        UserAttributes: [
+          { Name: 'email', Value: input.email },
+          { Name: 'name', Value: display },
+          { Name: 'given_name', Value: given },
+          { Name: 'family_name', Value: family },
+        ],
+      }),
+    );
+    if (!res.UserSub) throw createError(502, 'Cognito did not return a user id');
+    return res.UserSub;
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/** Confirm a signup with the emailed verification code. */
+export const cognitoConfirmSignUp = async (
+  email: string,
+  code: string,
+): Promise<void> => {
+  const hash = secretHash(email);
+  try {
+    await cognito.send(
+      new ConfirmSignUpCommand({
+        ClientId: env.cognito.clientId,
+        Username: email,
+        ConfirmationCode: code,
+        ...(hash ? { SecretHash: hash } : {}),
+      }),
+    );
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/** Exchange email/password for tokens (USER_PASSWORD_AUTH). */
+export const cognitoLogin = async (
+  email: string,
+  password: string,
+): Promise<AuthenticationResultType> => {
+  const hash = secretHash(email);
+  let res;
+  try {
+    res = await cognito.send(
+      new InitiateAuthCommand({
+        ClientId: env.cognito.clientId,
+        AuthFlow: 'USER_PASSWORD_AUTH',
+        AuthParameters: {
+          USERNAME: email,
+          PASSWORD: password,
+          ...(hash ? { SECRET_HASH: hash } : {}),
+        },
+      }),
+    );
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+
+  // A challenge (MFA, NEW_PASSWORD_REQUIRED, …) isn't handled in this phase.
+  if (res.ChallengeName || !res.AuthenticationResult) {
+    throw createError(400, 'Additional authentication step required');
+  }
+  return res.AuthenticationResult;
+};
+
+/**
+ * Translate a Cognito SDK error into a safe HTTP error. Login failures collapse
+ * to a single 401 so we never reveal whether an email exists. Unmapped errors
+ * fall through as 500 in the central handler (message not leaked).
+ */
+export const mapCognitoError = (err: unknown): createError.HttpError | unknown => {
+  if (createError.isHttpError(err)) return err; // already mapped (e.g. our 502)
+  const name = (err as { name?: string }).name;
+  logger.warn(
+    { cognito: name, detail: (err as { message?: string }).message },
+    'cognito request failed',
+  );
+  switch (name) {
+    case 'UsernameExistsException':
+      return createError(409, 'An account with this email already exists');
+    case 'InvalidPasswordException':
+      return createError(400, 'Password does not meet the requirements');
+    case 'InvalidParameterException':
+      return createError(400, 'Invalid request parameters');
+    case 'CodeMismatchException':
+      return createError(400, 'Invalid confirmation code');
+    case 'ExpiredCodeException':
+      return createError(400, 'Confirmation code has expired');
+    case 'UserNotConfirmedException':
+      return createError(403, 'Email address is not confirmed');
+    case 'NotAuthorizedException':
+    case 'UserNotFoundException':
+      return createError(401, 'Incorrect email or password');
+    case 'TooManyRequestsException':
+    case 'LimitExceededException':
+      return createError(429, 'Too many attempts, please try again later');
+    default:
+      return err;
+  }
+};

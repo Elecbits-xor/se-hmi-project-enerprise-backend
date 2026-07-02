@@ -1,9 +1,9 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
-import { ROLES } from '../../shared/constants/constants.js';
+import { INVITATION_STATUSES, ROLES } from '../../shared/constants/constants.js';
 
 /**
- * Structural enums (part of the schema, not product-managed data).
- * Modules and actions are deliberately NOT enums — they live in tables so they
- * can be added with an insert. See permissions.ts.
+ * Structural enums (part of the schema, not product-managed data). Values are
+ * derived from the shared constants so the DB enum and the TS types can't drift.
  */
 export const roleType = pgEnum('role_type', ROLES);
+export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
