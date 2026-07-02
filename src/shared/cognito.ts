@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import {
   CognitoIdentityProviderClient,
   ConfirmSignUpCommand,
+  GlobalSignOutCommand,
   InitiateAuthCommand,
   SignUpCommand,
   type AuthenticationResultType,
@@ -122,6 +123,21 @@ export const cognitoLogin = async (
     throw createError(400, 'Additional authentication step required');
   }
   return res.AuthenticationResult;
+};
+
+/**
+ * Global sign-out: invalidate all of the user's refresh tokens so no new access
+ * tokens can be minted (existing access tokens still work until they expire).
+ * Idempotent — an already-invalid/expired token means the session is gone, so we
+ * treat NotAuthorized as success.
+ */
+export const cognitoLogout = async (accessToken: string): Promise<void> => {
+  try {
+    await cognito.send(new GlobalSignOutCommand({ AccessToken: accessToken }));
+  } catch (err) {
+    if ((err as { name?: string }).name === 'NotAuthorizedException') return;
+    throw mapCognitoError(err);
+  }
 };
 
 /**

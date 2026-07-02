@@ -58,4 +58,17 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
       default: errorResponse('Unexpected error'),
     },
   });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/logout',
+    tags: ['Auth'],
+    summary: 'Global sign-out (revokes refresh tokens)',
+    security: [{ bearerAuth: [] }],
+    responses: {
+      204: { description: 'Signed out' },
+      401: errorResponse('Missing or malformed Authorization header'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
 };

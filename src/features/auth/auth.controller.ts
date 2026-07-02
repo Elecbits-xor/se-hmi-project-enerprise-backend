@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import createError from 'http-errors';
 import { createAuthRepository } from './auth.repository.js';
 import type { ConfirmInput, LoginInput, SignupInput } from './auth.schema.js';
 import { createAuthService } from './auth.service.js';
@@ -32,5 +33,15 @@ export const authController = {
     const data: LoginInput = req.body;
     const tokens = await service(req).login(data);
     res.json(tokens);
+  },
+
+  logout: async (req: Request, res: Response): Promise<void> => {
+    // Global sign-out needs the raw access token, so read it from the header.
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      throw createError(401, 'Missing or malformed Authorization header');
+    }
+    await service(req).logout(header.slice('Bearer '.length).trim());
+    res.status(204).end();
   },
 };

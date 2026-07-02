@@ -2,6 +2,7 @@ import createError from 'http-errors';
 import {
   cognitoConfirmSignUp,
   cognitoLogin,
+  cognitoLogout,
   cognitoSignUp,
 } from '../../shared/cognito.js';
 import type { AuthRepository } from './auth.repository.js';
@@ -87,7 +88,12 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     };
   };
 
-  return { signup, confirm, login };
+  /** Global sign-out: revoke the caller's refresh tokens via their access token. */
+  const logout = async (accessToken: string): Promise<void> => {
+    await cognitoLogout(accessToken);
+  };
+
+  return { signup, confirm, login, logout };
 };
 
 export type AuthService = ReturnType<typeof createAuthService>;

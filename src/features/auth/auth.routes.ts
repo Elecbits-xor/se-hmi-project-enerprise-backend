@@ -10,9 +10,11 @@ import { confirmSchema, loginSchema, signupSchema } from './auth.schema.js';
  *   POST /signup   { email, password, fullName, orgName }  -> 201 SignupResult
  *   POST /confirm  { email, code }                -> 204
  *   POST /login    { email, password }            -> 200 AuthTokens
+ *   POST /logout   (Bearer access token)          -> 204  (global sign-out)
  */
 export const authRoutes = Router();
 
 authRoutes.post('/signup', validateBody(signupSchema), authController.signup);
 authRoutes.post('/confirm', validateBody(confirmSchema), authController.confirm);
 authRoutes.post('/login', validateBody(loginSchema), authController.login);
+authRoutes.post('/logout', authController.logout);
