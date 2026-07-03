@@ -1,5 +1,9 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
-import { INVITATION_STATUSES, ROLES } from '../../shared/constants/constants.js';
+import {
+  INVITATION_STATUSES,
+  RELATIONSHIP_STATUSES,
+  ROLES,
+} from '../../shared/constants/constants.js';
 
 /**
  * Structural enums (part of the schema, not product-managed data). Values are
@@ -7,3 +11,4 @@ import { INVITATION_STATUSES, ROLES } from '../../shared/constants/constants.js'
  */
 export const roleType = pgEnum('role_type', ROLES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
+export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);

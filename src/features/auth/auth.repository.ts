@@ -1,7 +1,13 @@
 import { eq } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { memberships, organizations, users } from '../../db/schema/index.js';
+import {
+  memberships,
+  orgRelationships,
+  organizations,
+  users,
+} from '../../db/schema/index.js';
+import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
 
 /**
  * Auth data access — the only place the auth module touches the database, and
@@ -71,6 +77,22 @@ export const createAuthRepository = (db: DbClient) => ({
         .insert(memberships)
         .values({ userId: user.id, orgId: org.id, role: 'owner' })
         .returning();
+
+      // Auto-connect the new org as a customer of the platform org (elecbits) —
+      // elecbits is the vendor. Best-effort: if elecbits isn't seeded, skip it.
+      const [elecbits] = await tx.orm
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+        .limit(1);
+      if (elecbits && elecbits.id !== org.id) {
+        await tx.orm
+          .insert(orgRelationships)
+          .values({ customerOrgId: org.id, vendorOrgId: elecbits.id, status: 'active' })
+          .onConflictDoNothing({
+            target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
+          });
+      }
 
       return { user, org, membership };
     }),
