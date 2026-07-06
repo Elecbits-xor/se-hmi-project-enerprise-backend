@@ -36,6 +36,20 @@
       "when": 1783054439821,
       "tag": "0004_add-org-relationships",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1783236812462,
+      "tag": "0005_add-bom-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1783252856542,
+      "tag": "0006_bom-extracted-json",
+      "breakpoints": true
     }
   ]
 }

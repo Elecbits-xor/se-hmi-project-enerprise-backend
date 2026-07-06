@@ -146,6 +146,24 @@ export const env = {
     fromAddress: process.env.SES_FROM_EMAIL || undefined,
     region: process.env.SES_REGION ?? required('COGNITO_REGION'),
   },
+
+  // --- File uploads (AWS S3) ------------------------------------------------
+  // bucket is optional so the app boots without it; upload endpoints return a
+  // clear error until S3_BUCKET is set.
+  s3: {
+    bucket: process.env.S3_BUCKET || undefined,
+    region: process.env.S3_REGION ?? required('COGNITO_REGION'),
+  },
+
+  // --- AWS Bedrock (AI) -----------------------------------------------------
+  // Used to extract structured data from uploads (e.g. BOM parsing). Optional —
+  // AI-backed features return a clear error until modelId + apiKey are set. The
+  // region must match the model's inference profile (an APAC region for apac.*).
+  bedrock: {
+    modelId: process.env.BEDROCK_MODEL_ID || undefined,
+    apiKey: process.env.BEDROCK_API_KEY || undefined,
+    region: process.env.BEDROCK_REGION ?? required('COGNITO_REGION'),
+  },
 } as const;
 
 export type Env = typeof env;

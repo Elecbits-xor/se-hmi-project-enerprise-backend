@@ -1,0 +1,37 @@
+import type { RequestHandler } from 'express';
+import createError from 'http-errors';
+import multer, { MulterError } from 'multer';
+
+/**
+ * File-upload middleware.
+ *
+ * Parses a multipart body (field "files", one or many) into memory and hands the
+ * files to the route via `req.files`. Multer's own errors are translated into
+ * http-errors so the central errorHandler returns the standard envelope.
+ *
+ * These global caps are a safety net; each upload type narrows them further in
+ * its own config (see features/uploads/upload.config.ts).
+ */
+const MAX_FILES = 5;
+const MAX_BYTES = 50 * 1024 * 1024; // 50MB
+
+const multerUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_BYTES, files: MAX_FILES },
+});
+
+export const receiveFiles: RequestHandler = (req, res, next) => {
+  multerUpload.array('files', MAX_FILES)(req, res, (err: unknown) => {
+    if (err instanceof MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return next(createError(413, 'A file exceeds the maximum size'));
+      }
+      if (err.code === 'LIMIT_FILE_COUNT') {
+        return next(createError(400, `Too many files (max ${MAX_FILES})`));
+      }
+      return next(createError(400, err.message));
+    }
+    if (err) return next(err);
+    next();
+  });
+};

@@ -2,6 +2,7 @@
  * Barrel for the full schema. Imported by the DbClient wrapper as the drizzle
  * `schema` and by drizzle-kit for introspection / studio.
  */
+export * from './bom.js';
 export * from './enums.js';
 export * from './identity.js';
 export * from './invitations.js';

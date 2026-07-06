@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { authRoutes } from '../features/auth/index.js';
+import { bomRoutes } from '../features/bom/index.js';
 import { componentSourcingRoutes } from '../features/component-sourcing/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
 } from '../features/invitations/index.js';
 import { meRoutes } from '../features/me/index.js';
+import { uploadRoutes } from '../features/uploads/index.js';
 
 /**
  * Versioned API router. Everything under `/api/v1` mounts here.
@@ -29,4 +31,6 @@ apiV1.use('/invitations', invitationPublicRoutes);
 const orgScoped = Router({ mergeParams: true });
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
+orgScoped.use('/uploads', uploadRoutes);
+orgScoped.use('/bom-files', bomRoutes);
 apiV1.use('/orgs/:orgId', orgScoped);

@@ -1,0 +1,5 @@
+/**
+ * Public surface of the uploads module. Feature-type handlers register in
+ * upload.registry.ts; other code only mounts the router.
+ */
+export { uploadRoutes } from './upload.routes.js';
