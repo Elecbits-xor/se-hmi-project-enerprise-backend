@@ -1,5 +1,6 @@
 import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { memberships, organizations } from './identity.js';
+import { csProjects } from './projects.js';
 
 /**
  * bom_files — a BOM file uploaded for an org and stored in S3.
@@ -15,6 +16,11 @@ export const bomFiles = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
+    // The project this BOM belongs to; null until linked (uploaded first, then
+    // attached when a project is created against it).
+    projectId: uuid('project_id').references(() => csProjects.id, {
+      onDelete: 'set null',
+    }),
     uploadedByMembershipId: uuid('uploaded_by_membership_id').references(
       () => memberships.id,
       { onDelete: 'set null' },
@@ -28,5 +34,8 @@ export const bomFiles = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_bom_files_org').on(t.orgId)],
+  (t) => [
+    index('idx_bom_files_org').on(t.orgId),
+    index('idx_bom_files_project').on(t.projectId),
+  ],
 );

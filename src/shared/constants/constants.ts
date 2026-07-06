@@ -23,3 +23,20 @@ export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 // The platform org every new org is auto-connected to (as their vendor).
 // Looked up by this slug; if absent, the auto-connection is skipped.
 export const ELECBITS_ORG_SLUG = 'elecbits';
+
+// --- Component sourcing ---
+// Option sets for the project schema. Stored as jsonb (not DB enums), so these are
+// enforced by Zod at the boundary; promote to a pgEnum only if one becomes a column.
+export const CURRENCIES = ['INR', 'USD'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
+export const PRODUCTION_STAGES = ['ongoing', 'new_project'] as const;
+export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
+
+export const ALTERNATE_SUGGESTIONS = ['by_customer', 'by_elecbits'] as const;
+export type AlternateSuggestion = (typeof ALTERNATE_SUGGESTIONS)[number];
+
+export const PAYMENT_TERMS = [50, 75, 100] as const;
+export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
+
+export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
