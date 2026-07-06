@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import { toBomFile, toUploadedBomFile } from './bom.dto.js';
 import type { BomRepository } from './bom.repository.js';
 import type { BomFile, UploadedBomFile } from './bom.types.js';
 
@@ -28,28 +29,13 @@ export const createBomService = (deps: { repo: BomRepository }) => {
       filekey: input.key,
       extractedBom: input.extractedBom,
     });
-    return {
-      id: record.id,
-      filename: record.filename,
-      key: record.filekey,
-      location: record.filelocation,
-    };
+    return toUploadedBomFile(record);
   };
 
   const getBomFile = async (orgId: string, id: string): Promise<BomFile> => {
     const record = await repo.findById(orgId, id);
     if (!record) throw createError(404, 'BOM file not found');
-    return {
-      id: record.id,
-      orgId: record.orgId,
-      filename: record.filename,
-      filetype: record.filetype,
-      filelocation: record.filelocation,
-      filekey: record.filekey,
-      extractedBom: record.extractedBom,
-      updatedBom: record.updatedBom,
-      createdAt: record.createdAt.toISOString(),
-    };
+    return toBomFile(record);
   };
 
   /** Remove BOM records for deleted S3 keys (called by the delete pipeline). */

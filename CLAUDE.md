@@ -75,8 +75,18 @@ src/features/<feature>/
 ├── <feature>.repository.ts   # the ONLY place that touches the DB (via injected DbClient)
 ├── <feature>.schema.ts       # Zod request schemas + inferred input types
 ├── <feature>.types.ts        # domain / response types
+├── <feature>.dto.ts          # pure row -> response DTO mappers (no I/O, no DI)
 └── index.ts                  # public surface (export the router + public types only)
 ```
+
+**DTO mapping lives in `<feature>.dto.ts`, never inline in the service.** A service
+that returns a row-shaped response delegates the row -> DTO conversion to a pure
+`toX(row): XDto` function in the DTO module. Keeping it there means services read as
+rules + orchestration only, and — because each mapper's return type is the
+`z.infer<>` DTO — a schema change fails to compile until the mapper is updated, so
+the response can't silently drift from what's documented. Mappers are pure (no
+`await`, no repo, no logger); anything that must fetch or aggregate from several
+sources stays assembled in the service.
 
 ### Functions + DI (the canonical pattern)
 

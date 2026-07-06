@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import { toMeProfile } from './me.dto.js';
 import type { MeRepository } from './me.repository.js';
 import type { MeProfile } from './me.types.js';
 
@@ -15,14 +16,7 @@ export const createMeService = (deps: { repo: MeRepository }) => {
     if (!user) throw createError(404, 'User not found');
 
     const memberships = await repo.findMemberships(userId);
-
-    return {
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName ?? null,
-      emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
-      memberships,
-    };
+    return toMeProfile(user, memberships);
   };
 
   return { getProfile };

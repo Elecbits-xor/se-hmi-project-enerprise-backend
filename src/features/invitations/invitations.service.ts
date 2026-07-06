@@ -3,6 +3,7 @@ import createError from 'http-errors';
 import { env } from '../../config/env.js';
 import { cognitoConfirmSignUp, cognitoSignUp } from '../../shared/cognito.js';
 import { sendEmail } from '../../shared/email.js';
+import { toInvitation } from './invitations.dto.js';
 import type { InvitationRow, InvitationsRepository } from './invitations.repository.js';
 import type {
   CreateInvitationInput,
@@ -20,17 +21,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** sha256 of the raw token — only the hash is ever stored. */
 const hashToken = (raw: string): string => createHash('sha256').update(raw).digest('hex');
-
-const toDTO = (inv: InvitationRow): Invitation => ({
-  id: inv.id,
-  orgId: inv.orgId,
-  email: inv.email,
-  role: inv.role,
-  status: inv.status,
-  expiresAt: inv.expiresAt.toISOString(),
-  acceptedAt: inv.acceptedAt?.toISOString() ?? null,
-  createdAt: inv.createdAt.toISOString(),
-});
 
 /**
  * Invitations business logic. Owners create/list/revoke invitations for their
@@ -101,16 +91,16 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
       link,
     );
 
-    return toDTO(invitation);
+    return toInvitation(invitation);
   };
 
   const list = async (orgId: string): Promise<Invitation[]> =>
-    (await repo.listByOrg(orgId)).map(toDTO);
+    (await repo.listByOrg(orgId)).map(toInvitation);
 
   const revoke = async (orgId: string, id: string): Promise<Invitation> => {
     const revoked = await repo.revokeById(orgId, id);
     if (!revoked) throw createError(404, 'Pending invitation not found');
-    return toDTO(revoked);
+    return toInvitation(revoked);
   };
 
   /** Public preview so the client can show details and choose login vs signup. */
