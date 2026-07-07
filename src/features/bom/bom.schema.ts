@@ -17,3 +17,14 @@ export const bomFileSchema = z
     createdAt: z.string().datetime(),
   })
   .openapi('BomFile');
+
+/**
+ * Body for saving a user-edited BOM into `updated_bom`. Individual line-item keys
+ * aren't fixed here (the BOM mirrors the AI parse the client edited), so we only
+ * require an array of objects — never a scalar, null, or bare object.
+ */
+export const updateBomSchema = z.object({
+  updatedBom: z.array(z.record(z.string(), z.unknown())),
+});
+
+export type UpdateBomInput = z.infer<typeof updateBomSchema>;

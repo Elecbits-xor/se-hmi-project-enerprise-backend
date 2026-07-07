@@ -38,12 +38,23 @@ export const createBomService = (deps: { repo: BomRepository }) => {
     return toBomFile(record);
   };
 
+  /** Save the client's edited BOM into `updated_bom`. */
+  const updateBom = async (
+    orgId: string,
+    id: string,
+    updatedBom: unknown,
+  ): Promise<BomFile> => {
+    const record = await repo.updateUpdatedBom(orgId, id, updatedBom);
+    if (!record) throw createError(404, 'BOM file not found');
+    return toBomFile(record);
+  };
+
   /** Remove BOM records for deleted S3 keys (called by the delete pipeline). */
   const removeByKeys = async (orgId: string, keys: string[]): Promise<void> => {
     await repo.deleteByKeys(orgId, keys);
   };
 
-  return { createFromUpload, getBomFile, removeByKeys };
+  return { createFromUpload, getBomFile, updateBom, removeByKeys };
 };
 
 export type BomService = ReturnType<typeof createBomService>;

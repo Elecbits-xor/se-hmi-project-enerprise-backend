@@ -21,6 +21,23 @@ export const createBomRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /**
+   * Replace the user-edited BOM (`updated_bom`), scoped to the org. Returns the
+   * updated row, or undefined if no BOM with that id exists in the org.
+   */
+  updateUpdatedBom: async (
+    orgId: string,
+    id: string,
+    updatedBom: unknown,
+  ): Promise<BomFileRow | undefined> => {
+    const rows = await db.orm
+      .update(bomFiles)
+      .set({ updatedBom, updatedAt: new Date() })
+      .where(and(eq(bomFiles.id, id), eq(bomFiles.orgId, orgId)))
+      .returning();
+    return rows[0];
+  },
+
   /** Delete rows for the given S3 keys, scoped to the org. */
   deleteByKeys: async (orgId: string, keys: string[]): Promise<void> => {
     if (keys.length === 0) return;
