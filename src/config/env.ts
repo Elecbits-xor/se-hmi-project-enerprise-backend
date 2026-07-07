@@ -164,6 +164,22 @@ export const env = {
     apiKey: process.env.BEDROCK_API_KEY || undefined,
     region: process.env.BEDROCK_REGION ?? required('COGNITO_REGION'),
   },
+
+  // --- Components catalog DB (external, read-only) --------------------------
+  // A SEPARATE Postgres (the jlcparts dataset, ~7M rows, on EC2) queried for MPN
+  // lookups. Not this app's RDS and not managed by our migrations, so it's reached
+  // through its own read-only pool (src/db/componentsClient.ts), never Drizzle.
+  // Optional — the MPN lookup endpoint returns a clear error until PG_ENABLED=true.
+  componentsDb: {
+    enabled: bool('PG_ENABLED', false),
+    host: process.env.PG_HOST || undefined,
+    port: int('PG_PORT', 5432),
+    user: process.env.PG_USER || undefined,
+    password: process.env.PG_PASSWORD || undefined,
+    database: process.env.PG_DATABASE || undefined,
+    schema: process.env.PG_SCHEMA ?? 'jlcparts',
+    table: process.env.PG_TABLE ?? 'components',
+  },
 } as const;
 
 export type Env = typeof env;

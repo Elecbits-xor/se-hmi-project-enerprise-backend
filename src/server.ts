@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
+import { closeComponentsDb } from './db/componentsClient.js';
 import { db } from './db/index.js';
 
 /**
@@ -92,6 +93,12 @@ function registerShutdown(server: Server): void {
         logger.info('Database pool closed successfully');
       } catch (closeErr) {
         logger.error({ err: closeErr }, 'Error closing database pool');
+      }
+      try {
+        await closeComponentsDb();
+        logger.info('Component database pool closed successfully');
+      } catch (closeErr) {
+        logger.error({ err: closeErr }, 'Error closing components DB pool');
       }
       clearTimeout(force);
       logger.info('Graceful shutdown completed – HTTP server closed, DB pool released');

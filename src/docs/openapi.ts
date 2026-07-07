@@ -4,6 +4,7 @@ import { registerBomDocs } from '../features/bom/bom.docs.js';
 import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
 import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
+import { registerMpnDocs } from '../features/mpn/mpn.docs.js';
 import { registerUploadDocs } from '../features/uploads/upload.docs.js';
 import { apiErrorSchema } from './helpers.js';
 
@@ -36,6 +37,7 @@ export const buildOpenApiDocument = () => {
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);
+  registerMpnDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: '3.0.3',

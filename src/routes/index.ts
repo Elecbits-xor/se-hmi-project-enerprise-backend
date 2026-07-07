@@ -7,6 +7,7 @@ import {
   invitationPublicRoutes,
 } from '../features/invitations/index.js';
 import { meRoutes } from '../features/me/index.js';
+import { mpnRoutes } from '../features/mpn/index.js';
 import { uploadRoutes } from '../features/uploads/index.js';
 
 /**
@@ -24,6 +25,8 @@ export const apiV1 = Router();
 
 apiV1.use('/auth', authRoutes);
 apiV1.use('/me', meRoutes);
+// Authenticated but not org-scoped: a lookup against the shared components catalog.
+apiV1.use('/mpn', mpnRoutes);
 // Public, token-based invitation acceptance (invitee has no membership yet).
 apiV1.use('/invitations', invitationPublicRoutes);
 
