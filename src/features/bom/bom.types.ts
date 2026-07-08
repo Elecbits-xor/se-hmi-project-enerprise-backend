@@ -11,3 +11,14 @@ export interface UploadedBomFile {
   key: string;
   location: string;
 }
+
+/** Header label -> its column index in the sampled rows. */
+export type HeaderIndexMap = Record<string, number>;
+
+/** One extracted BOM line: detected header -> trimmed cell value (null if empty). */
+export type BomRow = Record<string, string | null>;
+
+/** Outcome of locating the BOM header row among the sampled rows. */
+export type HeaderRowResult =
+  | { success: true; headerRow: number }
+  | { success: false; error: string };
