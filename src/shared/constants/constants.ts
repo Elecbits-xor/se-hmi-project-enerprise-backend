@@ -40,3 +40,15 @@ export const PAYMENT_TERMS = [50, 75, 100] as const;
 export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
+
+/** Rows sampled from the top for column detection (header + a few data rows). */
+export const BOM_DETECT_SAMPLE_RECORDS = 100;
+
+/** Token cap for the cheap column-detection call. */
+export const BOM_DETECT_MAX_TOKENS = 8000;
+
+// --- AWS Bedrock (AI) ---
+// Model-agnostic: every model is called through bedrock-runtime Converse.
+export const BEDROCK_REQUEST_TIMEOUT_MS = 120_000;
+
+export const BEDROCK_AI_EMPTY_RESPONSE_CODE = 'AI_EMPTY_RESPONSE';
