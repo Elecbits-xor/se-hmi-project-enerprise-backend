@@ -6,11 +6,7 @@ import {
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import createError from 'http-errors';
 import { env } from '../config/env.js';
-import {
-  BEDROCK_AI_EMPTY_RESPONSE_CODE,
-  BEDROCK_REQUEST_TIMEOUT_MS,
-} from './constants/constants.js';
-import type { ConverseOptions } from './bedrock.types.js';
+import { ConverseOptions } from './types/types.js';
 
 /**
  * AWS Bedrock access. Kept generic so any AI feature can reuse it, and
@@ -30,9 +26,11 @@ const client =
   env.bedrock.modelId && env.bedrock.apiKey
     ? new BedrockRuntimeClient({
         region: env.bedrock.region,
+        // Bedrock inference is slow — bound it so a stalled call can't hang the
+        // request thread forever. Kept in step with the HTTP server's timeout.
         requestHandler: new NodeHttpHandler({
           connectionTimeout: 5000,
-          requestTimeout: BEDROCK_REQUEST_TIMEOUT_MS,
+          requestTimeout: 120000,
         }),
       })
     : undefined;
@@ -71,7 +69,7 @@ export const converse = async (
 
   if (!text) {
     throw createError(502, 'The AI returned an empty response', {
-      code: BEDROCK_AI_EMPTY_RESPONSE_CODE,
+      code: 'AI_EMPTY_RESPONSE',
     });
   }
 

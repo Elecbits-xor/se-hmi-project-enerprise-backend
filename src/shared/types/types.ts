@@ -38,3 +38,12 @@ declare global {
     }
   }
 }
+
+/**
+ * Options to customize individual AWS Bedrock converse calls.
+ * Used by the `converse` helper to override default model parameters on a per-call basis,
+ * such as lowering `maxTokens` to reduce latency for shorter or parallelized LLM tasks.
+ */
+export type ConverseOptions = {
+  maxTokens?: number;
+};

@@ -1,156 +1,256 @@
+import { extname } from 'node:path';
 import ExcelJS from 'exceljs';
 import createError from 'http-errors';
-import { extname } from 'node:path';
-import { converse } from '../../shared/bedrock.js';
 import {
-  BOM_DETECT_MAX_TOKENS,
-  BOM_DETECT_SAMPLE_RECORDS,
   BOM_HEADER_ALIASES,
   BOM_HEADER_KEYS,
+  BOM_HEADER_SEARCH_LIMIT,
   type BomHeaderKey,
 } from '../../shared/constants/constants.js';
 import type { UploadedFile } from '../uploads/upload.types.js';
-import { HEADER_DETECTION_PROMPT } from './bom.prompt.js';
-import type { BomRow, HeaderIndexMap, HeaderRowResult } from './bom.types.js';
+import type { BomColumn, BomRow, HeaderRowResult } from './bom.types.js';
 
-/** Escape a value for a CSV cell (quote it if it contains comma/quote/newline). */
-const escapeCsvCell = (value: string): string =>
-  /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+// --- File -> grid of cells -------------------------------------------------
 
-/** Convert the FIRST worksheet of an .xlsx workbook into CSV text. */
-const xlsxToCsv = async (buffer: Buffer): Promise<string> => {
+/**
+ * Parse CSV text into a grid of cells (RFC-4180: a quoted field may contain
+ * commas, escaped quotes `""`, and newlines). A naive `split(',')` is wrong here
+ * because BOM cells routinely contain commas (e.g. `Cap, 10uF, 25V`), which would
+ * shift every column after them and misalign the whole table.
+ */
+const parseCsv = (text: string): string[][] => {
+  // Strip a leading UTF-8 BOM — Excel-exported CSVs often carry one, and it would
+  // otherwise corrupt (and break alias matching on) the first header cell.
+  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"') {
+        if (src[i + 1] === '"')
+          i++; // escaped quote -> literal "
+        else {
+          quoted = false;
+          continue;
+        }
+      }
+      field += c;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === ',') {
+      row.push(field);
+      field = '';
+    } else if (c === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (c !== '\r') field += c; // ignore CR; CRLF is handled at \n
+  }
+  // Flush the last field/row unless the file ended exactly on a newline.
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+};
+
+/**
+ * A cell's text, guarded. ExcelJS's `.text` getter calls `.toString()` on the cell
+ * value and THROWS on a merged cell whose master is empty — common when a sheet has
+ * a banner/title/logo merged across columns above the table. We treat any such cell
+ * as blank rather than letting one decorative cell fail the whole upload.
+ */
+const cellText = (cell: ExcelJS.Cell): string => {
+  try {
+    return cell.text ?? '';
+  } catch {
+    return '';
+  }
+};
+
+/** Read the first worksheet of an .xlsx into a rectangular grid of cell text. */
+const xlsxToRows = async (buffer: Buffer, filename: string): Promise<string[][]> => {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+  // A `.xlsx` extension doesn't guarantee valid content — the file may be corrupt,
+  // truncated, password-protected, or just a renamed non-spreadsheet. ExcelJS
+  // throws a bare (statusless) error in that case, which would surface as a 500;
+  // translate it to a clear 422 instead.
+  try {
+    await workbook.xlsx.load(
+      buffer as unknown as Parameters<typeof workbook.xlsx.load>[0],
+    );
+  } catch {
+    throw createError(
+      422,
+      `Invalid Excel file "${filename}": it may be corrupt, password-protected, or not a spreadsheet.`,
+    );
+  }
   const sheet = workbook.worksheets[0];
-  if (!sheet) throw createError(422, 'The spreadsheet has no sheets');
+  if (!sheet)
+    throw createError(422, `Invalid Excel file "${filename}": no worksheets found.`);
 
-  const lines: string[] = [];
-  sheet.eachRow({ includeEmpty: false }, (row) => {
+  // Read every column up to the sheet width so cell positions (and thus column
+  // indices) stay aligned across rows, including empty cells.
+  const rows: string[][] = [];
+  sheet.eachRow({ includeEmpty: true }, (row) => {
     const cells: string[] = [];
     for (let col = 1; col <= sheet.columnCount; col++) {
-      cells.push(escapeCsvCell(row.getCell(col).text));
+      cells.push(cellText(row.getCell(col)));
     }
-    lines.push(cells.join(','));
+    rows.push(cells);
   });
-  return lines.join('\n');
+  return rows;
 };
 
-/** Dispatch by extension to produce CSV text. */
-const fileToCsv = async (file: UploadedFile): Promise<string> => {
+/** Dispatch by extension to a grid of cells. */
+const fileToRows = async (file: UploadedFile): Promise<string[][]> => {
   const ext = extname(file.originalName).toLowerCase();
-  if (ext === '.csv') return file.buffer.toString('utf8');
-  if (ext === '.xlsx') return xlsxToCsv(file.buffer);
-  throw createError(400, 'Unsupported BOM file type (use .csv or .xlsx)');
+  if (ext === '.csv') return parseCsv(file.buffer.toString('utf8'));
+  if (ext === '.xlsx') return xlsxToRows(file.buffer, file.originalName);
+  throw createError(
+    400,
+    `Unsupported BOM file type for "${file.originalName}" (use .csv or .xlsx)`,
+  );
 };
+
+// --- Header detection ------------------------------------------------------
 
 /** Normalise a cell so labels compare regardless of case/spacing/punctuation. */
 const normalizeCell = (value: unknown): string =>
   String(value ?? '')
-    .replace(/\u00a0/g, ' ')
     .toLowerCase()
     .replace(/["']/g, '')
     .replace(/[._#:]+$/g, '')
     .replace(/[_\-\/]+/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/\s+/g, ' ') // \s also folds non-breaking spaces (U+00A0) to a space
     .trim();
 
 // Built once: normalised alias -> the anchor column it identifies.
 const aliasToAnchor = new Map<string, BomHeaderKey>();
 for (const key of BOM_HEADER_KEYS)
-  for (const alias of BOM_HEADER_ALIASES[key]) aliasToAnchor.set(normalizeCell(alias), key);
+  for (const alias of BOM_HEADER_ALIASES[key])
+    aliasToAnchor.set(normalizeCell(alias), key);
 
 /**
- * Locate the header row: the sampled row matching the most distinct anchors. A
- * valid BOM must expose both MPN and quantity, so a partial match is rejected.
+ * Locate the header row: the FIRST row that exposes BOTH anchor columns (MPN and
+ * quantity). A BOM must have both, so the first row that has them is the header;
+ * earlier rows (titles, notes, blank rows) are skipped. Only the first
+ * BOM_HEADER_SEARCH_LIMIT rows are scanned — a real header is always near the top,
+ * and this bounds the cost on a large non-BOM file. If no such row exists, we
+ * report which anchor was missing.
  */
-const findHeaderRow = (rows: string[][]): HeaderRowResult => {
-  let best: { rowIndex: number; hasMpn: boolean; hasQty: boolean; score: number } | null = null;
+const findHeaderRow = (rows: string[][], filename: string): HeaderRowResult => {
+  let sawMpn = false;
+  let sawQty = false;
 
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+  const limit = Math.min(rows.length, BOM_HEADER_SEARCH_LIMIT);
+  for (let rowIndex = 0; rowIndex < limit; rowIndex++) {
     const anchors = new Set<BomHeaderKey>();
     for (const cell of rows[rowIndex] ?? []) {
       const anchor = aliasToAnchor.get(normalizeCell(cell));
       if (anchor) anchors.add(anchor);
     }
-    if (anchors.size === 0) continue;
-    if (!best || anchors.size > best.score)
-      best = {
-        rowIndex,
-        hasMpn: anchors.has('mpn'),
-        hasQty: anchors.has('quantity'),
-        score: anchors.size,
-      };
+
+    // A header must carry both anchors; the first one that does wins.
+    if (anchors.has('mpn') && anchors.has('quantity')) {
+      return { success: true, headerRow: rowIndex };
+    }
+
+    // Track partial hits so a miss can name the specific missing column.
+    if (anchors.has('mpn')) sawMpn = true;
+    if (anchors.has('quantity')) sawQty = true;
   }
 
-  if (!best) return { success: false, error: 'Not a BOM document: no header row found.' };
-  if (!best.hasMpn && !best.hasQty)
-    return { success: false, error: 'No MPN or Qty column found.' };
-  if (!best.hasMpn) return { success: false, error: 'No MPN column found.' };
-  if (!best.hasQty) return { success: false, error: 'No Qty column found.' };
-
-  return { success: true, headerRow: best.rowIndex };
+  if (!sawMpn && !sawQty)
+    return { success: false, error: `Invalid BOM file "${filename}": header not found.` };
+  if (!sawMpn)
+    return {
+      success: false,
+      error: `Invalid BOM file "${filename}": no MPN column found.`,
+    };
+  if (!sawQty)
+    return {
+      success: false,
+      error: `Invalid BOM file "${filename}": no Qty column found.`,
+    };
+  return {
+    success: false,
+    error: `Invalid BOM file "${filename}": MPN and Qty are not in the same row.`,
+  };
 };
 
-/** Map each label in the header row to its column index (raw, pre-AI cleanup). */
-const buildHeaderIndexMap = (headerRow: string[]): HeaderIndexMap => {
-  const map: HeaderIndexMap = {};
+// --- Column mapping + projection -------------------------------------------
+
+/**
+ * Build the ordered list of real columns from the header row. A column's index is
+ * its position in the row (the grid preserves leading/middle/trailing blanks), so
+ * every labelled column is kept and repeated labels are disambiguated. Columns
+ * with a blank header (spacers/junk) are dropped — there's no key to store them
+ * under, and their data has no meaning without a label.
+ */
+const buildColumns = (headerRow: string[]): BomColumn[] => {
+  const columns: BomColumn[] = [];
+  const seen = new Map<string, number>();
   headerRow.forEach((cell, index) => {
-    const name = String(cell ?? '')
-      .replace(/\u00a0/g, ' ')
-      .trim();
-    map[name] = index;
+    const name = cell.replace(/\s+/g, ' ').trim();
+    if (!name) return;
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    columns.push({ index, name: count === 1 ? name : `${name} (${count})` });
   });
-  return map;
+  return columns;
 };
 
-/** Ask the model to keep only the real BOM columns from the raw header map. */
-const detectBomColumns = async (headerIndexMap: HeaderIndexMap): Promise<HeaderIndexMap> => {
-  const raw = await converse(
-    { system: HEADER_DETECTION_PROMPT, content: [{ text: JSON.stringify(headerIndexMap) }] },
-    { maxTokens: BOM_DETECT_MAX_TOKENS },
-  );
-  return JSON.parse(raw) as HeaderIndexMap;
-};
-
-/** Project the data rows onto the detected columns, dropping fully-empty rows. */
-const rowsToBom = (rows: string[][], columns: HeaderIndexMap, headerRow: number): BomRow[] => {
-  const maxColumnIndex = Math.max(...Object.values(columns));
-
-  return rows
+/**
+ * Project every data row (header + 1 .. end of file) onto the detected columns.
+ * Reads strictly by column index, so a short row yields null for its missing
+ * trailing cells rather than being dropped; only a fully-empty row is discarded.
+ */
+const projectRows = (
+  rows: string[][],
+  columns: BomColumn[],
+  headerRow: number,
+): BomRow[] =>
+  rows
     .slice(headerRow + 1)
-    .filter((row) => row.length > maxColumnIndex)
     .map((row) => {
       const entry: BomRow = {};
-      for (const [header, columnIndex] of Object.entries(columns)) {
-        const value = row[columnIndex];
-        entry[header] = value !== undefined && value.trim() !== '' ? value.trim() : null;
+      for (const { index, name } of columns) {
+        const value = row[index];
+        entry[name] = value !== undefined && value.trim() !== '' ? value.trim() : null;
       }
       return entry;
     })
     .filter((entry) => Object.values(entry).some((value) => value !== null));
-};
 
 /**
- * Turn an uploaded .csv/.xlsx BOM into structured rows: sample the top rows,
- * locate the header, let the model pick the real columns, then project the data.
+ * Turn an uploaded .csv/.xlsx BOM into structured rows: parse to a grid, find the
+ * header, then project ALL data rows onto the header's columns. Fully deterministic.
  */
 export const extractBom = async (file: UploadedFile): Promise<BomRow[]> => {
-  const csv = await fileToCsv(file);
-  if (!csv.trim()) throw createError(422, `File "${file.originalName}" is empty`);
+  const rows = await fileToRows(file);
+  if (rows.every((row) => row.every((cell) => cell.trim() === ''))) {
+    throw createError(422, `File "${file.originalName}" is empty`);
+  }
 
-  const rows = csv
-    .trim()
-    .split(/\r?\n/)
-    .slice(0, BOM_DETECT_SAMPLE_RECORDS)
-    .map((row) => row.split(','));
-
-  const headerResult = findHeaderRow(rows);
+  const headerResult = findHeaderRow(rows, file.originalName);
   if (!headerResult.success) throw createError(422, headerResult.error);
 
-  const headerIndexMap = buildHeaderIndexMap(rows[headerResult.headerRow] ?? []);
-  const bomColumns = await detectBomColumns(headerIndexMap);
+  const columns = buildColumns(rows[headerResult.headerRow] ?? []);
+  const bom = projectRows(rows, columns, headerResult.headerRow);
 
-  const result = rowsToBom(rows, bomColumns, headerResult.headerRow);
+  // A header with no line items below it isn't a usable BOM — reject rather than
+  // storing an empty extraction.
+  if (bom.length === 0) {
+    throw createError(422, `File "${file.originalName}" has no BOM line items`);
+  }
 
-  return result;
+  return bom;
 };

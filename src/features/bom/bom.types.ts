@@ -12,13 +12,16 @@ export interface UploadedBomFile {
   location: string;
 }
 
-/** Header label -> its column index in the sampled rows. */
-export type HeaderIndexMap = Record<string, number>;
+/** A real BOM column: its position (index) in the row and its (disambiguated) label. */
+export interface BomColumn {
+  index: number;
+  name: string;
+}
 
 /** One extracted BOM line: detected header -> trimmed cell value (null if empty). */
 export type BomRow = Record<string, string | null>;
 
-/** Outcome of locating the BOM header row among the sampled rows. */
+/** Outcome of locating the BOM header row. */
 export type HeaderRowResult =
   | { success: true; headerRow: number }
   | { success: false; error: string };

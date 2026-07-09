@@ -8,8 +8,8 @@ import { createBomService } from './bom.service.js';
  * BOM upload handler for the generic pipeline — a thin adapter over the BOM
  * service (so every BOM DB write goes through the service).
  *
- *  - `process`: AI-parse the file BEFORE upload — validates the format and
- *    returns the extracted BOM (or throws, so a bad file is never stored).
+ *  - `process`: parse the file BEFORE upload — validates the format and returns
+ *    the extracted BOM (or throws, so a bad file is never stored).
  *  - `persist`: after the file is in S3, hand off to the service to record it.
  */
 export const createBomUploadHandler = (db: DbClient): UploadHandler => {

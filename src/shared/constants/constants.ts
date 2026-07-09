@@ -41,15 +41,12 @@ export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
 
-/** Rows sampled from the top for column detection (header + a few data rows). */
-export const BOM_DETECT_SAMPLE_RECORDS = 100;
-
-/** Token cap for the cheap column-detection call. */
-export const BOM_DETECT_MAX_TOKENS = 8000;
-
 // The two anchor columns a valid BOM must expose; used to locate the header row.
 export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];
+
+/** Scan only the first N rows for the header — it's always near the top of a BOM. */
+export const BOM_HEADER_SEARCH_LIMIT = 200;
 
 /** Known header labels per anchor, matched (normalised) to find the header row. */
 export const BOM_HEADER_ALIASES: Record<BomHeaderKey, string[]> = {
@@ -120,9 +117,3 @@ export const BOM_HEADER_ALIASES: Record<BomHeaderKey, string[]> = {
     'qty needed',
   ],
 };
-
-// --- AWS Bedrock (AI) ---
-// Model-agnostic: every model is called through bedrock-runtime Converse.
-export const BEDROCK_REQUEST_TIMEOUT_MS = 120_000;
-
-export const BEDROCK_AI_EMPTY_RESPONSE_CODE = 'AI_EMPTY_RESPONSE';
