@@ -3,8 +3,10 @@ import createError from 'http-errors';
 import { createAuthRepository } from './auth.repository.js';
 import type {
   ConfirmInput,
+  ForgotPasswordInput,
   LoginInput,
   ResendCodeInput,
+  ResetPasswordInput,
   SignupInput,
 } from './auth.schema.js';
 import { createAuthService } from './auth.service.js';
@@ -37,6 +39,18 @@ export const authController = {
   resendCode: async (req: Request, res: Response): Promise<void> => {
     const data: ResendCodeInput = req.body;
     await service(req).resendCode(data);
+    res.status(204).end();
+  },
+
+  forgotPassword: async (req: Request, res: Response): Promise<void> => {
+    const data: ForgotPasswordInput = req.body;
+    await service(req).forgotPassword(data);
+    res.status(204).end();
+  },
+
+  resetPassword: async (req: Request, res: Response): Promise<void> => {
+    const data: ResetPasswordInput = req.body;
+    await service(req).resetPassword(data);
     res.status(204).end();
   },
 

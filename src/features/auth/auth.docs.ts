@@ -3,8 +3,10 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import {
   authTokensSchema,
   confirmSchema,
+  forgotPasswordSchema,
   loginSchema,
   resendCodeSchema,
+  resetPasswordSchema,
   signupResultSchema,
   signupSchema,
 } from './auth.schema.js';
@@ -53,6 +55,34 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       204: { description: 'Code resent (a no-op if the account does not exist)' },
       400: errorResponse('Validation error, or the account is already confirmed'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/forgot-password',
+    tags: ['Auth'],
+    summary: 'Start a password reset (emails a reset code)',
+    request: { body: jsonBody(forgotPasswordSchema) },
+    responses: {
+      204: { description: 'Reset code sent (a no-op if the account does not exist)' },
+      400: errorResponse('Validation error'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/reset-password',
+    tags: ['Auth'],
+    summary: 'Complete a password reset with the emailed code',
+    request: { body: jsonBody(resetPasswordSchema) },
+    responses: {
+      204: { description: 'Password reset' },
+      400: errorResponse('Validation error, invalid/expired code, or weak password'),
       429: errorResponse('Too many attempts (Cognito throttled)'),
       default: errorResponse('Unexpected error'),
     },

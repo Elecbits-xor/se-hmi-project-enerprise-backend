@@ -3,8 +3,10 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { authController } from './auth.controller.js';
 import {
   confirmSchema,
+  forgotPasswordSchema,
   loginSchema,
   resendCodeSchema,
+  resetPasswordSchema,
   signupSchema,
 } from './auth.schema.js';
 
@@ -12,11 +14,13 @@ import {
  * Auth routes (mounted at /api/v1/auth). All public — these are how a user
  * obtains a session in the first place. Each route validates its body first.
  *
- *   POST /signup       { email, password, fullName, orgName }  -> 201 SignupResult
- *   POST /confirm      { email, code }            -> 204
- *   POST /resend-code  { email }                  -> 204  (resend signup code)
- *   POST /login        { email, password }        -> 200 AuthTokens
- *   POST /logout       (Bearer access token)      -> 204  (global sign-out)
+ *   POST /signup           { email, password, fullName, orgName }  -> 201 SignupResult
+ *   POST /confirm          { email, code }               -> 204
+ *   POST /resend-code      { email }                     -> 204  (resend signup code)
+ *   POST /forgot-password  { email }                     -> 204  (email a reset code)
+ *   POST /reset-password   { email, code, newPassword }  -> 204  (set new password)
+ *   POST /login            { email, password }           -> 200 AuthTokens
+ *   POST /logout           (Bearer access token)         -> 204  (global sign-out)
  */
 export const authRoutes = Router();
 
@@ -26,6 +30,16 @@ authRoutes.post(
   '/resend-code',
   validateBody(resendCodeSchema),
   authController.resendCode,
+);
+authRoutes.post(
+  '/forgot-password',
+  validateBody(forgotPasswordSchema),
+  authController.forgotPassword,
+);
+authRoutes.post(
+  '/reset-password',
+  validateBody(resetPasswordSchema),
+  authController.resetPassword,
 );
 authRoutes.post('/login', validateBody(loginSchema), authController.login);
 authRoutes.post('/logout', authController.logout);

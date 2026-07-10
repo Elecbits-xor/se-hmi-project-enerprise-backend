@@ -1,6 +1,8 @@
 import createError from 'http-errors';
 import {
+  cognitoConfirmForgotPassword,
   cognitoConfirmSignUp,
+  cognitoForgotPassword,
   cognitoLogin,
   cognitoLogout,
   cognitoResendConfirmationCode,
@@ -10,8 +12,10 @@ import type { AuthRepository } from './auth.repository.js';
 import type { AuthTokens, SignupResult } from './auth.types.js';
 import type {
   ConfirmInput,
+  ForgotPasswordInput,
   LoginInput,
   ResendCodeInput,
+  ResetPasswordInput,
   SignupInput,
 } from './auth.schema.js';
 
@@ -87,6 +91,20 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     await cognitoResendConfirmationCode(input.email);
   };
 
+  /** Start a password reset — Cognito emails a reset code. */
+  const forgotPassword = async (input: ForgotPasswordInput): Promise<void> => {
+    await cognitoForgotPassword(input.email);
+  };
+
+  /** Complete a password reset with the emailed code and a new password. */
+  const resetPassword = async (input: ResetPasswordInput): Promise<void> => {
+    await cognitoConfirmForgotPassword({
+      email: input.email,
+      code: input.code,
+      newPassword: input.newPassword,
+    });
+  };
+
   /** Exchange email/password for Cognito tokens. */
   const login = async (input: LoginInput): Promise<AuthTokens> => {
     const r = await cognitoLogin(input.email, input.password);
@@ -104,7 +122,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     await cognitoLogout(accessToken);
   };
 
-  return { signup, confirm, resendCode, login, logout };
+  return { signup, confirm, resendCode, forgotPassword, resetPassword, login, logout };
 };
 
 export type AuthService = ReturnType<typeof createAuthService>;

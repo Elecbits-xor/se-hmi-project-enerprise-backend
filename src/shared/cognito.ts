@@ -1,7 +1,9 @@
 import { createHmac } from 'node:crypto';
 import {
   CognitoIdentityProviderClient,
+  ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
+  ForgotPasswordCommand,
   GlobalSignOutCommand,
   InitiateAuthCommand,
   ResendConfirmationCodeCommand,
@@ -114,6 +116,48 @@ export const cognitoResendConfirmationCode = async (email: string): Promise<void
     );
   } catch (err) {
     if ((err as { name?: string }).name === 'UserNotFoundException') return;
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Start a password reset: Cognito emails a reset code to the user. Public, so a
+ * missing user is a silent success (no email enumeration); Cognito throttles abuse.
+ */
+export const cognitoForgotPassword = async (email: string): Promise<void> => {
+  const hash = secretHash(email);
+  try {
+    await cognito.send(
+      new ForgotPasswordCommand({
+        ClientId: env.cognito.clientId,
+        Username: email,
+        ...(hash ? { SecretHash: hash } : {}),
+      }),
+    );
+  } catch (err) {
+    if ((err as { name?: string }).name === 'UserNotFoundException') return;
+    throw mapCognitoError(err);
+  }
+};
+
+/** Complete a password reset with the emailed code and a new password. */
+export const cognitoConfirmForgotPassword = async (input: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<void> => {
+  const hash = secretHash(input.email);
+  try {
+    await cognito.send(
+      new ConfirmForgotPasswordCommand({
+        ClientId: env.cognito.clientId,
+        Username: input.email,
+        ConfirmationCode: input.code,
+        Password: input.newPassword,
+        ...(hash ? { SecretHash: hash } : {}),
+      }),
+    );
+  } catch (err) {
     throw mapCognitoError(err);
   }
 };

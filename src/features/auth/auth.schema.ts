@@ -26,6 +26,17 @@ export const resendCodeSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+
+export const resetPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  code: z.string().trim().min(1).max(64),
+  // Cognito enforces the real policy; this is a cheap first gate (as in signup).
+  newPassword: z.string().min(8).max(256),
+});
+
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(256),
@@ -34,6 +45,8 @@ export const loginSchema = z.object({
 export type SignupInput = z.infer<typeof signupSchema>;
 export type ConfirmInput = z.infer<typeof confirmSchema>;
 export type ResendCodeInput = z.infer<typeof resendCodeSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 
 // --- Response schemas -------------------------------------------------------
