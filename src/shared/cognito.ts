@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import {
+  ChangePasswordCommand,
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
@@ -190,6 +191,33 @@ export const cognitoLogin = async (
     throw createError(400, 'Additional authentication step required');
   }
   return res.AuthenticationResult;
+};
+
+/**
+ * Change the caller's password using their access token and current password.
+ * The token is already verified by `authenticate`, so a NotAuthorized here means
+ * the supplied current password is wrong (not an invalid session) — map it to a
+ * clear 400 rather than the generic 401.
+ */
+export const cognitoChangePassword = async (input: {
+  accessToken: string;
+  previousPassword: string;
+  proposedPassword: string;
+}): Promise<void> => {
+  try {
+    await cognito.send(
+      new ChangePasswordCommand({
+        AccessToken: input.accessToken,
+        PreviousPassword: input.previousPassword,
+        ProposedPassword: input.proposedPassword,
+      }),
+    );
+  } catch (err) {
+    if ((err as { name?: string }).name === 'NotAuthorizedException') {
+      throw createError(400, 'Current password is incorrect');
+    }
+    throw mapCognitoError(err);
+  }
 };
 
 /**

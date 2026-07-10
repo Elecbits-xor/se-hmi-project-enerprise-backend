@@ -1,7 +1,8 @@
 import type { Request, Response } from 'express';
-import createError from 'http-errors';
+import { bearerToken } from '../../shared/helpers/helpers.js';
 import { createAuthRepository } from './auth.repository.js';
 import type {
+  ChangePasswordInput,
   ConfirmInput,
   ForgotPasswordInput,
   LoginInput,
@@ -62,11 +63,15 @@ export const authController = {
 
   logout: async (req: Request, res: Response): Promise<void> => {
     // Global sign-out needs the raw access token, so read it from the header.
-    const header = req.headers.authorization;
-    if (!header?.startsWith('Bearer ')) {
-      throw createError(401, 'Missing or malformed Authorization header');
-    }
-    await service(req).logout(header.slice('Bearer '.length).trim());
+    await service(req).logout(bearerToken(req));
+    res.status(204).end();
+  },
+
+  changePassword: async (req: Request, res: Response): Promise<void> => {
+    // Cognito changes the password against the raw access token (verified by the
+    // `authenticate` middleware on this route).
+    const data: ChangePasswordInput = req.body;
+    await service(req).changePassword(bearerToken(req), data);
     res.status(204).end();
   },
 };

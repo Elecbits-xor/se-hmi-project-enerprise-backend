@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import {
   authTokensSchema,
+  changePasswordSchema,
   confirmSchema,
   forgotPasswordSchema,
   loginSchema,
@@ -113,6 +114,24 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       204: { description: 'Signed out' },
       401: errorResponse('Missing or malformed Authorization header'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/change-password',
+    tags: ['Auth'],
+    summary: 'Change password (authenticated, with current password)',
+    security: [{ bearerAuth: [] }],
+    request: { body: jsonBody(changePasswordSchema) },
+    responses: {
+      204: { description: 'Password changed' },
+      400: errorResponse(
+        'Validation error, wrong current password, or weak new password',
+      ),
+      401: errorResponse('Missing, malformed, or invalid access token'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
       default: errorResponse('Unexpected error'),
     },
   });

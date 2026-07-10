@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import {
+  cognitoChangePassword,
   cognitoConfirmForgotPassword,
   cognitoConfirmSignUp,
   cognitoForgotPassword,
@@ -11,6 +12,7 @@ import {
 import type { AuthRepository } from './auth.repository.js';
 import type { AuthTokens, SignupResult } from './auth.types.js';
 import type {
+  ChangePasswordInput,
   ConfirmInput,
   ForgotPasswordInput,
   LoginInput,
@@ -122,7 +124,28 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     await cognitoLogout(accessToken);
   };
 
-  return { signup, confirm, resendCode, forgotPassword, resetPassword, login, logout };
+  /** Change the caller's password (authenticated; verifies the current password). */
+  const changePassword = async (
+    accessToken: string,
+    input: ChangePasswordInput,
+  ): Promise<void> => {
+    await cognitoChangePassword({
+      accessToken,
+      previousPassword: input.currentPassword,
+      proposedPassword: input.newPassword,
+    });
+  };
+
+  return {
+    signup,
+    confirm,
+    resendCode,
+    forgotPassword,
+    resetPassword,
+    login,
+    logout,
+    changePassword,
+  };
 };
 
 export type AuthService = ReturnType<typeof createAuthService>;

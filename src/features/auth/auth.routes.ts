@@ -1,7 +1,9 @@
 import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { authController } from './auth.controller.js';
 import {
+  changePasswordSchema,
   confirmSchema,
   forgotPasswordSchema,
   loginSchema,
@@ -21,6 +23,7 @@ import {
  *   POST /reset-password   { email, code, newPassword }  -> 204  (set new password)
  *   POST /login            { email, password }           -> 200 AuthTokens
  *   POST /logout           (Bearer access token)         -> 204  (global sign-out)
+ *   POST /change-password  { currentPassword, newPassword } (Bearer) -> 204
  */
 export const authRoutes = Router();
 
@@ -43,3 +46,9 @@ authRoutes.post(
 );
 authRoutes.post('/login', validateBody(loginSchema), authController.login);
 authRoutes.post('/logout', authController.logout);
+authRoutes.post(
+  '/change-password',
+  authenticate,
+  validateBody(changePasswordSchema),
+  authController.changePassword,
+);

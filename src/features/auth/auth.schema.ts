@@ -37,6 +37,11 @@ export const resetPasswordSchema = z.object({
   newPassword: z.string().min(8).max(256),
 });
 
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z.string().min(8).max(256),
+});
+
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(256),
@@ -47,6 +52,7 @@ export type ConfirmInput = z.infer<typeof confirmSchema>;
 export type ResendCodeInput = z.infer<typeof resendCodeSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 
 // --- Response schemas -------------------------------------------------------
