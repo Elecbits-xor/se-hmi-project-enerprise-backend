@@ -4,6 +4,7 @@ import {
   authTokensSchema,
   confirmSchema,
   loginSchema,
+  resendCodeSchema,
   signupResultSchema,
   signupSchema,
 } from './auth.schema.js';
@@ -38,6 +39,20 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       204: { description: 'Confirmed' },
       400: errorResponse('Validation error, or invalid/expired code'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/resend-code',
+    tags: ['Auth'],
+    summary: 'Resend the signup confirmation code',
+    request: { body: jsonBody(resendCodeSchema) },
+    responses: {
+      204: { description: 'Code resent (a no-op if the account does not exist)' },
+      400: errorResponse('Validation error, or the account is already confirmed'),
       429: errorResponse('Too many attempts (Cognito throttled)'),
       default: errorResponse('Unexpected error'),
     },

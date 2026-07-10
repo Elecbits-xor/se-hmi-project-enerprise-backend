@@ -22,6 +22,10 @@ export const confirmSchema = z.object({
   code: z.string().trim().min(1).max(64),
 });
 
+export const resendCodeSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(256),
@@ -29,6 +33,7 @@ export const loginSchema = z.object({
 
 export type SignupInput = z.infer<typeof signupSchema>;
 export type ConfirmInput = z.infer<typeof confirmSchema>;
+export type ResendCodeInput = z.infer<typeof resendCodeSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 
 // --- Response schemas -------------------------------------------------------

@@ -3,11 +3,17 @@ import {
   cognitoConfirmSignUp,
   cognitoLogin,
   cognitoLogout,
+  cognitoResendConfirmationCode,
   cognitoSignUp,
 } from '../../shared/cognito.js';
 import type { AuthRepository } from './auth.repository.js';
 import type { AuthTokens, SignupResult } from './auth.types.js';
-import type { ConfirmInput, LoginInput, SignupInput } from './auth.schema.js';
+import type {
+  ConfirmInput,
+  LoginInput,
+  ResendCodeInput,
+  SignupInput,
+} from './auth.schema.js';
 
 /** Normalise an organization name into its unique slug (lowercase, hyphenated). */
 const slugify = (name: string): string =>
@@ -76,6 +82,11 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     await repo.markEmailVerified(input.email);
   };
 
+  /** Resend the signup confirmation code to an unconfirmed user's email. */
+  const resendCode = async (input: ResendCodeInput): Promise<void> => {
+    await cognitoResendConfirmationCode(input.email);
+  };
+
   /** Exchange email/password for Cognito tokens. */
   const login = async (input: LoginInput): Promise<AuthTokens> => {
     const r = await cognitoLogin(input.email, input.password);
@@ -93,7 +104,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     await cognitoLogout(accessToken);
   };
 
-  return { signup, confirm, login, logout };
+  return { signup, confirm, resendCode, login, logout };
 };
 
 export type AuthService = ReturnType<typeof createAuthService>;

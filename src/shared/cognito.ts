@@ -4,6 +4,7 @@ import {
   ConfirmSignUpCommand,
   GlobalSignOutCommand,
   InitiateAuthCommand,
+  ResendConfirmationCodeCommand,
   SignUpCommand,
   type AuthenticationResultType,
 } from '@aws-sdk/client-cognito-identity-provider';
@@ -91,6 +92,28 @@ export const cognitoConfirmSignUp = async (
       }),
     );
   } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Resend the signup confirmation code to an unconfirmed user's email. This route
+ * is public, so we never reveal whether an account exists: a missing user is a
+ * silent success (prevents email enumeration). Cognito throttles abuse itself
+ * (LimitExceeded/TooManyRequests -> 429).
+ */
+export const cognitoResendConfirmationCode = async (email: string): Promise<void> => {
+  const hash = secretHash(email);
+  try {
+    await cognito.send(
+      new ResendConfirmationCodeCommand({
+        ClientId: env.cognito.clientId,
+        Username: email,
+        ...(hash ? { SecretHash: hash } : {}),
+      }),
+    );
+  } catch (err) {
+    if ((err as { name?: string }).name === 'UserNotFoundException') return;
     throw mapCognitoError(err);
   }
 };

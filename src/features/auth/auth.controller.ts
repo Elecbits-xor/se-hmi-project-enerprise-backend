@@ -1,7 +1,12 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { createAuthRepository } from './auth.repository.js';
-import type { ConfirmInput, LoginInput, SignupInput } from './auth.schema.js';
+import type {
+  ConfirmInput,
+  LoginInput,
+  ResendCodeInput,
+  SignupInput,
+} from './auth.schema.js';
 import { createAuthService } from './auth.service.js';
 
 /**
@@ -26,6 +31,12 @@ export const authController = {
   confirm: async (req: Request, res: Response): Promise<void> => {
     const data: ConfirmInput = req.body;
     await service(req).confirm(data);
+    res.status(204).end();
+  },
+
+  resendCode: async (req: Request, res: Response): Promise<void> => {
+    const data: ResendCodeInput = req.body;
+    await service(req).resendCode(data);
     res.status(204).end();
   },
 
