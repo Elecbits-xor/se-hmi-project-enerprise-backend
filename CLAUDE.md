@@ -19,7 +19,10 @@ unless a maintainer explicitly overrides. When in doubt, **match the surrounding
    or `pg` anywhere except `src/db/client.ts` and the repository layer. See §4.
 5. **Read `process.env` only in `src/config/env.ts`.** Everything else imports `env`.
 6. **No `console.*` in application code.** Use the logger (§6). CLI scripts in
-   `src/scripts/` are the only exception.
+   `src/scripts/` are the only exception. **Add logs wherever they'd help** operate
+   or debug the system — notable events, external calls, recovered errors, unusual
+   branches. Prefer `req.log` in request flow, keep them structured and secret-free,
+   and pick the level deliberately (§6). When in doubt, log it.
 7. **It must typecheck.** `npm run typecheck` passes before you call something done.
    `strict` is on, including `noUnusedLocals`/`noUnusedParameters`.
 8. **Never commit secrets.** No real credentials in code, `.env.example`, or comments.
