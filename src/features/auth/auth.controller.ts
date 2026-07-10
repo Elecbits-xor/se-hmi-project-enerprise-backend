@@ -6,6 +6,7 @@ import type {
   ConfirmInput,
   ForgotPasswordInput,
   LoginInput,
+  RefreshInput,
   ResendCodeInput,
   ResetPasswordInput,
   SignupInput,
@@ -58,6 +59,12 @@ export const authController = {
   login: async (req: Request, res: Response): Promise<void> => {
     const data: LoginInput = req.body;
     const tokens = await service(req).login(data);
+    res.json(tokens);
+  },
+
+  refresh: async (req: Request, res: Response): Promise<void> => {
+    const data: RefreshInput = req.body;
+    const tokens = await service(req).refresh(data);
     res.json(tokens);
   },
 

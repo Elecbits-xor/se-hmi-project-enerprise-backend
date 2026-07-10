@@ -194,6 +194,38 @@ export const cognitoLogin = async (
 };
 
 /**
+ * Exchange a refresh token for a fresh access/ID token (REFRESH_TOKEN_AUTH).
+ * Cognito reuses the same refresh token (it isn't re-issued here), so the client
+ * keeps the one it has. An expired/revoked token maps to a clear 401.
+ *
+ * Note: this uses no SECRET_HASH — it requires the username, which a bare refresh
+ * token doesn't carry, so refresh assumes a public app client (this app's default).
+ */
+export const cognitoRefresh = async (
+  refreshToken: string,
+): Promise<AuthenticationResultType> => {
+  let res;
+  try {
+    res = await cognito.send(
+      new InitiateAuthCommand({
+        ClientId: env.cognito.clientId,
+        AuthFlow: 'REFRESH_TOKEN_AUTH',
+        AuthParameters: { REFRESH_TOKEN: refreshToken },
+      }),
+    );
+  } catch (err) {
+    if ((err as { name?: string }).name === 'NotAuthorizedException') {
+      throw createError(401, 'Invalid or expired refresh token');
+    }
+    throw mapCognitoError(err);
+  }
+  if (!res.AuthenticationResult) {
+    throw createError(401, 'Invalid or expired refresh token');
+  }
+  return res.AuthenticationResult;
+};
+
+/**
  * Change the caller's password using their access token and current password.
  * The token is already verified by `authenticate`, so a NotAuthorized here means
  * the supplied current password is wrong (not an invalid session) — map it to a

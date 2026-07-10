@@ -6,6 +6,7 @@ import {
   confirmSchema,
   forgotPasswordSchema,
   loginSchema,
+  refreshSchema,
   resendCodeSchema,
   resetPasswordSchema,
   signupResultSchema,
@@ -100,6 +101,21 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Validation error, or an extra auth step is required'),
       401: errorResponse('Incorrect email or password'),
       403: errorResponse('Email not confirmed'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/refresh',
+    tags: ['Auth'],
+    summary: 'Exchange a refresh token for new tokens',
+    request: { body: jsonBody(refreshSchema) },
+    responses: {
+      200: jsonResponse('Tokens', authTokensSchema),
+      400: errorResponse('Validation error'),
+      401: errorResponse('Invalid or expired refresh token'),
       429: errorResponse('Too many attempts (Cognito throttled)'),
       default: errorResponse('Unexpected error'),
     },

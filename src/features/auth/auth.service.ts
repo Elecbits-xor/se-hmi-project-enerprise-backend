@@ -6,6 +6,7 @@ import {
   cognitoForgotPassword,
   cognitoLogin,
   cognitoLogout,
+  cognitoRefresh,
   cognitoResendConfirmationCode,
   cognitoSignUp,
 } from '../../shared/cognito.js';
@@ -16,6 +17,7 @@ import type {
   ConfirmInput,
   ForgotPasswordInput,
   LoginInput,
+  RefreshInput,
   ResendCodeInput,
   ResetPasswordInput,
   SignupInput,
@@ -119,6 +121,22 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     };
   };
 
+  /**
+   * Exchange a refresh token for a fresh access/ID token. Cognito doesn't re-issue
+   * the refresh token here, so the response's `refreshToken` is usually absent and
+   * the client keeps its existing one.
+   */
+  const refresh = async (input: RefreshInput): Promise<AuthTokens> => {
+    const r = await cognitoRefresh(input.refreshToken);
+    return {
+      accessToken: r.AccessToken ?? '',
+      idToken: r.IdToken ?? '',
+      refreshToken: r.RefreshToken,
+      expiresIn: r.ExpiresIn ?? 0,
+      tokenType: r.TokenType ?? 'Bearer',
+    };
+  };
+
   /** Global sign-out: revoke the caller's refresh tokens via their access token. */
   const logout = async (accessToken: string): Promise<void> => {
     await cognitoLogout(accessToken);
@@ -143,6 +161,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     forgotPassword,
     resetPassword,
     login,
+    refresh,
     logout,
     changePassword,
   };
