@@ -12,6 +12,8 @@ export const bomFileSchema = z
     filetype: z.string(),
     filelocation: z.string(),
     filekey: z.string(),
+    // Short-lived presigned S3 GET URL for the original file, minted per request.
+    presignedUrl: z.string().url(),
     extractedBom: z.unknown(),
     updatedBom: z.unknown(),
     createdAt: z.string().datetime(),

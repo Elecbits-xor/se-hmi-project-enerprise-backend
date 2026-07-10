@@ -1,4 +1,10 @@
-import { DeleteObjectsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import createError from 'http-errors';
 import { env } from '../config/env.js';
@@ -44,6 +50,26 @@ export const putObject = async (input: {
   // special characters produce a valid URL.
   const encodedKey = input.key.split('/').map(encodeURIComponent).join('/');
   return `https://${bucket}.s3.${env.s3.region}.amazonaws.com/${encodedKey}`;
+};
+
+// A download link is minted fresh on each request, so it only needs to outlive
+// the round-trip to the client and the click that follows.
+const DOWNLOAD_URL_TTL_SECONDS = 300;
+
+/**
+ * Presign a time-limited GET URL for a private object. The signature *is* the
+ * authorization, so the URL must never be stored — it's generated per request and
+ * expires quickly. The route that calls this still enforces auth + org ownership
+ * before minting it.
+ */
+export const presignGetUrl = async (
+  key: string,
+  expiresIn: number = DOWNLOAD_URL_TTL_SECONDS,
+): Promise<string> => {
+  const bucket = requireBucket();
+  return getSignedUrl(client!, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+    expiresIn,
+  });
 };
 
 /** Delete objects by key. S3 DeleteObjects handles up to 1000 keys per call. */

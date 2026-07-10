@@ -5,14 +5,18 @@ import type { BomFile, UploadedBomFile } from './bom.types.js';
  * Row -> response DTO mappers for BOM files. Pure functions, no I/O — the one place
  * a bom_files row becomes an API shape. The GET endpoint returns the full file;
  * the upload pipeline returns just the stored-file details.
+ *
+ * `presignedUrl` is a presigned S3 URL the service mints (async I/O) and passes in,
+ * so the mapper itself stays pure.
  */
-export const toBomFile = (row: BomFileRow): BomFile => ({
+export const toBomFile = (row: BomFileRow, presignedUrl: string): BomFile => ({
   id: row.id,
   orgId: row.orgId,
   filename: row.filename,
   filetype: row.filetype,
   filelocation: row.filelocation,
   filekey: row.filekey,
+  presignedUrl,
   extractedBom: row.extractedBom,
   updatedBom: row.updatedBom,
   createdAt: row.createdAt.toISOString(),

@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import { presignGetUrl } from '../../shared/s3.js';
 import { toBomFile, toUploadedBomFile } from './bom.dto.js';
 import type { BomRepository } from './bom.repository.js';
 import type { BomFile, UploadedBomFile } from './bom.types.js';
@@ -35,7 +36,7 @@ export const createBomService = (deps: { repo: BomRepository }) => {
   const getBomFile = async (orgId: string, id: string): Promise<BomFile> => {
     const record = await repo.findById(orgId, id);
     if (!record) throw createError(404, 'BOM file not found');
-    return toBomFile(record);
+    return toBomFile(record, await presignGetUrl(record.filekey));
   };
 
   /** Save the client's edited BOM into `updated_bom`. */
@@ -46,7 +47,7 @@ export const createBomService = (deps: { repo: BomRepository }) => {
   ): Promise<BomFile> => {
     const record = await repo.updateUpdatedBom(orgId, id, updatedBom);
     if (!record) throw createError(404, 'BOM file not found');
-    return toBomFile(record);
+    return toBomFile(record, await presignGetUrl(record.filekey));
   };
 
   /** Remove BOM records for deleted S3 keys (called by the delete pipeline). */
