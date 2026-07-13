@@ -57,6 +57,13 @@
       "when": 1783323410111,
       "tag": "0007_add-cs-projects",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1783940869572,
+      "tag": "0008_add-component-sourcing-tables",
+      "breakpoints": true
     }
   ]
 }

@@ -41,6 +41,20 @@ export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
 
+// Enrichment lifecycle of a BOM line — also its work-queue state (a worker claims
+// 'pending' rows, moves them to 'fetching', then settles them). Fixed, small set,
+// so it's a real DB enum (unlike supplier_offers.source, which stays open TEXT).
+export const ENRICHMENT_STATUSES = [
+  'pending', // queued, not yet claimed
+  'fetching', // a worker owns it right now
+  'sourced', // confirmed + priced; component_id is set
+  'no_source', // no provider has this MPN (fake/typo) — don't retry
+  'failed', // transient error (API down/timeout) — safe to retry
+] as const;
+export type EnrichmentStatus = (typeof ENRICHMENT_STATUSES)[number];
+
+export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = 'pending';
+
 // The two anchor columns a valid BOM must expose; used to locate the header row.
 export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];

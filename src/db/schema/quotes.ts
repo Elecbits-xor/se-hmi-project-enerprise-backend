@@ -1,0 +1,207 @@
+import { sql } from 'drizzle-orm';
+import {
+  type AnyPgColumn,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { DEFAULT_ENRICHMENT_STATUS } from '../../shared/constants/constants.js';
+import { bomFiles } from './bom.js';
+import { components } from './components.js';
+import { enrichmentStatus } from './enums.js';
+import { organizations } from './identity.js';
+import { csProjects } from './projects.js';
+
+/**
+ * The quoting flow: a parsed BOM line -> the quote line that records its choice ->
+ * the frozen candidate offers it chose from. bom_quote_lines and bom_quote_offers
+ * form a circular FK pair (line points at the winning offer; offer points back at
+ * its line), so they live together here.
+ */
+
+/**
+ * bom_line_items — one parsed row of an uploaded BOM.
+ *
+ * The join between a BOM and the global catalog: each line carries the MPN exactly
+ * as typed (`raw_mpn`, always kept so an unresolved line stays visible/editable on
+ * the quote screen) and, once a source confirms the part is real, a FK to the
+ * shared `components` row. A fake / not-found MPN keeps `component_id = NULL` and is
+ * never promoted to `components`.
+ *
+ * Anchored on the BOM FILE, not the project (a project has many files). org_id and
+ * project_id are denormalized from bom_files so tenant-scoped and per-project
+ * progress queries don't have to join up through the file every time.
+ *
+ * enrichment_status is the line's lifecycle state and IS the work queue — a worker
+ * claims `pending` rows (SELECT ... FOR UPDATE SKIP LOCKED), flips them to
+ * `fetching`, and settles them:
+ *   pending    — queued, not yet claimed (freshly materialized, or awaiting retry)
+ *   fetching   — a worker owns it right now (lets a crash-safety sweep reclaim stale ones)
+ *   sourced    — a source confirmed + priced it; component_id is set
+ *   no_source  — every source returned a definitive "no such part" (fake/typo) — don't retry
+ *   failed     — a transient error (API down/timeout); `error` holds why — safe to retry
+ * `last_enriched_at` is set on every terminal outcome, so it doubles as the
+ * freshness anchor and the retry gate (don't re-hit APIs within a TTL).
+ */
+export const bomLineItems = pgTable(
+  'bom_line_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    bomFileId: uuid('bom_file_id')
+      .notNull()
+      .references(() => bomFiles.id, { onDelete: 'cascade' }),
+
+    // Denormalized from bom_files for cheap scoping / progress counts.
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => csProjects.id, {
+      onDelete: 'set null',
+    }),
+
+    // NULL until a source confirms the MPN is a real part.
+    componentId: uuid('component_id').references(() => components.id, {
+      onDelete: 'set null',
+    }),
+
+    rawMpn: text('raw_mpn').notNull(), // MPN as typed on the BOM — kept regardless of match
+    manufacturerHint: text('manufacturer_hint'), // optional maker from the BOM, disambiguates same-MPN parts
+    descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
+    quantity: integer('quantity'), // quantity required for this line - from the BOM file
+
+    // Enrichment lifecycle + work-queue state (see header). A DB enum — the set is
+    // fixed: pending | fetching | sourced | no_source | failed.
+    enrichmentStatus: enrichmentStatus('enrichment_status')
+      .notNull()
+      .default(DEFAULT_ENRICHMENT_STATUS),
+    error: text('error'), // failure reason when enrichment_status = 'failed'
+    lastEnrichedAt: timestamp('last_enriched_at', { withTimezone: true }), // freshness + retry gate
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_bom_line_items_file').on(t.bomFileId),
+    index('idx_bom_line_items_component').on(t.componentId),
+    index('idx_bom_line_items_org').on(t.orgId),
+    // Progress rollups on the quotations screen: count lines by status per project.
+    index('idx_bom_line_items_project_status').on(t.projectId, t.enrichmentStatus),
+    // Worker claim scan: partial index over just the queue (pending rows), so it
+    // stays tiny as lines settle out of 'pending'.
+    index('idx_bom_line_items_claim')
+      .on(t.createdAt)
+      .where(sql`${t.enrichmentStatus} = 'pending'`),
+  ],
+);
+
+/**
+ * bom_quote_lines — the connecting row for one BOM line inside a quote.
+ *
+ * It holds the line's CHOICE, not the price data: the candidate offers (frozen
+ * API/vendor data) live in bom_quote_offers, one row each, and this row points at
+ * the winner via `selected_offer_id`. Keeping selection as a single FK here (rather
+ * than an `is_selected` flag on every offer) means "pick supplier X" is one UPDATE
+ * of one column — exactly-one-selected is structural, no flip-two-rows race.
+ *
+ * `selected_offer_id` and bom_quote_offers.quote_line_id form a circular FK pair —
+ * set null on delete so removing an offer never blocks the line.
+ */
+export const bomQuoteLines = pgTable(
+  'bom_quote_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // Which BOM line is being quoted.
+    bomLineItemId: uuid('bom_line_item_id')
+      .notNull()
+      .references(() => bomLineItems.id, { onDelete: 'cascade' }),
+
+    // Denormalized for tenant-scoped reads without joining up through the line.
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+
+    // The chosen offer. Circular FK -> bom_quote_offers.id; set null so deleting an
+    // offer clears the pick rather than blocking it.
+    selectedOfferId: uuid('selected_offer_id').references(
+      (): AnyPgColumn => bomQuoteOffers.id,
+      { onDelete: 'set null' },
+    ),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_bom_quote_lines_line').on(t.bomLineItemId),
+    index('idx_bom_quote_lines_org').on(t.orgId),
+  ],
+);
+
+/**
+ * bom_quote_offers — one frozen candidate offer on a quoted BOM line.
+ *
+ * This is an IMMUTABLE snapshot: the exact price/stock/lead a source showed at
+ * quote time, copied in (not referenced). supplier_offers is a 5-day cache that
+ * gets overwritten, so the quote can't read from it — it must carry its own values,
+ * which is what lets an old project keep its original pricing forever.
+ *
+ * One row per candidate (a supplier or a vendor). The parent bom_quote_lines row
+ * points at the winner via selected_offer_id — selection is NOT stored here.
+ *
+ * `quote_line_id` and bom_quote_lines.selected_offer_id form a circular FK pair;
+ * the reference return type is annotated AnyPgColumn to break the type cycle.
+ */
+export const bomQuoteOffers = pgTable(
+  'bom_quote_offers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // The quote line this offer is a candidate for. Circular FK — cascade so a
+    // line's offers are removed with it.
+    quoteLineId: uuid('quote_line_id')
+      .notNull()
+      .references((): AnyPgColumn => bomQuoteLines.id, { onDelete: 'cascade' }),
+
+    // Denormalized for tenant-scoped reads.
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+
+    // Which part, and where the offer came from. TEXT source (open set) covers both
+    // worlds: 'digikey' | 'mouser' | 'arrow' | 'lcsc' | 'vendor'.
+    componentId: uuid('component_id')
+      .notNull()
+      .references(() => components.id, { onDelete: 'restrict' }),
+    source: text('source').notNull(),
+    // Provenance back to the live row it was snapshotted from (a supplier_offers or
+    // vendor_quote id). Nullable — that row may be gone/refreshed later; the frozen
+    // values below are the source of truth regardless.
+    sourceRefId: uuid('source_ref_id'),
+
+    // Frozen pricing at the quoted quantity.
+    quantity: integer('quantity').notNull(), // qty this offer was priced for
+    currency: text('currency'),
+    unitPrice: numeric('unit_price'), // per-unit at the applicable break
+    priceBreaks: jsonb('price_breaks'), // full tier table as shown, frozen
+
+    // Frozen availability, so the comparison is reproducible later.
+    stock: integer('stock'),
+    moq: integer('moq'),
+    leadTimeDays: integer('lead_time_days'),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_bom_quote_offers_line').on(t.quoteLineId),
+    // Cheapest-first within a line (the auto-select / comparison query).
+    index('idx_bom_quote_offers_line_price').on(t.quoteLineId, t.unitPrice),
+    index('idx_bom_quote_offers_component').on(t.componentId),
+    index('idx_bom_quote_offers_org').on(t.orgId),
+  ],
+);

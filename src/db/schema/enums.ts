@@ -1,5 +1,6 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
+  ENRICHMENT_STATUSES,
   INVITATION_STATUSES,
   RELATIONSHIP_STATUSES,
   ROLES,
@@ -12,3 +13,4 @@ import {
 export const roleType = pgEnum('role_type', ROLES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
+export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
