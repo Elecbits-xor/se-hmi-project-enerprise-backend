@@ -26,7 +26,17 @@ export const bomFileSchema = z
  * require an array of objects — never a scalar, null, or bare object.
  */
 export const updateBomSchema = z.object({
-  updatedBom: z.array(z.record(z.string(), z.unknown())),
+  updatedBom: z.array(
+    z.object({
+      mpn: z.string(),
+      quantity: z.number().positive(),
+      description: z.string().optional(),
+      manufacturer: z.string().optional(),
+      make: z.string().optional(),
+      designator: z.string().optional(),
+      comment: z.string().optional(),
+    }),
+  ),
 });
 
 export type UpdateBomInput = z.infer<typeof updateBomSchema>;
