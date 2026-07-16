@@ -1,10 +1,15 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { bomFiles, csProjects } from '../../db/schema/index.js';
+import { bomFiles, bomLineItems, csProjects } from '../../db/schema/index.js';
+import type { UpdateBomInput } from '../bom/bom.schema.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof csProjects.$inferSelect;
+
+/** A row of `bom_files.updated_bom` — the frontend-normalized BOM (validated by
+ *  updateBomSchema): fixed keys regardless of the original file's column labels. */
+type UpdatedBomRow = UpdateBomInput['updatedBom'][number];
 
 export const createComponentSourcingRepository = (db: DbClient) => ({
   /**
@@ -34,7 +39,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
             isNull(bomFiles.projectId),
           ),
         )
-        .returning({ id: bomFiles.id });
+        .returning({ id: bomFiles.id, updatedBom: bomFiles.updatedBom });
 
       if (linked.length !== uniqueIds.length) {
         throw createError(
@@ -42,6 +47,39 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
           'One or more BOM files were not found or are already linked to a project',
           { code: 'BOM_NOT_LINKABLE' },
         );
+      }
+
+      // Materialize the enrichment queue in the SAME transaction: one pending
+      // bom_line_item per BOM line, so a created project always has its queue.
+      // updated_bom (returned by the link-update above) is the frontend-normalized
+      // BOM (validated by updateBomSchema): an array of
+      // { mpn, quantity, manufacturer?, description?, ... }.
+      const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
+      for (const bom of linked) {
+        const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
+        for (const row of rows) {
+          const rawMpn = row.mpn.trim();
+          const quantity = Math.round(row.quantity);
+          // A line needs a real MPN and a positive quantity to be quotable — skip
+          // anything else rather than queue an unsourceable row.
+          if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
+            continue;
+          }
+
+          lineRows.push({
+            bomFileId: bom.id,
+            orgId: values.orgId,
+            projectId: project.id,
+            rawMpn,
+            quantity,
+            manufacturerHint: row.manufacturer?.trim() || undefined,
+            descriptionHint: row.description?.trim() || undefined,
+          });
+        }
+      }
+
+      if (lineRows.length > 0) {
+        await tx.orm.insert(bomLineItems).values(lineRows);
       }
 
       return project;
