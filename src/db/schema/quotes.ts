@@ -13,7 +13,7 @@ import {
 import { DEFAULT_ENRICHMENT_STATUS } from '../../shared/constants/constants.js';
 import { bomFiles } from './bom.js';
 import { components } from './components.js';
-import { enrichmentStatus } from './enums.js';
+import { enrichmentStatus, offerReason } from './enums.js';
 import { organizations } from './identity.js';
 import { csProjects } from './projects.js';
 
@@ -154,8 +154,11 @@ export const bomQuoteLines = pgTable(
  * gets overwritten, so the quote can't read from it — it must carry its own values,
  * which is what lets an old project keep its original pricing forever.
  *
- * One row per candidate (a supplier or a vendor). The parent bom_quote_lines row
- * points at the winner via selected_offer_id — selection is NOT stored here.
+ * One row per provider we ATTEMPTED — including providers that were out of stock,
+ * didn't carry the part, or errored (price null, `reason` set). That's what lets the
+ * admin grid render every provider's cell and reproduce it for old projects. The
+ * parent bom_quote_lines row points at the winner via selected_offer_id — selection
+ * is NOT stored here.
  *
  * `quote_line_id` and bom_quote_lines.selected_offer_id form a circular FK pair;
  * the reference return type is annotated AnyPgColumn to break the type cycle.
@@ -178,9 +181,10 @@ export const bomQuoteOffers = pgTable(
 
     // Which part, and where the offer came from. TEXT source (open set) covers both
     // worlds: 'digikey' | 'mouser' | 'arrow' | 'lcsc' | 'vendor'.
-    componentId: uuid('component_id')
-      .notNull()
-      .references(() => components.id, { onDelete: 'restrict' }),
+    // NULLABLE: an errored / not-found provider has no resolved component.
+    componentId: uuid('component_id').references(() => components.id, {
+      onDelete: 'set null',
+    }),
     source: text('source').notNull(),
     // Provenance back to the live row it was snapshotted from (a supplier_offers or
     // vendor_quote id). Nullable — that row may be gone/refreshed later; the frozen
@@ -197,6 +201,13 @@ export const bomQuoteOffers = pgTable(
     stock: integer('stock'),
     moq: integer('moq'),
     leadTimeDays: integer('lead_time_days'),
+
+    // Per-provider outcome. NULL = priced (a real offer with a unit_price). Otherwise
+    // a controlled reason code the UI renders and the retry logic keys on:
+    //   out_of_stock | not_found                          -> terminal (don't retry)
+    //   auth_error | token_error | server_error | timeout -> transient (retry)
+    // Failures are frozen HERE only — never cached in supplier_offers.
+    reason: offerReason('reason'),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

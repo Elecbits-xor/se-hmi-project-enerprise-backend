@@ -55,6 +55,20 @@ export type EnrichmentStatus = (typeof ENRICHMENT_STATUSES)[number];
 
 export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = 'pending';
 
+// Why a provider's offer isn't a real price (bom_quote_offers.reason). NULL means
+// priced. The UI renders each; the worker's retry logic keys on terminal vs
+// transient: out_of_stock/not_found are terminal (don't retry), the rest transient.
+export const OFFER_REASONS = [
+  'out_of_stock', // carries it but 0 available — terminal
+  'not_found', // provider doesn't carry this MPN — terminal
+  'auth_error', // credentials rejected — transient
+  'token_error', // token fetch/refresh failed — transient
+  'rate_limited', // 429 — transient
+  'server_error', // provider 5xx — transient
+  'timeout', // no response in time — transient
+] as const;
+export type OfferReason = (typeof OFFER_REASONS)[number];
+
 // The two anchor columns a valid BOM must expose; used to locate the header row.
 export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];

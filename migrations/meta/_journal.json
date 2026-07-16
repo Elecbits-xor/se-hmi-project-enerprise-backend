@@ -71,6 +71,13 @@
       "when": 1784197742598,
       "tag": "0009_enrichment-line-fields",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1784201200569,
+      "tag": "0010_bom-quote-offer-reason",
+      "breakpoints": true
     }
   ]
 }

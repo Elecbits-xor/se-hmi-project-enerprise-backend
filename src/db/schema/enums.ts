@@ -2,6 +2,7 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ENRICHMENT_STATUSES,
   INVITATION_STATUSES,
+  OFFER_REASONS,
   RELATIONSHIP_STATUSES,
   ROLES,
 } from '../../shared/constants/constants.js';
@@ -14,3 +15,4 @@ export const roleType = pgEnum('role_type', ROLES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
+export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
