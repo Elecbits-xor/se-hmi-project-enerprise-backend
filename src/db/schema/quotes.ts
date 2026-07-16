@@ -8,6 +8,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { DEFAULT_ENRICHMENT_STATUS } from '../../shared/constants/constants.js';
@@ -141,7 +142,10 @@ export const bomQuoteLines = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('idx_bom_quote_lines_line').on(t.bomLineItemId),
+    // One current snapshot per BOM line — re-freeze replaces it. Also closes the
+    // concurrent double-freeze race (a second insert fails instead of duplicating).
+    // The unique constraint provides the index, so no separate one on this column.
+    unique('uq_bom_quote_lines_line').on(t.bomLineItemId),
     index('idx_bom_quote_lines_org').on(t.orgId),
   ],
 );
