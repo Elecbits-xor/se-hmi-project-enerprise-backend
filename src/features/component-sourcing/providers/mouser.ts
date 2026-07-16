@@ -1,12 +1,13 @@
-import createError from 'http-errors';
 import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
-import { leadTextToDays, parseIntSafe, parsePrice } from './parse.js';
+import { normalizeMpn } from '../../../shared/helpers/helpers.js';
+import { classifyHttpError, leadTextToDays, parseIntSafe, parsePrice } from './parse.js';
 import type {
   NormalizedComponent,
   NormalizedOffer,
   PriceBreak,
   Provider,
+  ProviderResult,
 } from './types.js';
 
 /** Mouser Search API base — the host is stable, only the key varies. */
@@ -96,42 +97,60 @@ const mapOffer = (part: MouserPart): NormalizedOffer => {
 export const createMouserProvider = (): Provider => ({
   source: 'mouser',
   isConfigured: () => Boolean(env.mouser.apiKey),
-  fetch: async (mpn) => {
+  fetch: async (mpn): Promise<ProviderResult> => {
     const apiKey = env.mouser.apiKey;
     if (!apiKey) {
-      throw createError(500, 'Mouser API key not configured', {
-        code: 'MOUSER_NOT_CONFIGURED',
-      });
+      logger.error('Mouser API key not configured');
+      return { reason: 'auth_error' };
     }
-    const url = `${MOUSER_BASE}/api/v1/search/partnumber?apiKey=${encodeURIComponent(apiKey)}`;
-    logger.debug({ mpn, source: 'mouser' }, 'fetching part from distributor');
 
-    const normalizedMpn = mpn.trim().toLowerCase();
+    try {
+      const url = `${MOUSER_BASE}/api/v1/search/partnumber?apiKey=${encodeURIComponent(apiKey)}`;
+      logger.debug({ mpn, source: 'mouser' }, 'fetching part from distributor');
+      const normalizedMpn = normalizeMpn(mpn);
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
-        SearchByPartRequest: {
-          mouserPartNumber: normalizedMpn,
-          partSearchOptions: 'Exact',
-        },
-      }),
-    });
-    // Any non-2xx is transient (retry). Mouser signals "not found" as 200 with an
-    // empty Parts array, NOT an HTTP error, so that path returns null below.
-    if (!res.ok) {
-      throw createError(502, `Mouser request failed (${res.status})`, {
-        code: 'MOUSER_HTTP',
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          SearchByPartRequest: {
+            mouserPartNumber: normalizedMpn,
+            partSearchOptions: 'Exact',
+          },
+        }),
       });
+
+      if (!res.ok) return { reason: classifyHttpError(res.status) };
+
+      const data = (await res.json()) as MouserResponse;
+      // Mouser reports invalid-key / rate issues as 200 + Errors[]; treat as a
+      // transient server_error (retry) rather than a false "not found".
+      if (data.Errors && data.Errors.length > 0) {
+        logger.warn(
+          { mpn, source: 'mouser', errors: data.Errors },
+          'mouser returned errors',
+        );
+        return { reason: 'server_error' };
+      }
+
+      const parts = data.SearchResults?.Parts ?? [];
+      // Not found is a 200 with empty Parts. Prefer an exact MPN match otherwise.
+      const part =
+        parts.find((p) => p.ManufacturerPartNumber?.toLowerCase() === normalizedMpn) ??
+        parts[0];
+      if (!part) return { reason: 'not_found' };
+
+      const component = mapComponent(part);
+      const offer = mapOffer(part);
+
+      if ((offer.stock ?? 0) <= 0) {
+        return { reason: 'out_of_stock', component, offer };
+      }
+
+      return { reason: null, component, offer };
+    } catch (err) {
+      logger.warn({ mpn, source: 'mouser', err }, 'mouser fetch failed');
+      return { reason: 'timeout' };
     }
-    const data = (await res.json()) as MouserResponse;
-    const parts = data.SearchResults?.Parts ?? [];
-    // Prefer an exact MPN match; fall back to the first result.
-    const part =
-      parts.find((p) => p.ManufacturerPartNumber?.toLowerCase() === normalizedMpn) ??
-      parts[0];
-    if (!part) return null;
-    return { component: mapComponent(part), offer: mapOffer(part) };
   },
 });

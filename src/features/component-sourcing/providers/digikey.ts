@@ -1,13 +1,16 @@
 import createError from 'http-errors';
 import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
-import { weeksToDays } from './parse.js';
+import type { OfferReason } from '../../../shared/constants/constants.js';
+import { classifyHttpError, weeksToDays } from './parse.js';
 import type {
   NormalizedComponent,
   NormalizedOffer,
   PriceBreak,
   Provider,
+  ProviderResult,
 } from './types.js';
+import { normalizeMpn } from '../../../shared/helpers/helpers.js';
 
 // Only the fields we read are typed; the whole Product object is kept in `raw`.
 interface DkPricing {
@@ -72,8 +75,9 @@ let tokenCache: { token: string; expiresAt: number } | undefined;
 const getToken = async (): Promise<string> => {
   const { clientId, clientSecret, baseUrl } = env.digikey;
   if (!clientId || !clientSecret) {
+    logger.error('DigiKey credentials not configured');
     throw createError(500, 'DigiKey credentials not configured', {
-      code: 'DIGIKEY_NOT_CONFIGURED',
+      reason: 'token_error',
     });
   }
   if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) {
@@ -89,14 +93,17 @@ const getToken = async (): Promise<string> => {
     }),
   });
   if (!res.ok) {
+    logger.error(`DigiKey auth failed (${res.status})`);
+    // Bad credentials -> auth_error; anything else on the token endpoint -> token_error.
     throw createError(502, `DigiKey auth failed (${res.status})`, {
-      code: 'DIGIKEY_AUTH',
+      reason: res.status === 401 || res.status === 403 ? 'auth_error' : 'token_error',
     });
   }
   const data = (await res.json()) as DkTokenResponse;
   if (!data.access_token) {
+    logger.error('DigiKey auth returned no token');
     throw createError(502, 'DigiKey auth returned no token', {
-      code: 'DIGIKEY_AUTH',
+      reason: 'token_error',
     });
   }
   tokenCache = {
@@ -153,44 +160,51 @@ const mapOffer = (product: DkProduct, currency: string | undefined): NormalizedO
 export const createDigikeyProvider = (): Provider => ({
   source: 'digikey',
   isConfigured: () => Boolean(env.digikey.clientId && env.digikey.clientSecret),
-  fetch: async (mpn) => {
+  fetch: async (mpn): Promise<ProviderResult> => {
     const { baseUrl, clientId, clientSecret } = env.digikey;
     if (!clientId || !clientSecret) {
-      throw createError(500, 'DigiKey credentials not configured', {
-        code: 'DIGIKEY_NOT_CONFIGURED',
-      });
+      logger.error('DigiKey credentials not configured');
+      return { reason: 'token_error' };
     }
 
-    const token = await getToken();
-    const normalizedMpn = mpn.trim().toLowerCase();
+    try {
+      const token = await getToken();
+      const normalizedMpn = normalizeMpn(mpn);
+      const url = `${baseUrl}/products/v4/search/${encodeURIComponent(normalizedMpn)}/productdetails`;
 
-    const url = `${baseUrl}/products/v4/search/${encodeURIComponent(normalizedMpn)}/productdetails`;
+      logger.debug({ mpn, source: 'digikey' }, 'fetching part from distributor');
 
-    logger.debug({ mpn, source: 'digikey' }, 'fetching part from distributor');
-
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'X-DIGIKEY-Client-Id': clientId,
-        // 'X-DIGIKEY-Locale-Site': 'IN',
-        'X-DIGIKEY-Locale-Language': 'en',
-        'X-DIGIKEY-Locale-Currency': 'USD',
-        accept: 'application/json',
-      },
-    });
-    // 404 is a definitive "DigiKey doesn't carry this MPN" — not an error.
-    if (res.status === 404) return null;
-    if (!res.ok) {
-      throw createError(502, `DigiKey request failed (${res.status})`, {
-        code: 'DIGIKEY_HTTP',
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-DIGIKEY-Client-Id': clientId,
+          // 'X-DIGIKEY-Locale-Site': 'IN',
+          'X-DIGIKEY-Locale-Language': 'en',
+          'X-DIGIKEY-Locale-Currency': 'USD',
+          accept: 'application/json',
+        },
       });
+
+      if (res.status === 404) return { reason: 'not_found' };
+      if (!res.ok) return { reason: classifyHttpError(res.status) };
+
+      const data = (await res.json()) as DkResponse;
+      const product = data.Product;
+      if (!product?.ManufacturerProductNumber) return { reason: 'not_found' };
+
+      const component = mapComponent(product);
+      const offer = mapOffer(product, data.SearchLocaleUsed?.Currency);
+      // Carried but nothing available -> out_of_stock (still return the data).
+      if ((offer.stock ?? 0) <= 0) {
+        return { reason: 'out_of_stock', component, offer };
+      }
+      return { reason: null, component, offer };
+    } catch (err) {
+      // getToken throws with a `reason`; a raw network/abort error means we never
+      // got a response -> timeout.
+      const reason = (err as { reason?: OfferReason }).reason ?? 'timeout';
+      logger.warn({ mpn, source: 'digikey', err }, 'digikey fetch failed');
+      return { reason };
     }
-    const data = (await res.json()) as DkResponse;
-    const product = data.Product;
-    if (!product?.ManufacturerProductNumber) return null;
-    return {
-      component: mapComponent(product),
-      offer: mapOffer(product, data.SearchLocaleUsed?.Currency),
-    };
   },
 });

@@ -1,8 +1,17 @@
+import type { OfferReason } from '../../../shared/constants/constants.js';
+
 /**
  * Small normalization helpers shared by provider mappers. Distributor payloads
  * disagree on formats (numeric vs "₹655.06", "210 Days" vs bare weeks), so these
  * turn provider-native values into the plain numbers the schema stores.
  */
+
+/** Map a non-2xx HTTP status to a transient offer reason (all are retryable). */
+export const classifyHttpError = (status: number): OfferReason => {
+  if (status === 401 || status === 403) return 'auth_error';
+  if (status === 429) return 'rate_limited';
+  return 'server_error'; // 5xx and any other unexpected non-2xx
+};
 
 /** Strip currency symbols / commas from a price ("₹655.06", "$1,234.5") -> number. */
 export const parsePrice = (

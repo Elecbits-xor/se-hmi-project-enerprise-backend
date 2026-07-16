@@ -1,3 +1,5 @@
+import type { OfferReason } from '../../../shared/constants/constants.js';
+
 /**
  * Normalized shapes every distributor provider maps into, so the rest of the
  * component-sourcing pipeline (cache, enrichment, quoting) is provider-agnostic.
@@ -46,20 +48,28 @@ export interface NormalizedOffer {
   raw: unknown; // untouched provider payload, kept for provenance
 }
 
-/** One provider's answer for an MPN: the part plus its offer. */
+/**
+ * One provider's outcome for an MPN. `reason` classifies it — and only the
+ * provider can, since it alone sees the HTTP status and the stock:
+ *   - null            -> priced: a real, in-stock offer (component + offer set)
+ *   - 'out_of_stock'  -> carried but unavailable (component + offer still set)
+ *   - 'not_found'     -> provider doesn't carry it (no component/offer)
+ *   - transient codes -> the API failed (no component/offer) — safe to retry
+ * The service writes `reason` straight onto bom_quote_offers.reason.
+ */
 export interface ProviderResult {
-  component: NormalizedComponent;
-  offer: NormalizedOffer;
+  reason: OfferReason | null;
+  component?: NormalizedComponent;
+  offer?: NormalizedOffer;
 }
 
 /**
- * A distributor integration. `fetch` throws on a transient failure (network,
- * auth, 5xx — the caller should retry) and returns `null` when the provider
- * definitively does not carry the MPN (a real "not found", never retried as an
- * error).
+ * A distributor integration. `fetch` never throws for an expected failure — it
+ * returns a ProviderResult whose `reason` says what happened (see above), so one
+ * bad provider is just one cell, not an aborted line.
  */
 export interface Provider {
   readonly source: string;
   isConfigured(): boolean;
-  fetch(mpn: string): Promise<ProviderResult | null>;
+  fetch(mpn: string): Promise<ProviderResult>;
 }
