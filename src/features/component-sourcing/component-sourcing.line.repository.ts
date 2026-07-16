@@ -1,0 +1,140 @@
+import { and, count, eq, lt } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import { bomLineItems } from '../../db/schema/index.js';
+import type { EnrichmentStatus } from '../../shared/constants/constants.js';
+
+/**
+ * The work-queue data access for `bom_line_items` — the queue IS this table.
+ * These are the worker's levers: claim a batch, settle each line, retry/fail on a
+ * transient error, and reclaim rows a crashed worker abandoned. Claiming is raw
+ * SQL because it needs `FOR UPDATE SKIP LOCKED` (so concurrent workers never grab
+ * the same row); the rest uses the ORM.
+ */
+export type BomLineRow = typeof bomLineItems.$inferSelect;
+
+/** The subset of a claimed line the worker needs to source it. */
+export interface ClaimedLine {
+  id: string;
+  bomFileId: string;
+  orgId: string;
+  projectId: string | null;
+  rawMpn: string;
+  manufacturerHint: string | null;
+  descriptionHint: string | null;
+  quantity: number;
+  attempts: number;
+}
+
+/** One row of the progress rollup for a BOM file's quotations screen. */
+export interface StatusCount {
+  status: EnrichmentStatus;
+  count: number;
+}
+
+// Atomically claim up to $1 pending rows: lock them with SKIP LOCKED so a
+// concurrent worker skips them, flip to 'fetching', and bump attempts (a crash
+// before settle still counts, so a poison row can't loop forever). Oldest first.
+const CLAIM_SQL = `
+  UPDATE bom_line_items
+  SET enrichment_status = 'fetching', attempts = attempts + 1, updated_at = now()
+  WHERE id IN (
+    SELECT id FROM bom_line_items
+    WHERE enrichment_status = 'pending'
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT $1
+  )
+  RETURNING
+    id,
+    bom_file_id       AS "bomFileId",
+    org_id            AS "orgId",
+    project_id        AS "projectId",
+    raw_mpn           AS "rawMpn",
+    manufacturer_hint AS "manufacturerHint",
+    description_hint  AS "descriptionHint",
+    quantity,
+    attempts
+`;
+
+export const createLineRepository = (db: DbClient) => ({
+  /** Claim a batch of pending lines for this worker (see CLAIM_SQL). */
+  claimBatch: async (limit: number): Promise<ClaimedLine[]> =>
+    db.query<ClaimedLine>(CLAIM_SQL, [limit]),
+
+  /** Settle a line as sourced: attach the resolved component, clear any error. */
+  markSourced: async (id: string, componentId: string): Promise<void> => {
+    await db.orm
+      .update(bomLineItems)
+      .set({
+        enrichmentStatus: 'sourced',
+        componentId,
+        error: null,
+        lastEnrichedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(bomLineItems.id, id));
+  },
+
+  /** Settle a line as no_source: no provider carries this MPN (never retried). */
+  markNoSource: async (id: string): Promise<void> => {
+    await db.orm
+      .update(bomLineItems)
+      .set({
+        enrichmentStatus: 'no_source',
+        error: null,
+        lastEnrichedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(bomLineItems.id, id));
+  },
+
+  /** Settle a line as failed: the retry cap was hit; `reason` says why. */
+  markFailed: async (id: string, reason: string): Promise<void> => {
+    await db.orm
+      .update(bomLineItems)
+      .set({
+        enrichmentStatus: 'failed',
+        error: reason,
+        lastEnrichedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(bomLineItems.id, id));
+  },
+
+  /** Return a line to the queue after a transient failure (retry next pass). */
+  requeue: async (id: string): Promise<void> => {
+    await db.orm
+      .update(bomLineItems)
+      .set({ enrichmentStatus: 'pending', updatedAt: new Date() })
+      .where(eq(bomLineItems.id, id));
+  },
+
+  /**
+   * Crash-safety sweep: reclaim lines stuck in `fetching` past the cutoff (a
+   * worker died mid-fetch) back to `pending`. Returns how many were reclaimed.
+   */
+  sweepStale: async (olderThanMinutes: number): Promise<number> => {
+    const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
+    const reclaimed = await db.orm
+      .update(bomLineItems)
+      .set({ enrichmentStatus: 'pending', updatedAt: new Date() })
+      .where(
+        and(
+          eq(bomLineItems.enrichmentStatus, 'fetching'),
+          lt(bomLineItems.updatedAt, cutoff),
+        ),
+      )
+      .returning({ id: bomLineItems.id });
+    return reclaimed.length;
+  },
+
+  /** Line counts per status for a BOM file — powers the "X of Y sourced" screen. */
+  progressByBomFile: async (orgId: string, bomFileId: string): Promise<StatusCount[]> =>
+    db.orm
+      .select({ status: bomLineItems.enrichmentStatus, count: count() })
+      .from(bomLineItems)
+      .where(and(eq(bomLineItems.orgId, orgId), eq(bomLineItems.bomFileId, bomFileId)))
+      .groupBy(bomLineItems.enrichmentStatus),
+});
+
+export type LineRepository = ReturnType<typeof createLineRepository>;
