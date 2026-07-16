@@ -28,10 +28,10 @@ export const components = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
 
-    // Identity. mpn_key is the normalized dedupe key — normalize(manufacturer) +
-    // ':' + normalize(mpn) — and is the UNIQUE constraint, NOT mpn alone: the same
-    // MPN string can be made by different manufacturers, so uniqueness must include
-    // the maker. `mpn`/`manufacturer` are kept raw for display.
+    // Identity. mpn_key is the normalized dedupe key — normalize(mpn) (trim +
+    // lowercase) — and is the UNIQUE constraint, NOT mpn alone: it's what lookups
+    // and upserts match on, so two BOMs spelling the same part differently converge
+    // to one row. `mpn`/`manufacturer` are kept raw for display.
     mpnKey: text('mpn_key').notNull().unique(),
     mpn: text('mpn').notNull(),
     manufacturer: text('manufacturer').notNull(),
@@ -46,9 +46,6 @@ export const components = pgTable(
     description: text('description'), // short line, e.g. "MOSFET P-CH 20V 3.7A SOT23"
     detailedDescription: text('detailed_description'), // long-form spec string
     category: text('category'),
-    family: text('family'), // distributor family grouping
-    series: text('series'), // manufacturer series, e.g. "HEXFET"
-    packageCase: text('package_case'), // e.g. "TO-236-3, SC-59, SOT-23-3"
     lifecycleStatus: text('lifecycle_status'), // Active | Obsolete | NRND | ... (distributor strings vary; text, not enum)
 
     // Reference links / media (intrinsic to the part).

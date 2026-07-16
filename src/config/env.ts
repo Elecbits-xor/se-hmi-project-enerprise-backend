@@ -180,6 +180,16 @@ export const env = {
     schema: process.env.PG_SCHEMA ?? 'jlcparts',
     table: process.env.PG_TABLE ?? 'components',
   },
+
+  // --- Distributor APIs (Mouser / DigiKey) ----------------------------------
+  mouser: {
+    apiKey: process.env.MOUSER_API_KEY || undefined,
+  },
+  digikey: {
+    clientId: process.env.DIGIKEY_CLIENT_ID || undefined,
+    clientSecret: process.env.DIGIKEY_CLIENT_SECRET || undefined,
+    baseUrl: process.env.DIGIKEY_BASE_URL ?? 'https://api.digikey.com',
+  },
 } as const;
 
 export type Env = typeof env;

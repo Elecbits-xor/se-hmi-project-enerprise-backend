@@ -64,6 +64,13 @@
       "when": 1783940869572,
       "tag": "0008_add-component-sourcing-tables",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1784197742598,
+      "tag": "0009_enrichment-line-fields",
+      "breakpoints": true
     }
   ]
 }

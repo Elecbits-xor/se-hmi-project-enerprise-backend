@@ -27,3 +27,10 @@ componentSourcingRoutes.post(
 );
 
 componentSourcingRoutes.get('/projects/:id', componentSourcingController.getProject);
+
+// Poll a BOM file's quotations: progress counts + the delta page of settled lines.
+// componentSourcingRoutes.get(
+//   '/bom-files/:bomFileId/quotations',
+//   validateQuery(quotationsQuerySchema),
+//   componentSourcingController.getQuotations,
+// );

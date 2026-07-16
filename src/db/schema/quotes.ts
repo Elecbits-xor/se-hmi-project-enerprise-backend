@@ -72,7 +72,7 @@ export const bomLineItems = pgTable(
     rawMpn: text('raw_mpn').notNull(), // MPN as typed on the BOM — kept regardless of match
     manufacturerHint: text('manufacturer_hint'), // optional maker from the BOM, disambiguates same-MPN parts
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
-    quantity: integer('quantity'), // quantity required for this line - from the BOM file
+    quantity: integer('quantity').notNull(), // required for this line — from the BOM; lines without a qty aren't enqueued
 
     // Enrichment lifecycle + work-queue state (see header). A DB enum — the set is
     // fixed: pending | fetching | sourced | no_source | failed.
@@ -80,17 +80,21 @@ export const bomLineItems = pgTable(
       .notNull()
       .default(DEFAULT_ENRICHMENT_STATUS),
     error: text('error'), // failure reason when enrichment_status = 'failed'
+    // Retry accounting: bumped on each fetch attempt. Once it reaches the worker's
+    // cap the line settles 'failed' instead of re-queueing — poison-row guard.
+    attempts: integer('attempts').notNull().default(0),
     lastEnrichedAt: timestamp('last_enriched_at', { withTimezone: true }), // freshness + retry gate
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('idx_bom_line_items_file').on(t.bomFileId),
     index('idx_bom_line_items_component').on(t.componentId),
     index('idx_bom_line_items_org').on(t.orgId),
-    // Progress rollups on the quotations screen: count lines by status per project.
-    index('idx_bom_line_items_project_status').on(t.projectId, t.enrichmentStatus),
+    // Per-file quotations screen: progress rollups (count by status) and the
+    // settled-lines delta both scope by bom_file_id, so index it with the status.
+    // (Also serves plain bom_file_id lookups as the leftmost prefix.)
+    index('idx_bom_line_items_file_status').on(t.bomFileId, t.enrichmentStatus),
     // Worker claim scan: partial index over just the queue (pending rows), so it
     // stays tiny as lines settle out of 'pending'.
     index('idx_bom_line_items_claim')

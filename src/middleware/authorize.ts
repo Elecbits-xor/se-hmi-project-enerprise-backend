@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import createError from 'http-errors';
 import { createIdentityRepository } from '../features/auth/identity.repository.js';
 import type { Role } from '../shared/constants/constants.js';
+import { isUuid } from '../shared/helpers/helpers.js';
 
 /**
  * Authorization middleware. Runs after `authenticate`, on org-scoped routes
@@ -14,13 +15,11 @@ import type { Role } from '../shared/constants/constants.js';
  *  - `requireRole(...roles)` gates a route to the listed roles (403 otherwise).
  *    Must run after `loadMembership`.
  */
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export const loadMembership: RequestHandler = async (req, _res, next) => {
   if (!req.auth) throw createError(401, 'Not authenticated');
 
   const orgId = req.params.orgId;
-  if (!orgId || !UUID_RE.test(orgId)) throw createError(400, 'Invalid organization id');
+  if (!orgId || !isUuid(orgId)) throw createError(400, 'Invalid organization id');
 
   const membership = await createIdentityRepository(req.db).findMembership(
     req.auth.userId,

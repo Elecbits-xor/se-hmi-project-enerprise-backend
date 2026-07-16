@@ -1,10 +1,9 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import { isUuid } from '../../shared/helpers/helpers.js';
 import { createComponentSourcingRepository } from './component-sourcing.repository.js';
 import type { CreateProjectInput } from './component-sourcing.schema.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Composition root: wire the service with a request-scoped repository. */
 const service = (req: Request) =>
@@ -34,7 +33,7 @@ export const componentSourcingController = {
     if (!req.membership) throw createError(403, 'No organization membership');
 
     const { id } = req.params;
-    if (!UUID_RE.test(id)) throw createError(400, 'Invalid project id');
+    if (!isUuid(id)) throw createError(400, 'Invalid project id');
 
     res.json(await service(req).getProject(req.membership.orgId, id));
   },

@@ -17,3 +17,11 @@ export const bearerToken = (req: Request): string => {
   }
   return header.slice('Bearer '.length).trim();
 };
+
+/**
+ * Canonical UUID format check, shared so controllers/middleware validating a path
+ * id don't each re-declare the same regex (and can't drift apart).
+ */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const isUuid = (value: string): boolean => UUID_RE.test(value);
