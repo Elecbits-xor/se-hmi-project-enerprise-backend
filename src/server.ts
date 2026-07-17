@@ -4,7 +4,9 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { closeComponentsDb } from './db/componentsClient.js';
 import { db } from './db/index.js';
-import { stopWorkers } from './workers/index.js';
+import { createEnrichmentWorker } from './features/component-sourcing/component-sourcing.enrichment.worker.js';
+import { getConfiguredProviders } from './features/component-sourcing/providers/index.js';
+import { registerWorker, startWorkers, stopWorkers } from './workers/index.js';
 
 /**
  * Process entry point: verify the database is reachable, then start the HTTP
@@ -66,14 +68,14 @@ async function start(): Promise<void> {
   // Start the component-enrichment worker (drains bom_line_items). Skip it when
   // no distributor keys are set so lines stay `pending` for later rather than
   // being marked no_source; it starts once keys are configured and we restart.
-  // if (getConfiguredProviders().length > 0) {
-  //   registerWorker(createEnrichmentWorker(db));
-  //   startWorkers();
-  // } else {
-  //   logger.warn(
-  //     'Component enrichment worker not started: no distributor API keys configured',
-  //   );
-  // }
+  if (getConfiguredProviders().length > 0) {
+    registerWorker(createEnrichmentWorker(db));
+    startWorkers();
+  } else {
+    logger.warn(
+      'Component enrichment worker not started: no distributor API keys configured',
+    );
+  }
 
   registerShutdown(server);
 }

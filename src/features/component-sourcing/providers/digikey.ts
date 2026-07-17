@@ -2,7 +2,9 @@ import createError from 'http-errors';
 import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
 import type { OfferReason } from '../../../shared/constants/constants.js';
+import { normalizeMpn } from '../../../shared/helpers/helpers.js';
 import { classifyHttpError, weeksToDays } from './parse.js';
+import { createRateLimiter } from './rateLimiter.js';
 import type {
   NormalizedComponent,
   NormalizedOffer,
@@ -10,7 +12,13 @@ import type {
   Provider,
   ProviderResult,
 } from './types.js';
-import { normalizeMpn } from '../../../shared/helpers/helpers.js';
+
+// DigiKey allows ~120 requests/min. Both the token call and product lookups go
+// through this one bucket (they share the same quota).
+const limiter = createRateLimiter({ perMinute: 120 });
+
+// Abort a stalled request so it can't hang the worker; on abort we return `timeout`.
+const FETCH_TIMEOUT_MS = 30_000;
 
 // Only the fields we read are typed; the whole Product object is kept in `raw`.
 interface DkPricing {
@@ -71,8 +79,12 @@ interface DkTokenResponse {
  * don't round-trip the token endpoint on every part lookup.
  */
 let tokenCache: { token: string; expiresAt: number } | undefined;
+// Single-flight guard: the in-progress token refresh, if any. Concurrent lines
+// await this same promise instead of each firing their own token request.
+let inFlightToken: Promise<string> | undefined;
 
-const getToken = async (): Promise<string> => {
+/** Actually exchange credentials for a token and cache it. */
+const fetchToken = async (): Promise<string> => {
   const { clientId, clientSecret, baseUrl } = env.digikey;
   if (!clientId || !clientSecret) {
     logger.error('DigiKey credentials not configured');
@@ -80,9 +92,7 @@ const getToken = async (): Promise<string> => {
       reason: 'token_error',
     });
   }
-  if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) {
-    return tokenCache.token;
-  }
+  await limiter.acquire(); // the token endpoint counts against DigiKey's quota too
   const res = await fetch(`${baseUrl}/v1/oauth2/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -91,6 +101,7 @@ const getToken = async (): Promise<string> => {
       client_secret: clientSecret,
       grant_type: 'client_credentials',
     }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
     logger.error(`DigiKey auth failed (${res.status})`);
@@ -111,6 +122,21 @@ const getToken = async (): Promise<string> => {
     expiresAt: Date.now() + (data.expires_in ?? 599) * 1000,
   };
   return tokenCache.token;
+};
+
+const getToken = async (): Promise<string> => {
+  // Fresh cached token -> no refresh needed.
+  if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) {
+    return tokenCache.token;
+  }
+  // Single-flight: if a refresh is already running, await it rather than firing a
+  // second token request. `finally` clears the guard so a failed refresh retries.
+  if (!inFlightToken) {
+    inFlightToken = fetchToken().finally(() => {
+      inFlightToken = undefined;
+    });
+  }
+  return inFlightToken;
 };
 
 const mapComponent = (product: DkProduct): NormalizedComponent => ({
@@ -174,7 +200,9 @@ export const createDigikeyProvider = (): Provider => ({
 
       logger.debug({ mpn, source: 'digikey' }, 'fetching part from distributor');
 
+      await limiter.acquire(); // wait for a rate-limit token before calling DigiKey
       const res = await fetch(url, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'X-DIGIKEY-Client-Id': clientId,

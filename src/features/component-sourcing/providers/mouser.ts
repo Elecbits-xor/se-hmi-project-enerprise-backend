@@ -2,6 +2,7 @@ import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
 import { normalizeMpn } from '../../../shared/helpers/helpers.js';
 import { classifyHttpError, leadTextToDays, parseIntSafe, parsePrice } from './parse.js';
+import { createRateLimiter } from './rateLimiter.js';
 import type {
   NormalizedComponent,
   NormalizedOffer,
@@ -12,6 +13,13 @@ import type {
 
 /** Mouser Search API base — the host is stable, only the key varies. */
 const MOUSER_BASE = 'https://api.mouser.com';
+
+// Mouser's search API allows ~30 requests/min. Every call goes through this.
+const limiter = createRateLimiter({ perMinute: 30 });
+
+// Abort a stalled request so it can't hang the worker (a hung line would sit in
+// `fetching` until the sweep reclaims it); on abort we return `timeout`.
+const FETCH_TIMEOUT_MS = 30_000;
 
 // Only the fields we read are typed; the whole part object is kept in `raw`.
 interface MouserPriceBreak {
@@ -109,6 +117,7 @@ export const createMouserProvider = (): Provider => ({
       logger.debug({ mpn, source: 'mouser' }, 'fetching part from distributor');
       const normalizedMpn = normalizeMpn(mpn);
 
+      await limiter.acquire(); // wait for a rate-limit token before calling Mouser
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -118,6 +127,7 @@ export const createMouserProvider = (): Provider => ({
             partSearchOptions: 'Exact',
           },
         }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
 
       if (!res.ok) return { reason: classifyHttpError(res.status) };
