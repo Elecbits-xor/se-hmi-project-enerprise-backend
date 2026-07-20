@@ -92,6 +92,13 @@
       "when": 1784291227141,
       "tag": "0012_add-bom-line-position",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1784532918415,
+      "tag": "0013_add-merged-source-rows-to-bom-files",
+      "breakpoints": true
     }
   ]
 }

@@ -30,7 +30,10 @@ export const bomFiles = pgTable(
     filelocation: text('filelocation').notNull(), // S3 URL
     filekey: text('filekey').notNull().unique(), // S3 object key
     extractedBom: jsonb('extracted_bom'), // AI's original parse (set once, immutable)
-    updatedBom: jsonb('updated_bom'), // user-edited BOM (null until edited)
+    updatedBom: jsonb('updated_bom'), // user-edited BOM, deduped (null until edited)
+    // Original rows collapsed by the MPN-merge on save — only the MPNs that had
+    // duplicates — so the UI can show which lines were merged. Null until edited.
+    mergedSourceRows: jsonb('merged_source_rows'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

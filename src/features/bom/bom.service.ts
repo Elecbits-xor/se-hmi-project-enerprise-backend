@@ -1,8 +1,51 @@
 import createError from 'http-errors';
+import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import { presignGetUrl } from '../../shared/s3.js';
 import { toBomFile, toUploadedBomFile } from './bom.dto.js';
 import type { BomRepository } from './bom.repository.js';
+import type { UpdateBomInput } from './bom.schema.js';
 import type { BomFile, UploadedBomFile } from './bom.types.js';
+
+type BomLine = UpdateBomInput['updatedBom'][number];
+
+/**
+ * Merge duplicate MPNs (case-insensitive) in the client's edited BOM: sum
+ * quantities, concatenate designators, and keep the FIRST row's other fields
+ * (manufacturer, description, comment). First-occurrence order is preserved.
+ * Runs before `updated_bom` is persisted, so everything downstream (enqueue ->
+ * bom_line_items -> quotations) is deduped from a single source of truth.
+ */
+interface MergeResult {
+  merged: BomLine[];
+  // Only the MPNs that actually collapsed, with their original rows — so the UI
+  // can show what was merged.
+  mergedSourceRows: { mpn: string; originalRows: BomLine[] }[];
+}
+
+const mergeDuplicateMpns = (rows: BomLine[]): MergeResult => {
+  const byMpn = new Map<string, { merged: BomLine; originals: BomLine[] }>();
+  for (const row of rows) {
+    const key = normalizeMpn(row.mpn);
+    const entry = byMpn.get(key);
+    if (!entry) {
+      byMpn.set(key, { merged: { ...row }, originals: [row] });
+      continue;
+    }
+    entry.merged.quantity += row.quantity;
+    const designators = [entry.merged.designator, row.designator]
+      .filter((d): d is string => Boolean(d?.trim()))
+      .join(', ');
+    entry.merged.designator = designators || undefined;
+    entry.originals.push(row);
+  }
+  const groups = [...byMpn.values()];
+  return {
+    merged: groups.map((g) => g.merged),
+    mergedSourceRows: groups
+      .filter((g) => g.originals.length > 1)
+      .map((g) => ({ mpn: g.merged.mpn, originalRows: g.originals })),
+  };
+};
 
 /**
  * BOM business logic. Factory function + DI. Both the GET endpoint and the upload
@@ -39,13 +82,14 @@ export const createBomService = (deps: { repo: BomRepository }) => {
     return toBomFile(record, await presignGetUrl(record.filekey));
   };
 
-  /** Save the client's edited BOM into `updated_bom`. */
+  /** Save the client's edited BOM into `updated_bom`, merging duplicate MPNs. */
   const updateBom = async (
     orgId: string,
     id: string,
-    updatedBom: unknown,
+    updatedBom: UpdateBomInput['updatedBom'],
   ): Promise<BomFile> => {
-    const record = await repo.updateUpdatedBom(orgId, id, updatedBom);
+    const { merged, mergedSourceRows } = mergeDuplicateMpns(updatedBom);
+    const record = await repo.updateUpdatedBom(orgId, id, merged, mergedSourceRows);
     if (!record) throw createError(404, 'BOM file not found');
     return toBomFile(record, await presignGetUrl(record.filekey));
   };

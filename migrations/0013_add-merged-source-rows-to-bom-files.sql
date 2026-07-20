@@ -1,0 +1,1 @@
+ALTER TABLE "bom_files" ADD COLUMN "merged_source_rows" jsonb;

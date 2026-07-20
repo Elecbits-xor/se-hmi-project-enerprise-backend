@@ -29,10 +29,11 @@ export const createBomRepository = (db: DbClient) => ({
     orgId: string,
     id: string,
     updatedBom: unknown,
+    mergedSourceRows: unknown,
   ): Promise<BomFileRow | undefined> => {
     const rows = await db.orm
       .update(bomFiles)
-      .set({ updatedBom, updatedAt: new Date() })
+      .set({ updatedBom, mergedSourceRows, updatedAt: new Date() })
       .where(and(eq(bomFiles.id, id), eq(bomFiles.orgId, orgId)))
       .returning();
     return rows[0];

@@ -16,6 +16,9 @@ export const bomFileSchema = z
     presignedUrl: z.string().url(),
     extractedBom: z.unknown(),
     updatedBom: z.unknown(),
+    // Original rows collapsed by the MPN-merge (only the MPNs that had duplicates),
+    // so the UI can show what was merged. Null until the BOM is edited.
+    mergedSourceRows: z.unknown(),
     createdAt: z.string().datetime(),
   })
   .openapi('BomFile');

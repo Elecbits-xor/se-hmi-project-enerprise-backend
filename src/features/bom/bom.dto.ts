@@ -19,6 +19,7 @@ export const toBomFile = (row: BomFileRow, presignedUrl: string): BomFile => ({
   presignedUrl,
   extractedBom: row.extractedBom,
   updatedBom: row.updatedBom,
+  mergedSourceRows: row.mergedSourceRows,
   createdAt: row.createdAt.toISOString(),
 });
 
