@@ -99,6 +99,13 @@
       "when": 1784532918415,
       "tag": "0013_add-merged-source-rows-to-bom-files",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1784547718556,
+      "tag": "0014_add-designator-hint-to-bom-line-items",
+      "breakpoints": true
     }
   ]
 }

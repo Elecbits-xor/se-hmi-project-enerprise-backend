@@ -76,6 +76,7 @@ export const bomLineItems = pgTable(
     rawMpn: text('raw_mpn').notNull(), // MPN as typed on the BOM — kept regardless of match
     manufacturerHint: text('manufacturer_hint'), // optional maker from the BOM, disambiguates same-MPN parts
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
+    designatorHint: text('designator_hint'), // the BOM's reference designators (e.g. "R1, R2"), merged across duplicate MPNs
     quantity: integer('quantity').notNull(), // required for this line — from the BOM; lines without a qty aren't enqueued
 
     // Enrichment lifecycle + work-queue state (see header). A DB enum — the set is

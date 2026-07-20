@@ -19,6 +19,7 @@ export interface QuoteLineRow {
   rawMpn: string;
   manufacturerHint: string | null;
   descriptionHint: string | null;
+  designatorHint: string | null;
   quantity: number;
   status: EnrichmentStatus;
   componentId: string | null;
@@ -64,6 +65,7 @@ export const createQuotationRepository = (db: DbClient) => ({
         rawMpn: bomLineItems.rawMpn,
         manufacturerHint: bomLineItems.manufacturerHint,
         descriptionHint: bomLineItems.descriptionHint,
+        designatorHint: bomLineItems.designatorHint,
         quantity: bomLineItems.quantity,
         status: bomLineItems.enrichmentStatus,
         componentId: bomLineItems.componentId,

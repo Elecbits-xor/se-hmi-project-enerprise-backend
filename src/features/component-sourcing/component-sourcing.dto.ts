@@ -106,6 +106,7 @@ export const toQuotations = (
         rawMpn: line.rawMpn,
         manufacturer: line.manufacturerHint,
         description: line.descriptionHint,
+        designator: line.designatorHint,
         quantity: line.quantity,
         status: line.status,
         error: line.error,

@@ -130,6 +130,7 @@ const quotationLineSchema = z
     rawMpn: z.string(),
     manufacturer: z.string().nullable(), // the BOM's manufacturer hint
     description: z.string().nullable(), // the BOM's description hint
+    designator: z.string().nullable(), // the BOM's reference designators (e.g. "R1, R2")
     quantity: z.number().int(),
     status: z.enum(ENRICHMENT_STATUSES),
     error: z.string().nullable(),

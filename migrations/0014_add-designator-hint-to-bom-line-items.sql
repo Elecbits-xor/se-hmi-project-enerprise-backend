@@ -1,0 +1,1 @@
+ALTER TABLE "bom_line_items" ADD COLUMN "designator_hint" text;

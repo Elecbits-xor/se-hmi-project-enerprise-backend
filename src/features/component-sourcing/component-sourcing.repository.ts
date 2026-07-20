@@ -75,6 +75,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
             quantity,
             manufacturerHint: row.manufacturer?.trim() || undefined,
             descriptionHint: row.description?.trim() || undefined,
+            designatorHint: row.designator?.trim() || undefined,
           });
         });
       }
