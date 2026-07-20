@@ -1,8 +1,12 @@
 import type { z } from 'zod';
-import type { projectSchema } from './component-sourcing.schema.js';
+import type {
+  projectSchema,
+  quotationsResponseSchema,
+} from './component-sourcing.schema.js';
 
 /**
  * Component-sourcing domain types — inferred from the Zod schema so the type,
  * runtime shape, and OpenAPI docs share one definition.
  */
 export type Project = z.infer<typeof projectSchema>;
+export type Quotations = z.infer<typeof quotationsResponseSchema>;

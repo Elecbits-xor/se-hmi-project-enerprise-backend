@@ -8,8 +8,9 @@ import { createProjectSchema } from './component-sourcing.schema.js';
 /**
  * Component-sourcing routes (mounted at /api/v1/orgs/:orgId/component-sourcing).
  *
- *   POST /projects        create a project from an uploaded BOM  -> 201 Project
- *   GET  /projects/:id    fetch one project                      -> 200 Project
+ *   POST /projects                       create a project from an uploaded BOM
+ *   GET  /projects/:id                   fetch one project
+ *   GET  /bom-files/:bomFileId/quotations poll a BOM file's quotations
  *
  * Protected: the caller must present a valid Cognito access token and be a member
  * of the org in the path. The chain runs authenticate -> loadMembership ->
@@ -28,9 +29,9 @@ componentSourcingRoutes.post(
 
 componentSourcingRoutes.get('/projects/:id', componentSourcingController.getProject);
 
-// Poll a BOM file's quotations: progress counts + the delta page of settled lines.
-// componentSourcingRoutes.get(
-//   '/bom-files/:bomFileId/quotations',
-//   validateQuery(quotationsQuerySchema),
-//   componentSourcingController.getQuotations,
-// );
+// Poll a BOM file's quotations: progress counts + every line with its per-provider
+// offers. The frontend polls this while enrichment runs.
+componentSourcingRoutes.get(
+  '/bom-files/:bomFileId/quotations',
+  componentSourcingController.getQuotations,
+);

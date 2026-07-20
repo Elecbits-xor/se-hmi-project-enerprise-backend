@@ -1,5 +1,10 @@
+import type {
+  QuoteComponentRow,
+  QuoteLineRow,
+  QuoteOfferRow,
+} from './component-sourcing.quotation.repository.js';
 import type { ProjectRow } from './component-sourcing.repository.js';
-import type { Project } from './component-sourcing.types.js';
+import type { Project, Quotations } from './component-sourcing.types.js';
 
 /**
  * Row -> response DTO mappers for component sourcing. Pure functions, no I/O — the
@@ -24,3 +29,89 @@ export const toProject = (row: ProjectRow): Project => ({
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
+
+// --- Quotations ------------------------------------------------------------
+
+type QuotationLine = Quotations['lines'][number];
+type QuotationOffer = QuotationLine['offers'][number];
+type QuotationComponent = NonNullable<QuotationLine['component']>;
+
+/** Count the lines by status — derived in-memory so progress and the returned
+ *  lines are always from the same snapshot (no separate, racy count query). */
+const toProgress = (lines: QuoteLineRow[]): Quotations['progress'] => {
+  const progress: Quotations['progress'] = {
+    pending: 0,
+    fetching: 0,
+    sourced: 0,
+    no_source: 0,
+    failed: 0,
+    total: lines.length,
+  };
+  for (const line of lines) progress[line.status] += 1;
+  return progress;
+};
+
+const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
+  id: row.id,
+  mpn: row.mpn,
+  manufacturer: row.manufacturer,
+  description: row.description,
+  category: row.category,
+  datasheetUrl: row.datasheetUrl,
+  imageUrl: row.imageUrl,
+  productUrl: row.productUrl,
+  lifecycleStatus: row.lifecycleStatus,
+  rohsStatus: row.rohsStatus,
+  eccn: row.eccn,
+  htsusCode: row.htsusCode,
+});
+
+const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
+  source: row.source,
+  reason: row.reason,
+  currency: row.currency,
+  // numeric comes back as a string from the driver.
+  unitPrice: row.unitPrice != null ? Number(row.unitPrice) : null,
+  stock: row.stock,
+  moq: row.moq,
+  leadTimeDays: row.leadTimeDays,
+  priceBreaks: (row.priceBreaks as QuotationOffer['priceBreaks']) ?? null,
+  isSelected: row.offerId === row.selectedOfferId,
+});
+
+/** Assemble the per-BOM-file quotations response: progress + every line. */
+export const toQuotations = (
+  lines: QuoteLineRow[],
+  offers: QuoteOfferRow[],
+  componentRows: QuoteComponentRow[],
+): Quotations => {
+  const offersByLine = new Map<string, QuoteOfferRow[]>();
+  for (const offer of offers) {
+    const list = offersByLine.get(offer.bomLineItemId) ?? [];
+    list.push(offer);
+    offersByLine.set(offer.bomLineItemId, list);
+  }
+  const componentsById = new Map(componentRows.map((c) => [c.id, c]));
+
+  return {
+    progress: toProgress(lines),
+    lines: lines.map((line) => {
+      const lineOffers = offersByLine.get(line.id) ?? [];
+      // Component from the line, else from the offer rows — a no_source line has a
+      // null component_id on the line, but its frozen offers still carry the id.
+      const componentId = line.componentId ?? lineOffers[0]?.componentId ?? null;
+      const componentRow = componentId ? componentsById.get(componentId) : undefined;
+      return {
+        id: line.id,
+        rawMpn: line.rawMpn,
+        manufacturer: line.manufacturerHint,
+        description: line.descriptionHint,
+        quantity: line.quantity,
+        status: line.status,
+        error: line.error,
+        component: componentRow ? toComponent(componentRow) : null,
+        offers: lineOffers.map(toOffer),
+      };
+    }),
+  };
+};

@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createQuotationRepository } from './component-sourcing.quotation.repository.js';
+import { createQuotationService } from './component-sourcing.quotation.service.js';
 import { createComponentSourcingRepository } from './component-sourcing.repository.js';
 import type { CreateProjectInput } from './component-sourcing.schema.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
@@ -9,6 +11,12 @@ import { createComponentSourcingService } from './component-sourcing.service.js'
 const service = (req: Request) =>
   createComponentSourcingService({
     repo: createComponentSourcingRepository(req.db),
+  });
+
+/** Composition root for the read-side quotations service. */
+const quotationService = (req: Request) =>
+  createQuotationService({
+    quotations: createQuotationRepository(req.db),
   });
 
 /**
@@ -36,5 +44,14 @@ export const componentSourcingController = {
     if (!isUuid(id)) throw createError(400, 'Invalid project id');
 
     res.json(await service(req).getProject(req.membership.orgId, id));
+  },
+
+  getQuotations: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { bomFileId } = req.params;
+    if (!isUuid(bomFileId)) throw createError(400, 'Invalid BOM file id');
+
+    res.json(await quotationService(req).getQuotations(req.membership.orgId, bomFileId));
   },
 };

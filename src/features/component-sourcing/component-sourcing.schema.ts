@@ -2,6 +2,8 @@ import {
   ALTERNATE_SUGGESTIONS,
   CURRENCIES,
   DEFAULT_PAYMENT_TERM,
+  ENRICHMENT_STATUSES,
+  OFFER_REASONS,
   PAYMENT_TERMS,
   PRODUCTION_STAGES,
 } from '../../shared/constants/constants.js';
@@ -82,3 +84,74 @@ export const projectSchema = z
     updatedAt: z.string().datetime(),
   })
   .openapi('Project');
+
+// --- Quotations (read model) -----------------------------------------------
+
+const priceBreakSchema = z.object({
+  qty: z.number(),
+  unitPrice: z.number(),
+  totalPrice: z.number().optional(),
+});
+
+const quoteOfferSchema = z
+  .object({
+    source: z.string(),
+    reason: z.enum(OFFER_REASONS).nullable(), // null = priced
+    currency: z.string().nullable(),
+    unitPrice: z.number().nullable(),
+    stock: z.number().int().nullable(),
+    moq: z.number().int().nullable(),
+    leadTimeDays: z.number().int().nullable(),
+    priceBreaks: z.array(priceBreakSchema).nullable(),
+    isSelected: z.boolean(),
+  })
+  .openapi('QuoteOffer');
+
+const quoteComponentSchema = z
+  .object({
+    id: z.string().uuid(),
+    mpn: z.string(),
+    manufacturer: z.string(),
+    description: z.string().nullable(),
+    category: z.string().nullable(),
+    datasheetUrl: z.string().nullable(),
+    imageUrl: z.string().nullable(),
+    productUrl: z.string().nullable(),
+    lifecycleStatus: z.string().nullable(),
+    rohsStatus: z.string().nullable(),
+    eccn: z.string().nullable(),
+    htsusCode: z.string().nullable(),
+  })
+  .openapi('QuoteComponent');
+
+const quotationLineSchema = z
+  .object({
+    id: z.string().uuid(),
+    rawMpn: z.string(),
+    manufacturer: z.string().nullable(), // the BOM's manufacturer hint
+    description: z.string().nullable(), // the BOM's description hint
+    quantity: z.number().int(),
+    status: z.enum(ENRICHMENT_STATUSES),
+    error: z.string().nullable(),
+    component: quoteComponentSchema.nullable(), // null until sourced
+    offers: z.array(quoteOfferSchema), // one per provider; empty until settled
+  })
+  .openapi('QuotationLine');
+
+const quotationProgressSchema = z
+  .object({
+    pending: z.number().int(),
+    fetching: z.number().int(),
+    sourced: z.number().int(),
+    no_source: z.number().int(),
+    failed: z.number().int(),
+    total: z.number().int(),
+  })
+  .openapi('QuotationProgress');
+
+export const quotationsResponseSchema = z
+  .object({
+    progress: quotationProgressSchema,
+    lines: z.array(quotationLineSchema),
+  })
+  .openapi('Quotations');

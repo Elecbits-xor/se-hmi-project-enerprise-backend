@@ -57,25 +57,26 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
       const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
       for (const bom of linked) {
         const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
-        for (const row of rows) {
+        rows.forEach((row, position) => {
           const rawMpn = row.mpn.trim();
           const quantity = Math.round(row.quantity);
           // A line needs a real MPN and a positive quantity to be quotable — skip
           // anything else rather than queue an unsourceable row.
           if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
-            continue;
+            return;
           }
 
           lineRows.push({
             bomFileId: bom.id,
             orgId: values.orgId,
             projectId: project.id,
+            position, // preserves the BOM row order for the quotations screen
             rawMpn,
             quantity,
             manufacturerHint: row.manufacturer?.trim() || undefined,
             descriptionHint: row.description?.trim() || undefined,
           });
-        }
+        });
       }
 
       if (lineRows.length > 0) {

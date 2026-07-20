@@ -70,6 +70,9 @@ export const bomLineItems = pgTable(
       onDelete: 'set null',
     }),
 
+    // The line's 0-based position in the BOM file, so quotations render in BOM
+    // order (batch-inserted rows share created_at, so it can't be the sort key).
+    position: integer('position').notNull().default(0),
     rawMpn: text('raw_mpn').notNull(), // MPN as typed on the BOM — kept regardless of match
     manufacturerHint: text('manufacturer_hint'), // optional maker from the BOM, disambiguates same-MPN parts
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines

@@ -1,4 +1,4 @@
-import { and, count, eq, lt } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { bomLineItems } from '../../db/schema/index.js';
 import type { EnrichmentStatus } from '../../shared/constants/constants.js';
@@ -127,14 +127,6 @@ export const createLineRepository = (db: DbClient) => ({
       .returning({ id: bomLineItems.id });
     return reclaimed.length;
   },
-
-  /** Line counts per status for a BOM file — powers the "X of Y sourced" screen. */
-  progressByBomFile: async (orgId: string, bomFileId: string): Promise<StatusCount[]> =>
-    db.orm
-      .select({ status: bomLineItems.enrichmentStatus, count: count() })
-      .from(bomLineItems)
-      .where(and(eq(bomLineItems.orgId, orgId), eq(bomLineItems.bomFileId, bomFileId)))
-      .groupBy(bomLineItems.enrichmentStatus),
 });
 
 export type LineRepository = ReturnType<typeof createLineRepository>;
