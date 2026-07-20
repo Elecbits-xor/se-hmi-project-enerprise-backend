@@ -3,14 +3,19 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createQuotationRepository } from './component-sourcing.quotation.repository.js';
 import { createQuotationService } from './component-sourcing.quotation.service.js';
+import { createQuoteRepository } from './component-sourcing.quote.repository.js';
 import { createComponentSourcingRepository } from './component-sourcing.repository.js';
-import type { CreateProjectInput } from './component-sourcing.schema.js';
+import type {
+  CreateProjectInput,
+  SelectOfferInput,
+} from './component-sourcing.schema.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
 
-/** Composition root: wire the service with a request-scoped repository. */
+/** Composition root: wire the service with request-scoped repositories. */
 const service = (req: Request) =>
   createComponentSourcingService({
     repo: createComponentSourcingRepository(req.db),
+    quotes: createQuoteRepository(req.db),
   });
 
 /** Composition root for the read-side quotations service. */
@@ -53,5 +58,17 @@ export const componentSourcingController = {
     if (!isUuid(bomFileId)) throw createError(400, 'Invalid BOM file id');
 
     res.json(await quotationService(req).getQuotations(req.membership.orgId, bomFileId));
+  },
+
+  selectOffer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { lineId } = req.params;
+    if (!isUuid(lineId)) throw createError(400, 'Invalid line id');
+
+    const { offerId }: SelectOfferInput = req.body;
+    const result = await service(req).selectOffer(req.membership.orgId, lineId, offerId);
+
+    res.json(result);
   },
 };

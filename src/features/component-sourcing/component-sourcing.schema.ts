@@ -156,3 +156,25 @@ export const quotationsResponseSchema = z
     lines: z.array(quotationLineSchema),
   })
   .openapi('Quotations');
+
+// --- Offer selection -------------------------------------------------------
+
+/**
+ * Body for selecting (or clearing) a line's manually-chosen offer. `offerId: null`
+ * deselects — the line falls back to the client's active filter (best price / best
+ * lead time, both derived on the frontend). Only a priced offer is selectable; the
+ * service rejects one whose `reason` is set.
+ */
+export const selectOfferSchema = z.object({
+  offerId: z.string().uuid().nullable(),
+});
+
+/** The line's selection state after a select / deselect. */
+export const selectedOfferSchema = z
+  .object({
+    lineId: z.string().uuid(), // the bom_line_item id the selection is for
+    selectedOfferId: z.string().uuid().nullable(),
+  })
+  .openapi('SelectedOffer');
+
+export type SelectOfferInput = z.infer<typeof selectOfferSchema>;

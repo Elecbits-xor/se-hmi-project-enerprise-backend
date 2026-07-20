@@ -5,6 +5,8 @@ import {
   createProjectSchema,
   projectSchema,
   quotationsResponseSchema,
+  selectedOfferSchema,
+  selectOfferSchema,
 } from './component-sourcing.schema.js';
 
 /** OpenAPI registration for the component-sourcing routes. */
@@ -62,6 +64,27 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
       400: errorResponse('Invalid organization or BOM file id'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of the org'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/orgs/{orgId}/component-sourcing/lines/{lineId}/selected-offer',
+    tags: ['Component Sourcing'],
+    summary: "Manually select (or clear) a line's chosen offer",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), lineId: z.string().uuid() }),
+      body: jsonBody(selectOfferSchema),
+    },
+    responses: {
+      200: jsonResponse('Updated selection', selectedOfferSchema),
+      400: errorResponse('Invalid id or request body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Quote line or offer not found'),
+      409: errorResponse('Offer is not priced (out of stock / not found / errored)'),
       default: errorResponse('Unexpected error'),
     },
   });
