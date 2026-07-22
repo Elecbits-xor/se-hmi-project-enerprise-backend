@@ -1,4 +1,5 @@
 import { logger } from '../../config/logger.js';
+import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import { toLookupResponse } from './mpn.dto.js';
 import type { ComponentRow, MpnRepository } from './mpn.repository.js';
 import type { TavilyVerifier } from './mpn.tavily.js';
@@ -19,7 +20,7 @@ export const createMpnService = (deps: { repo?: MpnRepository; web: TavilyVerifi
 
   const lookup = async (mpns: string[]): Promise<MpnLookupResponse> => {
     // Query one row per distinct MPN; the DTO fans results back to every input.
-    const lowered = [...new Set(mpns.map((m) => m.trim().toLowerCase()))];
+    const lowered = [...new Set(mpns.map(normalizeMpn))];
 
     // Tier 1 — catalog. A query failure degrades to the web fallback for all
     // MPNs rather than failing the request (the catalog is a cache, not the law).

@@ -1,3 +1,4 @@
+import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type { ComponentRow } from './mpn.repository.js';
 import type { MpnLookupResponse } from './mpn.types.js';
 
@@ -21,11 +22,11 @@ export const toLookupResponse = (
 
   const out: MpnLookupResponse = {};
   for (const mpn of requestedMpns) {
-    const trimmedMpn = mpn.trim();
-    const key = trimmedMpn.toLowerCase();
+    const key = normalizeMpn(mpn); // shared normalize — the catalog/web join key
+    const displayKey = mpn.trim().toUpperCase(); // response is keyed by the uppercased MPN
     const hit = byKey.get(key);
     if (hit) {
-      out[trimmedMpn.toUpperCase()] = {
+      out[displayKey] = {
         match: true,
         source: 'catalog',
         make: hit.manufacturer ?? null,
@@ -33,14 +34,14 @@ export const toLookupResponse = (
       };
     } else if (webConfirmed.has(key)) {
       // Web search only confirms the part is real — no manufacturer/description.
-      out[trimmedMpn.toUpperCase()] = {
+      out[displayKey] = {
         match: true,
         source: 'web',
         make: null,
         description: null,
       };
     } else {
-      out[trimmedMpn.toUpperCase()] = {
+      out[displayKey] = {
         match: false,
         source: null,
         make: null,

@@ -1,7 +1,10 @@
 /**
- * Pure helpers for the web-based MPN existence check: MPN normalization,
+ * Pure helpers for the web-based MPN existence check: MPN validation,
  * exact-token matching (never substrings), domain trust classification, and
  * packaging-suffix stripping. No I/O — imported by mpn.tavily.ts and unit-testable.
+ *
+ * MPNs reach here already normalized by the shared `normalizeMpn` (trimmed +
+ * lowercased), so everything below works in lowercase and never re-normalizes.
  */
 
 export type DomainClass =
@@ -19,50 +22,39 @@ export interface SearchResult {
 
 export type MatchLocation = 'title' | 'snippet' | 'url';
 
-// --- MPN normalize / validate ----------------------------------------------
+// --- MPN validation (normalization is the shared normalizeMpn) --------------
 
 /**
  * Characters legitimately found in electronic-component MPNs. The comma is
  * intentional — some manufacturers put the packaging code after a comma
- * (Nexperia "PEMD10,115"). Quotes, semicolons, spaces, angle brackets etc. stay
+ * (Nexperia "pemd10,115"). Quotes, semicolons, spaces, angle brackets etc. stay
  * disallowed, so a bad/injection value can never reach the search provider.
+ * Lowercase because MPNs arrive already normalized by the shared `normalizeMpn`.
  */
-const MPN_ALLOWED = /^[A-Z0-9][A-Z0-9\-_./+#,]*$/;
+const MPN_ALLOWED = /^[a-z0-9][a-z0-9\-_./+#,]*$/;
 const MIN_LEN = 3;
 const MAX_LEN = 64;
 
-/** NFKC-fold, strip zero-width / soft-hyphen characters, uppercase, trim. */
-export const normalizeMpn = (raw: string): string =>
-  raw
-    .normalize('NFKC')
-    .replace(/[\u200B-\u200F\u2028\u2029\uFEFF\u00AD]/g, '')
-    .trim()
-    .toUpperCase();
-
-export interface MpnValidation {
-  ok: boolean;
-  normalized: string;
-}
-
-/** Validate + normalize an MPN. Rejects garbage, look-alikes, and injection. */
-export const validateMpn = (raw: string): MpnValidation => {
-  const normalized = normalizeMpn(raw);
-  const ok =
-    normalized.length >= MIN_LEN &&
-    normalized.length <= MAX_LEN &&
-    !/[^\x20-\x7E]/.test(normalized) && // non-ASCII after NFKC -> confusable
-    MPN_ALLOWED.test(normalized) &&
-    (/[0-9]/.test(normalized) || normalized.replace(/[^A-Z]/g, '').length >= 3);
-  return { ok, normalized };
-};
+/**
+ * Whether an already-normalized MPN (trimmed + lowercased by the shared
+ * `normalizeMpn`) is safe and plausible enough to send to the search provider.
+ * Rejects garbage, single-letter noise, non-ASCII look-alikes, and injection
+ * attempts. Normalization is NOT done here — this only gates the network call.
+ */
+export const isSearchableMpn = (mpn: string): boolean =>
+  mpn.length >= MIN_LEN &&
+  mpn.length <= MAX_LEN &&
+  !/[^\x20-\x7E]/.test(mpn) && // non-ASCII -> confusable, reject rather than guess
+  MPN_ALLOWED.test(mpn) &&
+  (/[0-9]/.test(mpn) || mpn.replace(/[^a-z]/g, '').length >= 3);
 
 // --- Exact-token matching (whole token, never substrings) ------------------
 
 const tokenize = (text: string): string[] =>
   text
     .normalize('NFKC')
-    .toUpperCase()
-    .split(/[^A-Z0-9\-_./+#,]+/)
+    .toLowerCase()
+    .split(/[^a-z0-9\-_./+#,]+/)
     .filter((t) => t.length > 0);
 
 const decodeSafe = (url: string): string => {
@@ -73,7 +65,7 @@ const decodeSafe = (url: string): string => {
   }
 };
 
-/** True only if a WHOLE token equals the MPN — "TPS5430" never matches "TPS54302". */
+/** True only if a WHOLE token equals the MPN — "tps5430" never matches "tps54302". */
 export const containsExactToken = (text: string, mpn: string): boolean => {
   if (!mpn) return false;
   for (const token of tokenize(text)) {
@@ -100,15 +92,15 @@ export const matchLocations = (r: SearchResult, mpn: string): MatchLocation[] =>
 
 /**
  * The base part number with a trailing packaging/reel suffix stripped
- * ("SMBJ5.0A/TR7" -> "SMBJ5.0A", "PEMD10,115" -> "PEMD10"), or null if there is
+ * ("smbj5.0a/tr7" -> "smbj5.0a", "pemd10,115" -> "pemd10"), or null if there is
  * nothing safe to strip. Conservative — only clearly-packaging suffixes, so two
  * genuinely different parts are never collapsed. Expects a normalized MPN.
  */
 export const basePart = (mpn: string): string | null => {
   const base = mpn
-    .replace(/\/(TR\d{0,3}|T|REEL|BULK)$/i, '')
+    .replace(/\/(tr\d{0,3}|t|reel|bulk)$/i, '')
     .replace(/,\d{2,4}$/, '')
-    .replace(/-(TR|REEL)$/i, '');
+    .replace(/-(tr|reel)$/i, '');
   return base !== mpn && base.length >= MIN_LEN ? base : null;
 };
 
