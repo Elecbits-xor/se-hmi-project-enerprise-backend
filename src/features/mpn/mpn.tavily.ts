@@ -1,9 +1,5 @@
 import { logger } from '../../config/logger.js';
-import {
-  createTavilyClient,
-  type TavilyClient,
-  type TavilySearchResult,
-} from '../../shared/tavily.js';
+import type { TavilyClient, TavilySearchResult } from '../../shared/tavily.js';
 import {
   basePart,
   classifyDomain,
@@ -95,8 +91,8 @@ const mapWithConcurrency = async <T>(
   );
 };
 
-export const createTavilyVerifier = (): TavilyVerifier => {
-  const client = createTavilyClient();
+export const createTavilyVerifier = (deps: { client: TavilyClient }): TavilyVerifier => {
+  const { client } = deps;
 
   const verify = async (lowerMpns: string[]): Promise<Set<string>> => {
     const confirmed = new Set<string>();

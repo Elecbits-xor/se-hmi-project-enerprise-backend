@@ -4,6 +4,7 @@ import { logger } from '../../config/logger.js';
 import { getComponentsDb } from '../../db/componentsClient.js';
 import { createMpnRepository, type MpnRepository } from './mpn.repository.js';
 import type { MpnLookupInput } from './mpn.schema.js';
+import { createTavilyClient } from '../../shared/tavily.js';
 import { createMpnService } from './mpn.service.js';
 import { createTavilyVerifier } from './mpn.tavily.js';
 
@@ -31,7 +32,7 @@ const catalogRepo = (): MpnRepository | undefined => {
  */
 const service = () => {
   const repo = catalogRepo();
-  const web = createTavilyVerifier();
+  const web = createTavilyVerifier({ client: createTavilyClient() });
   if (!repo && !web.isConfigured()) {
     throw createError(503, 'MPN lookup is not configured', {
       code: 'MPN_LOOKUP_UNAVAILABLE',
