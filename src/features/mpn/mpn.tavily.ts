@@ -1,4 +1,3 @@
-import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import {
   createTavilyClient,
@@ -31,6 +30,8 @@ import {
  */
 
 const TRUSTED_FOR_EXISTENCE = new Set<string>(['manufacturer', 'distributor']);
+// Max concurrent Tavily searches when confirming a batch of catalog misses.
+const CONCURRENCY = 8;
 
 export interface TavilyVerifier {
   /** Whether a Tavily key is configured (else `verify` is a no-op). */
@@ -101,7 +102,7 @@ export const createTavilyVerifier = (): TavilyVerifier => {
     const confirmed = new Set<string>();
     if (!client.isConfigured() || lowerMpns.length === 0) return confirmed;
 
-    await mapWithConcurrency(lowerMpns, env.tavily.concurrency, async (key) => {
+    await mapWithConcurrency(lowerMpns, CONCURRENCY, async (key) => {
       try {
         if (await verifyOne(client, key)) confirmed.add(key);
       } catch (err) {

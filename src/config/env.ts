@@ -195,13 +195,11 @@ export const env = {
   // For MPNs absent from the components catalog, POST /api/v1/mpn/lookup confirms
   // existence via a Tavily web search scoped to trusted distributor / manufacturer
   // / Octopart domains (deterministic exact-MPN match, no LLM). Optional — catalog
-  // misses simply stay match:false until TAVILY_API_KEY is set.
+  // misses simply stay match:false until TAVILY_API_KEY is set. Only the key is
+  // config; request tuning (timeout, result cap, concurrency) lives with the
+  // client/service that owns it (src/shared/tavily.ts, mpn.tavily.ts).
   tavily: {
     apiKey: process.env.TAVILY_API_KEY || undefined,
-    maxResults: int('TAVILY_MAX_RESULTS', 10),
-    // Max concurrent Tavily searches when confirming a batch of catalog misses.
-    concurrency: int('TAVILY_CONCURRENCY', 8),
-    timeoutMs: int('TAVILY_TIMEOUT_MS', 15_000),
   },
 } as const;
 

@@ -1,3 +1,4 @@
+import createError from 'http-errors';
 import { env } from '../config/env.js';
 
 /**
@@ -35,6 +36,10 @@ export interface TavilyClient {
 }
 
 const TAVILY_URL = 'https://api.tavily.com/search';
+// Client-owned request tuning (not deployment config): the default result cap
+// and the per-request timeout that bounds a stalled call.
+const DEFAULT_MAX_RESULTS = 10;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export const createTavilyClient = (): TavilyClient => {
   const isConfigured = (): boolean => Boolean(env.tavily.apiKey);
@@ -44,47 +49,52 @@ export const createTavilyClient = (): TavilyClient => {
     opts: TavilySearchOptions = {},
   ): Promise<TavilySearchResult[]> => {
     const apiKey = env.tavily.apiKey;
-    if (!apiKey) throw new Error('Tavily is not configured (TAVILY_API_KEY unset)');
+    if (!apiKey) throw createError(500, 'Tavily is not configured');
 
     const body: Record<string, unknown> = {
       query,
-      max_results: opts.maxResults ?? env.tavily.maxResults,
+      max_results: opts.maxResults ?? DEFAULT_MAX_RESULTS,
       include_answer: opts.includeAnswer ?? false,
     };
     if (opts.includeDomains?.length) body.include_domains = opts.includeDomains;
 
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Response;
       try {
-        const res = await fetch(TAVILY_URL, {
+        res = await fetch(TAVILY_URL, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
             authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(env.tavily.timeoutMs),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            results?: { title?: string; url?: string; content?: string }[];
-          };
-          return (data.results ?? []).map((r) => ({
-            title: r.title ?? '',
-            url: r.url ?? '',
-            snippet: r.content ?? '',
-          }));
-        }
-        // Retry once on transient (429 / 5xx); bail on client errors (bad key etc.).
-        if (res.status !== 429 && res.status < 500) {
-          throw new Error(`Tavily returned ${res.status}`);
-        }
-        lastErr = new Error(`Tavily returned ${res.status}`);
       } catch (err) {
-        lastErr = err;
+        lastErr = err; // network error / timeout — retry once
+        continue;
       }
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          results?: { title?: string; url?: string; content?: string }[];
+        };
+        return (data.results ?? []).map((r) => ({
+          title: r.title ?? '',
+          url: r.url ?? '',
+          snippet: r.content ?? '',
+        }));
+      }
+
+      // A client error (bad key, malformed query) won't improve on retry — fail
+      // fast. Only 429 / 5xx are transient and worth a second attempt.
+      if (res.status !== 429 && res.status < 500) {
+        throw createError(502, `Tavily search failed (${res.status})`);
+      }
+      lastErr = createError(502, `Tavily search failed (${res.status})`);
     }
-    throw lastErr;
+    throw createError(502, 'Tavily search failed', { cause: lastErr });
   };
 
   return { isConfigured, search };
