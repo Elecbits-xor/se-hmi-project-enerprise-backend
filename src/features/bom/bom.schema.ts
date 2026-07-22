@@ -32,7 +32,7 @@ export const updateBomSchema = z.object({
   updatedBom: z.array(
     z.object({
       mpn: z.string(),
-      quantity: z.number().positive(),
+      quantity: z.number().int().positive(),
       description: z.string().optional(),
       manufacturer: z.string().optional(),
       designator: z.string().optional(),
