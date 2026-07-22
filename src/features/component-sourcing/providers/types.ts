@@ -1,4 +1,4 @@
-import type { OfferReason } from '../../../shared/constants/constants.js';
+import type { OfferReason, OfferSource } from '../../../shared/constants/constants.js';
 
 /**
  * Normalized shapes every distributor provider maps into, so the rest of the
@@ -36,7 +36,7 @@ export interface NormalizedComponent {
 
 /** Per-provider price/stock, destined for a `supplier_offers` row. */
 export interface NormalizedOffer {
-  source: string;
+  source: OfferSource;
   supplierPartNumber?: string;
   currency?: string;
   unitPrice?: number;
@@ -69,7 +69,7 @@ export interface ProviderResult {
  * bad provider is just one cell, not an aborted line.
  */
 export interface Provider {
-  readonly source: string;
+  readonly source: OfferSource;
   isConfigured(): boolean;
   fetch(mpn: string): Promise<ProviderResult>;
 }

@@ -69,6 +69,13 @@ export const OFFER_REASONS = [
 ] as const;
 export type OfferReason = (typeof OFFER_REASONS)[number];
 
+// The distributors we source offers from — supplier_offers.source,
+// components.primary_source, and bom_quote_offers.source all draw from this set. An
+// enum, not free text: a new distributor is a deliberate, migrated addition, not any
+// string that happens to slip in. Add 'vendor' here when vendor quoting lands.
+export const OFFER_SOURCES = ['digikey', 'mouser'] as const;
+export type OfferSource = (typeof OFFER_SOURCES)[number];
+
 // The two anchor columns a valid BOM must expose; used to locate the header row.
 export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];

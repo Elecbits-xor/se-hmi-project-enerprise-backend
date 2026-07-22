@@ -9,6 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { offerSource } from './enums.js';
 
 /**
  * The global part catalog and its supplier price cache. Both are GLOBAL (no
@@ -38,9 +39,9 @@ export const components = pgTable(
 
     // Which provider's data filled this descriptive row (DigiKey -> Mouser -> ...
     // fallback). Records ownership so re-enrichment knows whom to refresh from and
-    // whose values are shown when providers disagree. TEXT (not enum) to match
-    // supplier_offers.source — adding a provider stays a data change.
-    primarySource: text('primary_source'),
+    // whose values are shown when providers disagree. Shares the offer_source enum
+    // with supplier_offers.source — one controlled set of distributors.
+    primarySource: offerSource('primary_source'),
 
     // Description + classification (as returned by the enriching distributor).
     description: text('description'), // short line, e.g. "MOSFET P-CH 20V 3.7A SOT23"
@@ -97,9 +98,9 @@ export const supplierOffers = pgTable(
       .notNull()
       .references(() => components.id, { onDelete: 'cascade' }),
 
-    // Which distributor this offer came from. TEXT (not enum) so new providers are
-    // additive: 'digikey' | 'mouser' | 'arrow' | 'lcsc' | ...
-    source: text('source').notNull(),
+    // Which distributor this offer came from — the offer_source enum (digikey |
+    // mouser | ...); a new provider is a migrated addition, not any loose string.
+    source: offerSource('source').notNull(),
     supplierPartNumber: text('supplier_part_number'), // the provider's own SKU
 
     // Money. currency is per-row (all breaks share it); unit_price is the base

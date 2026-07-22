@@ -4,7 +4,7 @@ import type {
   components,
   supplierOffers,
 } from '../../db/schema/index.js';
-import type { OfferReason } from '../../shared/constants/constants.js';
+import type { OfferReason, OfferSource } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
   CatalogRepository,
@@ -49,7 +49,7 @@ export type EnrichOutcome =
 
 /** One provider's outcome for a line — from cache or a fresh API call. */
 interface ProviderOutcome {
-  source: string;
+  source: OfferSource;
   result: ProviderResult;
   cached: boolean;
 }
@@ -74,7 +74,7 @@ const fromCache = (row: SupplierOfferRow): ProviderResult => ({
 const toComponentInsert = (
   mpnKey: string,
   owner: NormalizedComponent,
-  primarySource: string,
+  primarySource: OfferSource,
 ): typeof components.$inferInsert => ({
   mpnKey,
   mpn: owner.mpn,

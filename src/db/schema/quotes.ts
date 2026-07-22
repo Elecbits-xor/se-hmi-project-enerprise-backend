@@ -14,7 +14,7 @@ import {
 import { DEFAULT_ENRICHMENT_STATUS } from '../../shared/constants/constants.js';
 import { bomFiles } from './bom.js';
 import { components } from './components.js';
-import { enrichmentStatus, offerReason } from './enums.js';
+import { enrichmentStatus, offerReason, offerSource } from './enums.js';
 import { organizations } from './identity.js';
 import { csProjects } from './projects.js';
 
@@ -187,13 +187,13 @@ export const bomQuoteOffers = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
 
-    // Which part, and where the offer came from. TEXT source (open set) covers both
-    // worlds: 'digikey' | 'mouser' | 'arrow' | 'lcsc' | 'vendor'.
     // NULLABLE: an errored / not-found provider has no resolved component.
     componentId: uuid('component_id').references(() => components.id, {
       onDelete: 'set null',
     }),
-    source: text('source').notNull(),
+    // Where the offer came from — the offer_source enum (digikey | mouser | ...).
+    // Add 'vendor' to the enum when vendor quoting lands.
+    source: offerSource('source').notNull(),
     // Provenance back to the live row it was snapshotted from (a supplier_offers or
     // vendor_quote id). Nullable — that row may be gone/refreshed later; the frozen
     // values below are the source of truth regardless.

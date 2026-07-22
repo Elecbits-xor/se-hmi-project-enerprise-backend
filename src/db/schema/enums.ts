@@ -3,6 +3,7 @@ import {
   ENRICHMENT_STATUSES,
   INVITATION_STATUSES,
   OFFER_REASONS,
+  OFFER_SOURCES,
   RELATIONSHIP_STATUSES,
   ROLES,
 } from '../../shared/constants/constants.js';
@@ -16,3 +17,4 @@ export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES)
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
+export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
