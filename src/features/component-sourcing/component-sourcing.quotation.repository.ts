@@ -6,7 +6,11 @@ import {
   bomQuoteOffers,
   components,
 } from '../../db/schema/index.js';
-import type { EnrichmentStatus, OfferReason } from '../../shared/constants/constants.js';
+import type {
+  EnrichmentStatus,
+  OfferReason,
+  OfferSource,
+} from '../../shared/constants/constants.js';
 
 /**
  * Read model for the quotations screen (per BOM file): every line with its status,
@@ -16,6 +20,7 @@ import type { EnrichmentStatus, OfferReason } from '../../shared/constants/const
  */
 export interface QuoteLineRow {
   id: string;
+  position: number;
   rawMpn: string;
   manufacturerHint: string | null;
   descriptionHint: string | null;
@@ -45,7 +50,9 @@ export interface QuoteComponentRow {
   id: string;
   mpn: string;
   manufacturer: string;
+  primarySource: OfferSource | null;
   description: string | null;
+  detailedDescription: string | null;
   category: string | null;
   datasheetUrl: string | null;
   imageUrl: string | null;
@@ -62,6 +69,7 @@ export const createQuotationRepository = (db: DbClient) => ({
     db.orm
       .select({
         id: bomLineItems.id,
+        position: bomLineItems.position,
         rawMpn: bomLineItems.rawMpn,
         manufacturerHint: bomLineItems.manufacturerHint,
         descriptionHint: bomLineItems.descriptionHint,
@@ -106,7 +114,9 @@ export const createQuotationRepository = (db: DbClient) => ({
         id: components.id,
         mpn: components.mpn,
         manufacturer: components.manufacturer,
+        primarySource: components.primarySource,
         description: components.description,
+        detailedDescription: components.detailedDescription,
         category: components.category,
         datasheetUrl: components.datasheetUrl,
         imageUrl: components.imageUrl,

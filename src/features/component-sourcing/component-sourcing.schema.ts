@@ -4,6 +4,7 @@ import {
   DEFAULT_PAYMENT_TERM,
   ENRICHMENT_STATUSES,
   OFFER_REASONS,
+  OFFER_SOURCES,
   PAYMENT_TERMS,
   PRODUCTION_STAGES,
 } from '../../shared/constants/constants.js';
@@ -112,7 +113,9 @@ const quoteComponentSchema = z
     id: z.string().uuid(),
     mpn: z.string(),
     manufacturer: z.string(),
+    primarySource: z.enum(OFFER_SOURCES).nullable(), // distributor the data came from
     description: z.string().nullable(),
+    detailedDescription: z.string().nullable(),
     category: z.string().nullable(),
     datasheetUrl: z.string().nullable(),
     imageUrl: z.string().nullable(),
@@ -127,10 +130,11 @@ const quoteComponentSchema = z
 const quotationLineSchema = z
   .object({
     id: z.string().uuid(),
+    position: z.number().int(), // 0-based line order in the BOM file
     rawMpn: z.string(),
-    manufacturer: z.string().nullable(), // the BOM's manufacturer hint
-    description: z.string().nullable(), // the BOM's description hint
-    designator: z.string().nullable(), // the BOM's reference designators (e.g. "R1, R2")
+    manufacturerHint: z.string().nullable(), // the BOM's manufacturer hint
+    descriptionHint: z.string().nullable(), // the BOM's description hint
+    designatorHint: z.string().nullable(), // the BOM's reference designators (e.g. "R1, R2")
     quantity: z.number().int(),
     status: z.enum(ENRICHMENT_STATUSES),
     error: z.string().nullable(),
