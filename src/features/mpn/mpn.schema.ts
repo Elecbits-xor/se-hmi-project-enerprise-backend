@@ -10,10 +10,13 @@ export const mpnLookupSchema = z.object({
 
 export type MpnLookupInput = z.infer<typeof mpnLookupSchema>;
 
-/** Per-MPN result: whether it was found, and (if so) its make + description. */
+/** Per-MPN result: whether it was found, where, and (if in the catalog) its
+ *  make + description. `source` is 'catalog' (authoritative, has metadata),
+ *  'web' (existence confirmed via web search — no metadata), or null on a miss. */
 export const mpnMatchSchema = z
   .object({
     match: z.boolean(),
+    source: z.enum(['catalog', 'web']).nullable(),
     make: z.string().nullish(),
     description: z.string().nullish(),
   })
@@ -21,7 +24,7 @@ export const mpnMatchSchema = z
 
 /**
  * The lookup response: a map keyed by the uppercased MPN. Every requested MPN is
- * present; misses have `match: false` and null make/description.
+ * present; misses have `match: false`, `source: null`, and null make/description.
  */
 export const mpnLookupResponseSchema = z
   .record(z.string(), mpnMatchSchema)

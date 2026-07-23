@@ -8,7 +8,13 @@ export const registerMpnDocs = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/mpn/lookup',
     tags: ['MPN'],
-    summary: 'Batch lookup MPNs in the components catalog',
+    summary: 'Batch lookup MPNs (components catalog, with web-search fallback)',
+    description:
+      'Two-tier existence check. Tier 1 is the components catalog (authoritative; ' +
+      'returns make + description). For catalog misses, Tier 2 confirms existence via ' +
+      'a web search of trusted distributor/manufacturer/Octopart domains — those hits ' +
+      'have source "web" and no make/description. Every requested MPN is present in the ' +
+      'response, keyed by its uppercased form.',
     security: [{ bearerAuth: [] }],
     request: {
       body: jsonBody(mpnLookupSchema),
@@ -20,7 +26,7 @@ export const registerMpnDocs = (registry: OpenAPIRegistry): void => {
       ),
       400: errorResponse('Invalid request body (empty or over 500 MPNs)'),
       401: errorResponse('Missing, invalid, or expired token'),
-      503: errorResponse('Component lookup is not configured'),
+      503: errorResponse('MPN lookup is not configured (no catalog and no web fallback)'),
       default: errorResponse('Unexpected error'),
     },
   });
