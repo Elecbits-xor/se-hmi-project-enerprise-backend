@@ -74,10 +74,12 @@ const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
   currency: row.currency,
   // numeric comes back as a string from the driver.
   unitPrice: row.unitPrice != null ? Number(row.unitPrice) : null,
+  adjustedQty: row.adjustedQty,
   stock: row.stock,
   moq: row.moq,
   leadTimeDays: row.leadTimeDays,
   priceBreaks: (row.priceBreaks as QuotationOffer['priceBreaks']) ?? null,
+  flags: row.flags,
   isSelected: row.offerId === row.selectedOfferId,
 });
 

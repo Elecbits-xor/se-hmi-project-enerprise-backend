@@ -5,7 +5,7 @@ import { classifyHttpError, leadTextToDays, parseIntSafe, parsePrice } from './p
 import { createRateLimiter } from './rateLimiter.js';
 import type {
   NormalizedComponent,
-  NormalizedOffer,
+  NormalizedVariation,
   PriceBreak,
   Provider,
   ProviderResult,
@@ -78,7 +78,10 @@ const mapComponent = (part: MouserPart): NormalizedComponent => ({
   htsusCode: compliance(part, 'USHTS'),
 });
 
-const mapOffer = (part: MouserPart): NormalizedOffer => {
+// Mouser returns a single packaging per part, so it maps to a one-element
+// variations array — the selector then handles MOQ/stock/tier-at-qty uniformly
+// across providers. (Full Mouser multi-variation support is a later step.)
+const mapVariations = (part: MouserPart): NormalizedVariation[] => {
   // Mouser prices are strings with a currency symbol ("₹655.06"); parse to numeric.
   // Mouser gives no line total, so derive it (qty * unitPrice) to match DigiKey,
   // which returns TotalPrice directly.
@@ -87,18 +90,15 @@ const mapOffer = (part: MouserPart): NormalizedOffer => {
     .filter((b): b is PriceBreak => b.unitPrice !== undefined)
     .map((b) => ({ ...b, totalPrice: b.qty * b.unitPrice }));
 
-  return {
-    source: 'mouser',
-    supplierPartNumber: part.MouserPartNumber || undefined,
-    currency: part.PriceBreaks?.[0]?.Currency || undefined,
-    unitPrice: breaks[0]?.unitPrice,
-    priceBreaks: breaks.length ? breaks : undefined,
-    stock: parseIntSafe(part.AvailabilityInStock),
-    moq: parseIntSafe(part.Min),
-    leadTimeDays: leadTextToDays(part.LeadTime),
-    packaging: attribute(part, 'Packaging'),
-    raw: part,
-  };
+  return [
+    {
+      supplierPartNumber: part.MouserPartNumber || undefined,
+      packaging: attribute(part, 'Packaging'),
+      moq: parseIntSafe(part.Min) ?? 1,
+      stock: parseIntSafe(part.AvailabilityInStock), // undefined = unknown, NOT zero
+      priceBreaks: breaks,
+    },
+  ];
 };
 
 /** The Mouser distributor integration. */
@@ -148,16 +148,19 @@ export const createMouserProvider = (): Provider => ({
       const part =
         parts.find((p) => p.ManufacturerPartNumber?.toLowerCase() === normalizedMpn) ??
         parts[0];
+
       if (!part) return { reason: 'not_found' };
 
-      const component = mapComponent(part);
-      const offer = mapOffer(part);
-
-      if ((offer.stock ?? 0) <= 0) {
-        return { reason: 'out_of_stock', component, offer };
-      }
-
-      return { reason: null, component, offer };
+      // Found: return component + the (single) variation; stock/price are decided
+      // per line by the selector, so no out_of_stock decision here.
+      return {
+        reason: null,
+        component: mapComponent(part),
+        variations: mapVariations(part),
+        currency: part.PriceBreaks?.[0]?.Currency || undefined,
+        leadTimeDays: leadTextToDays(part.LeadTime),
+        raw: part,
+      };
     } catch (err) {
       logger.warn({ mpn, source: 'mouser', err }, 'mouser fetch failed');
       return { reason: 'timeout' };

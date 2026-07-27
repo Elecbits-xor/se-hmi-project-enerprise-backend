@@ -8,6 +8,7 @@ import {
 } from '../../db/schema/index.js';
 import type {
   EnrichmentStatus,
+  OfferFlag,
   OfferReason,
   OfferSource,
 } from '../../shared/constants/constants.js';
@@ -40,10 +41,12 @@ export interface QuoteOfferRow {
   reason: OfferReason | null;
   currency: string | null;
   unitPrice: string | null;
+  adjustedQty: number | null;
   stock: number | null;
   moq: number | null;
   leadTimeDays: number | null;
   priceBreaks: unknown;
+  flags: OfferFlag[];
 }
 
 export interface QuoteComponentRow {
@@ -96,10 +99,12 @@ export const createQuotationRepository = (db: DbClient) => ({
         reason: bomQuoteOffers.reason,
         currency: bomQuoteOffers.currency,
         unitPrice: bomQuoteOffers.unitPrice,
+        adjustedQty: bomQuoteOffers.adjustedQty,
         stock: bomQuoteOffers.stock,
         moq: bomQuoteOffers.moq,
         leadTimeDays: bomQuoteOffers.leadTimeDays,
         priceBreaks: bomQuoteOffers.priceBreaks,
+        flags: bomQuoteOffers.flags,
       })
       .from(bomQuoteOffers)
       .innerJoin(bomQuoteLines, eq(bomQuoteOffers.quoteLineId, bomQuoteLines.id))

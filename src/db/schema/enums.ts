@@ -2,6 +2,7 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ENRICHMENT_STATUSES,
   INVITATION_STATUSES,
+  OFFER_FLAGS,
   OFFER_REASONS,
   OFFER_SOURCES,
   RELATIONSHIP_STATUSES,
@@ -18,3 +19,4 @@ export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STA
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
+export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);

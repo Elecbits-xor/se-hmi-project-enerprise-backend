@@ -3,6 +3,7 @@ import {
   CURRENCIES,
   DEFAULT_PAYMENT_TERM,
   ENRICHMENT_STATUSES,
+  OFFER_FLAGS,
   OFFER_REASONS,
   OFFER_SOURCES,
   PAYMENT_TERMS,
@@ -100,10 +101,15 @@ const quoteOfferSchema = z
     reason: z.enum(OFFER_REASONS).nullable(), // null = priced
     currency: z.string().nullable(),
     unitPrice: z.number().nullable(),
+    // The qty this offer was priced at — usually the line qty, but bumped to the
+    // variation's MOQ when the line qty was below it (see the qty_bumped_to_moq flag).
+    adjustedQty: z.number().int().nullable(),
     stock: z.number().int().nullable(),
     moq: z.number().int().nullable(),
     leadTimeDays: z.number().int().nullable(),
     priceBreaks: z.array(priceBreakSchema).nullable(),
+    // Caveats on an otherwise-priced offer; empty = clean. Distinct from `reason`.
+    flags: z.array(z.enum(OFFER_FLAGS)),
     isSelected: z.boolean(),
   })
   .openapi('QuoteOffer');

@@ -7,8 +7,7 @@ import { classifyHttpError, weeksToDays } from './parse.js';
 import { createRateLimiter } from './rateLimiter.js';
 import type {
   NormalizedComponent,
-  NormalizedOffer,
-  PriceBreak,
+  NormalizedVariation,
   Provider,
   ProviderResult,
 } from './types.js';
@@ -155,32 +154,23 @@ const mapComponent = (product: DkProduct): NormalizedComponent => ({
   htsusCode: product.Classifications?.HtsusCode || undefined,
 });
 
-const mapOffer = (product: DkProduct, currency: string | undefined): NormalizedOffer => {
-  // MVP shortcut: take the first variation as the offer; the other packagings
-  // (Tray / Cut Tape / Tape & Reel, each with its own price + MOQ) stay in `raw`.
-  // TODO: pick the variation deliberately (or store one offer per packaging) when
-  // the best-price algorithm lands and needs to compare packagings at quote qty.
-  const variation = product.ProductVariations?.[0];
-  const breaks: PriceBreak[] = (variation?.StandardPricing ?? [])
-    .map((p) => ({
-      qty: p.BreakQuantity ?? 0,
-      unitPrice: p.UnitPrice ?? 0,
-      totalPrice: p.TotalPrice,
-    }))
-    .filter((b) => b.unitPrice > 0);
-  return {
-    source: 'digikey',
-    supplierPartNumber: variation?.DigiKeyProductNumber || undefined,
-    currency: currency || undefined,
-    unitPrice: product.UnitPrice ?? breaks[0]?.unitPrice,
-    priceBreaks: breaks.length ? breaks : undefined,
-    stock: variation?.QuantityAvailableforPackageType || undefined,
-    moq: variation?.MinimumOrderQuantity,
-    leadTimeDays: weeksToDays(product.ManufacturerLeadWeeks),
-    packaging: variation?.PackageType?.Name || undefined,
-    raw: product,
-  };
-};
+// Every packaging option becomes a NormalizedVariation — the per-line selector
+// picks the one that fits the line's quantity (§ docs/10). We no longer pre-select
+// `[0]`, which could be a high-MOQ tray a small line can't buy.
+const mapVariations = (product: DkProduct): NormalizedVariation[] =>
+  (product.ProductVariations ?? []).map((v) => ({
+    supplierPartNumber: v.DigiKeyProductNumber || undefined,
+    packaging: v.PackageType?.Name || undefined,
+    moq: v.MinimumOrderQuantity ?? 1,
+    stock: v.QuantityAvailableforPackageType ?? 0,
+    priceBreaks: (v.StandardPricing ?? [])
+      .map((p) => ({
+        qty: p.BreakQuantity ?? 0,
+        unitPrice: p.UnitPrice ?? 0,
+        totalPrice: p.TotalPrice,
+      }))
+      .filter((b) => b.unitPrice > 0),
+  }));
 
 /** The DigiKey distributor integration. */
 export const createDigikeyProvider = (): Provider => ({
@@ -220,13 +210,17 @@ export const createDigikeyProvider = (): Provider => ({
       const product = data.Product;
       if (!product?.ManufacturerProductNumber) return { reason: 'not_found' };
 
-      const component = mapComponent(product);
-      const offer = mapOffer(product, data.SearchLocaleUsed?.Currency);
-      // Carried but nothing available -> out_of_stock (still return the data).
-      if ((offer.stock ?? 0) <= 0) {
-        return { reason: 'out_of_stock', component, offer };
-      }
-      return { reason: null, component, offer };
+      // Found: return the component + every variation. Stock/MOQ/pricing are
+      // quantity-relative, so out_of_stock / no_price are decided per line by the
+      // selector, not here.
+      return {
+        reason: null,
+        component: mapComponent(product),
+        variations: mapVariations(product),
+        currency: data.SearchLocaleUsed?.Currency || undefined,
+        leadTimeDays: weeksToDays(product.ManufacturerLeadWeeks),
+        raw: product,
+      };
     } catch (err) {
       // getToken throws with a `reason`; a raw network/abort error means we never
       // got a response -> timeout.
