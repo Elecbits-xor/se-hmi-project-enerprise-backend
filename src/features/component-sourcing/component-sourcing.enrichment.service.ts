@@ -150,6 +150,7 @@ const toFreezeOffer = (
   line: ClaimedLine,
   componentId: string | null,
   r: ResolvedOutcome,
+  orderQty: number,
   sourceRefId: string | undefined,
 ): FreezeOffer => {
   const s = r.selected;
@@ -159,7 +160,7 @@ const toFreezeOffer = (
     source: r.source,
     sourceRefId,
     reason: r.reason, // null = priced; else the coded reason
-    quantity: line.quantity, // the line's requested qty
+    quantity: orderQty, // real order qty: per-board qty × the project's board count
     adjustedQty: s?.adjustedQty, // qty actually priced at (bumped to MOQ if flagged)
     currency: r.currency,
     unitPrice: s ? String(s.unitPrice) : undefined,
@@ -248,11 +249,15 @@ export const createEnrichmentService = (deps: {
       }
     }
 
-    // 5) Resolve each outcome for THIS line's quantity, then freeze one row each.
+    // 5) Resolve each outcome for THIS line's REAL order quantity, then freeze one row
+    //    each. The BOM's `quantity` is per-board; the actual order is that times the
+    //    project's board count (no project → treat as 1 board), and MOQ/tier selection
+    //    must run against that real qty.
     const componentId = component?.id ?? null;
-    const resolved = outcomes.map((o) => resolveOutcome(o, line.quantity));
+    const orderQty = line.quantity * (line.boardsCount ?? 1);
+    const resolved = outcomes.map((o) => resolveOutcome(o, orderQty));
     const offers = resolved.map((r) =>
-      toFreezeOffer(line, componentId, r, sourceRefBySource.get(r.source)),
+      toFreezeOffer(line, componentId, r, orderQty, sourceRefBySource.get(r.source)),
     );
 
     // 6) Classify (see plan §5). `sourced` requires a real offer this run (priced or

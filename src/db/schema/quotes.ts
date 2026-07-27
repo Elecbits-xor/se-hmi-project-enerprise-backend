@@ -199,9 +199,10 @@ export const bomQuoteOffers = pgTable(
     // values below are the source of truth regardless.
     sourceRefId: uuid('source_ref_id'),
 
-    // Frozen pricing. `quantity` is the line's REQUESTED qty; `adjusted_qty` is the
-    // qty this offer was actually priced at — the same, unless the request was below
-    // the chosen variation's MOQ and got bumped up to it (flag qty_bumped_to_moq).
+    // Frozen pricing. `quantity` is the REAL order qty — the BOM line's per-board
+    // quantity times the project's board count (bom_line_items.quantity stays per-board).
+    // `adjusted_qty` is the qty this offer was actually priced at — the same, unless the
+    // order was below the chosen variation's MOQ and got bumped up (flag qty_bumped_to_moq).
     quantity: integer('quantity').notNull(),
     adjustedQty: integer('adjusted_qty'),
     currency: text('currency'),
