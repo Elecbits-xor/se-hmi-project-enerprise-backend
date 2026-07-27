@@ -68,6 +68,7 @@ const fromCache = (row: SupplierOfferRow): ProviderResult => ({
   variations: (row.variations as NormalizedVariation[] | null) ?? undefined,
   currency: row.currency ?? undefined,
   leadTimeDays: row.leadTimeDays ?? undefined,
+  stock: row.stock ?? undefined, // product-level total; drives the no_price/out_of_stock split
   raw: row.raw,
 });
 
@@ -105,6 +106,7 @@ const toOfferInsert = (
   source,
   currency: result.currency,
   leadTimeDays: result.leadTimeDays,
+  stock: result.stock,
   variations: result.variations,
   raw: result.raw,
   fetchedAt: new Date(),
@@ -129,17 +131,23 @@ interface ResolvedOutcome {
 /**
  * Resolve a provider outcome for the line's quantity. A provider-level failure
  * (not_found / transient) has nothing to select. A found part runs through
- * `selectVariation`: no priceable variation → `no_price`; otherwise the chosen
- * variation, with a hard-zero stock mapped to `out_of_stock` (a reason) and a
- * partial shortfall / MOQ bump carried as flags on a still-priced offer.
+ * `selectVariation`: no priceable variation → look at the product-level stock to tell
+ * an out-of-stock part (explicit 0 → `out_of_stock`) from a truly unpriceable one
+ * (stock present or unknown → `no_price`); otherwise the chosen variation, with a
+ * hard-zero variation stock mapped to `out_of_stock` and a partial shortfall / MOQ
+ * bump carried as flags on a still-priced offer.
  */
 const resolveOutcome = (outcome: ProviderOutcome, qty: number): ResolvedOutcome => {
-  const { reason, variations, currency, leadTimeDays } = outcome.result;
+  const { reason, variations, currency, leadTimeDays, stock } = outcome.result;
   const base = { source: outcome.source, cached: outcome.cached, currency, leadTimeDays };
   if (reason !== null) return { ...base, reason };
 
   const selection = selectVariation(variations ?? [], qty);
-  if (selection.kind === 'no_price') return { ...base, reason: 'no_price' };
+  if (selection.kind === 'no_price') {
+    // Nothing orderable-with-a-price. Only an EXPLICIT product-level zero means
+    // out-of-stock; stock present (or unknown) means it's genuinely unpriceable.
+    return { ...base, reason: stock === 0 ? 'out_of_stock' : 'no_price' };
+  }
 
   const offer = selection.offer;
   return { ...base, reason: offer.outOfStock ? 'out_of_stock' : null, selected: offer };

@@ -90,6 +90,7 @@ export const createCatalogRepository = (db: DbClient) => ({
         set: {
           currency: values.currency,
           leadTimeDays: values.leadTimeDays,
+          stock: values.stock,
           variations: values.variations,
           raw: values.raw,
           fetchedAt: values.fetchedAt ?? new Date(),

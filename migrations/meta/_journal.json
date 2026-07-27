@@ -127,6 +127,13 @@
       "when": 1785136300021,
       "tag": "0017_add-packaging-to-quote-offers",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1785144984546,
+      "tag": "0018_add-stock-to-supplier-offers",
+      "breakpoints": true
     }
   ]
 }

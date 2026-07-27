@@ -105,6 +105,10 @@ export const supplierOffers = pgTable(
     // product-level (not per packaging), so it lives here too, ALWAYS in days.
     currency: text('currency'), // ISO 4217, e.g. "INR"
     leadTimeDays: integer('lead_time_days'), // weeks/other units converted to days
+    // Product-level total available (not per packaging) — DigiKey QuantityAvailable /
+    // Mouser AvailabilityInStock. Cached so the cache path can tell an out-of-stock part
+    // (explicit 0) from an unpriceable one when no variation carries an orderable price.
+    stock: integer('stock'),
 
     // Every packaging variation, normalized: [{ supplierPartNumber?, packaging?,
     // moq?, stock?, priceBreaks:[{ qty, unitPrice, totalPrice? }] }]. The cache is

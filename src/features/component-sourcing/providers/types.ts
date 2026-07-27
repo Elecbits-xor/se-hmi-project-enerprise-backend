@@ -58,6 +58,9 @@ export interface NormalizedComponent {
  *   - 'not_found'     -> provider doesn't carry it (no component/variations)
  *   - transient codes -> the API failed (no component/variations) — safe to retry
  * `currency` and `leadTimeDays` are offer/product-level (shared across variations).
+ * `stock` is the product-level total available (DigiKey QuantityAvailable / Mouser
+ * AvailabilityInStock) — used only to disambiguate a no-priceable-variation part:
+ * an explicit 0 there means out-of-stock, anything else (or unknown) is unpriceable.
  * `raw` is the untouched payload, kept for provenance and the cache.
  */
 export interface ProviderResult {
@@ -66,6 +69,7 @@ export interface ProviderResult {
   variations?: NormalizedVariation[];
   currency?: string;
   leadTimeDays?: number;
+  stock?: number; // product-level total available; undefined = unknown, NOT zero
   raw?: unknown;
 }
 

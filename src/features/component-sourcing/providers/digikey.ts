@@ -219,6 +219,7 @@ export const createDigikeyProvider = (): Provider => ({
         variations: mapVariations(product),
         currency: data.SearchLocaleUsed?.Currency || undefined,
         leadTimeDays: weeksToDays(product.ManufacturerLeadWeeks),
+        stock: product.QuantityAvailable, // product-level total; disambiguates no_price
         raw: product,
       };
     } catch (err) {

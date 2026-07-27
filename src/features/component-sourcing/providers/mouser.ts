@@ -159,6 +159,7 @@ export const createMouserProvider = (): Provider => ({
         variations: mapVariations(part),
         currency: part.PriceBreaks?.[0]?.Currency || undefined,
         leadTimeDays: leadTextToDays(part.LeadTime),
+        stock: parseIntSafe(part.AvailabilityInStock), // product-level; disambiguates no_price
         raw: part,
       };
     } catch (err) {
