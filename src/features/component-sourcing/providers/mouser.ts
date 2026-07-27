@@ -14,8 +14,10 @@ import type {
 /** Mouser Search API base — the host is stable, only the key varies. */
 const MOUSER_BASE = 'https://api.mouser.com';
 
-// Mouser's search API allows ~30 requests/min. Every call goes through this.
-const limiter = createRateLimiter({ perMinute: 30 });
+// Mouser's search API allows ~30 requests/min; we cap at 28 for a little headroom
+// against their gateway throttling (which surfaces as 401/403 → auth_error). Every
+// call goes through this.
+const limiter = createRateLimiter({ perMinute: 28 });
 
 // Abort a stalled request so it can't hang the worker (a hung line would sit in
 // `fetching` until the sweep reclaims it); on abort we return `timeout`.
