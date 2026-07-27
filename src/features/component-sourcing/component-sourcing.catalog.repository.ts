@@ -6,9 +6,9 @@ import { components, supplierOffers } from '../../db/schema/index.js';
  * Catalog data access — the global `components` row and its `supplier_offers`
  * price/stock cache. Both are global (no org_id), written only by enrichment.
  * This is the DB-first layer the worker checks before any API call, and the
- * upsert target it writes confirmed results back into. Only priced / out-of-stock
- * offers are cached here; provider errors and not-founds are never stored (they
- * live only on the frozen quote snapshot).
+ * upsert target it writes confirmed results back into. Any FOUND part is cached
+ * here as its full variation set (quantity-agnostic); provider errors and
+ * not-founds are never stored (they live only on the frozen quote snapshot).
  */
 export type ComponentRow = typeof components.$inferSelect;
 export type SupplierOfferRow = typeof supplierOffers.$inferSelect;
@@ -76,7 +76,7 @@ export const createCatalogRepository = (db: DbClient) => ({
 
   /**
    * Upsert one provider's cached offer, keyed on (component_id, source) — the one
-   * cached offer per part per provider. A refetch overwrites price/stock and
+   * cached row per part per provider. A refetch overwrites the variation set and
    * resets the TTL (fetched_at / expires_at). Returns the row.
    */
   upsertOffer: async (
@@ -88,14 +88,10 @@ export const createCatalogRepository = (db: DbClient) => ({
       .onConflictDoUpdate({
         target: [supplierOffers.componentId, supplierOffers.source],
         set: {
-          supplierPartNumber: values.supplierPartNumber,
           currency: values.currency,
-          unitPrice: values.unitPrice,
-          priceBreaks: values.priceBreaks,
-          stock: values.stock,
-          moq: values.moq,
           leadTimeDays: values.leadTimeDays,
-          packaging: values.packaging,
+          stock: values.stock,
+          variations: values.variations,
           raw: values.raw,
           fetchedAt: values.fetchedAt ?? new Date(),
           expiresAt: values.expiresAt,

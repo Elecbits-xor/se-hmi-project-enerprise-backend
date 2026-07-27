@@ -2,7 +2,6 @@ import {
   index,
   integer,
   jsonb,
-  numeric,
   pgTable,
   text,
   timestamp,
@@ -101,22 +100,21 @@ export const supplierOffers = pgTable(
     // Which distributor this offer came from — the offer_source enum (digikey |
     // mouser | ...); a new provider is a migrated addition, not any loose string.
     source: offerSource('source').notNull(),
-    supplierPartNumber: text('supplier_part_number'), // the provider's own SKU
 
-    // Money. currency is per-row (all breaks share it); unit_price is the base
-    // (break qty 1) price, denormalized for cheap "cheapest offer" sorting without
-    // unpacking the jsonb. Full tiers live in price_breaks.
+    // Currency is per-row (all variations of a part share it). Lead time is
+    // product-level (not per packaging), so it lives here too, ALWAYS in days.
     currency: text('currency'), // ISO 4217, e.g. "INR"
-    unitPrice: numeric('unit_price'),
-    // Normalized tiers: [{ qty, unitPrice, totalPrice? }] — numeric, symbol/string
-    // stripped. Provider-native tiers are still recoverable from `raw`.
-    priceBreaks: jsonb('price_breaks'),
+    leadTimeDays: integer('lead_time_days'), // weeks/other units converted to days
+    // Product-level total available (not per packaging) — DigiKey QuantityAvailable /
+    // Mouser AvailabilityInStock. Cached so the cache path can tell an out-of-stock part
+    // (explicit 0) from an unpriceable one when no variation carries an orderable price.
+    stock: integer('stock'),
 
-    // Availability constraints, normalized to integers.
-    stock: integer('stock'), // in-stock now
-    moq: integer('moq'), // minimum order quantity
-    leadTimeDays: integer('lead_time_days'), // ALWAYS days (weeks/other units converted)
-    packaging: text('packaging'), // "Tray", "Tape & Reel", ...
+    // Every packaging variation, normalized: [{ supplierPartNumber?, packaging?,
+    // moq?, stock?, priceBreaks:[{ qty, unitPrice, totalPrice? }] }]. The cache is
+    // quantity-agnostic — the per-line selector picks the fitting variation at the
+    // line's quantity — so we store them ALL, not one pre-selected offer.
+    variations: jsonb('variations'),
 
     // The full, untouched provider payload — provenance + home for anything not
     // promoted to a column above.

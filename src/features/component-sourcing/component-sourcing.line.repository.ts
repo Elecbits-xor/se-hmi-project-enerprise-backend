@@ -21,7 +21,8 @@ export interface ClaimedLine {
   rawMpn: string;
   manufacturerHint: string | null;
   descriptionHint: string | null;
-  quantity: number;
+  quantity: number; // per-board qty from the BOM (one board's worth)
+  boardsCount: number | null; // the project's board count; null when the line has no project
   attempts: number;
 }
 
@@ -53,6 +54,10 @@ const CLAIM_SQL = `
     manufacturer_hint AS "manufacturerHint",
     description_hint  AS "descriptionHint",
     quantity,
+    -- Per-board quantity is multiplied by the project's board count to get the real
+    -- order qty (done in the service). Scalar subquery, not a JOIN, so lines with no
+    -- project still return (boardsCount NULL, treated as 1).
+    (SELECT boards_count FROM cs_projects p WHERE p.id = bom_line_items.project_id) AS "boardsCount",
     attempts
 `;
 

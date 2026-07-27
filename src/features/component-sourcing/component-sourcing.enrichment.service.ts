@@ -11,12 +11,12 @@ import type {
   SupplierOfferRow,
 } from './component-sourcing.catalog.repository.js';
 import type { ClaimedLine } from './component-sourcing.line.repository.js';
+import {
+  type SelectedVariation,
+  selectVariation,
+} from './component-sourcing.variation.js';
 import type { Provider, ProviderResult } from './providers/index.js';
-import type {
-  NormalizedComponent,
-  NormalizedOffer,
-  PriceBreak,
-} from './providers/types.js';
+import type { NormalizedComponent, NormalizedVariation } from './providers/types.js';
 
 /**
  * Enrichment orchestration for one claimed BOM line. It gathers every configured
@@ -45,7 +45,10 @@ export type FreezeOffer = Omit<typeof bomQuoteOffers.$inferInsert, 'quoteLineId'
 export type EnrichOutcome =
   | { status: 'sourced'; componentId: string; offers: FreezeOffer[] }
   | { status: 'no_source'; offers: FreezeOffer[] }
-  | { status: 'transient'; offers: FreezeOffer[] };
+  | { status: 'transient'; offers: FreezeOffer[] }
+  // Terminal failure the worker records verbatim (no retry) — `reason` is the cause,
+  // e.g. 'not_configured' when no distributor providers are set up.
+  | { status: 'failed'; reason: string };
 
 /** One provider's outcome for a line — from cache or a fresh API call. */
 interface ProviderOutcome {
@@ -54,21 +57,19 @@ interface ProviderOutcome {
   cached: boolean;
 }
 
-/** Reconstruct a ProviderResult from a cached supplier_offers row. */
+/**
+ * Reconstruct a ProviderResult from a cached supplier_offers row. A cached row
+ * means the part was FOUND (reason null); the per-line out_of_stock / no_price is
+ * re-derived by the selector from the stored variations, so it isn't baked in here.
+ * `component` is left unset — on a cache hit the existing catalog row is reused.
+ */
 const fromCache = (row: SupplierOfferRow): ProviderResult => ({
-  reason: (row.stock ?? 0) > 0 ? null : 'out_of_stock',
-  offer: {
-    source: row.source,
-    supplierPartNumber: row.supplierPartNumber ?? undefined,
-    currency: row.currency ?? undefined,
-    unitPrice: row.unitPrice != null ? Number(row.unitPrice) : undefined,
-    priceBreaks: (row.priceBreaks as PriceBreak[] | null) ?? undefined,
-    stock: row.stock ?? undefined,
-    moq: row.moq ?? undefined,
-    leadTimeDays: row.leadTimeDays ?? undefined,
-    packaging: row.packaging ?? undefined,
-    raw: row.raw,
-  },
+  reason: null,
+  variations: (row.variations as NormalizedVariation[] | null) ?? undefined,
+  currency: row.currency ?? undefined,
+  leadTimeDays: row.leadTimeDays ?? undefined,
+  stock: row.stock ?? undefined, // product-level total; drives the no_price/out_of_stock split
+  raw: row.raw,
 });
 
 const toComponentInsert = (
@@ -94,58 +95,97 @@ const toComponentInsert = (
   lastEnrichedAt: new Date(),
 });
 
+// Cache the whole variation set (quantity-agnostic). Currency + lead time are
+// offer/product-level; the per-variation price/stock/MOQ live inside `variations`.
 const toOfferInsert = (
   componentId: string,
-  offer: NormalizedOffer,
+  source: OfferSource,
+  result: ProviderResult,
 ): typeof supplierOffers.$inferInsert => ({
   componentId,
-  source: offer.source,
-  supplierPartNumber: offer.supplierPartNumber,
-  currency: offer.currency,
-  unitPrice: offer.unitPrice != null ? String(offer.unitPrice) : undefined,
-  priceBreaks: offer.priceBreaks,
-  stock: offer.stock,
-  moq: offer.moq,
-  leadTimeDays: offer.leadTimeDays,
-  packaging: offer.packaging,
-  raw: offer.raw,
+  source,
+  currency: result.currency,
+  leadTimeDays: result.leadTimeDays,
+  stock: result.stock,
+  variations: result.variations,
+  raw: result.raw,
   fetchedAt: new Date(),
   expiresAt: ttlExpiry(),
 });
 
-/** Whether an outcome is a real offer (priced or out-of-stock) vs not_found/error. */
+/** Whether an outcome is a real offer (priced or out-of-stock) vs the rest. */
 const isOfferReason = (reason: OfferReason | null): boolean =>
   reason === null || reason === 'out_of_stock';
+
+/** One provider outcome resolved for THIS line: the effective per-line reason and,
+ *  when there is one, the variation chosen at the line's quantity. */
+interface ResolvedOutcome {
+  source: OfferSource;
+  cached: boolean;
+  reason: OfferReason | null;
+  selected?: SelectedVariation;
+  currency?: string;
+  leadTimeDays?: number;
+}
+
+/**
+ * Resolve a provider outcome for the line's quantity. A provider-level failure
+ * (not_found / transient) has nothing to select. A found part runs through
+ * `selectVariation`: no priceable variation → look at the product-level stock to tell
+ * an out-of-stock part (explicit 0 → `out_of_stock`) from a truly unpriceable one
+ * (stock present or unknown → `no_price`); otherwise the chosen variation, with a
+ * hard-zero variation stock mapped to `out_of_stock` and a partial shortfall / MOQ
+ * bump carried as flags on a still-priced offer.
+ */
+const resolveOutcome = (outcome: ProviderOutcome, qty: number): ResolvedOutcome => {
+  const { reason, variations, currency, leadTimeDays, stock } = outcome.result;
+  const base = { source: outcome.source, cached: outcome.cached, currency, leadTimeDays };
+  if (reason !== null) return { ...base, reason };
+
+  const selection = selectVariation(variations ?? [], qty);
+  if (selection.kind === 'no_price') {
+    // Nothing orderable-with-a-price. Only an EXPLICIT product-level zero means
+    // out-of-stock; stock present (or unknown) means it's genuinely unpriceable.
+    return { ...base, reason: stock === 0 ? 'out_of_stock' : 'no_price' };
+  }
+
+  const offer = selection.offer;
+  return { ...base, reason: offer.outOfStock ? 'out_of_stock' : null, selected: offer };
+};
+
+/** Build the frozen snapshot row from a resolved outcome (price fields or nulls). */
+const toFreezeOffer = (
+  line: ClaimedLine,
+  componentId: string | null,
+  r: ResolvedOutcome,
+  orderQty: number,
+  sourceRefId: string | undefined,
+): FreezeOffer => {
+  const s = r.selected;
+  return {
+    orgId: line.orgId,
+    componentId,
+    source: r.source,
+    sourceRefId,
+    reason: r.reason, // null = priced; else the coded reason
+    quantity: orderQty, // real order qty: per-board qty × the project's board count
+    adjustedQty: s?.adjustedQty, // qty actually priced at (bumped to MOQ if flagged)
+    currency: r.currency,
+    unitPrice: s ? String(s.unitPrice) : undefined,
+    priceBreaks: s?.priceBreaks,
+    stock: s?.stock,
+    moq: s?.moq,
+    packaging: s?.packaging, // the chosen variation's packaging form
+    leadTimeDays: r.leadTimeDays,
+    flags: s?.flags ?? [],
+  };
+};
 
 export const createEnrichmentService = (deps: {
   catalog: CatalogRepository;
   providers: Provider[];
 }) => {
   const { catalog, providers } = deps;
-
-  /** Build the snapshot row for one provider's outcome (offer fields or nulls). */
-  const toFreezeOffer = (
-    line: ClaimedLine,
-    componentId: string | null,
-    outcome: ProviderOutcome,
-    sourceRefId: string | undefined,
-  ): FreezeOffer => {
-    const offer = outcome.result.offer;
-    return {
-      orgId: line.orgId,
-      componentId,
-      source: outcome.source,
-      sourceRefId,
-      reason: outcome.result.reason, // null = priced; else the coded reason
-      quantity: line.quantity,
-      currency: offer?.currency,
-      unitPrice: offer?.unitPrice != null ? String(offer.unitPrice) : undefined,
-      priceBreaks: offer?.priceBreaks,
-      stock: offer?.stock,
-      moq: offer?.moq,
-      leadTimeDays: offer?.leadTimeDays,
-    };
-  };
 
   const enrichLine = async (line: ClaimedLine): Promise<EnrichOutcome> => {
     const mpnKey = normalizeMpn(line.rawMpn);
@@ -177,9 +217,12 @@ export const createEnrichmentService = (deps: {
           },
     );
 
-    // No configured providers -> nothing determinate this run; leave the line to
-    // retry rather than falsely marking it no_source (the `every([]) === true` trap).
-    if (outcomes.length === 0) return { status: 'transient', offers: [] };
+    // No configured providers -> we can never source this line; retrying is futile
+    // (provider config is static for the process' lifetime) and would burn attempts to
+    // a meaningless 'unknown error'. Fail it once with an explicit, operator-facing
+    // reason. NOT no_source (that means "sourced but nothing quotable"); this is a
+    // deployment misconfiguration, so the message must say so.
+    if (outcomes.length === 0) return { status: 'failed', reason: 'not_configured' };
 
     // 3) Resolve/create the component. Write it only when CREATING, or when the
     //    OWNING provider (current primary_source) was the one freshly fetched — never
@@ -196,8 +239,9 @@ export const createEnrichmentService = (deps: {
       );
     }
 
-    // 4) Cache freshly-fetched real offers (priced / out_of_stock) and remember the
-    //    supplier_offers row id for provenance on the snapshot.
+    // 4) Cache any freshly-found part (has variations) and remember the
+    //    supplier_offers row id for provenance. The cache is quantity-agnostic, so we
+    //    store it regardless of this line's per-qty outcome; errors/not-found don't cache.
     const sourceRefBySource = new Map<string, string>();
     for (const outcome of outcomes) {
       if (outcome.cached) {
@@ -205,22 +249,28 @@ export const createEnrichmentService = (deps: {
         if (row) sourceRefBySource.set(outcome.source, row.id);
         continue;
       }
-      const { reason, offer } = outcome.result;
-      if (component && offer && isOfferReason(reason)) {
-        const row = await catalog.upsertOffer(toOfferInsert(component.id, offer));
+      if (component && outcome.result.reason === null && outcome.result.variations) {
+        const row = await catalog.upsertOffer(
+          toOfferInsert(component.id, outcome.source, outcome.result),
+        );
         sourceRefBySource.set(outcome.source, row.id);
       }
     }
 
-    // 5) Build one frozen-offer row per provider outcome.
+    // 5) Resolve each outcome for THIS line's REAL order quantity, then freeze one row
+    //    each. The BOM's `quantity` is per-board; the actual order is that times the
+    //    project's board count (no project → treat as 1 board), and MOQ/tier selection
+    //    must run against that real qty.
     const componentId = component?.id ?? null;
-    const offers = outcomes.map((o) =>
-      toFreezeOffer(line, componentId, o, sourceRefBySource.get(o.source)),
+    const orderQty = line.quantity * (line.boardsCount ?? 1);
+    const resolved = outcomes.map((o) => resolveOutcome(o, orderQty));
+    const offers = resolved.map((r) =>
+      toFreezeOffer(line, componentId, r, orderQty, sourceRefBySource.get(r.source)),
     );
 
-    // 6) Classify (see plan §5). `sourced` requires a real offer this run, not just
-    //    a pre-existing component.
-    const hasOffer = outcomes.some((o) => isOfferReason(o.result.reason));
+    // 6) Classify (see plan §5). `sourced` requires a real offer this run (priced or
+    //    out_of_stock), not just a pre-existing component.
+    const hasOffer = resolved.some((r) => isOfferReason(r.reason));
     if (hasOffer && component) {
       logger.info(
         { mpn: line.rawMpn, componentId: component.id, offers: offers.length },
@@ -228,8 +278,9 @@ export const createEnrichmentService = (deps: {
       );
       return { status: 'sourced', componentId: component.id, offers };
     }
-    if (outcomes.every((o) => o.result.reason === 'not_found')) {
-      logger.info({ mpn: line.rawMpn }, 'line no_source (no provider carries it)');
+    // Every provider gave a terminal "no offer" — doesn't carry it, or can't price it.
+    if (resolved.every((r) => r.reason === 'not_found' || r.reason === 'no_price')) {
+      logger.info({ mpn: line.rawMpn }, 'line no_source (no provider can quote it)');
       return { status: 'no_source', offers };
     }
     logger.warn({ mpn: line.rawMpn, attempts: line.attempts }, 'line transient failure');

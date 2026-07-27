@@ -26,7 +26,7 @@ import { getConfiguredProviders } from './providers/index.js';
 // Tuning as code defaults (see the plan §1). 1 worker × batch 20, retry cap 3.
 const POLL_INTERVAL_MS = 3_000; // idle sleep when the queue is empty
 const BATCH_SIZE = 20; // lines claimed + processed per tick
-const MAX_ATTEMPTS = 3; // attempts (bumped on claim) before a line is failed
+const MAX_ATTEMPTS = 2; // attempts (bumped on claim) before a line is failed
 const STALE_FETCHING_MINUTES = 5; // reclaim lines stuck 'fetching' past this
 const SWEEP_INTERVAL_MS = 2 * 60_000; // how often the crash sweep runs
 
@@ -89,6 +89,11 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
           break;
         case 'transient':
           await settleTransient(line, outcome.offers, summarizeReasons(outcome.offers));
+          break;
+        case 'failed':
+          // Terminal by construction (e.g. no providers configured) — record the
+          // reason as-is; retrying can't change the outcome.
+          await lines.markFailed(line.id, outcome.reason);
           break;
       }
     } catch (err) {

@@ -61,6 +61,7 @@ export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = 'pending';
 export const OFFER_REASONS = [
   'out_of_stock', // carries it but 0 available — terminal
   'not_found', // provider doesn't carry this MPN — terminal
+  'no_price', // carries it but lists no orderable price (contact-for-pricing/obsolete) — terminal
   'auth_error', // credentials rejected — transient
   'token_error', // token fetch/refresh failed — transient
   'rate_limited', // 429 — transient
@@ -68,6 +69,16 @@ export const OFFER_REASONS = [
   'timeout', // no response in time — transient
 ] as const;
 export type OfferReason = (typeof OFFER_REASONS)[number];
+
+// Caveats that ride ALONGSIDE a real, priced offer (bom_quote_offers.flags) — NOT
+// the same axis as `reason`. `reason != null` means "not a real price"; a flag means
+// the offer IS priced but the buyer must know something:
+//   qty_bumped_to_moq  — line qty was below the variation's MOQ, so we bumped the
+//                        quantity up to the MOQ and priced there (see adjusted_qty)
+//   insufficient_stock — available stock is less than the required quantity
+// Both can apply at once, so the column is an array.
+export const OFFER_FLAGS = ['qty_bumped_to_moq', 'insufficient_stock'] as const;
+export type OfferFlag = (typeof OFFER_FLAGS)[number];
 
 // The distributors we source offers from — supplier_offers.source,
 // components.primary_source, and bom_quote_offers.source all draw from this set. An

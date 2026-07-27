@@ -14,7 +14,7 @@ import {
 import { DEFAULT_ENRICHMENT_STATUS } from '../../shared/constants/constants.js';
 import { bomFiles } from './bom.js';
 import { components } from './components.js';
-import { enrichmentStatus, offerReason, offerSource } from './enums.js';
+import { enrichmentStatus, offerFlag, offerReason, offerSource } from './enums.js';
 import { organizations } from './identity.js';
 import { csProjects } from './projects.js';
 
@@ -199,23 +199,35 @@ export const bomQuoteOffers = pgTable(
     // values below are the source of truth regardless.
     sourceRefId: uuid('source_ref_id'),
 
-    // Frozen pricing at the quoted quantity.
-    quantity: integer('quantity').notNull(), // qty this offer was priced for
+    // Frozen pricing. `quantity` is the REAL order qty — the BOM line's per-board
+    // quantity times the project's board count (bom_line_items.quantity stays per-board).
+    // `adjusted_qty` is the qty this offer was actually priced at — the same, unless the
+    // order was below the chosen variation's MOQ and got bumped up (flag qty_bumped_to_moq).
+    quantity: integer('quantity').notNull(),
+    adjustedQty: integer('adjusted_qty'),
     currency: text('currency'),
-    unitPrice: numeric('unit_price'), // per-unit at the applicable break
-    priceBreaks: jsonb('price_breaks'), // full tier table as shown, frozen
+    unitPrice: numeric('unit_price'), // per-unit at the applicable break for adjusted_qty
+    priceBreaks: jsonb('price_breaks'), // the chosen variation's full tier table, frozen
 
-    // Frozen availability, so the comparison is reproducible later.
+    // Frozen availability of the chosen variation, so the comparison reproduces later.
     stock: integer('stock'),
     moq: integer('moq'),
+    // Which packaging variation this offer is for (Cut Tape / Tape & Reel / Tray…) —
+    // identifies the chosen variation among a part's several, so the frozen price/MOQ
+    // is traceable to a specific orderable form.
+    packaging: text('packaging'),
     leadTimeDays: integer('lead_time_days'),
 
     // Per-provider outcome. NULL = priced (a real offer with a unit_price). Otherwise
     // a controlled reason code the UI renders and the retry logic keys on:
-    //   out_of_stock | not_found                          -> terminal (don't retry)
+    //   out_of_stock | not_found | no_price               -> terminal (don't retry)
     //   auth_error | token_error | server_error | timeout -> transient (retry)
     // Failures are frozen HERE only — never cached in supplier_offers.
     reason: offerReason('reason'),
+    // Caveats on an otherwise-priced offer — qty_bumped_to_moq / insufficient_stock. An
+    // array (both can apply); empty = a clean priced offer. A DIFFERENT axis from
+    // `reason`: a flagged offer is still a real, buyable price.
+    flags: offerFlag('flags').array().notNull().default([]),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

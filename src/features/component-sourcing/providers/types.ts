@@ -14,6 +14,21 @@ export interface PriceBreak {
 }
 
 /**
+ * One packaging option of a part (DigiKey "ProductVariation": Cut Tape, Tape &
+ * Reel, Tray…), each with its OWN minimum order qty, stock, and price-break tiers.
+ * A provider returns every variation; the per-line `selectVariation` picks the one
+ * that fits the line's quantity. Currency is offer-level (same across a part's
+ * variations), so it is not repeated here. Lead time is product-level too.
+ */
+export interface NormalizedVariation {
+  supplierPartNumber?: string;
+  packaging?: string;
+  moq?: number;
+  stock?: number;
+  priceBreaks?: PriceBreak[]; // provider order; selector sorts before reading
+}
+
+/**
  * Part-intrinsic fields a provider returns, destined for the `components` row.
  * Only identity is guaranteed; providers vary in what else they populate.
  */
@@ -34,33 +49,28 @@ export interface NormalizedComponent {
   htsusCode?: string;
 }
 
-/** Per-provider price/stock, destined for a `supplier_offers` row. */
-export interface NormalizedOffer {
-  source: OfferSource;
-  supplierPartNumber?: string;
-  currency?: string;
-  unitPrice?: number;
-  priceBreaks?: PriceBreak[];
-  stock?: number;
-  moq?: number;
-  leadTimeDays?: number;
-  packaging?: string;
-  raw: unknown; // untouched provider payload, kept for provenance
-}
-
 /**
- * One provider's outcome for an MPN. `reason` classifies it — and only the
- * provider can, since it alone sees the HTTP status and the stock:
- *   - null            -> priced: a real, in-stock offer (component + offer set)
- *   - 'out_of_stock'  -> carried but unavailable (component + offer still set)
- *   - 'not_found'     -> provider doesn't carry it (no component/offer)
- *   - transient codes -> the API failed (no component/offer) — safe to retry
- * The service writes `reason` straight onto bom_quote_offers.reason.
+ * One provider's outcome for an MPN. The provider classifies only what it alone can
+ * see — whether the part exists and whether the call succeeded:
+ *   - null            -> found: `variations` (+ `component`) are set. It does NOT
+ *                        decide out_of_stock / no_price / MOQ — those are
+ *                        quantity-relative and decided per line by `selectVariation`.
+ *   - 'not_found'     -> provider doesn't carry it (no component/variations)
+ *   - transient codes -> the API failed (no component/variations) — safe to retry
+ * `currency` and `leadTimeDays` are offer/product-level (shared across variations).
+ * `stock` is the product-level total available (DigiKey QuantityAvailable / Mouser
+ * AvailabilityInStock) — used only to disambiguate a no-priceable-variation part:
+ * an explicit 0 there means out-of-stock, anything else (or unknown) is unpriceable.
+ * `raw` is the untouched payload, kept for provenance and the cache.
  */
 export interface ProviderResult {
   reason: OfferReason | null;
   component?: NormalizedComponent;
-  offer?: NormalizedOffer;
+  variations?: NormalizedVariation[];
+  currency?: string;
+  leadTimeDays?: number;
+  stock?: number; // product-level total available; undefined = unknown, NOT zero
+  raw?: unknown;
 }
 
 /**
