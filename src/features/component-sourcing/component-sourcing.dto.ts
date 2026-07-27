@@ -77,6 +77,7 @@ const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
   adjustedQty: row.adjustedQty,
   stock: row.stock,
   moq: row.moq,
+  packaging: row.packaging,
   leadTimeDays: row.leadTimeDays,
   priceBreaks: (row.priceBreaks as QuotationOffer['priceBreaks']) ?? null,
   flags: row.flags,

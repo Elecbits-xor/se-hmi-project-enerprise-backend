@@ -44,6 +44,7 @@ export interface QuoteOfferRow {
   adjustedQty: number | null;
   stock: number | null;
   moq: number | null;
+  packaging: string | null;
   leadTimeDays: number | null;
   priceBreaks: unknown;
   flags: OfferFlag[];
@@ -102,6 +103,7 @@ export const createQuotationRepository = (db: DbClient) => ({
         adjustedQty: bomQuoteOffers.adjustedQty,
         stock: bomQuoteOffers.stock,
         moq: bomQuoteOffers.moq,
+        packaging: bomQuoteOffers.packaging,
         leadTimeDays: bomQuoteOffers.leadTimeDays,
         priceBreaks: bomQuoteOffers.priceBreaks,
         flags: bomQuoteOffers.flags,

@@ -106,6 +106,8 @@ const quoteOfferSchema = z
     adjustedQty: z.number().int().nullable(),
     stock: z.number().int().nullable(),
     moq: z.number().int().nullable(),
+    // The chosen variation's packaging form (Cut Tape / Tape & Reel / Tray…).
+    packaging: z.string().nullable(),
     leadTimeDays: z.number().int().nullable(),
     priceBreaks: z.array(priceBreakSchema).nullable(),
     // Caveats on an otherwise-priced offer; empty = clean. Distinct from `reason`.

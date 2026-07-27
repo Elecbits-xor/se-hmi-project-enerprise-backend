@@ -166,6 +166,7 @@ const toFreezeOffer = (
     priceBreaks: s?.priceBreaks,
     stock: s?.stock,
     moq: s?.moq,
+    packaging: s?.packaging, // the chosen variation's packaging form
     leadTimeDays: r.leadTimeDays,
     flags: s?.flags ?? [],
   };

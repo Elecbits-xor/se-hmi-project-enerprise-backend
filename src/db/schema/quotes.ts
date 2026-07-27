@@ -211,6 +211,10 @@ export const bomQuoteOffers = pgTable(
     // Frozen availability of the chosen variation, so the comparison reproduces later.
     stock: integer('stock'),
     moq: integer('moq'),
+    // Which packaging variation this offer is for (Cut Tape / Tape & Reel / Tray…) —
+    // identifies the chosen variation among a part's several, so the frozen price/MOQ
+    // is traceable to a specific orderable form.
+    packaging: text('packaging'),
     leadTimeDays: integer('lead_time_days'),
 
     // Per-provider outcome. NULL = priced (a real offer with a unit_price). Otherwise

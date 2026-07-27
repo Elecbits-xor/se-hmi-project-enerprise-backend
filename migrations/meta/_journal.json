@@ -120,6 +120,13 @@
       "when": 1784804494221,
       "tag": "0016_variation-aware-offers",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1785136300021,
+      "tag": "0017_add-packaging-to-quote-offers",
+      "breakpoints": true
     }
   ]
 }
