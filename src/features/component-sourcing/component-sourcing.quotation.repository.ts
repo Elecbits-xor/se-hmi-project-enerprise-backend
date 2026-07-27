@@ -41,6 +41,7 @@ export interface QuoteOfferRow {
   reason: OfferReason | null;
   currency: string | null;
   unitPrice: string | null;
+  quantity: number;
   adjustedQty: number | null;
   stock: number | null;
   moq: number | null;
@@ -100,6 +101,7 @@ export const createQuotationRepository = (db: DbClient) => ({
         reason: bomQuoteOffers.reason,
         currency: bomQuoteOffers.currency,
         unitPrice: bomQuoteOffers.unitPrice,
+        quantity: bomQuoteOffers.quantity,
         adjustedQty: bomQuoteOffers.adjustedQty,
         stock: bomQuoteOffers.stock,
         moq: bomQuoteOffers.moq,

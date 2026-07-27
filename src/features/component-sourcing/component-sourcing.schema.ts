@@ -97,12 +97,15 @@ const priceBreakSchema = z.object({
 
 const quoteOfferSchema = z
   .object({
+    id: z.string().uuid(), // this frozen offer's id — the handle for manual selection
     source: z.string(),
     reason: z.enum(OFFER_REASONS).nullable(), // null = priced
     currency: z.string().nullable(),
     unitPrice: z.number().nullable(),
-    // The qty this offer was priced at — usually the line qty, but bumped to the
-    // variation's MOQ when the line qty was below it (see the qty_bumped_to_moq flag).
+    // The real order qty this offer was quoted against (per-board qty × board count).
+    quantity: z.number().int(),
+    // The qty this offer was priced at — usually `quantity`, but bumped to the
+    // variation's MOQ when the order was below it (see the qty_bumped_to_moq flag).
     adjustedQty: z.number().int().nullable(),
     stock: z.number().int().nullable(),
     moq: z.number().int().nullable(),

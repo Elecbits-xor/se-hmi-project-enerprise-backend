@@ -69,11 +69,13 @@ const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
 });
 
 const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
+  id: row.offerId,
   source: row.source,
   reason: row.reason,
   currency: row.currency,
   // numeric comes back as a string from the driver.
   unitPrice: row.unitPrice != null ? Number(row.unitPrice) : null,
+  quantity: row.quantity,
   adjustedQty: row.adjustedQty,
   stock: row.stock,
   moq: row.moq,
