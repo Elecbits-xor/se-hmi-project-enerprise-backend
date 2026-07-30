@@ -134,6 +134,20 @@
       "when": 1785144984546,
       "tag": "0018_add-stock-to-supplier-offers",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1785144984547,
+      "tag": "0019_add-hsn-tariff-catalogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1785393219229,
+      "tag": "0020_add-hsn-import-rules-schema",
+      "breakpoints": true
     }
   ]
 }
