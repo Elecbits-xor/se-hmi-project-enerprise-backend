@@ -1,6 +1,5 @@
-import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { VECTOR_DIMENSIONS, toVectorLiteral } from '../../shared/pgvector.js';
+import { toVectorLiteral } from '../../shared/helpers/helpers.js';
 
 /**
  * Tariff-code retrieval for an MPN, against the `hsn_import_rules` catalogue
@@ -107,9 +106,9 @@ export const createHsnRepository = (db: DbClient) => ({
    * that carries no signal either half can use, so passing one yields the dense
    * pool's nearest neighbours to noise.
    *
-   * `embedding` has to come from the same model the corpus was seeded with —
-   * query and document vectors from different models make every similarity
-   * meaningless, and nothing downstream can detect it.
+   * `embedding` has to come from the same model the corpus was seeded with, at
+   * the same width — the service owns that invariant and checks it before
+   * calling, because it is the layer that knows which corpus this is.
    */
   searchCandidates: async (input: {
     embedding: number[];
@@ -117,14 +116,6 @@ export const createHsnRepository = (db: DbClient) => ({
     poolSize?: number;
   }): Promise<HsnCandidateRow[]> => {
     const { embedding, text, poolSize = POOL } = input;
-
-    if (embedding.length !== VECTOR_DIMENSIONS) {
-      throw createError(
-        500,
-        `HSN search needs a ${VECTOR_DIMENSIONS}-dimension embedding, got ${embedding.length}`,
-        { code: 'EMBEDDING_DIMENSION_MISMATCH' },
-      );
-    }
 
     return db.query<HsnCandidateRow>(SEARCH_SQL, [
       toVectorLiteral(embedding),

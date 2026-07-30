@@ -7,7 +7,6 @@ import {
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import createError from 'http-errors';
 import { env } from '../config/env.js';
-import { VECTOR_DIMENSIONS } from './pgvector.js';
 import { ConverseOptions } from './types/types.js';
 
 /**
@@ -46,12 +45,13 @@ const DEFAULT_MAX_TOKENS = 1500;
 /**
  * Embed one piece of text, returning an L2-normalised vector.
  *
- * The dimension is fixed by whatever is already stored: a query vector and the
- * document vectors it is compared against must come from the same model at the
- * same width, or every similarity is meaningless and nothing downstream can
- * detect it. That is why the width is a constant here and not a parameter.
+ * `dimensions` is the caller's to state: a query vector and the document vectors
+ * it is compared against must come from the same model at the same width, or
+ * every similarity is meaningless and nothing here can detect it. Only the
+ * feature that owns a corpus knows what width it was built at, so this client
+ * stays generic and verifies it got back what was asked for.
  */
-export const embed = async (text: string): Promise<number[]> => {
+export const embed = async (text: string, dimensions: number): Promise<number[]> => {
   if (!client || !env.bedrock.embeddingModelId) {
     throw createError(500, 'Bedrock embeddings are not configured', {
       code: 'BEDROCK_EMBEDDINGS_UNCONFIGURED',
@@ -63,11 +63,7 @@ export const embed = async (text: string): Promise<number[]> => {
       modelId: env.bedrock.embeddingModelId,
       contentType: 'application/json',
       accept: 'application/json',
-      body: JSON.stringify({
-        inputText: text,
-        dimensions: VECTOR_DIMENSIONS,
-        normalize: true,
-      }),
+      body: JSON.stringify({ inputText: text, dimensions, normalize: true }),
     }),
   );
 
@@ -75,7 +71,7 @@ export const embed = async (text: string): Promise<number[]> => {
     embedding?: number[];
   };
 
-  if (!parsed.embedding || parsed.embedding.length !== VECTOR_DIMENSIONS) {
+  if (!parsed.embedding || parsed.embedding.length !== dimensions) {
     throw createError(502, 'The embedding model returned an unusable vector', {
       code: 'BEDROCK_EMBEDDING_INVALID',
     });

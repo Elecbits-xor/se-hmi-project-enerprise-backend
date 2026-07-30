@@ -49,6 +49,14 @@ const AMBIGUOUS_MARGIN = 0.02;
 
 const DEFAULT_TOP_K = 5;
 
+/**
+ * Width of every vector in this corpus. The seeded embeddings are 1024-d Titan
+ * V2 output, and a query embedded at any other width — or by any other model —
+ * makes every similarity meaningless with nothing downstream able to detect it.
+ * So it is stated here, where the corpus is known, and passed down.
+ */
+export const EMBEDDING_DIMENSIONS = 1024;
+
 export type HsnConfidence = 'high' | 'medium' | 'low';
 
 export interface HsnCandidate {
@@ -106,7 +114,7 @@ const matchedBy = (row: HsnCandidateRow): HsnCandidate['matchedBy'] =>
 
 export const createHsnService = (deps: {
   repo: HsnRepository;
-  embed: (text: string) => Promise<number[]>;
+  embed: (text: string, dimensions: number) => Promise<number[]>;
 }) => {
   const { repo, embed } = deps;
 
@@ -132,7 +140,14 @@ export const createHsnService = (deps: {
     // bridges "ALUM" -> "aluminium electrolytic", and padding its input with
     // guessed words dilutes the vector.
     const lexicalQuery = expandShorthand(description);
-    const embedding = await embed(description);
+    const embedding = await embed(description, EMBEDDING_DIMENSIONS);
+    if (embedding.length !== EMBEDDING_DIMENSIONS) {
+      throw createError(
+        500,
+        `HSN search needs a ${EMBEDDING_DIMENSIONS}-dimension embedding, got ${embedding.length}`,
+        { code: 'EMBEDDING_DIMENSION_MISMATCH' },
+      );
+    }
 
     const rows = await repo.searchCandidates({ embedding, text: lexicalQuery });
     if (rows.length === 0) {

@@ -5,10 +5,13 @@ import { createGunzip } from 'node:zlib';
 import pg from 'pg';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import { VECTOR_DIMENSIONS, toVectorLiteral } from '../shared/pgvector.js';
+// The corpus width is declared by the feature that owns the corpus, so the seed
+// and the queries run against it can never disagree about what was stored.
+import { EMBEDDING_DIMENSIONS } from '../features/mpn/mpn.hsn.service.js';
+import { toVectorLiteral } from '../shared/helpers/helpers.js';
 
 /**
- * CLI: load the Indian HSN tariff catalogue into the `hsn` table.
+ * CLI: load the Indian HSN tariff catalogue into the `hsn_import_rules` table.
  *   npm run db:seed-hsn
  *
  * The seed is a build artifact produced from the classifier corpus, not
@@ -19,8 +22,10 @@ import { VECTOR_DIMENSIONS, toVectorLiteral } from '../shared/pgvector.js';
  * The vectors ship with the file rather than being generated at seed time on
  * purpose. Re-embedding would cost ~1,900 Bedrock calls per environment and,
  * worse, would silently produce a different vector space if the configured
- * model ever changed - so the seed pins the model it was built with and this
- * script refuses to load into a database whose rows came from a different one.
+ * model ever changed. The artifact names the model it was built with, and that
+ * is logged on every load - but only the WIDTH is enforced below, because the
+ * table stores no model id to compare against. Two different models at 1024-d
+ * would load without complaint.
  *
  * Idempotent: re-running upserts every row, so this is safe to run on deploy.
  * Raw `pg` on purpose, matching migrate.ts - a data load must not depend on the
@@ -116,9 +121,9 @@ const buildBatch = (rows: SeedRow[]): { text: string; params: unknown[] } => {
 async function main(): Promise<void> {
   const seed = await readSeed(SEED_FILE);
 
-  if (seed.dimensions !== VECTOR_DIMENSIONS) {
+  if (seed.dimensions !== EMBEDDING_DIMENSIONS) {
     throw new Error(
-      `Seed has ${seed.dimensions}-dim vectors, table expects ${VECTOR_DIMENSIONS}`,
+      `Seed has ${seed.dimensions}-dim vectors, table expects ${EMBEDDING_DIMENSIONS}`,
     );
   }
 
