@@ -53,7 +53,7 @@ const DEFAULT_MAX_TOKENS = 1500;
  */
 export const embed = async (text: string, dimensions: number): Promise<number[]> => {
   if (!client || !env.bedrock.embeddingModelId) {
-    throw createError(500, 'Bedrock embeddings are not configured', {
+    throw createError(500, 'Bedrock embeddings model is not configured', {
       code: 'BEDROCK_EMBEDDINGS_UNCONFIGURED',
     });
   }
@@ -90,7 +90,7 @@ export const converse = async (
   options: ConverseOptions = {},
 ): Promise<string> => {
   if (!client || !env.bedrock.modelId) {
-    throw createError(500, 'Bedrock is not configured');
+    throw createError(500, 'Bedrock Converse model is not configured');
   }
 
   const res = await client.send(
