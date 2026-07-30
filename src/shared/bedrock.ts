@@ -1,11 +1,13 @@
 import {
   BedrockRuntimeClient,
   ConverseCommand,
+  InvokeModelCommand,
   type ContentBlock,
 } from '@aws-sdk/client-bedrock-runtime';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import createError from 'http-errors';
 import { env } from '../config/env.js';
+import { VECTOR_DIMENSIONS } from './pgvector.js';
 import { ConverseOptions } from './types/types.js';
 
 /**
@@ -17,25 +19,70 @@ import { ConverseOptions } from './types/types.js';
  *
  * Auth uses a Bedrock API key (a bearer token), not IAM. Config is optional so
  * the app boots without it — callers get a clear 500 until modelId + key are set.
+ *
+ * Embeddings go through `invokeModel` rather than Converse: Converse is a chat
+ * API and has no embedding shape, so the two live side by side on one client.
  */
 if (env.bedrock.apiKey) {
   process.env.AWS_BEARER_TOKEN_BEDROCK = env.bedrock.apiKey;
 }
 
-const client =
-  env.bedrock.modelId && env.bedrock.apiKey
-    ? new BedrockRuntimeClient({
-        region: env.bedrock.region,
-        // Bedrock inference is slow — bound it so a stalled call can't hang the
-        // request thread forever. Kept in step with the HTTP server's timeout.
-        requestHandler: new NodeHttpHandler({
-          connectionTimeout: 5000,
-          requestTimeout: 120000,
-        }),
-      })
-    : undefined;
+// The key alone builds the client; each call guards on the model id it needs, so
+// configuring only embeddings (or only chat) leaves the other cleanly disabled.
+const client = env.bedrock.apiKey
+  ? new BedrockRuntimeClient({
+      region: env.bedrock.region,
+      // Bedrock inference is slow — bound it so a stalled call can't hang the
+      // request thread forever. Kept in step with the HTTP server's timeout.
+      requestHandler: new NodeHttpHandler({
+        connectionTimeout: 5000,
+        requestTimeout: 120000,
+      }),
+    })
+  : undefined;
 
 const DEFAULT_MAX_TOKENS = 1500;
+
+/**
+ * Embed one piece of text, returning an L2-normalised vector.
+ *
+ * The dimension is fixed by whatever is already stored: a query vector and the
+ * document vectors it is compared against must come from the same model at the
+ * same width, or every similarity is meaningless and nothing downstream can
+ * detect it. That is why the width is a constant here and not a parameter.
+ */
+export const embed = async (text: string): Promise<number[]> => {
+  if (!client || !env.bedrock.embeddingModelId) {
+    throw createError(500, 'Bedrock embeddings are not configured', {
+      code: 'BEDROCK_EMBEDDINGS_UNCONFIGURED',
+    });
+  }
+
+  const res = await client.send(
+    new InvokeModelCommand({
+      modelId: env.bedrock.embeddingModelId,
+      contentType: 'application/json',
+      accept: 'application/json',
+      body: JSON.stringify({
+        inputText: text,
+        dimensions: VECTOR_DIMENSIONS,
+        normalize: true,
+      }),
+    }),
+  );
+
+  const parsed = JSON.parse(Buffer.from(res.body).toString('utf8')) as {
+    embedding?: number[];
+  };
+
+  if (!parsed.embedding || parsed.embedding.length !== VECTOR_DIMENSIONS) {
+    throw createError(502, 'The embedding model returned an unusable vector', {
+      code: 'BEDROCK_EMBEDDING_INVALID',
+    });
+  }
+
+  return parsed.embedding;
+};
 
 /**
  * Single-turn LLM call: a system prompt plus one user message (text blocks).
