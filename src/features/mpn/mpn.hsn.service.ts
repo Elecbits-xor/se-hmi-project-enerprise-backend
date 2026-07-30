@@ -1,4 +1,3 @@
-import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
 import { expandShorthand } from './mpn.hsn.expand.js';
 import type { HsnCandidateRow, HsnRepository } from './mpn.hsn.repository.js';
@@ -77,23 +76,47 @@ export interface HsnCandidate {
  * than sum a number handed to it.
  */
 export interface HsnDuty {
-  /** Effective BCD — the notification rate where one applies, else statutory. */
-  bcdPercent: number | null;
+  /** Effective BCD — the notification rate where one applies, else statutory.
+   *  Defaults to DEFAULT_DUTY. */
+  bcdPercent: number;
   /** Percentage POINTS of assessable value, NOT a rate: 3.0 against a 30% BCD. */
-  swsPercent: number | null;
-  igstPercent: number | null;
+  swsPercent: number;
+  igstPercent: number;
 }
 
 export interface HsnClassification {
-  hsnCode: string | null;
+  /** The chosen tariff code, or DEFAULT_HSN. */
+  hsnCode: string;
   confidence: HsnConfidence;
   needsReview: boolean;
   reviewReason: string | null;
   /** Score gap to the runner-up. Small means a near-tie, however high the score. */
   margin: number;
-  duty: HsnDuty | null;
+  duty: HsnDuty;
   candidates: HsnCandidate[];
 }
+
+/** Returned in place of nulls: the "no code / no rate" state, so callers never
+ *  branch on null — the honest signal lives in needsReview / reviewReason. */
+const DEFAULT_HSN = '85480000';
+const DEFAULT_DUTY: HsnDuty = { bcdPercent: 10.0, swsPercent: 1.0, igstPercent: 18.0 };
+
+/**
+ * The abstention result — the default code + duty, flagged for review. Returned
+ * instead of throwing on any failure: this runs while a component row is being
+ * stored in the enrichment path, so a throw would break the whole line. The
+ * caller sees a low-confidence, needs-review row (with the reason) rather than an
+ * error, and the enrichment proceeds.
+ */
+const defaultClassification = (reviewReason: string): HsnClassification => ({
+  hsnCode: DEFAULT_HSN,
+  confidence: 'low',
+  needsReview: true,
+  reviewReason,
+  margin: 0,
+  duty: DEFAULT_DUTY,
+  candidates: [],
+});
 
 /** `numeric` arrives from `pg` as a string; null stays null. */
 const toNumber = (value: string | null): number | null =>
@@ -130,106 +153,117 @@ export const createHsnService = (deps: {
     topK?: number;
   }): Promise<HsnClassification> => {
     const { description, topK = DEFAULT_TOP_K } = input;
+    // A part with no description can't be classified. Not fatal — return the
+    // default so the enrichment line still stores its component row.
     if (!description.trim()) {
-      throw createError(400, 'A description is required to classify a part', {
-        code: 'HSN_DESCRIPTION_REQUIRED',
+      logger.warn('HSN classify: empty description; returning default classification');
+      return defaultClassification('no description provided to classify');
+    }
+
+    try {
+      // Shorthand expansion feeds the lexical half only — the embedding already
+      // bridges "ALUM" -> "aluminium electrolytic", and padding its input with
+      // guessed words dilutes the vector.
+      const lexicalQuery = expandShorthand(description);
+      const embedding = await embed(description, EMBEDDING_DIMENSIONS);
+      if (embedding.length !== EMBEDDING_DIMENSIONS) {
+        logger.error(
+          { expected: EMBEDDING_DIMENSIONS, got: embedding.length, description },
+          'HSN classify: embedding dimension mismatch; returning default classification',
+        );
+        return defaultClassification(
+          `embedding dimension mismatch: got ${embedding.length}, expected ${EMBEDDING_DIMENSIONS}`,
+        );
+      }
+
+      const rows = await repo.searchCandidates({ embedding, text: lexicalQuery });
+      if (rows.length === 0) {
+        return defaultClassification('no tariff line matched this description');
+      }
+
+      // Lexical rank is unbounded and query-dependent, so it is rescaled within
+      // this query's own result set. Dense is deliberately NOT rescaled: its
+      // absolute value is the only cross-query-comparable number available.
+      const bestLexical = Math.max(...rows.map((r) => r.lexicalRank), 0);
+
+      // Exclusions are matched against the ORIGINAL description, not the expanded
+      // one: an expansion is a guess, and letting a guessed word trigger a penalty
+      // would dock a code for a term the user never wrote.
+      const haystack = forWordMatch(description);
+
+      const scored = rows.map((row) => {
+        const lexical = bestLexical > 0 ? row.lexicalRank / bestLexical : 0;
+        const excludedBy = row.exclusions.filter((term) =>
+          haystack.includes(forWordMatch(term)),
+        );
+        const penalty =
+          EXCLUSION_PENALTY * Math.min(excludedBy.length, MAX_EXCLUSION_HITS);
+
+        return {
+          row,
+          candidate: {
+            hsnCode: row.hsnCode,
+            description: row.description,
+            score: round(WEIGHT_DENSE * row.cosine + WEIGHT_LEXICAL * lexical - penalty),
+            similarity: round(row.cosine, 4),
+            matchedBy: matchedBy(row),
+            excludedBy,
+          } satisfies HsnCandidate,
+        };
       });
-    }
 
-    // Shorthand expansion feeds the lexical half only — the embedding already
-    // bridges "ALUM" -> "aluminium electrolytic", and padding its input with
-    // guessed words dilutes the vector.
-    const lexicalQuery = expandShorthand(description);
-    const embedding = await embed(description, EMBEDDING_DIMENSIONS);
-    if (embedding.length !== EMBEDDING_DIMENSIONS) {
-      throw createError(
-        500,
-        `HSN search needs a ${EMBEDDING_DIMENSIONS}-dimension embedding, got ${embedding.length}`,
-        { code: 'EMBEDDING_DIMENSION_MISMATCH' },
-      );
-    }
+      scored.sort((a, b) => b.candidate.score - a.candidate.score);
 
-    const rows = await repo.searchCandidates({ embedding, text: lexicalQuery });
-    if (rows.length === 0) {
-      return {
-        hsnCode: null,
-        confidence: 'low',
-        needsReview: true,
-        reviewReason: 'no tariff line matched this description',
-        margin: 0,
-        duty: null,
-        candidates: [],
-      };
-    }
+      const [winner, runnerUp] = scored;
+      // A lone candidate is the least-evidenced case, not the most: give it a zero
+      // margin so it reads as a near-tie rather than a clear win.
+      const margin = runnerUp
+        ? round(winner.candidate.score - runnerUp.candidate.score)
+        : 0;
 
-    // Lexical rank is unbounded and query-dependent, so it is rescaled within
-    // this query's own result set. Dense is deliberately NOT rescaled: its
-    // absolute value is the only cross-query-comparable number available.
-    const bestLexical = Math.max(...rows.map((r) => r.lexicalRank), 0);
-
-    // Exclusions are matched against the ORIGINAL description, not the expanded
-    // one: an expansion is a guess, and letting a guessed word trigger a penalty
-    // would dock a code for a term the user never wrote.
-    const haystack = forWordMatch(description);
-
-    const scored = rows.map((row) => {
-      const lexical = bestLexical > 0 ? row.lexicalRank / bestLexical : 0;
-      const excludedBy = row.exclusions.filter((term) =>
-        haystack.includes(forWordMatch(term)),
-      );
-      const penalty = EXCLUSION_PENALTY * Math.min(excludedBy.length, MAX_EXCLUSION_HITS);
-
-      return {
-        row,
-        candidate: {
-          hsnCode: row.hsnCode,
-          description: row.description,
-          score: round(WEIGHT_DENSE * row.cosine + WEIGHT_LEXICAL * lexical - penalty),
-          similarity: round(row.cosine, 4),
-          matchedBy: matchedBy(row),
-          excludedBy,
-        } satisfies HsnCandidate,
-      };
-    });
-
-    scored.sort((a, b) => b.candidate.score - a.candidate.score);
-
-    const [winner, runnerUp] = scored;
-    // A lone candidate is the least-evidenced case, not the most: give it a zero
-    // margin so it reads as a near-tie rather than a clear win.
-    const margin = runnerUp
-      ? round(winner.candidate.score - runnerUp.candidate.score)
-      : 0;
-
-    const { confidence, needsReview, reviewReason } = band(
-      winner.candidate.similarity,
-      margin,
-    );
-
-    logger.debug(
-      {
-        hsnCode: winner.candidate.hsnCode,
-        similarity: winner.candidate.similarity,
+      const { confidence, needsReview, reviewReason } = band(
+        winner.candidate.similarity,
         margin,
-        confidence,
-        candidates: rows.length,
-      },
-      'HSN classified',
-    );
+      );
 
-    return {
-      hsnCode: winner.candidate.hsnCode,
-      confidence,
-      needsReview,
-      reviewReason,
-      margin,
-      duty: {
-        bcdPercent: toNumber(winner.row.bcdPercent),
-        swsPercent: toNumber(winner.row.swsPercent),
-        igstPercent: toNumber(winner.row.igstPercent),
-      },
-      candidates: scored.slice(0, topK).map((s) => s.candidate),
-    };
+      logger.debug(
+        {
+          hsnCode: winner.candidate.hsnCode,
+          similarity: winner.candidate.similarity,
+          margin,
+          confidence,
+          candidates: rows.length,
+        },
+        'HSN classified',
+      );
+
+      // Duty fallbacks when the tariff line carries no rate. BCD and IGST fall back
+      // to DEFAULT_DUTY; SWS is NOT defaulted — it is 10% of BCD in percentage points
+      // (3.0 against a 30% BCD), so when it's absent we derive it from the resolved
+      // BCD rather than send an unrelated constant.
+      const bcdPercent = toNumber(winner.row.bcdPercent) ?? DEFAULT_DUTY.bcdPercent;
+      const igstPercent = toNumber(winner.row.igstPercent) ?? DEFAULT_DUTY.igstPercent;
+      const swsPercent = toNumber(winner.row.swsPercent) ?? round(bcdPercent * 0.1, 2);
+
+      return {
+        hsnCode: winner.candidate.hsnCode,
+        confidence,
+        needsReview,
+        reviewReason,
+        margin,
+        duty: { bcdPercent, swsPercent, igstPercent },
+        candidates: scored.slice(0, topK).map((s) => s.candidate),
+      };
+    } catch (err) {
+      // Any failure — the embedding call, the DB search, an unexpected bug — must
+      // not break the enrichment line. Log it and fall back to the default.
+      const message = err instanceof Error ? err.message : 'unknown error';
+      logger.warn(
+        { err, description },
+        'HSN classify failed; returning default classification',
+      );
+      return defaultClassification(`classification failed: ${message}`);
+    }
   };
 
   return { classify };
