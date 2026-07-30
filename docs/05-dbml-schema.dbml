@@ -1,0 +1,295 @@
+// =====================================================================
+//  XOR Enterprise — BOM Quotation + Vendor Pricing
+//  Full schema for dbdiagram.io  (paste this whole file at dbdiagram.io)
+//
+//  Two pricing worlds feed ONE quote:
+//    SUPPLIERS  = automated API distributors, GLOBAL price   (no org_id)
+//    VENDORS    = quoted price, CUSTOMER-SPECIFIC            (has org_id)
+//  Both freeze into bom_quote_offers (offer_source discriminator).
+// =====================================================================
+
+
+// ---------------------------------------------------------------------
+//  Identity / tenancy  (existing base — shown as stubs for the refs)
+// ---------------------------------------------------------------------
+
+Table organizations {
+  id uuid [pk]
+  Note: 'A tenant / customer (e.g. Acme Robotics).'
+}
+
+Table memberships {
+  id uuid [pk]
+  org_id uuid [ref: > organizations.id]
+  Note: 'A user within an org; who requested / edited a quote.'
+}
+
+Table cs_projects {
+  id uuid [pk]
+  org_id uuid [ref: > organizations.id]
+  Note: 'A customer-success project a BOM/quote belongs to.'
+}
+
+
+// ---------------------------------------------------------------------
+//  Catalog
+// ---------------------------------------------------------------------
+
+Table components {
+  id                uuid [pk]
+  mpn               text [unique, not null]
+  manufacturer      text [not null]
+  mpn_description    text
+  category          text
+  package           text
+  datasheet_url     text
+  lifecycle_status  text
+  rohs_status       text
+  created_at        timestamptz
+  updated_at        timestamptz
+
+  indexes {
+    mpn
+    manufacturer
+    (manufacturer, mpn)
+  }
+  Note: 'Global MPN catalog — ONLY real, source-confirmed parts. Shared across all tenants (no org_id), so a fake/unfound BOM MPN is never written here; it lives on bom_line_items.raw_mpn until confirmed.'
+}
+
+Table suppliers {
+  id          uuid [pk]
+  name        text
+  code        text [unique]
+  website     text
+  is_active   boolean
+  created_at  timestamptz
+  updated_at  timestamptz
+  Note: 'API distributors: DigiKey, Mouser, Arrow, Element14. GLOBAL pricing.'
+}
+
+Table vendors {
+  id             uuid [pk]
+  name           text [not null]
+  code           text [unique, not null]
+  vendor_type    text [note: 'DISTRIBUTOR | MANUFACTURER | BROKER | LOCAL']
+  country        text
+  website        text
+  contact_email  text
+  contact_phone  text
+  is_active      boolean [default: true]
+  created_at     timestamptz
+  updated_at     timestamptz
+
+  indexes {
+    code
+    is_active
+  }
+  Note: 'Vendors that QUOTE prices (manual / RFQ / portal). Pricing is per-customer.'
+}
+
+
+// ---------------------------------------------------------------------
+//  SUPPLIER pricing  (global — no org_id)
+// ---------------------------------------------------------------------
+
+Table supplier_price_cache {
+  id              uuid [pk]
+  supplier_id     uuid [ref: > suppliers.id]
+  component_id    uuid [ref: > components.id]
+  currency        text
+  stock_quantity  integer
+  lead_days       integer
+  moq             integer
+  packaging       text
+  last_synced_at  timestamptz
+  expires_at      timestamptz [note: 'TTL: expires_at > now() ⇒ cache hit, else refetch']
+  price_breaks    jsonb [note: 'Quantity tiers inline: [{ min_qty, unit_price }]. currency is on this row.']
+  api_response    jsonb
+  created_at      timestamptz
+  updated_at      timestamptz
+
+  indexes {
+    (supplier_id, component_id)
+    expires_at
+  }
+  Note: 'Latest cached supplier price. Checked FIRST before any API call. Tiers stored inline in price_breaks.'
+}
+
+Table supplier_price_history {
+  id              uuid [pk]
+  supplier_id     uuid [ref: > suppliers.id]
+  component_id    uuid [ref: > components.id]
+  currency        text
+  stock_quantity  integer
+  lead_days       integer
+  moq             integer
+  packaging       text
+  price_breaks    jsonb [note: 'Tiers frozen with this snapshot: [{ min_qty, unit_price }].']
+  api_response    jsonb
+  captured_at     timestamptz
+  Note: 'Append-only snapshot on every refresh. Never updated. Powers price trends. Tiers inline.'
+}
+
+
+// ---------------------------------------------------------------------
+//  VENDOR pricing  (customer-specific — HAS org_id)
+// ---------------------------------------------------------------------
+
+Table vendor_price_quotes {
+  id              uuid [pk]
+  vendor_id       uuid [ref: > vendors.id]
+  component_id    uuid [ref: > components.id]
+  org_id          uuid [ref: > organizations.id, null, note: 'NULL = list price for anyone; set = negotiated for that customer']
+  currency        text
+  stock_quantity  integer
+  lead_days       integer
+  moq             integer
+  packaging       text
+  source          text [note: 'MANUAL | RFQ | PORTAL | CONTRACT']
+  valid_from      timestamptz
+  valid_until     timestamptz [note: 'quote expiry; stale after this']
+  notes           text
+  price_breaks    jsonb [note: 'Quantity tiers inline: [{ min_qty, unit_price }]. Replaced as a unit on re-quote.']
+  created_at      timestamptz
+  updated_at      timestamptz
+
+  indexes {
+    (vendor_id, component_id, org_id)
+    (component_id, org_id)
+    valid_until
+  }
+  Note: 'A vendor quote for an MPN. org-specific row wins over the org_id=NULL list row. Tiers stored inline in price_breaks.'
+}
+
+
+// ---------------------------------------------------------------------
+//  BOM
+// ---------------------------------------------------------------------
+
+Table bom_files {
+  id                        uuid [pk]
+  org_id                    uuid [ref: > organizations.id]
+  project_id                uuid [ref: > cs_projects.id, null]
+  uploaded_by_membership_id uuid [ref: > memberships.id, null]
+  filename                  text [not null]
+  filetype                  text [not null]
+  filelocation              text [not null]
+  filekey                   text [unique, not null]
+  extracted_bom             jsonb
+  updated_bom               jsonb
+  created_at                timestamptz
+  updated_at                timestamptz
+
+  indexes {
+    org_id
+    project_id
+  }
+  Note: 'Uploaded BOM file metadata; bytes live in S3.'
+}
+
+Table bom_line_items {
+  id                uuid [pk]
+  bom_file_id       uuid [ref: > bom_files.id]
+
+  // NULL until the MPN is confirmed real by a source (a distributor API returns it, or a
+  // human/vendor prices it). A fake / not-found MPN stays NULL here and is NEVER promoted
+  // to the global components catalog.
+  component_id      uuid [ref: > components.id, null]
+
+  // Raw text exactly as typed on the BOM — kept regardless of match, so an unresolved line
+  // is still visible on the quote screen, editable, and retryable.
+  raw_mpn           text [not null]
+  manufacturer_hint text
+
+  quantity          integer
+  match_status      text [note: 'PENDING | MATCHED | NOT_FOUND — NOT_FOUND = no source has this MPN (fake/typo/obscure)']
+  last_tried_at     timestamptz [note: 'negative-cache gate: skip re-hitting APIs for a NOT_FOUND line within a TTL']
+
+  created_at        timestamptz
+  updated_at        timestamptz
+
+  indexes {
+    bom_file_id
+    component_id
+  }
+  Note: 'One parsed BOM row. component_id is NULL until a source confirms the MPN; fake/not-found MPNs are never written to components.'
+}
+
+
+// ---------------------------------------------------------------------
+//  QUOTE  (immutable snapshot)
+// ---------------------------------------------------------------------
+
+Table bom_quote_requests {
+  id                          uuid [pk]
+  org_id                      uuid [ref: > organizations.id]
+  project_id                  uuid [ref: > cs_projects.id]
+  bom_file_id                 uuid [ref: > bom_files.id]
+  requested_by_membership_id  uuid [ref: > memberships.id]
+  status                      text [note: 'PROCESSING | COMPLETED | PARTIAL (some lines NO_SOURCE) | FAILED']
+  currency                    text
+  total_price                 decimal
+  estimated_lead_days         integer
+  created_at                  timestamptz
+  updated_at                  timestamptz
+  Note: 'One quotation. Totals rolled up from the selected offers.'
+}
+
+Table bom_quote_lines {
+  id                 uuid [pk]
+  quote_request_id   uuid [ref: > bom_quote_requests.id]
+  bom_line_item_id   uuid [ref: > bom_line_items.id]
+  required_quantity  integer
+
+  // Snapshot of whether this line had ANY offer at quote time. A NOT_FOUND BOM line still
+  // gets a quote line (so the quote is complete), but with line_status = NO_SOURCE, zero
+  // bom_quote_offers children, and a NULL selected_offer_id / selection_type.
+  line_status        text [note: 'SOURCED | NO_SOURCE — frozen at generation time']
+
+  selected_offer_id  uuid [note: 'FK to the chosen bom_quote_offers row (see Ref below); NULL when NO_SOURCE']
+  selection_type     text [note: 'AUTO_CHEAPEST | AUTO_FASTEST | MANUAL; NULL when NO_SOURCE']
+  created_at         timestamptz
+  updated_at         timestamptz
+  Note: 'One row per BOM line in the quote (including unsourced lines). Holds the chosen offer, not the price.'
+}
+
+Table bom_quote_offers {
+  id                       uuid [pk]
+  quote_line_id            uuid [ref: > bom_quote_lines.id]
+
+  offer_source             text [note: 'SUPPLIER | VENDOR — discriminator']
+  supplier_id              uuid [ref: > suppliers.id, null]
+  vendor_id                uuid [ref: > vendors.id, null]
+
+  supplier_price_cache_id  uuid [ref: > supplier_price_cache.id, null]
+  vendor_price_quote_id    uuid [ref: > vendor_price_quotes.id, null]
+
+  component_id             uuid [ref: > components.id]
+
+  quantity                 integer
+  minimum_quantity         integer
+  currency                 text
+  unit_price               decimal
+  extended_price           decimal
+  stock_quantity           integer
+  lead_days                integer
+  moq                      integer
+  packaging                text
+  is_recommended           boolean
+  api_response             jsonb
+  created_at               timestamptz
+
+  indexes {
+    quote_line_id
+    (quote_line_id, unit_price)
+    (quote_line_id, lead_days)
+  }
+  Note: 'FROZEN price snapshot the customer saw. ONE table for supplier AND vendor offers.'
+}
+
+
+// ---------------------------------------------------------------------
+//  Cross-table ref that needs its own line (selected offer)
+// ---------------------------------------------------------------------
+
+Ref: bom_quote_lines.selected_offer_id > bom_quote_offers.id
