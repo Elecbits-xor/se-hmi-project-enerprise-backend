@@ -149,6 +149,11 @@ vite.config.ts.timestamp-*
 # RDS CA bundle (download locally; not secret but not source either)
 certs/*.pem
 
+# HSN seed artifact (~18 MB of embeddings). A build output of the classifier
+# corpus pipeline, not source — `npm run db:seed-hsn` reads data/hsn-seed.json.gz
+# and it has to be supplied to each environment out of band.
+data/
+
 # Editor / OS
 .DS_Store
 .idea/

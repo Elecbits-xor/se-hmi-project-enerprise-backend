@@ -1,4 +1,5 @@
 import {
+  char,
   index,
   integer,
   jsonb,
@@ -58,6 +59,11 @@ export const components = pgTable(
     reachStatus: text('reach_status'),
     eccn: text('eccn'), // US export control number, e.g. "EAR99"
     htsusCode: text('htsus_code'), // US HTS classification, e.g. "8541.29.0055"
+    // Indian HSN tariff code, resolved by the classifier from the description at
+    // enrichment time. A soft reference to hsn_import_rules.hsn_code (join for duty
+    // rates) — deliberately NOT a hard FK: the classifier's fallback code may not be
+    // a seeded row, and a FK violation must never break storing the component.
+    hsnCode: char('hsn_code', { length: 8 }),
 
     // last_enriched_at is the freshness anchor for the catalog row itself;
     lastEnrichedAt: timestamp('last_enriched_at', { withTimezone: true }),
@@ -67,6 +73,8 @@ export const components = pgTable(
   (t) => [
     index('idx_components_mpn').on(t.mpn),
     index('idx_components_manufacturer').on(t.manufacturer),
+    // Join to hsn_import_rules for duty rates, and filter by tariff code.
+    index('idx_components_hsn').on(t.hsnCode),
   ],
 );
 
