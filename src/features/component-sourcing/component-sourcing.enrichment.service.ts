@@ -4,7 +4,11 @@ import type {
   components,
   supplierOffers,
 } from '../../db/schema/index.js';
-import type { OfferReason, OfferSource } from '../../shared/constants/constants.js';
+import type {
+  HsnCodeReason,
+  OfferReason,
+  OfferSource,
+} from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type { HsnService } from '../mpn/mpn.hsn.service.js';
 import type {
@@ -78,6 +82,7 @@ const toComponentInsert = (
   owner: NormalizedComponent,
   primarySource: OfferSource,
   hsnCode: string | null,
+  hsnCodeReason: HsnCodeReason | null,
 ): typeof components.$inferInsert => ({
   mpnKey,
   mpn: owner.mpn,
@@ -95,6 +100,7 @@ const toComponentInsert = (
   eccn: owner.eccn,
   htsusCode: owner.htsusCode,
   hsnCode,
+  hsnCodeReason,
   lastEnrichedAt: new Date(),
 });
 
@@ -192,15 +198,17 @@ export const createEnrichmentService = (deps: {
   const { catalog, providers, hsn } = deps;
 
   /**
-   * Resolve the Indian HSN code for a part from its description. Never throws
+   * Classify a part into an HSN code + its provenance (`codeReason`). Never throws
    * (classify itself falls back to a default), so a classification failure can't
-   * break storing the component. Returns null only when there's no text to work
-   * from — we don't fabricate a code for a part we can't describe.
+   * break storing the component. The code is always non-null; `codeReason` says
+   * whether it's a real verdict to keep or a failure-default to re-try later.
    */
-  const resolveHsnCode = async (owner: NormalizedComponent): Promise<string> => {
+  const resolveHsnCode = async (
+    owner: NormalizedComponent,
+  ): Promise<{ hsnCode: string; hsnCodeReason: HsnCodeReason }> => {
     const description = owner.description || owner.detailedDescription;
     const classification = await hsn.classify({ description });
-    return classification.hsnCode;
+    return { hsnCode: classification.hsnCode, hsnCodeReason: classification.codeReason };
   };
 
   const enrichLine = async (line: ClaimedLine): Promise<EnrichOutcome> => {
@@ -250,11 +258,23 @@ export const createEnrichmentService = (deps: {
       owner?.result.component &&
       (!existing || owner.source === existing.primarySource)
     ) {
-      // Classify into an HSN code only if we don't already have one — the embedding
-      // call is external and rate-limited, so we don't re-run it on every refresh.
-      const hsnCode = existing?.hsnCode ?? (await resolveHsnCode(owner.result.component));
+      // Classify when we have no code yet, OR the stored one is a transient-failure
+      // default (default_error) — a matched / default_no_match verdict is kept as-is.
+      // The embedding call is external and rate-limited, so we don't re-run it for a
+      // code we already trust.
+      let hsnCode = existing?.hsnCode ?? null;
+      let hsnCodeReason = existing?.hsnCodeReason ?? null;
+      if (!hsnCode || hsnCodeReason === 'default_error') {
+        ({ hsnCode, hsnCodeReason } = await resolveHsnCode(owner.result.component));
+      }
       component = await catalog.upsertComponent(
-        toComponentInsert(mpnKey, owner.result.component, owner.source, hsnCode),
+        toComponentInsert(
+          mpnKey,
+          owner.result.component,
+          owner.source,
+          hsnCode,
+          hsnCodeReason,
+        ),
       );
     }
 

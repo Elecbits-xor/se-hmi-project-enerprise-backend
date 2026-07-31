@@ -9,7 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { offerSource } from './enums.js';
+import { hsnCodeReason, offerSource } from './enums.js';
 
 /**
  * The global part catalog and its supplier price cache. Both are GLOBAL (no
@@ -64,6 +64,10 @@ export const components = pgTable(
     // rates) — deliberately NOT a hard FK: the classifier's fallback code may not be
     // a seeded row, and a FK violation must never break storing the component.
     hsnCode: char('hsn_code', { length: 8 }),
+    // How hsn_code was determined (matched | default_no_match | default_error). Lets
+    // re-enrichment tell a genuine verdict (keep) from a transient failure-default
+    // (re-classify) without ever storing a null code. See HSN_CODE_REASONS.
+    hsnCodeReason: hsnCodeReason('hsn_code_reason'),
 
     // last_enriched_at is the freshness anchor for the catalog row itself;
     lastEnrichedAt: timestamp('last_enriched_at', { withTimezone: true }),

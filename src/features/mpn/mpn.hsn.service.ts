@@ -1,4 +1,5 @@
 import { logger } from '../../config/logger.js';
+import type { HsnCodeReason } from '../../shared/constants/constants.js';
 import { expandShorthand } from './mpn.hsn.expand.js';
 import type { HsnCandidateRow, HsnRepository } from './mpn.hsn.repository.js';
 
@@ -87,6 +88,14 @@ export interface HsnDuty {
 export interface HsnClassification {
   /** The chosen tariff code, or DEFAULT_HSN. */
   hsnCode: string;
+  /**
+   * Provenance of `hsnCode`, for the caller's persistence decision (mirrors the
+   * `hsn_code_reason` column): `matched` = real tariff line; `default_no_match` =
+   * ran but nothing matched (default applied); `default_error` = couldn't run
+   * (no input / embedding / DB), default applied — the caller should re-classify
+   * this one later rather than treat it as settled.
+   */
+  codeReason: HsnCodeReason;
   confidence: HsnConfidence;
   needsReview: boolean;
   reviewReason: string | null;
@@ -108,8 +117,13 @@ const DEFAULT_DUTY: HsnDuty = { bcdPercent: 10.0, swsPercent: 1.0, igstPercent: 
  * caller sees a low-confidence, needs-review row (with the reason) rather than an
  * error, and the enrichment proceeds.
  */
-const defaultClassification = (reviewReason: string): HsnClassification => ({
+const defaultClassification = (
+  reviewReason: string,
+  // Most default paths are failures to run; a genuine no-match overrides this.
+  codeReason: HsnCodeReason = 'default_error',
+): HsnClassification => ({
   hsnCode: DEFAULT_HSN,
+  codeReason,
   confidence: 'low',
   needsReview: true,
   reviewReason,
@@ -178,7 +192,12 @@ export const createHsnService = (deps: {
 
       const rows = await repo.searchCandidates({ embedding, text: lexicalQuery });
       if (rows.length === 0) {
-        return defaultClassification('no tariff line matched this description');
+        // Ran cleanly, nothing matched — a genuine verdict, not a failure. The
+        // default is final here (re-running the same corpus won't change it).
+        return defaultClassification(
+          'no tariff line matched this description',
+          'default_no_match',
+        );
       }
 
       // Lexical rank is unbounded and query-dependent, so it is rescaled within
@@ -247,6 +266,7 @@ export const createHsnService = (deps: {
 
       return {
         hsnCode: winner.candidate.hsnCode,
+        codeReason: 'matched',
         confidence,
         needsReview,
         reviewReason,

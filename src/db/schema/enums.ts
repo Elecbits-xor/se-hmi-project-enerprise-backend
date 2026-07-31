@@ -1,6 +1,7 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ENRICHMENT_STATUSES,
+  HSN_CODE_REASONS,
   INVITATION_STATUSES,
   OFFER_FLAGS,
   OFFER_REASONS,
@@ -20,3 +21,4 @@ export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES)
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
 export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);
+export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);

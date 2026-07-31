@@ -67,6 +67,7 @@ export const createCatalogRepository = (db: DbClient) => ({
           eccn: values.eccn,
           htsusCode: values.htsusCode,
           hsnCode: values.hsnCode,
+          hsnCodeReason: values.hsnCodeReason,
           lastEnrichedAt: values.lastEnrichedAt ?? new Date(),
           updatedAt: new Date(),
         },

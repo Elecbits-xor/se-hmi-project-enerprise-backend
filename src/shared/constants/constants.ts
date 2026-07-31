@@ -87,6 +87,18 @@ export type OfferFlag = (typeof OFFER_FLAGS)[number];
 export const OFFER_SOURCES = ['digikey', 'mouser'] as const;
 export type OfferSource = (typeof OFFER_SOURCES)[number];
 
+// How components.hsn_code was determined — the provenance of the stored tariff
+// code, so re-enrichment knows whether to trust it or re-classify. The code itself
+// is NEVER null (a default is always applied); this column says whether that value
+// is a real classification or a stand-in, and if a stand-in, why:
+//   matched          — the classifier matched a real tariff line — FINAL, keep it
+//   default_no_match — the classifier ran but nothing matched; the default code was
+//                      applied — FINAL (deterministic: re-running won't change it)
+//   default_error    — classification couldn't complete (embedding/DB error, or no
+//                      description); the default code was applied — REFETCH next pass
+export const HSN_CODE_REASONS = ['matched', 'default_no_match', 'default_error'] as const;
+export type HsnCodeReason = (typeof HSN_CODE_REASONS)[number];
+
 // The two anchor columns a valid BOM must expose; used to locate the header row.
 export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];
