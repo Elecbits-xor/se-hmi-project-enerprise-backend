@@ -6,6 +6,7 @@ import type {
 } from '../../db/schema/index.js';
 import type { OfferReason, OfferSource } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
+import type { HsnService } from '../mpn/mpn.hsn.service.js';
 import type {
   CatalogRepository,
   SupplierOfferRow,
@@ -76,6 +77,7 @@ const toComponentInsert = (
   mpnKey: string,
   owner: NormalizedComponent,
   primarySource: OfferSource,
+  hsnCode: string | null,
 ): typeof components.$inferInsert => ({
   mpnKey,
   mpn: owner.mpn,
@@ -92,6 +94,7 @@ const toComponentInsert = (
   reachStatus: owner.reachStatus,
   eccn: owner.eccn,
   htsusCode: owner.htsusCode,
+  hsnCode,
   lastEnrichedAt: new Date(),
 });
 
@@ -184,8 +187,21 @@ const toFreezeOffer = (
 export const createEnrichmentService = (deps: {
   catalog: CatalogRepository;
   providers: Provider[];
+  hsn: HsnService;
 }) => {
-  const { catalog, providers } = deps;
+  const { catalog, providers, hsn } = deps;
+
+  /**
+   * Resolve the Indian HSN code for a part from its description. Never throws
+   * (classify itself falls back to a default), so a classification failure can't
+   * break storing the component. Returns null only when there's no text to work
+   * from — we don't fabricate a code for a part we can't describe.
+   */
+  const resolveHsnCode = async (owner: NormalizedComponent): Promise<string> => {
+    const description = owner.description || owner.detailedDescription;
+    const classification = await hsn.classify({ description });
+    return classification.hsnCode;
+  };
 
   const enrichLine = async (line: ClaimedLine): Promise<EnrichOutcome> => {
     const mpnKey = normalizeMpn(line.rawMpn);
@@ -234,8 +250,11 @@ export const createEnrichmentService = (deps: {
       owner?.result.component &&
       (!existing || owner.source === existing.primarySource)
     ) {
+      // Classify into an HSN code only if we don't already have one — the embedding
+      // call is external and rate-limited, so we don't re-run it on every refresh.
+      const hsnCode = existing?.hsnCode ?? (await resolveHsnCode(owner.result.component));
       component = await catalog.upsertComponent(
-        toComponentInsert(mpnKey, owner.result.component, owner.source),
+        toComponentInsert(mpnKey, owner.result.component, owner.source, hsnCode),
       );
     }
 

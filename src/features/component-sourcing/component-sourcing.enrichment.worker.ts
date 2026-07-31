@@ -1,7 +1,10 @@
 import { logger } from '../../config/logger.js';
 import type { DbClient } from '../../db/client.js';
+import { embed } from '../../shared/bedrock.js';
 import type { OfferReason } from '../../shared/constants/constants.js';
 import { createQueueWorker, type QueueWorker } from '../../workers/queueWorker.js';
+import { createHsnRepository } from '../mpn/mpn.hsn.repository.js';
+import { createHsnService } from '../mpn/mpn.hsn.service.js';
 import { createCatalogRepository } from './component-sourcing.catalog.repository.js';
 import {
   createEnrichmentService,
@@ -44,6 +47,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
   const service = createEnrichmentService({
     catalog: createCatalogRepository(db),
     providers: getConfiguredProviders(),
+    hsn: createHsnService({ repo: createHsnRepository(db), embed }),
   });
 
   /** Transient failure: retry under the cap, else freeze the error rows + fail. */

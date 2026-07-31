@@ -149,13 +149,13 @@ export const createHsnService = (deps: {
    * nonsense rather than an honest abstention.
    */
   const classify = async (input: {
-    description: string;
+    description?: string;
     topK?: number;
   }): Promise<HsnClassification> => {
     const { description, topK = DEFAULT_TOP_K } = input;
     // A part with no description can't be classified. Not fatal — return the
     // default so the enrichment line still stores its component row.
-    if (!description.trim()) {
+    if (!description?.trim()) {
       logger.warn('HSN classify: empty description; returning default classification');
       return defaultClassification('no description provided to classify');
     }
