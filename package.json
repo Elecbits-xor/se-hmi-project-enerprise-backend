@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:seed-hsn": "tsx src/scripts/seed-hsn.ts",
     "db:trial": "tsx src/scripts/trial.ts",
     "db:studio": "drizzle-kit studio",
     "prepare": "husky"

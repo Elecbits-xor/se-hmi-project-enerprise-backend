@@ -161,6 +161,10 @@ export const env = {
   // region must match the model's inference profile (an APAC region for apac.*).
   bedrock: {
     modelId: process.env.BEDROCK_MODEL_ID || undefined,
+    // Embedding model for HSN tariff classification. MUST stay the model the
+    // `hsn` corpus was seeded with — query and document vectors from different
+    // models silently produce meaningless similarities.
+    embeddingModelId: process.env.BEDROCK_EMBEDDING_MODEL_ID || undefined,
     apiKey: process.env.BEDROCK_API_KEY || undefined,
     region: process.env.BEDROCK_REGION ?? required('COGNITO_REGION'),
   },
