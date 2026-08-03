@@ -2,9 +2,10 @@ import { extname } from 'node:path';
 import ExcelJS from 'exceljs';
 import createError from 'http-errors';
 import {
-  BOM_HEADER_ALIASES,
-  BOM_HEADER_KEYS,
   BOM_HEADER_SEARCH_LIMIT,
+  BOM_MPN_NUMBER_TOKENS,
+  BOM_MPN_STANDALONE_TOKENS,
+  BOM_QUANTITY_TOKENS,
   type BomHeaderKey,
 } from '../../shared/constants/constants.js';
 import type { UploadedFile } from '../uploads/upload.types.js';
@@ -122,21 +123,50 @@ const fileToRows = async (file: UploadedFile): Promise<string[][]> => {
 
 // --- Header detection ------------------------------------------------------
 
-/** Normalise a cell so labels compare regardless of case/spacing/punctuation. */
-const normalizeCell = (value: unknown): string =>
+/**
+ * Split a header cell into lowercase alphanumeric tokens. Splitting on any
+ * non-alphanumeric run means case, punctuation, trailing dots and stray spaces can't
+ * affect matching — "Manufacturer part no." and "MFR_PART#" tokenize the same way.
+ * Two folds first: camelCase is broken up ("PartNumber" -> "Part Number") and '#' is
+ * treated as the word "number" ("part #" -> "part number"), so both keep their signal.
+ */
+const tokenizeHeader = (value: unknown): string[] =>
   String(value ?? '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2') // camelCase boundary -> space
     .toLowerCase()
-    .replace(/["']/g, '')
-    .replace(/[._#:]+$/g, '')
-    .replace(/[_\-\/]+/g, ' ')
-    .replace(/\s+/g, ' ') // \s also folds non-breaking spaces (U+00A0) to a space
-    .trim();
+    .replace(/#/g, ' number ')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
 
-// Built once: normalised alias -> the anchor column it identifies.
-const aliasToAnchor = new Map<string, BomHeaderKey>();
-for (const key of BOM_HEADER_KEYS)
-  for (const alias of BOM_HEADER_ALIASES[key])
-    aliasToAnchor.set(normalizeCell(alias), key);
+// A single glued token that already spells an MPN header ("partnumber", "partno",
+// "mpn", "pn") — the case tokenizing can't split because there's no separator.
+const GLUED_MPN = /^(mpn|pn|part(number|no|num|nbr|id))$/;
+
+/**
+ * Classify a header cell as an anchor column (MPN / quantity) from its tokens, or
+ * `undefined`. Keyword rules, not a fixed alias list, so unseen phrasings still match:
+ *   quantity — any QUANTITY token (qty / quantity / count / units / ...)
+ *   mpn      — a standalone token (mpn / pn / p n / p/n); a single glued token
+ *              (partnumber / partno / ...); or a 'part' token WITH a number token
+ *              (number / no / #->number / num / id). The maker qualifier
+ *              (manufacturer / mfr / vendor / ...) is optional, so it isn't in the rule.
+ * MPN is checked first: it's the more specific rule (a 'part' + number pairing), so it
+ * can't be shadowed by a stray quantity-looking token.
+ */
+const classifyHeaderCell = (cell: string): BomHeaderKey | undefined => {
+  const tokens = tokenizeHeader(cell);
+  if (tokens.length === 0) return undefined;
+  const set = new Set(tokens);
+
+  const isMpn =
+    BOM_MPN_STANDALONE_TOKENS.some((t) => set.has(t)) ||
+    GLUED_MPN.test(tokens.join('')) ||
+    (set.has('part') && BOM_MPN_NUMBER_TOKENS.some((t) => set.has(t)));
+  if (isMpn) return 'mpn';
+
+  if (BOM_QUANTITY_TOKENS.some((t) => set.has(t))) return 'quantity';
+  return undefined;
+};
 
 /**
  * Locate the header row: the FIRST row that exposes BOTH anchor columns (MPN and
@@ -154,7 +184,7 @@ const findHeaderRow = (rows: string[][], filename: string): HeaderRowResult => {
   for (let rowIndex = 0; rowIndex < limit; rowIndex++) {
     const anchors = new Set<BomHeaderKey>();
     for (const cell of rows[rowIndex] ?? []) {
-      const anchor = aliasToAnchor.get(normalizeCell(cell));
+      const anchor = classifyHeaderCell(cell);
       if (anchor) anchors.add(anchor);
     }
 
