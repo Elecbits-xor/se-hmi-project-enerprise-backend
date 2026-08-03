@@ -1,0 +1,74 @@
+import { DEFAULT_PROJECT_TYPE, PROJECT_TYPES } from '../../shared/constants/constants.js';
+import { z } from '../../shared/zod.js';
+
+/**
+ * Cross-type projects listing. A project's TYPE is implied by its source table
+ * (cs_projects today), so this feature returns a summary tagged with that type. The
+ * summary is a DISCRIMINATED UNION on `type`: each kind can surface its own fields
+ * while sharing a common base, and the client switches on one field. The full,
+ * type-specific detail still comes from the type's own get endpoint. Add a project
+ * type by adding: its value to PROJECT_TYPES, a variant below, a source (repo query +
+ * DTO), and a registry entry in projects.source.ts.
+ */
+
+/**
+ * Query params for the projects list. `type` selects the kind (defaults to the primary
+ * kind); `search` is a case-insensitive substring match over the type's text fields
+ * (name/description for component sourcing); `limit`/`offset` page the result. Values
+ * arrive as strings, so numbers are coerced and bounded — a sane default page and a
+ * hard ceiling so a caller can't ask for everything at once. An empty `search` (e.g.
+ * `?search=`) trims to '' and is treated as no filter.
+ */
+export const listProjectsQuerySchema = z.object({
+  type: z.enum(PROJECT_TYPES).default(DEFAULT_PROJECT_TYPE),
+  search: z.string().trim().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListProjectsQuery = z.infer<typeof listProjectsQuerySchema>;
+
+/**
+ * Fields every project summary shares, whatever its type. A per-type variant spreads
+ * this, pins its own `type` literal, and adds whatever type-specific fields it lists.
+ */
+const projectSummaryBase = {
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  createdByMembershipId: z.string().uuid().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+};
+
+/**
+ * The `component_sourcing` summary variant — the base today. Add cs-specific list
+ * fields here as they're needed; other types get their own variant like this.
+ */
+export const componentSourcingSummarySchema = z
+  .object({
+    ...projectSummaryBase,
+    type: z.literal('component_sourcing'),
+  })
+  .openapi('ComponentSourcingProjectSummary');
+
+/**
+ * A project summary in the list. A discriminated union on `type` — one member per
+ * project kind, so a kind can carry its own shape without widening the others.
+ */
+export const projectSummarySchema = z
+  .discriminatedUnion('type', [componentSourcingSummarySchema])
+  .openapi('ProjectSummary');
+
+/** A page of project summaries plus the paging envelope. */
+export const projectListSchema = z
+  .object({
+    projects: z.array(projectSummarySchema),
+    pagination: z.object({
+      total: z.number().int(), // total matching the filter, across all pages
+      limit: z.number().int(),
+      offset: z.number().int(),
+    }),
+  })
+  .openapi('ProjectList');

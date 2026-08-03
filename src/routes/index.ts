@@ -8,6 +8,7 @@ import {
 } from '../features/invitations/index.js';
 import { meRoutes } from '../features/me/index.js';
 import { mpnRoutes } from '../features/mpn/index.js';
+import { projectsRoutes } from '../features/projects/index.js';
 import { uploadRoutes } from '../features/uploads/index.js';
 
 /**
@@ -32,6 +33,7 @@ apiV1.use('/invitations', invitationPublicRoutes);
 
 // Org-scoped feature routers. mergeParams so nested routers see `:orgId`.
 const orgScoped = Router({ mergeParams: true });
+orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/uploads', uploadRoutes);

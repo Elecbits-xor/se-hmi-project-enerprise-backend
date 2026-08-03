@@ -162,6 +162,13 @@
       "when": 1785482957168,
       "tag": "0022_add-hsn-code-reason-to-components",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1785742638804,
+      "tag": "0023_add-cs-projects-trgm-indexes",
+      "breakpoints": true
     }
   ]
 }

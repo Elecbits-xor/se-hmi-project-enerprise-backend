@@ -24,7 +24,12 @@ export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 // Looked up by this slug; if absent, the auto-connection is skipped.
 export const ELECBITS_ORG_SLUG = 'elecbits';
 
-// --- Component sourcing ---
+// The kinds of project. Each kind is its OWN table (cs_projects today), so a
+// project's type is implied by its source table, not stored per row.
+export const PROJECT_TYPES = ['component_sourcing'] as const;
+export type ProjectType = (typeof PROJECT_TYPES)[number];
+export const DEFAULT_PROJECT_TYPE: ProjectType = 'component_sourcing';
+
 // Option sets for the project schema. Stored as jsonb (not DB enums), so these are
 // enforced by Zod at the boundary; promote to a pgEnum only if one becomes a column.
 export const CURRENCIES = ['INR', 'USD'] as const;
