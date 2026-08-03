@@ -5,6 +5,7 @@ import { registerComponentSourcingDocs } from '../features/component-sourcing/co
 import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
 import { registerMpnDocs } from '../features/mpn/mpn.docs.js';
+import { registerProjectsDocs } from '../features/projects/projects.docs.js';
 import { registerUploadDocs } from '../features/uploads/upload.docs.js';
 import { apiErrorSchema } from './helpers.js';
 
@@ -33,6 +34,7 @@ export const buildOpenApiDocument = () => {
   // Each feature registers its own paths (feature-based ownership).
   registerAuthDocs(registry);
   registerMeDocs(registry);
+  registerProjectsDocs(registry);
   registerComponentSourcingDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);

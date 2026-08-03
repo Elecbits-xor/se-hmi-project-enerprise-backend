@@ -1,0 +1,40 @@
+import type { z } from 'zod';
+import type {
+  componentSourcingSummarySchema,
+  projectListSchema,
+  projectSummarySchema,
+} from './projects.schema.js';
+
+/**
+ * Projects domain types — inferred from the Zod schemas so the type, runtime shape,
+ * and OpenAPI docs share one definition.
+ */
+/** The list item — a discriminated union over every project type's variant. */
+export type ProjectSummary = z.infer<typeof projectSummarySchema>;
+/** The `component_sourcing` variant of the summary. */
+export type ComponentSourcingSummary = z.infer<typeof componentSourcingSummarySchema>;
+export type ProjectList = z.infer<typeof projectListSchema>;
+
+/** Paging + search window for a source query. `search` is a substring the source
+ *  matches against its own text fields; empty/omitted means no filter. */
+export interface ProjectPageOpts {
+  search?: string;
+  limit: number;
+  offset: number;
+}
+
+/** One page of one type's projects, already mapped to that type's summary variant. */
+export interface ProjectSourcePage<S extends ProjectSummary = ProjectSummary> {
+  projects: S[];
+  total: number;
+}
+
+/**
+ * The strategy for ONE project type: how to page that type's own table into ITS
+ * summary variant `S`. Each type implements this (query in its repo, mapping in its
+ * DTO) and registers it in projects.source.ts; the list service resolves the strategy
+ * by type and never needs to know the per-type shape.
+ */
+export interface ProjectSource<S extends ProjectSummary = ProjectSummary> {
+  list(orgId: string, opts: ProjectPageOpts): Promise<ProjectSourcePage<S>>;
+}

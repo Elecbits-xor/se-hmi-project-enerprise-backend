@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   index,
   integer,
@@ -42,5 +43,16 @@ export const csProjects = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_cs_projects_org').on(t.orgId)],
+  (t) => [
+    index('idx_cs_projects_org').on(t.orgId),
+    // Trigram GIN indexes for the projects-list substring search (name ILIKE
+    // '%q%' OR description ILIKE '%q%'). A leading wildcard can't use a btree, so
+    // trigram is what makes the search index-backed. Separate per column so the OR
+    // can BitmapOr the two. Requires the pg_trgm extension (enabled in 0023).
+    index('idx_cs_projects_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
+    index('idx_cs_projects_description_trgm').using(
+      'gin',
+      sql`${t.description} gin_trgm_ops`,
+    ),
+  ],
 );
