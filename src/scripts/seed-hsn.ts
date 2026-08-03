@@ -94,19 +94,47 @@ const UPSERT_SQL = `
 
 const COLUMNS_PER_ROW = 8;
 
+/**
+ * Fallback duty rates, applied when CBIC's 2025-26 schedule carries no figure for
+ * a code (a handful are in the guidebook but absent from CBIC, most likely HS-2022
+ * renumbering). 10% BCD and 18% IGST are the common electronics case, and SWS is
+ * levied at 10% OF THE BCD AMOUNT — hence the multiplier rather than a constant.
+ *
+ * These match the service's DEFAULT_DUTY, so a part that lands on a rate-less code
+ * and one that couldn't be classified at all quote the same figures.
+ *
+ * Note the trade-off: imputing here means the stored row can no longer distinguish
+ * "CBIC says 10%" from "we assumed 10%". Storing NULL preserved that provenance.
+ */
+const DEFAULT_BCD_PERCENT = 10.0;
+const DEFAULT_IGST_PERCENT = 18.0;
+const SWS_RATE_ON_BCD = 0.1;
+
+/** Duty for one row, with the fallbacks applied. SWS derives from the BCD that
+ *  will actually be stored, so a defaulted BCD yields a consistent SWS. */
+const resolveDuty = (row: SeedRow): { bcd: number; sws: number; igst: number } => {
+  const bcd = row.bcd_percent ?? DEFAULT_BCD_PERCENT;
+  return {
+    bcd,
+    sws: row.sws_amount ?? bcd * SWS_RATE_ON_BCD,
+    igst: row.igst_percent ?? DEFAULT_IGST_PERCENT,
+  };
+};
+
 const buildBatch = (rows: SeedRow[]): { text: string; params: unknown[] } => {
   const params: unknown[] = [];
   const tuples = rows.map((row, i) => {
     const base = i * COLUMNS_PER_ROW;
+    const duty = resolveDuty(row);
     params.push(
       row.hsn_code,
       row.description,
       row.embed_text,
       toVectorLiteral(row.embedding),
       row.exclusions,
-      row.bcd_percent,
-      row.sws_amount,
-      row.igst_percent,
+      duty.bcd,
+      duty.sws,
+      duty.igst,
     );
     // $4 is cast explicitly: the driver sends the vector literal as text and
     // Postgres will not infer the target type from a bare parameter.
@@ -127,12 +155,20 @@ async function main(): Promise<void> {
     );
   }
 
+  // Every stored rate is non-null once the fallbacks are applied, so the count of
+  // imputed rows is the only place that distinction survives — log it, or a
+  // guessed rate becomes indistinguishable from a published one.
+  const imputed = seed.rows.filter(
+    (r) => r.bcd_percent === null || r.sws_amount === null || r.igst_percent === null,
+  ).length;
+
   logger.info(
     {
       rows: seed.rows.length,
       model: seed.embeddingModel,
       generatedAt: seed.generatedAt,
       dutySource: seed.dutySource,
+      imputedDuty: imputed,
     },
     'Loading HSN seed',
   );
