@@ -200,17 +200,8 @@ async function main(): Promise<void> {
         'SELECT count(*)::text AS count FROM hsn_import_rules',
       )
     ).rows;
-    // BCD is the column a classification is useless without; 13 codes legitimately
-    // have none (present in the guidebook, absent from CBIC 2025-26), so this is a
-    // coverage figure to watch rather than an assertion.
-    const [{ withDuty }] = (
-      await client.query<{ withDuty: string }>(
-        'SELECT count(*)::text AS "withDuty" FROM hsn_import_rules WHERE bcd_percent IS NOT NULL',
-      )
-    ).rows;
-
     logger.info(
-      { written, total: Number(count), withDuty: Number(withDuty) },
+      { written, total: Number(count), imputedDuty: imputed },
       'HSN seed loaded',
     );
   } catch (err) {
