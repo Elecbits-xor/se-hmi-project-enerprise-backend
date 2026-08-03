@@ -34,3 +34,28 @@ export const normalizeMpn = (mpn: string): string => mpn.trim().toLowerCase();
  * so every caller that writes or queries one needs this same shape.
  */
 export const toVectorLiteral = (values: number[]): string => `[${values.join(',')}]`;
+
+/**
+ * Run `fn` over `items` with at most `limit` in flight, preserving input order in
+ * the result. Used to pace calls to rate-limited external APIs (the MPN existence
+ * check and the discovery fan-out both need the same bound).
+ */
+export const mapWithConcurrency = async <T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> => {
+  const out = new Array<R>(items.length);
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const i = cursor++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i] as T, i);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker),
+  );
+  return out;
+};
