@@ -15,67 +15,46 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # Replace every <...> placeholder before enabling the workflow. The first step
-  # of the build job refuses to run while any of these is still a placeholder.
-  # Region holding the ECR repository. GitHub assumes the OIDC role here too,
-  # since publishing the image is the only thing it does in AWS.
-  ECR_REGION: ap-south-1
-  ECR_REPOSITORY: 'xor-enterprise-staging-backend'
-
-  #   oidc role arn
-  AWS_ROLE_ARN: 'arn:aws:iam::251926042822:role/xor-enterprise-staging-oidc'
-
-  # Region holding the application secret. Normally the same as ECR_REGION; kept
-  # separate so a secret that lives elsewhere does not drag the image with it.
-  SECRETS_MANAGER_REGION: ap-south-1
-  # Secrets Manager secret holding the staging dotenv. EC2 reads it at deploy
-  # time; the value never passes through GitHub.
-  SECRETS_MANAGER_ARN: 'arn:aws:secretsmanager:ap-south-1:251926042822:secret:xor-enterprise-staging-backend-cEvVCC'
-
-  EC2_HOST: 'ec2-65-2-150-43.ap-south-1.compute.amazonaws.com'
-  EC2_USER: ubuntu
-  EC2_KNOWN_HOSTS: 'ec2-65-2-150-43.ap-south-1.compute.amazonaws.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICzo2s0h2kT0XYhYTgNuweYaVSkOyT1vFdNjOKaMZ7b+'
-
-  # Name of the running container on EC2, not the image: deploys are stateless,
-  # so this stable name is how each run finds the release the previous one left
-  # behind. The image is named by ECR_REPOSITORY above.
-  DOCKER_CONTAINER_NAME: xor-enterprise-staging-backend
-  # The port is deliberately absent here: it comes from PORT in the Secrets
-  # Manager dotenv, which the app already reads, so there is no second copy to
-  # keep in sync. See the deploy job.
-  ENV_DIR: /opt/xor-enterprise-staging-backend
+# Every environment-specific value comes from the Staging environment's
+# variables (Settings -> Environments -> Staging -> Variables), so this file
+# describes the pipeline and says nothing about which account, host, or
+# repository it targets. Those variables are readable only by a job that
+# declares `environment:`, which is why the env blocks below are per-job rather
+# than workflow-level.
 
 jobs:
   build:
     name: Validate, build, and publish image
-    # workflow_dispatch can target another ref; production publishing cannot.
+    # workflow_dispatch can target another ref; staging publishing cannot.
     if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
+    environment: Staging
     timeout-minutes: 30
     permissions:
       contents: read
       id-token: write # GitHub OIDC token; no stored AWS access keys are used.
+    env:
+      ECR_REGION: ${{ vars.ECR_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
     outputs:
       image_uri: ${{ steps.image.outputs.uri }}
 
     steps:
-      # Placeholders are non-empty, so a plain "is it set" check would pass them
-      # straight through to a doomed SSH to the literal string <ADD_EC2_...>.
-      - name: Reject unfilled configuration
+      # A variable that was never created expands to an empty string rather than
+      # failing the expression, so without this the run would get as far as
+      # pushing to a registry path with a missing segment before complaining.
+      - name: Require the Staging environment variables
         run: |
           set -Eeuo pipefail
-          invalid=0
-          for name in ECR_REGION SECRETS_MANAGER_REGION SECRETS_MANAGER_ARN AWS_ROLE_ARN \
-                      ECR_REPOSITORY EC2_HOST EC2_USER EC2_KNOWN_HOSTS \
-                      DOCKER_CONTAINER_NAME ENV_DIR; do
-            value="${!name}"
-            if [[ -z "$value" || "$value" == *'<'* ]]; then
-              echo "::error::$name is empty or still a placeholder: '$value'"
-              invalid=1
+          missing=0
+          for name in ECR_REGION ECR_REPOSITORY AWS_ROLE_ARN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not set in the Staging environment variables."
+              missing=1
             fi
           done
-          exit "$invalid"
+          exit "$missing"
 
       - name: Check out the exact commit being deployed
         uses: actions/checkout@v4.4.0
@@ -136,24 +115,43 @@ jobs:
     name: Deploy the validated image to EC2 over SSH
     needs: build # A failed validation, build, or push can never deploy.
     # Redundant with `needs` today, but it keeps the ref rule stated on the job
-    # that actually touches production rather than inherited from another job.
-
+    # that actually touches the server rather than inherited from another job.
     if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
-    # The environment name, from where we will read the secrets.
     environment: Staging
     timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      SECRETS_MANAGER_REGION: ${{ vars.SECRETS_MANAGER_REGION }}
+      SECRETS_MANAGER_ARN: ${{ vars.SECRETS_MANAGER_ARN }}
+      EC2_HOST: ${{ vars.EC2_HOST }}
+      EC2_USER: ${{ vars.EC2_USER }}
+      EC2_KNOWN_HOSTS: ${{ vars.EC2_KNOWN_HOSTS }}
+      DOCKER_CONTAINER_NAME: ${{ vars.DOCKER_CONTAINER_NAME }}
+      ENV_DIR: ${{ vars.ENV_DIR }}
 
     steps:
+      - name: Require the Staging environment variables
+        run: |
+          set -Eeuo pipefail
+          missing=0
+          for name in SECRETS_MANAGER_REGION SECRETS_MANAGER_ARN EC2_HOST EC2_USER \
+                      EC2_KNOWN_HOSTS DOCKER_CONTAINER_NAME ENV_DIR; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not set in the Staging environment variables."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
       - name: Configure SSH trust
         env:
           EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
         run: |
           set -Eeuo pipefail
           if [[ -z "$EC2_SSH_PRIVATE_KEY" ]]; then
-            echo "::error::The EC2_SSH_PRIVATE_KEY repository secret is not set."
+            echo "::error::EC2_SSH_PRIVATE_KEY is not set in the Staging environment secrets."
             exit 1
           fi
           install -m 700 -d ~/.ssh
@@ -189,7 +187,7 @@ jobs:
           ENV_FILE="$ENV_DIR/app.env"
           NEXT_ENV_FILE="$ENV_DIR/app.env.next"
 
-          # 700 and owned by the deploy user: this directory holds the production
+          # 700 and owned by the deploy user: this directory holds the staging
           # dotenv in plaintext, and nothing after this line should need sudo.
           sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" "$ENV_DIR"
           umask 077
