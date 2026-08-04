@@ -1,0 +1,270 @@
+name: Staging CI/CD
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+# A newer run supersedes an older one that is still queued. An in-flight
+# deployment is never cancelled: killing the job between "old container removed"
+# and "new container healthy" would strand staging half-deployed.
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Replace every <...> placeholder before enabling the workflow. The first step
+  # of the build job refuses to run while any of these is still a placeholder.
+  # Region holding the ECR repository. GitHub assumes the OIDC role here too,
+  # since publishing the image is the only thing it does in AWS.
+  ECR_REGION: ap-south-1
+  ECR_REPOSITORY: 'xor-enterprise-staging-backend'
+
+  #   oidc role arn
+  AWS_ROLE_ARN: 'arn:aws:iam::251926042822:role/xor-enterprise-staging-oidc'
+
+  # Region holding the application secret. Normally the same as ECR_REGION; kept
+  # separate so a secret that lives elsewhere does not drag the image with it.
+  SECRETS_MANAGER_REGION: ap-south-1
+  # Secrets Manager secret holding the staging dotenv. EC2 reads it at deploy
+  # time; the value never passes through GitHub.
+  SECRETS_MANAGER_ARN: 'arn:aws:secretsmanager:ap-south-1:251926042822:secret:xor-enterprise-staging-backend-cEvVCC'
+
+  EC2_HOST: 'ec2-65-2-150-43.ap-south-1.compute.amazonaws.com'
+  EC2_USER: ubuntu
+  EC2_KNOWN_HOSTS: 'ec2-65-2-150-43.ap-south-1.compute.amazonaws.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICzo2s0h2kT0XYhYTgNuweYaVSkOyT1vFdNjOKaMZ7b+'
+
+  # Name of the running container on EC2, not the image: deploys are stateless,
+  # so this stable name is how each run finds the release the previous one left
+  # behind. The image is named by ECR_REPOSITORY above.
+  DOCKER_CONTAINER_NAME: xor-enterprise-staging-backend
+  # The port is deliberately absent here: it comes from PORT in the Secrets
+  # Manager dotenv, which the app already reads, so there is no second copy to
+  # keep in sync. See the deploy job.
+  ENV_DIR: /opt/xor-enterprise-staging-backend
+
+jobs:
+  build:
+    name: Validate, build, and publish image
+    # workflow_dispatch can target another ref; production publishing cannot.
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC token; no stored AWS access keys are used.
+    outputs:
+      image_uri: ${{ steps.image.outputs.uri }}
+
+    steps:
+      # Placeholders are non-empty, so a plain "is it set" check would pass them
+      # straight through to a doomed SSH to the literal string <ADD_EC2_...>.
+      - name: Reject unfilled configuration
+        run: |
+          set -Eeuo pipefail
+          invalid=0
+          for name in ECR_REGION SECRETS_MANAGER_REGION SECRETS_MANAGER_ARN AWS_ROLE_ARN \
+                      ECR_REPOSITORY EC2_HOST EC2_USER EC2_KNOWN_HOSTS \
+                      DOCKER_CONTAINER_NAME ENV_DIR; do
+            value="${!name}"
+            if [[ -z "$value" || "$value" == *'<'* ]]; then
+              echo "::error::$name is empty or still a placeholder: '$value'"
+              invalid=1
+            fi
+          done
+          exit "$invalid"
+
+      - name: Check out the exact commit being deployed
+        uses: actions/checkout@v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      # `tsc --noEmit` reports the same diagnostics as a full compile, and the
+      # image is built from source in the Dockerfile regardless, so emitting
+      # dist/ on the runner would only produce artifacts nothing consumes.
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4.3.1
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.ECR_REGION }}
+          role-session-name: github-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2.1.6
+
+      - name: Resolve the immutable image reference
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: echo "uri=$REGISTRY/$ECR_REPOSITORY:sha-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3.12.0
+
+      # The layer cache spares a full `npm ci` on every deploy. Provenance is off
+      # so the tag resolves to a plain image rather than an index with extra
+      # attestation manifests, which keeps what EC2 pulls easy to reason about.
+      - name: Build and push immutable image to ECR
+        uses: docker/build-push-action@v6.19.2
+        with:
+          context: .
+          pull: true
+          push: true
+          provenance: false
+          tags: ${{ steps.image.outputs.uri }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy the validated image to EC2 over SSH
+    needs: build # A failed validation, build, or push can never deploy.
+    # Redundant with `needs` today, but it keeps the ref rule stated on the job
+    # that actually touches production rather than inherited from another job.
+
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    # The environment name, from where we will read the secrets.
+    environment: Staging
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    steps:
+      - name: Configure SSH trust
+        env:
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$EC2_SSH_PRIVATE_KEY" ]]; then
+            echo "::error::The EC2_SSH_PRIVATE_KEY repository secret is not set."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Pinning the host key is what makes StrictHostKeyChecking=yes
+          # meaningful: without it the runner would hand the deploy key and the
+          # SSH session to whoever answers on that address.
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Pull, start, and verify on EC2
+        env:
+          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$IMAGE_URI"
+
+          # The heredoc is quoted, so nothing below is expanded here: the script
+          # crosses to EC2 verbatim and reads its values as positional arguments.
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+            -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
+            bash -s -- "$IMAGE_URI" "$SECRETS_MANAGER_ARN" "$SECRETS_MANAGER_REGION" \
+              "$DOCKER_CONTAINER_NAME" "$ENV_DIR" <<'REMOTE'
+          set -Eeuo pipefail
+
+          IMAGE_URI="$1"
+          SECRETS_MANAGER_ARN="$2"
+          SECRETS_MANAGER_REGION="$3"
+          CONTAINER_NAME="$4"
+          ENV_DIR="$5"
+
+          ENV_FILE="$ENV_DIR/app.env"
+          NEXT_ENV_FILE="$ENV_DIR/app.env.next"
+
+          # 700 and owned by the deploy user: this directory holds the production
+          # dotenv in plaintext, and nothing after this line should need sudo.
+          sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" "$ENV_DIR"
+          umask 077
+
+          # Staged under .next and promoted only at the swap, so a truncated
+          # download can never overwrite a configuration that currently works.
+          aws secretsmanager get-secret-value --region "$SECRETS_MANAGER_REGION" \
+            --secret-id "$SECRETS_MANAGER_ARN" --query SecretString --output text > "$NEXT_ENV_FILE"
+          test -s "$NEXT_ENV_FILE"
+          grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' "$NEXT_ENV_FILE"
+
+          # The app reads PORT from this file, so the same value decides what the
+          # host publishes. No default: guessing would map a port the app is not
+          # listening on and fail /ready for a reason nothing points at.
+          PORT="$(sed -n 's/^PORT=//p' "$NEXT_ENV_FILE" | tail -n 1 | tr -d "\"' \t\r")"
+          if [[ -z "$PORT" ]]; then
+            echo "PORT is not set in the Secrets Manager dotenv; nothing to publish." >&2
+            exit 1
+          fi
+
+          # An ECR hostname carries its own region (<acct>.dkr.ecr.<region>.
+          # amazonaws.com), so reading it back off the image makes a login
+          # against the wrong region impossible rather than merely unlikely.
+          ECR_REGISTRY="${IMAGE_URI%%/*}"
+          ECR_REGION="$(printf '%s' "$ECR_REGISTRY" | cut -d. -f4)"
+          test -n "$ECR_REGION"
+          aws ecr get-login-password --region "$ECR_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY" >/dev/null
+          docker pull "$IMAGE_URI"
+
+          # SIGTERM first so the app's own shutdown runs: it drains in-flight
+          # HTTP and closes the DB pools, capped at 10s in server.ts. Docker
+          # escalates to SIGKILL at the timeout, which is the backstop, not the
+          # plan. `rm -f` then clears the stopped container (and any container
+          # that was already dead).
+          docker stop --timeout 15 "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          mv "$NEXT_ENV_FILE" "$ENV_FILE"
+          docker run -d --restart unless-stopped --name "$CONTAINER_NAME" --env-file "$ENV_FILE" \
+            -p "$PORT:$PORT" "$IMAGE_URI" >/dev/null
+
+          probe() {
+            curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$PORT/$1" >/dev/null
+          }
+
+          # Both probes must pass: /health says the process is serving, /ready
+          # additionally says the database answered. A release is only good when
+          # both are true.
+          ready=0
+          for _ in $(seq 1 30); do
+            if probe health && probe ready; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [[ "$ready" -ne 1 ]]; then
+            # Re-probing /health alone separates the two failures that otherwise
+            # look identical: a process that never started, and one that started
+            # but cannot reach its database.
+            if probe health; then
+              echo "Deploy failed: /health answers but /ready did not within 60s." >&2
+              echo "The app is serving; its database is unreachable or still starting." >&2
+            else
+              echo "Deploy failed: /health did not answer within 60s." >&2
+              echo "The process is not serving HTTP at all - check the logs below for a boot error." >&2
+            fi
+            docker logs --tail 200 "$CONTAINER_NAME" >&2 || true
+            exit 1
+          fi
+
+          # Every deploy pulls a new immutable tag, so without a prune the root
+          # volume fills up and a later release dies mid-pull on a full disk.
+          # The image backing the running container is never removed.
+          docker image prune --all --force --filter 'until=168h' >/dev/null
+
+          echo "Deployed $IMAGE_URI successfully on port $PORT"
+          REMOTE
