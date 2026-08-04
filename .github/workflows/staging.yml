@@ -223,10 +223,32 @@ jobs:
 
           # Staged under .next and promoted only at the swap, so a truncated
           # download can never overwrite a configuration that currently works.
-          aws secretsmanager get-secret-value --region "$SECRETS_MANAGER_REGION" \
-            --secret-id "$SECRETS_MANAGER_ARN" --query SecretString --output text > "$NEXT_ENV_FILE"
-          test -s "$NEXT_ENV_FILE"
-          grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' "$NEXT_ENV_FILE"
+          # Every check below reports what went wrong: these run before any
+          # output, so a bare `test` here fails the deploy with an empty log.
+          echo "Fetching the application secret."
+          if ! aws secretsmanager get-secret-value --region "$SECRETS_MANAGER_REGION" \
+               --secret-id "$SECRETS_MANAGER_ARN" --query SecretString --output text \
+               > "$NEXT_ENV_FILE"; then
+            echo "Could not read $SECRETS_MANAGER_ARN in $SECRETS_MANAGER_REGION." >&2
+            echo "Check the instance role allows secretsmanager:GetSecretValue on it." >&2
+            exit 1
+          fi
+
+          if [[ ! -s "$NEXT_ENV_FILE" ]]; then
+            echo "Secrets Manager returned an empty SecretString. A secret stored as" >&2
+            echo "SecretBinary rather than SecretString reads back empty this way." >&2
+            exit 1
+          fi
+
+          if ! grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' "$NEXT_ENV_FILE"; then
+            echo "The secret contains no KEY=value lines." >&2
+            if [[ "$(head -c 1 "$NEXT_ENV_FILE")" == "{" ]]; then
+              echo "It starts with '{', so it is JSON - the console's Key/value mode" >&2
+              echo "stores that. Recreate it as Plaintext holding dotenv lines." >&2
+            fi
+            rm -f "$NEXT_ENV_FILE"
+            exit 1
+          fi
 
           # The app reads PORT from this file, so the same value decides what the
           # host publishes. No default: guessing would map a port the app is not
@@ -242,8 +264,17 @@ jobs:
           # against the wrong region impossible rather than merely unlikely.
           ECR_REGISTRY="${IMAGE_URI%%/*}"
           ECR_REGION="$(printf '%s' "$ECR_REGISTRY" | cut -d. -f4)"
-          test -n "$ECR_REGION"
-          aws ecr get-login-password --region "$ECR_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY" >/dev/null
+          if [[ -z "$ECR_REGION" ]]; then
+            echo "Could not read a region out of the registry host '$ECR_REGISTRY'." >&2
+            exit 1
+          fi
+
+          echo "Pulling $IMAGE_URI"
+          if ! aws ecr get-login-password --region "$ECR_REGION" \
+               | docker login --username AWS --password-stdin "$ECR_REGISTRY" >/dev/null; then
+            echo "ECR login failed. Check the instance role allows ecr:GetAuthorizationToken." >&2
+            exit 1
+          fi
           docker pull "$IMAGE_URI"
 
           # SIGTERM first so the app's own shutdown runs: it drains in-flight
