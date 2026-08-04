@@ -26,6 +26,12 @@ export interface TavilySearchOptions {
   includeDomains?: readonly string[];
   /** Ask Tavily to synthesize an answer. Off by default — we match raw results. */
   includeAnswer?: boolean;
+  /**
+   * Per-request timeout. Defaults to `REQUEST_TIMEOUT_MS`. Callers that are
+   * latency-sensitive (a search on the critical path of a user request) pass a
+   * shorter one so a stalled call fails fast instead of holding the response.
+   */
+  timeoutMs?: number;
 }
 
 export interface TavilyClient {
@@ -69,7 +75,7 @@ export const createTavilyClient = (): TavilyClient => {
             authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? REQUEST_TIMEOUT_MS),
         });
       } catch (err) {
         lastErr = err; // network error / timeout — retry once

@@ -14,10 +14,10 @@ export const registerMpnDocs = (registry: OpenAPIRegistry): void => {
       'Tier 1 is the components catalog (authoritative; returns make + description), ' +
       'and for catalog misses Tier 2 confirms existence via a web search of trusted ' +
       'distributor/manufacturer/Octopart domains (source "web", no make/description). ' +
-      'With `mpn` empty: the `description` is mined from web search for candidate part ' +
-      'numbers, returned in `candidates` — these are UNVERIFIED leads ranked by how ' +
-      'corroborated they are, never confirmed matches, and are weakest for passives ' +
-      'whose part numbers are parametric encodings rather than searchable names. ' +
+      'With `mpn` empty: the `description` is mined from web search and `candidates` ' +
+      'comes back as a plain list of part numbers, best first. These are UNVERIFIED ' +
+      'leads — nothing checks that they exist — and are weakest for passives whose ' +
+      'part numbers are parametric encodings rather than searchable names. ' +
       '`results` is positional: one entry per request item, in the same order.',
     security: [{ bearerAuth: [] }],
     request: {

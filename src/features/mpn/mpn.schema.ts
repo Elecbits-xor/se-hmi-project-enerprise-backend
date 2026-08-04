@@ -40,47 +40,18 @@ export const mpnLookupSchema = z
 export type MpnLookupItem = z.infer<typeof mpnLookupItemSchema>;
 export type MpnLookupInput = z.infer<typeof mpnLookupSchema>;
 
-/** Where a candidate was seen, and how strongly. `origin` 'url' means the MPN was
- *  a path segment of a product URL (high precision); 'text' means a token in the
- *  page title or snippet (noisier). */
-export const mpnCandidateEvidenceSchema = z
-  .object({
-    url: z.string(),
-    host: z.string(),
-    // Mirrors the shared DomainClass union. 'marketplace' is in the union but
-    // never reaches a response — those results are dropped before extraction.
-    domainClass: z.enum([
-      'manufacturer',
-      'distributor',
-      'reference',
-      'marketplace',
-      'unknown',
-    ]),
-    origin: z.enum(['url', 'text']),
-    inTitle: z.boolean(),
-  })
-  .openapi('MpnCandidateEvidence');
-
-/** A candidate MPN mined from web search for a description-only item. There is no
- *  verification step, so `score`/`confidence` describe how corroborated the
- *  candidate is across the search results gathered (distinct trusted hosts, URL
- *  vs. prose, title hits) — not proof the part exists. Treat each as a lead. */
-export const mpnCandidateSchema = z
-  .object({
-    mpn: z.string(),
-    score: z.number(),
-    confidence: z.enum(['high', 'medium', 'low']),
-    evidence: z.array(mpnCandidateEvidenceSchema),
-  })
-  .openapi('MpnCandidate');
-
 /**
  * One result, positionally matching the request item at the same index.
  *
  * `mpn` is the requested part number uppercased, or null for a description-only
  * item. `description` is the CATALOG description (only ever set on a catalog
- * hit) — not an echo of the request's description. `candidates` is non-empty
- * only for description-only items.
+ * hit) — not an echo of the request's description.
+ *
+ * `candidates` is the mined part numbers for a description-only item, best
+ * first, and empty for every item that carried an MPN. They are UNVERIFIED
+ * leads: ranking still uses the corroboration score (see mpn.discovery.rank.ts)
+ * but only the ordering survives into the response — no score, confidence, or
+ * evidence is returned.
  */
 export const mpnLookupResultSchema = z
   .object({
@@ -89,7 +60,7 @@ export const mpnLookupResultSchema = z
     source: z.enum(['catalog', 'web']).nullable(),
     make: z.string().nullable(),
     description: z.string().nullable(),
-    candidates: z.array(mpnCandidateSchema),
+    candidates: z.array(z.string()),
   })
   .openapi('MpnLookupResult');
 

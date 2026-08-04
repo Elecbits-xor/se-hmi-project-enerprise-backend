@@ -2,7 +2,7 @@ import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type { RankedCandidate } from './mpn.discovery.rank.js';
 import type { ComponentRow } from './mpn.repository.js';
 import type { MpnLookupItem } from './mpn.schema.js';
-import type { MpnCandidate, MpnLookupResponse, MpnLookupResult } from './mpn.types.js';
+import type { MpnLookupResponse, MpnLookupResult } from './mpn.types.js';
 
 /**
  * Build the lookup response. Pure, no I/O. Results are positional — one per
@@ -16,52 +16,47 @@ import type { MpnCandidate, MpnLookupResponse, MpnLookupResult } from './mpn.typ
  *   - else                              -> miss (match false, source null)
  */
 
-/** Evidence explains a candidate; it isn't a dump of every hit. */
-const MAX_EVIDENCE = 5;
+/**
+ * The description to report: the catalog's when we have one (authoritative), and
+ * otherwise the caller's own text echoed back. A web hit and a miss both carry no
+ * catalog metadata, so without this the caller loses the description it supplied.
+ */
+const describe = (item: MpnLookupItem, row?: ComponentRow): string | null =>
+  row?.description ?? (item.description || null);
 
-const toCandidate = (candidate: RankedCandidate): MpnCandidate => ({
-  mpn: candidate.mpn.toUpperCase(),
-  score: candidate.score,
-  confidence: candidate.confidence,
-  evidence: candidate.evidence.slice(0, MAX_EVIDENCE).map((e) => ({
-    url: e.url,
-    host: e.host,
-    domainClass: e.domainClass,
-    origin: e.origin,
-    inTitle: e.inTitle,
-  })),
-});
-
-/** An item that carried no MPN: the answer is the mined candidate list. */
-const toDiscoveryResult = (candidates: RankedCandidate[]): MpnLookupResult => ({
+/**
+ * An item that carried no MPN: the answer is the mined part numbers, best first.
+ * The corroboration score decides the ORDER only — it isn't returned, so a
+ * caller sees a plain ranked list of leads rather than a ranking to reason about.
+ */
+const toDiscoveryResult = (
+  item: MpnLookupItem,
+  candidates: RankedCandidate[],
+): MpnLookupResult => ({
   mpn: null,
   match: false,
   source: null,
   make: null,
-  description: null,
-  candidates: candidates.map(toCandidate),
+  description: describe(item),
+  candidates: candidates.map((c) => c.mpn.toUpperCase()),
 });
 
 const toMpnResult = (
-  mpn: string,
+  item: MpnLookupItem,
   row: ComponentRow | undefined,
   webConfirmed: boolean,
 ): MpnLookupResult => {
-  const base = { mpn: mpn.trim().toUpperCase(), candidates: [] };
+  const base = {
+    mpn: item.mpn.trim().toUpperCase(),
+    description: describe(item, row),
+    candidates: [],
+  };
   if (row) {
-    return {
-      ...base,
-      match: true,
-      source: 'catalog',
-      make: row.manufacturer ?? null,
-      description: row.description ?? null,
-    };
+    return { ...base, match: true, source: 'catalog', make: row.manufacturer ?? null };
   }
-  if (webConfirmed) {
-    // Web search only confirms the part is real — no manufacturer/description.
-    return { ...base, match: true, source: 'web', make: null, description: null };
-  }
-  return { ...base, match: false, source: null, make: null, description: null };
+  // Web search only confirms the part is real — it yields no manufacturer.
+  if (webConfirmed) return { ...base, match: true, source: 'web', make: null };
+  return { ...base, match: false, source: null, make: null };
 };
 
 export const toLookupResponse = (
@@ -78,9 +73,9 @@ export const toLookupResponse = (
 
   return {
     results: items.map((item, index) => {
-      if (!item.mpn) return toDiscoveryResult(candidatesByIndex.get(index) ?? []);
+      if (!item.mpn) return toDiscoveryResult(item, candidatesByIndex.get(index) ?? []);
       const key = normalizeMpn(item.mpn); // shared normalize — the catalog/web join key
-      return toMpnResult(item.mpn, byKey.get(key), webConfirmed.has(key));
+      return toMpnResult(item, byKey.get(key), webConfirmed.has(key));
     }),
   };
 };

@@ -12,9 +12,9 @@ import type { DomainClass } from './mpn.tavily.helpers.js';
  *
  * This is the step that has no equivalent in the forward lookup. There the MPN is
  * known and matching is a proof (`containsExactToken`); here we have to GUESS the
- * part number out of retrieved text, so everything below optimises for precision
- * and leaves the final say to verification (catalog / existence check) downstream.
- * Nothing extracted here is trusted on its own.
+ * part number out of retrieved text. Nothing downstream verifies the guess, so the
+ * filters below are the only thing standing between a noisy page and the response
+ * — hence the bias to precision over recall throughout.
  *
  * Two strategies, deliberately ranked:
  *   - URL mining: distributor product URLs carry the MPN as a path segment, so a
@@ -106,10 +106,19 @@ const MAX_TEXT_LEN = 32;
 /** A bare value + unit ("10uf", "50v", "0.25w") — a parameter, never a part number. */
 const UNIT_VALUE =
   /^\d+(\.\d+)?(uf|nf|pf|mf|f|ohms?|r|k|m|v|kv|mv|mah|ah|a|ma|ua|w|mw|hz|khz|mhz|ghz|mm|cm|in|mil|ppm|awg|bit|pin|p)$/;
-/** A package/footprint code ("sot23", "to-220", "qfn48") — describes the part, isn't it. */
+/**
+ * A package/footprint code ("sot23", "to-220", "qfn48", "sot-23-6", "tsop-6") —
+ * describes the part, isn't the part. The optional second number is the pin
+ * count distributors append; without it "sot-23-6" reads as MPN-shaped and lands
+ * in the response, which is exactly what used to happen.
+ */
 const PACKAGE_CODE =
-  /^(sot|soic|sop|ssop|tssop|msop|qfn|dfn|lqfp|tqfp|qfp|bga|csp|to|smd|smt|dip|pdip)-?\d{0,4}[a-z]?$/;
-/** Retail/boilerplate tokens that survive the digit+letter rule. */
+  /^(sot|soic|sop|ssop|tssop|tsop|msop|vssop|qfn|dfn|udfn|wson|lqfp|tqfp|qfp|bga|csp|to|smd|smt|dip|pdip|sod|dpak|d2pak|sma|smb|smc)-?\d{1,4}[a-z]?([-/]\d{1,2})?$/;
+/**
+ * Package names that would be unsafe to derive from a prefix rule. "SC59"/"SC70"
+ * are packages, but Semtech ships real parts as "SC1234" — a `^sc\d+` rule would
+ * silently eat them, so the package spellings are listed one by one instead.
+ */
 const STOPWORDS = new Set([
   'iso9001',
   'rev1',
@@ -119,14 +128,24 @@ const STOPWORDS = new Set([
   'utf-8',
   'h1',
   'x1',
+  'sc59',
+  'sc70',
+  'sc74',
+  'sc88',
 ]);
 const PACK_QUANTITY = /^\d+(pcs|pack|lot|pk)$/;
+/**
+ * A URL that survived tokenizing — '.' and '/' are legal in MPNs, so a bare
+ * "www.infineon.com/optimos6" in a snippet is otherwise indistinguishable from a
+ * part number by shape alone.
+ */
+const URL_LIKE = /^https?|^www\.|\.(com|net|org|cn|jp|de|co|io|in|eu)([/.]|$)/;
 
 /**
  * Whether a token is shaped like a part number. Requires both a letter and a
  * digit, which alone removes most prose and most bare values; the rest is the
- * filter list above. Deliberately strict — a missed candidate costs recall, a
- * bad one costs a verification call and pollutes the response.
+ * filter list above. Deliberately strict — a missed candidate costs one lead, a
+ * bad one reaches the caller as a part number to go chase.
  */
 const isMpnShaped = (token: string): boolean =>
   token.length >= MIN_TEXT_LEN &&
@@ -136,6 +155,7 @@ const isMpnShaped = (token: string): boolean =>
   !UNIT_VALUE.test(token) &&
   !PACKAGE_CODE.test(token) &&
   !PACK_QUANTITY.test(token) &&
+  !URL_LIKE.test(token) &&
   !STOPWORDS.has(token);
 
 /** MPN-shaped tokens in a piece of result text, already normalized. */

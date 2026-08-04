@@ -24,8 +24,12 @@ import type { MpnLookupResponse } from './mpn.types.js';
  * disabled/unreachable (the controller decides when to pass it).
  */
 
-/** Concurrent discovery searches; the schema caps description-only items at 25. */
-const DISCOVERY_CONCURRENCY = 4;
+/**
+ * Concurrent discovery searches; the schema caps description-only items at 25.
+ * Matches the existence check's own concurrency — both hit the same provider, so
+ * there's no reason for discovery to be the more timid of the two.
+ */
+const DISCOVERY_CONCURRENCY = 8;
 
 export const createMpnService = (deps: {
   repo?: MpnRepository;
