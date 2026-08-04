@@ -1,14 +1,10 @@
-import { TRUSTED_SEARCH_DOMAINS } from './mpn.tavily.helpers.js';
-
 /**
  * Pure query construction for description -> MPN discovery. Turns a free-text
- * component description (typically a BOM line) into the single web query we
- * actually send — the plain, cleaned description scoped to trusted sources.
- * That's the highest-precision option: appending words like "part number" or
- * "datasheet" risks pulling results toward generic/aggregator pages rather than
- * the specific product, and an open-web variant drops the trusted-domain
- * filter entirely. One query also keeps the endpoint to one Tavily call per
- * discovery run instead of three.
+ * component description (typically a BOM line) into the one web query we send:
+ * the plain, cleaned description. The caller always restricts it to the trusted
+ * domains — that is settled, not a per-query choice, so there is no flag for it
+ * here. Appending words like "part number" or "datasheet" was tried and pulls
+ * results toward aggregator pages rather than the specific product.
  *
  * Two jobs, both of which have to happen before the network:
  *   1. strip BOM noise (ref-des prefixes, quantities, "datasheet"/"pdf" filler)
@@ -19,21 +15,6 @@ import { TRUSTED_SEARCH_DOMAINS } from './mpn.tavily.helpers.js';
  *
  * No I/O — unit-testable in isolation.
  */
-
-export interface DiscoveryQuery {
-  text: string;
-  /** Restrict to `TRUSTED_SEARCH_DOMAINS`; false means an open-web search. */
-  scoped: boolean;
-}
-
-export interface BuiltQueries {
-  /** The cleaned description actually searched (echoed back for debugging). */
-  normalized: string;
-  queries: DiscoveryQuery[];
-}
-
-/** Domains the scoped queries are restricted to (re-exported for the client call). */
-export { TRUSTED_SEARCH_DOMAINS };
 
 // Zero-width and bidi-control characters, written as escapes so the source stays
 // reviewable (see the house gotcha about literal invisible characters).
@@ -75,28 +56,14 @@ const clean = (raw: string): string =>
     .trim();
 
 /**
- * The cleaned description, or empty when nothing worth searching survived. The
- * alphanumeric floor matters: cleaning can reduce an input that passed the
- * schema's length check ("......") to pure punctuation, and searching for that
- * burns an API call to return nothing.
- */
-const normalizeDescription = (raw: string): string => {
-  const text = clean(raw);
-  return (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= MIN_ALNUM ? text : '';
-};
-
-/**
- * Build the query for one description: the cleaned description, scoped to
- * `TRUSTED_SEARCH_DOMAINS`. `queries` stays an array (rather than a single
- * value) so the service's fan-out over queries keeps working unchanged if a
- * second angle is ever reintroduced.
+ * The search query for one description, or an empty string when nothing worth
+ * searching survived cleaning — the caller skips the network on empty rather
+ * than paying for a search that cannot return anything.
  *
- * `normalized` is empty when nothing searchable survived cleaning — the caller
- * treats that as a bad request rather than sending a blank query.
+ * The alphanumeric floor matters: cleaning can reduce an input that passed the
+ * schema's length check ("......") to pure punctuation.
  */
-export const buildDiscoveryQueries = (description: string): BuiltQueries => {
-  const normalized = normalizeDescription(description);
-  if (!normalized) return { normalized, queries: [] };
-
-  return { normalized, queries: [{ text: normalized, scoped: true }] };
+export const buildDiscoveryQuery = (description: string): string => {
+  const text = clean(description);
+  return (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= MIN_ALNUM ? text : '';
 };

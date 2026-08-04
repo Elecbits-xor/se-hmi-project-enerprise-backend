@@ -1,10 +1,10 @@
 import { logger } from '../../config/logger.js';
 import type { TavilyClient, TavilySearchResult } from '../../shared/tavily.js';
 import { extractCandidates } from './mpn.discovery.extract.js';
-import { buildDiscoveryQueries, TRUSTED_SEARCH_DOMAINS } from './mpn.discovery.query.js';
-import type { DiscoveryQuery } from './mpn.discovery.query.js';
+import { buildDiscoveryQuery } from './mpn.discovery.query.js';
 import { byScoreDesc, confidenceOf, scoreCandidate } from './mpn.discovery.rank.js';
 import type { RankedCandidate } from './mpn.discovery.rank.js';
+import { TRUSTED_SEARCH_DOMAINS } from './mpn.tavily.helpers.js';
 
 /**
  * Description -> candidate MPNs. Used by the lookup service for request items
@@ -68,8 +68,6 @@ const cacheSet = (key: string, candidates: RankedCandidate[]): void => {
 };
 
 export interface MpnDiscoveryService {
-  /** Whether web search is configured (else `discover` yields no candidates). */
-  isConfigured(): boolean;
   /** Ranked candidate MPNs for a free-text description; `[]` when there are none. */
   discover(description: string): Promise<RankedCandidate[]>;
 }
@@ -79,16 +77,19 @@ export const createMpnDiscoveryService = (deps: {
 }): MpnDiscoveryService => {
   const { client } = deps;
 
-  /** One search; a failure means "no results", not a failed request. */
-  const runSearch = async (query: DiscoveryQuery): Promise<TavilySearchResult[]> => {
+  /**
+   * One search, always restricted to the trusted electronics domains. A failure
+   * means "no results", not a failed request.
+   */
+  const runSearch = async (query: string): Promise<TavilySearchResult[]> => {
     try {
-      return await client.search(query.text, {
+      return await client.search(query, {
         maxResults: SEARCH_MAX_RESULTS,
         timeoutMs: SEARCH_TIMEOUT_MS,
-        ...(query.scoped ? { includeDomains: TRUSTED_SEARCH_DOMAINS } : {}),
+        includeDomains: TRUSTED_SEARCH_DOMAINS,
       });
     } catch (err) {
-      logger.warn({ err, query: query.text }, 'mpn discovery search failed');
+      logger.warn({ err, query }, 'mpn discovery search failed');
       return [];
     }
   };
@@ -96,18 +97,18 @@ export const createMpnDiscoveryService = (deps: {
   const discover = async (description: string): Promise<RankedCandidate[]> => {
     if (!client.isConfigured()) return [];
 
-    // No queries means nothing searchable survived cleaning (e.g. a description
-    // that was punctuation only) — skip the network rather than search for it.
-    const { normalized, queries } = buildDiscoveryQueries(description);
-    if (queries.length === 0) return [];
+    // An empty query means nothing searchable survived cleaning (e.g. a
+    // description that was punctuation only) — skip the network entirely.
+    const query = buildDiscoveryQuery(description);
+    if (!query) return [];
 
-    const cached = cacheGet(normalized);
+    const cached = cacheGet(query);
     if (cached) {
-      logger.debug({ query: normalized }, 'mpn discovery cache hit');
+      logger.debug({ query }, 'mpn discovery cache hit');
       return cached;
     }
 
-    const results = (await Promise.all(queries.map(runSearch))).flat();
+    const results = await runSearch(query);
     const ranked = extractCandidates(results)
       .map((candidate) => {
         const score = scoreCandidate(candidate.evidence);
@@ -118,7 +119,7 @@ export const createMpnDiscoveryService = (deps: {
 
     // Cache even an empty result: a description that yields nothing yields
     // nothing on retry too, and re-searching it is pure latency.
-    cacheSet(normalized, ranked);
+    cacheSet(query, ranked);
 
     logger.info(
       { searchResults: results.length, returned: ranked.length },
@@ -127,5 +128,5 @@ export const createMpnDiscoveryService = (deps: {
     return ranked;
   };
 
-  return { isConfigured: client.isConfigured, discover };
+  return { discover };
 };
