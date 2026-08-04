@@ -176,16 +176,26 @@ jobs:
           IMAGE_URI: ${{ needs.build.outputs.image_uri }}
         run: |
           set -Eeuo pipefail
-          test -n "$IMAGE_URI"
+          # Anything that fails without explaining itself still names its line
+          # and status, so the step can never end with an empty log.
+          trap 'echo "::error::Deploy step failed at line $LINENO (exit $?)."' ERR
+
+          if [[ -z "$IMAGE_URI" ]]; then
+            echo "::error::The build job published no image URI, so there is nothing to deploy."
+            exit 1
+          fi
+
+          echo "Deploying $IMAGE_URI to $EC2_USER@$EC2_HOST"
 
           # The heredoc is quoted, so nothing below is expanded here: the script
           # crosses to EC2 verbatim and reads its values as positional arguments.
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
-            -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
-            bash -s -- "$IMAGE_URI" "$SECRETS_MANAGER_ARN" "$SECRETS_MANAGER_REGION" \
-              "$DOCKER_CONTAINER_NAME" "$ENV_DIR" <<'REMOTE'
+          remote_script="$(cat <<'REMOTE'
           set -Eeuo pipefail
+          # -E above propagates this into functions and subshells. Without it an
+          # unguarded failure (docker pull, mv, docker run) would end the session
+          # with nothing but an exit code, which is what a deploy that "fails
+          # silently" actually is.
+          trap 'echo "Remote deploy failed at line $LINENO (exit $?)." >&2' ERR
 
           IMAGE_URI="$1"
           SECRETS_MANAGER_ARN="$2"
@@ -282,6 +292,7 @@ jobs:
           # escalates to SIGKILL at the timeout, which is the backstop, not the
           # plan. `rm -f` then clears the stopped container (and any container
           # that was already dead).
+          echo "Replacing container $CONTAINER_NAME on port $PORT"
           docker stop --timeout 15 "$CONTAINER_NAME" >/dev/null 2>&1 || true
           docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
           mv "$NEXT_ENV_FILE" "$ENV_FILE"
@@ -295,8 +306,10 @@ jobs:
           # Both probes must pass: /health says the process is serving, /ready
           # additionally says the database answered. A release is only good when
           # both are true.
+          echo "Waiting for /health and /ready on port $PORT"
           ready=0
-          for _ in $(seq 1 30); do
+          attempt=0
+          for attempt in $(seq 1 30); do
             if probe health && probe ready; then
               ready=1
               break
@@ -315,9 +328,15 @@ jobs:
               echo "Deploy failed: /health did not answer within 60s." >&2
               echo "The process is not serving HTTP at all - check the logs below for a boot error." >&2
             fi
+            echo "docker ps for $CONTAINER_NAME:" >&2
+            docker ps -a --filter "name=^/$CONTAINER_NAME$" \
+              --format 'status={{.Status}} ports={{.Ports}}' >&2 || true
+            echo "Last 200 log lines from $CONTAINER_NAME:" >&2
             docker logs --tail 200 "$CONTAINER_NAME" >&2 || true
             exit 1
           fi
+
+          echo "Both probes passed after $attempt attempt(s)."
 
           # Every deploy pulls a new immutable tag, so without a prune the root
           # volume fills up and a later release dies mid-pull on a full disk.
@@ -326,3 +345,28 @@ jobs:
 
           echo "Deployed $IMAGE_URI successfully on port $PORT"
           REMOTE
+          )"
+
+          # `|| status=$?` keeps set -e from ending the step before the exit code
+          # can be named. ssh reports its own transport and authentication
+          # failures as 255 and otherwise passes the remote script's status
+          # through, so the two are worth telling apart in the log.
+          status=0
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+            -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
+            bash -s -- "$IMAGE_URI" "$SECRETS_MANAGER_ARN" "$SECRETS_MANAGER_REGION" \
+              "$DOCKER_CONTAINER_NAME" "$ENV_DIR" <<<"$remote_script" || status=$?
+
+          if [[ "$status" -eq 255 ]]; then
+            echo "::error::SSH could not reach or authenticate to $EC2_USER@$EC2_HOST (exit 255)."
+            echo "Check EC2_HOST and EC2_USER, that the security group admits the runner," >&2
+            echo "that EC2_KNOWN_HOSTS still matches the instance host key, and that" >&2
+            echo "EC2_SSH_PRIVATE_KEY is the whole PEM including its BEGIN/END lines." >&2
+            exit "$status"
+          fi
+
+          if [[ "$status" -ne 0 ]]; then
+            echo "::error::The deploy script failed on $EC2_HOST (exit $status). See the remote output above."
+            exit "$status"
+          fi
