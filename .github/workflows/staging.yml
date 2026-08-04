@@ -196,6 +196,26 @@ jobs:
           ENV_FILE="$ENV_DIR/app.env"
           NEXT_ENV_FILE="$ENV_DIR/app.env.next"
 
+          # Reading the secret and logging in to ECR both need AWS CLI v2.
+          # Install it only when it is genuinely absent, so a normal deploy pays
+          # nothing and a freshly re-imaged instance still works unattended.
+          if ! command -v aws >/dev/null 2>&1; then
+            echo "AWS CLI not found on this host; installing v2."
+            if ! command -v unzip >/dev/null 2>&1; then
+              sudo apt-get update -qq
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unzip
+            fi
+            installer="$(mktemp -d)"
+            # uname -m yields x86_64 or aarch64, which are exactly the names AWS
+            # publishes, so this covers Graviton instances too.
+            curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" \
+              -o "$installer/awscliv2.zip"
+            unzip -q "$installer/awscliv2.zip" -d "$installer"
+            sudo "$installer/aws/install"
+            rm -rf "$installer"
+            hash -r # bash caches lookups; drop the failed one from this shell
+          fi
+
           # 700 and owned by the deploy user: this directory holds the staging
           # dotenv in plaintext, and nothing after this line should need sudo.
           sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" "$ENV_DIR"
