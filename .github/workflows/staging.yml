@@ -226,6 +226,16 @@ jobs:
             hash -r # bash caches lookups; drop the failed one from this shell
           fi
 
+          # A secret written in the console's Key/value editor comes back as a
+          # JSON object, and jq is what turns it into the dotenv lines docker
+          # wants. Same install-only-when-absent reasoning as the AWS CLI above.
+          if ! command -v jq >/dev/null 2>&1; then
+            echo "jq not found on this host; installing it."
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq jq
+            hash -r
+          fi
+
           # 700 and owned by the deploy user: this directory holds the staging
           # dotenv in plaintext, and nothing after this line should need sudo.
           sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" "$ENV_DIR"
@@ -250,12 +260,46 @@ jobs:
             exit 1
           fi
 
-          if ! grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' "$NEXT_ENV_FILE"; then
-            echo "The secret contains no KEY=value lines." >&2
-            if [[ "$(head -c 1 "$NEXT_ENV_FILE")" == "{" ]]; then
-              echo "It starts with '{', so it is JSON - the console's Key/value mode" >&2
-              echo "stores that. Recreate it as Plaintext holding dotenv lines." >&2
+          # Secrets Manager hands back exactly what the secret holds, and the
+          # console writes two different things: its Key/value editor stores a
+          # JSON object, its Plaintext editor stores the text as typed. Accept
+          # both, so a rotation done in either mode deploys instead of failing
+          # here on a distinction the operator never chose to make.
+          if jq -e 'type == "object"' "$NEXT_ENV_FILE" >/dev/null 2>&1; then
+            echo "The secret is a JSON object; converting it to dotenv lines."
+            # docker --env-file reads each line literally: it strips no quotes,
+            # honours no continuation, and ends every value at the newline. A
+            # value that cannot survive that is rejected here rather than
+            # reaching the app silently mangled.
+            if ! jq -r '
+                   to_entries[]
+                   | .key as $k
+                   | .value as $v
+                   | (if $v == null then "" else ($v | tostring) end) as $s
+                   | if ($k | test("^[A-Za-z_][A-Za-z0-9_]*$") | not)
+                     then error("\($k) is not a usable environment variable name")
+                     elif ($v | type) == "object" or ($v | type) == "array"
+                     then error("\($k) holds a JSON \($v | type), and docker --env-file carries only scalars")
+                     elif ($s | test("\n"))
+                     then error("\($k) holds a value containing a newline, which docker --env-file cannot express")
+                     else "\($k)=\($s)"
+                     end
+                 ' "$NEXT_ENV_FILE" > "$NEXT_ENV_FILE.tmp"; then
+              echo "Could not turn the JSON secret into dotenv lines; see the jq error above." >&2
+              rm -f "$NEXT_ENV_FILE" "$NEXT_ENV_FILE.tmp"
+              exit 1
             fi
+            if [[ ! -s "$NEXT_ENV_FILE.tmp" ]]; then
+              echo "The JSON secret is an empty object, so it defines no configuration." >&2
+              rm -f "$NEXT_ENV_FILE" "$NEXT_ENV_FILE.tmp"
+              exit 1
+            fi
+            mv "$NEXT_ENV_FILE.tmp" "$NEXT_ENV_FILE"
+          fi
+
+          if ! grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' "$NEXT_ENV_FILE"; then
+            echo "The secret holds neither dotenv KEY=value lines nor a JSON object," >&2
+            echo "so there is nothing here the app can read as configuration." >&2
             rm -f "$NEXT_ENV_FILE"
             exit 1
           fi
