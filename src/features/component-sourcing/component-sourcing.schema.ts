@@ -82,6 +82,8 @@ export const projectSchema = z
     certification: certificationSchema,
     production: productionSchema,
     alternate: alternateSchema,
+    // The BOM files attached to this project (bom_files.project_id), oldest first.
+    bomFileIds: z.array(z.string().uuid()),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })

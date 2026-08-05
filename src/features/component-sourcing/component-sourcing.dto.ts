@@ -15,7 +15,7 @@ import type { Project, Quotations } from './component-sourcing.types.js';
  * The jsonb columns come back as `unknown` from the driver; they were validated by
  * Zod on write, so we assert them back to the documented shape.
  */
-export const toProject = (row: ProjectRow): Project => ({
+export const toProject = (row: ProjectRow, bomFileIds: string[]): Project => ({
   id: row.id,
   orgId: row.orgId,
   createdByMembershipId: row.createdByMembershipId,
@@ -26,6 +26,7 @@ export const toProject = (row: ProjectRow): Project => ({
   certification: row.certification as Project['certification'],
   production: row.production as Project['production'],
   alternate: row.alternate as Project['alternate'],
+  bomFileIds,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });

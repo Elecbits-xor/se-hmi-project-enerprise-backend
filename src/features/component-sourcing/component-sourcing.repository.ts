@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { bomFiles, bomLineItems, csProjects } from '../../db/schema/index.js';
@@ -95,6 +95,19 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
       .where(and(eq(csProjects.id, id), eq(csProjects.orgId, orgId)))
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * The BOM file ids attached to a project (via bom_files.project_id), oldest
+   * first. Scoped by org so a caller only ever sees their own org's BOMs.
+   */
+  findBomFileIds: async (orgId: string, projectId: string): Promise<string[]> => {
+    const rows = await db.orm
+      .select({ id: bomFiles.id })
+      .from(bomFiles)
+      .where(and(eq(bomFiles.projectId, projectId), eq(bomFiles.orgId, orgId)))
+      .orderBy(asc(bomFiles.createdAt));
+    return rows.map((r) => r.id);
   },
 });
 

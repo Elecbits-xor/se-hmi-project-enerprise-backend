@@ -35,14 +35,17 @@ export const createComponentSourcingService = (deps: {
       },
       bomFileIds,
     );
-    return toProject(row);
+    // The linked BOMs are exactly the (deduped) ids we just attached — createWithBoms
+    // rolls back unless every one was claimed, so no need to re-query them here.
+    return toProject(row, [...new Set(bomFileIds)]);
   };
 
-  /** Fetch a single project the caller's org owns. */
+  /** Fetch a single project the caller's org owns, with its attached BOM file ids. */
   const getProject = async (orgId: string, id: string): Promise<Project> => {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Project not found');
-    return toProject(row);
+    const bomFileIds = await repo.findBomFileIds(orgId, id);
+    return toProject(row, bomFileIds);
   };
 
   /**
