@@ -25,9 +25,12 @@ import type { MpnLookupResponse } from './mpn.types.js';
  */
 
 /**
- * Concurrent discovery searches; the schema caps description-only items at 25.
- * Matches the existence check's own concurrency — both hit the same provider, so
- * there's no reason for discovery to be the more timid of the two.
+ * Concurrent discovery searches. Matches the existence check's own concurrency —
+ * both hit the same provider, so there's no reason for discovery to be the more
+ * timid of the two.
+ *
+ * This paces the searches but does not bound them: nothing caps how many items
+ * may omit an MPN, so a 500-item request of pure descriptions is 500 searches.
  */
 const DISCOVERY_CONCURRENCY = 8;
 

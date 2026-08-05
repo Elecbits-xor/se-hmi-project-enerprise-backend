@@ -14,7 +14,7 @@ import { z } from '../../shared/zod.js';
 export const mpnLookupItemSchema = z
   .object({
     mpn: z.string().trim().max(100).optional().default(''),
-    description: z.string().trim().max(300).optional().default(''),
+    description: z.string().trim().optional().default(''),
   })
   .refine((item) => item.mpn.length > 0 || item.description.length > 0, {
     message: 'each item needs an mpn or a description',
@@ -24,18 +24,13 @@ export const mpnLookupItemSchema = z
  * Request for a batch lookup. Up to 500 items; matching is case-insensitive (we
  * lowercase before querying), so casing doesn't matter.
  *
- * Description-only items are capped far lower because each one costs a web
- * search: the cap is a hard 400 rather than a silent truncation, so a caller
- * never believes rows were processed when they were dropped.
+ * Description-only items are NOT capped separately, so a request may ask for up
+ * to 500 web searches. `DISCOVERY_CONCURRENCY` in the service paces them, but
+ * nothing bounds the total — see the note there.
  */
-export const mpnLookupSchema = z
-  .object({
-    items: z.array(mpnLookupItemSchema).min(1).max(500),
-  })
-  .refine((body) => body.items.filter((i) => !i.mpn).length <= 25, {
-    path: ['items'],
-    message: 'at most 25 items may omit an mpn (each costs a web search)',
-  });
+export const mpnLookupSchema = z.object({
+  items: z.array(mpnLookupItemSchema).min(1).max(500),
+});
 
 export type MpnLookupItem = z.infer<typeof mpnLookupItemSchema>;
 export type MpnLookupInput = z.infer<typeof mpnLookupSchema>;

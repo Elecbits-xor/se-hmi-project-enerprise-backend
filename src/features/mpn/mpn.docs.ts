@@ -29,8 +29,7 @@ export const registerMpnDocs = (registry: OpenAPIRegistry): void => {
         mpnLookupResponseSchema,
       ),
       400: errorResponse(
-        'Invalid body: empty, over 500 items, an item with neither mpn nor ' +
-          'description, or more than 25 description-only items',
+        'Invalid body: empty, over 500 items, or an item with neither mpn nor description',
       ),
       401: errorResponse('Missing, invalid, or expired token'),
       503: errorResponse('MPN lookup is not configured (no catalog and no web fallback)'),
