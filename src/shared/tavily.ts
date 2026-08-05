@@ -24,8 +24,12 @@ export interface TavilySearchOptions {
   maxResults?: number;
   /** Restrict the search to these domains (Tavily `include_domains`). */
   includeDomains?: readonly string[];
-  /** Ask Tavily to synthesize an answer. Off by default — we match raw results. */
-  includeAnswer?: boolean;
+  /**
+   * Per-request timeout. Defaults to `REQUEST_TIMEOUT_MS`. Callers that are
+   * latency-sensitive (a search on the critical path of a user request) pass a
+   * shorter one so a stalled call fails fast instead of holding the response.
+   */
+  timeoutMs?: number;
 }
 
 export interface TavilyClient {
@@ -54,7 +58,8 @@ export const createTavilyClient = (): TavilyClient => {
     const body: Record<string, unknown> = {
       query,
       max_results: opts.maxResults ?? DEFAULT_MAX_RESULTS,
-      include_answer: opts.includeAnswer ?? false,
+      // Every caller matches raw results itself; a synthesized answer is never used.
+      include_answer: false,
     };
     if (opts.includeDomains?.length) body.include_domains = opts.includeDomains;
 
@@ -69,7 +74,7 @@ export const createTavilyClient = (): TavilyClient => {
             authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? REQUEST_TIMEOUT_MS),
         });
       } catch (err) {
         lastErr = err; // network error / timeout — retry once
