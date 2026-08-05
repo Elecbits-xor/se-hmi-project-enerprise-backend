@@ -195,13 +195,17 @@ export const env = {
     baseUrl: process.env.DIGIKEY_BASE_URL ?? 'https://api.digikey.com',
   },
 
-  // --- Tavily web search (MPN existence fallback) ---------------------------
-  // For MPNs absent from the components catalog, POST /api/v1/mpn/lookup confirms
-  // existence via a Tavily web search scoped to trusted distributor / manufacturer
-  // / Octopart domains (deterministic exact-MPN match, no LLM). Optional — catalog
-  // misses simply stay match:false until TAVILY_API_KEY is set. Only the key is
-  // config; request tuning (timeout, result cap, concurrency) lives with the
-  // client/service that owns it (src/shared/tavily.ts, mpn.tavily.ts).
+  // --- Tavily web search (MPN lookup + discovery) ----------------------------
+  // One key, two consumers behind POST /api/v1/mpn/lookup:
+  //   - mpn.tavily.ts: for MPNs absent from the components catalog, confirms
+  //     existence via a search scoped to trusted distributor / manufacturer /
+  //     Octopart domains (deterministic exact-MPN match, no LLM).
+  //   - mpn.discovery.service.ts: for items with a description but no mpn,
+  //     mines candidate part numbers from the same scoped search.
+  // Optional — without it, catalog misses simply stay match:false and
+  // description-only items return no candidates. Only the key is config;
+  // request tuning (timeout, result cap, concurrency) lives with the
+  // client/service that owns it (src/shared/tavily.ts and the two files above).
   tavily: {
     apiKey: process.env.TAVILY_API_KEY || undefined,
   },

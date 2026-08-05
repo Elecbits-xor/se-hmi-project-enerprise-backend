@@ -1,53 +1,81 @@
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
+import type { RankedCandidate } from './mpn.discovery.rank.js';
 import type { ComponentRow } from './mpn.repository.js';
-import type { MpnLookupResponse } from './mpn.types.js';
+import type { MpnLookupItem } from './mpn.schema.js';
+import type { MpnLookupResponse, MpnLookupResult } from './mpn.types.js';
 
 /**
- * Build the lookup response. Pure, no I/O. Keys are the requested MPN uppercased;
- * every requested MPN appears. Resolution order per MPN:
- *   - a catalog row (matched by lowercased MPN)  -> match, source 'catalog' + make/description
- *   - else in `webConfirmed` (lowercased)        -> match, source 'web' (existence only)
- *   - else                                       -> miss (match false, source null)
+ * Build the lookup response. Pure, no I/O. Results are positional — one per
+ * request item, same order — so a description-only item has somewhere to live
+ * and duplicates no longer collapse the way a keyed map made them.
+ *
+ * Resolution order per item:
+ *   - no mpn                            -> discovery candidates (match false)
+ *   - a catalog row (by lowercased mpn) -> match, source 'catalog' + make/description
+ *   - else in `webConfirmed`            -> match, source 'web' (existence only)
+ *   - else                              -> miss (match false, source null)
  */
+
+/**
+ * The description to report: the catalog's when we have one (authoritative), and
+ * otherwise the caller's own text echoed back. A web hit and a miss both carry no
+ * catalog metadata, so without this the caller loses the description it supplied.
+ */
+const describe = (item: MpnLookupItem, row?: ComponentRow): string | null =>
+  row?.description ?? (item.description || null);
+
+/**
+ * An item that carried no MPN: the answer is the mined part numbers, best first.
+ * The corroboration score decides the ORDER only — it isn't returned, so a
+ * caller sees a plain ranked list of leads rather than a ranking to reason about.
+ */
+const toDiscoveryResult = (
+  item: MpnLookupItem,
+  candidates: RankedCandidate[],
+): MpnLookupResult => ({
+  mpn: null,
+  match: false,
+  source: null,
+  make: null,
+  description: describe(item),
+  candidates: candidates.map((c) => c.mpn.toUpperCase()),
+});
+
+const toMpnResult = (
+  item: MpnLookupItem,
+  row: ComponentRow | undefined,
+  webConfirmed: boolean,
+): MpnLookupResult => {
+  const base = {
+    mpn: item.mpn.trim().toUpperCase(),
+    description: describe(item, row),
+    candidates: [],
+  };
+  if (row) {
+    return { ...base, match: true, source: 'catalog', make: row.manufacturer ?? null };
+  }
+  // Web search only confirms the part is real — it yields no manufacturer.
+  if (webConfirmed) return { ...base, match: true, source: 'web', make: null };
+  return { ...base, match: false, source: null, make: null };
+};
+
 export const toLookupResponse = (
-  requestedMpns: string[],
+  items: MpnLookupItem[],
   rows: ComponentRow[],
   webConfirmed: Set<string> = new Set(),
+  candidatesByIndex: Map<number, RankedCandidate[]> = new Map(),
 ): MpnLookupResponse => {
-  // First row wins if two differently-cased MPNs collapse to the same lower key.
+  // First row wins if two catalog rows collapse to the same lower key.
   const byKey = new Map<string, ComponentRow>();
   for (const row of rows) {
     if (!byKey.has(row.key)) byKey.set(row.key, row);
   }
 
-  const out: MpnLookupResponse = {};
-  for (const mpn of requestedMpns) {
-    const key = normalizeMpn(mpn); // shared normalize — the catalog/web join key
-    const displayKey = mpn.trim().toUpperCase(); // response is keyed by the uppercased MPN
-    const hit = byKey.get(key);
-    if (hit) {
-      out[displayKey] = {
-        match: true,
-        source: 'catalog',
-        make: hit.manufacturer ?? null,
-        description: hit.description ?? null,
-      };
-    } else if (webConfirmed.has(key)) {
-      // Web search only confirms the part is real — no manufacturer/description.
-      out[displayKey] = {
-        match: true,
-        source: 'web',
-        make: null,
-        description: null,
-      };
-    } else {
-      out[displayKey] = {
-        match: false,
-        source: null,
-        make: null,
-        description: null,
-      };
-    }
-  }
-  return out;
+  return {
+    results: items.map((item, index) => {
+      if (!item.mpn) return toDiscoveryResult(item, candidatesByIndex.get(index) ?? []);
+      const key = normalizeMpn(item.mpn); // shared normalize — the catalog/web join key
+      return toMpnResult(item, byKey.get(key), webConfirmed.has(key));
+    }),
+  };
 };

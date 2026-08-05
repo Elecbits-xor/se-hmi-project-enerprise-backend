@@ -3,4 +3,4 @@
  * individual files inside the module.
  */
 export { mpnRoutes } from './mpn.routes.js';
-export type { MpnLookupResponse } from './mpn.types.js';
+export type { MpnLookupResponse, MpnLookupResult } from './mpn.types.js';

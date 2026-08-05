@@ -9,7 +9,10 @@ import { mpnLookupSchema } from './mpn.schema.js';
  * against a shared external components catalog, not tenant data — so it needs a
  * valid token but no org membership.
  *
- *   POST /lookup   { mpns: string[] }  -> 200 map of { match, make, description }
+ *   POST /lookup   { items: [{ mpn?, description? }] }
+ *                  -> 200 { results: [...] }, one per item, in request order.
+ *                     Items with an mpn get an existence check; items without
+ *                     get candidate MPNs mined from their description.
  */
 export const mpnRoutes = Router();
 mpnRoutes.use(authenticate);

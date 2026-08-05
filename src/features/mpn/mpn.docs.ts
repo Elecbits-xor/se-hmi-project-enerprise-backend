@@ -8,23 +8,29 @@ export const registerMpnDocs = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/mpn/lookup',
     tags: ['MPN'],
-    summary: 'Batch lookup MPNs (components catalog, with web-search fallback)',
+    summary: 'Batch lookup MPNs, or discover candidates from a description',
     description:
-      'Two-tier existence check. Tier 1 is the components catalog (authoritative; ' +
-      'returns make + description). For catalog misses, Tier 2 confirms existence via ' +
-      'a web search of trusted distributor/manufacturer/Octopart domains — those hits ' +
-      'have source "web" and no make/description. Every requested MPN is present in the ' +
-      'response, keyed by its uppercased form.',
+      'Each item takes one of two paths. With an `mpn`: a two-tier existence check — ' +
+      'Tier 1 is the components catalog (authoritative; returns make + description), ' +
+      'and for catalog misses Tier 2 confirms existence via a web search of trusted ' +
+      'distributor/manufacturer/Octopart domains (source "web", no make/description). ' +
+      'With `mpn` empty: the `description` is mined from web search and `candidates` ' +
+      'comes back as a plain list of part numbers, best first. These are UNVERIFIED ' +
+      'leads — nothing checks that they exist — and are weakest for passives whose ' +
+      'part numbers are parametric encodings rather than searchable names. ' +
+      '`results` is positional: one entry per request item, in the same order.',
     security: [{ bearerAuth: [] }],
     request: {
       body: jsonBody(mpnLookupSchema),
     },
     responses: {
       200: jsonResponse(
-        'Per-MPN match results, keyed by uppercased MPN',
+        'One result per request item, in request order',
         mpnLookupResponseSchema,
       ),
-      400: errorResponse('Invalid request body (empty or over 500 MPNs)'),
+      400: errorResponse(
+        'Invalid body: empty, over 500 items, or an item with neither mpn nor description',
+      ),
       401: errorResponse('Missing, invalid, or expired token'),
       503: errorResponse('MPN lookup is not configured (no catalog and no web fallback)'),
       default: errorResponse('Unexpected error'),

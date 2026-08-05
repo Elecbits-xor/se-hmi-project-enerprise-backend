@@ -1,4 +1,5 @@
 import { logger } from '../../config/logger.js';
+import { mapWithConcurrency } from '../../shared/helpers/helpers.js';
 import type { TavilyClient, TavilySearchResult } from '../../shared/tavily.js';
 import {
   basePart,
@@ -70,25 +71,6 @@ const verifyOne = async (client: TavilyClient, mpn: string): Promise<boolean> =>
   }
 
   return false;
-};
-
-/** Run `fn` over `items` with at most `limit` in flight (paces the API calls). */
-const mapWithConcurrency = async <T>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<void>,
-): Promise<void> => {
-  let cursor = 0;
-  const worker = async (): Promise<void> => {
-    for (;;) {
-      const i = cursor++;
-      if (i >= items.length) return;
-      await fn(items[i] as T);
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker),
-  );
 };
 
 export const createTavilyVerifier = (deps: { client: TavilyClient }): TavilyVerifier => {

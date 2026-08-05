@@ -111,72 +111,29 @@ export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];
 /** Scan only the first N rows for the header — it's always near the top of a BOM. */
 export const BOM_HEADER_SEARCH_LIMIT = 200;
 
-/** Known header labels per anchor, matched (normalised) to find the header row. */
-export const BOM_HEADER_ALIASES: Record<BomHeaderKey, string[]> = {
-  mpn: [
-    'mpn',
-    'manufacturer part number',
-    'manufacturing part number',
-    'manufacturer part no',
-    'manufacturer part #',
-    'manufacturer pn',
-    'manufacturer p/n',
-    'manufacturer number',
-    'mfr part number',
-    'mfr part no',
-    'mfr part #',
-    'mfr pn',
-    'mfr p/n',
-    'mfr #',
-    'mfg part number',
-    'mfg part no',
-    'mfg pn',
-    'mfg p/n',
-    'manuf part number',
-    'vendor part number',
-    'vendor part no',
-    'vendor pn',
-    'supplier part number',
-    'supplier part no',
-    'supplier pn',
-    'oem part number',
-    'oem pn',
-    'part number',
-    'part no',
-    'part num',
-    'part #',
-    'part id',
-    'partnumber',
-    'part_number',
-    'part-number',
-    'component part number',
-    'mpn number',
-    'mpn #',
-    'pn',
-    'p/n',
-    'pn#',
-  ],
-  quantity: [
-    'qty',
-    'quantity',
-    'required quantity',
-    'req qty',
-    'required qty',
-    'bom qty',
-    'qty per',
-    'qty/board',
-    'qty per board',
-    'qty per assembly',
-    'qty per unit',
-    'quantity per',
-    'count',
-    'no of parts',
-    'units',
-    'qnty',
-    'quantitiy',
-    'total qty',
-    'line qty',
-    'qty required',
-    'qty needed',
-  ],
-};
+// Header detection matches on TOKENS, not whole normalized strings: a header cell is
+// split into lowercase alphanumeric tokens (see bom.parser.ts), so word order,
+// punctuation, trailing dots, and extra words don't matter and there's no exhaustive
+// alias list to maintain. These are the signal tokens the classifier keys on.
+
+// A cell is the QUANTITY column if any of its tokens is one of these.
+export const BOM_QUANTITY_TOKENS = [
+  'qty',
+  'quantity',
+  'quantities',
+  'qnty',
+  'quantitiy', // common misspelling, kept intentionally
+  'count',
+  'units',
+  'nos',
+  'pcs',
+  'pieces',
+] as const;
+
+// A cell is the MPN column if it has one of these standalone tokens (each means
+// "part number" on its own), or a 'part' token together with a number token below.
+export const BOM_MPN_STANDALONE_TOKENS = ['mpn', 'pn'] as const;
+
+// The "number" half of the MPN rule: a 'part' token next to any of these is an MPN
+// header ("part number", "mfr part no", "vendor part #" -> '#' folds to 'number').
+export const BOM_MPN_NUMBER_TOKENS = ['number', 'no', 'num', 'nbr', 'id'] as const;
