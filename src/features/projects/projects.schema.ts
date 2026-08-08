@@ -54,11 +54,23 @@ export const componentSourcingSummarySchema = z
   .openapi('ComponentSourcingProjectSummary');
 
 /**
+ * The `pcb_assembly` summary variant — the base today. Board quantity is not here:
+ * it lives inside the assembly_configuration jsonb, so listing it would mean a
+ * jsonb extraction per row. Add it (and the extraction) if the dashboard needs it.
+ */
+export const pcbAssemblySummarySchema = z
+  .object({
+    ...projectSummaryBase,
+    type: z.literal('pcb_assembly'),
+  })
+  .openapi('PcbAssemblyProjectSummary');
+
+/**
  * A project summary in the list. A discriminated union on `type` — one member per
  * project kind, so a kind can carry its own shape without widening the others.
  */
 export const projectSummarySchema = z
-  .discriminatedUnion('type', [componentSourcingSummarySchema])
+  .discriminatedUnion('type', [componentSourcingSummarySchema, pcbAssemblySummarySchema])
   .openapi('ProjectSummary');
 
 /** A page of project summaries plus the paging envelope. */

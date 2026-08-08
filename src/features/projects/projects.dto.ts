@@ -1,5 +1,5 @@
 import type { ProjectSummaryRow } from './projects.repository.js';
-import type { ComponentSourcingSummary } from './projects.types.js';
+import type { ComponentSourcingSummary, PcbAssemblySummary } from './projects.types.js';
 
 /**
  * Row -> summary mappers for the projects list. Pure, no I/O. One per project type,
@@ -13,6 +13,17 @@ export const toComponentSourcingSummary = (
   id: row.id,
   orgId: row.orgId,
   type: 'component_sourcing',
+  name: row.name,
+  description: row.description,
+  createdByMembershipId: row.createdByMembershipId,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
+  id: row.id,
+  orgId: row.orgId,
+  type: 'pcb_assembly',
   name: row.name,
   description: row.description,
   createdByMembershipId: row.createdByMembershipId,

@@ -9,6 +9,7 @@ export * from './gerber.js';
 export * from './hsn.js';
 export * from './identity.js';
 export * from './invitations.js';
+export * from './pnp.js';
 export * from './projects.js';
 export * from './quotes.js';
 export * from './relationships.js';

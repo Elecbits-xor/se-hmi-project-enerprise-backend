@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { csProjects } from '../../db/schema/index.js';
+import { assemblyProjects, csProjects } from '../../db/schema/index.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
  *  wildcards (`\` is Postgres's default ILIKE escape char). */
@@ -73,6 +73,48 @@ export const createProjectsRepository = (db: DbClient) => ({
       db.orm
         .select({ total: sql<number>`count(*)::int` })
         .from(csProjects)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
+   * A page of PCB-assembly projects for an org, newest first. Same contract as
+   * listComponentSourcing — the two are deliberately parallel, since each project
+   * kind pages its own detail table (see projects.source.ts).
+   */
+  listPcbAssembly: async (
+    orgId: string,
+    opts: { search?: string; limit: number; offset: number },
+  ): Promise<ProjectPage> => {
+    const scope = and(
+      eq(assemblyProjects.orgId, orgId),
+      opts.search
+        ? or(
+            ilike(assemblyProjects.name, likePattern(opts.search)),
+            ilike(assemblyProjects.description, likePattern(opts.search)),
+          )
+        : undefined,
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          id: assemblyProjects.id,
+          orgId: assemblyProjects.orgId,
+          name: assemblyProjects.name,
+          description: assemblyProjects.description,
+          createdByMembershipId: assemblyProjects.createdByMembershipId,
+          createdAt: assemblyProjects.createdAt,
+          updatedAt: assemblyProjects.updatedAt,
+        })
+        .from(assemblyProjects)
+        .where(scope)
+        .orderBy(desc(assemblyProjects.createdAt), desc(assemblyProjects.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(assemblyProjects)
         .where(scope),
     ]);
     return { rows, total };

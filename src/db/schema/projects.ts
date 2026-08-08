@@ -50,18 +50,22 @@ export const projects = pgTable(
 /**
  * cs_projects — a component-sourcing project created from a BOM.
  *
- * Flat, queryable fields are columns; the conditional/polymorphic groups
- * (certification, production, alternate) are stored as jsonb and validated by Zod
- * at the boundary (see component-sourcing.schema.ts). The BOM link lives on
- * `bom_files.project_id` (a project can have one or more BOM files).
+ * The kind-specific half of a `projects` row: `id` is the parent's id, not a fresh
+ * uuid, so one project has one identity whichever kind it is. Flat, queryable
+ * fields are columns; the conditional/polymorphic groups (certification,
+ * production, alternate) are stored as jsonb and validated by Zod at the boundary
+ * (see component-sourcing.schema.ts). The BOM link lives on `bom_files.project_id`
+ * (a project can have one or more BOM files).
  */
 export const csProjects = pgTable(
   'cs_projects',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
+    // PK = FK: supplied by the caller from the parent `projects` row it details.
+    // The FK itself is declared composite in the table config below.
+    id: uuid('id').primaryKey(),
+    // Denormalized from the parent so every tenant-scoped read stays single-table;
+    // the composite FK below is what keeps the copy honest.
+    orgId: uuid('org_id').notNull(),
     createdByMembershipId: uuid('created_by_membership_id').references(
       () => memberships.id,
       { onDelete: 'set null' },
@@ -79,6 +83,15 @@ export const csProjects = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // The link to the supertype. Composite on purpose: matching (id, org_id)
+    // against the parent's unique (id, org_id) is what makes the denormalized
+    // org_id unfalsifiable rather than merely conventional. Cascades, so a deleted
+    // project takes its component-sourcing detail with it.
+    foreignKey({
+      columns: [t.id, t.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'cs_projects_project_fk',
+    }).onDelete('cascade'),
     index('idx_cs_projects_org').on(t.orgId),
     // Trigram GIN indexes for the projects-list substring search (name ILIKE
     // '%q%' OR description ILIKE '%q%'). A leading wildcard can't use a btree, so
@@ -107,7 +120,10 @@ export const assemblyProjects = pgTable(
 
     name: text('name').notNull(),
     description: text('description'),
-    boardsCount: integer('boards_count').notNull(),
+    // Board quantity is NOT a column here (unlike cs_projects): the form groups it
+    // under Assembly Configuration, so it lives in that jsonb group. If assembly
+    // BOM quoting ever lands, CLAIM_SQL has to read it as
+    // (assembly_configuration->>'boardsCount')::int rather than a plain column.
     buildType: text('build_type'),
     assembledPcbDeliveryLeadTime: text('assembled_pcb_delivery_lead_time'),
 

@@ -1,0 +1,15 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { loadMembership } from '../../middleware/authorize.js';
+import { gerberController } from './gerber.controller.js';
+
+/**
+ * Gerber file routes (mounted at /api/v1/orgs/:orgId/gerber-files). Members of the
+ * org fetch a stored archive's metadata and a presigned download URL; uploading and
+ * deleting are done via the generic /uploads/:fileType endpoint.
+ *
+ *   GET /:id  -> 200 GerberFile  (metadata + presigned URL)
+ */
+export const gerberRoutes = Router({ mergeParams: true });
+gerberRoutes.use(authenticate, loadMembership);
+gerberRoutes.get('/:id', gerberController.getGerberFile);

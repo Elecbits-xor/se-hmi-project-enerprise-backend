@@ -25,6 +25,36 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 20 * 1024 * 1024,
     keyPrefix: 'bom-files', // -> s3://<bucket>/bom-files/<orgId>/<uuid>-<filename>
   },
+
+  gerber: {
+    extensions: ['.zip'],
+    mimeTypes: [
+      'application/zip',
+      'application/x-zip-compressed',
+      'multipart/x-zip',
+      // Browsers routinely send this for .rar (and for .zip on some platforms);
+      // the extension check above is what actually narrows the type.
+      'application/octet-stream',
+    ],
+    // Nothing opens the archive, so this only bounds what we hold in memory on the
+    // way to S3.
+    maxBytes: 100 * 1024 * 1024,
+    keyPrefix: 'gerber-files',
+  },
+
+  // Pick & Place
+  pnp: {
+    // .xls (legacy) is excluded for the same reason as the BOM: the xlsx->csv
+    // converter this repo uses can't read it.
+    extensions: ['.csv', '.xlsx'],
+    mimeTypes: [
+      'text/csv',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/octet-stream',
+    ],
+    maxBytes: 20 * 1024 * 1024,
+    keyPrefix: 'pnp-files',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;

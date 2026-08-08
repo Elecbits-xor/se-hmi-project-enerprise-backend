@@ -16,7 +16,7 @@ import { bomFiles } from './bom.js';
 import { components } from './components.js';
 import { enrichmentStatus, offerFlag, offerReason, offerSource } from './enums.js';
 import { organizations } from './identity.js';
-import { csProjects } from './projects.js';
+import { projects } from './projects.js';
 
 /**
  * The quoting flow: a parsed BOM line -> the quote line that records its choice ->
@@ -61,7 +61,10 @@ export const bomLineItems = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    projectId: uuid('project_id').references(() => csProjects.id, {
+    // The project supertype, not a specific kind: a line belongs to whichever
+    // project claimed its BOM, and the enrichment worker doesn't care which kind
+    // that is (it resolves boards_count from the detail tables by this id).
+    projectId: uuid('project_id').references(() => projects.id, {
       onDelete: 'set null',
     }),
 

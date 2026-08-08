@@ -1,13 +1,16 @@
 import { Router } from 'express';
+import { assemblyRoutes } from '../features/assembly/index.js';
 import { authRoutes } from '../features/auth/index.js';
 import { bomRoutes } from '../features/bom/index.js';
 import { componentSourcingRoutes } from '../features/component-sourcing/index.js';
+import { gerberRoutes } from '../features/gerber/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
 } from '../features/invitations/index.js';
 import { meRoutes } from '../features/me/index.js';
 import { mpnRoutes } from '../features/mpn/index.js';
+import { pnpRoutes } from '../features/pnp/index.js';
 import { projectsRoutes } from '../features/projects/index.js';
 import { uploadRoutes } from '../features/uploads/index.js';
 
@@ -35,7 +38,10 @@ apiV1.use('/invitations', invitationPublicRoutes);
 const orgScoped = Router({ mergeParams: true });
 orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
+orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
+orgScoped.use('/gerber-files', gerberRoutes);
+orgScoped.use('/pnp-files', pnpRoutes);
 apiV1.use('/orgs/:orgId', orgScoped);

@@ -1,5 +1,7 @@
 import type { DbClient } from '../../db/client.js';
 import { createBomUploadHandler } from '../bom/bom.upload.js';
+import { createGerberUploadHandler } from '../gerber/gerber.upload.js';
+import { createPnpUploadHandler } from '../pnp/pnp.upload.js';
 import type { UploadType } from './upload.config.js';
 import type { UploadHandler, UploadHandlerFactory } from './upload.types.js';
 
@@ -13,6 +15,8 @@ import type { UploadHandler, UploadHandlerFactory } from './upload.types.js';
  */
 const HANDLERS: Partial<Record<UploadType, UploadHandlerFactory>> = {
   bom: createBomUploadHandler,
+  gerber: createGerberUploadHandler,
+  pnp: createPnpUploadHandler,
 };
 
 export const resolveHandler = (
