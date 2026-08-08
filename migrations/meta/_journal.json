@@ -169,6 +169,13 @@
       "when": 1785742638804,
       "tag": "0023_add-cs-projects-trgm-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1786186334045,
+      "tag": "0024_add-payments-and-billing",
+      "breakpoints": true
     }
   ]
 }

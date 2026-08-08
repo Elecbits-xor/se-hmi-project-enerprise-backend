@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authRoutes } from '../features/auth/index.js';
+import { billingRoutes } from '../features/billing/index.js';
 import { bomRoutes } from '../features/bom/index.js';
 import { componentSourcingRoutes } from '../features/component-sourcing/index.js';
 import {
@@ -8,6 +9,7 @@ import {
 } from '../features/invitations/index.js';
 import { meRoutes } from '../features/me/index.js';
 import { mpnRoutes } from '../features/mpn/index.js';
+import { paymentRoutes } from '../features/payments/index.js';
 import { projectsRoutes } from '../features/projects/index.js';
 import { uploadRoutes } from '../features/uploads/index.js';
 
@@ -38,4 +40,8 @@ orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
+orgScoped.use('/payments', paymentRoutes);
+// Billing profiles + shipping addresses define their own paths (/billing-profiles,
+// /addresses), so mount at the org root.
+orgScoped.use(billingRoutes);
 apiV1.use('/orgs/:orgId', orgScoped);

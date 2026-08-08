@@ -1,9 +1,30 @@
 import type { Request } from 'express';
 import createError from 'http-errors';
+import { DEFAULT_PAYMENT_CURRENCY, FX_RATES_TO_INR } from '../constants/constants.js';
 
 /**
  * Shared, dependency-free HTTP helpers usable by any feature's controllers.
  */
+
+/**
+ * FX rate to convert an amount in `from` currency into the settlement currency (INR).
+ * Config-backed stand-in (FX_RATES_TO_INR) — TODO: replace with an `fx_rates` table
+ * refreshed by a scheduled job. THROWS (422) when no rate is configured, so money is never
+ * silently mis-converted (e.g. a USD price billed as if it were INR).
+ */
+export const fxRateToInr = (from: string): number => {
+  const code = from.trim().toUpperCase();
+  if (code === DEFAULT_PAYMENT_CURRENCY) return 1;
+  const rate = FX_RATES_TO_INR[code];
+  if (rate == null) {
+    throw createError(
+      422,
+      `No FX rate configured for ${code} -> ${DEFAULT_PAYMENT_CURRENCY}`,
+      { code: 'FX_RATE_MISSING' },
+    );
+  }
+  return rate;
+};
 
 /**
  * Extract the raw Bearer access token from a request's Authorization header,

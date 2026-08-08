@@ -9,6 +9,7 @@ import { mountDocs } from './docs/swagger.js';
 import { dbConnection } from './middleware/dbConnection.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { paymentWebhookRoutes } from './features/payments/index.js';
 import { healthRoutes } from './routes/health.js';
 import { apiV1 } from './routes/index.js';
 
@@ -46,6 +47,10 @@ export function createApp(): Express {
 
   // --- Probes (before rate-limiting so LB/health checks are never throttled) -
   app.use(healthRoutes);
+
+  // Provider webhooks need the RAW body for HMAC verification, so they mount with their
+  // own raw parser BEFORE the global JSON parser consumes (and re-serializes) the stream.
+  app.use('/api/v1/webhooks', paymentWebhookRoutes);
 
   app.use(express.json({ limit: env.bodyLimit }));
 
