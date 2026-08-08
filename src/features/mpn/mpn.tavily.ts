@@ -6,6 +6,7 @@ import {
   classifyDomain,
   isOctopartUrl,
   isSearchableMpn,
+  isSpecificPartUrl,
   matchLocations,
   TRUSTED_SEARCH_DOMAINS,
 } from './mpn.tavily.helpers.js';
@@ -37,11 +38,17 @@ export interface TavilyVerifier {
   verify(lowerMpns: string[]): Promise<Set<string>>;
 }
 
-/** True if any result carries the exact MPN token on a trusted source. */
+/**
+ * True if any result carries the exact MPN token on a trusted source AND on a
+ * page about that one part. The last condition is what stops a category or
+ * family page — whose title IS the searched token — reading as proof (see
+ * `isSpecificPartUrl`).
+ */
 const hasTrustedTokenHit = (results: TavilySearchResult[], mpn: string): boolean =>
   results.some(
     (r) =>
       matchLocations(r, mpn).length > 0 &&
+      isSpecificPartUrl(r.url) &&
       (TRUSTED_FOR_EXISTENCE.has(classifyDomain(r.url)) || isOctopartUrl(r.url)),
   );
 
