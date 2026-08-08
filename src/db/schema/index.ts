@@ -5,6 +5,7 @@
 export * from './bom.js';
 export * from './components.js';
 export * from './enums.js';
+export * from './gerber.js';
 export * from './hsn.js';
 export * from './identity.js';
 export * from './invitations.js';
