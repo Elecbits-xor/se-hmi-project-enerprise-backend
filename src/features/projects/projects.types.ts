@@ -19,9 +19,11 @@ export type PcbAssemblySummary = z.infer<typeof pcbAssemblySummarySchema>;
 export type ProjectList = z.infer<typeof projectListSchema>;
 
 /** Paging + search window for a source query. `search` is a substring the source
- *  matches against its own text fields; empty/omitted means no filter. */
+ *  matches against its own text fields; empty/omitted means no filter. `sort` orders by
+ *  `created_at` — the same direction every source uses, so a cross-type merge stays sorted. */
 export interface ProjectPageOpts {
   search?: string;
+  sort: 'asc' | 'desc';
   limit: number;
   offset: number;
 }
