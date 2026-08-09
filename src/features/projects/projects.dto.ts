@@ -1,5 +1,9 @@
-import type { ProjectSummaryRow } from './projects.repository.js';
-import type { ComponentSourcingSummary } from './projects.types.js';
+import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js';
+import type {
+  ComponentSourcingSummary,
+  PcbAssemblySummary,
+  ProjectSummary,
+} from './projects.types.js';
 
 /**
  * Row -> summary mappers for the projects list. Pure, no I/O. One per project type,
@@ -19,3 +23,28 @@ export const toComponentSourcingSummary = (
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
+
+export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
+  id: row.id,
+  orgId: row.orgId,
+  type: 'pcb_assembly',
+  name: row.name,
+  description: row.description,
+  createdByMembershipId: row.createdByMembershipId,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+/**
+ * Map a cross-type row (tagged with its kind from the parent) to the matching summary
+ * variant. The switch is total over ProjectType — a new kind fails to compile here until
+ * it's handled, so the mixed list can't silently drop a type.
+ */
+export const toProjectSummary = (row: AllProjectRow): ProjectSummary => {
+  switch (row.type) {
+    case 'component_sourcing':
+      return toComponentSourcingSummary(row);
+    case 'pcb_assembly':
+      return toPcbAssemblySummary(row);
+  }
+};

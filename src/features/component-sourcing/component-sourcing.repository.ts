@@ -1,11 +1,15 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { bomFiles, bomLineItems, csProjects } from '../../db/schema/index.js';
+import { bomFiles, bomLineItems, csProjects, projects } from '../../db/schema/index.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof csProjects.$inferSelect;
+
+/** What a caller supplies to create a project: everything but the identity, which
+ *  is minted by the `projects` supertype and copied down (see createWithBoms). */
+export type NewProject = Omit<typeof csProjects.$inferInsert, 'id'>;
 
 /** A row of `bom_files.updated_bom` — the frontend-normalized BOM (validated by
  *  updateBomSchema): fixed keys regardless of the original file's column labels. */
@@ -13,21 +17,32 @@ type UpdatedBomRow = UpdateBomInput['updatedBom'][number];
 
 export const createComponentSourcingRepository = (db: DbClient) => ({
   /**
-   * Insert a project and attach one or more existing BOMs in one transaction. The
-   * link lives on `bom_files.project_id`, so we insert the project first (for its
-   * id) then claim the BOMs. The update's WHERE enforces — atomically, so there's
-   * no TOCTOU race — that each BOM exists, belongs to this org, and isn't already
-   * attached to another project. We then require the number of rows claimed to
-   * equal the number of (distinct) ids asked for; any shortfall means at least one
-   * BOM was missing, cross-org, or already linked, so the whole thing rolls back.
+   * Insert a project and attach one or more existing BOMs in one transaction. A
+   * project is two rows: the `projects` supertype that owns the identity, and the
+   * `cs_projects` detail that reuses that id — so the supertype goes in first and
+   * its id is copied down. Everything else hangs off that id: the link to a BOM
+   * lives on `bom_files.project_id`, so the BOMs are claimed next. The update's
+   * WHERE enforces — atomically, so there's no TOCTOU race — that each BOM exists,
+   * belongs to this org, and isn't already attached to another project. We then
+   * require the number of rows claimed to equal the number of (distinct) ids asked
+   * for; any shortfall means at least one BOM was missing, cross-org, or already
+   * linked, so the whole thing rolls back.
    */
-  createWithBoms: async (
-    values: typeof csProjects.$inferInsert,
-    bomFileIds: string[],
-  ): Promise<ProjectRow> =>
+  createWithBoms: async (values: NewProject, bomFileIds: string[]): Promise<ProjectRow> =>
     db.transaction(async (tx) => {
       const uniqueIds = [...new Set(bomFileIds)];
-      const [project] = await tx.orm.insert(csProjects).values(values).returning();
+      const [parent] = await tx.orm
+        .insert(projects)
+        .values({
+          orgId: values.orgId,
+          type: 'component_sourcing',
+          createdByMembershipId: values.createdByMembershipId,
+        })
+        .returning({ id: projects.id });
+      const [project] = await tx.orm
+        .insert(csProjects)
+        .values({ ...values, id: parent.id })
+        .returning();
 
       const linked = await tx.orm
         .update(bomFiles)

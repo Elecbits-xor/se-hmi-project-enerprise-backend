@@ -1,4 +1,4 @@
-import { DEFAULT_PROJECT_TYPE, PROJECT_TYPES } from '../../shared/constants/constants.js';
+import { PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -12,16 +12,18 @@ import { z } from '../../shared/zod.js';
  */
 
 /**
- * Query params for the projects list. `type` selects the kind (defaults to the primary
- * kind); `search` is a case-insensitive substring match over the type's text fields
- * (name/description for component sourcing); `limit`/`offset` page the result. Values
- * arrive as strings, so numbers are coerced and bounded — a sane default page and a
- * hard ceiling so a caller can't ask for everything at once. An empty `search` (e.g.
- * `?search=`) trims to '' and is treated as no filter.
+ * Query params for the projects list. `type` selects ONE kind; OMIT it to list projects
+ * of every kind, merged and paged together (newest first by default). `search` is a
+ * case-insensitive substring match over each type's text fields (name/description);
+ * `sort` orders by `created_at` (`desc` = most recent first, the default); `limit`/`offset`
+ * page the result. Values arrive as strings, so numbers are coerced and bounded — a sane
+ * default page and a hard ceiling so a caller can't ask for everything at once. An empty
+ * `search` (e.g. `?search=`) trims to '' and is treated as no filter.
  */
 export const listProjectsQuerySchema = z.object({
-  type: z.enum(PROJECT_TYPES).default(DEFAULT_PROJECT_TYPE),
+  type: z.enum(PROJECT_TYPES).optional(),
   search: z.string().trim().optional(),
+  sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -54,11 +56,23 @@ export const componentSourcingSummarySchema = z
   .openapi('ComponentSourcingProjectSummary');
 
 /**
+ * The `pcb_assembly` summary variant — the base today. Board quantity is not here:
+ * it lives inside the assembly_configuration jsonb, so listing it would mean a
+ * jsonb extraction per row. Add it (and the extraction) if the dashboard needs it.
+ */
+export const pcbAssemblySummarySchema = z
+  .object({
+    ...projectSummaryBase,
+    type: z.literal('pcb_assembly'),
+  })
+  .openapi('PcbAssemblyProjectSummary');
+
+/**
  * A project summary in the list. A discriminated union on `type` — one member per
  * project kind, so a kind can carry its own shape without widening the others.
  */
 export const projectSummarySchema = z
-  .discriminatedUnion('type', [componentSourcingSummarySchema])
+  .discriminatedUnion('type', [componentSourcingSummarySchema, pcbAssemblySummarySchema])
   .openapi('ProjectSummary');
 
 /** A page of project summaries plus the paging envelope. */

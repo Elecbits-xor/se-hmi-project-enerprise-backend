@@ -1,0 +1,1 @@
+ALTER TABLE "assembly_projects" DROP COLUMN "boards_count";

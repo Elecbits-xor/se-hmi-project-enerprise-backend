@@ -1,6 +1,7 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { csProjects } from '../../db/schema/index.js';
+import { assemblyProjects, csProjects, projects } from '../../db/schema/index.js';
+import type { ProjectType } from '../../shared/constants/constants.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
  *  wildcards (`\` is Postgres's default ILIKE escape char). */
@@ -30,6 +31,13 @@ export interface ProjectPage {
   total: number;
 }
 
+/** The cross-type variant: the same summary row, tagged with its kind (from the parent). */
+export type AllProjectRow = ProjectSummaryRow & { type: ProjectType };
+export interface AllProjectPage {
+  rows: AllProjectRow[];
+  total: number;
+}
+
 export const createProjectsRepository = (db: DbClient) => ({
   /**
    * A page of component-sourcing projects for an org, newest first. Scoped by org_id
@@ -38,8 +46,9 @@ export const createProjectsRepository = (db: DbClient) => ({
    */
   listComponentSourcing: async (
     orgId: string,
-    opts: { search?: string; limit: number; offset: number },
+    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
   ): Promise<ProjectPage> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     // Org scope always; a non-empty search additionally matches name OR description
     // (case-insensitive). Applied to BOTH the page and the count so `total` reflects
     // the filter. `undefined` conditions are ignored by `and`/`or`.
@@ -67,12 +76,116 @@ export const createProjectsRepository = (db: DbClient) => ({
         .where(scope)
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
         // offset paging a non-unique sort key can skip or duplicate rows across pages.
-        .orderBy(desc(csProjects.createdAt), desc(csProjects.id))
+        // Both keys follow `dir` so the order is total and matches the cross-type merge.
+        .orderBy(dir(csProjects.createdAt), dir(csProjects.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
         .select({ total: sql<number>`count(*)::int` })
         .from(csProjects)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
+   * A page of PCB-assembly projects for an org, newest first. Same contract as
+   * listComponentSourcing — the two are deliberately parallel, since each project
+   * kind pages its own detail table (see projects.source.ts).
+   */
+  listPcbAssembly: async (
+    orgId: string,
+    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+  ): Promise<ProjectPage> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
+    const scope = and(
+      eq(assemblyProjects.orgId, orgId),
+      opts.search
+        ? or(
+            ilike(assemblyProjects.name, likePattern(opts.search)),
+            ilike(assemblyProjects.description, likePattern(opts.search)),
+          )
+        : undefined,
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          id: assemblyProjects.id,
+          orgId: assemblyProjects.orgId,
+          name: assemblyProjects.name,
+          description: assemblyProjects.description,
+          createdByMembershipId: assemblyProjects.createdByMembershipId,
+          createdAt: assemblyProjects.createdAt,
+          updatedAt: assemblyProjects.updatedAt,
+        })
+        .from(assemblyProjects)
+        .where(scope)
+        .orderBy(dir(assemblyProjects.createdAt), dir(assemblyProjects.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(assemblyProjects)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
+   * A page of the org's projects of EVERY kind, driven by the `projects` supertype so the
+   * sort + pagination happen on one table that holds all kinds (correct at any depth). The
+   * detail tables are joined only to surface the display fields — `name`/`description` live
+   * there, so a search filters on the coalesced value. `type` comes from the parent; each
+   * row is tagged with it so the service can map it to the right summary variant.
+   */
+  listAll: async (
+    orgId: string,
+    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+  ): Promise<AllProjectPage> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
+    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name})`;
+    const description = sql<
+      string | null
+    >`coalesce(${csProjects.description}, ${assemblyProjects.description})`;
+    const createdBy = sql<
+      string | null
+    >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId})`;
+    const updatedAt = sql<Date>`coalesce(${csProjects.updatedAt}, ${assemblyProjects.updatedAt})`;
+
+    // org scope always; a search matches the coalesced name OR description of whichever
+    // detail table this project lives in.
+    const scope = and(
+      eq(projects.orgId, orgId),
+      opts.search
+        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)})`
+        : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          id: projects.id,
+          orgId: projects.orgId,
+          type: projects.type,
+          name,
+          description,
+          createdByMembershipId: createdBy,
+          createdAt: projects.createdAt,
+          updatedAt,
+        })
+        .from(projects)
+        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .where(scope)
+        // Both keys follow `dir` on the PARENT, so the order is total and stable.
+        .orderBy(dir(projects.createdAt), dir(projects.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(projects)
+        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .where(scope),
     ]);
     return { rows, total };

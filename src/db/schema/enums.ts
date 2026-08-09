@@ -6,6 +6,7 @@ import {
   OFFER_FLAGS,
   OFFER_REASONS,
   OFFER_SOURCES,
+  PROJECT_TYPES,
   RELATIONSHIP_STATUSES,
   ROLES,
 } from '../../shared/constants/constants.js';
@@ -15,6 +16,7 @@ import {
  * derived from the shared constants so the DB enum and the TS types can't drift.
  */
 export const roleType = pgEnum('role_type', ROLES);
+export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
