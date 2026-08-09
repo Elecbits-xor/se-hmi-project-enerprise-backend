@@ -1,14 +1,27 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
+  ADDRESS_TYPES,
   ENRICHMENT_STATUSES,
   HSN_CODE_REASONS,
+  INSTALLMENT_KINDS,
+  INSTALLMENT_STATUSES,
   INVITATION_STATUSES,
+  // INVOICE_STATUSES, // PHASE 2
+  // INVOICE_TYPES, // PHASE 2
+  LINE_TYPES,
+  NUMBER_SEQUENCE_KINDS,
   OFFER_FLAGS,
   OFFER_REASONS,
   OFFER_SOURCES,
+  ORDER_STATUSES,
+  PAYMENT_PROVIDERS,
+  PAYMENT_STATUSES,
   PROJECT_TYPES,
+  // RECEIPT_TYPES, // PHASE 2
+  // REFUND_STATUSES, // PHASE 2
   RELATIONSHIP_STATUSES,
   ROLES,
+  SERVICE_TYPES,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -24,3 +37,20 @@ export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
 export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);
 export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);
+
+// --- Payments & commerce ---
+export const paymentProvider = pgEnum('payment_provider', PAYMENT_PROVIDERS);
+export const paymentStatus = pgEnum('payment_status', PAYMENT_STATUSES);
+export const orderStatus = pgEnum('order_status', ORDER_STATUSES);
+export const installmentStatus = pgEnum('installment_status', INSTALLMENT_STATUSES);
+export const installmentKind = pgEnum('installment_kind', INSTALLMENT_KINDS);
+export const lineType = pgEnum('line_type', LINE_TYPES);
+export const serviceType = pgEnum('service_type', SERVICE_TYPES);
+// --- PAYMENTS PHASE 2 (invoice / receipt / refund enums) — re-enable later ---
+// export const invoiceType = pgEnum('invoice_type', INVOICE_TYPES);
+// export const invoiceStatus = pgEnum('invoice_status', INVOICE_STATUSES);
+// export const receiptType = pgEnum('receipt_type', RECEIPT_TYPES);
+// export const refundStatus = pgEnum('refund_status', REFUND_STATUSES);
+// --- end PHASE 2 ---
+export const addressType = pgEnum('address_type', ADDRESS_TYPES);
+export const numberSequenceKind = pgEnum('number_sequence_kind', NUMBER_SEQUENCE_KINDS);

@@ -209,6 +209,17 @@ export const env = {
   tavily: {
     apiKey: process.env.TAVILY_API_KEY || undefined,
   },
+
+  // --- Razorpay payments
+  // Powers checkout/verify/webhook for POST …/checkout. Optional — checkout 503s when
+  // unconfigured. The webhook secret verifies inbound webhook signatures (the raw body
+  // is HMAC-SHA256'd against it). Only keys are config; request tuning lives with the
+  // provider/service that owns it.
+  razorpay: {
+    keyId: process.env.RAZORPAY_KEY_ID || undefined,
+    keySecret: process.env.RAZORPAY_KEY_SECRET || undefined,
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || undefined,
+  },
 } as const;
 
 export type Env = typeof env;

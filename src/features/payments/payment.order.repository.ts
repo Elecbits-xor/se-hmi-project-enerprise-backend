@@ -1,0 +1,213 @@
+import { and, asc, eq, lt } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import {
+  orderInstallments,
+  orderItems,
+  orders,
+  type OrderInstallmentRow,
+  type OrderItemRow,
+  type OrderRow,
+} from '../../db/schema/index.js';
+import type { OrderItemDraft } from './checkout.types.js';
+import { createNumberingRepository } from './payment.numbering.repository.js';
+// --- PAYMENTS PHASE 2 (proforma invoice) — re-enable later ---
+// import { createInvoiceRepository } from './payment.invoice.repository.js';
+// import { toInvoiceItemDraft } from './payment.util.js';
+
+/**
+ * Commercial-plane data access: orders, their billing lines, and their installments. The
+ * only place these tables are written, and — following the house convention (see
+ * auth/invitations/component-sourcing) — the place that OWNS the checkout transaction: the
+ * service orchestrates and hands this a fully-computed draft; `createOrder` performs the
+ * atomic multi-table write. Reads are org-scoped for tenant isolation.
+ */
+
+/** An installment to insert (order id + row id assigned by the repo). */
+export type InstallmentDraft = Omit<
+  typeof orderInstallments.$inferInsert,
+  'id' | 'orderId' | 'createdAt' | 'updatedAt'
+>;
+
+/** Everything needed to persist a checkout atomically. `order` omits the fields the repo
+ *  assigns (id/number/timestamps); `series` is the numbering series (e.g. financial year)
+ *  for the order number, allocated inside the transaction so a rollback releases it. */
+export type CreateOrderInput = {
+  order: Omit<
+    typeof orders.$inferInsert,
+    'id' | 'orderNumber' | 'createdAt' | 'updatedAt'
+  >;
+  series: string;
+  installments: InstallmentDraft[];
+  items: OrderItemDraft[];
+};
+
+export const createOrderRepository = (db: DbClient) => ({
+  /**
+   * Persist a checkout in ONE transaction: allocate the order number (gap-free — it rolls
+   * back with the tx), then write the order, its installments, and its billing lines. The
+   * numbering repo is composed on the tx handle so the number and the rows commit together.
+   * Returns the order and its first installment (the first payable).
+   */
+  createOrder: async (
+    input: CreateOrderInput,
+  ): Promise<{ order: OrderRow; firstInstallment: OrderInstallmentRow }> =>
+    db.transaction(async (tx) => {
+      const numbering = createNumberingRepository(tx);
+      const orderNumber = (
+        await numbering.allocate({
+          kind: 'order',
+          series: input.series,
+          prefix: `ORD/${input.series}/`,
+        })
+      ).number;
+
+      const [order] = await tx.orm
+        .insert(orders)
+        .values({ ...input.order, orderNumber })
+        .returning();
+
+      const installments = input.installments.length
+        ? await tx.orm
+            .insert(orderInstallments)
+            .values(input.installments.map((d) => ({ ...d, orderId: order.id })))
+            .returning()
+        : [];
+      if (input.items.length) {
+        await tx.orm
+          .insert(orderItems)
+          .values(input.items.map((d) => ({ ...d, orderId: order.id })));
+      }
+
+      /* --- PAYMENTS PHASE 2 (proforma invoice) — re-enable later ---
+      // Proforma invoice (PI) — issued now, from the same frozen lines, in the same tx.
+      const invoiceRepo = createInvoiceRepository(tx);
+      const piNumber = (
+        await numbering.allocate({
+          kind: 'proforma',
+          series: input.series,
+          prefix: `PI/${input.series}/`,
+        })
+      ).number;
+      const pi = await invoiceRepo.insertInvoice({
+        orgId: input.order.orgId,
+        orderId: order.id,
+        invoiceNumber: piNumber,
+        type: 'proforma',
+        status: 'issued',
+        invoiceDate: new Date().toISOString().slice(0, 10),
+        placeOfSupply: input.order.placeOfSupply ?? null,
+        sellerTaxId: input.order.sellerTaxId,
+        sellerTaxIdType: input.order.sellerTaxIdType,
+        buyerTaxId: input.order.buyerTaxId,
+        buyerTaxIdType: input.order.buyerTaxIdType,
+        billingSnapshot: input.order.billingSnapshot ?? {},
+        shippingSnapshot: input.order.shippingSnapshot ?? null,
+        subtotalAmount: input.order.subtotalAmount,
+        taxAmount: input.order.taxAmount,
+        totalAmount: input.order.totalAmount,
+      });
+      await invoiceRepo.insertInvoiceItems(pi.id, input.items.map(toInvoiceItemDraft));
+      --- end PHASE 2 --- */
+
+      return { order, firstInstallment: installments[0] };
+    }),
+
+  updateOrder: async (
+    id: string,
+    patch: Partial<typeof orders.$inferInsert>,
+  ): Promise<OrderRow> => {
+    const [row] = await db.orm
+      .update(orders)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(orders.id, id))
+      .returning();
+    return row;
+  },
+
+  findInstallment: async (id: string): Promise<OrderInstallmentRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orderInstallments)
+      .where(eq(orderInstallments.id, id))
+      .limit(1);
+    return rows[0];
+  },
+
+  updateInstallment: async (
+    id: string,
+    patch: Partial<typeof orderInstallments.$inferInsert>,
+  ): Promise<OrderInstallmentRow> => {
+    const [row] = await db.orm
+      .update(orderInstallments)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(orderInstallments.id, id))
+      .returning();
+    return row;
+  },
+
+  /** All billing lines of an order (for fulfilment dispatch). */
+  findItems: async (orderId: string): Promise<OrderItemRow[]> =>
+    db.orm.select().from(orderItems).where(eq(orderItems.orderId, orderId)),
+
+  /** An order scoped to its org (tenant isolation). */
+  findById: async (orgId: string, id: string): Promise<OrderRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, id), eq(orders.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Like findById but takes a row-level lock (SELECT … FOR UPDATE). Used inside the
+   * settlement transaction so concurrent captures on the SAME order serialize — without
+   * it, two captures reading the same `amount_paid` and writing it back would lose one
+   * installment's credit. Must be called within a transaction (the repo built with `tx`).
+   */
+  findByIdForUpdate: async (orgId: string, id: string): Promise<OrderRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, id), eq(orders.orgId, orgId)))
+      .limit(1)
+      .for('update');
+    return rows[0];
+  },
+
+  /** Unpaid orders past their expiry — the reconciliation sweep marks these `expired`. */
+  findExpirableOrders: async (now: Date, limit = 100): Promise<OrderRow[]> =>
+    db.orm
+      .select()
+      .from(orders)
+      .where(and(eq(orders.status, 'awaiting_payment'), lt(orders.expiresAt, now)))
+      .limit(limit),
+
+  /** The order plus its items and installments (installments in sequence order). */
+  findDetail: async (
+    orgId: string,
+    id: string,
+  ): Promise<
+    | { order: OrderRow; items: OrderItemRow[]; installments: OrderInstallmentRow[] }
+    | undefined
+  > => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, id), eq(orders.orgId, orgId)))
+      .limit(1);
+    const order = rows[0];
+    if (!order) return undefined;
+    const [items, installments] = await Promise.all([
+      db.orm.select().from(orderItems).where(eq(orderItems.orderId, id)),
+      db.orm
+        .select()
+        .from(orderInstallments)
+        .where(eq(orderInstallments.orderId, id))
+        .orderBy(asc(orderInstallments.sequence)),
+    ]);
+    return { order, items, installments };
+  },
+});
+
+export type OrderRepository = ReturnType<typeof createOrderRepository>;

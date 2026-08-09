@@ -6,6 +6,7 @@ import { closeComponentsDb } from './db/componentsClient.js';
 import { db } from './db/index.js';
 import { createEnrichmentWorker } from './features/component-sourcing/component-sourcing.enrichment.worker.js';
 import { getConfiguredProviders } from './features/component-sourcing/providers/index.js';
+import { createReconciliationWorker } from './features/payments/payment.reconciliation.worker.js';
 import { registerWorker, startWorkers, stopWorkers } from './workers/index.js';
 
 /**
@@ -65,17 +66,22 @@ async function start(): Promise<void> {
     process.exit(1);
   });
 
-  // Start the component-enrichment worker (drains bom_line_items). Skip it when
-  // no distributor keys are set so lines stay `pending` for later rather than
-  // being marked no_source; it starts once keys are configured and we restart.
+  // Component-enrichment worker (drains bom_line_items). Skip it when no distributor keys
+  // are set so lines stay `pending` for later rather than being marked no_source; it starts
+  // once keys are configured and we restart.
   if (getConfiguredProviders().length > 0) {
     registerWorker(createEnrichmentWorker(db));
-    startWorkers();
   } else {
     logger.warn(
       'Component enrichment worker not started: no distributor API keys configured',
     );
   }
+
+  // Payment-reconciliation sweep (re-checks stuck payments, expires unpaid orders). Its tick
+  // self-skips when payments aren't configured, so it's safe to always register.
+  registerWorker(createReconciliationWorker(db));
+
+  startWorkers();
 
   registerShutdown(server);
 }

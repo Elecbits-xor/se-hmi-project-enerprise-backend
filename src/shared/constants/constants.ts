@@ -224,6 +224,138 @@ export const BOM_MPN_STANDALONE_TOKENS = ['mpn', 'pn'] as const;
 // header ("part number", "mfr part no", "vendor part #" -> '#' folds to 'number').
 export const BOM_MPN_NUMBER_TOKENS = ['number', 'no', 'num', 'nbr', 'id'] as const;
 
+// --- Payments & commerce ------------
+
+// The payment provider behind a payment — the swappable seam (like DbClient). Razorpay
+// today; a new provider is a migrated addition, not a loose string.
+export const PAYMENT_PROVIDERS = ['razorpay'] as const;
+export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
+
+// A payment's lifecycle (forward-only; the webhook is authoritative). Terminal:
+// captured (then refunds), failed, cancelled, refunded.
+export const PAYMENT_STATUSES = [
+  'created', // our record made; Razorpay order created
+  'pending', // payment attempt in progress
+  'authorized', // authorized, not yet captured
+  'captured', // money captured — the success state
+  'failed', // provider reported failure
+  'cancelled', // user/system cancelled
+  'refunded', // fully refunded
+  'partially_refunded', // some amount refunded
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+// An order's lifecycle. amount_paid drives partially_paid -> paid; fulfilment -> fulfilled.
+export const ORDER_STATUSES = [
+  'draft',
+  'awaiting_payment',
+  'partially_paid',
+  'paid',
+  'fulfilled',
+  'cancelled',
+  'expired',
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+// An installment (the payable portion) lifecycle.
+export const INSTALLMENT_STATUSES = [
+  'pending',
+  'awaiting_payment',
+  'paid',
+  'cancelled',
+] as const;
+export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
+
+// Whether an installment is a pure money split or a service-phase milestone.
+export const INSTALLMENT_KINDS = ['financial', 'milestone'] as const;
+export type InstallmentKind = (typeof INSTALLMENT_KINDS)[number];
+
+// The kind of an order/invoice line — not every line is a service (fees, shipping,
+// discounts coexist). A discount is a negative-amount line.
+export const LINE_TYPES = [
+  'service',
+  'fee',
+  'shipping',
+  'discount',
+  'adjustment',
+] as const;
+export type LineType = (typeof LINE_TYPES)[number];
+
+// The services a line/order can be for. Only component sourcing today; a new service is a
+// migrated addition AND must register its checkout + fulfilment handlers.
+export const SERVICE_TYPES = ['component_sourcing'] as const;
+export type ServiceType = (typeof SERVICE_TYPES)[number];
+
+// --- PAYMENTS PHASE 2 (invoices / receipts / refunds) — re-enable later ---
+// Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
+// (post-payment). Both are rows in the invoices table.
+// export const INVOICE_TYPES = ['proforma', 'tax_invoice'] as const;
+// export type InvoiceType = (typeof INVOICE_TYPES)[number];
+//
+// export const INVOICE_STATUSES = ['issued', 'cancelled'] as const;
+// export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+//
+// // A receipt acknowledges money received (one per captured payment).
+// export const RECEIPT_TYPES = ['payment_receipt'] as const;
+// export type ReceiptType = (typeof RECEIPT_TYPES)[number];
+//
+// export const REFUND_STATUSES = ['created', 'processed', 'failed'] as const;
+// export type RefundStatus = (typeof REFUND_STATUSES)[number];
+// --- end PHASE 2 ---
+
+// The kinds of address an org keeps in the `addresses` table (the registered BILLING
+// address lives on billing_profiles, not here). Type-specific extras live in the
+// `details` jsonb; a new kind (e.g. 'vendor') is a new value, no migration.
+export const ADDRESS_TYPES = ['shipping'] as const;
+export type AddressType = (typeof ADDRESS_TYPES)[number];
+
+// Document number series — each an independent, gap-free counter in number_sequences.
+// PHASE 1 issues only order numbers; the invoice/receipt/credit-note series are PHASE 2.
+export const NUMBER_SEQUENCE_KINDS = [
+  'order',
+  // --- PAYMENTS PHASE 2 (re-enable later) ---
+  // 'proforma', // the PI
+  // 'invoice', // the GST tax invoice
+  // 'receipt',
+  // 'credit_note',
+] as const;
+export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
+
+// Money is stored in integer minor units (paise); this is the default currency.
+export const DEFAULT_PAYMENT_CURRENCY = 'INR';
+
+// FX rates INTO the settlement currency (INR): multiply a `from`-currency amount by its
+// rate to get INR. A TEMPORARY config stand-in — DigiKey/Mouser price in USD, so checkout
+// must convert before billing. TODO: replace with an `fx_rates` table refreshed by a
+// scheduled job (a committed rate goes stale); `fxRateToInr` in shared/helpers is where that
+// swap happens. Keyed by ISO currency code; INR is the base (1). Add every currency your
+// sources can quote in — an offer priced in a currency NOT listed here is rejected at
+// checkout (fxRateToInr throws) rather than billed at a wrong rate.
+export const FX_RATES_TO_INR: Record<string, number> = {
+  INR: 1,
+  USD: 95.21, // placeholder — set from your accounting/remittance rate until the job lands
+};
+
+// The currency an offer's price is assumed to be in when the source didn't record one —
+// our distributors (DigiKey/Mouser) quote in USD by default.
+export const DEFAULT_OFFER_CURRENCY = 'USD';
+
+// Smallest chargeable order/installment amount, in minor units. Below this the provider
+// rejects the charge (Razorpay's INR floor is 100 paise = ₹1). Currency-specific — revisit
+// with the deferred multi-currency/FX work; INR-only for now. See docs/12.
+export const MIN_CHARGE_AMOUNT_MINOR = 100;
+
+// Upper bound on billable lines in a single checkout — a DoS guard on request size, not a
+// domain limit. Generous for real electronics BOMs; bump if a legitimate BOM exceeds it.
+export const MAX_CHECKOUT_LINES = 1000;
+
+// Seller (platform) tax identity, printed on every PI / tax invoice. A single, stable
+// value shared across environments, so it lives here rather than env. SELLER_STATE_CODE
+// is the place-of-supply base: buyer state == seller state -> CGST+SGST, else IGST.
+// TODO: replace with the real registered GSTIN before issuing live invoices.
+export const SELLER_GSTIN = '29AABCE1234F1Z5';
+export const SELLER_STATE_CODE = '29'; // Karnataka
+
 // The five columns a valid Pick & Place (centroid) file must expose; used to locate the
 // header row — a header is the first row that carries ALL of them. Matched on TOKENS, same
 // as the BOM, so the user can label them anything ("Center-X(mm)", "RefDes", "Rot", "Side").
