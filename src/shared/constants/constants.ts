@@ -223,3 +223,47 @@ export const BOM_MPN_STANDALONE_TOKENS = ['mpn', 'pn'] as const;
 // The "number" half of the MPN rule: a 'part' token next to any of these is an MPN
 // header ("part number", "mfr part no", "vendor part #" -> '#' folds to 'number').
 export const BOM_MPN_NUMBER_TOKENS = ['number', 'no', 'num', 'nbr', 'id'] as const;
+
+// The five columns a valid Pick & Place (centroid) file must expose; used to locate the
+// header row — a header is the first row that carries ALL of them. Matched on TOKENS, same
+// as the BOM, so the user can label them anything ("Center-X(mm)", "RefDes", "Rot", "Side").
+export const PNP_HEADER_KEYS = [
+  'designator',
+  'centerX',
+  'centerY',
+  'rotation',
+  'layer',
+] as const;
+export type PnpHeaderKey = (typeof PNP_HEADER_KEYS)[number];
+
+/** Scan only the first N rows for the P&P header — it's always near the top of the file. */
+export const PNP_HEADER_SEARCH_LIMIT = 200;
+
+// A cell is the DESIGNATOR column if any of its tokens is one of these ("Designator",
+// "RefDes"/"REFDES", "Reference", "Ref", "Component").
+export const PNP_DESIGNATOR_TOKENS = [
+  'designator',
+  'refdes',
+  'reference',
+  'ref',
+  'des',
+  'component',
+] as const;
+
+// A cell is the ROTATION column if any of its tokens is one of these ("Rotation", "Rot",
+// "Angle", "Orientation").
+export const PNP_ROTATION_TOKENS = [
+  'rotation',
+  'rot',
+  'rotate',
+  'angle',
+  'orientation',
+  'orient',
+] as const;
+
+// A cell is the LAYER column if any of its tokens is one of these ("Layer", "Side").
+export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
+
+// Center X / Center Y carry no token list: they're matched on an isolated axis token
+// ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
+// classifyHeaderCell in pnp.parser.ts.

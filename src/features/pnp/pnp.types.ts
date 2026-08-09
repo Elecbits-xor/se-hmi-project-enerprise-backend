@@ -11,3 +11,17 @@ export interface UploadedPnpFile {
   key: string;
   location: string;
 }
+
+/** A real P&P column: its position (index) in the row and its (disambiguated) label. */
+export interface PnpColumn {
+  index: number;
+  name: string;
+}
+
+/** One extracted P&P line: detected header -> trimmed cell value (null if empty). */
+export type PnpRow = Record<string, string | null>;
+
+/** Outcome of locating the P&P header row. */
+export type HeaderRowResult =
+  | { success: true; headerRow: number }
+  | { success: false; error: string };

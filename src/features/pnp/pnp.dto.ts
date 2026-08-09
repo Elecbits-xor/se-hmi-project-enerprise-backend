@@ -17,6 +17,8 @@ export const toPnpFile = (row: PnpFileRow, presignedUrl: string): PnpFile => ({
   filelocation: row.filelocation,
   filekey: row.filekey,
   presignedUrl,
+  extractedPnp: row.extractedPnp,
+  updatedPnp: row.updatedPnp,
   createdAt: row.createdAt.toISOString(),
 });
 

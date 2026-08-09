@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createPnpRepository } from './pnp.repository.js';
+import type { UpdatePnpInput } from './pnp.schema.js';
 import { createPnpService } from './pnp.service.js';
 
 /** Composition root: build the PNP service with a request-scoped repository. */
@@ -18,5 +19,14 @@ export const pnpController = {
     if (!isUuid(id)) throw createError(400, 'Invalid PNP file id');
 
     res.json(await service(req).getPnpFile(req.membership.orgId, id));
+  },
+
+  updatePnp: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const { id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid PNP file id');
+
+    const { updatedPnp }: UpdatePnpInput = req.body;
+    res.json(await service(req).updatePnp(req.membership.orgId, id, updatedPnp));
   },
 };

@@ -1,0 +1,1 @@
+ALTER TABLE "pnp_files" ADD COLUMN "extracted_pnp" jsonb;

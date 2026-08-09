@@ -21,6 +21,23 @@ export const createPnpRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /**
+   * Replace the user-edited placements (`updated_pnp`), scoped to the org. Returns the
+   * updated row, or undefined if no PNP file with that id exists in the org.
+   */
+  updateUpdatedPnp: async (
+    orgId: string,
+    id: string,
+    updatedPnp: unknown,
+  ): Promise<PnpFileRow | undefined> => {
+    const rows = await db.orm
+      .update(pnpFiles)
+      .set({ updatedPnp, updatedAt: new Date() })
+      .where(and(eq(pnpFiles.id, id), eq(pnpFiles.orgId, orgId)))
+      .returning();
+    return rows[0];
+  },
+
   /** Delete rows for the given S3 keys, scoped to the org. */
   deleteByKeys: async (orgId: string, keys: string[]): Promise<void> => {
     if (keys.length === 0) return;

@@ -1,4 +1,4 @@
-import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 
@@ -6,11 +6,12 @@ import { projects } from './projects.js';
  * Pick & Place (centroid) file metadata; files are stored in S3 and linked to
  * projects later.
  *
- * Deliberately the same shape as `gerber_files` for now: the sheet is stored and
- * forwarded, not read. The parse-derived columns the plan calls for
- * (`column_mapping`, `detected_headers`, `component_count`) land with the centroid
- * parser and the `pnp_components` table — adding them then is an additive
- * migration, and inventing them now would mean NOT NULL columns nothing can fill.
+ * `extracted_pnp` holds the parser's structured output (the same role
+ * `bom_files.extracted_bom` plays): the placement rows keyed by their detected header
+ * labels, set once at upload. The further parse-derived columns the plan calls for
+ * (`column_mapping`, `detected_headers`, `component_count`) land with the
+ * `pnp_components` table — adding them then is an additive migration, and inventing
+ * them now would mean NOT NULL columns nothing can fill.
  */
 export const pnpFiles = pgTable(
   'pnp_files',
@@ -32,6 +33,8 @@ export const pnpFiles = pgTable(
     filetype: text('filetype').notNull(), // MIME content type
     filelocation: text('filelocation').notNull(), // S3 URL
     filekey: text('filekey').notNull().unique(), // S3 object key
+    extractedPnp: jsonb('extracted_pnp'), // parser's placement rows (set once, immutable)
+    updatedPnp: jsonb('updated_pnp'), // user-edited placements (null until edited)
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
