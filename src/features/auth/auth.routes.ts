@@ -23,7 +23,7 @@ import {
  *   POST /forgot-password  { email }                     -> 204  (email a reset code)
  *   POST /reset-password   { email, code, newPassword }  -> 204  (set new password)
  *   POST /login            { email, password }           -> 200 AuthTokens
- *   POST /refresh          { refreshToken }               -> 200 AuthTokens
+ *   POST /refresh          { refreshToken, email }        -> 200 AuthTokens
  *   POST /logout           (Bearer access token)         -> 204  (global sign-out)
  *   POST /change-password  { currentPassword, newPassword } (Bearer) -> 204
  */

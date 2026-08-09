@@ -47,8 +47,11 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(256),
 });
 
+// The email identifies whose refresh token this is: a refresh token is opaque, but
+// the SECRET_HASH needs the caller's Cognito sub, which we resolve from the email.
 export const refreshSchema = z.object({
   refreshToken: z.string().min(1),
+  email: z.string().trim().toLowerCase().email(),
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;

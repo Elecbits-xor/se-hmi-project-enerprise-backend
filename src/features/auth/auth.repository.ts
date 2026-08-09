@@ -97,6 +97,16 @@ export const createAuthRepository = (db: DbClient) => ({
       return { user, org, membership };
     }),
 
+  /** Resolve a user's Cognito `sub` (the pool's username) from their email. */
+  findCognitoSubByEmail: async (email: string): Promise<string | undefined> => {
+    const rows = await db.orm
+      .select({ cognitoSub: users.cognitoSub })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    return rows[0]?.cognitoSub ?? undefined;
+  },
+
   /** Mark the email verified once Cognito confirms it. */
   markEmailVerified: async (email: string): Promise<void> => {
     await db.orm
