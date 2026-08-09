@@ -1,12 +1,15 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
+import { registerAssemblyDocs } from '../features/assembly/assembly.docs.js';
 import { registerAuthDocs } from '../features/auth/auth.docs.js';
 import { registerBillingDocs } from '../features/billing/billing.docs.js';
 import { registerBomDocs } from '../features/bom/bom.docs.js';
 import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
+import { registerGerberDocs } from '../features/gerber/gerber.docs.js';
 import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
 import { registerMpnDocs } from '../features/mpn/mpn.docs.js';
 import { registerPaymentDocs } from '../features/payments/payment.docs.js';
+import { registerPnpDocs } from '../features/pnp/pnp.docs.js';
 import { registerProjectsDocs } from '../features/projects/projects.docs.js';
 import { registerUploadDocs } from '../features/uploads/upload.docs.js';
 import { apiErrorSchema } from './helpers.js';
@@ -39,9 +42,12 @@ export const buildOpenApiDocument = () => {
   registerBillingDocs(registry);
   registerProjectsDocs(registry);
   registerComponentSourcingDocs(registry);
+  registerAssemblyDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);
+  registerGerberDocs(registry);
+  registerPnpDocs(registry);
   registerMpnDocs(registry);
   registerPaymentDocs(registry);
 

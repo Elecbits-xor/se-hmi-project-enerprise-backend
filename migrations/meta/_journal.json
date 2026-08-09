@@ -173,8 +173,71 @@
     {
       "idx": 24,
       "version": "7",
-      "when": 1786186334045,
-      "tag": "0024_add-payments-and-billing",
+      "when": 1786164549436,
+      "tag": "0024_add-projects-supertype-and-detail-tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1786164620126,
+      "tag": "0025_backfill-projects-from-cs-projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1786164732549,
+      "tag": "0026_link-cs-projects-to-projects-supertype",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1786167294865,
+      "tag": "0027_repoint-bom-tables-at-projects-supertype",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1786174352478,
+      "tag": "0028_add-pnp-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1786187485479,
+      "tag": "0029_add-pcb-assembly-project-type",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1786188087409,
+      "tag": "0030_drop-assembly-boards-count-column",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1786291540780,
+      "tag": "0031_add-extracted-pnp-to-pnp-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1786292310405,
+      "tag": "0032_add-updated-pnp-to-pnp-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1786298376729,
+      "tag": "0033_add-payments-and-billing",
       "breakpoints": true
     }
   ]

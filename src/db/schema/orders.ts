@@ -22,7 +22,7 @@ import {
 import { memberships, organizations } from './identity.js';
 // Type-only (erased at compile time) — no runtime dependency on invoices.ts.
 import type { TaxComponent } from './invoices.js';
-import { csProjects } from './projects.js';
+import { projects } from './projects.js';
 
 /**
  * The commercial plane (see docs/12 §4.3–4.5): an ORDER is the single payable and the
@@ -39,9 +39,9 @@ export const orders = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    // Link back to the project (nullable; the commercial layer is decoupled from how
-    // projects are modelled, so hybrid projects fit without a schema change).
-    projectId: uuid('project_id').references(() => csProjects.id, {
+    // Link back to the project SUPERTYPE (nullable), so an order can attach to any project
+    // kind — component sourcing, assembly, box build — without a schema change.
+    projectId: uuid('project_id').references(() => projects.id, {
       onDelete: 'set null',
     }),
     orderNumber: text('order_number').notNull().unique(), // from number_sequences (kind=order)

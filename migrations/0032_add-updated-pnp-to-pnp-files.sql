@@ -1,0 +1,1 @@
+ALTER TABLE "pnp_files" ADD COLUMN "updated_pnp" jsonb;

@@ -198,19 +198,28 @@ export const cognitoLogin = async (
  * Cognito reuses the same refresh token (it isn't re-issued here), so the client
  * keeps the one it has. An expired/revoked token maps to a clear 401.
  *
- * Note: this uses no SECRET_HASH — it requires the username, which a bare refresh
- * token doesn't carry, so refresh assumes a public app client (this app's default).
+ * A confidential app client needs a SECRET_HASH here too, so the caller passes the
+ * user's Cognito `sub`. It must be the sub, not the email: our pool signs users in
+ * by email *alias*, so the pool's real username is the sub. The other flows get
+ * away with hashing the email because they send it as USERNAME and Cognito checks
+ * the hash against that value — REFRESH_TOKEN_AUTH takes no USERNAME, so it checks
+ * against the actual username instead.
  */
 export const cognitoRefresh = async (
   refreshToken: string,
+  cognitoSub: string,
 ): Promise<AuthenticationResultType> => {
+  const hash = secretHash(cognitoSub);
   let res;
   try {
     res = await cognito.send(
       new InitiateAuthCommand({
         ClientId: env.cognito.clientId,
         AuthFlow: 'REFRESH_TOKEN_AUTH',
-        AuthParameters: { REFRESH_TOKEN: refreshToken },
+        AuthParameters: {
+          REFRESH_TOKEN: refreshToken,
+          ...(hash ? { SECRET_HASH: hash } : {}),
+        },
       }),
     );
   } catch (err) {

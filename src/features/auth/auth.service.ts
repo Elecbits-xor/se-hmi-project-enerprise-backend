@@ -127,7 +127,14 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
    * the client keeps its existing one.
    */
   const refresh = async (input: RefreshInput): Promise<AuthTokens> => {
-    const r = await cognitoRefresh(input.refreshToken);
+    // The SECRET_HASH is keyed by the pool's username (the sub), which the refresh
+    // token doesn't carry — so resolve it from the email the client sends. An
+    // unknown email collapses into the same 401 as a bad token: whether an account
+    // exists isn't something an unauthenticated caller should learn here.
+    const cognitoSub = await repo.findCognitoSubByEmail(input.email);
+    if (!cognitoSub) throw createError(401, 'Invalid or expired refresh token');
+
+    const r = await cognitoRefresh(input.refreshToken, cognitoSub);
     return {
       accessToken: r.AccessToken ?? '',
       idToken: r.IdToken ?? '',

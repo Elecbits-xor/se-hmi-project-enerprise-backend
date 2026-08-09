@@ -24,9 +24,10 @@ export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 // Looked up by this slug; if absent, the auto-connection is skipped.
 export const ELECBITS_ORG_SLUG = 'elecbits';
 
-// The kinds of project. Each kind is its OWN table (cs_projects today), so a
-// project's type is implied by its source table, not stored per row.
-export const PROJECT_TYPES = ['component_sourcing'] as const;
+// Project kinds; each kind has its own detail table under the `projects` supertype.
+// Adding a value here fails to compile until that kind has a list source registered
+// in projects.source.ts — deliberately, so a kind can't be invisible on the dashboard.
+export const PROJECT_TYPES = ['component_sourcing', 'pcb_assembly'] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 export const DEFAULT_PROJECT_TYPE: ProjectType = 'component_sourcing';
 
@@ -45,6 +46,91 @@ export const PAYMENT_TERMS = [50, 75, 100] as const;
 export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
+
+// --- PCB assembly ----------------------------------------------------------
+// Option sets for the New PCB Assembly form. All of these live inside jsonb groups
+// on assembly_projects (or in a text column whose value set isn't settled yet), so
+// they're enforced by Zod at the boundary — promote one to a pgEnum only when it
+// becomes a column something filters on.
+
+// `build_type` and `assembled_pcb_delivery_lead_time` deliberately have NO option
+// set here: both are free text end to end (text column, z.string()) until their
+// value sets are agreed — see docs/12 §12.1–2 for the candidates.
+
+export const ASSEMBLY_TYPES = ['smt_only', 'tht_only', 'mixed'] as const;
+export type AssemblyType = (typeof ASSEMBLY_TYPES)[number];
+
+export const ASSEMBLY_SIDES = ['top', 'bottom', 'both'] as const;
+export type AssemblySide = (typeof ASSEMBLY_SIDES)[number];
+
+// Conformal coating materials. 'custom' is one of the form's own options, not an
+// escape hatch with its own spec field — an unusual material is described in the
+// thickness field or the project notes.
+export const COATING_TYPES = [
+  'silicone',
+  'acrylic',
+  'urethane',
+  'epoxy',
+  'parylene',
+  'custom',
+] as const;
+export type CoatingType = (typeof COATING_TYPES)[number];
+
+// Who sources the components. 'customer' means they arrive with the parts, so
+// nothing is quoted; 'hybrid_procurement' splits the BOM between both sides.
+// Quoting isn't wired for any of these yet — the value is captured, not acted on.
+export const BOM_PROVIDERS = ['elecbits', 'customer', 'hybrid_procurement'] as const;
+export type BomProvider = (typeof BOM_PROVIDERS)[number];
+
+export const COMPLIANCE_STANDARDS = [
+  'rohs',
+  'reach',
+  'ul',
+  'ite',
+  'fcc',
+  'green_required',
+] as const;
+export type ComplianceStandard = (typeof COMPLIANCE_STANDARDS)[number];
+
+// Declared component-count bands. The buckets the form currently renders overlap
+// (100-300 vs 200-500) — see the open question in docs/12; they're stored verbatim
+// so fixing the UI list doesn't strand old rows. 'custom' carries an exact count.
+export const ASSEMBLY_COMPONENT_COUNT_BUCKETS = [
+  'none',
+  '<50',
+  '50-100',
+  '100-300',
+  '200-500',
+  '500+',
+] as const;
+export type AssemblyComponentCountBucket =
+  (typeof ASSEMBLY_COMPONENT_COUNT_BUCKETS)[number];
+
+export const SOLDER_PASTE_TYPES = ['leaded', 'lead_free'] as const;
+export type SolderPasteType = (typeof SOLDER_PASTE_TYPES)[number];
+
+// Automated optical inspection coverage: every board, a sample, or none.
+export const AOI_LEVELS = ['full', 'sample', 'none'] as const;
+export type AoiLevel = (typeof AOI_LEVELS)[number];
+
+export const WORKMANSHIP_STANDARDS = [
+  'ipc_class_1',
+  'ipc_class_2',
+  'ipc_class_3',
+  'customer_spec',
+] as const;
+export type WorkmanshipStandard = (typeof WORKMANSHIP_STANDARDS)[number];
+
+export const PACKAGING_TYPES = [
+  'anti_static_bag',
+  'foam_insert_box',
+  'blister_tray',
+  'custom',
+] as const;
+export type PackagingType = (typeof PACKAGING_TYPES)[number];
+
+export const SHIPPING_METHODS = ['standard', 'express'] as const;
+export type ShippingMethod = (typeof SHIPPING_METHODS)[number];
 
 // Enrichment lifecycle of a BOM line — also its work-queue state (a worker claims
 // 'pending' rows, moves them to 'fetching', then settles them). Fixed, small set,
@@ -269,3 +355,47 @@ export const MAX_CHECKOUT_LINES = 1000;
 // TODO: replace with the real registered GSTIN before issuing live invoices.
 export const SELLER_GSTIN = '29AABCE1234F1Z5';
 export const SELLER_STATE_CODE = '29'; // Karnataka
+
+// The five columns a valid Pick & Place (centroid) file must expose; used to locate the
+// header row — a header is the first row that carries ALL of them. Matched on TOKENS, same
+// as the BOM, so the user can label them anything ("Center-X(mm)", "RefDes", "Rot", "Side").
+export const PNP_HEADER_KEYS = [
+  'designator',
+  'centerX',
+  'centerY',
+  'rotation',
+  'layer',
+] as const;
+export type PnpHeaderKey = (typeof PNP_HEADER_KEYS)[number];
+
+/** Scan only the first N rows for the P&P header — it's always near the top of the file. */
+export const PNP_HEADER_SEARCH_LIMIT = 200;
+
+// A cell is the DESIGNATOR column if any of its tokens is one of these ("Designator",
+// "RefDes"/"REFDES", "Reference", "Ref", "Component").
+export const PNP_DESIGNATOR_TOKENS = [
+  'designator',
+  'refdes',
+  'reference',
+  'ref',
+  'des',
+  'component',
+] as const;
+
+// A cell is the ROTATION column if any of its tokens is one of these ("Rotation", "Rot",
+// "Angle", "Orientation").
+export const PNP_ROTATION_TOKENS = [
+  'rotation',
+  'rot',
+  'rotate',
+  'angle',
+  'orientation',
+  'orient',
+] as const;
+
+// A cell is the LAYER column if any of its tokens is one of these ("Layer", "Side").
+export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
+
+// Center X / Center Y carry no token list: they're matched on an isolated axis token
+// ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
+// classifyHeaderCell in pnp.parser.ts.

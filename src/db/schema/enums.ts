@@ -16,6 +16,7 @@ import {
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
+  PROJECT_TYPES,
   // RECEIPT_TYPES, // PHASE 2
   // REFUND_STATUSES, // PHASE 2
   RELATIONSHIP_STATUSES,
@@ -28,6 +29,7 @@ import {
  * derived from the shared constants so the DB enum and the TS types can't drift.
  */
 export const roleType = pgEnum('role_type', ROLES);
+export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);

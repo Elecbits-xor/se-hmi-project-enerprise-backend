@@ -13,7 +13,7 @@ import multer, { MulterError } from 'multer';
  * its own config (see features/uploads/upload.config.ts).
  */
 const MAX_FILES = 5;
-const MAX_BYTES = 50 * 1024 * 1024; // 50MB
+const MAX_BYTES = 100 * 1024 * 1024; // 100MB
 
 const multerUpload = multer({
   storage: multer.memoryStorage(),

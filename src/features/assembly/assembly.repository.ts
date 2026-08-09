@@ -1,0 +1,180 @@
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import createError from 'http-errors';
+import type { DbClient } from '../../db/client.js';
+import {
+  assemblyProjects,
+  bomFiles,
+  gerberFiles,
+  pnpFiles,
+  projects,
+} from '../../db/schema/index.js';
+import type { LinkedFileIds } from './assembly.types.js';
+
+/** Assembly data access — the only place this feature touches the DB. */
+export type AssemblyProjectRow = typeof assemblyProjects.$inferSelect;
+
+/** What a caller supplies to create a project: everything but the identity, which
+ *  is minted by the `projects` supertype and copied down (see createWithFiles). */
+export type NewAssemblyProject = Omit<typeof assemblyProjects.$inferInsert, 'id'>;
+
+/** The already-uploaded files a create attaches, by kind. */
+export interface FileIdsToLink {
+  bomFileIds: string[];
+  gerberFileIds: string[];
+  pnpFileIds: string[];
+}
+
+/**
+ * Every claim's WHERE demands the file exist, belong to this org, and not already
+ * be linked — so the check and the write are one statement and there is no TOCTOU
+ * window. A shortfall in the returned count means at least one file was missing,
+ * cross-org, or already attached; we can't tell which without leaking whether
+ * another org's id exists, so all three collapse into one 409.
+ */
+const assertAllClaimed = (claimed: number, asked: number, kind: string, code: string) => {
+  if (claimed !== asked) {
+    throw createError(
+      409,
+      `One or more ${kind} files were not found or are already linked to a project`,
+      { code },
+    );
+  }
+};
+
+export const createAssemblyRepository = (db: DbClient) => ({
+  /**
+   * Create an assembly project and attach its files, in one transaction.
+   *
+   * A project is two rows: the `projects` supertype that owns the identity and the
+   * `assembly_projects` detail that reuses that id, so the supertype goes in first
+   * and its id is copied down. The file claims hang off that id. Any shortfall on
+   * any claim rolls the whole thing back, so a project never exists half-linked.
+   *
+   * No BOM line items are materialized: nothing in an assembly project is quoted
+   * yet (docs/12 §3.8), so the BOM is linked as a record of what is on the board.
+   */
+  createWithFiles: async (
+    values: NewAssemblyProject,
+    files: FileIdsToLink,
+    membershipId: string,
+  ): Promise<AssemblyProjectRow> =>
+    db.transaction(async (tx) => {
+      const { orgId } = values;
+      const bomIds = [...new Set(files.bomFileIds)];
+      const gerberIds = [...new Set(files.gerberFileIds)];
+      const pnpIds = [...new Set(files.pnpFileIds)];
+
+      const [parent] = await tx.orm
+        .insert(projects)
+        .values({
+          orgId,
+          type: 'pcb_assembly',
+          createdByMembershipId: membershipId,
+        })
+        .returning({ id: projects.id });
+
+      const [project] = await tx.orm
+        .insert(assemblyProjects)
+        .values({ ...values, id: parent.id })
+        .returning();
+
+      const now = new Date();
+
+      const claimedBoms = await tx.orm
+        .update(bomFiles)
+        .set({ projectId: parent.id, updatedAt: now })
+        .where(
+          and(
+            inArray(bomFiles.id, bomIds),
+            eq(bomFiles.orgId, orgId),
+            isNull(bomFiles.projectId),
+          ),
+        )
+        .returning({ id: bomFiles.id });
+      assertAllClaimed(claimedBoms.length, bomIds.length, 'BOM', 'BOM_NOT_LINKABLE');
+
+      if (gerberIds.length > 0) {
+        const claimedGerbers = await tx.orm
+          .update(gerberFiles)
+          .set({ projectId: parent.id, updatedAt: now })
+          .where(
+            and(
+              inArray(gerberFiles.id, gerberIds),
+              eq(gerberFiles.orgId, orgId),
+              isNull(gerberFiles.projectId),
+            ),
+          )
+          .returning({ id: gerberFiles.id });
+        assertAllClaimed(
+          claimedGerbers.length,
+          gerberIds.length,
+          'Gerber',
+          'GERBER_NOT_LINKABLE',
+        );
+      }
+
+      const claimedPnps = await tx.orm
+        .update(pnpFiles)
+        .set({ projectId: parent.id, updatedAt: now })
+        .where(
+          and(
+            inArray(pnpFiles.id, pnpIds),
+            eq(pnpFiles.orgId, orgId),
+            isNull(pnpFiles.projectId),
+          ),
+        )
+        .returning({ id: pnpFiles.id });
+      assertAllClaimed(
+        claimedPnps.length,
+        pnpIds.length,
+        'Pick & Place',
+        'PNP_NOT_LINKABLE',
+      );
+
+      return project;
+    }),
+
+  /** A project scoped to its org (tenant isolation on read). */
+  findById: async (
+    orgId: string,
+    id: string,
+  ): Promise<AssemblyProjectRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(assemblyProjects)
+      .where(and(eq(assemblyProjects.id, id), eq(assemblyProjects.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * The file IDs attached to a project, oldest first per kind. Each query is scoped
+   * by org as well as project so a caller only ever sees their own org's files.
+   */
+  findLinkedFileIds: async (orgId: string, projectId: string): Promise<LinkedFileIds> => {
+    const [boms, gerbers, pnps] = await Promise.all([
+      db.orm
+        .select({ id: bomFiles.id })
+        .from(bomFiles)
+        .where(and(eq(bomFiles.projectId, projectId), eq(bomFiles.orgId, orgId)))
+        .orderBy(asc(bomFiles.createdAt)),
+      db.orm
+        .select({ id: gerberFiles.id })
+        .from(gerberFiles)
+        .where(and(eq(gerberFiles.projectId, projectId), eq(gerberFiles.orgId, orgId)))
+        .orderBy(asc(gerberFiles.createdAt)),
+      db.orm
+        .select({ id: pnpFiles.id })
+        .from(pnpFiles)
+        .where(and(eq(pnpFiles.projectId, projectId), eq(pnpFiles.orgId, orgId)))
+        .orderBy(asc(pnpFiles.createdAt)),
+    ]);
+    return {
+      bomFileIds: boms.map((r) => r.id),
+      gerberFileIds: gerbers.map((r) => r.id),
+      pnpFileIds: pnps.map((r) => r.id),
+    };
+  },
+});
+
+export type AssemblyRepository = ReturnType<typeof createAssemblyRepository>;
