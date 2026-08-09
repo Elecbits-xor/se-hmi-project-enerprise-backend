@@ -49,9 +49,11 @@ export const createAssemblyService = (deps: { repo: AssemblyRepository }) => {
     const row = await repo.findById(orgId, id);
     // A cross-org id is a 404, not a 403 — the endpoint must not confirm that a row
     // it won't return exists.
-    if (!row) throw createError(404, 'Assembly project not found');
+    if (!row) throw createError(404, 'Project not found');
 
-    return toAssemblyProject(row, await repo.findLinkedFileIds(orgId, id));
+    const linkedFileIds = await repo.findLinkedFileIds(orgId, id);
+
+    return toAssemblyProject(row, linkedFileIds);
   };
 
   return { createProject, getProject };
