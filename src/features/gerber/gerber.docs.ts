@@ -7,7 +7,7 @@ import { gerberFileSchema } from './gerber.schema.js';
 export const registerGerberDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/gerber-files/{id}',
+    path: '/customer/orgs/{orgId}/gerber-files/{id}',
     tags: ['Gerber'],
     summary: 'Get a Gerber file and a presigned download URL',
     security: [{ bearerAuth: [] }],

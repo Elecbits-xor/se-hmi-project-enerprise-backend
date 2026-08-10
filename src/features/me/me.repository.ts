@@ -15,18 +15,24 @@ export const createMeRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** All of the user's memberships, joined to their organization for name/slug. */
+  /**
+   * All of the user's memberships, joined to their organization for name/slug. One
+   * org can appear twice — once per face — so each row carries its own portalType.
+   * Ordered so a two-faced org renders the same way on every call.
+   */
   findMemberships: async (userId: string): Promise<MembershipSummary[]> =>
     db.orm
       .select({
         orgId: memberships.orgId,
+        portalType: memberships.portalType,
         role: memberships.role,
         orgName: organizations.name,
         orgSlug: organizations.slug,
       })
       .from(memberships)
       .innerJoin(organizations, eq(memberships.orgId, organizations.id))
-      .where(eq(memberships.userId, userId)),
+      .where(eq(memberships.userId, userId))
+      .orderBy(organizations.name, memberships.portalType),
 });
 
 export type MeRepository = ReturnType<typeof createMeRepository>;

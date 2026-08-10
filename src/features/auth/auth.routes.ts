@@ -14,10 +14,14 @@ import {
 } from './auth.schema.js';
 
 /**
- * Auth routes (mounted at /api/v1/auth). All public — these are how a user
+ * Auth routes (mounted at /api/v1/customer/auth). All public — these are how a user
  * obtains a session in the first place. Each route validates its body first.
  *
- *   POST /signup           { email, password, fullName, orgName }  -> 201 SignupResult
+ * Portal-agnostic in behaviour: one human, one identity, one login whichever portals
+ * they hold. `signup` is the exception — it creates a membership, so it names the
+ * portal in its body (docs/14 D1a).
+ *
+ *   POST /signup           { email, password, fullName, orgName, portalType } -> 201 SignupResult
  *   POST /confirm          { email, code }               -> 204
  *   POST /resend-code      { email }                     -> 204  (resend signup code)
  *   POST /forgot-password  { email }                     -> 204  (email a reset code)

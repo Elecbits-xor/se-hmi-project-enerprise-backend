@@ -16,6 +16,7 @@ import {
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
+  PORTAL_TYPES,
   PROJECT_TYPES,
   // RECEIPT_TYPES, // PHASE 2
   // REFUND_STATUSES, // PHASE 2
@@ -28,6 +29,9 @@ import {
  * Structural enums (part of the schema, not product-managed data). Values are
  * derived from the shared constants so the DB enum and the TS types can't drift.
  */
+// Type and column share the name (`portal_type portal_type NOT NULL`) — legal, and
+// it keeps the column named for what it is.
+export const portalType = pgEnum('portal_type', PORTAL_TYPES);
 export const roleType = pgEnum('role_type', ROLES);
 export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);

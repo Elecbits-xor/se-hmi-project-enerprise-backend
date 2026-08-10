@@ -1,5 +1,5 @@
 import { z } from '../../shared/zod.js';
-import { ROLES } from '../../shared/constants/constants.js';
+import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
 
 /**
  * Request and response schemas for the auth routes (Zod). Requests are validated
@@ -15,6 +15,8 @@ export const signupSchema = z.object({
   fullName: z.string().trim().min(1).max(200),
   // The signer's organization name. A new org is created and they become its owner.
   orgName: z.string().trim().min(1).max(200),
+  // The front door they're signing up through — the face of the org they own.
+  portalType: z.enum(PORTAL_TYPES),
 });
 
 export const confirmSchema = z.object({
@@ -70,6 +72,7 @@ export const signupResultSchema = z
     cognitoSub: z.string(),
     email: z.string().email(),
     orgId: z.string().uuid(),
+    portalType: z.enum(PORTAL_TYPES),
     role: z.enum(ROLES),
     confirmed: z.boolean(),
   })

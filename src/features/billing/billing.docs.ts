@@ -26,7 +26,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
   // --- Billing profiles -----------------------------------------------------
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/billing-profiles',
+    path: '/customer/orgs/{orgId}/billing-profiles',
     tags: ['Billing'],
     summary: 'Create a billing profile',
     security: [{ bearerAuth: [] }],
@@ -40,7 +40,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/billing-profiles',
+    path: '/customer/orgs/{orgId}/billing-profiles',
     tags: ['Billing'],
     summary: "List the org's billing profiles",
     security: [{ bearerAuth: [] }],
@@ -53,7 +53,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/billing-profiles/{id}',
+    path: '/customer/orgs/{orgId}/billing-profiles/{id}',
     tags: ['Billing'],
     summary: 'Get a billing profile',
     security: [{ bearerAuth: [] }],
@@ -68,7 +68,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'patch',
-    path: '/orgs/{orgId}/billing-profiles/{id}',
+    path: '/customer/orgs/{orgId}/billing-profiles/{id}',
     tags: ['Billing'],
     summary: 'Update a billing profile',
     security: [{ bearerAuth: [] }],
@@ -83,7 +83,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'delete',
-    path: '/orgs/{orgId}/billing-profiles/{id}',
+    path: '/customer/orgs/{orgId}/billing-profiles/{id}',
     tags: ['Billing'],
     summary: 'Delete a billing profile',
     security: [{ bearerAuth: [] }],
@@ -99,7 +99,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
   // --- Shipping addresses ---------------------------------------------------
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/addresses',
+    path: '/customer/orgs/{orgId}/addresses',
     tags: ['Billing'],
     summary: 'Create a shipping address',
     security: [{ bearerAuth: [] }],
@@ -113,7 +113,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/addresses',
+    path: '/customer/orgs/{orgId}/addresses',
     tags: ['Billing'],
     summary: "List the org's shipping addresses",
     security: [{ bearerAuth: [] }],
@@ -123,7 +123,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/addresses/{id}',
+    path: '/customer/orgs/{orgId}/addresses/{id}',
     tags: ['Billing'],
     summary: 'Get a shipping address',
     security: [{ bearerAuth: [] }],
@@ -138,7 +138,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'patch',
-    path: '/orgs/{orgId}/addresses/{id}',
+    path: '/customer/orgs/{orgId}/addresses/{id}',
     tags: ['Billing'],
     summary: 'Update a shipping address',
     security: [{ bearerAuth: [] }],
@@ -153,7 +153,7 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'delete',
-    path: '/orgs/{orgId}/addresses/{id}',
+    path: '/customer/orgs/{orgId}/addresses/{id}',
     tags: ['Billing'],
     summary: 'Delete a shipping address',
     security: [{ bearerAuth: [] }],

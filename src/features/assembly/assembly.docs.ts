@@ -7,7 +7,7 @@ import { assemblyProjectSchema, createAssemblyProjectSchema } from './assembly.s
 export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/assembly/projects',
+    path: '/customer/orgs/{orgId}/assembly/projects',
     tags: ['PCB Assembly'],
     summary: 'Create a PCB-assembly project from already-uploaded files',
     security: [{ bearerAuth: [] }],
@@ -29,7 +29,7 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/assembly/projects/{id}',
+    path: '/customer/orgs/{orgId}/assembly/projects/{id}',
     tags: ['PCB Assembly'],
     summary: 'Get an assembly project with its linked files and stage timeline',
     security: [{ bearerAuth: [] }],

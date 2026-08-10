@@ -1,0 +1,65 @@
+import { Router } from 'express';
+import { assemblyRoutes } from '../../features/assembly/index.js';
+import { authRoutes } from '../../features/auth/index.js';
+import { billingRoutes } from '../../features/billing/index.js';
+import { bomRoutes } from '../../features/bom/index.js';
+import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { gerberRoutes } from '../../features/gerber/index.js';
+import {
+  invitationOwnerRoutes,
+  invitationPublicRoutes,
+} from '../../features/invitations/index.js';
+import { meRoutes } from '../../features/me/index.js';
+import { mpnRoutes } from '../../features/mpn/index.js';
+import { paymentRoutes } from '../../features/payments/index.js';
+import { pnpRoutes } from '../../features/pnp/index.js';
+import { projectsRoutes } from '../../features/projects/index.js';
+import { uploadRoutes } from '../../features/uploads/index.js';
+import { withPortal } from '../../middleware/portal.js';
+
+/**
+ * Composition root for the **customer portal** — the complete API under
+ * `/api/v1/customer`, and the only tree built out today.
+ *
+ * `withPortal` runs before any feature mounts, so nothing below is reachable
+ * without the portal bound; everything portal-aware downstream reads it from
+ * `req.portalType` rather than from the client.
+ *
+ * The routers mounted here are shared, not customer-specific — the vendor tree will
+ * mount the same `authRoutes` / `meRoutes` objects and they'll behave correctly
+ * there. Divergence happens by mounting something different, never by branching in
+ * a handler.
+ *
+ * The mount list is also the boundary between portals: a feature not on the vendor
+ * tree doesn't exist there, so denial is a 404 from the route table rather than a
+ * runtime guard someone must remember to add. That's what keeps the faces apart
+ * while feature tables are still scoped by `org_id` alone (docs/14 D6).
+ */
+export const customerRoutes = Router();
+
+customerRoutes.use(withPortal('customer'));
+
+// --- Account-level: no org in context yet -----------------------------------
+customerRoutes.use('/auth', authRoutes);
+customerRoutes.use('/me', meRoutes);
+// Authenticated but not org-scoped: a lookup against the shared components catalog.
+customerRoutes.use('/mpn', mpnRoutes);
+// Public, token-based invitation acceptance (the invitee has no membership yet).
+customerRoutes.use('/invitations', invitationPublicRoutes);
+
+// --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
+const orgScoped = Router({ mergeParams: true });
+orgScoped.use('/projects', projectsRoutes);
+orgScoped.use('/component-sourcing', componentSourcingRoutes);
+orgScoped.use('/assembly', assemblyRoutes);
+orgScoped.use('/invitations', invitationOwnerRoutes);
+orgScoped.use('/uploads', uploadRoutes);
+orgScoped.use('/bom-files', bomRoutes);
+orgScoped.use('/gerber-files', gerberRoutes);
+orgScoped.use('/pnp-files', pnpRoutes);
+orgScoped.use('/payments', paymentRoutes);
+// Billing profiles + shipping addresses define their own paths (/billing-profiles,
+// /addresses), so mount at the org root.
+orgScoped.use(billingRoutes);
+
+customerRoutes.use('/orgs/:orgId', orgScoped);

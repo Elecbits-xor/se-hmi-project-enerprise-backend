@@ -6,7 +6,7 @@ import { mpnLookupResponseSchema, mpnLookupSchema } from './mpn.schema.js';
 export const registerMpnDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
-    path: '/mpn/lookup',
+    path: '/customer/mpn/lookup',
     tags: ['MPN'],
     summary: 'Batch lookup MPNs, or discover candidates from a description',
     description:

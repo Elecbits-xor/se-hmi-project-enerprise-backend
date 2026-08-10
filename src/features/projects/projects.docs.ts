@@ -7,7 +7,7 @@ import { listProjectsQuerySchema, projectListSchema } from './projects.schema.js
 export const registerProjectsDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/projects',
+    path: '/customer/orgs/{orgId}/projects',
     tags: ['Projects'],
     summary: "List the org's projects (filter by type, paged)",
     security: [{ bearerAuth: [] }],

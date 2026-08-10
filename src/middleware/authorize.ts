@@ -1,22 +1,28 @@
 import type { RequestHandler } from 'express';
 import createError from 'http-errors';
 import { createIdentityRepository } from '../features/auth/identity.repository.js';
+import { portalOf } from './portal.js';
 import type { Role } from '../shared/constants/constants.js';
 import { isUuid } from '../shared/helpers/helpers.js';
 
 /**
- * Authorization middleware. Runs after `authenticate`, on org-scoped routes
- * mounted under `/orgs/:orgId`.
+ * Authorization middleware. Runs after `authenticate` and `withPortal`, on
+ * org-scoped routes mounted under `/api/v1/<portal>/orgs/:orgId`.
  *
- *  - `loadMembership` resolves the caller's role **in the org named by the
- *    route** into `req.membership`. The org is taken from `:orgId`, and the
- *    membership (and thus the role) comes from the database, never the token —
- *    so a client can neither claim a role nor act in an org it doesn't belong to.
+ *  - `loadMembership` resolves the caller's role in the org named by `:orgId`, on
+ *    the portal the route was mounted under, into `req.membership`. The membership
+ *    comes from the database, never the token — so a client can't claim a role, act
+ *    in an org it doesn't belong to, or act through a face it doesn't hold.
  *  - `requireRole(...roles)` gates a route to the listed roles (403 otherwise).
  *    Must run after `loadMembership`.
+ *
+ * No portal-level guard exists to pair with `requireRole`: a route a portal
+ * shouldn't reach simply isn't mounted on that tree (see middleware/portal).
  */
 export const loadMembership: RequestHandler = async (req, _res, next) => {
   if (!req.auth) throw createError(401, 'Not authenticated');
+
+  const portalType = portalOf(req);
 
   const orgId = req.params.orgId;
   if (!orgId || !isUuid(orgId)) throw createError(400, 'Invalid organization id');
@@ -24,14 +30,16 @@ export const loadMembership: RequestHandler = async (req, _res, next) => {
   const membership = await createIdentityRepository(req.db).findMembership(
     req.auth.userId,
     orgId,
+    portalType,
   );
-  // Same 403 whether the org doesn't exist or the caller just isn't a member —
-  // don't reveal which (no org enumeration).
+  // Same 403 whether the org doesn't exist, the caller isn't a member, or they're
+  // only on the *other* portal — don't reveal which (no org or face enumeration).
   if (!membership) throw createError(403, 'Not a member of this organization');
 
   req.membership = {
     membershipId: membership.id,
     orgId: membership.orgId,
+    portalType: membership.portalType,
     role: membership.role,
   };
   next();

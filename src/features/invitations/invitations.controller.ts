@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import { portalOf } from '../../middleware/portal.js';
 import { createInvitationsRepository } from './invitations.repository.js';
 import { createInvitationsService } from './invitations.service.js';
 import type {
@@ -39,13 +40,15 @@ export const invitationsController = {
     res.json(await service(req).preview(req.params.token));
   },
 
-  // Existing user: authenticate ran, so req.auth is set.
+  // Existing user: authenticate ran, so req.auth is set. The tree this arrived on
+  // decides which face they join — the invitation records none.
   accept: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth) throw createError(401, 'Not authenticated');
-    const result = await service(req).acceptExisting(req.params.token, {
-      userId: req.auth.userId,
-      email: req.auth.email,
-    });
+    const result = await service(req).acceptExisting(
+      req.params.token,
+      { userId: req.auth.userId, email: req.auth.email },
+      portalOf(req),
+    );
     res.json(result);
   },
 
@@ -56,6 +59,6 @@ export const invitationsController = {
 
   confirm: async (req: Request, res: Response): Promise<void> => {
     const data: InvitationConfirmInput = req.body;
-    res.json(await service(req).confirm(req.params.token, data));
+    res.json(await service(req).confirm(req.params.token, data, portalOf(req)));
   },
 };

@@ -41,7 +41,9 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
 
   /**
    * Register an email/password user in Cognito, create their organization, and
-   * make them its owner — all mirrored into our DB. The org name must be unique.
+   * make them the owner of it *on the portal they signed up through* — all
+   * mirrored into our DB. The org name must be unique.
+   *
    */
   const signup = async (input: SignupInput): Promise<SignupResult> => {
     const orgSlug = slugify(input.orgName);
@@ -53,6 +55,9 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
 
     // Reject a taken org name before creating the Cognito user, so a normal
     // "name already exists" never orphans a Cognito identity.
+    // Rejects even when the existing org has no membership on *this* portal, so a
+    // customer org can't add a vendor face by signing up. Deliberate for now —
+    // joining needs the first-owner rule and notifications (docs/14 D2).
     const existingOrg = await repo.findOrgBySlug(orgSlug);
     if (existingOrg) {
       throw createError(409, 'An organization with this name already exists', {
@@ -72,6 +77,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
       fullName: input.fullName,
       orgName: input.orgName,
       orgSlug,
+      portalType: input.portalType,
     });
 
     return {
@@ -79,6 +85,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
       cognitoSub,
       email: user.email,
       orgId: org.id,
+      portalType: membership.portalType,
       role: membership.role,
       confirmed: false,
     };
