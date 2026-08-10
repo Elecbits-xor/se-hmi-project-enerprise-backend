@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   char,
@@ -9,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { DEFAULT_PAYMENT_CURRENCY } from '../../shared/constants/constants.js';
@@ -75,6 +77,12 @@ export const orders = pgTable(
   (t) => [
     index('idx_orders_org').on(t.orgId),
     index('idx_orders_project').on(t.projectId),
+    // At most one LIVE order per project — a project can't be ordered again while it still
+    // has an order that isn't cancelled/expired. The checkout service 409s first; this is
+    // the structural backstop that also closes the concurrent-checkout race.
+    uniqueIndex('uq_active_order_per_project')
+      .on(t.projectId)
+      .where(sql`${t.status} not in ('cancelled', 'expired')`),
   ],
 );
 
