@@ -9,9 +9,10 @@ import { checkoutSchema, verifyPaymentSchema } from './payment.schema.js';
 /**
  * Payment routes (mounted at /api/v1/orgs/:orgId/payments).
  *
- *   POST /checkout   create an order + PI and the provider order for the first part
- *   POST /verify     verify the browser success callback (signature) — optimistic
- *   GET  /:id        poll a payment's status
+ *   POST /checkout            create an order + PI and the provider order for the first part
+ *   POST /verify             verify the browser success callback (signature) — optimistic
+ *   GET  /project/:projectId a project's whole payment summary (checkout gate)
+ *   GET  /:id                poll a payment's status
  *
  * Protected: the caller must present a valid access token and be a member of the org in
  * the path. The webhook is deliberately NOT here — it is public and provider-signed (see
@@ -29,4 +30,6 @@ paymentRoutes.post(
   validateBody(verifyPaymentSchema),
   paymentController.verify,
 );
+// More specific path first so it isn't shadowed by the single-segment /:id route.
+paymentRoutes.get('/project/:projectId', paymentController.getProjectPaymentSummary);
 paymentRoutes.get('/:id', paymentController.getPayment);

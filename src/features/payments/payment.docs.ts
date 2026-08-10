@@ -5,6 +5,7 @@ import {
   checkoutResponseSchema,
   checkoutSchema,
   paymentStatusSchema,
+  projectPaymentSummarySchema,
   verifyPaymentSchema,
 } from './payment.schema.js';
 
@@ -69,6 +70,28 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of the org'),
       404: errorResponse('Payment not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/orgs/{orgId}/payments/project/{projectId}',
+    tags: ['Payments'],
+    summary: "A project's whole payment summary (order, paid/due, installments)",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        orgId: z.string().uuid(),
+        projectId: z.string().uuid(),
+      }),
+    },
+    responses: {
+      200: jsonResponse('Project payment summary', projectPaymentSummarySchema),
+      400: errorResponse('Invalid organization or project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Project not found'),
       default: errorResponse('Unexpected error'),
     },
   });

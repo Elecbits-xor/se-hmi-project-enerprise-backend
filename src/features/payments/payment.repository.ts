@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   paymentEvents,
@@ -47,6 +47,14 @@ export const createPaymentRepository = (db: DbClient) => ({
       .limit(1);
     return rows[0];
   },
+
+  /** All payments for an order, newest first (the per-project payment history). */
+  findByOrder: async (orderId: string): Promise<PaymentRow[]> =>
+    db.orm
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, orderId))
+      .orderBy(desc(payments.createdAt)),
 
   findByProviderOrderId: async (
     providerOrderId: string,

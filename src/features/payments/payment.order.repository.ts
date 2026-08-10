@@ -145,6 +145,14 @@ export const createOrderRepository = (db: DbClient) => ({
     return row;
   },
 
+  /** An order's installments in schedule order (the per-project payment breakdown). */
+  listInstallments: async (orderId: string): Promise<OrderInstallmentRow[]> =>
+    db.orm
+      .select()
+      .from(orderInstallments)
+      .where(eq(orderInstallments.orderId, orderId))
+      .orderBy(asc(orderInstallments.sequence)),
+
   /** All billing lines of an order (for fulfilment dispatch). */
   findItems: async (orderId: string): Promise<OrderItemRow[]> =>
     db.orm.select().from(orderItems).where(eq(orderItems.orderId, orderId)),

@@ -1,8 +1,14 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
-import { toPaymentStatusDto } from './payment.dto.js';
+import type { ProjectsRepository } from '../projects/projects.repository.js';
+import { toPaymentStatusDto, toProjectPaymentSummary } from './payment.dto.js';
+import type { OrderRepository } from './payment.order.repository.js';
 import type { PaymentRepository } from './payment.repository.js';
-import type { PaymentStatusDto, VerifyPaymentInput } from './payment.schema.js';
+import type {
+  PaymentStatusDto,
+  ProjectPaymentSummaryDto,
+  VerifyPaymentInput,
+} from './payment.schema.js';
 import type { SettlementRepository } from './payment.settlement.repository.js';
 import type { PaymentProvider, ProviderPayment } from './providers/index.js';
 
@@ -18,8 +24,10 @@ export const createPaymentService = (deps: {
   provider: PaymentProvider;
   repo: PaymentRepository;
   settlement: SettlementRepository;
+  orderRepo: OrderRepository;
+  projects: ProjectsRepository;
 }) => {
-  const { provider, repo, settlement } = deps;
+  const { provider, repo, settlement, orderRepo, projects } = deps;
 
   const verifyCallback = async (
     orgId: string,
@@ -79,7 +87,30 @@ export const createPaymentService = (deps: {
     return toPaymentStatusDto(payment);
   };
 
-  return { verifyCallback, getPayment };
+  /**
+   * The whole payment picture for a project: its live order (if any), paid/due split, and
+   * the installment + payment breakdown. Feeds the "proceed to checkout" gate (hasOrder /
+   * isFullyPaid) and a per-project payments view. `order` is null when the project has no
+   * live order — never checked out, or its only order was cancelled/expired.
+   */
+  const getProjectPaymentSummary = async (
+    orgId: string,
+    projectId: string,
+  ): Promise<ProjectPaymentSummaryDto> => {
+    // 404 on a project that isn't the caller's — don't leak existence across tenants.
+    if (!(await projects.findById(orgId, projectId))) {
+      throw createError(404, 'Project not found');
+    }
+    const order = await orderRepo.findActiveByProject(orgId, projectId);
+    if (!order) return toProjectPaymentSummary(projectId, null);
+    const [installments, payments] = await Promise.all([
+      orderRepo.listInstallments(order.id),
+      repo.findByOrder(order.id),
+    ]);
+    return toProjectPaymentSummary(projectId, { order, installments, payments });
+  };
+
+  return { verifyCallback, getPayment, getProjectPaymentSummary };
 };
 
 export type PaymentService = ReturnType<typeof createPaymentService>;
