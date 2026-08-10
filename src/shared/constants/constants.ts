@@ -281,9 +281,9 @@ export const LINE_TYPES = [
 ] as const;
 export type LineType = (typeof LINE_TYPES)[number];
 
-// The services a line/order can be for. Only component sourcing today; a new service is a
-// migrated addition AND must register its checkout + fulfilment handlers.
-export const SERVICE_TYPES = ['component_sourcing'] as const;
+// The services a line/order can be for. A new service is a migrated addition AND must
+// register its checkout (+ fulfilment) handlers in checkout.registry.ts.
+export const SERVICE_TYPES = ['component_sourcing', 'pcb_assembly'] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
 // --- PAYMENTS PHASE 2 (invoices / receipts / refunds) — re-enable later ---

@@ -122,6 +122,7 @@ export const createCheckoutService = (deps: {
       const contributor = getContributor(seg.serviceType);
       const built = await contributor.buildItems({
         orgId: ctx.orgId,
+        projectId: input.projectId,
         payload: seg.payload,
       });
       items.push(...built);
