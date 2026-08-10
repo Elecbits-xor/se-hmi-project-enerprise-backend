@@ -12,7 +12,8 @@ import { z } from '../../shared/zod.js';
  */
 export const checkoutSchema = z
   .object({
-    projectId: z.string().uuid().optional(),
+    // Every order belongs to a project — required.
+    projectId: z.string().uuid(),
     billingProfileId: z.string().uuid(),
     shippingAddressId: z.string().uuid().optional(),
     // Client-supplied idempotency key: a stable id the frontend reuses across retries of

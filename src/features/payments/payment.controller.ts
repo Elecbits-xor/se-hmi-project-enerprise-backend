@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
+import { createProjectsRepository } from '../projects/projects.repository.js';
 import { getCheckoutContributor } from './checkout.registry.js';
 import { createCheckoutService } from './payment.checkout.service.js';
 import { createOrderRepository } from './payment.order.repository.js';
@@ -24,6 +25,7 @@ const checkoutService = (req: Request) =>
     provider,
     getContributor: (type) => getCheckoutContributor(req.db, type),
     billing: createBillingRepository(req.db),
+    projects: createProjectsRepository(req.db),
     orderRepo: createOrderRepository(req.db),
     paymentRepo: createPaymentRepository(req.db),
   });

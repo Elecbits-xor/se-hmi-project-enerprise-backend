@@ -39,6 +39,17 @@ export interface AllProjectPage {
 }
 
 export const createProjectsRepository = (db: DbClient) => ({
+  /** Whether a project of any kind exists in the org — used to validate a foreign id
+   *  (e.g. a checkout's projectId) belongs to the caller before it's referenced. */
+  findById: async (orgId: string, id: string): Promise<{ id: string } | undefined> => {
+    const rows = await db.orm
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, id), eq(projects.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
   /**
    * A page of component-sourcing projects for an org, newest first. Scoped by org_id
    * (tenant isolation), and returns the total so the caller can build the page

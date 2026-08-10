@@ -8,6 +8,7 @@ import {
 } from '../../shared/constants/constants.js';
 import type { ServiceType } from '../../shared/constants/constants.js';
 import type { BillingRepository } from '../billing/billing.repository.js';
+import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { CheckoutContributor, OrderItemDraft } from './checkout.types.js';
 import {
   type InstallmentDraft,
@@ -86,10 +87,11 @@ export const createCheckoutService = (deps: {
   provider: PaymentProvider;
   getContributor: (type: ServiceType) => CheckoutContributor;
   billing: BillingRepository;
+  projects: ProjectsRepository;
   orderRepo: OrderRepository;
   paymentRepo: PaymentRepository;
 }) => {
-  const { provider, getContributor, billing, orderRepo, paymentRepo } = deps;
+  const { provider, getContributor, billing, projects, orderRepo, paymentRepo } = deps;
 
   const createCheckout = async (
     ctx: { orgId: string; membershipId: string },
@@ -106,6 +108,12 @@ export const createCheckoutService = (deps: {
     if (idempotencyKey) {
       const existing = await paymentRepo.findByIdempotencyKey(idempotencyKey);
       if (existing && existing.orgId === ctx.orgId) return toCheckoutResponse(existing);
+    }
+
+    // The order must attach to a project the caller's org owns (the FK alone only checks
+    // the project exists, not that it's this org's).
+    if (!(await projects.findById(ctx.orgId, input.projectId))) {
+      throw createError(404, 'Project not found');
     }
 
     // 1. Build billing lines from every segment via its service's contributor.
