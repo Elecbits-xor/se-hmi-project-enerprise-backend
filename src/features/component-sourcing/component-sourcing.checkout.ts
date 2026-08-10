@@ -25,19 +25,17 @@ import { createCsCheckoutRepository } from './component-sourcing.checkout.reposi
  * offer cache can't alter what was billed.
  */
 
-/** This service's slice of the checkout payload (validated here, not by the core). */
+/** This service's slice of the checkout payload (validated here, not by the core). The
+ *  chosen offer ids are enough — an offer already carries its quote line. */
 const csCheckoutPayloadSchema = z.object({
-  lines: z
-    .array(z.object({ bomQuoteLineId: z.string().uuid(), offerId: z.string().uuid() }))
+  offerIds: z
+    .array(z.string().uuid())
     .min(1)
     .max(MAX_CHECKOUT_LINES)
-    // Reject duplicates — the same line or offer must not be billed twice in one checkout.
-    .refine(
-      (lines) =>
-        new Set(lines.map((l) => l.bomQuoteLineId)).size === lines.length &&
-        new Set(lines.map((l) => l.offerId)).size === lines.length,
-      { message: 'Duplicate line or offer in checkout' },
-    ),
+    // Reject duplicates — the same offer must not be billed twice in one checkout.
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: 'Duplicate offer in checkout',
+    }),
 });
 
 /** A price (decimal string in the offer's currency) × its FX rate -> integer minor units of
@@ -49,18 +47,15 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
   const repo = createCsCheckoutRepository(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
-    const { lines } = csCheckoutPayloadSchema.parse(ctx.payload);
+    const { offerIds } = csCheckoutPayloadSchema.parse(ctx.payload);
 
-    const offers = await repo.findOffers(
-      ctx.orgId,
-      lines.map((l) => l.offerId),
-    );
+    const offers = await repo.findOffers(ctx.orgId, offerIds);
     const byId = new Map(offers.map((o) => [o.offerId, o]));
 
-    return lines.map(({ bomQuoteLineId, offerId }) => {
+    return offerIds.map((offerId) => {
       const offer = byId.get(offerId);
-      if (!offer || offer.quoteLineId !== bomQuoteLineId) {
-        throw createError(404, `Offer ${offerId} not found for this line`, {
+      if (!offer) {
+        throw createError(404, `Offer ${offerId} not found`, {
           code: 'CHECKOUT_OFFER_NOT_FOUND',
         });
       }
