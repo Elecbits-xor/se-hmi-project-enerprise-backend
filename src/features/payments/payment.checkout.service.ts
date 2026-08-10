@@ -117,11 +117,18 @@ export const createCheckoutService = (deps: {
     }
 
     // A project can have only one LIVE order — reject a duplicate checkout with a clean
-    // 409. The DB's uq_active_order_per_project index is the backstop against the race.
-    if (await orderRepo.findActiveByProject(ctx.orgId, input.projectId)) {
-      throw createError(409, 'This project already has an active order', {
-        code: 'PROJECT_ALREADY_ORDERED',
-      });
+    // 409 that carries the existing order's actual status (awaiting_payment / partially_paid
+    // / paid / …) so the client can act on it. The DB's uq_active_order_per_project index is
+    // the backstop against the race.
+    const activeOrder = await orderRepo.findActiveByProject(ctx.orgId, input.projectId);
+    if (activeOrder) {
+      throw createError(
+        409,
+        `This project already has an order (${activeOrder.status})`,
+        {
+          code: 'PROJECT_ALREADY_ORDERED',
+        },
+      );
     }
 
     // 1. Build billing lines from every segment via its service's contributor.
