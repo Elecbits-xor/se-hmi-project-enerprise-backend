@@ -150,7 +150,6 @@ export const createProjectsRepository = (db: DbClient) => ({
     const createdBy = sql<
       string | null
     >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId})`;
-    const updatedAt = sql<Date>`coalesce(${csProjects.updatedAt}, ${assemblyProjects.updatedAt})`;
 
     // org scope always; a search matches the coalesced name OR description of whichever
     // detail table this project lives in.
@@ -171,7 +170,7 @@ export const createProjectsRepository = (db: DbClient) => ({
           description,
           createdByMembershipId: createdBy,
           createdAt: projects.createdAt,
-          updatedAt,
+          updatedAt: projects.updatedAt,
         })
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
