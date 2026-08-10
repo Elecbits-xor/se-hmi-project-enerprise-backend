@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "uq_active_order_per_project" ON "orders" USING btree ("project_id") WHERE "orders"."status" not in ('cancelled', 'expired');

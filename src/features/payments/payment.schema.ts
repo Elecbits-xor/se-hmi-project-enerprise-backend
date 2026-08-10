@@ -1,4 +1,6 @@
 import {
+  INSTALLMENT_STATUSES,
+  ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
   SERVICE_TYPES,
@@ -12,7 +14,8 @@ import { z } from '../../shared/zod.js';
  */
 export const checkoutSchema = z
   .object({
-    projectId: z.string().uuid().optional(),
+    // Every order belongs to a project — required.
+    projectId: z.string().uuid(),
     billingProfileId: z.string().uuid(),
     shippingAddressId: z.string().uuid().optional(),
     // Client-supplied idempotency key: a stable id the frontend reuses across retries of
@@ -94,3 +97,52 @@ export const paymentStatusSchema = z
   .openapi('PaymentStatus');
 
 export type PaymentStatusDto = z.infer<typeof paymentStatusSchema>;
+
+/**
+ * A project's payment picture in one call (for the "proceed to checkout" gate and a
+ * per-project payments view): whether the project has a live order, how much of it is
+ * paid, and the installment/payment breakdown. `order` is null when the project has no
+ * live order (never checked out, or its only order was cancelled/expired).
+ */
+export const projectPaymentSummarySchema = z
+  .object({
+    projectId: z.string().uuid(),
+    hasOrder: z.boolean(),
+    order: z
+      .object({
+        id: z.string().uuid(),
+        orderNumber: z.string(),
+        status: z.enum(ORDER_STATUSES),
+        currency: z.string(),
+        totalAmount: z.number().int(), // minor units
+        amountPaid: z.number().int(),
+        amountDue: z.number().int(), // max(total - paid, 0)
+        isFullyPaid: z.boolean(),
+        expiresAt: z.string().nullable(),
+        createdAt: z.string(),
+      })
+      .nullable(),
+    installments: z.array(
+      z.object({
+        id: z.string().uuid(),
+        sequence: z.number().int(),
+        label: z.string().nullable(),
+        amount: z.number().int(),
+        status: z.enum(INSTALLMENT_STATUSES),
+        dueDate: z.string().nullable(),
+      }),
+    ),
+    payments: z.array(
+      z.object({
+        id: z.string().uuid(),
+        installmentId: z.string().uuid(),
+        status: z.enum(PAYMENT_STATUSES),
+        amount: z.number().int(),
+        method: z.string().nullable(),
+        createdAt: z.string(),
+      }),
+    ),
+  })
+  .openapi('ProjectPaymentSummary');
+
+export type ProjectPaymentSummaryDto = z.infer<typeof projectPaymentSummarySchema>;

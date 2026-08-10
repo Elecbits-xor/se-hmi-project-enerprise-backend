@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
+import { createProjectsRepository } from '../projects/projects.repository.js';
 import { getCheckoutContributor } from './checkout.registry.js';
 import { createCheckoutService } from './payment.checkout.service.js';
 import { createOrderRepository } from './payment.order.repository.js';
@@ -24,6 +25,7 @@ const checkoutService = (req: Request) =>
     provider,
     getContributor: (type) => getCheckoutContributor(req.db, type),
     billing: createBillingRepository(req.db),
+    projects: createProjectsRepository(req.db),
     orderRepo: createOrderRepository(req.db),
     paymentRepo: createPaymentRepository(req.db),
   });
@@ -33,6 +35,8 @@ const paymentService = (req: Request) =>
     provider,
     repo: createPaymentRepository(req.db),
     settlement: createSettlementRepository(req.db),
+    orderRepo: createOrderRepository(req.db),
+    projects: createProjectsRepository(req.db),
   });
 
 export const paymentController = {
@@ -65,5 +69,17 @@ export const paymentController = {
     if (!isUuid(id)) throw createError(400, 'Invalid payment id');
 
     res.json(await paymentService(req).getPayment(req.membership.orgId, id));
+  },
+
+  /** The whole payment summary for a project (drives the checkout gate). */
+  getProjectPaymentSummary: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(
+      await paymentService(req).getProjectPaymentSummary(req.membership.orgId, projectId),
+    );
   },
 };

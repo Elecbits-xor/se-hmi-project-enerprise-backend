@@ -1,4 +1,4 @@
-import { and, asc, eq, lt } from 'drizzle-orm';
+import { and, asc, eq, lt, notInArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   orderInstallments,
@@ -145,6 +145,14 @@ export const createOrderRepository = (db: DbClient) => ({
     return row;
   },
 
+  /** An order's installments in schedule order (the per-project payment breakdown). */
+  listInstallments: async (orderId: string): Promise<OrderInstallmentRow[]> =>
+    db.orm
+      .select()
+      .from(orderInstallments)
+      .where(eq(orderInstallments.orderId, orderId))
+      .orderBy(asc(orderInstallments.sequence)),
+
   /** All billing lines of an order (for fulfilment dispatch). */
   findItems: async (orderId: string): Promise<OrderItemRow[]> =>
     db.orm.select().from(orderItems).where(eq(orderItems.orderId, orderId)),
@@ -155,6 +163,26 @@ export const createOrderRepository = (db: DbClient) => ({
       .select()
       .from(orders)
       .where(and(eq(orders.id, id), eq(orders.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** A LIVE order for a project (status not cancelled/expired), if any — the checkout
+   *  guard against ordering the same project twice (mirrors uq_active_order_per_project). */
+  findActiveByProject: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<OrderRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(
+        and(
+          eq(orders.orgId, orgId),
+          eq(orders.projectId, projectId),
+          notInArray(orders.status, ['cancelled', 'expired']),
+        ),
+      )
       .limit(1);
     return rows[0];
   },

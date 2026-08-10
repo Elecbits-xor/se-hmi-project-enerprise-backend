@@ -1,5 +1,6 @@
 import type { DbClient } from '../../db/client.js';
 import type { ServiceType } from '../../shared/constants/constants.js';
+import { createAssemblyCheckoutContributor } from '../assembly/assembly.checkout.js';
 import {
   createCsCheckoutContributor,
   // createCsFulfilmentHandler, // PHASE 2 (fulfilment)
@@ -16,6 +17,7 @@ import type { CheckoutContributor } from './checkout.types.js';
 const CHECKOUT_CONTRIBUTORS: Record<ServiceType, (db: DbClient) => CheckoutContributor> =
   {
     component_sourcing: createCsCheckoutContributor,
+    pcb_assembly: createAssemblyCheckoutContributor,
   };
 
 // --- PAYMENTS PHASE 2 (fulfilment) — re-enable later ---

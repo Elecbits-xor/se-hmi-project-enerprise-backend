@@ -18,11 +18,14 @@ export type OrderItemDraft = Omit<
   'id' | 'orderId' | 'installmentId' | 'createdAt'
 >;
 
-/** What a contributor needs. `payload` is this service's already-parsed segment payload;
- *  the contributor narrows it with its own Zod schema. The contributor is already built
- *  with the request/tx-scoped db (see the registry), so the db isn't passed again here. */
+/** What a contributor needs. `projectId` is the order's project (required on every
+ *  checkout, org-validated by the core), so a service that IS a project (e.g. assembly)
+ *  needs no payload. `payload` is this service's own segment payload, which the contributor
+ *  narrows with its own Zod schema. The contributor is already built with the request/tx
+ *  db (see the registry), so the db isn't passed again here. */
 export interface CheckoutContext {
   orgId: string;
+  projectId: string;
   payload: unknown;
 }
 

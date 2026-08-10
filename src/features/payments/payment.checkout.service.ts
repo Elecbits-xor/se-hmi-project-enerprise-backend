@@ -8,6 +8,7 @@ import {
 } from '../../shared/constants/constants.js';
 import type { ServiceType } from '../../shared/constants/constants.js';
 import type { BillingRepository } from '../billing/billing.repository.js';
+import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { CheckoutContributor, OrderItemDraft } from './checkout.types.js';
 import {
   type InstallmentDraft,
@@ -86,10 +87,11 @@ export const createCheckoutService = (deps: {
   provider: PaymentProvider;
   getContributor: (type: ServiceType) => CheckoutContributor;
   billing: BillingRepository;
+  projects: ProjectsRepository;
   orderRepo: OrderRepository;
   paymentRepo: PaymentRepository;
 }) => {
-  const { provider, getContributor, billing, orderRepo, paymentRepo } = deps;
+  const { provider, getContributor, billing, projects, orderRepo, paymentRepo } = deps;
 
   const createCheckout = async (
     ctx: { orgId: string; membershipId: string },
@@ -108,12 +110,34 @@ export const createCheckoutService = (deps: {
       if (existing && existing.orgId === ctx.orgId) return toCheckoutResponse(existing);
     }
 
+    // The order must attach to a project the caller's org owns (the FK alone only checks
+    // the project exists, not that it's this org's).
+    if (!(await projects.findById(ctx.orgId, input.projectId))) {
+      throw createError(404, 'Project not found');
+    }
+
+    // A project can have only one LIVE order — reject a duplicate checkout with a clean
+    // 409 that carries the existing order's actual status (awaiting_payment / partially_paid
+    // / paid / …) so the client can act on it. The DB's uq_active_order_per_project index is
+    // the backstop against the race.
+    const activeOrder = await orderRepo.findActiveByProject(ctx.orgId, input.projectId);
+    if (activeOrder) {
+      throw createError(
+        409,
+        `This project already has an order (${activeOrder.status})`,
+        {
+          code: 'PROJECT_ALREADY_ORDERED',
+        },
+      );
+    }
+
     // 1. Build billing lines from every segment via its service's contributor.
     const items: OrderItemDraft[] = [];
     for (const seg of input.segments) {
       const contributor = getContributor(seg.serviceType);
       const built = await contributor.buildItems({
         orgId: ctx.orgId,
+        projectId: input.projectId,
         payload: seg.payload,
       });
       items.push(...built);
