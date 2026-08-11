@@ -5,12 +5,15 @@ import { withPortal } from '../../middleware/portal.js';
  * Composition root for the **vendor portal** — `/api/v1/vendor`.
  *
  * PLACEHOLDER: nothing is mounted, so everything here 404s apart from the stub
- * below. Vendor signup already works (`portalType: 'vendor'`), so vendor orgs and
- * memberships resolve today — only the surface is missing.
+ * below. That now includes signup — it takes its portal from `portalOf(req)`, so a
+ * vendor org can only be created once `/auth` is mounted here. There is no body
+ * field to ask for a vendor face from the customer tree.
  *
  * When it's built, most of it is mounting the shared routers the customer tree
  * already uses (see customer/index.ts): `withPortal('vendor')` first, then
- * `/auth`, `/me`, then an `/orgs/:orgId` router with `mergeParams: true`.
+ * `/auth`, `/me`, then an `/orgs/:orgId` router with `mergeParams: true`. Mounting
+ * `/auth` is what re-opens vendor signup, and it needs the vendor paths registered
+ * in `auth.docs.ts` alongside it.
  *
  * What must NOT be copied wholesale is the org-scoped feature list. Those tables
  * are scoped by `org_id` alone, so mounting them here would let a vendor-side

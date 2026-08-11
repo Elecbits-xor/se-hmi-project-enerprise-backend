@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { portalOf } from '../../middleware/portal.js';
 import { bearerToken } from '../../shared/helpers/helpers.js';
 import { createAuthRepository } from './auth.repository.js';
 import type {
@@ -26,9 +27,11 @@ const service = (req: Request) =>
   createAuthService({ repo: createAuthRepository(req.db) });
 
 export const authController = {
+  // The tree this arrived on decides which face the new org gets — the body says
+  // nothing about it.
   signup: async (req: Request, res: Response): Promise<void> => {
     const data: SignupInput = req.body;
-    const result = await service(req).signup(data);
+    const result = await service(req).signup(data, portalOf(req));
     res.status(201).json(result);
   },
 

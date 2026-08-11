@@ -15,8 +15,10 @@ export const signupSchema = z.object({
   fullName: z.string().trim().min(1).max(200),
   // The signer's organization name. A new org is created and they become its owner.
   orgName: z.string().trim().min(1).max(200),
-  // The front door they're signing up through — the face of the org they own.
-  portalType: z.enum(PORTAL_TYPES),
+  // No portalType: the front door is the tree this request arrived on, read with
+  // portalOf(req) like every other portal-aware handler. That is also what keeps
+  // 'platform' out of reach — a client has no field left to ask for a portal, so
+  // the mount list decides, and the platform tree mounts no auth.
 });
 
 export const confirmSchema = z.object({

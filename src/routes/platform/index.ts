@@ -10,11 +10,12 @@ import { withPortal } from '../../middleware/portal.js';
  * the path. That asymmetry is the main reason portal is a path prefix at all — a
  * header would have had nowhere to put them (docs/14 D1).
  *
- * ⚠️ `portalType` is a plain `PORTAL_TYPES` enum on the signup body, so signing up
- * with `portalType: 'platform'` SUCCEEDS today. It's inert — `loadMembership` has no
- * god-mode branch and nothing is mounted here — but it stops being inert the moment
- * that branch exists. Gate god-mode on `organizations.is_platform_owner` (the XOR
- * org), never on `portal_type = 'platform'` alone.
+ * A platform membership cannot be self-served: signup reads its portal from
+ * `portalOf(req)` and no auth router is mounted on this tree, so 'platform' is
+ * unreachable by construction rather than by a validation rule. Keep it that way —
+ * mounting `authRoutes` here would hand anyone a god-mode-shaped org. When god-mode
+ * lands, gate it on `organizations.is_platform_owner` (the XOR org), never on
+ * `portal_type = 'platform'` alone.
  *
  * What lands here: `is_platform_owner`, the god-mode branch, `GET /orgs`, the act-as
  * tree, and the `audit_log` those acts require.
