@@ -7,7 +7,7 @@ import {
   unique,
   index,
 } from 'drizzle-orm/pg-core';
-import { roleType } from './enums.js';
+import { portalType, roleType } from './enums.js';
 import { DEFAULT_ROLE } from '../../shared/constants/constants.js';
 
 // organizations — one row per company; the tenant boundary.
@@ -32,7 +32,9 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-// memberships — user ↔ org ↔ portal ↔ role. The core of the model.
+// memberships — user ↔ org ↔ portal_type ↔ role. The core of the model.
+// portal_type lives here, not on the org: that's what lets one company buy and sell
+// at once — two rows, two faces, two independent roles.
 export const memberships = pgTable(
   'memberships',
   {
@@ -43,13 +45,17 @@ export const memberships = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
+    portalType: portalType('portal_type').notNull(),
     role: roleType('role').notNull().default(DEFAULT_ROLE),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('memberships_user_org_uq').on(t.userId, t.orgId),
-    index('idx_memberships_org').on(t.orgId),
+    // One per face, not per org. Every ON CONFLICT here must name all three columns
+    // or Postgres matches no constraint.
+    unique('memberships_user_org_portal_uq').on(t.userId, t.orgId, t.portalType),
+    // Serves "the customer-side admins of org X".
+    index('idx_memberships_org_portal').on(t.orgId, t.portalType),
     index('idx_memberships_user').on(t.userId),
   ],
 );

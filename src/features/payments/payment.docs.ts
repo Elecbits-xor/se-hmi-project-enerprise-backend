@@ -13,7 +13,7 @@ import {
 export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/payments/checkout',
+    path: '/customer/orgs/{orgId}/payments/checkout',
     tags: ['Payments'],
     summary: 'Start a checkout (create order + proforma invoice + provider order)',
     security: [{ bearerAuth: [] }],
@@ -37,7 +37,7 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/payments/verify',
+    path: '/customer/orgs/{orgId}/payments/verify',
     tags: ['Payments'],
     summary: 'Verify the browser success callback (signature) — optimistic',
     security: [{ bearerAuth: [] }],
@@ -57,7 +57,7 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/payments/{id}',
+    path: '/customer/orgs/{orgId}/payments/{id}',
     tags: ['Payments'],
     summary: "Poll a payment's status",
     security: [{ bearerAuth: [] }],

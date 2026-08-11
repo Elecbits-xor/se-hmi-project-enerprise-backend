@@ -7,7 +7,7 @@ import { bomFileSchema, updateBomSchema } from './bom.schema.js';
 export const registerBomDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/bom-files/{id}',
+    path: '/customer/orgs/{orgId}/bom-files/{id}',
     tags: ['BOM'],
     summary: 'Get a BOM file and its parsed JSON',
     security: [{ bearerAuth: [] }],
@@ -26,7 +26,7 @@ export const registerBomDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'patch',
-    path: '/orgs/{orgId}/bom-files/{id}',
+    path: '/customer/orgs/{orgId}/bom-files/{id}',
     tags: ['BOM'],
     summary: 'Save the client-edited BOM (updated_bom)',
     security: [{ bearerAuth: [] }],

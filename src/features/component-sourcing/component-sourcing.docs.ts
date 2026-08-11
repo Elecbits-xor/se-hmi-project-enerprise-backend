@@ -13,7 +13,7 @@ import {
 export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/component-sourcing/projects',
+    path: '/customer/orgs/{orgId}/component-sourcing/projects',
     tags: ['Component Sourcing'],
     summary: 'Create a project from an uploaded BOM',
     security: [{ bearerAuth: [] }],
@@ -33,7 +33,7 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/component-sourcing/projects/{id}',
+    path: '/customer/orgs/{orgId}/component-sourcing/projects/{id}',
     tags: ['Component Sourcing'],
     summary: 'Get a project',
     security: [{ bearerAuth: [] }],
@@ -52,7 +52,7 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/component-sourcing/bom-files/{bomFileId}/quotations',
+    path: '/customer/orgs/{orgId}/component-sourcing/bom-files/{bomFileId}/quotations',
     tags: ['Component Sourcing'],
     summary: "Poll a BOM file's quotations (progress + per-provider offers per line)",
     security: [{ bearerAuth: [] }],
@@ -70,7 +70,7 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
 
   registry.registerPath({
     method: 'patch',
-    path: '/orgs/{orgId}/component-sourcing/lines/{lineId}/selected-offer',
+    path: '/customer/orgs/{orgId}/component-sourcing/lines/{lineId}/selected-offer',
     tags: ['Component Sourcing'],
     summary: "Manually select (or clear) a line's chosen offer",
     security: [{ bearerAuth: [] }],

@@ -20,7 +20,7 @@ import {
 export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
-    path: '/auth/signup',
+    path: '/customer/auth/signup',
     tags: ['Auth'],
     summary: 'Sign up and create an organization',
     request: { body: jsonBody(signupSchema) },
@@ -36,7 +36,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/confirm',
+    path: '/customer/auth/confirm',
     tags: ['Auth'],
     summary: 'Confirm signup with the emailed code',
     request: { body: jsonBody(confirmSchema) },
@@ -50,7 +50,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/resend-code',
+    path: '/customer/auth/resend-code',
     tags: ['Auth'],
     summary: 'Resend the signup confirmation code',
     request: { body: jsonBody(resendCodeSchema) },
@@ -64,7 +64,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/forgot-password',
+    path: '/customer/auth/forgot-password',
     tags: ['Auth'],
     summary: 'Start a password reset (emails a reset code)',
     request: { body: jsonBody(forgotPasswordSchema) },
@@ -78,7 +78,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/reset-password',
+    path: '/customer/auth/reset-password',
     tags: ['Auth'],
     summary: 'Complete a password reset with the emailed code',
     request: { body: jsonBody(resetPasswordSchema) },
@@ -92,7 +92,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/login',
+    path: '/customer/auth/login',
     tags: ['Auth'],
     summary: 'Log in for Cognito tokens',
     request: { body: jsonBody(loginSchema) },
@@ -108,7 +108,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/refresh',
+    path: '/customer/auth/refresh',
     tags: ['Auth'],
     summary: 'Exchange a refresh token for new tokens',
     request: { body: jsonBody(refreshSchema) },
@@ -123,7 +123,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/logout',
+    path: '/customer/auth/logout',
     tags: ['Auth'],
     summary: 'Global sign-out (revokes refresh tokens)',
     security: [{ bearerAuth: [] }],
@@ -136,7 +136,7 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/auth/change-password',
+    path: '/customer/auth/change-password',
     tags: ['Auth'],
     summary: 'Change password (authenticated, with current password)',
     security: [{ bearerAuth: [] }],

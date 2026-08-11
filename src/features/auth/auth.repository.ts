@@ -7,7 +7,7 @@ import {
   organizations,
   users,
 } from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
+import { ELECBITS_ORG_SLUG, type PortalType } from '../../shared/constants/constants.js';
 
 /**
  * Auth data access — the only place the auth module touches the database, and
@@ -33,8 +33,9 @@ export const createAuthRepository = (db: DbClient) => ({
 
   /**
    * Provision a brand-new signup atomically: create the organization, mirror the
-   * Cognito identity into `users`, and make the signer the org `owner`. All three
-   * writes run in one transaction, so any failure rolls them all back.
+   * Cognito identity into `users`, and make the signer the `owner` of that org on
+   * the portal they signed up through. All the writes run in one transaction, so
+   * any failure rolls them all back.
    *
    * The org slug is unique — a clash means the name is already taken, so we throw
    * 409. (The service also checks up front; this guards the rare concurrent race.)
@@ -45,6 +46,7 @@ export const createAuthRepository = (db: DbClient) => ({
     fullName?: string;
     orgName: string;
     orgSlug: string;
+    portalType: PortalType;
   }): Promise<{ user: UserRow; org: OrgRow; membership: MembershipRow }> =>
     db.transaction(async (tx) => {
       const [org] = await tx.orm
@@ -72,26 +74,34 @@ export const createAuthRepository = (db: DbClient) => ({
         })
         .returning();
 
-      // First member of a brand-new org is its owner.
+      // First member of a brand-new org is the owner of the face they created.
       const [membership] = await tx.orm
         .insert(memberships)
-        .values({ userId: user.id, orgId: org.id, role: 'owner' })
+        .values({
+          userId: user.id,
+          orgId: org.id,
+          portalType: input.portalType,
+          role: 'owner',
+        })
         .returning();
 
-      // Auto-connect the new org as a customer of the platform org (elecbits) —
-      // elecbits is the vendor. Best-effort: if elecbits isn't seeded, skip it.
-      const [elecbits] = await tx.orm
-        .select({ id: organizations.id })
-        .from(organizations)
-        .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
-        .limit(1);
-      if (elecbits && elecbits.id !== org.id) {
-        await tx.orm
-          .insert(orgRelationships)
-          .values({ customerOrgId: org.id, vendorOrgId: elecbits.id, status: 'active' })
-          .onConflictDoNothing({
-            target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
-          });
+      // Auto-connect the new org as a customer of elecbits (the vendor).
+      // Customer-side signups only — a vendor org shouldn't become a customer of
+      // another vendor. Best-effort: skip if elecbits isn't seeded.
+      if (input.portalType === 'customer') {
+        const [elecbits] = await tx.orm
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+          .limit(1);
+        if (elecbits && elecbits.id !== org.id) {
+          await tx.orm
+            .insert(orgRelationships)
+            .values({ customerOrgId: org.id, vendorOrgId: elecbits.id, status: 'active' })
+            .onConflictDoNothing({
+              target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
+            });
+        }
       }
 
       return { user, org, membership };

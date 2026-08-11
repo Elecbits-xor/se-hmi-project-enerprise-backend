@@ -1,5 +1,5 @@
 import { z } from '../../shared/zod.js';
-import { ROLES } from '../../shared/constants/constants.js';
+import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
 
 /**
  * Request and response schemas for the auth routes (Zod). Requests are validated
@@ -15,6 +15,10 @@ export const signupSchema = z.object({
   fullName: z.string().trim().min(1).max(200),
   // The signer's organization name. A new org is created and they become its owner.
   orgName: z.string().trim().min(1).max(200),
+  // No portalType: the front door is the tree this request arrived on, read with
+  // portalOf(req) like every other portal-aware handler. That is also what keeps
+  // 'platform' out of reach — a client has no field left to ask for a portal, so
+  // the mount list decides, and the platform tree mounts no auth.
 });
 
 export const confirmSchema = z.object({
@@ -70,6 +74,7 @@ export const signupResultSchema = z
     cognitoSub: z.string(),
     email: z.string().email(),
     orgId: z.string().uuid(),
+    portalType: z.enum(PORTAL_TYPES),
     role: z.enum(ROLES),
     confirmed: z.boolean(),
   })

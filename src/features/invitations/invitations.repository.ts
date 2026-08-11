@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { invitations, memberships, organizations, users } from '../../db/schema/index.js';
-import type { Role } from '../../shared/constants/constants.js';
+import type { PortalType, Role } from '../../shared/constants/constants.js';
 
 /**
  * Invitations data access — the only place the feature touches the DB, always
@@ -13,17 +13,24 @@ export type OrgRow = typeof organizations.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 
 export const createInvitationsRepository = (db: DbClient) => {
-  // Add a membership if the user isn't already in the org (idempotent).
+  // Add a membership if the user isn't already on this face of the org (idempotent).
+  // The invitation carries no portal, so the tree the acceptance arrived on decides
+  // which face they join — revisit when a second tree exists (docs/14 D4).
+  // The conflict target must name all three columns of the unique index, or
+  // Postgres matches no constraint and rejects the statement.
   const ensureMembership = async (
     tx: DbClient,
     userId: string,
     orgId: string,
+    portalType: PortalType,
     role: Role,
   ): Promise<void> => {
     await tx.orm
       .insert(memberships)
-      .values({ userId, orgId, role })
-      .onConflictDoNothing({ target: [memberships.userId, memberships.orgId] });
+      .values({ userId, orgId, portalType, role })
+      .onConflictDoNothing({
+        target: [memberships.userId, memberships.orgId, memberships.portalType],
+      });
   };
 
   const markAccepted = async (tx: DbClient, invitationId: string): Promise<void> => {
@@ -138,12 +145,14 @@ export const createInvitationsRepository = (db: DbClient) => {
     acceptExisting: async (input: {
       invitation: InvitationRow;
       userId: string;
+      portalType: PortalType;
     }): Promise<void> =>
       db.transaction(async (tx) => {
         await ensureMembership(
           tx,
           input.userId,
           input.invitation.orgId,
+          input.portalType,
           input.invitation.role,
         );
         await markAccepted(tx, input.invitation.id);
@@ -153,6 +162,7 @@ export const createInvitationsRepository = (db: DbClient) => {
     confirmNewUser: async (input: {
       invitation: InvitationRow;
       userId: string;
+      portalType: PortalType;
     }): Promise<void> =>
       db.transaction(async (tx) => {
         await tx.orm
@@ -163,6 +173,7 @@ export const createInvitationsRepository = (db: DbClient) => {
           tx,
           input.userId,
           input.invitation.orgId,
+          input.portalType,
           input.invitation.role,
         );
         await markAccepted(tx, input.invitation.id);

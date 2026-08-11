@@ -7,7 +7,7 @@ import { pnpFileSchema, updatePnpSchema } from './pnp.schema.js';
 export const registerPnpDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/pnp-files/{id}',
+    path: '/customer/orgs/{orgId}/pnp-files/{id}',
     tags: ['PNP'],
     summary: 'Get a Pick & Place file and a presigned download URL',
     security: [{ bearerAuth: [] }],
@@ -26,7 +26,7 @@ export const registerPnpDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'patch',
-    path: '/orgs/{orgId}/pnp-files/{id}',
+    path: '/customer/orgs/{orgId}/pnp-files/{id}',
     tags: ['PNP'],
     summary: 'Save the client-edited placements (updated_pnp)',
     security: [{ bearerAuth: [] }],

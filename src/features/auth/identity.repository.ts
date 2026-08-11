@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { memberships, users } from '../../db/schema/index.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 
 /**
  * Identity lookups used by the auth middleware to resolve a request's caller and
@@ -21,18 +22,26 @@ export const createIdentityRepository = (db: DbClient) => ({
   },
 
   /**
-   * The caller's membership in a specific organization. A user may belong to
-   * several orgs, so the org is always explicit (it comes from the request's
-   * route). No row means the caller is not a member of that org.
+   * The caller's membership in a specific org, on a specific portal. All three are
+   * explicit because a user may hold two memberships in the *same* org with
+   * different roles — without the portal, the role authorization reads would be
+   * non-deterministic. No row means not a member of that org on that face.
    */
   findMembership: async (
     userId: string,
     orgId: string,
+    portalType: PortalType,
   ): Promise<MembershipRow | undefined> => {
     const rows = await db.orm
       .select()
       .from(memberships)
-      .where(and(eq(memberships.userId, userId), eq(memberships.orgId, orgId)))
+      .where(
+        and(
+          eq(memberships.userId, userId),
+          eq(memberships.orgId, orgId),
+          eq(memberships.portalType, portalType),
+        ),
+      )
       .limit(1);
     return rows[0];
   },

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import createError from 'http-errors';
 import { env } from '../../config/env.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 import { cognitoConfirmSignUp, cognitoSignUp } from '../../shared/cognito.js';
 import { sendEmail } from '../../shared/email.js';
 import { toInvitation } from './invitations.dto.js';
@@ -122,16 +123,21 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
     };
   };
 
-  /** Existing, authenticated user accepts. Their email must match the invite. */
+  /**
+   * Existing, authenticated user accepts. Their email must match the invite.
+   * `portalType` is the tree it arrived on — the invitation records none, so this
+   * decides which face they join.
+   */
   const acceptExisting = async (
     token: string,
     authUser: { userId: string; email: string },
+    portalType: PortalType,
   ): Promise<InvitationAcceptResult> => {
     const inv = requireUsable(await repo.findByTokenHash(hashToken(token)));
     if (authUser.email.toLowerCase() !== inv.email.toLowerCase()) {
       throw createError(403, 'This invitation was sent to a different email address');
     }
-    await repo.acceptExisting({ invitation: inv, userId: authUser.userId });
+    await repo.acceptExisting({ invitation: inv, userId: authUser.userId, portalType });
     return { orgId: inv.orgId, role: inv.role, joined: true };
   };
 
@@ -165,12 +171,13 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
   const confirm = async (
     token: string,
     input: InvitationConfirmInput,
+    portalType: PortalType,
   ): Promise<InvitationAcceptResult> => {
     const inv = requireUsable(await repo.findByTokenHash(hashToken(token)));
     await cognitoConfirmSignUp(inv.email, input.code);
     const user = await repo.findUserByEmail(inv.email);
     if (!user) throw createError(400, 'Complete signup before confirming');
-    await repo.confirmNewUser({ invitation: inv, userId: user.id });
+    await repo.confirmNewUser({ invitation: inv, userId: user.id, portalType });
     return { orgId: inv.orgId, role: inv.role, joined: true };
   };
 

@@ -19,7 +19,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
   // --- Owner, org-scoped ----------------------------------------------------
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/invitations',
+    path: '/customer/orgs/{orgId}/invitations',
     tags: ['Invitations'],
     summary: 'Invite a member (owner only)',
     security: [{ bearerAuth: [] }],
@@ -36,7 +36,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/invitations',
+    path: '/customer/orgs/{orgId}/invitations',
     tags: ['Invitations'],
     summary: 'List invitations for the org (owner only)',
     security: [{ bearerAuth: [] }],
@@ -51,7 +51,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/orgs/{orgId}/invitations/{id}/revoke',
+    path: '/customer/orgs/{orgId}/invitations/{id}/revoke',
     tags: ['Invitations'],
     summary: 'Revoke a pending invitation (owner only)',
     security: [{ bearerAuth: [] }],
@@ -68,7 +68,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
   // --- Public / token -------------------------------------------------------
   registry.registerPath({
     method: 'get',
-    path: '/invitations/{token}',
+    path: '/customer/invitations/{token}',
     tags: ['Invitations'],
     summary: 'Preview an invitation (public)',
     request: { params: tokenParam },
@@ -81,7 +81,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/invitations/{token}/accept',
+    path: '/customer/invitations/{token}/accept',
     tags: ['Invitations'],
     summary: 'Accept as an existing, logged-in user',
     security: [{ bearerAuth: [] }],
@@ -98,7 +98,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/invitations/{token}/signup',
+    path: '/customer/invitations/{token}/signup',
     tags: ['Invitations'],
     summary: 'Sign up as a new invited user (sends a verification code)',
     request: { params: tokenParam, body: jsonBody(invitationSignupSchema) },
@@ -114,7 +114,7 @@ export const registerInvitationsDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/invitations/{token}/confirm',
+    path: '/customer/invitations/{token}/confirm',
     tags: ['Invitations'],
     summary: 'Confirm the code, create the account, and join the org',
     request: { params: tokenParam, body: jsonBody(invitationConfirmSchema) },

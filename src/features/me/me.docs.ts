@@ -6,7 +6,7 @@ import { meProfileSchema } from './me.schema.js';
 export const registerMeDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
-    path: '/me',
+    path: '/customer/me',
     tags: ['Me'],
     summary: 'Get the current user and their memberships',
     security: [{ bearerAuth: [] }],

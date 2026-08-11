@@ -1,3 +1,8 @@
+// The three front doors. A membership is on exactly one — that's what lets one org
+// both buy and sell. Deliberately no default: a guessed portal is the wrong face.
+export const PORTAL_TYPES = ['customer', 'vendor', 'platform'] as const;
+export type PortalType = (typeof PORTAL_TYPES)[number];
+
 // Membership roles
 export const ROLES = ['member', 'admin', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
