@@ -253,6 +253,13 @@
       "when": 1786356681719,
       "tag": "0035_one-active-order-per-project",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1786428414546,
+      "tag": "0036_add-portal-type-to-memberships",
+      "breakpoints": true
     }
   ]
 }
