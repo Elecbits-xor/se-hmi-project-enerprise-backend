@@ -29,7 +29,7 @@ import { withPortal } from '../../middleware/portal.js';
  * mounts the same `authRoutes` object and it behaves correctly there. Divergence
  * happens by mounting something different, never by branching in a handler: the
  * platform tree needs auth without self-service signup, so it mounts a narrower
- * router (`authAdminRoutes`) rather than teaching this one about portals.
+ * router (`authPlatformRoutes`) rather than teaching this one about portals.
  *
  * The mount list is also the boundary between portals: a feature not on the vendor
  * tree doesn't exist there, so denial is a 404 from the route table rather than a
@@ -42,11 +42,12 @@ customerRoutes.use(withPortal('customer'));
 
 // --- Account-level: no org in context yet -----------------------------------
 customerRoutes.use('/auth', authRoutes);
+// Public, token-based invitation acceptance (the invitee has no membership yet).
+customerRoutes.use('/invitations', invitationPublicRoutes);
+
 customerRoutes.use('/me', meRoutes);
 // Authenticated but not org-scoped: a lookup against the shared components catalog.
 customerRoutes.use('/mpn', mpnRoutes);
-// Public, token-based invitation acceptance (the invitee has no membership yet).
-customerRoutes.use('/invitations', invitationPublicRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });

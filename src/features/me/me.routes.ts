@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { meController } from './me.controller.js';
+import { loadMembership } from '../../middleware/authorize.js';
 
 /**
  * `/me` route (mounted at /api/v1/customer/me).
@@ -13,4 +14,4 @@ import { meController } from './me.controller.js';
  */
 export const meRoutes = Router();
 
-meRoutes.get('/', authenticate, meController.getMe);
+meRoutes.get('/', authenticate, loadMembership, meController.getMe);

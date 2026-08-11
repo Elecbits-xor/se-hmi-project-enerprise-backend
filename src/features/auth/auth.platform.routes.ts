@@ -12,13 +12,13 @@ import {
 } from './auth.schema.js';
 
 /**
- * Auth routes for the **platform (admin) portal**, mounted at
- * /api/v1/platform/auth. Same controller and schemas as `authRoutes`, minus the
- * two routes that would create an account: `signup` and `confirm`.
+ * Auth routes for the **platform portal**, mounted at /api/v1/platform/auth. Same
+ * controller and schemas as `authRoutes`, minus the two routes that would create
+ * an account: `signup` and `confirm`.
  *
  * That omission is the reason this file exists. `signup` takes its portal from
  * `portalOf(req)`, so mounting it on this tree would let anyone who can reach the
- * prefix mint a membership with `portal_type = 'platform'` — the admin face,
+ * prefix mint a membership with `portal_type = 'platform'` — the staff face,
  * self-served. Platform memberships are provisioned out-of-band instead, which is
  * what keeps the portal a meaningful signal rather than something a stranger can
  * claim for themselves.
@@ -35,27 +35,27 @@ import {
  *   POST /logout           (Bearer access token)         -> 204  (global sign-out)
  *   POST /change-password  { currentPassword, newPassword } (Bearer) -> 204
  */
-export const authAdminRoutes = Router();
+export const authPlatformRoutes = Router();
 
-authAdminRoutes.post(
+authPlatformRoutes.post(
   '/resend-code',
   validateBody(resendCodeSchema),
   authController.resendCode,
 );
-authAdminRoutes.post(
+authPlatformRoutes.post(
   '/forgot-password',
   validateBody(forgotPasswordSchema),
   authController.forgotPassword,
 );
-authAdminRoutes.post(
+authPlatformRoutes.post(
   '/reset-password',
   validateBody(resetPasswordSchema),
   authController.resetPassword,
 );
-authAdminRoutes.post('/login', validateBody(loginSchema), authController.login);
-authAdminRoutes.post('/refresh', validateBody(refreshSchema), authController.refresh);
-authAdminRoutes.post('/logout', authController.logout);
-authAdminRoutes.post(
+authPlatformRoutes.post('/login', validateBody(loginSchema), authController.login);
+authPlatformRoutes.post('/refresh', validateBody(refreshSchema), authController.refresh);
+authPlatformRoutes.post('/logout', authController.logout);
+authPlatformRoutes.post(
   '/change-password',
   authenticate,
   validateBody(changePasswordSchema),

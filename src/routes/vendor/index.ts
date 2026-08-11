@@ -26,8 +26,3 @@ vendorRoutes.use(withPortal('vendor'));
 
 // --- Account-level: no org in context yet -----------------------------------
 vendorRoutes.use('/auth', authRoutes);
-
-// Stub so the prefix is visibly live while the rest of the tree is built out.
-vendorRoutes.get('/', (_req, res) => {
-  res.json({ portalType: 'vendor', status: 'not_yet_available' });
-});

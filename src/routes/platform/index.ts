@@ -1,14 +1,15 @@
 import { Router } from 'express';
-import { authAdminRoutes } from '../../features/auth/index.js';
+import { authPlatformRoutes } from '../../features/auth/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
- * Composition root for the **platform portal** (XOR admin) — `/api/v1/platform`.
+ * Composition root for the **platform portal** (XOR staff) — `/api/v1/platform`.
  *
- * Account-level auth is live, but this tree mounts `authAdminRoutes` rather than
+ * Account-level auth is live, but this tree mounts `authPlatformRoutes` rather than
  * the `authRoutes` the customer and vendor trees share: same controller, without
- * `signup` and `confirm`. An admin signs in, refreshes, and changes their password
- * here; they cannot create an account. `signup` would have read 'platform' from
+ * `signup` and `confirm`. A platform user signs in, refreshes, and changes their
+ * password here; they cannot create an account. `signup` would have read 'platform'
+ * from
  * `portalOf(req)`, so mounting it would hand a platform-faced membership to anyone
  * who can reach this prefix. Provisioning happens out-of-band instead.
  *
@@ -31,9 +32,4 @@ export const platformRoutes = Router();
 platformRoutes.use(withPortal('platform'));
 
 // --- Account-level: no org in context yet -----------------------------------
-platformRoutes.use('/auth', authAdminRoutes);
-
-// Stub so the prefix is visibly live while the rest of the tree is built out.
-platformRoutes.get('/', (_req, res) => {
-  res.json({ portalType: 'platform', status: 'not_yet_available' });
-});
+platformRoutes.use('/auth', authPlatformRoutes);
