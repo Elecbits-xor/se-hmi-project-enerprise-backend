@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { mpnController } from './mpn.controller.js';
 import { mpnLookupSchema } from './mpn.schema.js';
+import { loadMembership } from '../../middleware/authorize.js';
 
 /**
  * MPN lookup routes (mounted at /api/v1/customer/mpn). Not org-scoped — this is a
@@ -15,5 +16,5 @@ import { mpnLookupSchema } from './mpn.schema.js';
  *                     get candidate MPNs mined from their description.
  */
 export const mpnRoutes = Router();
-mpnRoutes.use(authenticate);
+mpnRoutes.use(authenticate, loadMembership);
 mpnRoutes.post('/lookup', validateBody(mpnLookupSchema), mpnController.lookup);

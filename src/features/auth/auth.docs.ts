@@ -16,16 +16,16 @@ import {
 
 /**
  * Portals whose auth tree carries self-service onboarding, mirroring which router
- * each composition root mounts: `authRoutes` here, `authAdminRoutes` on platform.
- * Platform is absent on purpose — `signup` reads its portal from `portalOf(req)`,
- * so offering it there would make the admin face mintable by anyone who can reach
- * the prefix (see auth.admin.routes.ts).
+ * each composition root mounts: `authRoutes` here, `authPlatformRoutes` on
+ * platform. Platform is absent on purpose — `signup` reads its portal from
+ * `portalOf(req)`, so offering it there would make the staff face mintable by
+ * anyone who can reach the prefix (see auth.platform.routes.ts).
  */
 const SELF_SERVE_PORTALS: readonly PortalType[] = ['customer', 'vendor'];
 
 /**
  * The routes every portal carries: they act on an identity that already exists,
- * so they're safe on the admin tree too.
+ * so they're safe on the platform tree too.
  */
 const registerSessionPaths = (registry: OpenAPIRegistry, portal: PortalType): void => {
   const tags = [`Auth (${portal})`];

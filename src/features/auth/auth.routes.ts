@@ -24,8 +24,8 @@ import {
  * mount this one object, so `/customer/auth/login` and `/vendor/auth/login` are
  * separate endpoints over shared code (docs/14 D1a).
  *
- * The platform tree mounts `authAdminRoutes` instead — this set without `signup`
- * and `confirm`, because the admin face must not be self-servable.
+ * The platform tree mounts `authPlatformRoutes` instead — this set without
+ * `signup` and `confirm`, because the staff face must not be self-servable.
  *
  *   POST /signup           { email, password, fullName, orgName } -> 201 SignupResult
  *   POST /confirm          { email, code }               -> 204
