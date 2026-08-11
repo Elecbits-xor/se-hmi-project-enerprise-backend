@@ -25,10 +25,11 @@ import { withPortal } from '../../middleware/portal.js';
  * without the portal bound; everything portal-aware downstream reads it from
  * `req.portalType` rather than from the client.
  *
- * The routers mounted here are shared, not customer-specific — the vendor tree will
- * mount the same `authRoutes` / `meRoutes` objects and they'll behave correctly
- * there. Divergence happens by mounting something different, never by branching in
- * a handler.
+ * The routers mounted here are shared, not customer-specific — the vendor tree
+ * mounts the same `authRoutes` object and it behaves correctly there. Divergence
+ * happens by mounting something different, never by branching in a handler: the
+ * platform tree needs auth without self-service signup, so it mounts a narrower
+ * router (`authAdminRoutes`) rather than teaching this one about portals.
  *
  * The mount list is also the boundary between portals: a feature not on the vendor
  * tree doesn't exist there, so denial is a 404 from the route table rather than a

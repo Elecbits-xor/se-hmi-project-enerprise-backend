@@ -1,30 +1,39 @@
 import { Router } from 'express';
+import { authAdminRoutes } from '../../features/auth/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
  * Composition root for the **platform portal** (XOR admin) — `/api/v1/platform`.
  *
- * PLACEHOLDER, and the tree that will diverge most rather than reusing the others.
- * It won't follow the `/orgs/:orgId` shape: platform access is cross-org by
+ * Account-level auth is live, but this tree mounts `authAdminRoutes` rather than
+ * the `authRoutes` the customer and vendor trees share: same controller, without
+ * `signup` and `confirm`. An admin signs in, refreshes, and changes their password
+ * here; they cannot create an account. `signup` would have read 'platform' from
+ * `portalOf(req)`, so mounting it would hand a platform-faced membership to anyone
+ * who can reach this prefix. Provisioning happens out-of-band instead.
+ *
+ * Keep that so. Even with signup gone, prefer gating god-mode on
+ * `organizations.is_platform_owner` (the XOR org) once it exists, rather than on
+ * `portal_type = 'platform'` alone — the portal says which front door someone came
+ * through, not that they're trusted.
+ *
+ * The rest of this tree will diverge most rather than reusing the others: it
+ * won't follow the `/orgs/:orgId` shape, because platform access is cross-org by
  * definition ("list every org", "act as org X"), so it gets routes with no org in
  * the path. That asymmetry is the main reason portal is a path prefix at all — a
  * header would have had nowhere to put them (docs/14 D1).
  *
- * A platform membership cannot be self-served: signup reads its portal from
- * `portalOf(req)` and no auth router is mounted on this tree, so 'platform' is
- * unreachable by construction rather than by a validation rule. Keep it that way —
- * mounting `authRoutes` here would hand anyone a god-mode-shaped org. When god-mode
- * lands, gate it on `organizations.is_platform_owner` (the XOR org), never on
- * `portal_type = 'platform'` alone.
- *
- * What lands here: `is_platform_owner`, the god-mode branch, `GET /orgs`, the act-as
- * tree, and the `audit_log` those acts require.
+ * What lands here next: `is_platform_owner`, the god-mode branch, `GET /orgs`,
+ * the act-as tree, and the `audit_log` those acts require.
  */
 export const platformRoutes = Router();
 
 platformRoutes.use(withPortal('platform'));
 
-// Stub so the prefix is visibly live. No auth, no membership, no database.
+// --- Account-level: no org in context yet -----------------------------------
+platformRoutes.use('/auth', authAdminRoutes);
+
+// Stub so the prefix is visibly live while the rest of the tree is built out.
 platformRoutes.get('/', (_req, res) => {
   res.json({ portalType: 'platform', status: 'not_yet_available' });
 });
