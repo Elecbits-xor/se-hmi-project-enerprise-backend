@@ -7,7 +7,7 @@ import { requirePaymentsConfigured } from './payment.middleware.js';
 import { checkoutSchema, verifyPaymentSchema } from './payment.schema.js';
 
 /**
- * Payment routes (mounted at /api/v1/orgs/:orgId/payments).
+ * Payment routes (mounted at /api/v1/customer/orgs/:orgId/payments).
  *
  *   POST /checkout            create an order + PI and the provider order for the first part
  *   POST /verify             verify the browser success callback (signature) — optimistic

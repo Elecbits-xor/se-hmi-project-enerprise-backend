@@ -4,9 +4,9 @@ import { loadMembership } from '../../middleware/authorize.js';
 import { gerberController } from './gerber.controller.js';
 
 /**
- * Gerber file routes (mounted at /api/v1/orgs/:orgId/gerber-files). Members of the
- * org fetch a stored archive's metadata and a presigned download URL; uploading and
- * deleting are done via the generic /uploads/:fileType endpoint.
+ * Gerber file routes (mounted at /api/v1/customer/orgs/:orgId/gerber-files). Members
+ * of the org fetch a stored archive's metadata and a presigned download URL; uploading
+ * and deleting are done via the generic /uploads/:fileType endpoint.
  *
  *   GET /:id  -> 200 GerberFile  (metadata + presigned URL)
  */

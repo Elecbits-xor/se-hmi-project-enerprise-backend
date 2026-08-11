@@ -6,7 +6,7 @@ import { projectsController } from './projects.controller.js';
 import { listProjectsQuerySchema } from './projects.schema.js';
 
 /**
- * Projects routes (mounted at /api/v1/orgs/:orgId/projects).
+ * Projects routes (mounted at /api/v1/customer/orgs/:orgId/projects).
  *
  *   GET /   list the org's projects across all kinds (filter by ?type, paged)
  *

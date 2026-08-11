@@ -6,7 +6,7 @@ import { assemblyController } from './assembly.controller.js';
 import { createAssemblyProjectSchema } from './assembly.schema.js';
 
 /**
- * PCB-assembly routes (mounted at /api/v1/orgs/:orgId/assembly).
+ * PCB-assembly routes (mounted at /api/v1/customer/orgs/:orgId/assembly).
  *
  *   POST /projects      create a project from already-uploaded files
  *   GET  /projects/:id  fetch one project with its files and stage timeline

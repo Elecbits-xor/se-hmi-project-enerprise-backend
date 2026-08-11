@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { PORTAL_TYPES, type PortalType } from '../../shared/constants/constants.js';
 import {
   authTokensSchema,
   changePasswordSchema,
@@ -14,44 +15,26 @@ import {
 } from './auth.schema.js';
 
 /**
- * OpenAPI registration for the auth routes. Schemas come straight from
- * auth.schema.ts, so the docs can't drift from validation or the response types.
+ * Portals whose auth tree carries self-service onboarding, mirroring which router
+ * each composition root mounts: `authRoutes` here, `authAdminRoutes` on platform.
+ * Platform is absent on purpose — `signup` reads its portal from `portalOf(req)`,
+ * so offering it there would make the admin face mintable by anyone who can reach
+ * the prefix (see auth.admin.routes.ts).
  */
-export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/auth/signup',
-    tags: ['Auth'],
-    summary: 'Sign up and create an organization',
-    request: { body: jsonBody(signupSchema) },
-    responses: {
-      201: jsonResponse('Created', signupResultSchema),
-      400: errorResponse('Validation error, invalid org name, or password rejected'),
-      409: errorResponse('Email or organization name already exists'),
-      429: errorResponse('Too many attempts (Cognito throttled)'),
-      502: errorResponse('Cognito did not return a user id'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
+const SELF_SERVE_PORTALS: readonly PortalType[] = ['customer', 'vendor'];
+
+/**
+ * The routes every portal carries: they act on an identity that already exists,
+ * so they're safe on the admin tree too.
+ */
+const registerSessionPaths = (registry: OpenAPIRegistry, portal: PortalType): void => {
+  const tags = [`Auth (${portal})`];
+  const path = (route: string) => `/${portal}/auth/${route}`;
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/confirm',
-    tags: ['Auth'],
-    summary: 'Confirm signup with the emailed code',
-    request: { body: jsonBody(confirmSchema) },
-    responses: {
-      204: { description: 'Confirmed' },
-      400: errorResponse('Validation error, or invalid/expired code'),
-      429: errorResponse('Too many attempts (Cognito throttled)'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
-
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/auth/resend-code',
-    tags: ['Auth'],
+    path: path('resend-code'),
+    tags,
     summary: 'Resend the signup confirmation code',
     request: { body: jsonBody(resendCodeSchema) },
     responses: {
@@ -64,8 +47,8 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/forgot-password',
-    tags: ['Auth'],
+    path: path('forgot-password'),
+    tags,
     summary: 'Start a password reset (emails a reset code)',
     request: { body: jsonBody(forgotPasswordSchema) },
     responses: {
@@ -78,8 +61,8 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/reset-password',
-    tags: ['Auth'],
+    path: path('reset-password'),
+    tags,
     summary: 'Complete a password reset with the emailed code',
     request: { body: jsonBody(resetPasswordSchema) },
     responses: {
@@ -92,8 +75,8 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/login',
-    tags: ['Auth'],
+    path: path('login'),
+    tags,
     summary: 'Log in for Cognito tokens',
     request: { body: jsonBody(loginSchema) },
     responses: {
@@ -108,8 +91,8 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/refresh',
-    tags: ['Auth'],
+    path: path('refresh'),
+    tags,
     summary: 'Exchange a refresh token for new tokens',
     request: { body: jsonBody(refreshSchema) },
     responses: {
@@ -123,8 +106,8 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/logout',
-    tags: ['Auth'],
+    path: path('logout'),
+    tags,
     summary: 'Global sign-out (revokes refresh tokens)',
     security: [{ bearerAuth: [] }],
     responses: {
@@ -136,8 +119,8 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/customer/auth/change-password',
-    tags: ['Auth'],
+    path: path('change-password'),
+    tags,
     summary: 'Change password (authenticated, with current password)',
     security: [{ bearerAuth: [] }],
     request: { body: jsonBody(changePasswordSchema) },
@@ -151,4 +134,56 @@ export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
       default: errorResponse('Unexpected error'),
     },
   });
+};
+
+/** The routes that bring a new account into being — self-serve portals only. */
+const registerOnboardingPaths = (registry: OpenAPIRegistry, portal: PortalType): void => {
+  const tags = [`Auth (${portal})`];
+  const path = (route: string) => `/${portal}/auth/${route}`;
+
+  registry.registerPath({
+    method: 'post',
+    path: path('signup'),
+    tags,
+    summary: `Sign up and create a ${portal} organization`,
+    request: { body: jsonBody(signupSchema) },
+    responses: {
+      201: jsonResponse('Created', signupResultSchema),
+      400: errorResponse('Validation error, invalid org name, or password rejected'),
+      409: errorResponse('Email or organization name already exists'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
+      502: errorResponse('Cognito did not return a user id'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: path('confirm'),
+    tags,
+    summary: 'Confirm signup with the emailed code',
+    request: { body: jsonBody(confirmSchema) },
+    responses: {
+      204: { description: 'Confirmed' },
+      400: errorResponse('Validation error, or invalid/expired code'),
+      429: errorResponse('Too many attempts (Cognito throttled)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+};
+
+/**
+ * OpenAPI registration for the auth routes. Schemas come straight from
+ * auth.schema.ts, so the docs can't drift from validation or the response types.
+ *
+ * Paths are generated by iterating PORTAL_TYPES rather than written out per
+ * portal, so a new front door is documented the moment it exists and none can go
+ * live undocumented. Each portal gets its own tag: they're separate endpoints that
+ * happen to share an implementation, and a client of one has no use for the others.
+ */
+export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
+  for (const portal of PORTAL_TYPES) {
+    registerSessionPaths(registry, portal);
+    if (SELF_SERVE_PORTALS.includes(portal)) registerOnboardingPaths(registry, portal);
+  }
 };

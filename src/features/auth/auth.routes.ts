@@ -20,9 +20,12 @@ import {
  * Portal-agnostic in behaviour: one human, one identity, one login whichever portals
  * they hold. `signup` is the exception — it creates a membership, and it takes the
  * portal from `portalOf(req)`, so which face the new org gets is decided by the tree
- * this router is mounted on, not by the client. That's also the gate on 'platform':
- * only the customer tree mounts this router today, so no request can ask for the
- * staff portal (docs/14 D1a).
+ * this router is mounted on, not by the client. The customer and vendor trees both
+ * mount this one object, so `/customer/auth/login` and `/vendor/auth/login` are
+ * separate endpoints over shared code (docs/14 D1a).
+ *
+ * The platform tree mounts `authAdminRoutes` instead — this set without `signup`
+ * and `confirm`, because the admin face must not be self-servable.
  *
  *   POST /signup           { email, password, fullName, orgName } -> 201 SignupResult
  *   POST /confirm          { email, code }               -> 204

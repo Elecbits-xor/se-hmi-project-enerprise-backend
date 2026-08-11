@@ -7,7 +7,7 @@ import { uploadController } from './upload.controller.js';
 import { deleteFilesSchema } from './upload.schema.js';
 
 /**
- * Upload routes (mounted at /api/v1/orgs/:orgId/uploads). A member of the org
+ * Upload routes (mounted at /api/v1/customer/orgs/:orgId/uploads). A member of the org
  * uploads one or more files of a given type:
  *
  *   POST /:fileType   multipart field "files" (one or many)  -> 201 UploadResponse

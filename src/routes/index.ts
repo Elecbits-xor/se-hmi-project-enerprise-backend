@@ -15,7 +15,8 @@ import { vendorRoutes } from './vendor/index.js';
  * never at the URL; portal-specific code reads `req.portalType`, which the tree
  * binds, and behaves correctly under whichever tree mounts it.
  *
- * Only `/customer` is built out; the other two are placeholders.
+ * All three carry `/auth`. Beyond that only `/customer` is built out; `/vendor`
+ * and `/platform` are still filling in.
  *
  * Deliberately outside: health probes (routes/health.ts, stable path for the LB)
  * and `/api/v1/webhooks/*` (mounted in app.ts — HMAC-authenticated, portal-less,
@@ -24,5 +25,5 @@ import { vendorRoutes } from './vendor/index.js';
 export const apiV1 = Router();
 
 apiV1.use('/customer', customerRoutes);
-apiV1.use('/vendor', vendorRoutes); // placeholder — see routes/vendor/index.ts
-apiV1.use('/platform', platformRoutes); // placeholder — see routes/platform/index.ts
+apiV1.use('/vendor', vendorRoutes); // auth only — see routes/vendor/index.ts
+apiV1.use('/platform', platformRoutes); // auth only — see routes/platform/index.ts
