@@ -1,17 +1,21 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { meController } from './me.controller.js';
-import { loadMembership } from '../../middleware/authorize.js';
 
 /**
- * `/me` route (mounted at /api/v1/customer/me).
+ * `/me` route (mounted at /api/v1/<portal>/me on every portal tree).
  *
  *   GET /   -> 200 MeProfile
  *
- * Authenticated but NOT org-scoped: it lists every org the caller belongs to, each
- * tagged with its own portalType, so the client can discover its org ids/roles
- * after login. Only `authenticate` runs — there's no single org in context.
+ * Authenticated but NOT org-scoped, so `loadMembership` must not run here: it
+ * resolves `:orgId` from the path, and this route has none — it would reject every
+ * call with a 400. The memberships this returns ARE the answer to "which orgs may
+ * I call `/orgs/:orgId/...` for", so requiring one up front is circular.
+ *
+ * Scoped to the portal it's mounted under: the response lists the caller's
+ * memberships on that face only, so a client discovers its org ids and roles for
+ * the front door it is actually talking to. An empty list means no access here.
  */
 export const meRoutes = Router();
 
-meRoutes.get('/', authenticate, loadMembership, meController.getMe);
+meRoutes.get('/', authenticate, meController.getMe);

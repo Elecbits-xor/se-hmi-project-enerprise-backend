@@ -1,6 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { memberships, organizations, users } from '../../db/schema/index.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 import type { MembershipSummary } from './me.types.js';
 
 /**
@@ -16,11 +17,18 @@ export const createMeRepository = (db: DbClient) => ({
   },
 
   /**
-   * All of the user's memberships, joined to their organization for name/slug. One
-   * org can appear twice — once per face — so each row carries its own portalType.
-   * Ordered so a two-faced org renders the same way on every call.
+   * The user's memberships **on one portal**, joined to their organization for
+   * name/slug. Scoped by portal because a user's faces are independent: the org
+   * they sell through is not the caller's business when they're asking through the
+   * customer front door. An empty result is meaningful — it means the caller has
+   * no access on this portal at all, which is how the client knows to stop.
+   *
+   * Ordered by name so the list renders the same way on every call.
    */
-  findMemberships: async (userId: string): Promise<MembershipSummary[]> =>
+  findMemberships: async (
+    userId: string,
+    portalType: PortalType,
+  ): Promise<MembershipSummary[]> =>
     db.orm
       .select({
         orgId: memberships.orgId,
@@ -31,8 +39,8 @@ export const createMeRepository = (db: DbClient) => ({
       })
       .from(memberships)
       .innerJoin(organizations, eq(memberships.orgId, organizations.id))
-      .where(eq(memberships.userId, userId))
-      .orderBy(organizations.name, memberships.portalType),
+      .where(and(eq(memberships.userId, userId), eq(memberships.portalType, portalType)))
+      .orderBy(organizations.name),
 });
 
 export type MeRepository = ReturnType<typeof createMeRepository>;

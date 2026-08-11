@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authRoutes } from '../../features/auth/index.js';
+import { meRoutes } from '../../features/me/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -26,3 +27,5 @@ vendorRoutes.use(withPortal('vendor'));
 
 // --- Account-level: no org in context yet -----------------------------------
 vendorRoutes.use('/auth', authRoutes);
+// Scoped by the bound portal, so this answers with the caller's vendor faces only.
+vendorRoutes.use('/me', meRoutes);

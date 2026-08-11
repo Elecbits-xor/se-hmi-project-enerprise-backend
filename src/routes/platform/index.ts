@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authPlatformRoutes } from '../../features/auth/index.js';
+import { meRoutes } from '../../features/me/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -33,3 +34,6 @@ platformRoutes.use(withPortal('platform'));
 
 // --- Account-level: no org in context yet -----------------------------------
 platformRoutes.use('/auth', authPlatformRoutes);
+// Scoped by the bound portal, so an empty membership list here is the signal that
+// the caller — who may hold customer or vendor faces — has no platform access.
+platformRoutes.use('/me', meRoutes);
