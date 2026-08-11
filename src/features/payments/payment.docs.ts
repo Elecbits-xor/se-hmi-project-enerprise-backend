@@ -76,7 +76,7 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
-    path: '/orgs/{orgId}/payments/project/{projectId}',
+    path: '/customer/orgs/{orgId}/payments/project/{projectId}',
     tags: ['Payments'],
     summary: "A project's whole payment summary (order, paid/due, installments)",
     security: [{ bearerAuth: [] }],

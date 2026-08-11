@@ -5,8 +5,8 @@ import { mpnController } from './mpn.controller.js';
 import { mpnLookupSchema } from './mpn.schema.js';
 
 /**
- * MPN lookup routes (mounted at /api/v1/mpn). Not org-scoped — this is a lookup
- * against a shared external components catalog, not tenant data — so it needs a
+ * MPN lookup routes (mounted at /api/v1/customer/mpn). Not org-scoped — this is a
+ * lookup against a shared external components catalog, not tenant data — so it needs a
  * valid token but no org membership.
  *
  *   POST /lookup   { items: [{ mpn?, description? }] }

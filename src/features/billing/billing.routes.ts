@@ -11,7 +11,7 @@ import {
 } from './billing.schema.js';
 
 /**
- * Billing routes (mounted under /api/v1/orgs/:orgId).
+ * Billing routes (mounted under /api/v1/customer/orgs/:orgId).
  *
  *   /billing-profiles       the org's tax identity + registered billing address
  *   /addresses              the org's shipping addresses

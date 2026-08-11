@@ -6,7 +6,8 @@ import { componentSourcingController } from './component-sourcing.controller.js'
 import { createProjectSchema, selectOfferSchema } from './component-sourcing.schema.js';
 
 /**
- * Component-sourcing routes (mounted at /api/v1/orgs/:orgId/component-sourcing).
+ * Component-sourcing routes (mounted at
+ * /api/v1/customer/orgs/:orgId/component-sourcing).
  *
  *   POST  /projects                        create a project from an uploaded BOM
  *   GET   /projects/:id                    fetch one project

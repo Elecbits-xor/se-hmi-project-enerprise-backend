@@ -6,8 +6,8 @@ import { bomController } from './bom.controller.js';
 import { updateBomSchema } from './bom.schema.js';
 
 /**
- * BOM file routes (mounted at /api/v1/orgs/:orgId/bom-files). Members of the org
- * fetch a BOM file and its parsed JSON, and save their edited BOM back (uploading
+ * BOM file routes (mounted at /api/v1/customer/orgs/:orgId/bom-files). Members of the
+ * org fetch a BOM file and its parsed JSON, and save their edited BOM back (uploading
  * is done via the generic /uploads/:fileType endpoint).
  *
  *   GET   /:id   -> 200 BomFile  (file details + extracted/updated BOM)
