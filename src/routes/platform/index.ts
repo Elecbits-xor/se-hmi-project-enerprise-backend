@@ -1,9 +1,12 @@
 import { Router } from 'express';
 import { authPlatformRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
+import { platformAssemblyRoutes } from '../../features/assembly/index.js';
 import { platformBomRoutes } from '../../features/bom/index.js';
 import { platformComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { platformGerberRoutes } from '../../features/gerber/index.js';
 import { organizationsRoutes } from '../../features/organizations/index.js';
+import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -52,6 +55,9 @@ platformRoutes.use(
   '/organizations/:orgId/component-sourcing',
   platformComponentSourcingRoutes,
 );
+platformRoutes.use('/organizations/:orgId/assembly', platformAssemblyRoutes);
 platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);
+platformRoutes.use('/organizations/:orgId/gerber-files', platformGerberRoutes);
+platformRoutes.use('/organizations/:orgId/pnp-files', platformPnpRoutes);
 platformRoutes.use('/organizations/:orgId/uploads', platformUploadRoutes);
 platformRoutes.use('/organizations', organizationsRoutes);

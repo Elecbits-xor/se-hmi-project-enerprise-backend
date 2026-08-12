@@ -20,4 +20,16 @@ export const gerberController = {
 
     res.json(await service(req).getGerberFile(req.membership.orgId, id));
   },
+
+  /**
+   * Platform (god-mode) variant: fetch any org's Gerber file. The org comes from the path
+   * (route confirmed platform staff + org exists via loadTargetOrg); the lookup is org-scoped,
+   * so a Gerber id from another org stays hidden as a 404.
+   */
+  getGerberFileForOrg: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid Gerber file id');
+
+    res.json(await service(req).getGerberFile(orgId, id));
+  },
 };

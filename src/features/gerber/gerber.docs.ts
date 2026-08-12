@@ -23,4 +23,24 @@ export const registerGerberDocs = (registry: OpenAPIRegistry): void => {
       default: errorResponse('Unexpected error'),
     },
   });
+
+  // Platform (god-mode): fetch any customer org's Gerber file (org from the path).
+  registry.registerPath({
+    method: 'get',
+    path: '/platform/organizations/{orgId}/gerber-files/{id}',
+    tags: ['Platform'],
+    summary: "Get any org's Gerber file and a presigned download URL — god-mode",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('Gerber file', gerberFileSchema),
+      400: errorResponse('Invalid organization or Gerber file id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a platform member'),
+      404: errorResponse('Organization or Gerber file not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
 };

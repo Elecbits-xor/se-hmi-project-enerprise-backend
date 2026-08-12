@@ -27,6 +27,25 @@ export const assemblyController = {
     res.status(201).json(project);
   },
 
+  /**
+   * Platform (god-mode) variant: create an assembly project FOR the customer org named in the
+   * path. The route confirmed the caller is platform staff and that the org exists
+   * (loadTargetOrg); the project is owned by that customer org but attributed to the acting
+   * admin's membership for provenance. Reuses the same createProject as the customer.
+   */
+  createProjectForOrg: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+
+    const { orgId } = req.params;
+    const data: CreateAssemblyProjectInput = req.body;
+    const project = await service(req).createProject(data, {
+      orgId,
+      membershipId: req.membership.membershipId,
+    });
+
+    res.status(201).json(project);
+  },
+
   getProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
