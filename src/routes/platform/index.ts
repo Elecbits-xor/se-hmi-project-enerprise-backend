@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import { authPlatformRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
+import { platformBomRoutes } from '../../features/bom/index.js';
+import { platformComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
+import { platformUploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -45,4 +48,10 @@ platformRoutes.use('/me', meRoutes);
 // by platform access. The specific `/:orgId/projects` mount is listed BEFORE the bare
 // `/organizations` list so the shared prefix doesn't run the list router's gate first.
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
+platformRoutes.use(
+  '/organizations/:orgId/component-sourcing',
+  platformComponentSourcingRoutes,
+);
+platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);
+platformRoutes.use('/organizations/:orgId/uploads', platformUploadRoutes);
 platformRoutes.use('/organizations', organizationsRoutes);

@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import createError from 'http-errors';
 import { createIdentityRepository } from '../features/auth/identity.repository.js';
+import { createOrganizationsRepository } from '../features/organizations/organizations.repository.js';
 import { portalOf } from './portal.js';
 import type { Role } from '../shared/constants/constants.js';
 import { isUuid } from '../shared/helpers/helpers.js';
@@ -83,5 +84,24 @@ export const loadPlatformMembership: RequestHandler = async (req, _res, next) =>
     portalType: membership.portalType,
     role: membership.role,
   };
+  next();
+};
+
+/**
+ * Platform org-target gate for the platform's org-scoped routes
+ * (/platform/organizations/:orgId/...). Validates that `:orgId` names a real organization
+ * and 404s if not, so every downstream handler can assume the target org exists — replacing
+ * the per-service `orgs.findById` check. Runs after `loadPlatformMembership`.
+ *
+ * Not for the customer/vendor trees: there `loadMembership` already proves the org via the
+ * caller's own membership. This is only for cross-org god-mode routes, where the org is named
+ * in the path rather than tied to the caller.
+ */
+export const loadTargetOrg: RequestHandler = async (req, _res, next) => {
+  const orgId = req.params.orgId;
+  // Validate the shape before the query — a non-uuid would be a Postgres cast error, not a 404.
+  if (!orgId || !isUuid(orgId)) throw createError(400, 'Invalid organization id');
+  const org = await createOrganizationsRepository(req.db).findById(orgId);
+  if (!org) throw createError(404, 'Organization not found');
   next();
 };

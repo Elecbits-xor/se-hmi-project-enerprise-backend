@@ -43,4 +43,44 @@ export const registerBomDocs = (registry: OpenAPIRegistry): void => {
       default: errorResponse('Unexpected error'),
     },
   });
+
+  // Platform (god-mode): view/edit any customer org's BOM file (org from the path).
+  registry.registerPath({
+    method: 'get',
+    path: '/platform/organizations/{orgId}/bom-files/{id}',
+    tags: ['Platform'],
+    summary: "Get any org's BOM file and its parsed JSON — god-mode",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('BOM file', bomFileSchema),
+      400: errorResponse('Invalid organization or BOM file id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a platform member'),
+      404: errorResponse('Organization or BOM file not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/platform/organizations/{orgId}/bom-files/{id}',
+    tags: ['Platform'],
+    summary: 'Save the edited BOM for any org (updated_bom) — god-mode',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+      body: jsonBody(updateBomSchema),
+    },
+    responses: {
+      200: jsonResponse('BOM file', bomFileSchema),
+      400: errorResponse('Invalid id or request body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a platform member'),
+      404: errorResponse('Organization or BOM file not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
 };

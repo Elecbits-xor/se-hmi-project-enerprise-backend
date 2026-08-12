@@ -1,6 +1,5 @@
 import createError from 'http-errors';
 import type { ProjectType } from '../../shared/constants/constants.js';
-import type { OrganizationsRepository } from '../organizations/organizations.repository.js';
 import type { DetailFetcher } from './projects.detail.js';
 import { toProjectSummary } from './projects.dto.js';
 import type { ProjectsRepository } from './projects.repository.js';
@@ -16,10 +15,9 @@ import type { ProjectDetail, ProjectList, ProjectSource } from './projects.types
 export const createProjectsService = (deps: {
   sources: Record<ProjectType, ProjectSource>;
   repo: ProjectsRepository;
-  orgs: OrganizationsRepository;
   detail: Record<ProjectType, DetailFetcher>;
 }) => {
-  const { sources, repo, orgs, detail } = deps;
+  const { sources, repo, detail } = deps;
 
   /**
    * A page of the org's projects, newest first by default. With a `type` it pages that
@@ -51,38 +49,21 @@ export const createProjectsService = (deps: {
   };
 
   /**
-   * Platform (god-mode) variant: the org is named in the path, so — unlike the customer
-   * flow where membership guarantees it exists — 404 an unknown org rather than silently
-   * returning an empty list, then list exactly as `listProjects` does.
-   */
-  const listOrgProjects = async (
-    orgId: string,
-    query: ListProjectsQuery,
-  ): Promise<ProjectList> => {
-    if (!(await orgs.findById(orgId))) {
-      throw createError(404, 'Organization not found');
-    }
-    return listProjects(orgId, query);
-  };
-
-  /**
-   * Platform (god-mode) variant: one project's full detail, whatever its kind. 404 an unknown
-   * org, resolve the project's kind from the supertype (404 if the org has no such project),
-   * then delegate to that kind's own detail fetcher — the result is tagged with `type`.
+   * Platform (god-mode) variant: one project's full detail, whatever its kind. The target org
+   * is guaranteed to exist by `loadTargetOrg` on the route; here we resolve the project's kind
+   * from the supertype (404 if the org has no such project), then delegate to that kind's own
+   * detail fetcher — the result is tagged with `type`.
    */
   const getOrgProject = async (
     orgId: string,
     projectId: string,
   ): Promise<ProjectDetail> => {
-    if (!(await orgs.findById(orgId))) {
-      throw createError(404, 'Organization not found');
-    }
     const project = await repo.findByIdWithType(orgId, projectId);
     if (!project) throw createError(404, 'Project not found');
     return detail[project.type](orgId, projectId);
   };
 
-  return { listProjects, listOrgProjects, getOrgProject };
+  return { listProjects, getOrgProject };
 };
 
 export type ProjectsService = ReturnType<typeof createProjectsService>;

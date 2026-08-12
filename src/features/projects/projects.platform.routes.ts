@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadPlatformMembership } from '../../middleware/authorize.js';
+import { loadPlatformMembership, loadTargetOrg } from '../../middleware/authorize.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { projectsController } from './projects.controller.js';
 import { listProjectsQuerySchema } from './projects.schema.js';
@@ -19,7 +19,7 @@ import { listProjectsQuerySchema } from './projects.schema.js';
  */
 export const platformProjectsRoutes = Router({ mergeParams: true });
 
-platformProjectsRoutes.use(authenticate, loadPlatformMembership);
+platformProjectsRoutes.use(authenticate, loadPlatformMembership, loadTargetOrg);
 
 platformProjectsRoutes.get(
   '/',

@@ -3,3 +3,4 @@
  * uploads registry; here we expose the BOM routes.
  */
 export { bomRoutes } from './bom.routes.js';
+export { platformBomRoutes } from './bom.platform.routes.js';

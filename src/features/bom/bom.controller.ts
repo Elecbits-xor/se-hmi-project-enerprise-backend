@@ -29,4 +29,24 @@ export const bomController = {
     const { updatedBom }: UpdateBomInput = req.body;
     res.json(await service(req).updateBom(req.membership.orgId, id, updatedBom));
   },
+
+  /**
+   * Platform (god-mode) variants: same fetch/save, but the org comes from the path. The route
+   * confirmed the caller is platform staff and that the org exists (loadTargetOrg); a BOM id
+   * from another org still stays hidden as a 404 (the lookup is org-scoped).
+   */
+  getBomFileForOrg: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid BOM file id');
+
+    res.json(await service(req).getBomFile(orgId, id));
+  },
+
+  updateBomForOrg: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid BOM file id');
+
+    const { updatedBom }: UpdateBomInput = req.body;
+    res.json(await service(req).updateBom(orgId, id, updatedBom));
+  },
 };
