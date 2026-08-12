@@ -45,6 +45,20 @@ export const createIdentityRepository = (db: DbClient) => ({
       .limit(1);
     return rows[0];
   },
+
+  /**
+   * The caller's PLATFORM membership, if any — the god-mode gate for cross-org platform
+   * routes, which carry no `:orgId` to scope by. A platform user is XOR staff, so there's
+   * at most one such row; no row means no platform access.
+   */
+  findPlatformMembership: async (userId: string): Promise<MembershipRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.userId, userId), eq(memberships.portalType, 'platform')))
+      .limit(1);
+    return rows[0];
+  },
 });
 
 export type IdentityRepository = ReturnType<typeof createIdentityRepository>;

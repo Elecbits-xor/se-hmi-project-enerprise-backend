@@ -8,6 +8,7 @@ import { registerGerberDocs } from '../features/gerber/gerber.docs.js';
 import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
 import { registerMpnDocs } from '../features/mpn/mpn.docs.js';
+import { registerOrganizationsDocs } from '../features/organizations/index.js';
 import { registerPaymentDocs } from '../features/payments/payment.docs.js';
 import { registerPnpDocs } from '../features/pnp/pnp.docs.js';
 import { registerProjectsDocs } from '../features/projects/projects.docs.js';
@@ -50,6 +51,7 @@ export const buildOpenApiDocument = () => {
   registerPnpDocs(registry);
   registerMpnDocs(registry);
   registerPaymentDocs(registry);
+  registerOrganizationsDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: '3.0.3',

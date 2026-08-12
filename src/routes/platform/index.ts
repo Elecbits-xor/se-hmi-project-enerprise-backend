@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { authPlatformRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
+import { organizationsRoutes } from '../../features/organizations/index.js';
+import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -37,3 +39,10 @@ platformRoutes.use('/auth', authPlatformRoutes);
 // Scoped by the bound portal, so an empty membership list here is the signal that
 // the caller — who may hold customer or vendor faces — has no platform access.
 platformRoutes.use('/me', meRoutes);
+
+// --- God-mode, cross-org. These gate on loadPlatformMembership (staff), not loadMembership
+// (member of the org). Per-org inspection names the org in the path but is still authorized
+// by platform access. The specific `/:orgId/projects` mount is listed BEFORE the bare
+// `/organizations` list so the shared prefix doesn't run the list router's gate first.
+platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
+platformRoutes.use('/organizations', organizationsRoutes);

@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type {
   componentSourcingSummarySchema,
   pcbAssemblySummarySchema,
+  projectDetailSchema,
   projectListSchema,
   projectSummarySchema,
 } from './projects.schema.js';
@@ -17,6 +18,8 @@ export type ComponentSourcingSummary = z.infer<typeof componentSourcingSummarySc
 /** The `pcb_assembly` variant of the summary. */
 export type PcbAssemblySummary = z.infer<typeof pcbAssemblySummarySchema>;
 export type ProjectList = z.infer<typeof projectListSchema>;
+/** One project's full, kind-tagged detail (the platform detail response). */
+export type ProjectDetail = z.infer<typeof projectDetailSchema>;
 
 /** Paging + search window for a source query. `search` is a substring the source
  *  matches against its own text fields; empty/omitted means no filter. `sort` orders by

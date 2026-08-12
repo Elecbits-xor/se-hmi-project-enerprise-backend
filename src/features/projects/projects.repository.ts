@@ -50,6 +50,20 @@ export const createProjectsRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /** A project's id + kind (from the supertype), scoped to the org — the dispatch key for
+   *  fetching its kind-specific detail. Undefined if the org doesn't own such a project. */
+  findByIdWithType: async (
+    orgId: string,
+    id: string,
+  ): Promise<{ id: string; type: ProjectType } | undefined> => {
+    const rows = await db.orm
+      .select({ id: projects.id, type: projects.type })
+      .from(projects)
+      .where(and(eq(projects.id, id), eq(projects.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
   /**
    * A page of component-sourcing projects for an org, newest first. Scoped by org_id
    * (tenant isolation), and returns the total so the caller can build the page

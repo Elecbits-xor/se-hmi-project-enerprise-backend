@@ -54,3 +54,34 @@ export const requireRole =
     }
     next();
   };
+
+/**
+ * Platform (god-mode) gate for CROSS-ORG routes. The platform tree's routes carry no
+ * `:orgId` in the path (they act across every org), so `loadMembership` can't run — this
+ * resolves the caller's platform-portal membership into `req.membership` instead, so the
+ * same `requireRole` still gates by their platform role. 403 if they hold no platform face.
+ *
+ * TODO: once `organizations.is_platform_owner` exists, gate on that (the XOR org) rather
+ * than `portal_type = 'platform'` alone — the portal says which door they came through, not
+ * that they're trusted (see routes/platform/index.ts).
+ */
+export const loadPlatformMembership: RequestHandler = async (req, _res, next) => {
+  if (!req.auth) throw createError(401, 'Not authenticated');
+  // An unbound / non-platform tree mounted this by mistake — our bug, not the caller's.
+  if (portalOf(req) !== 'platform') {
+    throw createError(500, 'Route is not on the platform portal');
+  }
+
+  const membership = await createIdentityRepository(req.db).findPlatformMembership(
+    req.auth.userId,
+  );
+  if (!membership) throw createError(403, 'No platform access');
+
+  req.membership = {
+    membershipId: membership.id,
+    orgId: membership.orgId,
+    portalType: membership.portalType,
+    role: membership.role,
+  };
+  next();
+};
