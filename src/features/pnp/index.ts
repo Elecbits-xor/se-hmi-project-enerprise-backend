@@ -3,3 +3,4 @@
  * uploads registry; here we expose the PNP routes.
  */
 export { pnpRoutes } from './pnp.routes.js';
+export { platformPnpRoutes } from './pnp.platform.routes.js';

@@ -1,8 +1,10 @@
+import createError from 'http-errors';
 import type { ProjectType } from '../../shared/constants/constants.js';
+import type { DetailFetcher } from './projects.detail.js';
 import { toProjectSummary } from './projects.dto.js';
 import type { ProjectsRepository } from './projects.repository.js';
 import type { ListProjectsQuery } from './projects.schema.js';
-import type { ProjectList, ProjectSource } from './projects.types.js';
+import type { ProjectDetail, ProjectList, ProjectSource } from './projects.types.js';
 
 /**
  * Projects business logic. Factory + DI, no classes. Per-type querying + mapping lives
@@ -13,8 +15,9 @@ import type { ProjectList, ProjectSource } from './projects.types.js';
 export const createProjectsService = (deps: {
   sources: Record<ProjectType, ProjectSource>;
   repo: ProjectsRepository;
+  detail: Record<ProjectType, DetailFetcher>;
 }) => {
-  const { sources, repo } = deps;
+  const { sources, repo, detail } = deps;
 
   /**
    * A page of the org's projects, newest first by default. With a `type` it pages that
@@ -45,7 +48,22 @@ export const createProjectsService = (deps: {
     };
   };
 
-  return { listProjects };
+  /**
+   * Platform (god-mode) variant: one project's full detail, whatever its kind. The target org
+   * is guaranteed to exist by `loadTargetOrg` on the route; here we resolve the project's kind
+   * from the supertype (404 if the org has no such project), then delegate to that kind's own
+   * detail fetcher — the result is tagged with `type`.
+   */
+  const getOrgProject = async (
+    orgId: string,
+    projectId: string,
+  ): Promise<ProjectDetail> => {
+    const project = await repo.findByIdWithType(orgId, projectId);
+    if (!project) throw createError(404, 'Project not found');
+    return detail[project.type](orgId, projectId);
+  };
+
+  return { listProjects, getOrgProject };
 };
 
 export type ProjectsService = ReturnType<typeof createProjectsService>;

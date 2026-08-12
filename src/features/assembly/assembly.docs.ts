@@ -27,6 +27,30 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
+  // Platform (god-mode): an admin creates an assembly project FOR the customer org in the path.
+  registry.registerPath({
+    method: 'post',
+    path: '/platform/organizations/{orgId}/assembly/projects',
+    tags: ['Platform'],
+    summary: 'Create a PCB-assembly project for a customer org — god-mode',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid() }),
+      body: jsonBody(createAssemblyProjectSchema),
+    },
+    responses: {
+      201: jsonResponse('Assembly project created', assemblyProjectSchema),
+      400: errorResponse('Validation error'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a platform member'),
+      404: errorResponse('Organization not found'),
+      409: errorResponse(
+        'A BOM, Gerber, or Pick & Place file is missing or already linked',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
   registry.registerPath({
     method: 'get',
     path: '/customer/orgs/{orgId}/assembly/projects/{id}',

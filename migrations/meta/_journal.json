@@ -260,6 +260,13 @@
       "when": 1786428414546,
       "tag": "0036_add-portal-type-to-memberships",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1786512918200,
+      "tag": "0037_add-organizations-trgm-indexes",
+      "breakpoints": true
     }
   ]
 }

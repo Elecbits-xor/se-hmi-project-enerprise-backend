@@ -29,4 +29,24 @@ export const pnpController = {
     const { updatedPnp }: UpdatePnpInput = req.body;
     res.json(await service(req).updatePnp(req.membership.orgId, id, updatedPnp));
   },
+
+  /**
+   * Platform (god-mode) variants: fetch/save any org's Pick & Place file. The org comes from
+   * the path (route confirmed platform staff + org exists via loadTargetOrg); the lookup is
+   * org-scoped, so a PNP id from another org stays hidden as a 404.
+   */
+  getPnpFileForOrg: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid PNP file id');
+
+    res.json(await service(req).getPnpFile(orgId, id));
+  },
+
+  updatePnpForOrg: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid PNP file id');
+
+    const { updatedPnp }: UpdatePnpInput = req.body;
+    res.json(await service(req).updatePnp(orgId, id, updatedPnp));
+  },
 };

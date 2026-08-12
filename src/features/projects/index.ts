@@ -3,4 +3,5 @@
  * individual files inside the module.
  */
 export { projectsRoutes } from './projects.routes.js';
+export { platformProjectsRoutes } from './projects.platform.routes.js';
 export type { ProjectSummary, ProjectList } from './projects.types.js';

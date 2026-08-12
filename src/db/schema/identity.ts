@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   pgTable,
@@ -11,13 +12,24 @@ import { portalType, roleType } from './enums.js';
 import { DEFAULT_ROLE } from '../../shared/constants/constants.js';
 
 // organizations — one row per company; the tenant boundary.
-export const organizations = pgTable('organizations', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull(),
-  slug: text('slug').notNull().unique(), // normalized name; signup dedupe key
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const organizations = pgTable(
+  'organizations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull().unique(), // normalized name; signup dedupe key
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Trigram GIN indexes for the platform org-list substring search (name ILIKE '%q%' OR
+    // slug ILIKE '%q%'). A leading wildcard can't use a btree — the slug's unique btree
+    // included — so trigram is what makes the search index-backed. Separate per column so
+    // the OR can BitmapOr the two. Requires the pg_trgm extension (enabled in 0023).
+    index('idx_organizations_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
+    index('idx_organizations_slug_trgm').using('gin', sql`${t.slug} gin_trgm_ops`),
+  ],
+);
 
 // users — one row per human, identified globally by email. No org/role here.
 export const users = pgTable('users', {

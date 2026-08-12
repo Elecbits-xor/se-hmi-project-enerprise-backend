@@ -3,3 +3,4 @@
  * upload.registry.ts; other code only mounts the router.
  */
 export { uploadRoutes } from './upload.routes.js';
+export { platformUploadRoutes } from './upload.platform.routes.js';

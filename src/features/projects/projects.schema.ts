@@ -1,5 +1,7 @@
 import { PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
+import { projectSchema as componentSourcingProjectSchema } from '../component-sourcing/component-sourcing.schema.js';
 
 /**
  * Cross-type projects listing. A project's TYPE is implied by its source table
@@ -107,3 +109,23 @@ export const projectListSchema = z
     }),
   })
   .openapi('ProjectList');
+
+/**
+ * A single project's FULL detail, tagged with its kind — the platform (god-mode) detail
+ * response. A discriminated union on `type`, each member wrapping that kind's own detail
+ * schema (the exact shape the customer per-kind GET returns), so the platform view can't
+ * drift from the owner's and the client switches on one field. Add a kind by adding its
+ * member here and its fetcher in projects.detail.ts.
+ */
+export const projectDetailSchema = z
+  .discriminatedUnion('type', [
+    z.object({
+      type: z.literal('component_sourcing'),
+      project: componentSourcingProjectSchema,
+    }),
+    z.object({
+      type: z.literal('pcb_assembly'),
+      project: assemblyProjectSchema,
+    }),
+  ])
+  .openapi('ProjectDetail');
