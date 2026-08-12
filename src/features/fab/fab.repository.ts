@@ -1,0 +1,100 @@
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import createError from 'http-errors';
+import type { DbClient } from '../../db/client.js';
+import { fabProjects, gerberFiles, projects } from '../../db/schema/index.js';
+
+/** Fabrication project data access — the only place this feature touches fab_projects. */
+export type FabProjectRow = typeof fabProjects.$inferSelect;
+
+/** What a caller supplies to create a project: everything but the identity, which is
+ *  minted by the `projects` supertype and copied down (see createWithFiles). */
+export type NewFabProject = Omit<typeof fabProjects.$inferInsert, 'id'>;
+
+export const createFabRepository = (db: DbClient) => ({
+  /**
+   * Create a fabrication project and attach its Gerber archives, in one transaction.
+   *
+   * Two rows make a project: the `projects` supertype that owns the identity, and the
+   * `fab_projects` detail that reuses that id. The file claims hang off that id.
+   *
+   * Each claim's WHERE demands the file exist, belong to this org, and not already be
+   * linked — so the check and the write are one statement and there is no TOCTOU window.
+   * A shortfall means at least one file was missing, cross-org, or already attached; we
+   * can't say which without confirming whether another org's id exists, so all three
+   * collapse into one 409. Any shortfall rolls the whole thing back, so a project never
+   * exists half-linked.
+   *
+   * The vendor quote is deliberately NOT part of this transaction — see fab.service.ts.
+   */
+  createWithFiles: async (
+    values: NewFabProject,
+    gerberFileIds: string[],
+    membershipId: string,
+  ): Promise<FabProjectRow> =>
+    db.transaction(async (tx) => {
+      const { orgId } = values;
+      const ids = [...new Set(gerberFileIds)];
+
+      const [parent] = await tx.orm
+        .insert(projects)
+        .values({
+          orgId,
+          type: 'pcb_fabrication',
+          createdByMembershipId: membershipId,
+        })
+        .returning({ id: projects.id });
+
+      const [project] = await tx.orm
+        .insert(fabProjects)
+        .values({ ...values, id: parent.id })
+        .returning();
+
+      const claimed = await tx.orm
+        .update(gerberFiles)
+        .set({ projectId: parent.id, updatedAt: new Date() })
+        .where(
+          and(
+            inArray(gerberFiles.id, ids),
+            eq(gerberFiles.orgId, orgId),
+            isNull(gerberFiles.projectId),
+          ),
+        )
+        .returning({ id: gerberFiles.id });
+
+      if (claimed.length !== ids.length) {
+        throw createError(
+          409,
+          'One or more Gerber files were not found or are already linked to a project',
+          { code: 'GERBER_NOT_LINKABLE' },
+        );
+      }
+
+      return project;
+    }),
+
+  /** A project scoped to its org (tenant isolation on read). */
+  findById: async (orgId: string, id: string): Promise<FabProjectRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(fabProjects)
+      .where(and(eq(fabProjects.id, id), eq(fabProjects.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** The Gerber file IDs attached to a project, oldest first. Scoped by org as well as
+   *  project, so a caller only ever sees their own org's files. */
+  findLinkedGerberFileIds: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<string[]> => {
+    const rows = await db.orm
+      .select({ id: gerberFiles.id })
+      .from(gerberFiles)
+      .where(and(eq(gerberFiles.projectId, projectId), eq(gerberFiles.orgId, orgId)))
+      .orderBy(asc(gerberFiles.createdAt));
+    return rows.map((r) => r.id);
+  },
+});
+
+export type FabRepository = ReturnType<typeof createFabRepository>;

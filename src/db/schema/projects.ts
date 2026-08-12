@@ -155,3 +155,80 @@ export const assemblyProjects = pgTable(
     ),
   ],
 );
+
+/**
+ * fab_projects — a bare-board PCB fabrication project.
+ *
+ * Same supertype pattern as the two above. What differs is that almost every field a
+ * customer picks depends on the SUBSTRATE: Aluminum has no via covering, Copper's only
+ * surface finish is OSP, Flex carries a coverlay and stiffeners nothing else has. So
+ * `base_material` is lifted out to a column and acts as the discriminant for all six
+ * jsonb groups — one Zod arm per material picks the shape of each group, and because the
+ * discriminant lives outside them no group can disagree with another about which
+ * material this is (docs/15 §4.0).
+ *
+ * Two groups are NULLABLE because they are sections some materials simply don't have:
+ * Copper/Rogers/Teflon have no edge features, and Aluminum/Copper/Flex have no via
+ * choices. NULL states that honestly where `{}` would claim the customer was offered
+ * the section and declined every option in it.
+ */
+export const fabProjects = pgTable(
+  'fab_projects',
+  {
+    // PK = FK. See the note on cs_projects: one id per project, whatever kind it is.
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+
+    name: text('name').notNull(),
+    description: text('description'),
+
+    // The discriminant for every jsonb group below, and the one project-level fact a
+    // dashboard filters on — so a column. TEXT + Zod rather than a pg enum, so adding a
+    // seventh substrate is a data change, not a migration.
+    baseMaterial: text('base_material').notNull(),
+    // How many boards. A column for the same reasons as cs_projects.boards_count: it is
+    // universal across materials, it is a list field, and quoting multiplies by it.
+    pcbQuantity: integer('pcb_quantity').notNull(),
+    // prototype | pilot | production. Same column shape as assembly_projects — but the
+    // value set IS agreed here, so Zod enforces an enum rather than free text.
+    buildType: text('build_type'),
+
+    orderPreferences: jsonb('order_preferences').notNull(),
+
+    // --- Zod-validated jsonb groups, one per form section --------------------
+    pcbSpecification: jsonb('pcb_specification').notNull(),
+
+    testingQualityAndIdentification: jsonb(
+      'testing_quality_and_identification',
+    ).notNull(),
+    electricalAndSurface: jsonb('electrical_and_surface').notNull(),
+    // Nullable — see the header. Absent, not empty, for the materials that lack them.
+    edgeAndMechanical: jsonb('edge_and_mechanical'),
+    viasAndDrill: jsonb('vias_and_drill'),
+
+    packagingAndHandling: jsonb('packaging_and_handling').notNull(),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Composite on purpose — the same unfalsifiable-org_id trick as the tables above.
+    foreignKey({
+      columns: [t.id, t.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'fab_projects_project_fk',
+    }).onDelete('cascade'),
+    index('idx_fab_projects_org').on(t.orgId),
+    // The dashboard's "FR-4 boards in this org" filter; also serves plain org lookups.
+    index('idx_fab_projects_org_material').on(t.orgId, t.baseMaterial),
+    index('idx_fab_projects_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
+    index('idx_fab_projects_description_trgm').using(
+      'gin',
+      sql`${t.description} gin_trgm_ops`,
+    ),
+  ],
+);

@@ -2,6 +2,7 @@ import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js'
 import type {
   ComponentSourcingSummary,
   PcbAssemblySummary,
+  PcbFabricationSummary,
   ProjectSummary,
 } from './projects.types.js';
 
@@ -40,11 +41,26 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
  * variant. The switch is total over ProjectType — a new kind fails to compile here until
  * it's handled, so the mixed list can't silently drop a type.
  */
+export const toPcbFabricationSummary = (
+  row: ProjectSummaryRow,
+): PcbFabricationSummary => ({
+  id: row.id,
+  orgId: row.orgId,
+  type: 'pcb_fabrication',
+  name: row.name,
+  description: row.description,
+  createdByMembershipId: row.createdByMembershipId,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
 export const toProjectSummary = (row: AllProjectRow): ProjectSummary => {
   switch (row.type) {
     case 'component_sourcing':
       return toComponentSourcingSummary(row);
     case 'pcb_assembly':
       return toPcbAssemblySummary(row);
+    case 'pcb_fabrication':
+      return toPcbFabricationSummary(row);
   }
 };

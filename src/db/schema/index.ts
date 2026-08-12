@@ -6,6 +6,7 @@ export * from './addresses.js';
 export * from './bom.js';
 export * from './components.js';
 export * from './enums.js';
+export * from './fabQuotes.js';
 export * from './gerber.js';
 export * from './hsn.js';
 export * from './identity.js';

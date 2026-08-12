@@ -4,6 +4,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { fabRoutes } from '../../features/fab/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import {
   invitationOwnerRoutes,
@@ -54,6 +55,7 @@ const orgScoped = Router({ mergeParams: true });
 orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
+orgScoped.use('/fab', fabRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);

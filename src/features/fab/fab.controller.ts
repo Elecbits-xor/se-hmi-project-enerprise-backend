@@ -1,0 +1,60 @@
+import type { Request, Response } from 'express';
+import createError from 'http-errors';
+import { isUuid } from '../../shared/helpers/helpers.js';
+import { createFabQuoteRepository } from './fab.quote.repository.js';
+import { createFabQuoteService } from './fab.quote.service.js';
+import { createFabRepository } from './fab.repository.js';
+import type { CreateFabProjectInput } from './fab.schema.js';
+import { createFabService } from './fab.service.js';
+
+/**
+ * Composition root: build the fab service with request-scoped repositories. The quote
+ * service takes `req.log` so every vendor call is traceable to the request that made it.
+ */
+const service = (req: Request) =>
+  createFabService({
+    repo: createFabRepository(req.db),
+    quotes: createFabQuoteService({
+      repo: createFabQuoteRepository(req.db),
+      log: req.log,
+    }),
+  });
+
+/**
+ * HTTP layer for fabrication projects. The route chain has already authenticated the
+ * caller, loaded their membership, and validated the body — so here we read the resolved
+ * context and delegate.
+ */
+export const fabController = {
+  createProject: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const data: CreateFabProjectInput = req.body;
+    const project = await service(req).createProject(data, {
+      orgId: req.membership.orgId,
+      membershipId: req.membership.membershipId,
+    });
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId: project.id,
+        baseMaterial: project.baseMaterial,
+        pcbQuantity: project.pcbQuantity,
+        quoteStatus: project.quote?.status,
+      },
+      'fab project created',
+    );
+
+    res.status(201).json(project);
+  },
+
+  getProject: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid project id');
+
+    res.json(await service(req).getProject(req.membership.orgId, id));
+  },
+};
