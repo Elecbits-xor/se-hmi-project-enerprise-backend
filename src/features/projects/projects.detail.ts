@@ -1,3 +1,4 @@
+import { logger } from '../../config/logger.js';
 import type { DbClient } from '../../db/client.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyRepository } from '../assembly/assembly.repository.js';
@@ -5,6 +6,10 @@ import { createAssemblyService } from '../assembly/assembly.service.js';
 import { createComponentSourcingRepository } from '../component-sourcing/component-sourcing.repository.js';
 import { createQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
 import { createComponentSourcingService } from '../component-sourcing/component-sourcing.service.js';
+import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
+import { createFabQuoteService } from '../fab/fab.quote.service.js';
+import { createFabRepository } from '../fab/fab.repository.js';
+import { createFabService } from '../fab/fab.service.js';
 import type { ProjectDetail } from './projects.types.js';
 
 /**
@@ -35,6 +40,20 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     const service = createAssemblyService({ repo: createAssemblyRepository(db) });
     return async (orgId, id) => ({
       type: 'pcb_assembly',
+      project: await service.getProject(orgId, id),
+    });
+  },
+  pcb_fabrication: (db) => {
+    // The only fetcher whose service needs a logger, because a fab project's detail read
+    // goes through the quote service — the response carries the project's current quote.
+    // There is no request in this seam, so it gets the app logger; this path only reads,
+    // and the vendor calls that actually log live on the create path.
+    const service = createFabService({
+      repo: createFabRepository(db),
+      quotes: createFabQuoteService({ repo: createFabQuoteRepository(db), log: logger }),
+    });
+    return async (orgId, id) => ({
+      type: 'pcb_fabrication',
       project: await service.getProject(orgId, id),
     });
   },

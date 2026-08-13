@@ -2,6 +2,7 @@ import { PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
 import { projectSchema as componentSourcingProjectSchema } from '../component-sourcing/component-sourcing.schema.js';
+import { fabProjectSchema } from '../fab/fab.schema.js';
 
 /**
  * Cross-type projects listing. A project's TYPE is implied by its source table
@@ -126,6 +127,10 @@ export const projectDetailSchema = z
     z.object({
       type: z.literal('pcb_assembly'),
       project: assemblyProjectSchema,
+    }),
+    z.object({
+      type: z.literal('pcb_fabrication'),
+      project: fabProjectSchema,
     }),
   ])
   .openapi('ProjectDetail');
