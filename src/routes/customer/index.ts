@@ -10,7 +10,6 @@ import {
   invitationPublicRoutes,
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
-import { mpnRoutes } from '../../features/mpn/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
@@ -46,8 +45,6 @@ customerRoutes.use('/auth', authRoutes);
 customerRoutes.use('/invitations', invitationPublicRoutes);
 
 customerRoutes.use('/me', meRoutes);
-// Authenticated but not org-scoped: a lookup against the shared components catalog.
-customerRoutes.use('/mpn', mpnRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });

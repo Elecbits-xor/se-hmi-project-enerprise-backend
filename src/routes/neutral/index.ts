@@ -1,16 +1,21 @@
 import { Router } from 'express';
 import { authLookupRoutes } from '../../features/auth/index.js';
+import { mpnRoutes } from '../../features/mpn/index.js';
 
 /**
- * Composition root for the PORTAL-NEUTRAL routes — the questions a client must ask *before*
- * it can pick a front door, so they can't be answered from inside one and bind no portal.
- * Mounted above the customer/vendor/platform trees (see routes/index.ts).
+ * Composition root for the PORTAL-NEUTRAL routes — endpoints that bind no portal because they
+ * belong to every front door equally, so a portal prefix would be arbitrary. Mounted above
+ * the customer/vendor/platform trees (see routes/index.ts). Nothing here may call
+ * `portalOf(req)` (no portal is bound); a handler that needs the front door belongs on a
+ * portal tree instead. Kept as its own tree — rather than inlined in routes/index.ts — to
+ * mirror the portal composition roots, so a route that belongs to no single portal has an
+ * obvious home.
  *
- * Only email lookup lives here today (features/auth/auth.lookup.routes.ts). Anything that
- * reads `portalOf(req)` belongs on a portal tree, not here. Kept as its own tree — rather
- * than inlined in routes/index.ts — to mirror the portal composition roots, so a route that
- * belongs to no single portal has an obvious home.
+ *   /auth   pre-login questions asked BEFORE a front door is chosen (email lookup).
+ *   /mpn    a lookup against the shared components catalog — authenticated but not
+ *           org-scoped and not portal-specific, so both customer and platform call it.
  */
 export const neutralRoutes = Router();
 
 neutralRoutes.use('/auth', authLookupRoutes);
+neutralRoutes.use('/mpn', mpnRoutes);

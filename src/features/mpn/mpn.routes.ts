@@ -5,10 +5,11 @@ import { mpnController } from './mpn.controller.js';
 import { mpnLookupSchema } from './mpn.schema.js';
 
 /**
- * MPN lookup routes (mounted at /api/v1/customer/mpn). Not org-scoped — this is a
- * lookup against a shared external components catalog, not tenant data — so it needs a
- * valid token but no org membership. `loadMembership` must not run here: it resolves
- * `:orgId` from the path, which this route doesn't have, so it 400s every call.
+ * MPN lookup routes (mounted portal-neutrally at /api/v1/mpn — see routes/neutral). Not
+ * org-scoped and not portal-specific: a lookup against a shared external components catalog,
+ * not tenant data, so it needs a valid token but no org membership and no bound portal.
+ * `loadMembership` must not run here: it resolves `:orgId` from the path, which this route
+ * doesn't have, so it 400s every call.
  *
  *   POST /lookup   { items: [{ mpn?, description? }] }
  *                  -> 200 { results: [...] }, one per item, in request order.
