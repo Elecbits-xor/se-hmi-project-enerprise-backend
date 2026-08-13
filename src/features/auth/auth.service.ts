@@ -12,10 +12,11 @@ import {
 } from '../../shared/cognito.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import type { AuthRepository } from './auth.repository.js';
-import type { AuthTokens, SignupResult } from './auth.types.js';
+import type { AuthTokens, EmailLookupResult, SignupResult } from './auth.types.js';
 import type {
   ChangePasswordInput,
   ConfirmInput,
+  EmailLookupInput,
   ForgotPasswordInput,
   LoginInput,
   RefreshInput,
@@ -135,6 +136,23 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
   };
 
   /**
+   * Which portals an email can sign in through, asked before there is a session.
+   *
+   * An unknown email is a 200 with an empty array, not a 404: the caller is
+   * unauthenticated, and "no such account" and "an account with no memberships"
+   * are the same answer as far as a sign-in page is concerned. It still reveals
+   * that *something* exists for an email that has memberships — unavoidable for a
+   * pre-login portal chooser — so this route wants a rate limit in front of it.
+   *
+   * At most three entries (one per portal) however many orgs the email belongs to;
+   * resolving org and role within a portal is `/me`'s job once a token exists.
+   */
+  const lookupEmail = async (input: EmailLookupInput): Promise<EmailLookupResult> => {
+    const portalTypes = await repo.findPortalTypesByEmail(input.email);
+    return { email: input.email, portalTypes };
+  };
+
+  /**
    * Exchange a refresh token for a fresh access/ID token. Cognito doesn't re-issue
    * the refresh token here, so the response's `refreshToken` is usually absent and
    * the client keeps its existing one.
@@ -181,6 +199,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     forgotPassword,
     resetPassword,
     login,
+    lookupEmail,
     refresh,
     logout,
     changePassword,

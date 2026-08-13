@@ -51,6 +51,13 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(256),
 });
 
+// Pre-login: the sign-in page asks which front doors this email can walk through,
+// before there is any session to ask `/me` with. Email only — a password here would
+// make it a login route, and the answer is the same either way.
+export const emailLookupSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+
 // The email identifies whose refresh token this is: a refresh token is opaque, but
 // the SECRET_HASH needs the caller's Cognito sub, which we resolve from the email.
 export const refreshSchema = z.object({
@@ -66,6 +73,7 @@ export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
+export type EmailLookupInput = z.infer<typeof emailLookupSchema>;
 
 // --- Response schemas -------------------------------------------------------
 export const signupResultSchema = z
@@ -89,3 +97,14 @@ export const authTokensSchema = z
     tokenType: z.string(),
   })
   .openapi('AuthTokens');
+
+// The set of front doors this email may sign in through — at most one entry per
+// portal, however many orgs are behind it. Which org (and role) applies is `/me`'s
+// answer once a session exists, so this deliberately names no org: the sign-in page
+// only has to decide which door to send the user to.
+export const emailLookupResultSchema = z
+  .object({
+    email: z.string().email(),
+    portalTypes: z.array(z.enum(PORTAL_TYPES)),
+  })
+  .openapi('EmailLookupResult');

@@ -5,6 +5,7 @@ import { createAuthRepository } from './auth.repository.js';
 import type {
   ChangePasswordInput,
   ConfirmInput,
+  EmailLookupInput,
   ForgotPasswordInput,
   LoginInput,
   RefreshInput,
@@ -63,6 +64,15 @@ export const authController = {
     const data: LoginInput = req.body;
     const tokens = await service(req).login(data);
     res.json(tokens);
+  },
+
+  // Served from the portal-neutral tree (`/api/v1/auth`), so — unlike every other
+  // handler here — there is no `portalOf(req)` to read: the portal is this route's
+  // output, not its input.
+  emailLookup: async (req: Request, res: Response): Promise<void> => {
+    const data: EmailLookupInput = req.body;
+    const result = await service(req).lookupEmail(data);
+    res.json(result);
   },
 
   refresh: async (req: Request, res: Response): Promise<void> => {
