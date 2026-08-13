@@ -46,7 +46,7 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
     path: '/platform/organizations/{orgId}/uploads/{fileType}',
-    tags: ['Platform'],
+    tags: ['Uploads'],
     summary: `Upload files of a given type for a customer org (${UPLOAD_TYPES.join(', ')}) — god-mode`,
     security: [{ bearerAuth: [] }],
     request: {
@@ -100,7 +100,7 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'delete',
     path: '/platform/organizations/{orgId}/uploads/{fileType}',
-    tags: ['Platform'],
+    tags: ['Uploads'],
     summary: "Delete a customer org's files by their S3 keys (batch) — god-mode",
     security: [{ bearerAuth: [] }],
     request: {

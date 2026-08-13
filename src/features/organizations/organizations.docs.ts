@@ -10,7 +10,7 @@ export const registerOrganizationsDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations',
-    tags: ['Platform'],
+    tags: ['Organizations'],
     summary: 'List every organization on the platform (god-mode, paged)',
     security: [{ bearerAuth: [] }],
     request: {

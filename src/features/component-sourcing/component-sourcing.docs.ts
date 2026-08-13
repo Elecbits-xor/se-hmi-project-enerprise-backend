@@ -35,7 +35,7 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
   registry.registerPath({
     method: 'post',
     path: '/platform/organizations/{orgId}/component-sourcing/projects',
-    tags: ['Platform'],
+    tags: ['Component Sourcing'],
     summary: 'Create a component-sourcing project for a customer org — god-mode',
     security: [{ bearerAuth: [] }],
     request: {

@@ -64,3 +64,46 @@ export const buildOpenApiDocument = () => {
     servers: [{ url: '/api/v1', description: 'API v1' }],
   });
 };
+
+export type PortalDocKey = 'platform' | 'customer' | 'vendor' | 'neutral';
+
+/**
+ * The portal views of the API, for the Swagger UI switcher (its dropdown acts as Platform /
+ * Customer / Vendor / Neutral tabs). Each is the full generated document filtered to one front
+ * door's paths by URL prefix — so *within* a portal the endpoints still group by their feature
+ * tag (Projects, BOM, …). The Neutral view holds everything that binds no portal: the pre-login
+ * email-lookup and the provider-facing Razorpay webhook (mirrors routes/neutral).
+ */
+export const buildPortalDocuments = (
+  full = buildOpenApiDocument(),
+): Record<PortalDocKey, ReturnType<typeof buildOpenApiDocument>> => {
+  const PORTAL_PREFIXES = ['/customer/', '/vendor/', '/platform/'];
+  const isPortalScoped = (path: string): boolean =>
+    PORTAL_PREFIXES.some((prefix) => path.startsWith(prefix));
+  const view = (
+    keep: (path: string) => boolean,
+    title: string,
+  ): ReturnType<typeof buildOpenApiDocument> => ({
+    ...full,
+    info: { ...full.info, title },
+    paths: Object.fromEntries(
+      Object.entries(full.paths ?? {}).filter(([path]) => keep(path)),
+    ),
+  });
+  return {
+    platform: view(
+      (p) => p.startsWith('/platform/'),
+      'XOR for Enterprise — Platform (admin) API',
+    ),
+    customer: view(
+      (p) => p.startsWith('/customer/'),
+      'XOR for Enterprise — Customer API',
+    ),
+    vendor: view((p) => p.startsWith('/vendor/'), 'XOR for Enterprise — Vendor API'),
+    // Everything that belongs to no single portal — the pre-login questions and the webhook.
+    neutral: view(
+      (p) => !isPortalScoped(p),
+      'XOR for Enterprise — Neutral (pre-login) API',
+    ),
+  };
+};

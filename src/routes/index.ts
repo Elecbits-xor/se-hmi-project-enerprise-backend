@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { authLookupRoutes } from '../features/auth/index.js';
 import { customerRoutes } from './customer/index.js';
+import { neutralRoutes } from './neutral/index.js';
 import { platformRoutes } from './platform/index.js';
 import { vendorRoutes } from './vendor/index.js';
 
@@ -30,8 +30,9 @@ import { vendorRoutes } from './vendor/index.js';
  */
 export const apiV1 = Router();
 
-// Portal-neutral, so it must not be shadowed by a portal prefix — mounted first.
-apiV1.use('/auth', authLookupRoutes);
+// Portal-neutral group (its paths carry their own prefix, e.g. /auth) — mounted first so a
+// portal prefix can't shadow it. Its own composition root, like the three portals below.
+apiV1.use(neutralRoutes);
 
 apiV1.use('/customer', customerRoutes);
 apiV1.use('/vendor', vendorRoutes); // auth only — see routes/vendor/index.ts

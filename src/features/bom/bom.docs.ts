@@ -48,7 +48,7 @@ export const registerBomDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations/{orgId}/bom-files/{id}',
-    tags: ['Platform'],
+    tags: ['BOM'],
     summary: "Get any org's BOM file and its parsed JSON — god-mode",
     security: [{ bearerAuth: [] }],
     request: {
@@ -67,7 +67,7 @@ export const registerBomDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'patch',
     path: '/platform/organizations/{orgId}/bom-files/{id}',
-    tags: ['Platform'],
+    tags: ['BOM'],
     summary: 'Save the edited BOM for any org (updated_bom) — god-mode',
     security: [{ bearerAuth: [] }],
     request: {

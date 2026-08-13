@@ -32,7 +32,7 @@ export const registerProjectsDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations/{orgId}/projects',
-    tags: ['Platform'],
+    tags: ['Projects'],
     summary: "List any org's projects (filter by type, paged) — god-mode",
     security: [{ bearerAuth: [] }],
     request: {
@@ -53,7 +53,7 @@ export const registerProjectsDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations/{orgId}/projects/{projectId}',
-    tags: ['Platform'],
+    tags: ['Projects'],
     summary: "Get any project's full detail (kind-tagged) — god-mode",
     security: [{ bearerAuth: [] }],
     request: {

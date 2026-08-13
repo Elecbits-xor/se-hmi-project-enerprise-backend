@@ -31,7 +31,7 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
     path: '/platform/organizations/{orgId}/assembly/projects',
-    tags: ['Platform'],
+    tags: ['PCB Assembly'],
     summary: 'Create a PCB-assembly project for a customer org — god-mode',
     security: [{ bearerAuth: [] }],
     request: {
