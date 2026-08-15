@@ -1,7 +1,9 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { portalOf } from '../../middleware/portal.js';
+import { bearerToken } from '../../shared/helpers/helpers.js';
 import { createMeRepository } from './me.repository.js';
+import type { UpdateProfileInput } from './me.schema.js';
 import { createMeService } from './me.service.js';
 
 /**
@@ -14,7 +16,23 @@ const service = (req: Request) => createMeService({ repo: createMeRepository(req
 export const meController = {
   getMe: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth) throw createError(401, 'Not authenticated');
-    const profile = await service(req).getProfile(req.auth.userId, portalOf(req));
+    const profile = await service(req).getProfile(
+      req.auth.userId,
+      portalOf(req),
+      bearerToken(req),
+    );
+    res.json(profile);
+  },
+
+  update: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) throw createError(401, 'Not authenticated');
+    const data: UpdateProfileInput = req.body;
+    const profile = await service(req).updateProfile(
+      req.auth.userId,
+      portalOf(req),
+      bearerToken(req),
+      data,
+    );
     res.json(profile);
   },
 };

@@ -1,10 +1,12 @@
 import { createHmac } from 'node:crypto';
 import {
+  AdminUpdateUserAttributesCommand,
   ChangePasswordCommand,
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
   ForgotPasswordCommand,
+  GetUserCommand,
   GlobalSignOutCommand,
   InitiateAuthCommand,
   ResendConfirmationCodeCommand,
@@ -257,6 +259,50 @@ export const cognitoChangePassword = async (input: {
     if ((err as { name?: string }).name === 'NotAuthorizedException') {
       throw createError(400, 'Current password is incorrect');
     }
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Whether the user has TOTP (authenticator-app) MFA ENABLED. Reads the user's own record with
+ * their access token (no admin creds). `UserMFASettingList` lists the methods for which a
+ * preference is set, so SOFTWARE_TOKEN_MFA being present means 2FA is on (a merely *associated*
+ * but not-yet-enabled token isn't listed). Cognito is the source of truth for this.
+ */
+export const cognitoGetMfaEnabled = async (accessToken: string): Promise<boolean> => {
+  try {
+    const res = await cognito.send(new GetUserCommand({ AccessToken: accessToken }));
+    return (res.UserMFASettingList ?? []).includes('SOFTWARE_TOKEN_MFA');
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Sync the user's display name into Cognito after a profile edit. Mirrors signup: the pool
+ * mandates `given_name`, so we set `name` AND the split `given_name`/`family_name` together —
+ * updating only `name` would leave the others on the OLD value. Admin API keyed by the user's
+ * `sub` (the pool's real username; email is only an alias), so it needs the pool's admin creds.
+ */
+export const cognitoUpdateName = async (
+  cognitoSub: string,
+  fullName: string,
+): Promise<void> => {
+  const display = fullName.trim();
+  const { given, family } = splitName(display);
+  try {
+    await cognito.send(
+      new AdminUpdateUserAttributesCommand({
+        UserPoolId: env.cognito.userPoolId,
+        Username: cognitoSub,
+        UserAttributes: [
+          { Name: 'name', Value: display },
+          { Name: 'given_name', Value: given },
+          { Name: 'family_name', Value: family },
+        ],
+      }),
+    );
+  } catch (err) {
     throw mapCognitoError(err);
   }
 };

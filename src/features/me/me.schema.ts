@@ -24,6 +24,17 @@ export const meProfileSchema = z
     email: z.string().email(),
     fullName: z.string().nullable(),
     emailVerifiedAt: z.string().datetime().nullable(),
+    // TOTP MFA on/off, read live from Cognito (the source of truth). Best-effort: false if the
+    // status can't be fetched.
+    mfaEnabled: z.boolean(),
     memberships: z.array(membershipSummarySchema),
   })
   .openapi('MeProfile');
+
+/** Editable profile fields. Email is the Cognito identity and isn't changed here. */
+export const updateProfileSchema = z
+  .object({ fullName: z.string().trim().min(1).max(200) })
+  .strict()
+  .openapi('UpdateProfile');
+
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;

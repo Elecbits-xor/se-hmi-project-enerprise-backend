@@ -16,6 +16,20 @@ export const createMeRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /** Update the caller's editable profile fields (just full name today; extend `values`
+   *  as more editable fields are added). */
+  updateProfile: async (
+    id: string,
+    values: { fullName: string },
+  ): Promise<UserRow | undefined> => {
+    const [row] = await db.orm
+      .update(users)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    return row;
+  },
+
   /**
    * The user's memberships **on one portal**, joined to their organization for
    * name/slug. Scoped by portal because a user's faces are independent: the org

@@ -1,7 +1,7 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonResponse } from '../../docs/helpers.js';
+import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { PORTAL_TYPES } from '../../shared/constants/constants.js';
-import { meProfileSchema } from './me.schema.js';
+import { meProfileSchema, updateProfileSchema } from './me.schema.js';
 
 /**
  * OpenAPI registration for the `/me` route. Every portal tree mounts it, so the
@@ -24,6 +24,22 @@ export const registerMeDocs = (registry: OpenAPIRegistry): void => {
       security: [{ bearerAuth: [] }],
       responses: {
         200: jsonResponse('Profile', meProfileSchema),
+        401: errorResponse('Missing, invalid, or expired token'),
+        404: errorResponse('User not found'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
+      method: 'patch',
+      path: `/${portal}/me`,
+      tags: [`Me (${portal})`],
+      summary: 'Update the current user profile (e.g. full name)',
+      security: [{ bearerAuth: [] }],
+      request: { body: jsonBody(updateProfileSchema) },
+      responses: {
+        200: jsonResponse('Updated profile', meProfileSchema),
+        400: errorResponse('Validation error'),
         401: errorResponse('Missing, invalid, or expired token'),
         404: errorResponse('User not found'),
         default: errorResponse('Unexpected error'),
