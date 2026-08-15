@@ -8,6 +8,7 @@ import {
   emailLookupResultSchema,
   emailLookupSchema,
   forgotPasswordSchema,
+  loginResultSchema,
   loginSchema,
   refreshSchema,
   resendCodeSchema,
@@ -80,9 +81,13 @@ const registerSessionPaths = (registry: OpenAPIRegistry, portal: PortalType): vo
     path: path('login'),
     tags,
     summary: 'Log in for Cognito tokens',
+    description:
+      'Returns tokens, or — when the account has TOTP MFA enabled — an ' +
+      '`{ mfaRequired: true, session, email }` challenge to complete at ' +
+      '`/mfa/challenge` with a one-time code.',
     request: { body: jsonBody(loginSchema) },
     responses: {
-      200: jsonResponse('Tokens', authTokensSchema),
+      200: jsonResponse('Tokens, or the MFA challenge to complete', loginResultSchema),
       400: errorResponse('Validation error, or an extra auth step is required'),
       401: errorResponse('Incorrect email or password'),
       403: errorResponse('Email not confirmed'),

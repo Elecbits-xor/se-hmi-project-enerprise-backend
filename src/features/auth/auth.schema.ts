@@ -98,6 +98,23 @@ export const authTokensSchema = z
   })
   .openapi('AuthTokens');
 
+// When the account has TOTP MFA on, login returns this instead of tokens: the
+// password was accepted but a one-time code is still needed. The client finishes
+// the sign-in by POSTing `session` + `email` + the code to `/mfa/challenge`.
+// `mfaRequired: true` is the discriminant a client checks to tell the two apart.
+export const mfaChallengeRequiredSchema = z
+  .object({
+    mfaRequired: z.literal(true),
+    session: z.string(),
+    email: z.string().email(),
+  })
+  .openapi('MfaChallengeRequired');
+
+// Login yields tokens outright, or the MFA challenge to complete first.
+export const loginResultSchema = z
+  .union([authTokensSchema, mfaChallengeRequiredSchema])
+  .openapi('LoginResult');
+
 // The set of front doors this email may sign in through — at most one entry per
 // portal, however many orgs are behind it. Which org (and role) applies is `/me`'s
 // answer once a session exists, so this deliberately names no org: the sign-in page

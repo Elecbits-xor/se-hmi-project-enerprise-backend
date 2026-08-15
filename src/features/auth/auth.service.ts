@@ -10,9 +10,15 @@ import {
   cognitoResendConfirmationCode,
   cognitoSignUp,
 } from '../../shared/cognito.js';
+import type { AuthenticationResultType } from '@aws-sdk/client-cognito-identity-provider';
 import type { PortalType } from '../../shared/constants/constants.js';
 import type { AuthRepository } from './auth.repository.js';
-import type { AuthTokens, EmailLookupResult, SignupResult } from './auth.types.js';
+import type {
+  AuthTokens,
+  EmailLookupResult,
+  LoginResult,
+  SignupResult,
+} from './auth.types.js';
 import type {
   ChangePasswordInput,
   ConfirmInput,
@@ -24,6 +30,15 @@ import type {
   ResetPasswordInput,
   SignupInput,
 } from './auth.schema.js';
+
+/** Shape Cognito's auth result into our token response (shared by login + refresh). */
+const toAuthTokens = (r: AuthenticationResultType): AuthTokens => ({
+  accessToken: r.AccessToken ?? '',
+  idToken: r.IdToken ?? '',
+  refreshToken: r.RefreshToken,
+  expiresIn: r.ExpiresIn ?? 0,
+  tokenType: r.TokenType ?? 'Bearer',
+});
 
 /** Normalise an organization name into its unique slug (lowercase, hyphenated). */
 const slugify = (name: string): string =>
@@ -123,16 +138,19 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     });
   };
 
-  /** Exchange email/password for Cognito tokens. */
-  const login = async (input: LoginInput): Promise<AuthTokens> => {
+  /**
+   * Exchange email/password for Cognito tokens — unless the account has TOTP MFA
+   * on, in which case the password was accepted but the caller must still finish
+   * with a one-time code. That case returns the MFA challenge (not tokens); the
+   * client completes it via `mfa/challenge`. The `mfaRequired` flag is the
+   * discriminant the controller/serializer and the client both switch on.
+   */
+  const login = async (input: LoginInput): Promise<LoginResult> => {
     const r = await cognitoLogin(input.email, input.password);
-    return {
-      accessToken: r.AccessToken ?? '',
-      idToken: r.IdToken ?? '',
-      refreshToken: r.RefreshToken,
-      expiresIn: r.ExpiresIn ?? 0,
-      tokenType: r.TokenType ?? 'Bearer',
-    };
+    if (r.status === 'mfaRequired') {
+      return { mfaRequired: true, session: r.session, email: input.email };
+    }
+    return toAuthTokens(r.tokens);
   };
 
   /**
@@ -166,13 +184,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     if (!cognitoSub) throw createError(401, 'Invalid or expired refresh token');
 
     const r = await cognitoRefresh(input.refreshToken, cognitoSub);
-    return {
-      accessToken: r.AccessToken ?? '',
-      idToken: r.IdToken ?? '',
-      refreshToken: r.RefreshToken,
-      expiresIn: r.ExpiresIn ?? 0,
-      tokenType: r.TokenType ?? 'Bearer',
-    };
+    return toAuthTokens(r);
   };
 
   /** Global sign-out: revoke the caller's refresh tokens via their access token. */
