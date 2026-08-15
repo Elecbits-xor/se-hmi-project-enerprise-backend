@@ -41,7 +41,10 @@ const projectSummaryBase = {
   orgId: z.string().uuid(),
   name: z.string(),
   description: z.string().nullable(),
-  createdByMembershipId: z.string().uuid().nullable(),
+  // The member who created the project, as { id, name }; null once that membership is removed.
+  createdByMembership: z
+    .object({ id: z.string().uuid(), name: z.string().nullable() })
+    .nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 };

@@ -1,6 +1,12 @@
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { assemblyProjects, csProjects, projects } from '../../db/schema/index.js';
+import {
+  assemblyProjects,
+  csProjects,
+  memberships,
+  projects,
+  users,
+} from '../../db/schema/index.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
@@ -21,6 +27,7 @@ export interface ProjectSummaryRow {
   name: string;
   description: string | null;
   createdByMembershipId: string | null;
+  createdByName: string | null; // the creator's full name (null if the membership is gone)
   createdAt: Date;
   updatedAt: Date;
 }
@@ -94,10 +101,14 @@ export const createProjectsRepository = (db: DbClient) => ({
           name: csProjects.name,
           description: csProjects.description,
           createdByMembershipId: csProjects.createdByMembershipId,
+          createdByName: users.fullName,
           createdAt: csProjects.createdAt,
           updatedAt: csProjects.updatedAt,
         })
         .from(csProjects)
+        // Resolve the creator's name via membership -> user (left: the membership may be gone).
+        .leftJoin(memberships, eq(memberships.id, csProjects.createdByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
         // offset paging a non-unique sort key can skip or duplicate rows across pages.
@@ -140,10 +151,13 @@ export const createProjectsRepository = (db: DbClient) => ({
           name: assemblyProjects.name,
           description: assemblyProjects.description,
           createdByMembershipId: assemblyProjects.createdByMembershipId,
+          createdByName: users.fullName,
           createdAt: assemblyProjects.createdAt,
           updatedAt: assemblyProjects.updatedAt,
         })
         .from(assemblyProjects)
+        .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         .orderBy(dir(assemblyProjects.createdAt), dir(assemblyProjects.id))
         .limit(opts.limit)
@@ -194,12 +208,17 @@ export const createProjectsRepository = (db: DbClient) => ({
           name,
           description,
           createdByMembershipId: createdBy,
+          createdByName: users.fullName,
           createdAt: projects.createdAt,
           updatedAt: projects.updatedAt,
         })
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        // The creator lives on whichever detail table (coalesced above); resolve its name
+        // through membership -> user. Joined after cs/assembly so `createdBy` is defined.
+        .leftJoin(memberships, eq(memberships.id, createdBy))
+        .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         // Both keys follow `dir` on the PARENT, so the order is total and stable.
         .orderBy(dir(projects.createdAt), dir(projects.id))
