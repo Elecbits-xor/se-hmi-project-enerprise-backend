@@ -4,3 +4,4 @@
  */
 export { assemblyRoutes } from './assembly.routes.js';
 export { platformAssemblyRoutes } from './assembly.platform.routes.js';
+export { vendorAssemblyRoutes } from './assembly.vendor.routes.js';

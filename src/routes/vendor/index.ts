@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -29,3 +30,11 @@ vendorRoutes.use(withPortal('vendor'));
 vendorRoutes.use('/auth', authRoutes);
 // Scoped by the bound portal, so this answers with the caller's vendor faces only.
 vendorRoutes.use('/me', meRoutes);
+
+// --- Org-scoped (the vendor's OWN org). Only vendor-specific features mount here — NOT the
+// customer project tables (those are org_id-scoped and would leak across faces, docs/14 D6).
+// Assembly quoting is vendor-specific: the vendor acts as quoted_by_org on a customer project
+// it was given the id for. `loadMembership` (per feature router) proves the vendor face.
+const orgScoped = Router({ mergeParams: true });
+orgScoped.use('/assembly', vendorAssemblyRoutes);
+vendorRoutes.use('/orgs/:orgId', orgScoped);

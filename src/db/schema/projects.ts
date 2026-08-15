@@ -147,6 +147,11 @@ export const assemblyProjects = pgTable(
       name: 'assembly_projects_project_fk',
     }).onDelete('cascade'),
     index('idx_assembly_projects_org').on(t.orgId),
+    // Redundant as a key (id is already unique on its own) — and that's the point: an
+    // assembly-specific detail table (e.g. assembly_quotes) points a COMPOSITE FK at this
+    // pair so its denormalized org_id can't claim an owner the project doesn't have, AND the
+    // quote can't attach to a non-assembly project. Mirrors uq_projects_id_org.
+    unique('uq_assembly_projects_id_org').on(t.id, t.orgId),
 
     index('idx_assembly_projects_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
     index('idx_assembly_projects_description_trgm').using(

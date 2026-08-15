@@ -267,6 +267,20 @@
       "when": 1786512918200,
       "tag": "0037_add-organizations-trgm-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1786688719884,
+      "tag": "0038_add-assembly-projects-id-org-unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1786692559834,
+      "tag": "0039_add-assembly-quotes",
+      "breakpoints": true
     }
   ]
 }
