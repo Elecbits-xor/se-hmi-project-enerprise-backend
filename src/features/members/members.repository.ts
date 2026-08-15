@@ -1,0 +1,142 @@
+import { and, asc, eq } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import { memberships, users } from '../../db/schema/index.js';
+import type { PortalType, Role } from '../../shared/constants/constants.js';
+
+/** A membership row joined to its user — the roster row shape. */
+export interface MemberRow {
+  membershipId: string;
+  role: Role;
+  portalType: PortalType;
+  createdAt: Date;
+  userId: string;
+  userName: string | null;
+  userEmail: string;
+}
+
+/** The result of a role change / removal — the service maps it to an HTTP response. */
+export type MemberMutationOutcome = { ok: true } | { reason: 'not_found' | 'last_owner' };
+
+const memberFields = {
+  membershipId: memberships.id,
+  role: memberships.role,
+  portalType: memberships.portalType,
+  createdAt: memberships.createdAt,
+  userId: users.id,
+  userName: users.fullName,
+  userEmail: users.email,
+};
+
+/**
+ * Members data access. Reads/writes are scoped by org AND portal: a membership is one face of
+ * an org, so the customer owner only ever sees/touches the org's CUSTOMER-side members, not
+ * its vendor face. Role changes and removals run in a transaction that LOCKS the org's owner
+ * rows, so the last-owner guard can't be raced by two simultaneous demotions.
+ */
+export const createMembersRepository = (db: DbClient) => ({
+  listByOrg: async (orgId: string, portalType: PortalType): Promise<MemberRow[]> =>
+    db.orm
+      .select(memberFields)
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.orgId, orgId), eq(memberships.portalType, portalType)))
+      .orderBy(asc(memberships.createdAt)),
+
+  /** One member (org + portal scoped) — used to return the updated roster row. */
+  findMember: async (
+    orgId: string,
+    portalType: PortalType,
+    membershipId: string,
+  ): Promise<MemberRow | undefined> => {
+    const rows = await db.orm
+      .select(memberFields)
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(memberships.id, membershipId),
+          eq(memberships.orgId, orgId),
+          eq(memberships.portalType, portalType),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  changeRole: async (
+    orgId: string,
+    portalType: PortalType,
+    membershipId: string,
+    role: Role,
+  ): Promise<MemberMutationOutcome> =>
+    db.transaction(async (tx) => {
+      const { target, ownerCount } = await lockAndResolve(
+        tx,
+        orgId,
+        portalType,
+        membershipId,
+      );
+      if (!target) return { reason: 'not_found' };
+      // Demoting the sole owner would leave the org ownerless.
+      if (target.role === 'owner' && role !== 'owner' && ownerCount === 1) {
+        return { reason: 'last_owner' };
+      }
+      await tx.orm
+        .update(memberships)
+        .set({ role, updatedAt: new Date() })
+        .where(eq(memberships.id, membershipId));
+      return { ok: true };
+    }),
+
+  remove: async (
+    orgId: string,
+    portalType: PortalType,
+    membershipId: string,
+  ): Promise<MemberMutationOutcome> =>
+    db.transaction(async (tx) => {
+      const { target, ownerCount } = await lockAndResolve(
+        tx,
+        orgId,
+        portalType,
+        membershipId,
+      );
+      if (!target) return { reason: 'not_found' };
+      if (target.role === 'owner' && ownerCount === 1) return { reason: 'last_owner' };
+      await tx.orm.delete(memberships).where(eq(memberships.id, membershipId));
+      return { ok: true };
+    }),
+});
+
+/** Lock the org's owner rows (serializes concurrent owner changes) and resolve the target. */
+const lockAndResolve = async (
+  tx: DbClient,
+  orgId: string,
+  portalType: PortalType,
+  membershipId: string,
+): Promise<{ target: { id: string; role: Role } | undefined; ownerCount: number }> => {
+  const owners = await tx.orm
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.orgId, orgId),
+        eq(memberships.portalType, portalType),
+        eq(memberships.role, 'owner'),
+      ),
+    )
+    .for('update');
+  const [target] = await tx.orm
+    .select({ id: memberships.id, role: memberships.role })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.id, membershipId),
+        eq(memberships.orgId, orgId),
+        eq(memberships.portalType, portalType),
+      ),
+    )
+    .limit(1);
+  return { target, ownerCount: owners.length };
+};
+
+export type MembersRepository = ReturnType<typeof createMembersRepository>;

@@ -10,6 +10,7 @@ import {
   invitationPublicRoutes,
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
+import { membersRoutes } from '../../features/members/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
@@ -53,6 +54,7 @@ orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
+orgScoped.use('/members', membersRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
 orgScoped.use('/gerber-files', gerberRoutes);
