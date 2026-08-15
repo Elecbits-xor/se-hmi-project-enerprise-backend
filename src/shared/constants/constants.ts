@@ -308,10 +308,12 @@ export type ServiceType = (typeof SERVICE_TYPES)[number];
 // export type RefundStatus = (typeof REFUND_STATUSES)[number];
 // --- end PHASE 2 ---
 
-// The kinds of address an org keeps in the `addresses` table (the registered BILLING
-// address lives on billing_profiles, not here). Type-specific extras live in the
-// `details` jsonb; a new kind (e.g. 'vendor') is a new value, no migration.
-export const ADDRESS_TYPES = ['shipping'] as const;
+// The kinds of address an org keeps in the `addresses` table: 'registered' is the
+// company's legal/registered office (one per org), 'shipping' is a delivery address
+// (many). The registered BILLING address is separate — it lives on billing_profiles.
+// Type-specific extras live in the `details` jsonb; a new kind (e.g. 'vendor') is a
+// new value, no migration.
+export const ADDRESS_TYPES = ['registered', 'shipping'] as const;
 export type AddressType = (typeof ADDRESS_TYPES)[number];
 
 // Document number series — each an independent, gap-free counter in number_sequences.

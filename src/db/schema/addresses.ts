@@ -83,6 +83,7 @@ export const addresses = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     type: addressType('type').notNull(),
     label: text('label'), // user's name for it, to tell several apart — "HQ", "Warehouse 2"
+    companyName: text('company_name'), // recipient company printed on the shipping label
     line1: text('line1').notNull(),
     line2: text('line2'),
     city: text('city'),
@@ -103,6 +104,16 @@ export const addresses = pgTable(
     uniqueIndex('uq_addresses_default')
       .on(t.orgId, t.type)
       .where(sql`is_default`),
+    // Exactly-one-per-org for the registered (legal) address — unlike shipping (many),
+    // an org has a single registered office. Independent of is_default (a lone row needs
+    // no "which is default" flag); a second insert of type='registered' violates this.
+    // Predicate compares type::text, NOT the enum literal 'registered': the value is added
+    // in the prior migration, and Drizzle runs all pending migrations in ONE transaction —
+    // referencing a just-added enum value in the same tx is rejected by Postgres, but a
+    // text comparison never "uses" the enum value, so it applies cleanly.
+    uniqueIndex('uq_addresses_registered')
+      .on(t.orgId)
+      .where(sql`(type::text) = 'registered'`),
   ],
 );
 

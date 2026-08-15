@@ -1,11 +1,12 @@
 import { asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { organizations } from '../../db/schema/index.js';
+import type { UpdateOrgProfileInput } from './organizations.schema.js';
 
 /**
- * Organizations data access for the PLATFORM portal. Deliberately NOT org-scoped: this is
- * the audited god-mode path (list every tenant), reachable only behind
- * `loadPlatformMembership`. The only place the organizations table is read cross-tenant.
+ * The only place the organizations table is written or read. Serves two callers: the
+ * platform god-mode list (cross-tenant, behind `loadPlatformMembership`) and a customer's
+ * own-org profile read/update (scoped by the caller's `orgId` from `loadMembership`).
  */
 export type OrganizationRow = typeof organizations.$inferSelect;
 
@@ -24,6 +25,30 @@ export const createOrganizationsRepository = (db: DbClient) => ({
       .where(eq(organizations.id, id))
       .limit(1);
     return rows[0];
+  },
+
+  /** The full org row for the caller's own-org profile. */
+  findProfile: async (id: string): Promise<OrganizationRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, id))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Update the caller's own-org profile fields. `id` is the caller's orgId (from their
+   *  membership), so the WHERE is the tenant scope — a caller can only touch their own org. */
+  updateProfile: async (
+    id: string,
+    patch: UpdateOrgProfileInput,
+  ): Promise<OrganizationRow | undefined> => {
+    const [row] = await db.orm
+      .update(organizations)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(organizations.id, id))
+      .returning();
+    return row;
   },
 
   /**

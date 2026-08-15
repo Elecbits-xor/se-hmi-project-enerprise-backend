@@ -6,6 +6,7 @@ import {
   type AddressRow,
   type BillingProfileRow,
 } from '../../db/schema/index.js';
+import type { AddressType } from '../../shared/constants/constants.js';
 import type {
   CreateAddressInput,
   CreateBillingProfileInput,
@@ -77,35 +78,68 @@ export const createBillingRepository = (db: DbClient) => ({
       return row;
     }),
 
-  deleteBillingProfile: async (orgId: string, id: string): Promise<boolean> => {
-    const rows = await db.orm
-      .delete(billingProfiles)
-      .where(and(eq(billingProfiles.id, id), eq(billingProfiles.orgId, orgId)))
-      .returning({ id: billingProfiles.id });
-    return rows.length > 0;
-  },
+  /**
+   * Delete a billing profile — but never the org's default (same rule and race-safe
+   * lock as deleteAddress: promote another to default first). Reports why it refused.
+   */
+  deleteBillingProfile: async (orgId: string, id: string): Promise<DeleteOutcome> =>
+    db.transaction(async (tx) => {
+      const [row] = await tx.orm
+        .select({ isDefault: billingProfiles.isDefault })
+        .from(billingProfiles)
+        .where(and(eq(billingProfiles.id, id), eq(billingProfiles.orgId, orgId)))
+        .limit(1)
+        .for('update');
+      if (!row) return { reason: 'not_found' };
+      if (row.isDefault) return { reason: 'is_default' };
+      await tx.orm
+        .delete(billingProfiles)
+        .where(and(eq(billingProfiles.id, id), eq(billingProfiles.orgId, orgId)));
+      return { ok: true };
+    }),
 
-  // --- Shipping addresses ---------------------------------------------------
+  // --- Addresses (shipping + registered) ------------------------------------
 
   createAddress: async (
     orgId: string,
     input: CreateAddressInput,
   ): Promise<AddressRow> => {
-    // Not default on create (promoted via update) — plain insert, type is always shipping.
+    // Not default on create (promoted via update). `type` comes from the input
+    // (defaulted to 'shipping' by the schema); a second 'registered' is rejected by
+    // the uq_addresses_registered index — the service maps that to a 409.
     const [row] = await db.orm
       .insert(addresses)
-      .values({ ...input, orgId, type: 'shipping' })
+      .values({ ...input, orgId })
       .returning();
     return row;
   },
 
-  listAddresses: async (orgId: string): Promise<AddressRow[]> =>
+  // The org's addresses, optionally filtered to one `type`. With no filter it returns
+  // both types (ordered by type) so the client can render the shipping list and the
+  // single registered address from one call; pass a type to fetch just that kind.
+  listAddresses: async (orgId: string, type?: AddressType): Promise<AddressRow[]> =>
     db.orm
       .select()
       .from(addresses)
-      .where(and(eq(addresses.orgId, orgId), eq(addresses.type, 'shipping')))
-      .orderBy(asc(addresses.createdAt)),
+      .where(
+        type
+          ? and(eq(addresses.orgId, orgId), eq(addresses.type, type))
+          : eq(addresses.orgId, orgId),
+      )
+      .orderBy(asc(addresses.type), asc(addresses.createdAt)),
 
+  /** Any address by id (either type) — for the generic get/update/delete CRUD. */
+  findAddress: async (orgId: string, id: string): Promise<AddressRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(addresses)
+      .where(and(eq(addresses.id, id), eq(addresses.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** A SHIPPING address by id — used by checkout, which must never snapshot a
+   *  registered address as the delivery destination, so the type is enforced here. */
   findShippingAddress: async (
     orgId: string,
     id: string,
@@ -113,7 +147,13 @@ export const createBillingRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select()
       .from(addresses)
-      .where(and(eq(addresses.id, id), eq(addresses.orgId, orgId)))
+      .where(
+        and(
+          eq(addresses.id, id),
+          eq(addresses.orgId, orgId),
+          eq(addresses.type, 'shipping'),
+        ),
+      )
       .limit(1);
     return rows[0];
   },
@@ -124,6 +164,19 @@ export const createBillingRepository = (db: DbClient) => ({
     patch: UpdateAddressInput,
   ): Promise<AddressRow | undefined> =>
     db.transaction(async (tx) => {
+      // Read + lock the target to learn its type. The default is one per (org, type),
+      // so promoting this row to default must clear the previous default of the SAME
+      // type — a hardcoded 'shipping' would wrongly clear the shipping default when a
+      // registered address is promoted. `type` isn't editable, so the row's own type is
+      // the right scope.
+      const [target] = await tx.orm
+        .select({ type: addresses.type })
+        .from(addresses)
+        .where(and(eq(addresses.id, id), eq(addresses.orgId, orgId)))
+        .limit(1)
+        .for('update');
+      if (!target) return undefined;
+
       if (patch.isDefault) {
         await tx.orm
           .update(addresses)
@@ -131,7 +184,7 @@ export const createBillingRepository = (db: DbClient) => ({
           .where(
             and(
               eq(addresses.orgId, orgId),
-              eq(addresses.type, 'shipping'),
+              eq(addresses.type, target.type),
               eq(addresses.isDefault, true),
             ),
           );
@@ -144,13 +197,35 @@ export const createBillingRepository = (db: DbClient) => ({
       return row;
     }),
 
-  deleteAddress: async (orgId: string, id: string): Promise<boolean> => {
-    const rows = await db.orm
-      .delete(addresses)
-      .where(and(eq(addresses.id, id), eq(addresses.orgId, orgId)))
-      .returning({ id: addresses.id });
-    return rows.length > 0;
-  },
+  /**
+   * Delete an address (either type) — but never the org's default. Runs in a transaction
+   * that locks the row (`FOR UPDATE`) before deciding, so a concurrent PATCH that
+   * flips the default can't slip a default deletion through the check. Reports why
+   * it refused (missing vs default) rather than a bare boolean, so the service can
+   * pick the right status/message.
+   */
+  deleteAddress: async (orgId: string, id: string): Promise<DeleteOutcome> =>
+    db.transaction(async (tx) => {
+      const [row] = await tx.orm
+        .select({ isDefault: addresses.isDefault })
+        .from(addresses)
+        .where(and(eq(addresses.id, id), eq(addresses.orgId, orgId)))
+        .limit(1)
+        .for('update');
+      if (!row) return { reason: 'not_found' };
+      // Deleting the default would leave the org with no default shipping address
+      // (the partial unique index permits zero). Force an explicit hand-off:
+      // promote another address to default first, then delete this one.
+      if (row.isDefault) return { reason: 'is_default' };
+      await tx.orm
+        .delete(addresses)
+        .where(and(eq(addresses.id, id), eq(addresses.orgId, orgId)));
+      return { ok: true };
+    }),
 });
+
+// Why a delete was refused, so the service maps each to the right HTTP status.
+// Shared by the address and billing-profile deletes (same default-protection rule).
+export type DeleteOutcome = { ok: true } | { reason: 'not_found' | 'is_default' };
 
 export type BillingRepository = ReturnType<typeof createBillingRepository>;

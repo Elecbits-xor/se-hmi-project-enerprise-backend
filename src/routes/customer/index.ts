@@ -11,6 +11,7 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
+import { orgProfileRoutes } from '../../features/organizations/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
@@ -61,6 +62,11 @@ orgScoped.use('/gerber-files', gerberRoutes);
 orgScoped.use('/pnp-files', pnpRoutes);
 orgScoped.use('/payments', paymentRoutes);
 orgScoped.use('/submissions', submissionsRoutes);
+// The org profile itself (Company tab) IS the org resource, so it answers at the org
+// root: GET/PATCH /orgs/:orgId. Mounted BEFORE billing (the other root-mounted router)
+// and using per-route auth so the org-root request matches here without first falling
+// through billing's router-level middleware — see organizations.routes.ts.
+orgScoped.use(orgProfileRoutes);
 // Billing profiles + shipping addresses define their own paths (/billing-profiles,
 // /addresses), so mount at the org root.
 orgScoped.use(billingRoutes);

@@ -288,6 +288,34 @@
       "when": 1786783197810,
       "tag": "0040_add-submissions",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1786798489028,
+      "tag": "0041_add-company-profile-fields-to-orgs",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1786799624664,
+      "tag": "0042_add-company-name-to-addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1786800023797,
+      "tag": "0043_add-registered-address-type",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1786800894755,
+      "tag": "0044_add-registered-address-unique-index",
+      "breakpoints": true
     }
   ]
 }

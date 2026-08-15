@@ -1,0 +1,1 @@
+ALTER TYPE "public"."address_type" ADD VALUE 'registered' BEFORE 'shipping';

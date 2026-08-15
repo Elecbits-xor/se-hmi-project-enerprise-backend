@@ -1,0 +1,1 @@
+ALTER TABLE "addresses" ADD COLUMN "company_name" text;
