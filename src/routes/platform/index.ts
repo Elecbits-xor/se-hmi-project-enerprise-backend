@@ -8,6 +8,7 @@ import { platformGerberRoutes } from '../../features/gerber/index.js';
 import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
+import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -61,3 +62,6 @@ platformRoutes.use('/organizations/:orgId/gerber-files', platformGerberRoutes);
 platformRoutes.use('/organizations/:orgId/pnp-files', platformPnpRoutes);
 platformRoutes.use('/organizations/:orgId/uploads', platformUploadRoutes);
 platformRoutes.use('/organizations', organizationsRoutes);
+
+// The staff inbox — submissions across all orgs (no org in the path).
+platformRoutes.use('/submissions', platformSubmissionsRoutes);

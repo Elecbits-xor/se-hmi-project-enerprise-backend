@@ -13,6 +13,7 @@ import { meRoutes } from '../../features/me/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
+import { submissionsRoutes } from '../../features/submissions/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -57,6 +58,7 @@ orgScoped.use('/bom-files', bomRoutes);
 orgScoped.use('/gerber-files', gerberRoutes);
 orgScoped.use('/pnp-files', pnpRoutes);
 orgScoped.use('/payments', paymentRoutes);
+orgScoped.use('/submissions', submissionsRoutes);
 // Billing profiles + shipping addresses define their own paths (/billing-profiles,
 // /addresses), so mount at the org root.
 orgScoped.use(billingRoutes);

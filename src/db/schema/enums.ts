@@ -23,6 +23,8 @@ import {
   RELATIONSHIP_STATUSES,
   ROLES,
   SERVICE_TYPES,
+  SUBMISSION_KINDS,
+  SUBMISSION_STATUSES,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -58,3 +60,7 @@ export const serviceType = pgEnum('service_type', SERVICE_TYPES);
 // --- end PHASE 2 ---
 export const addressType = pgEnum('address_type', ADDRESS_TYPES);
 export const numberSequenceKind = pgEnum('number_sequence_kind', NUMBER_SEQUENCE_KINDS);
+
+// --- Submissions (consult / feedback) ---
+export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
+export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);

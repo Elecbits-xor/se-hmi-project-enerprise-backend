@@ -404,3 +404,25 @@ export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
 // Center X / Center Y carry no token list: they're matched on an isolated axis token
 // ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
 // classifyHeaderCell in pnp.parser.ts.
+
+// --- Submissions (the "consult" section; feedback later) --------------------
+// A single polymorphic table; `kind` is the discriminator. Both are listed now so adding
+// feedback needs no `ALTER TYPE`.
+export const SUBMISSION_KINDS = ['consult', 'feedback'] as const;
+export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
+
+export const SUBMISSION_STATUSES = ['open', 'closed'] as const;
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+export const DEFAULT_SUBMISSION_STATUS: SubmissionStatus = 'open';
+
+// The categories a customer can consult about (the chips in the UI). Stored as slugs on
+// `submissions.category`; validated by Zod at the boundary, not a DB enum (feedback and future
+// kinds won't share this set).
+export const CONSULT_CATEGORIES = [
+  'procurement',
+  'research_and_development',
+  'finance',
+  'dfma',
+  'engineering',
+] as const;
+export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];
