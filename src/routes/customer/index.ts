@@ -15,7 +15,10 @@ import { orgProfileRoutes } from '../../features/organizations/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
-import { customerVendorRoutes } from '../../features/relationships/index.js';
+import {
+  customerVendorInviteRoutes,
+  customerVendorRoutes,
+} from '../../features/relationships/index.js';
 import { submissionsRoutes } from '../../features/submissions/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -58,6 +61,7 @@ orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/members', membersRoutes);
 orgScoped.use('/vendors', customerVendorRoutes);
+orgScoped.use('/vendor-invites', customerVendorInviteRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
 orgScoped.use('/gerber-files', gerberRoutes);

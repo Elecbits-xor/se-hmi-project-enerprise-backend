@@ -1,10 +1,22 @@
-import { and, desc, eq, ilike, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { organizations, orgRelationships } from '../../db/schema/index.js';
-import type {
-  ListableRelationshipStatus,
-  RelationshipStatus,
+import {
+  memberships,
+  organizations,
+  orgInvites,
+  orgRelationships,
+  users,
+  type OrgInviteRow,
+} from '../../db/schema/index.js';
+import {
+  ELECBITS_ORG_SLUG,
+  type InvitationStatus,
+  type ListableRelationshipStatus,
+  type RelationshipStatus,
 } from '../../shared/constants/constants.js';
+import type { VendorCandidate } from './relationships.schema.js';
+
+type RelationshipRow = typeof orgRelationships.$inferSelect;
 
 /**
  * Data access for customer<->vendor relationships. Org-scoped: every query is bounded by the
@@ -84,6 +96,270 @@ export const createRelationshipsRepository = (db: DbClient) => ({
     ]);
     return { rows, total };
   },
+
+  /**
+   * The vendor orgs an email belongs to — the candidates for "add this vendor". Resolves the
+   * email to its user, then that user's vendor-portal memberships, then the orgs. Distinct,
+   * so a user who is both owner and member of the same org appears once. Excludes the caller's
+   * OWN org, so it can never appear as a candidate (you can't add yourself as a vendor). Empty
+   * = the email has no vendor account (new user, or a customer-only account) → the invite path.
+   */
+  findVendorOrgsByEmail: async (
+    email: string,
+    customerOrgId: string,
+  ): Promise<VendorCandidate[]> =>
+    db.orm
+      .selectDistinct({
+        orgId: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(memberships.userId, users.id))
+      .innerJoin(organizations, eq(memberships.orgId, organizations.id))
+      .where(
+        and(
+          eq(users.email, email),
+          eq(memberships.portalType, 'vendor'),
+          ne(organizations.id, customerOrgId),
+        ),
+      ),
+
+  /** The existing link (if any) between this customer and vendor — the guard reads its status. */
+  findRelationship: async (
+    customerOrgId: string,
+    vendorOrgId: string,
+  ): Promise<{ id: string; status: RelationshipStatus } | undefined> => {
+    const [row] = await db.orm
+      .select({ id: orgRelationships.id, status: orgRelationships.status })
+      .from(orgRelationships)
+      .where(
+        and(
+          eq(orgRelationships.customerOrgId, customerOrgId),
+          eq(orgRelationships.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .limit(1);
+    return row;
+  },
+
+  /** Create a fresh pending link to an existing vendor org. */
+  insertPendingRelationship: async (
+    customerOrgId: string,
+    vendorOrgId: string,
+    services: string[],
+  ): Promise<RelationshipRow> => {
+    const [row] = await db.orm
+      .insert(orgRelationships)
+      .values({ customerOrgId, vendorOrgId, status: 'pending', services })
+      .returning();
+    return row;
+  },
+
+  /**
+   * Re-open a previously removed/rejected link: back to pending with the new services. The
+   * status is part of the WHERE, so the update is atomic — if a concurrent request already
+   * flipped the row to a live status between the caller's read and this write, it matches no
+   * row and returns undefined, which the caller treats as "already added" (the race lost).
+   */
+  reactivatePendingRelationship: async (
+    id: string,
+    services: string[],
+  ): Promise<RelationshipRow | undefined> => {
+    const [row] = await db.orm
+      .update(orgRelationships)
+      .set({ status: 'pending', services, updatedAt: new Date() })
+      .where(
+        and(
+          eq(orgRelationships.id, id),
+          inArray(orgRelationships.status, ['removed', 'rejected']),
+        ),
+      )
+      .returning();
+    return row;
+  },
+
+  /**
+   * Soft-delete a vendor link: set it to 'removed' (the row stays, so history survives and a
+   * later re-add reactivates it). Race-safe — reads + locks the relationship, and only a
+   * not-already-removed row is changed. Scoped by customerOrgId so a caller only removes its
+   * own vendors. Returns the vendor org too, so the response is a full vendor row.
+   */
+  removeVendor: async (customerOrgId: string, id: string): Promise<RemoveVendorOutcome> =>
+    db.transaction(async (tx) => {
+      const [rel] = await tx.orm
+        .select({
+          status: orgRelationships.status,
+          vendorOrgId: orgRelationships.vendorOrgId,
+        })
+        .from(orgRelationships)
+        .where(
+          and(
+            eq(orgRelationships.id, id),
+            eq(orgRelationships.customerOrgId, customerOrgId),
+          ),
+        )
+        .limit(1)
+        .for('update');
+      if (!rel) return { reason: 'not_found' };
+      if (rel.status === 'removed') return { reason: 'already_removed' };
+      const [vendor] = await tx.orm
+        .select({
+          orgId: organizations.id,
+          name: organizations.name,
+          slug: organizations.slug,
+        })
+        .from(organizations)
+        .where(eq(organizations.id, rel.vendorOrgId))
+        .limit(1);
+      // Elecbits is auto-connected to every org as its default vendor — it can't be removed.
+      if (vendor.slug === ELECBITS_ORG_SLUG) return { reason: 'protected' };
+      const [updated] = await tx.orm
+        .update(orgRelationships)
+        .set({ status: 'removed', updatedAt: new Date() })
+        .where(eq(orgRelationships.id, id))
+        .returning();
+      return { ok: true, vendor, rel: updated };
+    }),
+
+  /** The inviter org's name, for the invite email. */
+  findOrgName: async (orgId: string): Promise<string | undefined> => {
+    const [row] = await db.orm
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return row?.name;
+  },
+
+  /**
+   * Create a pending vendor onboarding invite, revoking any outstanding pending invite for
+   * the same (inviter, email) first — the partial-unique index allows only one, and
+   * re-inviting should replace, not collide. Runs in a transaction so the revoke + insert
+   * are atomic.
+   *
+   * Retries once on a unique violation: two near-simultaneous invites for the same email can
+   * both pass the revoke (neither's insert committed yet) and race the insert; the loser's
+   * retry revokes the now-committed pending row, then inserts cleanly. A double-click is the
+   * common trigger.
+   */
+  createVendorInvite: async (input: {
+    inviterOrgId: string;
+    email: string;
+    services: string[];
+    tokenHash: string;
+    invitedByMembershipId: string;
+    expiresAt: Date;
+  }): Promise<OrgInviteRow> => {
+    const run = (): Promise<OrgInviteRow> =>
+      db.transaction(async (tx) => {
+        await tx.orm
+          .update(orgInvites)
+          .set({ status: 'revoked', updatedAt: new Date() })
+          .where(
+            and(
+              eq(orgInvites.inviterOrgId, input.inviterOrgId),
+              eq(orgInvites.email, input.email),
+              eq(orgInvites.inviteeRole, 'vendor'),
+              eq(orgInvites.status, 'pending'),
+            ),
+          );
+        const [row] = await tx.orm
+          .insert(orgInvites)
+          .values({
+            inviterOrgId: input.inviterOrgId,
+            inviteeRole: 'vendor',
+            email: input.email,
+            services: input.services,
+            tokenHash: input.tokenHash,
+            invitedByMembershipId: input.invitedByMembershipId,
+            expiresAt: input.expiresAt,
+          })
+          .returning();
+        return row;
+      });
+    try {
+      return await run();
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') return await run();
+      throw err;
+    }
+  },
+
+  /**
+   * A page of the customer's sent vendor invites (inviteeRole = 'vendor'), plus the total.
+   * `search` matches the invitee email (case-insensitive); `status` narrows to one lifecycle
+   * state. Newest-sent first (id tiebreaker for stable paging).
+   */
+  listSentInvites: async (opts: {
+    inviterOrgId: string;
+    search?: string;
+    status?: InvitationStatus;
+    limit: number;
+    offset: number;
+  }): Promise<{ rows: OrgInviteRow[]; total: number }> => {
+    const scope = and(
+      eq(orgInvites.inviterOrgId, opts.inviterOrgId),
+      eq(orgInvites.inviteeRole, 'vendor'),
+      opts.status ? eq(orgInvites.status, opts.status) : undefined,
+      opts.search ? ilike(orgInvites.email, likePattern(opts.search)) : undefined,
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select()
+        .from(orgInvites)
+        .where(scope)
+        .orderBy(desc(orgInvites.createdAt), desc(orgInvites.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(orgInvites)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
+   * Revoke a pending vendor invite the customer owns. Race-safe: reads + locks the row, and
+   * only a still-pending invite can be revoked (an already accepted/revoked one is reported
+   * back rather than silently overwritten). Scoped by inviterOrgId so a caller can only
+   * revoke its own invites.
+   */
+  revokeInvite: async (inviterOrgId: string, id: string): Promise<RevokeInviteOutcome> =>
+    db.transaction(async (tx) => {
+      const [row] = await tx.orm
+        .select({ status: orgInvites.status })
+        .from(orgInvites)
+        .where(
+          and(
+            eq(orgInvites.id, id),
+            eq(orgInvites.inviterOrgId, inviterOrgId),
+            eq(orgInvites.inviteeRole, 'vendor'),
+          ),
+        )
+        .limit(1)
+        .for('update');
+      if (!row) return { reason: 'not_found' };
+      if (row.status !== 'pending') return { reason: 'not_pending' };
+      const [updated] = await tx.orm
+        .update(orgInvites)
+        .set({ status: 'revoked', updatedAt: new Date() })
+        .where(eq(orgInvites.id, id))
+        .returning();
+      return { ok: true, invite: updated };
+    }),
 });
+
+// The revoked invite on success, or why it was refused (so the service picks the status).
+export type RevokeInviteOutcome =
+  | { ok: true; invite: OrgInviteRow }
+  | { reason: 'not_found' | 'not_pending' };
+
+// The removed link (relationship row + its vendor org) on success, or why it was refused
+// ('protected' = the elecbits default vendor, which can't be removed).
+export type RemoveVendorOutcome =
+  | { ok: true; vendor: VendorCandidate; rel: RelationshipRow }
+  | { reason: 'not_found' | 'already_removed' | 'protected' };
 
 export type RelationshipsRepository = ReturnType<typeof createRelationshipsRepository>;

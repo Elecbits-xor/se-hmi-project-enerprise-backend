@@ -1,11 +1,21 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonResponse } from '../../docs/helpers.js';
+import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
-import { listVendorsQuerySchema, vendorListSchema } from './relationships.schema.js';
+import {
+  addVendorResultSchema,
+  addVendorSchema,
+  listSentInvitesQuerySchema,
+  listVendorsQuerySchema,
+  sentVendorInviteListSchema,
+  sentVendorInviteSchema,
+  vendorListSchema,
+  vendorRelationshipSchema,
+} from './relationships.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
+const idParam = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
 
-/** OpenAPI registration for the customer-side relationship routes (the vendor list). */
+/** OpenAPI registration for the customer-side relationship routes (the vendor list + add). */
 export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
@@ -22,6 +32,95 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Invalid query parameters'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/vendors',
+    tags: ['Vendors'],
+    summary:
+      'Add a vendor by email (link an existing vendor, or invite a new one) — owner',
+    description:
+      'Identified by email, never a typed org name. Returns `linked` (existing vendor ' +
+      'linked, pending) or `invited` (onboarding invite sent) with 201; returns `ambiguous` ' +
+      'with candidate vendor orgs and 409 when the email belongs to several — resend with ' +
+      '`vendorOrgId`. A vendor already added is a 409 conflict.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, body: jsonBody(addVendorSchema) },
+    responses: {
+      201: jsonResponse(
+        'Linked an existing vendor, or sent an invite',
+        addVendorResultSchema,
+      ),
+      400: errorResponse('Validation error, or vendorOrgId not a vendor for this email'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not an owner of this organization'),
+      409: jsonResponse(
+        'Ambiguous match (pick a vendorOrgId), or already added',
+        addVendorResultSchema,
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/vendors/{id}/remove',
+    tags: ['Vendors'],
+    summary: 'Remove a vendor — owner (soft-delete: status -> removed)',
+    description:
+      "Soft-delete: the relationship row stays (status becomes 'removed') so history " +
+      'survives and re-adding later reactivates it. Returns the updated vendor.',
+    security: [{ bearerAuth: [] }],
+    request: { params: idParam },
+    responses: {
+      200: jsonResponse('The removed vendor', vendorRelationshipSchema),
+      400: errorResponse('Invalid vendor id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not an owner, or the default platform vendor (cannot be removed)',
+      ),
+      404: errorResponse('Vendor not found'),
+      409: errorResponse('Vendor is already removed'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/vendor-invites',
+    tags: ['Vendors'],
+    summary: 'List vendor onboarding invites this org has sent (search, status, paged)',
+    description:
+      'Off-platform vendors invited but not yet linked — they do NOT appear in the vendor ' +
+      'list until they onboard. Filter by `status` (pending/accepted/revoked) or `search` (email).',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listSentInvitesQuerySchema },
+    responses: {
+      200: jsonResponse('A page of sent invites', sentVendorInviteListSchema),
+      400: errorResponse('Invalid query parameters'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/vendor-invites/{id}/revoke',
+    tags: ['Vendors'],
+    summary: 'Revoke a pending vendor invite — owner',
+    security: [{ bearerAuth: [] }],
+    request: { params: idParam },
+    responses: {
+      200: jsonResponse('The revoked invite', sentVendorInviteSchema),
+      400: errorResponse('Invalid invite id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not an owner of this organization'),
+      404: errorResponse('Invite not found'),
+      409: errorResponse('Invite is not pending (already accepted or revoked)'),
       default: errorResponse('Unexpected error'),
     },
   });

@@ -323,6 +323,20 @@
       "when": 1786860822138,
       "tag": "0045_extend-relationship-status-lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1786879092026,
+      "tag": "0046_add-org-invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1786881015182,
+      "tag": "0047_add-services-to-org-relationships",
+      "breakpoints": true
     }
   ]
 }

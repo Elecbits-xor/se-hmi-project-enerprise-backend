@@ -12,6 +12,7 @@ export * from './hsn.js';
 export * from './identity.js';
 export * from './invitations.js';
 export * from './invoices.js';
+export * from './org-invites.js';
 export * from './orders.js';
 export * from './payments.js';
 export * from './pnp.js';

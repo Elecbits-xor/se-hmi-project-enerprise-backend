@@ -48,6 +48,13 @@ export const LISTABLE_RELATIONSHIP_STATUSES = [
 ] as const satisfies readonly RelationshipStatus[];
 export type ListableRelationshipStatus = (typeof LISTABLE_RELATIONSHIP_STATUSES)[number];
 
+// What an invited org will BE in the relationship the invite forms — the generic direction
+// that lets one org_invites table serve every case: 'vendor' (a customer inviting a
+// supplier, today) or 'customer' (a vendor inviting a buyer, later). Not 'platform' — the
+// platform org isn't invited into relationships.
+export const ORG_INVITE_ROLES = ['customer', 'vendor'] as const;
+export type OrgInviteRole = (typeof ORG_INVITE_ROLES)[number];
+
 // The platform org every new org is auto-connected to (as their vendor).
 // Looked up by this slug; if absent, the auto-connection is skipped.
 export const ELECBITS_ORG_SLUG = 'elecbits';
