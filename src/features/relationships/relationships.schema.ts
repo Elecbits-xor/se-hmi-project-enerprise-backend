@@ -2,6 +2,7 @@ import { z } from '../../shared/zod.js';
 import {
   INVITATION_STATUSES,
   LISTABLE_RELATIONSHIP_STATUSES,
+  ORG_INVITE_ROLES,
   RELATIONSHIP_STATUSES,
 } from '../../shared/constants/constants.js';
 
@@ -160,3 +161,28 @@ export const sentVendorInviteListSchema = z
   .openapi('SentVendorInviteList');
 
 export type SentVendorInviteList = z.infer<typeof sentVendorInviteListSchema>;
+
+// --- Onboarding an org_invite (the invited vendor's side) -------------------
+
+/**
+ * Public preview of an onboarding invite, shown when the invitee opens the emailed link.
+ * `userExists` tells the client to signup (new) vs log in + accept (existing account);
+ * `usable` = pending AND not expired. Reveals who invited them and the requested services.
+ */
+export const orgInvitePreviewSchema = z
+  .object({
+    inviterOrgId: z.string().uuid(),
+    inviterOrgName: z.string(),
+    inviterName: z.string().nullable(), // the person who sent it; null if their membership is gone
+    email: z.string().email(),
+    inviteeRole: z.enum(ORG_INVITE_ROLES), // 'vendor' today
+    services: z.array(z.string()),
+    status: z.enum(INVITATION_STATUSES),
+    expiresAt: z.string().datetime(),
+    expired: z.boolean(),
+    usable: z.boolean(), // pending AND not expired
+    userExists: z.boolean(), // client shows signup vs login+accept
+  })
+  .openapi('OrgInvitePreview');
+
+export type OrgInvitePreview = z.infer<typeof orgInvitePreviewSchema>;

@@ -222,6 +222,39 @@ export const createRelationshipsRepository = (db: DbClient) => ({
       return { ok: true, vendor, rel: updated };
     }),
 
+  /** An onboarding invite by its token hash — the invitee's side (preview/accept). */
+  findInviteByTokenHash: async (tokenHash: string): Promise<OrgInviteRow | undefined> => {
+    const [row] = await db.orm
+      .select()
+      .from(orgInvites)
+      .where(eq(orgInvites.tokenHash, tokenHash))
+      .limit(1);
+    return row;
+  },
+
+  /** The user id for an email, or undefined — powers the preview's `userExists` (signup vs
+   *  login+accept). */
+  findUserIdByEmail: async (email: string): Promise<string | undefined> => {
+    const [row] = await db.orm
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    return row?.id;
+  },
+
+  /** The full name of the person behind a membership — the invite's `invited_by`, for the
+   *  preview ("Priya invited you"). Undefined if the membership is gone or the name is unset. */
+  findMemberName: async (membershipId: string): Promise<string | undefined> => {
+    const [row] = await db.orm
+      .select({ name: users.fullName })
+      .from(memberships)
+      .innerJoin(users, eq(memberships.userId, users.id))
+      .where(eq(memberships.id, membershipId))
+      .limit(1);
+    return row?.name ?? undefined;
+  },
+
   /** The inviter org's name, for the invite email. */
   findOrgName: async (orgId: string): Promise<string | undefined> => {
     const [row] = await db.orm

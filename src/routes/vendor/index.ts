@@ -8,6 +8,7 @@ import {
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import { orgProfileRoutes } from '../../features/organizations/index.js';
+import { vendorOnboardingRoutes } from '../../features/relationships/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -37,6 +38,9 @@ vendorRoutes.use('/auth', authRoutes);
 // Public, token-based invitation acceptance (the invitee has no membership yet). Which face
 // they join is decided here by the tree (portalOf -> 'vendor'), since the invite records none.
 vendorRoutes.use('/invitations', invitationPublicRoutes);
+// Public, token-based onboarding for an invited off-platform vendor (org_invites) — preview
+// now; signup/accept (create their org + relationship) to follow.
+vendorRoutes.use('/invites', vendorOnboardingRoutes);
 // Scoped by the bound portal, so this answers with the caller's vendor faces only.
 vendorRoutes.use('/me', meRoutes);
 

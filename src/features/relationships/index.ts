@@ -6,6 +6,7 @@
 export {
   customerVendorInviteRoutes,
   customerVendorRoutes,
+  vendorOnboardingRoutes,
 } from './relationships.routes.js';
 export { registerRelationshipsDocs } from './relationships.docs.js';
 export type { VendorRelationship, VendorList } from './relationships.schema.js';

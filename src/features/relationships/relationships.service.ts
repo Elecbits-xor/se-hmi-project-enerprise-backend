@@ -5,6 +5,7 @@ import { logger } from '../../config/logger.js';
 import { sendEmail, type EmailMessage } from '../../shared/email.js';
 import {
   toLinkedVendor,
+  toOrgInvitePreview,
   toOrgInviteSummary,
   toSentVendorInvite,
   toVendorRelationship,
@@ -15,6 +16,7 @@ import type {
   AddVendorResult,
   ListSentInvitesQuery,
   ListVendorsQuery,
+  OrgInvitePreview,
   SentVendorInvite,
   SentVendorInviteList,
   VendorList,
@@ -224,7 +226,38 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     });
   };
 
-  return { listVendors, addVendor, listSentInvites, revokeInvite, removeVendor };
+  /**
+   * Public preview of an onboarding invite (the invitee's side). No auth — the token is the
+   * credential. Reveals the inviter + requested services, and whether the email already has
+   * an account (so the client shows signup vs log-in-and-accept). Doesn't require the invite
+   * to be usable — the client reads `usable`/`expired`/`status` to decide.
+   */
+  const previewOnboardingInvite = async (token: string): Promise<OrgInvitePreview> => {
+    const invite = await repo.findInviteByTokenHash(hashToken(token));
+    if (!invite) throw createError(404, 'Invite not found');
+    const [inviterOrgName, userId, inviterName] = await Promise.all([
+      repo.findOrgName(invite.inviterOrgId),
+      repo.findUserIdByEmail(invite.email),
+      invite.invitedByMembershipId
+        ? repo.findMemberName(invite.invitedByMembershipId)
+        : Promise.resolve(undefined),
+    ]);
+    return toOrgInvitePreview(invite, {
+      inviterOrgName: inviterOrgName ?? '',
+      inviterName: inviterName ?? null,
+      userExists: Boolean(userId),
+      expired: invite.expiresAt.getTime() < Date.now(),
+    });
+  };
+
+  return {
+    listVendors,
+    addVendor,
+    listSentInvites,
+    revokeInvite,
+    removeVendor,
+    previewOnboardingInvite,
+  };
 };
 
 export type RelationshipsService = ReturnType<typeof createRelationshipsService>;

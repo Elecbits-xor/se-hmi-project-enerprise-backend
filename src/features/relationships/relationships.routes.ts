@@ -70,3 +70,17 @@ customerVendorInviteRoutes.post(
   requireRole('owner'),
   relationshipsController.revokeInvite,
 );
+
+/**
+ * The invited vendor's onboarding routes (public, token-based), mounted at
+ * /api/v1/vendor/invites. The token is the credential — no auth.
+ *
+ *   GET /:token   preview the invite (who invited, services, usable?) before onboarding
+ *
+ * Distinct from member invitations (/vendor/invitations) and from the customer's invite
+ * management (/customer/orgs/:id/vendor-invites): this is the off-platform vendor turning an
+ * org_invite into their own org + a relationship. (Signup/accept come next.)
+ */
+export const vendorOnboardingRoutes = Router();
+
+vendorOnboardingRoutes.get('/:token', relationshipsController.previewInvite);

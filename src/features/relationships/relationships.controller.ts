@@ -66,4 +66,9 @@ export const relationshipsController = {
     if (!isUuid(id)) throw createError(400, 'Invalid vendor id');
     res.json(await service(req).removeVendor(req.membership.orgId, id));
   },
+
+  // Public (token-based) — the invited vendor previews the invite before onboarding.
+  previewInvite: async (req: Request, res: Response): Promise<void> => {
+    res.json(await service(req).previewOnboardingInvite(req.params.token));
+  },
 };

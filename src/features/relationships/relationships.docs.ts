@@ -6,6 +6,7 @@ import {
   addVendorSchema,
   listSentInvitesQuerySchema,
   listVendorsQuerySchema,
+  orgInvitePreviewSchema,
   sentVendorInviteListSchema,
   sentVendorInviteSchema,
   vendorListSchema,
@@ -14,6 +15,7 @@ import {
 
 const orgParam = z.object({ orgId: z.string().uuid() });
 const idParam = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
+const tokenParam = z.object({ token: z.string() });
 
 /** OpenAPI registration for the customer-side relationship routes (the vendor list + add). */
 export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
@@ -121,6 +123,23 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not an owner of this organization'),
       404: errorResponse('Invite not found'),
       409: errorResponse('Invite is not pending (already accepted or revoked)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/invites/{token}',
+    tags: ['Vendor Onboarding'],
+    summary: 'Preview an onboarding invite (public, token-based)',
+    description:
+      'Shown when an invited off-platform vendor opens the emailed link. `userExists` tells ' +
+      'the client to sign up (new) vs log in + accept (existing); `usable` = pending and not ' +
+      'expired. Signup/accept endpoints follow.',
+    request: { params: tokenParam },
+    responses: {
+      200: jsonResponse('Invite preview', orgInvitePreviewSchema),
+      404: errorResponse('Invite not found'),
       default: errorResponse('Unexpected error'),
     },
   });
