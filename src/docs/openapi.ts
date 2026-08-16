@@ -14,6 +14,7 @@ import { registerOrganizationsDocs } from '../features/organizations/index.js';
 import { registerPaymentDocs } from '../features/payments/payment.docs.js';
 import { registerPnpDocs } from '../features/pnp/pnp.docs.js';
 import { registerProjectsDocs } from '../features/projects/projects.docs.js';
+import { registerRelationshipsDocs } from '../features/relationships/index.js';
 import { registerSubmissionsDocs } from '../features/submissions/index.js';
 import { registerUploadDocs } from '../features/uploads/upload.docs.js';
 import { apiErrorSchema } from './helpers.js';
@@ -58,6 +59,7 @@ export const buildOpenApiDocument = () => {
   registerPaymentDocs(registry);
   registerOrganizationsDocs(registry);
   registerSubmissionsDocs(registry);
+  registerRelationshipsDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: '3.0.3',

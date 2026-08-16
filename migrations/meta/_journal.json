@@ -316,6 +316,13 @@
       "when": 1786800894755,
       "tag": "0044_add-registered-address-unique-index",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1786860822138,
+      "tag": "0045_extend-relationship-status-lifecycle",
+      "breakpoints": true
     }
   ]
 }

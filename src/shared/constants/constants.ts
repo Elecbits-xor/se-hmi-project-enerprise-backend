@@ -19,11 +19,34 @@ export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
 
 export const DEFAULT_INVITATION_STATUS: InvitationStatus = 'pending';
 
-// Customer<->vendor relationship lifecycle.
-export const RELATIONSHIP_STATUSES = ['pending', 'active', 'removed'] as const;
+// Customer<->vendor relationship lifecycle. A customer-added vendor progresses
+// 'pending' (invited, not yet onboarded) -> 'pending_approval' (vendor signed up +
+// submitted its details, awaiting PLATFORM approval) -> 'active', or 'rejected' if the
+// platform declines. 'removed' ends a link either side dropped. Default is 'pending':
+// a new link isn't live until the platform approves it. The elecbits auto-connect at
+// signup is the trusted exception — it inserts 'active' explicitly.
+export const RELATIONSHIP_STATUSES = [
+  'pending',
+  'pending_approval',
+  'active',
+  'rejected',
+  'removed',
+] as const;
 export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
-export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
+export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'pending';
+
+// Statuses the vendor list can be filtered by: every relationship state EXCEPT 'removed'
+// (soft-deleted vendors are never listed, so there's no query that returns them). Its own
+// tuple — not a runtime filter of RELATIONSHIP_STATUSES — so both the query enum and the
+// repo signature exclude 'removed' at the TYPE level; `satisfies` guards against a typo.
+export const LISTABLE_RELATIONSHIP_STATUSES = [
+  'pending',
+  'pending_approval',
+  'active',
+  'rejected',
+] as const satisfies readonly RelationshipStatus[];
+export type ListableRelationshipStatus = (typeof LISTABLE_RELATIONSHIP_STATUSES)[number];
 
 // The platform org every new org is auto-connected to (as their vendor).
 // Looked up by this slug; if absent, the auto-connection is skipped.
