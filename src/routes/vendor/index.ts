@@ -7,6 +7,7 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
+import { orgProfileRoutes } from '../../features/organizations/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -51,4 +52,8 @@ orgScoped.use('/members', membersRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);
+// The org profile (Company tab) IS the org resource, answering at the org root
+// (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
+// it doesn't shadow the feature subpaths above.
+orgScoped.use(orgProfileRoutes);
 vendorRoutes.use('/orgs/:orgId', orgScoped);
