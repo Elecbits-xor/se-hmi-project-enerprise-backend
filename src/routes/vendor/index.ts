@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
+import { membersRoutes } from '../../features/members/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -37,4 +38,7 @@ vendorRoutes.use('/me', meRoutes);
 // it was given the id for. `loadMembership` (per feature router) proves the vendor face.
 const orgScoped = Router({ mergeParams: true });
 orgScoped.use('/assembly', vendorAssemblyRoutes);
+// The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
+// membership portalType (vendor here via loadMembership), so it lists the vendor face only.
+orgScoped.use('/members', membersRoutes);
 vendorRoutes.use('/orgs/:orgId', orgScoped);
