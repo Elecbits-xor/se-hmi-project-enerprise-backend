@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { invitationStatus, roleType } from './enums.js';
+import { invitationStatus, portalType, roleType } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { DEFAULT_INVITATION_STATUS } from '../../shared/constants/constants.js';
 
@@ -20,6 +20,11 @@ export const invitations = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     email: text('email').notNull(), // invitee, stored lowercased
     role: roleType('role').notNull(), // member | admin (never owner; enforced in app)
+    // The face the invitee joins — set at create time from the inviting owner's portal, and
+    // used at accept (NOT the tree the accept arrives on), so an invite always joins the face
+    // it was sent for. Defaults 'customer' to backfill rows from before this column existed
+    // (invitations were customer-only then); the app always sets it explicitly.
+    portalType: portalType('portal_type').notNull().default('customer'),
     tokenHash: text('token_hash').notNull().unique(), // sha256 of the raw token
     status: invitationStatus('status').notNull().default(DEFAULT_INVITATION_STATUS),
     invitedByMembershipId: uuid('invited_by_membership_id').references(
@@ -34,8 +39,10 @@ export const invitations = pgTable(
   (t) => [
     index('idx_invitations_org').on(t.orgId),
     index('idx_invitations_email').on(t.email),
-    uniqueIndex('invitations_org_email_pending_uq')
-      .on(t.orgId, t.email)
+    // At most one pending invite per (org, email, PORTAL) — per face, not per org, so the
+    // same email can hold a pending customer AND a pending vendor invite for one org.
+    uniqueIndex('invitations_org_email_portal_pending_uq')
+      .on(t.orgId, t.email, t.portalType)
       .where(sql`status = 'pending'`),
   ],
 );

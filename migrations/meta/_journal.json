@@ -337,6 +337,20 @@
       "when": 1786881015182,
       "tag": "0047_add-services-to-org-relationships",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1786896517126,
+      "tag": "0048_add-portal-type-to-invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1786897316905,
+      "tag": "0049_scope-invitation-pending-unique-by-portal",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
+import {
+  invitationOwnerRoutes,
+  invitationPublicRoutes,
+} from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -29,6 +33,9 @@ vendorRoutes.use(withPortal('vendor'));
 
 // --- Account-level: no org in context yet -----------------------------------
 vendorRoutes.use('/auth', authRoutes);
+// Public, token-based invitation acceptance (the invitee has no membership yet). Which face
+// they join is decided here by the tree (portalOf -> 'vendor'), since the invite records none.
+vendorRoutes.use('/invitations', invitationPublicRoutes);
 // Scoped by the bound portal, so this answers with the caller's vendor faces only.
 vendorRoutes.use('/me', meRoutes);
 
@@ -41,4 +48,7 @@ orgScoped.use('/assembly', vendorAssemblyRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 orgScoped.use('/members', membersRoutes);
+// Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
+// is the public /invitations tree above.
+orgScoped.use('/invitations', invitationOwnerRoutes);
 vendorRoutes.use('/orgs/:orgId', orgScoped);

@@ -1,6 +1,5 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
-import { portalOf } from '../../middleware/portal.js';
 import { createInvitationsRepository } from './invitations.repository.js';
 import { createInvitationsService } from './invitations.service.js';
 import type {
@@ -20,18 +19,24 @@ export const invitationsController = {
     const invitation = await service(req).create(data, {
       orgId: req.membership.orgId,
       invitedByMembershipId: req.membership.membershipId,
+      // The invite is bound to the owner's face, so acceptance joins that face.
+      portalType: req.membership.portalType,
     });
     res.status(201).json(invitation);
   },
 
   list: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
-    res.json(await service(req).list(req.membership.orgId));
+    res.json(await service(req).list(req.membership.orgId, req.membership.portalType));
   },
 
   revoke: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
-    const invitation = await service(req).revoke(req.membership.orgId, req.params.id);
+    const invitation = await service(req).revoke(
+      req.membership.orgId,
+      req.params.id,
+      req.membership.portalType,
+    );
     res.json(invitation);
   },
 
@@ -40,15 +45,14 @@ export const invitationsController = {
     res.json(await service(req).preview(req.params.token));
   },
 
-  // Existing user: authenticate ran, so req.auth is set. The tree this arrived on
-  // decides which face they join — the invitation records none.
+  // Existing user: authenticate ran, so req.auth is set. The face they join comes from the
+  // invitation's own portal_type, so the tree the accept arrives on doesn't matter.
   accept: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth) throw createError(401, 'Not authenticated');
-    const result = await service(req).acceptExisting(
-      req.params.token,
-      { userId: req.auth.userId, email: req.auth.email },
-      portalOf(req),
-    );
+    const result = await service(req).acceptExisting(req.params.token, {
+      userId: req.auth.userId,
+      email: req.auth.email,
+    });
     res.json(result);
   },
 
@@ -59,6 +63,6 @@ export const invitationsController = {
 
   confirm: async (req: Request, res: Response): Promise<void> => {
     const data: InvitationConfirmInput = req.body;
-    res.json(await service(req).confirm(req.params.token, data, portalOf(req)));
+    res.json(await service(req).confirm(req.params.token, data));
   },
 };

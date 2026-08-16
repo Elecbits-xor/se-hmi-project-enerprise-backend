@@ -14,8 +14,8 @@ export type UserRow = typeof users.$inferSelect;
 
 export const createInvitationsRepository = (db: DbClient) => {
   // Add a membership if the user isn't already on this face of the org (idempotent).
-  // The invitation carries no portal, so the tree the acceptance arrived on decides
-  // which face they join — revisit when a second tree exists (docs/14 D4).
+  // The face comes from the invitation's own portal_type (set at create), so the invitee
+  // joins the face they were invited to regardless of which tree the accept arrived on.
   // The conflict target must name all three columns of the unique index, or
   // Postgres matches no constraint and rejects the statement.
   const ensureMembership = async (
@@ -59,22 +59,34 @@ export const createInvitationsRepository = (db: DbClient) => {
       return rows[0];
     },
 
-    /** True if the email already has a membership in the org. */
-    isMember: async (orgId: string, email: string): Promise<boolean> => {
+    /** True if the email already has a membership in the org ON THIS FACE. Portal-scoped so a
+     *  customer member can still be invited to the vendor face (and vice versa). */
+    isMember: async (
+      orgId: string,
+      email: string,
+      portalType: PortalType,
+    ): Promise<boolean> => {
       const rows = await db.orm
         .select({ id: memberships.id })
         .from(memberships)
         .innerJoin(users, eq(memberships.userId, users.id))
-        .where(and(eq(memberships.orgId, orgId), eq(users.email, email)))
+        .where(
+          and(
+            eq(memberships.orgId, orgId),
+            eq(memberships.portalType, portalType),
+            eq(users.email, email),
+          ),
+        )
         .limit(1);
       return rows.length > 0;
     },
 
-    listByOrg: async (orgId: string): Promise<InvitationRow[]> =>
+    /** The org's invitations ON THIS FACE — so a customer owner doesn't see vendor invites. */
+    listByOrg: async (orgId: string, portalType: PortalType): Promise<InvitationRow[]> =>
       db.orm
         .select()
         .from(invitations)
-        .where(eq(invitations.orgId, orgId))
+        .where(and(eq(invitations.orgId, orgId), eq(invitations.portalType, portalType)))
         .orderBy(desc(invitations.createdAt)),
 
     findByTokenHash: async (tokenHash: string): Promise<InvitationRow | undefined> => {
@@ -86,21 +98,64 @@ export const createInvitationsRepository = (db: DbClient) => {
       return rows[0];
     },
 
-    /** Revoke any pending invitation for (org, email) — used before re-inviting. */
-    revokePending: async (orgId: string, email: string): Promise<void> => {
-      await db.orm
-        .update(invitations)
-        .set({ status: 'revoked', updatedAt: new Date() })
-        .where(
-          and(
-            eq(invitations.orgId, orgId),
-            eq(invitations.email, email),
-            eq(invitations.status, 'pending'),
-          ),
-        );
+    /**
+     * Create an invitation, first revoking any outstanding pending invite for the same
+     * (org, email, face) — re-inviting replaces, and only one pending is allowed per face
+     * (partial-unique index). The revoke + insert run in one transaction; retried once on a
+     * unique violation, so a double-submit (both revoke nothing, then race the insert) has
+     * the loser revoke the now-committed row and insert cleanly instead of 500-ing.
+     */
+    insertReplacingPending: async (input: {
+      orgId: string;
+      email: string;
+      role: Role;
+      portalType: PortalType;
+      tokenHash: string;
+      invitedByMembershipId: string;
+      expiresAt: Date;
+    }): Promise<InvitationRow> => {
+      const run = (): Promise<InvitationRow> =>
+        db.transaction(async (tx) => {
+          await tx.orm
+            .update(invitations)
+            .set({ status: 'revoked', updatedAt: new Date() })
+            .where(
+              and(
+                eq(invitations.orgId, input.orgId),
+                eq(invitations.email, input.email),
+                eq(invitations.portalType, input.portalType),
+                eq(invitations.status, 'pending'),
+              ),
+            );
+          const [row] = await tx.orm
+            .insert(invitations)
+            .values({
+              orgId: input.orgId,
+              email: input.email,
+              role: input.role,
+              portalType: input.portalType,
+              tokenHash: input.tokenHash,
+              invitedByMembershipId: input.invitedByMembershipId,
+              expiresAt: input.expiresAt,
+            })
+            .returning();
+          return row;
+        });
+      try {
+        return await run();
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505') return await run();
+        throw err;
+      }
     },
 
-    revokeById: async (orgId: string, id: string): Promise<InvitationRow | undefined> => {
+    /** Revoke a pending invitation by id, scoped to the caller's org AND face, so a customer
+     *  owner can't revoke a vendor invite (or vice versa). */
+    revokeById: async (
+      orgId: string,
+      id: string,
+      portalType: PortalType,
+    ): Promise<InvitationRow | undefined> => {
       const rows = await db.orm
         .update(invitations)
         .set({ status: 'revoked', updatedAt: new Date() })
@@ -108,15 +163,11 @@ export const createInvitationsRepository = (db: DbClient) => {
           and(
             eq(invitations.id, id),
             eq(invitations.orgId, orgId),
+            eq(invitations.portalType, portalType),
             eq(invitations.status, 'pending'),
           ),
         )
         .returning();
-      return rows[0];
-    },
-
-    insert: async (values: typeof invitations.$inferInsert): Promise<InvitationRow> => {
-      const rows = await db.orm.insert(invitations).values(values).returning();
       return rows[0];
     },
 
@@ -141,28 +192,26 @@ export const createInvitationsRepository = (db: DbClient) => {
       return rows[0];
     },
 
-    /** Existing user accepts: create the membership and mark the invite accepted. */
+    /** Existing user accepts: create the membership (on the invite's face) and mark accepted. */
     acceptExisting: async (input: {
       invitation: InvitationRow;
       userId: string;
-      portalType: PortalType;
     }): Promise<void> =>
       db.transaction(async (tx) => {
         await ensureMembership(
           tx,
           input.userId,
           input.invitation.orgId,
-          input.portalType,
+          input.invitation.portalType,
           input.invitation.role,
         );
         await markAccepted(tx, input.invitation.id);
       }),
 
-    /** New user confirmed: verify email, create the membership, accept the invite. */
+    /** New user confirmed: verify email, create the membership (on the invite's face), accept. */
     confirmNewUser: async (input: {
       invitation: InvitationRow;
       userId: string;
-      portalType: PortalType;
     }): Promise<void> =>
       db.transaction(async (tx) => {
         await tx.orm
@@ -173,7 +222,7 @@ export const createInvitationsRepository = (db: DbClient) => {
           tx,
           input.userId,
           input.invitation.orgId,
-          input.portalType,
+          input.invitation.portalType,
           input.invitation.role,
         );
         await markAccepted(tx, input.invitation.id);
