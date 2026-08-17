@@ -68,22 +68,10 @@ export const createBillingService = (deps: { repo: BillingRepository }) => {
   const createAddress = async (
     orgId: string,
     input: CreateAddressInput,
-  ): Promise<AddressDto> => {
-    try {
-      return toAddressDto(await repo.createAddress(orgId, input));
-    } catch (err) {
-      // uq_addresses_registered: an org may hold only one registered address. (Create
-      // never sets is_default, so the only unique index it can hit is this one.)
-      if ((err as { code?: string }).code === '23505') {
-        throw createError(
-          409,
-          'This organization already has a registered address; update the existing one instead',
-          { code: 'REGISTERED_ADDRESS_EXISTS' },
-        );
-      }
-      throw err;
-    }
-  };
+  ): Promise<AddressDto> =>
+    // The repo enforces one-registered-address-per-org (advisory lock + check) and throws
+    // 409 REGISTERED_ADDRESS_EXISTS itself; a plain shipping insert just returns.
+    toAddressDto(await repo.createAddress(orgId, input));
 
   const listAddresses = async (
     orgId: string,

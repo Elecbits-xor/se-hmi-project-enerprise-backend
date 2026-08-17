@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX "uq_addresses_registered" ON "addresses" USING btree ("org_id") WHERE (type::text) = 'registered';

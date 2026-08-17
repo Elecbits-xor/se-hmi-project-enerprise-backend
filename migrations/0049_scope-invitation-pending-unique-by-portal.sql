@@ -1,2 +1,0 @@
-DROP INDEX "invitations_org_email_pending_uq";--> statement-breakpoint
-CREATE UNIQUE INDEX "invitations_org_email_portal_pending_uq" ON "invitations" USING btree ("org_id","email","portal_type") WHERE status = 'pending';

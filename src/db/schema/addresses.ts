@@ -104,16 +104,12 @@ export const addresses = pgTable(
     uniqueIndex('uq_addresses_default')
       .on(t.orgId, t.type)
       .where(sql`is_default`),
-    // Exactly-one-per-org for the registered (legal) address — unlike shipping (many),
-    // an org has a single registered office. Independent of is_default (a lone row needs
-    // no "which is default" flag); a second insert of type='registered' violates this.
-    // Predicate compares type::text, NOT the enum literal 'registered': the value is added
-    // in the prior migration, and Drizzle runs all pending migrations in ONE transaction —
-    // referencing a just-added enum value in the same tx is rejected by Postgres, but a
-    // text comparison never "uses" the enum value, so it applies cleanly.
-    uniqueIndex('uq_addresses_registered')
-      .on(t.orgId)
-      .where(sql`(type::text) = 'registered'`),
+    // "One registered (legal) address per org" is enforced in the repository, NOT with a
+    // partial unique index: the index predicate would have to reference the 'registered' enum
+    // value, but that value is added in a prior migration and Drizzle applies all pending
+    // migrations in ONE transaction — Postgres rejects using a just-added enum value in the
+    // same tx (and a `type::text` cast isn't IMMUTABLE, which index predicates require). So
+    // createAddress serializes registered inserts per org with an advisory lock instead.
   ],
 );
 

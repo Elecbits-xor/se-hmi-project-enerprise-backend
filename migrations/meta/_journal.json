@@ -313,43 +313,8 @@
     {
       "idx": 44,
       "version": "7",
-      "when": 1786800894755,
-      "tag": "0044_add-registered-address-unique-index",
-      "breakpoints": true
-    },
-    {
-      "idx": 45,
-      "version": "7",
-      "when": 1786860822138,
-      "tag": "0045_extend-relationship-status-lifecycle",
-      "breakpoints": true
-    },
-    {
-      "idx": 46,
-      "version": "7",
-      "when": 1786879092026,
-      "tag": "0046_add-org-invites",
-      "breakpoints": true
-    },
-    {
-      "idx": 47,
-      "version": "7",
-      "when": 1786881015182,
-      "tag": "0047_add-services-to-org-relationships",
-      "breakpoints": true
-    },
-    {
-      "idx": 48,
-      "version": "7",
-      "when": 1786896517126,
-      "tag": "0048_add-portal-type-to-invitations",
-      "breakpoints": true
-    },
-    {
-      "idx": 49,
-      "version": "7",
-      "when": 1786897316905,
-      "tag": "0049_scope-invitation-pending-unique-by-portal",
+      "when": 1786942506479,
+      "tag": "0044_relationships-and-invites-lifecycle",
       "breakpoints": true
     }
   ]

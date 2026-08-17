@@ -1,1 +1,0 @@
-ALTER TABLE "invitations" ADD COLUMN "portal_type" "portal_type" DEFAULT 'customer' NOT NULL;

@@ -1,4 +1,5 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import {
   addresses,
@@ -104,9 +105,36 @@ export const createBillingRepository = (db: DbClient) => ({
     orgId: string,
     input: CreateAddressInput,
   ): Promise<AddressRow> => {
-    // Not default on create (promoted via update). `type` comes from the input
-    // (defaulted to 'shipping' by the schema); a second 'registered' is rejected by
-    // the uq_addresses_registered index — the service maps that to a 409.
+    // Not default on create (promoted via update). `type` defaults to 'shipping' (many
+    // allowed) — a plain insert. 'registered' is one-per-org, but there's no partial unique
+    // index for it (the index predicate would reference the 'registered' enum value, which
+    // can't apply in Drizzle's single-transaction migration run — see addresses.ts). So
+    // enforce it here: a per-org advisory lock serialises registered inserts, then check +
+    // insert is race-safe (concurrent creators queue on the lock, and the second sees the row).
+    if (input.type === 'registered') {
+      return db.transaction(async (tx) => {
+        await tx.orm.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`${orgId}:registered`}))`,
+        );
+        const [existing] = await tx.orm
+          .select({ id: addresses.id })
+          .from(addresses)
+          .where(and(eq(addresses.orgId, orgId), eq(addresses.type, 'registered')))
+          .limit(1);
+        if (existing) {
+          throw createError(
+            409,
+            'This organization already has a registered address; update the existing one instead',
+            { code: 'REGISTERED_ADDRESS_EXISTS' },
+          );
+        }
+        const [row] = await tx.orm
+          .insert(addresses)
+          .values({ ...input, orgId })
+          .returning();
+        return row;
+      });
+    }
     const [row] = await db.orm
       .insert(addresses)
       .values({ ...input, orgId })
