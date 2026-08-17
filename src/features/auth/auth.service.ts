@@ -12,6 +12,7 @@ import {
 } from '../../shared/cognito.js';
 import type { AuthenticationResultType } from '@aws-sdk/client-cognito-identity-provider';
 import type { PortalType } from '../../shared/constants/constants.js';
+import { slugify } from '../../shared/helpers/helpers.js';
 import type { AuthRepository } from './auth.repository.js';
 import type {
   AuthTokens,
@@ -39,14 +40,6 @@ const toAuthTokens = (r: AuthenticationResultType): AuthTokens => ({
   expiresIn: r.ExpiresIn ?? 0,
   tokenType: r.TokenType ?? 'Bearer',
 });
-
-/** Normalise an organization name into its unique slug (lowercase, hyphenated). */
-const slugify = (name: string): string =>
-  name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
 
 /**
  * Auth business logic. Cognito is the identity provider (via src/shared/cognito);

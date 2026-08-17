@@ -1,4 +1,5 @@
 import { and, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import {
   memberships,
@@ -242,6 +243,97 @@ export const createRelationshipsRepository = (db: DbClient) => ({
       .limit(1);
     return row?.id;
   },
+
+  /** Whether an org slug is taken — the upfront check before creating an invited vendor's org
+   *  (so a name clash 409s before we register a Cognito user). */
+  findOrgBySlug: async (slug: string): Promise<{ id: string } | undefined> => {
+    const [row] = await db.orm
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.slug, slug))
+      .limit(1);
+    return row;
+  },
+
+  /**
+   * Onboard an invited vendor from an org_invite, atomically: create their vendor org + owner
+   * membership (mirrors auth.provisionSignup, minus the elecbits auto-connect — a vendor isn't
+   * a customer), consume the invite (guarded on `pending` so a concurrent onboard can't reuse
+   * it), and create the relationship at `pending_approval` (onboarding IS the vendor's
+   * acceptance, so it skips `pending`). The customer is the inviter; services carry over.
+   */
+  onboardVendorFromInvite: async (input: {
+    inviteId: string;
+    inviterOrgId: string;
+    services: string[];
+    email: string;
+    cognitoSub: string;
+    fullName: string;
+    orgName: string;
+    orgSlug: string;
+  }): Promise<{ orgId: string; relationshipId: string }> =>
+    db.transaction(async (tx) => {
+      const [org] = await tx.orm
+        .insert(organizations)
+        .values({ name: input.orgName, slug: input.orgSlug })
+        .onConflictDoNothing({ target: organizations.slug })
+        .returning();
+      if (!org) {
+        throw createError(409, 'An organization with this name already exists', {
+          code: 'ORG_EXISTS',
+        });
+      }
+
+      // Mirror the Cognito identity; idempotent on email so a re-link is safe.
+      const [user] = await tx.orm
+        .insert(users)
+        .values({
+          email: input.email,
+          cognitoSub: input.cognitoSub,
+          fullName: input.fullName,
+        })
+        .onConflictDoUpdate({
+          target: users.email,
+          set: { cognitoSub: input.cognitoSub, updatedAt: new Date() },
+        })
+        .returning();
+
+      await tx.orm.insert(memberships).values({
+        userId: user.id,
+        orgId: org.id,
+        portalType: 'vendor',
+        role: 'owner',
+      });
+
+      // Consume the invite — only if still pending, so a double-onboard can't reuse it.
+      const [consumed] = await tx.orm
+        .update(orgInvites)
+        .set({
+          status: 'accepted',
+          acceptedOrgId: org.id,
+          acceptedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(orgInvites.id, input.inviteId), eq(orgInvites.status, 'pending')))
+        .returning({ id: orgInvites.id });
+      if (!consumed) {
+        throw createError(409, 'This invite has already been used', {
+          code: 'INVITE_ALREADY_USED',
+        });
+      }
+
+      const [rel] = await tx.orm
+        .insert(orgRelationships)
+        .values({
+          customerOrgId: input.inviterOrgId,
+          vendorOrgId: org.id,
+          status: 'pending_approval',
+          services: input.services,
+        })
+        .returning({ id: orgRelationships.id });
+
+      return { orgId: org.id, relationshipId: rel.id };
+    }),
 
   /** The full name of the person behind a membership — the invite's `invited_by`, for the
    *  preview ("Priya invited you"). Undefined if the membership is gone or the name is unset. */

@@ -186,3 +186,20 @@ export const orgInvitePreviewSchema = z
   .openapi('OrgInvitePreview');
 
 export type OrgInvitePreview = z.infer<typeof orgInvitePreviewSchema>;
+
+/**
+ * Result of onboarding signup. The request body reuses auth's `signupSchema` (email must match
+ * the invite), since onboarding IS a signup — it creates the vendor org + owner, consumes the
+ * invite, and creates the relationship. The invitee then verifies via the normal
+ * `/vendor/auth/confirm`, so there's no separate confirm here.
+ */
+export const onboardingSignupResultSchema = z
+  .object({
+    email: z.string().email(),
+    orgId: z.string().uuid(), // the new vendor org
+    relationshipId: z.string().uuid(), // the pending_approval link to the inviting customer
+    codeSent: z.boolean(),
+  })
+  .openapi('OnboardingSignupResult');
+
+export type OnboardingSignupResult = z.infer<typeof onboardingSignupResultSchema>;

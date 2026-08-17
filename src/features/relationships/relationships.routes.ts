@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
+import { signupSchema } from '../auth/auth.schema.js';
 import { relationshipsController } from './relationships.controller.js';
 import {
   addVendorSchema,
@@ -84,3 +85,8 @@ customerVendorInviteRoutes.post(
 export const vendorOnboardingRoutes = Router();
 
 vendorOnboardingRoutes.get('/:token', relationshipsController.previewInvite);
+vendorOnboardingRoutes.post(
+  '/:token/signup',
+  validateBody(signupSchema),
+  relationshipsController.onboardingSignup,
+);

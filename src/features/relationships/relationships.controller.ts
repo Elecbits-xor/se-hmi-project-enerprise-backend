@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import type { SignupInput } from '../auth/auth.schema.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRelationshipsRepository } from './relationships.repository.js';
 import type {
@@ -70,5 +71,11 @@ export const relationshipsController = {
   // Public (token-based) — the invited vendor previews the invite before onboarding.
   previewInvite: async (req: Request, res: Response): Promise<void> => {
     res.json(await service(req).previewOnboardingInvite(req.params.token));
+  },
+
+  // Public (token-based) — the invited vendor signs up, creating their org + the relationship.
+  onboardingSignup: async (req: Request, res: Response): Promise<void> => {
+    const data: SignupInput = req.body;
+    res.status(201).json(await service(req).onboardingSignup(req.params.token, data));
   },
 };

@@ -2,7 +2,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import createError from 'http-errors';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
+import { cognitoSignUp } from '../../shared/cognito.js';
 import { sendEmail, type EmailMessage } from '../../shared/email.js';
+import { slugify } from '../../shared/helpers/helpers.js';
+import type { SignupInput } from '../auth/auth.schema.js';
+import type { OrgInviteRow } from '../../db/schema/index.js';
 import {
   toLinkedVendor,
   toOrgInvitePreview,
@@ -16,6 +20,7 @@ import type {
   AddVendorResult,
   ListSentInvitesQuery,
   ListVendorsQuery,
+  OnboardingSignupResult,
   OrgInvitePreview,
   SentVendorInvite,
   SentVendorInviteList,
@@ -31,6 +36,16 @@ const alreadyAdded = () =>
 
 /** sha256 of the raw token — only the hash is ever stored (mirrors the invitations flow). */
 const hashToken = (raw: string): string => createHash('sha256').update(raw).digest('hex');
+
+/** An org_invite is actionable only while pending and unexpired (mirrors the invitations flow). */
+const requireUsableInvite = (invite: OrgInviteRow | undefined): OrgInviteRow => {
+  if (!invite) throw createError(404, 'Invite not found');
+  if (invite.status === 'accepted') throw createError(410, 'Invite already accepted');
+  if (invite.status === 'revoked') throw createError(410, 'Invite has been revoked');
+  if (invite.expiresAt.getTime() < Date.now())
+    throw createError(410, 'Invite has expired');
+  return invite;
+};
 
 /** The onboarding email an off-platform vendor receives. */
 const vendorInviteEmail = (
@@ -250,6 +265,64 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     });
   };
 
+  /**
+   * A NEW invited vendor signs up: creates their vendor org + owner membership, consumes the
+   * org_invite, and creates the relationship at `pending_approval` — all atomic. The email is
+   * fixed by the invite (the body's must match), and onboarding IS the vendor's acceptance, so
+   * the link skips `pending`. Verification then goes through the normal `/vendor/auth/confirm`.
+   *
+   * Validations run BEFORE cognitoSignUp so a rejected onboarding never orphans a Cognito user.
+   */
+  const onboardingSignup = async (
+    token: string,
+    input: SignupInput,
+  ): Promise<OnboardingSignupResult> => {
+    const invite = requireUsableInvite(
+      await repo.findInviteByTokenHash(hashToken(token)),
+    );
+    if (invite.inviteeRole !== 'vendor') {
+      throw createError(400, 'This invite is not a vendor onboarding invite');
+    }
+    if (input.email !== invite.email) {
+      throw createError(403, 'This invite was sent to a different email address');
+    }
+    if (await repo.findUserIdByEmail(invite.email)) {
+      throw createError(
+        409,
+        'An account with this email already exists — log in and accept the invite instead',
+        { code: 'ACCOUNT_EXISTS' },
+      );
+    }
+    const orgSlug = slugify(input.orgName);
+    if (!orgSlug) {
+      throw createError(400, 'Organization name must contain letters or numbers', {
+        code: 'INVALID_ORG_NAME',
+      });
+    }
+    if (await repo.findOrgBySlug(orgSlug)) {
+      throw createError(409, 'An organization with this name already exists', {
+        code: 'ORG_EXISTS',
+      });
+    }
+
+    const cognitoSub = await cognitoSignUp({
+      email: invite.email,
+      password: input.password,
+      fullName: input.fullName,
+    });
+    const { orgId, relationshipId } = await repo.onboardVendorFromInvite({
+      inviteId: invite.id,
+      inviterOrgId: invite.inviterOrgId,
+      services: invite.services,
+      email: invite.email,
+      cognitoSub,
+      fullName: input.fullName,
+      orgName: input.orgName,
+      orgSlug,
+    });
+    return { email: invite.email, orgId, relationshipId, codeSent: true };
+  };
+
   return {
     listVendors,
     addVendor,
@@ -257,6 +330,7 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     revokeInvite,
     removeVendor,
     previewOnboardingInvite,
+    onboardingSignup,
   };
 };
 

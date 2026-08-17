@@ -50,6 +50,19 @@ export const isUuid = (value: string): boolean => UUID_RE.test(value);
 export const normalizeMpn = (mpn: string): string => mpn.trim().toLowerCase();
 
 /**
+ * Normalise an organization name into its unique slug (lowercase, hyphenated). The slug is the
+ * signup dedupe key, so anything that creates an org (self-serve signup, invited-vendor
+ * onboarding) must derive it the same way — hence one shared helper. Returns '' for a name
+ * with no letters/digits, which callers reject.
+ */
+export const slugify = (name: string): string =>
+  name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
+/**
  * Serialize an embedding for a `::vector` parameter. pgvector has no binding type
  * in `pg` — a vector travels as the text literal `'[a,b,c]'` and is cast in SQL —
  * so every caller that writes or queries one needs this same shape.

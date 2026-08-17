@@ -1,11 +1,13 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
+import { signupSchema } from '../auth/auth.schema.js';
 import {
   addVendorResultSchema,
   addVendorSchema,
   listSentInvitesQuerySchema,
   listVendorsQuerySchema,
+  onboardingSignupResultSchema,
   orgInvitePreviewSchema,
   sentVendorInviteListSchema,
   sentVendorInviteSchema,
@@ -140,6 +142,30 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('Invite preview', orgInvitePreviewSchema),
       404: errorResponse('Invite not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/invites/{token}/signup',
+    tags: ['Vendor Onboarding'],
+    summary: 'Sign up as an invited vendor — creates the org + relationship (public)',
+    description:
+      'The invited email (which must match the invite) creates a vendor org from `orgName`, ' +
+      'consumes the invite, and forms the relationship at `pending_approval`. A verification ' +
+      'code is emailed — finish via the normal /vendor/auth/confirm.',
+    request: { params: tokenParam, body: jsonBody(signupSchema) },
+    responses: {
+      201: jsonResponse(
+        'Account created; verification code sent',
+        onboardingSignupResultSchema,
+      ),
+      400: errorResponse('Validation error, invalid org name, or wrong invite type'),
+      403: errorResponse('Invite was sent to a different email'),
+      404: errorResponse('Invite not found'),
+      409: errorResponse('Account exists, org name taken, or invite already used'),
+      410: errorResponse('Invite expired, revoked, or already accepted'),
       default: errorResponse('Unexpected error'),
     },
   });
