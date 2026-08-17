@@ -1,3 +1,4 @@
+import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -74,6 +75,30 @@ export const updateOrgProfileSchema = z
   .openapi('UpdateOrgProfile');
 
 export type UpdateOrgProfileInput = z.infer<typeof updateOrgProfileSchema>;
+
+/**
+ * Create a new organization for the authenticated caller (they become its owner on the
+ * portal they call through). Only the name here — company profile is filled later via PATCH.
+ * No email/password: unlike signup, the account already exists.
+ */
+export const createOrgSchema = z
+  .object({ name: z.string().trim().min(1).max(200) })
+  .strict()
+  .openapi('CreateOrg');
+
+export type CreateOrgInput = z.infer<typeof createOrgSchema>;
+
+/** The membership created when an owner enables a second face (vendor/customer) on their org. */
+export const enabledFaceSchema = z
+  .object({
+    membershipId: z.string().uuid(),
+    orgId: z.string().uuid(),
+    portalType: z.enum(PORTAL_TYPES),
+    role: z.enum(ROLES),
+  })
+  .openapi('EnabledFace');
+
+export type EnabledFace = z.infer<typeof enabledFaceSchema>;
 
 /** The caller's own organization profile. */
 export const orgProfileSchema = z

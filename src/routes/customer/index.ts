@@ -11,7 +11,11 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
-import { orgProfileRoutes } from '../../features/organizations/index.js';
+import {
+  enableVendorFaceRoutes,
+  orgCreateRoutes,
+  orgProfileRoutes,
+} from '../../features/organizations/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
@@ -52,6 +56,9 @@ customerRoutes.use('/auth', authRoutes);
 customerRoutes.use('/invitations', invitationPublicRoutes);
 
 customerRoutes.use('/me', meRoutes);
+// Create a new org (account-level: POST /orgs, no :orgId). Shares the /orgs prefix with the
+// org-scoped tree below; its per-route auth means it doesn't interfere with /orgs/:orgId.
+customerRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });
@@ -60,6 +67,8 @@ orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/members', membersRoutes);
+// A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).
+orgScoped.use(enableVendorFaceRoutes);
 orgScoped.use('/vendors', customerVendorRoutes);
 orgScoped.use('/vendor-invites', customerVendorInviteRoutes);
 orgScoped.use('/uploads', uploadRoutes);

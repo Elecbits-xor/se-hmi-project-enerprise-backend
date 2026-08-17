@@ -2,6 +2,8 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  createOrgSchema,
+  enabledFaceSchema,
   listOrganizationsQuerySchema,
   organizationListSchema,
   orgProfileSchema,
@@ -34,6 +36,25 @@ export const registerOrganizationsDocs = (registry: OpenAPIRegistry): void => {
   // like billing/addresses), so it's mounted on both trees and documented per portal.
   for (const portal of ['customer', 'vendor'] as const) {
     registry.registerPath({
+      method: 'post',
+      path: `/${portal}/orgs`,
+      tags: ['Organizations'],
+      summary: 'Create a new organization (caller becomes its owner on this face)',
+      description:
+        'For a logged-in user — the account already exists (unlike signup). The owner face is ' +
+        'this portal (customer/vendor). Company profile is filled later via PATCH.',
+      security: [{ bearerAuth: [] }],
+      request: { body: jsonBody(createOrgSchema) },
+      responses: {
+        201: jsonResponse('The created organization', orgProfileSchema),
+        400: errorResponse('Validation error or invalid org name'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        409: errorResponse('An organization with this name already exists'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
       method: 'get',
       path: `/${portal}/orgs/{orgId}`,
       tags: ['Organizations'],
@@ -65,6 +86,29 @@ export const registerOrganizationsDocs = (registry: OpenAPIRegistry): void => {
         401: errorResponse('Missing, invalid, or expired token'),
         403: errorResponse('Insufficient role (owner required)'),
         404: errorResponse('Organization not found'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    // Enabling the OTHER face on the org (making it two-faced): the customer tree exposes
+    // enable-vendor-face, the vendor tree enable-customer-face. Gated on owning the current face.
+    const otherFace = portal === 'customer' ? 'vendor' : 'customer';
+    registry.registerPath({
+      method: 'post',
+      path: `/${portal}/orgs/{orgId}/enable-${otherFace}-face`,
+      tags: ['Organizations'],
+      summary: `Enable the ${otherFace} face on the caller's org (owner only)`,
+      description:
+        `Adds a second membership face so the same organization can also operate as a ` +
+        `${otherFace}. The caller must own the current (${portal}) face. Idempotency is not ` +
+        `implied — a repeat call returns 409 once the ${otherFace} face already exists.`,
+      security: [{ bearerAuth: [] }],
+      request: { params: orgIdParam },
+      responses: {
+        201: jsonResponse(`The newly enabled ${otherFace} face`, enabledFaceSchema),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse('Insufficient role (owner required)'),
+        409: errorResponse(`The ${otherFace} face is already enabled on this org`),
         default: errorResponse('Unexpected error'),
       },
     });

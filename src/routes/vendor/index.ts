@@ -7,7 +7,11 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
-import { orgProfileRoutes } from '../../features/organizations/index.js';
+import {
+  enableCustomerFaceRoutes,
+  orgCreateRoutes,
+  orgProfileRoutes,
+} from '../../features/organizations/index.js';
 import { vendorOnboardingRoutes } from '../../features/relationships/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -43,6 +47,8 @@ vendorRoutes.use('/invitations', invitationPublicRoutes);
 vendorRoutes.use('/invites', vendorOnboardingRoutes);
 // Scoped by the bound portal, so this answers with the caller's vendor faces only.
 vendorRoutes.use('/me', meRoutes);
+// Create a new org (account-level: POST /orgs). Owner face = vendor here.
+vendorRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped (the vendor's OWN org). Only vendor-specific features mount here — NOT the
 // customer project tables (those are org_id-scoped and would leak across faces, docs/14 D6).
@@ -53,6 +59,8 @@ orgScoped.use('/assembly', vendorAssemblyRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 orgScoped.use('/members', membersRoutes);
+// A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
+orgScoped.use(enableCustomerFaceRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);

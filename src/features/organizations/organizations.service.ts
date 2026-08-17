@@ -1,7 +1,11 @@
 import createError from 'http-errors';
+import type { PortalType } from '../../shared/constants/constants.js';
+import { slugify } from '../../shared/helpers/helpers.js';
 import { toOrganizationSummary, toOrgProfile } from './organizations.dto.js';
 import type { OrganizationsRepository } from './organizations.repository.js';
 import type {
+  CreateOrgInput,
+  EnabledFace,
   ListOrganizationsQuery,
   OrganizationList,
   OrgProfile,
@@ -47,7 +51,52 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
     return toOrgProfile(row);
   };
 
-  return { listOrganizations, getOrgProfile, updateOrgProfile };
+  /**
+   * Create a new org for the authenticated caller, making them its owner on the portal they
+   * called through. Derives the slug the same way signup does; a blank slug (name has no
+   * letters/digits) is a 400, a taken slug a 409 (from the repo).
+   */
+  const createOrg = async (
+    userId: string,
+    portalType: PortalType,
+    input: CreateOrgInput,
+  ): Promise<OrgProfile> => {
+    const slug = slugify(input.name);
+    if (!slug) {
+      throw createError(400, 'Organization name must contain letters or numbers', {
+        code: 'INVALID_ORG_NAME',
+      });
+    }
+    const org = await repo.createOrg({ userId, name: input.name, slug, portalType });
+    return toOrgProfile(org);
+  };
+
+  /**
+   * Enable a second face (`targetPortal`) on an org the caller already owns, making them its
+   * owner on that face. The route has already proven the caller owns the *current* face; 409
+   * if the target face is already enabled for them.
+   */
+  const enableFace = async (
+    userId: string,
+    orgId: string,
+    targetPortal: PortalType,
+  ): Promise<EnabledFace> => {
+    const outcome = await repo.enableFace(userId, orgId, targetPortal);
+    if ('reason' in outcome) {
+      throw createError(409, `The ${targetPortal} face is already enabled on this org`, {
+        code: 'FACE_ALREADY_ENABLED',
+      });
+    }
+    return { orgId, ...outcome.membership };
+  };
+
+  return {
+    listOrganizations,
+    getOrgProfile,
+    updateOrgProfile,
+    createOrg,
+    enableFace,
+  };
 };
 
 export type OrganizationsService = ReturnType<typeof createOrganizationsService>;

@@ -3,7 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { organizationsController } from './organizations.controller.js';
-import { updateOrgProfileSchema } from './organizations.schema.js';
+import { createOrgSchema, updateOrgProfileSchema } from './organizations.schema.js';
 
 /**
  * The caller's own organization profile — the "Company" tab — mounted at the org
@@ -34,4 +34,42 @@ orgProfileRoutes.patch(
   requireRole('owner'),
   validateBody(updateOrgProfileSchema),
   organizationsController.updateOrg,
+);
+
+/**
+ * Create a new organization — account-level (mounted at /api/v1/{portal}/orgs, no `:orgId`):
+ *
+ *   POST /   { name }  -> 201 OrgProfile   (caller becomes owner on this portal's face)
+ *
+ * Auth is per-route (not `router.use`) so this router can share the `/orgs` prefix with the
+ * org-scoped tree (`/orgs/:orgId`) without its middleware firing on those fall-through requests.
+ */
+export const orgCreateRoutes = Router();
+
+orgCreateRoutes.post(
+  '/',
+  authenticate,
+  validateBody(createOrgSchema),
+  organizationsController.createOrg,
+);
+
+/**
+ * Customer-portal-only: a customer owner enabling the VENDOR face on their org (making it
+ * two-faced). Org-level, so it lives here, not in members. Mounted at the org root (a sibling
+ * of /members), so it's its own router; the vendor mirror is in organizations.vendor.routes.ts.
+ *
+ *   POST /customer/orgs/:orgId/enable-vendor-face   (customer owner → adds the vendor face)
+ *
+ * Gated on the CURRENT (customer) face: `loadMembership` binds it, `requireRole('owner')` proves
+ * ownership; the handler then adds the owner membership on the vendor face. Per-route auth so
+ * the router can sit at the org root without firing on fall-through requests.
+ */
+export const enableVendorFaceRoutes = Router({ mergeParams: true });
+
+enableVendorFaceRoutes.post(
+  '/enable-vendor-face',
+  authenticate,
+  loadMembership,
+  requireRole('owner'),
+  organizationsController.enableVendorFace,
 );
