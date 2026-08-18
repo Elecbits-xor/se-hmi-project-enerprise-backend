@@ -18,6 +18,7 @@ import type { RelationshipsRepository } from './relationships.repository.js';
 import type {
   AddVendorInput,
   AddVendorResult,
+  CreateVendorInviteInput,
   ListSentInvitesQuery,
   ListVendorsQuery,
   OnboardingSignupResult,
@@ -93,12 +94,12 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     };
   };
 
-  /** Create + send the onboarding invite for an off-platform vendor. Email is best-effort:
-   *  the invite row is the source of truth (it can be resent), so a mail hiccup doesn't fail
-   *  the request. */
+  /** Create + send the onboarding invite for a vendor. Email is best-effort: the invite row is
+   *  the source of truth (it can be resent), so a mail hiccup doesn't fail the request. Takes
+   *  only email + services so both the old add-vendor path and the new create-invite path share it. */
   const inviteOffPlatformVendor = async (
     ctx: { customerOrgId: string; invitedByMembershipId: string },
-    input: AddVendorInput,
+    input: { email: string; services: string[] },
   ) => {
     const rawToken = randomBytes(32).toString('base64url');
     const invite = await repo.createVendorInvite({
@@ -187,6 +188,19 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
       }
     }
     return { outcome: 'linked', relationship: toLinkedVendor(target, rel) };
+  };
+
+  /**
+   * Create a vendor invite (Plan B). Always an invite: we do NOT resolve the invitee's orgs or
+   * form a link here — the invitee picks their org when accepting. The repo's create handles the
+   * one-pending-per-(inviter, email, vendor) rule (re-inviting revokes the prior pending one).
+   */
+  const createVendorInvite = async (
+    ctx: { customerOrgId: string; invitedByMembershipId: string },
+    input: CreateVendorInviteInput,
+  ): Promise<SentVendorInvite> => {
+    const invite = await inviteOffPlatformVendor(ctx, input);
+    return toSentVendorInvite(invite);
   };
 
   /** A page of the customer's sent vendor invites (search / status / paging), newest first. */
@@ -326,6 +340,7 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
   return {
     listVendors,
     addVendor,
+    createVendorInvite,
     listSentInvites,
     revokeInvite,
     removeVendor,

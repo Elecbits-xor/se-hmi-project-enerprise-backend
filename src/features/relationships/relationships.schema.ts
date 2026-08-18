@@ -1,8 +1,8 @@
 import { z } from '../../shared/zod.js';
 import {
-  INVITATION_STATUSES,
   LISTABLE_RELATIONSHIP_STATUSES,
   ORG_INVITE_ROLES,
+  ORG_INVITE_STATUSES,
   RELATIONSHIP_STATUSES,
 } from '../../shared/constants/constants.js';
 
@@ -95,7 +95,7 @@ export const orgInviteSummarySchema = z
   .object({
     id: z.string().uuid(),
     email: z.string().email(),
-    status: z.enum(INVITATION_STATUSES),
+    status: z.enum(ORG_INVITE_STATUSES),
     expiresAt: z.string().datetime(),
   })
   .openapi('OrgInviteSummary');
@@ -123,10 +123,27 @@ export type AddVendorResult = z.infer<typeof addVendorResultSchema>;
 
 // --- Sent vendor invites ----------------------------------------------------
 
+/**
+ * Create a vendor invite (Plan B). The vendor is identified by EMAIL only — we do NOT resolve
+ * the invitee's orgs at invite time; the invitee picks their own org when accepting. `services`
+ * is the requested-services ask carried on the invite. Direction (`invitee_role = 'vendor'`) is
+ * fixed by the customer tree, so it's never in the body. This is the create half of
+ * `/vendor-invites`; it replaces the old `POST /vendors` add-vendor once that's retired.
+ */
+export const createVendorInviteSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email(),
+    services: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+  })
+  .strict()
+  .openapi('CreateVendorInvite');
+
+export type CreateVendorInviteInput = z.infer<typeof createVendorInviteSchema>;
+
 /** Query for the customer's sent vendor invites: `search` over email, optional status, paged. */
 export const listSentInvitesQuerySchema = z.object({
   search: z.string().trim().optional(),
-  status: z.enum(INVITATION_STATUSES).optional(),
+  status: z.enum(ORG_INVITE_STATUSES).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -139,7 +156,7 @@ export const sentVendorInviteSchema = z
     id: z.string().uuid(),
     email: z.string().email(),
     services: z.array(z.string()),
-    status: z.enum(INVITATION_STATUSES),
+    status: z.enum(ORG_INVITE_STATUSES),
     createdAt: z.string().datetime(),
     expiresAt: z.string().datetime(),
     acceptedAt: z.string().datetime().nullable(),
@@ -177,7 +194,7 @@ export const orgInvitePreviewSchema = z
     email: z.string().email(),
     inviteeRole: z.enum(ORG_INVITE_ROLES), // 'vendor' today
     services: z.array(z.string()),
-    status: z.enum(INVITATION_STATUSES),
+    status: z.enum(ORG_INVITE_STATUSES),
     expiresAt: z.string().datetime(),
     expired: z.boolean(),
     usable: z.boolean(), // pending AND not expired

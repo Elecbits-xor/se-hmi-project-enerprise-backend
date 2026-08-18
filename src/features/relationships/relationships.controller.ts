@@ -5,6 +5,7 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRelationshipsRepository } from './relationships.repository.js';
 import type {
   AddVendorInput,
+  CreateVendorInviteInput,
   ListSentInvitesQuery,
   ListVendorsQuery,
 } from './relationships.schema.js';
@@ -43,6 +44,22 @@ export const relationshipsController = {
     // Ambiguous isn't an error — it's a "pick one and resend" — but 409 is the right status
     // for it (a conflict the caller resolves); linked/invited are creations.
     res.status(result.outcome === 'ambiguous' ? 409 : 201).json(result);
+  },
+
+  // Plan B create-invite: always sends an invite (no resolve/link). The invitee side picks
+  // their own org at accept. inviteeRole = 'vendor' is fixed by the customer tree, not the body.
+  createVendorInvite: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const input: CreateVendorInviteInput = req.body;
+    const invite = await service(req).createVendorInvite(
+      {
+        customerOrgId: req.membership.orgId,
+        invitedByMembershipId: req.membership.membershipId,
+      },
+      input,
+    );
+    res.status(201).json(invite);
   },
 
   listInvites: async (req: Request, res: Response): Promise<void> => {

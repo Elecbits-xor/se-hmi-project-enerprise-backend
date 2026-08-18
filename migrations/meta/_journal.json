@@ -316,6 +316,13 @@
       "when": 1786942506479,
       "tag": "0044_relationships-and-invites-lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1786976724377,
+      "tag": "0045_evolve-org-invites-status-and-selection",
+      "breakpoints": true
     }
   ]
 }

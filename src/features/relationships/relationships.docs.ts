@@ -5,6 +5,7 @@ import { signupSchema } from '../auth/auth.schema.js';
 import {
   addVendorResultSchema,
   addVendorSchema,
+  createVendorInviteSchema,
   listSentInvitesQuerySchema,
   listVendorsQuerySchema,
   onboardingSignupResultSchema,
@@ -88,6 +89,27 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
       ),
       404: errorResponse('Vendor not found'),
       409: errorResponse('Vendor is already removed'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/vendor-invites',
+    tags: ['Vendors'],
+    summary: 'Invite a vendor by email — owner (Plan B: always creates an invite)',
+    description:
+      'Identified by email only — the invitee picks their own org when accepting, so no vendor ' +
+      'org is resolved or linked here. `services` is the requested-services ask carried on the ' +
+      'invite. Re-inviting the same email revokes the prior pending invite. Direction ' +
+      "(invitee_role = 'vendor') is fixed by the customer tree, never sent in the body.",
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, body: jsonBody(createVendorInviteSchema) },
+    responses: {
+      201: jsonResponse('The created vendor invite', sentVendorInviteSchema),
+      400: errorResponse('Validation error'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not an owner of this organization'),
       default: errorResponse('Unexpected error'),
     },
   });

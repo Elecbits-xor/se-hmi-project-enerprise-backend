@@ -7,6 +7,7 @@ import { signupSchema } from '../auth/auth.schema.js';
 import { relationshipsController } from './relationships.controller.js';
 import {
   addVendorSchema,
+  createVendorInviteSchema,
   listSentInvitesQuerySchema,
   listVendorsQuerySchema,
 } from './relationships.schema.js';
@@ -48,17 +49,25 @@ customerVendorRoutes.post(
 /**
  * The customer's sent vendor invites, mounted at /api/v1/customer/orgs/:orgId/vendor-invites.
  *
+ *   POST /            invite a vendor by email (Plan B: always creates an invite) — owner
  *   GET  /            a page of invites the customer has sent (search, status, paging) — any member
  *   POST /:id/revoke  revoke a pending invite — owner
  *
- * Separate from /vendors because invites live in org_invites (off-platform vendors not yet
- * linked), while /vendors reads org_relationships. Reading is open to any member; revoking
- * is owner-only (it undoes a company action). Revoke is a POST (a status change, not a hard
- * delete), mirroring the member-invitations revoke route.
+ * Separate from /vendors because invites live in org_invites (the invitee links their own org
+ * only on accept), while /vendors reads org_relationships. Reading is open to any member;
+ * creating and revoking are owner-only (company actions). Revoke is a POST (a status change,
+ * not a hard delete), mirroring the member-invitations revoke route.
  */
 export const customerVendorInviteRoutes = Router({ mergeParams: true });
 
 customerVendorInviteRoutes.use(authenticate, loadMembership);
+
+customerVendorInviteRoutes.post(
+  '/',
+  requireRole('owner'),
+  validateBody(createVendorInviteSchema),
+  relationshipsController.createVendorInvite,
+);
 
 customerVendorInviteRoutes.get(
   '/',

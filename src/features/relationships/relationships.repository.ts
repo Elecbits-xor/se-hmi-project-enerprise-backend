@@ -11,8 +11,8 @@ import {
 } from '../../db/schema/index.js';
 import {
   ELECBITS_ORG_SLUG,
-  type InvitationStatus,
   type ListableRelationshipStatus,
+  type OrgInviteStatus,
   type RelationshipStatus,
 } from '../../shared/constants/constants.js';
 import type { VendorCandidate } from './relationships.schema.js';
@@ -310,7 +310,7 @@ export const createRelationshipsRepository = (db: DbClient) => ({
         .update(orgInvites)
         .set({
           status: 'accepted',
-          acceptedOrgId: org.id,
+          selectedOrgId: org.id,
           acceptedAt: new Date(),
           updatedAt: new Date(),
         })
@@ -419,7 +419,7 @@ export const createRelationshipsRepository = (db: DbClient) => ({
   listSentInvites: async (opts: {
     inviterOrgId: string;
     search?: string;
-    status?: InvitationStatus;
+    status?: OrgInviteStatus;
     limit: number;
     offset: number;
   }): Promise<{ rows: OrgInviteRow[]; total: number }> => {

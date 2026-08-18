@@ -13,11 +13,29 @@ export const DEFAULT_ROLE: Role = 'member';
 export const INVITABLE_ROLES = ['member', 'admin'] as const;
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
-// Lifecycle of an invitation. Expiry is derived from expiresAt, not a status.
+// Lifecycle of a member-join invitation (the `invitations` table). Expiry is derived from
+// expiresAt, not a status.
 export const INVITATION_STATUSES = ['pending', 'accepted', 'revoked'] as const;
 export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
 
 export const DEFAULT_INVITATION_STATUS: InvitationStatus = 'pending';
+
+// Lifecycle of a partner invite (the `org_invites` table) — its own enum, distinct from the
+// member-join one above, because it needs two extra states. 'org_selected' is the one two-step
+// case: a MEMBER of the invitee's org picked the org, and it now awaits that org's OWNER to
+// finalize (→ 'accepted', which creates the org_relationships row) or 'rejected'. An owner acting
+// directly goes 'pending' → 'accepted' with no intermediate step. 'revoked' is the inviter
+// cancelling; expiry is still derived from expiresAt, not a status.
+export const ORG_INVITE_STATUSES = [
+  'pending',
+  'org_selected',
+  'accepted',
+  'rejected',
+  'revoked',
+] as const;
+export type OrgInviteStatus = (typeof ORG_INVITE_STATUSES)[number];
+
+export const DEFAULT_ORG_INVITE_STATUS: OrgInviteStatus = 'pending';
 
 // Customer<->vendor relationship lifecycle. A customer-added vendor progresses
 // 'pending' (invited, not yet onboarded) -> 'pending_approval' (vendor signed up +
