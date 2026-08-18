@@ -14,21 +14,24 @@ import { orgRelationships } from './relationships.js';
 import { DEFAULT_ORG_INVITE_STATUS } from '../../shared/constants/constants.js';
 
 /**
- * org_invites — a pending offer from one org to bring another (not-yet-on-platform) org
- * into a relationship.
+ * org_invites — a pending offer from one org to form a customer<->vendor link with the
+ * person at an email address.
  *
  * Generic on purpose so every direction reuses one table: `inviter_org_id` is whoever
- * sends the invite, and `invitee_role` is what the invited org will BE in the resulting
- * link — 'vendor' (a customer inviting a supplier, today's case) or 'customer' (a vendor
- * inviting a buyer, later). An org already on the platform is linked directly in
- * org_relationships instead; this table is only the onboarding path for a new org.
+ * sends the invite, and `invitee_role` is what the invited side will BE in the resulting
+ * link — 'vendor' (a customer inviting a supplier) or 'customer' (a vendor inviting a
+ * buyer). The inviter supplies only an email; we deliberately do NOT resolve which orgs
+ * that email belongs to, because an invite is addressed to a PERSON. They choose which of
+ * their orgs to connect (or create one first) when accepting, so one row serves an invitee
+ * who is already on the platform and one who isn't — there is no separate onboarding path.
  *
  * `services` is the inviter's requested capabilities (the "Services Required" selection),
  * kept so the platform can verify them against the vendor's real capabilities at approval.
  *
- * Only the token *hash* is stored; the raw token travels in the onboarding link, so a DB
- * leak can't accept an invite. A partial unique index enforces one *pending* invite per
- * (inviter, email, role) — re-inviting revokes the old one (mirrors the invitations table).
+ * There is no token: the notification email carries no credential, and the invitee reaches
+ * the invite by signing in, so the inbox is keyed by their email rather than by a link. A
+ * partial unique index enforces one *pending* invite per (inviter, email, role) —
+ * re-inviting revokes the old one (mirrors the invitations table).
  */
 export const orgInvites = pgTable(
   'org_invites',
@@ -45,7 +48,6 @@ export const orgInvites = pgTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    tokenHash: text('token_hash').notNull().unique(), // sha256 of the raw onboarding token
     status: orgInviteStatus('status').notNull().default(DEFAULT_ORG_INVITE_STATUS),
     invitedByMembershipId: uuid('invited_by_membership_id').references(
       () => memberships.id,
@@ -79,6 +81,9 @@ export const orgInvites = pgTable(
   (t) => [
     index('idx_org_invites_inviter').on(t.inviterOrgId),
     index('idx_org_invites_email').on(t.email),
+    // The owner's incoming-invites query: invites a member routed to this org, awaiting
+    // finalize (selected_org_id = their org). Sparse — most invites never reach it.
+    index('idx_org_invites_selected_org').on(t.selectedOrgId),
     // At most one pending invite per (inviter, email, role); re-inviting revokes the old.
     uniqueIndex('org_invites_inviter_email_role_pending_uq')
       .on(t.inviterOrgId, t.email, t.inviteeRole)

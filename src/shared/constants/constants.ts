@@ -37,34 +37,27 @@ export type OrgInviteStatus = (typeof ORG_INVITE_STATUSES)[number];
 
 export const DEFAULT_ORG_INVITE_STATUS: OrgInviteStatus = 'pending';
 
-// Customer<->vendor relationship lifecycle. A customer-added vendor progresses
-// 'pending' (invited, not yet onboarded) -> 'pending_approval' (vendor signed up +
-// submitted its details, awaiting PLATFORM approval) -> 'active', or 'rejected' if the
-// platform declines. 'removed' ends a link either side dropped. Default is 'pending':
-// a new link isn't live until the platform approves it. The elecbits auto-connect at
-// signup is the trusted exception — it inserts 'active' explicitly.
-export const RELATIONSHIP_STATUSES = [
-  'pending',
-  'pending_approval',
-  'active',
-  'rejected',
-  'removed',
-] as const;
+// Customer<->vendor relationship lifecycle — two states, because a link only ever exists in
+// one of two conditions: it is on, or it has been ended.
+//
+//   active   the two orgs are connected and may trade
+//   removed  a link either side dropped; the row stays so history survives and a later
+//            re-accept reopens it rather than duplicating the pair
+//
+// No row exists until a partner invite is accepted, and accepting IS the agreement — both
+// companies have now said yes (the inviter by sending, the invitee's owner by accepting), so
+// there is nobody left to wait for and a link is born 'active'. There is deliberately no
+// platform approval step: XOR does not sit between two orgs that have agreed to work
+// together. The elecbits auto-connect at signup writes the same 'active' and so is no longer
+// a special case.
+//
+// The earlier 'pending' / 'pending_approval' / 'rejected' states are gone (dropped from the
+// pg enum in 0047). They modelled a platform gate that no longer exists; keeping them would
+// leave states nothing writes and nothing advances.
+export const RELATIONSHIP_STATUSES = ['active', 'removed'] as const;
 export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
-export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'pending';
-
-// Statuses the vendor list can be filtered by: every relationship state EXCEPT 'removed'
-// (soft-deleted vendors are never listed, so there's no query that returns them). Its own
-// tuple — not a runtime filter of RELATIONSHIP_STATUSES — so both the query enum and the
-// repo signature exclude 'removed' at the TYPE level; `satisfies` guards against a typo.
-export const LISTABLE_RELATIONSHIP_STATUSES = [
-  'pending',
-  'pending_approval',
-  'active',
-  'rejected',
-] as const satisfies readonly RelationshipStatus[];
-export type ListableRelationshipStatus = (typeof LISTABLE_RELATIONSHIP_STATUSES)[number];
+export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 
 // What an invited org will BE in the relationship the invite forms — the generic direction
 // that lets one org_invites table serve every case: 'vendor' (a customer inviting a

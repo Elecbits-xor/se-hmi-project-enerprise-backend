@@ -12,6 +12,10 @@ import {
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import {
+  customerIncomingInviteRoutes,
+  customerVendorInviteRoutes,
+} from '../../features/org-invites/index.js';
+import {
   enableVendorFaceRoutes,
   orgCreateRoutes,
   orgProfileRoutes,
@@ -19,10 +23,7 @@ import {
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
-import {
-  customerVendorInviteRoutes,
-  customerVendorRoutes,
-} from '../../features/relationships/index.js';
+import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { submissionsRoutes } from '../../features/submissions/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -69,8 +70,14 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/members', membersRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).
 orgScoped.use(enableVendorFaceRoutes);
+// The live vendor links (list + remove). Adding one isn't here — see /vendor-invites.
 orgScoped.use('/vendors', customerVendorRoutes);
+// Partner invites this org sends. The portal bound above is what makes this side invite a
+// VENDOR; the vendor tree's mirror lives in org-invites.vendor.routes.ts.
 orgScoped.use('/vendor-invites', customerVendorInviteRoutes);
+// Invites a member routed to THIS org, awaiting an owner. Here the face is not inverted: our
+// org was invited as a customer, so the counterparty is the vendor we'd gain.
+orgScoped.use('/incoming-invites', customerIncomingInviteRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
 orgScoped.use('/gerber-files', gerberRoutes);
