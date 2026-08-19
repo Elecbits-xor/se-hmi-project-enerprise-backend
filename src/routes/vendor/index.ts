@@ -8,11 +8,15 @@ import {
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import {
+  vendorCustomerInviteRoutes,
+  vendorIncomingInviteRoutes,
+} from '../../features/org-invites/index.js';
+import {
   enableCustomerFaceRoutes,
   orgCreateRoutes,
   orgProfileRoutes,
 } from '../../features/organizations/index.js';
-import { vendorOnboardingRoutes } from '../../features/relationships/index.js';
+import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -42,9 +46,6 @@ vendorRoutes.use('/auth', authRoutes);
 // Public, token-based invitation acceptance (the invitee has no membership yet). Which face
 // they join is decided here by the tree (portalOf -> 'vendor'), since the invite records none.
 vendorRoutes.use('/invitations', invitationPublicRoutes);
-// Public, token-based onboarding for an invited off-platform vendor (org_invites) — preview
-// now; signup/accept (create their org + relationship) to follow.
-vendorRoutes.use('/invites', vendorOnboardingRoutes);
 // Scoped by the bound portal, so this answers with the caller's vendor faces only.
 vendorRoutes.use('/me', meRoutes);
 // Create a new org (account-level: POST /orgs). Owner face = vendor here.
@@ -61,6 +62,16 @@ orgScoped.use('/assembly', vendorAssemblyRoutes);
 orgScoped.use('/members', membersRoutes);
 // A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
 orgScoped.use(enableCustomerFaceRoutes);
+// Partner invites this org sends — the mirror of the customer tree's /vendor-invites, sharing
+// its controller. The portal bound above is what makes this side invite a CUSTOMER, so the
+// two trees stay separate endpoints without a branch in a handler (features/org-invites).
+orgScoped.use('/customer-invites', vendorCustomerInviteRoutes);
+// Invites a member routed to THIS org, awaiting an owner. Our org was invited as a vendor, so
+// the counterparty is the customer we'd gain.
+orgScoped.use('/incoming-invites', vendorIncomingInviteRoutes);
+// The customers sourcing from this vendor — the same org_relationships rows the customer tree
+// reads as its vendor list, from the other end.
+orgScoped.use('/customers', vendorCustomerRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);

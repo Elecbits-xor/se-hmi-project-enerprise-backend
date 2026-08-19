@@ -12,6 +12,7 @@ import {
   NUMBER_SEQUENCE_KINDS,
   OFFER_FLAGS,
   ORG_INVITE_ROLES,
+  ORG_INVITE_STATUSES,
   OFFER_REASONS,
   OFFER_SOURCES,
   ORDER_STATUSES,
@@ -40,6 +41,7 @@ export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const orgInviteRole = pgEnum('org_invite_role', ORG_INVITE_ROLES);
+export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);

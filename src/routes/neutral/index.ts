@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authLookupRoutes } from '../../features/auth/index.js';
 import { mfaRoutes } from '../../features/mfa/index.js';
 import { mpnRoutes } from '../../features/mpn/index.js';
+import { inviteInboxRoutes } from '../../features/org-invites/index.js';
 
 /**
  * Composition root for the PORTAL-NEUTRAL routes — endpoints that bind no portal because they
@@ -18,9 +19,13 @@ import { mpnRoutes } from '../../features/mpn/index.js';
  *   /mfa    TOTP two-factor auth for the caller's own account — self-scoped (a user
  *           can only touch their own MFA), so it belongs to every front door equally
  *           rather than to one portal.
+ *   /invites the caller's partner-invite inbox. Neutral by necessity: an invite is addressed
+ *           to a PERSON, who may connect through any of their faces — or hold none yet, which
+ *           is exactly the case a portal-scoped mount would lock out.
  */
 export const neutralRoutes = Router();
 
 neutralRoutes.use('/auth', authLookupRoutes);
 neutralRoutes.use('/mpn', mpnRoutes);
 neutralRoutes.use('/mfa', mfaRoutes);
+neutralRoutes.use('/invites', inviteInboxRoutes);

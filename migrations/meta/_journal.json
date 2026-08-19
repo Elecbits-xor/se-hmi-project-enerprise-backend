@@ -316,6 +316,27 @@
       "when": 1786942506479,
       "tag": "0044_relationships-and-invites-lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1786976724377,
+      "tag": "0045_evolve-org-invites-status-and-selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1787033870324,
+      "tag": "0046_drop-invite-token-and-default-pending-approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1787046466003,
+      "tag": "0047_simplify-relationship-status-to-active-removed",
+      "breakpoints": true
     }
   ]
 }
