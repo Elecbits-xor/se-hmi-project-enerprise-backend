@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 
 /**
- * Email sending via AWS SES.
+ * Email sending via AWS SES..
  *
  * When `SES_FROM_EMAIL` is unset (dev / before SES is configured), nothing is
  * sent — the message is logged instead so flows can be tested without SES. In
