@@ -18,8 +18,9 @@ export const createBomUploadHandler = (db: DbClient): UploadHandler => {
   return {
     process: (file) => extractBom(file),
 
-    persist: ({ file, ctx, s3Key, location, data }) =>
+    persist: ({ file, ctx, documentId, s3Key, location, data }) =>
       service.createFromUpload({
+        id: documentId,
         orgId: ctx.orgId,
         membershipId: ctx.membershipId,
         filename: file.originalName,

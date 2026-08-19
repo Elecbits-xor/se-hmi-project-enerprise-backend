@@ -3,6 +3,7 @@ import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { bomFiles, bomLineItems, csProjects, projects } from '../../db/schema/index.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
+import { createDocumentsRepository } from '../documents/documents.repository.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof csProjects.$inferSelect;
@@ -63,6 +64,17 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
           { code: 'BOM_NOT_LINKABLE' },
         );
       }
+
+      // `documents` keeps its own project link, so the same claim has to move it —
+      // otherwise "all the paperwork for this project" would omit the BOM the project was
+      // created FROM. A bom_files id IS its document's id (subtype of `documents`), so the
+      // claimed ids can be reused directly. Inside this transaction, so it lands or rolls
+      // back with the claim.
+      await createDocumentsRepository(tx).attachToProject(
+        values.orgId,
+        project.id,
+        linked.map((b) => b.id),
+      );
 
       // Materialize the enrichment queue in the SAME transaction: one pending
       // bom_line_item per BOM line, so a created project always has its queue.

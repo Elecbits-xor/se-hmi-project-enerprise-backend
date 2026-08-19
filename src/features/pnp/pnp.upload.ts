@@ -20,8 +20,9 @@ export const createPnpUploadHandler = (db: DbClient): UploadHandler => {
   return {
     process: (file) => extractPnp(file),
 
-    persist: ({ file, ctx, s3Key, location, data }) =>
+    persist: ({ file, ctx, documentId, s3Key, location, data }) =>
       service.createFromUpload({
+        id: documentId,
         orgId: ctx.orgId,
         membershipId: ctx.membershipId,
         filename: file.originalName,

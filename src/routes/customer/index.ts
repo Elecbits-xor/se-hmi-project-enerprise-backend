@@ -4,6 +4,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { documentsRoutes } from '../../features/documents/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import {
   invitationOwnerRoutes,
@@ -82,6 +83,12 @@ orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
 orgScoped.use('/gerber-files', gerberRoutes);
 orgScoped.use('/pnp-files', pnpRoutes);
+// Every uploaded file the org has, whatever its type — the general store, plus a mirrored
+// row for each BOM / Gerber / PnP so one query answers "all the paperwork for this project".
+// Customer tree only, for the same reason as its neighbours above: the table is scoped by
+// org_id alone, so mounting it on the vendor tree would expose the customer face's files to
+// a vendor-face member of a two-faced org (docs/14 D6).
+orgScoped.use('/documents', documentsRoutes);
 orgScoped.use('/payments', paymentRoutes);
 orgScoped.use('/submissions', submissionsRoutes);
 // The org profile itself (Company tab) IS the org resource, so it answers at the org
