@@ -13,38 +13,60 @@ export interface UploadContext {
   orgId: string;
   membershipId: string;
   userId: string;
+  /**
+   * The project the files belong to, when the caller already knows it. Optional because
+   * the typed engineering uploads (BOM, Gerber, PnP) deliberately precede their project
+   * and are claimed by a later create; a general document usually arrives after.
+   */
+  projectId?: string;
+  /**
+   * What the file IS to a human ('inward_invoice', 'gst_certificate', …), recorded on the
+   * `documents` row. Only the general `document` type has anything to say here — every
+   * other type is labelled with its own name, which the pipeline fills in.
+   */
+  kind?: string;
 }
 
 /**
- * The per-file-type strategy. The shared pipeline does common validation (config)
- * and S3 storage; each type may plug in two OPTIONAL hooks:
+ * The per-file-type strategy. The shared pipeline does common validation (config),
+ * S3 storage and the `documents` record; each type may plug in two OPTIONAL hooks:
  *
  *  - `process` runs BEFORE the file is uploaded. Type-specific validation and/or
  *    extraction (e.g. BOM: send the Excel to the AI, parse it, throw if the
  *    format is wrong). Throwing aborts everything — nothing is stored. Its return
  *    value flows into `persist`.
- *  - `persist` runs AFTER the upload. Save the file (+ processed data) to the
- *    type's own table and return a per-type response shape.
+ *  - `persist` runs AFTER the upload, in the SAME transaction as the `documents`
+ *    insert, and receives that row's id to use as its own primary key. Save the file
+ *    (+ processed data) to the type's own table and return a per-type response shape.
  *
- * Both are optional. A "store-only" type (just push to S3, no dedicated table —
- * its metadata lives on e.g. the project record) needs no handler at all: just a
- * config entry. The pipeline then returns the file's key/location.
+ * Both are optional. A "store-only" type — the general `document`, which has no table
+ * of its own beyond `documents` — needs no handler at all: just a config entry.
  */
 export interface UploadHandler<TData = unknown, TResult = unknown> {
   process?: (file: UploadedFile, ctx: UploadContext) => Promise<TData>;
   persist?: (input: {
     file: UploadedFile;
     ctx: UploadContext;
+    /**
+     * The id of the `documents` row already written for this file in this transaction.
+     * The typed tables take it as their OWN primary key — one file, one identity — so a
+     * handler must insert with this id rather than minting a fresh one.
+     */
+    documentId: string;
     s3Key: string;
     location: string;
     data: TData;
   }) => Promise<TResult>;
   /**
-   * Clean up the type's own records for the given S3 keys, after they're deleted
+   * Clean up the type's own records for the given S3 keys, before they're deleted
    * from S3 (e.g. remove `bom_files` rows). Store-only types omit this.
    */
   remove?: (keys: string[], ctx: UploadContext) => Promise<void>;
 }
 
-/** Handlers are built per request with the request-scoped DbClient (DI). */
+/**
+ * Handlers are built per request with a DbClient (DI). The pipeline rebuilds them against
+ * the transaction that also writes `documents`, so a handler's writes and that record
+ * commit or roll back together.
+ */
 export type UploadHandlerFactory = (db: DbClient) => UploadHandler;

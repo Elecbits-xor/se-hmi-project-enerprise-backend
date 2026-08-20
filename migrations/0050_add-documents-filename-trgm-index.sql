@@ -1,0 +1,1 @@
+CREATE INDEX "idx_documents_filename_trgm" ON "documents" USING gin ("filename" gin_trgm_ops);

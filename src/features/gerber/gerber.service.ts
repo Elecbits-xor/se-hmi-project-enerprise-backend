@@ -22,6 +22,9 @@ export const createGerberService = (deps: { repo: GerberRepository }) => {
    * same column.
    */
   const createFromUpload = async (input: {
+    // The `documents` row's id, reused as this table's primary key — one file, one
+    // identity. Minted by the pipeline, never here.
+    id: string;
     orgId: string;
     membershipId: string;
     filename: string;
@@ -30,6 +33,7 @@ export const createGerberService = (deps: { repo: GerberRepository }) => {
     key: string;
   }): Promise<UploadedGerberFile> => {
     const record = await repo.insert({
+      id: input.id,
       orgId: input.orgId,
       uploadedByMembershipId: input.membershipId,
       filename: input.filename,

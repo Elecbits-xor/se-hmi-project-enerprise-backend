@@ -3,11 +3,35 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { UPLOAD_TYPES } from './upload.config.js';
 import { deleteFilesSchema, uploadResponseSchema } from './upload.schema.js';
+import { MAX_KIND_LENGTH } from './upload.controller.js';
 
 /** OpenAPI registration for the generic upload route. */
 export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
+  // The multipart body: the files themselves plus two optional TEXT parts. Both are only
+  // read for `fileType=document` — a BOM, Gerber or Pick & Place file is attached to its
+  // project when a project claims it, and is labelled with its own type.
   const filesForm = z.object({
     files: z.array(z.string().openapi({ format: 'binary' })),
+    projectId: z
+      .string()
+      .uuid()
+      .optional()
+      .openapi({
+        description:
+          'The project these documents belong to. Must be a project of this org — the ' +
+          'database enforces that pairing. Omit for org-level papers (e.g. KYC). Ignored ' +
+          'for the typed file types.',
+      }),
+    kind: z
+      .string()
+      .max(MAX_KIND_LENGTH)
+      .optional()
+      .openapi({
+        description:
+          "What the document IS to a human ('inward_invoice', 'gst_certificate', …), " +
+          'stored as the label the document list filters on. Free text, no fixed set. ' +
+          'Ignored for the typed file types, which are labelled with their own name.',
+      }),
   });
 
   registry.registerPath({

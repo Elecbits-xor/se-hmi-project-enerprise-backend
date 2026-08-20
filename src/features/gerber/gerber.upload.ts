@@ -17,8 +17,9 @@ export const createGerberUploadHandler = (db: DbClient): UploadHandler => {
   const service = createGerberService({ repo: createGerberRepository(db) });
 
   return {
-    persist: ({ file, ctx, s3Key, location }) =>
+    persist: ({ file, ctx, documentId, s3Key, location }) =>
       service.createFromUpload({
+        id: documentId,
         orgId: ctx.orgId,
         membershipId: ctx.membershipId,
         filename: file.originalName,
