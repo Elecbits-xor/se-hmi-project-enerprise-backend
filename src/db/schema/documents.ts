@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   foreignKey,
   index,
@@ -80,5 +81,11 @@ export const documents = pgTable(
     unique('uq_documents_id_org').on(t.id, t.orgId),
     index('idx_documents_org').on(t.orgId),
     index('idx_documents_project').on(t.projectId),
+    // Trigram GIN index for the document-list substring search (filename ILIKE '%q%').
+    // A leading wildcard can't use a btree, so trigram is what makes that search
+    // index-backed. One column, unlike the org and project lists, because a file is
+    // searched by the name its uploader saw and nothing else. Requires the pg_trgm
+    // extension (enabled in 0023).
+    index('idx_documents_filename_trgm').using('gin', sql`${t.filename} gin_trgm_ops`),
   ],
 );

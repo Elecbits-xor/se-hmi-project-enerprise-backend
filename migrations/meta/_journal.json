@@ -351,6 +351,13 @@
       "when": 1787136316461,
       "tag": "0049_make-typed-files-subtypes-of-documents",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1787201339849,
+      "tag": "0050_add-documents-filename-trgm-index",
+      "breakpoints": true
     }
   ]
 }
