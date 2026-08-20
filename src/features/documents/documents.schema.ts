@@ -36,16 +36,20 @@ export type ListDocumentsQuery = z.infer<typeof listDocumentsQuerySchema>;
 
 // The stored facts about one document. `filekey` is exposed because the batch delete on the
 // generic upload route is keyed by it; the bytes themselves are only ever reachable through
-// a presigned URL, never this key.
+// a presigned URL, never this key. `project` and `uploadedByMembership` are resolved to
+// `{ id, name }` so the client can render a label without a second lookup — both nullable
+// (a document may be org-level with no project, and its uploader's membership may be gone).
 const documentShape = {
   id: z.string().uuid(),
-  projectId: z.string().uuid().nullable(),
+  project: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   kind: z.string().nullable(),
   filename: z.string(),
   filetype: z.string(),
   filekey: z.string(),
   filesize: z.number().int(),
-  uploadedByMembershipId: z.string().uuid().nullable(),
+  uploadedByMembership: z
+    .object({ id: z.string().uuid(), name: z.string().nullable() })
+    .nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 };

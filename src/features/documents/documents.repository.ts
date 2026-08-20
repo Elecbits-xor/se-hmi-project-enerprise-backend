@@ -1,6 +1,12 @@
 import { and, desc, eq, ilike, inArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { documents } from '../../db/schema/index.js';
+import {
+  assemblyProjects,
+  csProjects,
+  documents,
+  memberships,
+  users,
+} from '../../db/schema/index.js';
 
 /**
  * Data access for the general document store — the only place the `documents` table is
@@ -9,7 +15,39 @@ import { documents } from '../../db/schema/index.js';
  * never be attached to another org's project even if a service forgot to check.
  */
 
-export type DocumentRow = typeof documents.$inferSelect;
+/** The raw table row — what `insert` returns (used only for its id). */
+export type DocumentInsertRow = typeof documents.$inferSelect;
+
+/**
+ * A document row enriched for the response: the project's name (resolved from whichever
+ * detail table owns it — the `projects` supertype has no name) and the uploader's name, so
+ * the DTO can nest `{ id, name }` without a second query. Names are null when the project /
+ * membership is absent. This is what the read paths (`list`, `findById`) return.
+ */
+export type DocumentRow = DocumentInsertRow & {
+  projectName: string | null;
+  uploaderName: string | null;
+};
+
+// Shared projection: every documents column plus the two resolved names. Project name is
+// coalesced across the detail tables because that's where the name lives, not on `projects`;
+// a new project kind adds a coalesce arm here.
+const documentSelection = {
+  id: documents.id,
+  orgId: documents.orgId,
+  projectId: documents.projectId,
+  uploadedByMembershipId: documents.uploadedByMembershipId,
+  filename: documents.filename,
+  filetype: documents.filetype,
+  filelocation: documents.filelocation,
+  filekey: documents.filekey,
+  filesize: documents.filesize,
+  kind: documents.kind,
+  createdAt: documents.createdAt,
+  updatedAt: documents.updatedAt,
+  projectName: sql<string | null>`coalesce(${csProjects.name}, ${assemblyProjects.name})`,
+  uploaderName: users.fullName,
+};
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
  *  (`\` is Postgres's default ILIKE escape char). Same helper the org/vendor lists use. */
@@ -17,7 +55,7 @@ const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
 export const createDocumentsRepository = (db: DbClient) => ({
-  insert: async (values: typeof documents.$inferInsert): Promise<DocumentRow> => {
+  insert: async (values: typeof documents.$inferInsert): Promise<DocumentInsertRow> => {
     const rows = await db.orm.insert(documents).values(values).returning();
     return rows[0];
   },
@@ -44,8 +82,12 @@ export const createDocumentsRepository = (db: DbClient) => ({
     );
     const [rows, [{ total }]] = await Promise.all([
       db.orm
-        .select()
+        .select(documentSelection)
         .from(documents)
+        .leftJoin(csProjects, eq(csProjects.id, documents.projectId))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, documents.projectId))
+        .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         .orderBy(desc(documents.createdAt), desc(documents.id))
         .limit(opts.limit)
@@ -58,11 +100,16 @@ export const createDocumentsRepository = (db: DbClient) => ({
     return { rows, total };
   },
 
-  /** One document scoped to its org (tenant isolation on read). */
+  /** One document scoped to its org (tenant isolation on read), enriched with project +
+   *  uploader names for the response. */
   findById: async (orgId: string, id: string): Promise<DocumentRow | undefined> => {
     const rows = await db.orm
-      .select()
+      .select(documentSelection)
       .from(documents)
+      .leftJoin(csProjects, eq(csProjects.id, documents.projectId))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, documents.projectId))
+      .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
+      .leftJoin(users, eq(users.id, memberships.userId))
       .where(and(eq(documents.id, id), eq(documents.orgId, orgId)))
       .limit(1);
     return rows[0];

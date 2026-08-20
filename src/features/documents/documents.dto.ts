@@ -8,13 +8,18 @@ import type { Document, DocumentDetail } from './documents.schema.js';
  */
 export const toDocument = (r: DocumentRow): Document => ({
   id: r.id,
-  projectId: r.projectId,
+  // Nested { id, name } so the client can render a label directly. Null when the document is
+  // org-level (no project) or its uploader's membership is gone. `projectName` is always set
+  // when `projectId` is (every project has a named detail row), so `?? ''` never triggers.
+  project: r.projectId ? { id: r.projectId, name: r.projectName ?? '' } : null,
   kind: r.kind,
   filename: r.filename,
   filetype: r.filetype,
   filekey: r.filekey,
   filesize: r.filesize,
-  uploadedByMembershipId: r.uploadedByMembershipId,
+  uploadedByMembership: r.uploadedByMembershipId
+    ? { id: r.uploadedByMembershipId, name: r.uploaderName }
+    : null,
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
 });
