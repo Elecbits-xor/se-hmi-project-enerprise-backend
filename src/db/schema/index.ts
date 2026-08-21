@@ -22,3 +22,4 @@ export * from './quotes.js';
 export * from './relationships.js';
 export * from './sequences.js';
 export * from './submissions.js';
+export * from './vendor.js';
