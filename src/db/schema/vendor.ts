@@ -22,7 +22,7 @@ import { memberships, organizations } from './identity.js';
  *
  * On `vendor_profiles`, only keys / the KYC gate / audit fields are real columns. Everything
  * descriptive is grouped into backend-owned jsonb SECTIONS (basicDetails, commercialTerms,
- * compliance, contacts, documents, notes), each validated by its Zod schema at the boundary.
+ * compliance, contacts, bankDetails, documents, notes), each validated by its Zod schema at the boundary.
  * The frontend can rearrange its UI sections freely — the section keys here are the contract,
  * and adding a field to a section is a Zod change, never a migration. Promote a field to a real
  * column only when the backend needs to filter/sort on it.
@@ -38,7 +38,7 @@ export type VendorFileRef = {
 
 /** One contact person (jsonb element on vendor_profiles.contacts). Zod validates the shape. */
 export type VendorContactJson = {
-  name: string;
+  name?: string;
   designation?: string;
   email?: string;
   phone?: string;
@@ -60,6 +60,9 @@ export interface VendorBasicDetails {
   focusIndustries: string[];
   focusProducts: string[];
   catalogUrl?: string | null; // product catalog / line card link
+  // How the vendor prefers to be reached, at company level. Each contact carries its own
+  // single `preferredCommMode` — this is the org-wide answer, so it's a list.
+  preferredCommModes: string[];
 }
 
 export interface VendorCommercialTerms {
@@ -70,14 +73,44 @@ export interface VendorCommercialTerms {
   paymentAdvancePct?: number | null;
   paymentAfterDeliveryPct?: number | null;
   warrantyPolicy?: string | null;
+  quotationTurnaroundTime?: number | null; // hours to return a quote
 }
 
 export interface VendorCompliance {
   cinNumber?: string | null;
-  gstNumber?: string | null;
+  gstNumber?: string | null; // GSTIN / TIN, whichever the country uses
+  panNumber?: string | null;
+  nameAsPerPan?: string | null;
   ownershipType?: string | null; // Pvt Ltd | LLP | Proprietorship | …
+  tdsApplicable?: boolean | null;
   iecCode?: string | null;
   ndaStatus?: string | null;
+  ndaSignedDate?: string | null; // YYYY-MM-DD
+  ndaExpiryDate?: string | null; // YYYY-MM-DD
+}
+
+/**
+ * Bank / remittance details (jsonb on vendor_profiles). Field names come from the vendor
+ * onboarding form as-is. Every field is optional, so an empty `{}` is a valid section.
+ *
+ * The whole profile resource is owner-only, so this section needs no special read handling —
+ * it is no more restricted than the tax numbers and signed NDAs stored beside it.
+ */
+export interface VendorBankDetails {
+  bankAccountRegion?: string | null; // Domestic | International
+  bankName?: string | null;
+  branchName?: string | null;
+  accountNumber?: string | null;
+  ifscCode?: string | null;
+  beneficiaryName?: string | null;
+  bankCountry?: string | null;
+  swiftBicCode?: string | null;
+  ibanRoutingCode?: string | null;
+  beneficiaryAddress?: string | null;
+  paymentCurrency?: string | null;
+  taxResidencyOverseasSupplierType?: string | null;
+  bankContactPerson?: string | null;
+  bankEmailPhone?: string | null;
 }
 
 export interface VendorDocuments {
@@ -90,6 +123,14 @@ export interface VendorDocuments {
   gstVatRegistrationCertificateDocs: VendorFileRef[];
   companyIncorporationCertificateDocs: VendorFileRef[];
   msmeCertificateDocs: VendorFileRef[];
+  panCardDocs: VendorFileRef[];
+  cancelledChequeDocs: VendorFileRef[];
+  companyPanTaxRegistrationDocs: VendorFileRef[];
+  factoryLicenseDocs: VendorFileRef[];
+  ndaDocs: VendorFileRef[];
+  // Plain URLs, not uploads — a shared drive folder, a public certificate page. Nothing is
+  // stored on our side for these, so they are strings rather than file refs.
+  keyDocumentsLinks: string[];
   otherDocs: VendorFileRef[];
 }
 
@@ -138,6 +179,13 @@ export const vendorProfiles = pgTable(
       .$type<VendorDocuments>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // Owner-only on read (see VendorBankDetails). Stored beside the other sections rather
+    // than in its own table: it is profile data like the rest, and splitting it would buy
+    // nothing while the whole row is already fetched together.
+    bankDetails: jsonb('bank_details')
+      .$type<VendorBankDetails>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     notes: jsonb('notes')
       .$type<VendorNotes>()
       .notNull()
@@ -173,8 +221,10 @@ export const vendorServiceOfferings = pgTable(
     // so re-selecting a category reactivates the SAME row (id / createdAt / details preserved).
     // Every read filters `offeringStatus = 'active'`.
     offeringStatus: text('offering_status').notNull().default('active'), // active | inactive
-    // All service-specific capability fields for this category, validated by that category's
-    // Zod schema at the boundary. Adding a field is a Zod change, never a migration.
+    // All service-specific capability fields for this category, stored EXACTLY as sent — the
+    // boundary validates the category key against VENDOR_SERVICE_CATEGORIES but not the
+    // contents, which differ wildly per service and are still settling. Nothing here is
+    // typed, required, or checked; treat reads as untrusted.
     details: jsonb('details')
       .notNull()
       .default(sql`'{}'::jsonb`),

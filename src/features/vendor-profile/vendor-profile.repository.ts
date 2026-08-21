@@ -1,6 +1,11 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { vendorProfiles, vendorServiceOfferings } from '../../db/schema/index.js';
+import {
+  organizations,
+  vendorProfiles,
+  vendorServiceOfferings,
+} from '../../db/schema/index.js';
+import type { VendorServiceCategory } from '../../shared/constants/constants.js';
 import type {
   VendorProfileRow,
   VendorServiceOfferingRow,
@@ -8,7 +13,41 @@ import type {
 import type {
   CreateVendorProfileInput,
   UpdateVendorProfileInput,
+  VendorServicesInput,
 } from './vendor-profile.schema.js';
+
+/**
+ * The services object the API takes, flattened into the rows the table stores — one per
+ * picked category. Typed rather than `Object.entries` inline, because the entries' key type
+ * is what proves the category came from VENDOR_SERVICE_CATEGORIES and not from a client
+ * string.
+ */
+const toOfferingRows = (
+  vendorProfileId: string,
+  services: VendorServicesInput,
+): {
+  vendorProfileId: string;
+  serviceCategory: VendorServiceCategory;
+  offeringStatus: string;
+  details: Record<string, unknown>;
+}[] =>
+  (Object.entries(services) as [VendorServiceCategory, Record<string, unknown>][]).map(
+    ([serviceCategory, details]) => ({
+      vendorProfileId,
+      serviceCategory,
+      offeringStatus: 'active',
+      details,
+    }),
+  );
+
+/**
+ * The profile plus the org's name, which is the vendor's name — the profile keeps no copy of
+ * it, so every read joins `organizations` rather than making the caller fetch it separately.
+ */
+export type VendorProfileWithOrg = {
+  profile: VendorProfileRow;
+  orgName: string;
+};
 
 /**
  * Data access for the vendor profile — the only place `vendor_profiles` and
@@ -17,11 +56,14 @@ import type {
  * removed services are kept as `offering_status = 'inactive'`, not deleted.
  */
 export const createVendorProfileRepository = (db: DbClient) => ({
-  /** The org's vendor profile (unique per org), or undefined if it hasn't been created yet. */
-  findByOrg: async (orgId: string): Promise<VendorProfileRow | undefined> => {
+  /** The org's vendor profile (unique per org) with the org's name, or undefined if it
+   *  hasn't been created yet. Joined rather than fetched separately: the profile is already
+   *  being looked up by `org_id`, so the org comes along that foreign key for free. */
+  findByOrg: async (orgId: string): Promise<VendorProfileWithOrg | undefined> => {
     const rows = await db.orm
-      .select()
+      .select({ profile: vendorProfiles, orgName: organizations.name })
       .from(vendorProfiles)
+      .innerJoin(organizations, eq(organizations.id, vendorProfiles.orgId))
       .where(eq(vendorProfiles.orgId, orgId))
       .limit(1);
     return rows[0];
@@ -52,7 +94,7 @@ export const createVendorProfileRepository = (db: DbClient) => ({
     membershipId: string;
     common: CreateVendorProfileInput['common'];
     services: CreateVendorProfileInput['services'];
-  }): Promise<{ profile: VendorProfileRow; offerings: VendorServiceOfferingRow[] }> =>
+  }): Promise<VendorProfileWithOrg & { offerings: VendorServiceOfferingRow[] }> =>
     db.transaction(async (tx) => {
       const [profile] = await tx.orm
         .insert(vendorProfiles)
@@ -63,26 +105,26 @@ export const createVendorProfileRepository = (db: DbClient) => ({
           contacts: input.common.contacts,
           commercialTerms: input.common.commercialTerms,
           compliance: input.common.compliance,
+          bankDetails: input.common.bankDetails,
           documents: input.common.documents,
           notes: input.common.notes,
         })
         .returning();
 
-      const offerings = input.services.length
-        ? await tx.orm
-            .insert(vendorServiceOfferings)
-            .values(
-              input.services.map((s) => ({
-                vendorProfileId: profile.id,
-                serviceCategory: s.serviceCategory,
-                offeringStatus: 'active',
-                details: s.details,
-              })),
-            )
-            .returning()
+      const rows = toOfferingRows(profile.id, input.services);
+      const offerings = rows.length
+        ? await tx.orm.insert(vendorServiceOfferings).values(rows).returning()
         : [];
 
-      return { profile, offerings };
+      // Inside the transaction, not a round trip after it. The org is guaranteed to exist —
+      // the insert above would have failed on the foreign key otherwise.
+      const [org] = await tx.orm
+        .select({ name: organizations.name })
+        .from(organizations)
+        .where(eq(organizations.id, input.orgId))
+        .limit(1);
+
+      return { profile, orgName: org.name, offerings };
     }),
 
   /**
@@ -98,20 +140,25 @@ export const createVendorProfileRepository = (db: DbClient) => ({
     common: UpdateVendorProfileInput['common'];
     services: UpdateVendorProfileInput['services'];
   }): Promise<
-    | { profile: VendorProfileRow; offerings: VendorServiceOfferingRow[] }
+    | (VendorProfileWithOrg & { offerings: VendorServiceOfferingRow[] })
     | { notFound: true }
   > =>
     db.transaction(async (tx) => {
       const [locked] = await tx.orm
-        .select()
+        .select({ profile: vendorProfiles, orgName: organizations.name })
         .from(vendorProfiles)
+        .innerJoin(organizations, eq(organizations.id, vendorProfiles.orgId))
         .where(eq(vendorProfiles.orgId, input.orgId))
         .limit(1)
-        .for('update');
+        // `of` matters: a bare FOR UPDATE would lock the joined organizations row too, so a
+        // vendor saving their profile would block an unrelated rename of their own org for
+        // the length of this transaction. Only the profile row needs serializing.
+        .for('update', { of: vendorProfiles });
       if (!locked) return { notFound: true };
 
       const now = new Date();
-      let profile = locked;
+      const { orgName } = locked;
+      let profile = locked.profile;
 
       // Replace-per-section: set only the sections the client sent.
       if (input.common) {
@@ -125,30 +172,25 @@ export const createVendorProfileRepository = (db: DbClient) => ({
               ? { commercialTerms: c.commercialTerms }
               : {}),
             ...(c.compliance !== undefined ? { compliance: c.compliance } : {}),
+            ...(c.bankDetails !== undefined ? { bankDetails: c.bankDetails } : {}),
             ...(c.documents !== undefined ? { documents: c.documents } : {}),
             ...(c.notes !== undefined ? { notes: c.notes } : {}),
             updatedAt: now,
           })
-          .where(eq(vendorProfiles.id, locked.id))
+          .where(eq(vendorProfiles.id, profile.id))
           .returning();
         profile = row;
       }
 
       // Sync offerings only when `services` was sent (undefined = leave them alone).
       if (input.services !== undefined) {
-        const keep = input.services.map((s) => s.serviceCategory);
+        const rows = toOfferingRows(profile.id, input.services);
+        const keep = rows.map((r) => r.serviceCategory);
 
-        if (input.services.length) {
+        if (rows.length) {
           await tx.orm
             .insert(vendorServiceOfferings)
-            .values(
-              input.services.map((s) => ({
-                vendorProfileId: locked.id,
-                serviceCategory: s.serviceCategory,
-                offeringStatus: 'active',
-                details: s.details,
-              })),
-            )
+            .values(rows)
             .onConflictDoUpdate({
               target: [
                 vendorServiceOfferings.vendorProfileId,
@@ -170,7 +212,7 @@ export const createVendorProfileRepository = (db: DbClient) => ({
           .set({ offeringStatus: 'inactive', updatedAt: now })
           .where(
             and(
-              eq(vendorServiceOfferings.vendorProfileId, locked.id),
+              eq(vendorServiceOfferings.vendorProfileId, profile.id),
               eq(vendorServiceOfferings.offeringStatus, 'active'),
               ...(keep.length
                 ? [notInArray(vendorServiceOfferings.serviceCategory, keep)]
@@ -184,13 +226,13 @@ export const createVendorProfileRepository = (db: DbClient) => ({
         .from(vendorServiceOfferings)
         .where(
           and(
-            eq(vendorServiceOfferings.vendorProfileId, locked.id),
+            eq(vendorServiceOfferings.vendorProfileId, profile.id),
             eq(vendorServiceOfferings.offeringStatus, 'active'),
           ),
         )
         .orderBy(asc(vendorServiceOfferings.createdAt), asc(vendorServiceOfferings.id));
 
-      return { profile, offerings };
+      return { profile, orgName, offerings };
     }),
 });
 

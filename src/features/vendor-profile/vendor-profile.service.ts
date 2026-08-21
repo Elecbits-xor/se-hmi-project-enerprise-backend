@@ -9,8 +9,9 @@ import type {
 
 /**
  * Vendor profile business logic. The profile is always scoped to the caller's org (one profile
- * per org), so a caller can only ever create/read their own. Dependencies injected (the
- * controller binds the repo to the request db), so the service stays pure orchestration.
+ * per org), so a caller can only ever create/read their own, and every route is owner-gated
+ * before reaching here. Dependencies injected (the controller binds the repo to the request
+ * db), so the service stays pure orchestration.
  */
 export const createVendorProfileService = (deps: { repo: VendorProfileRepository }) => {
   const { repo } = deps;
@@ -31,13 +32,13 @@ export const createVendorProfileService = (deps: { repo: VendorProfileRepository
       });
     }
     try {
-      const { profile, offerings } = await repo.createWithOfferings({
+      const { profile, orgName, offerings } = await repo.createWithOfferings({
         orgId,
         membershipId,
         common: input.common,
         services: input.services,
       });
-      return toVendorProfile(profile, offerings);
+      return toVendorProfile({ profile, orgName, offerings });
     } catch (err) {
       // Lost a create race: the other request inserted first (org_id unique).
       if ((err as { code?: string }).code === '23505') {
@@ -51,14 +52,14 @@ export const createVendorProfileService = (deps: { repo: VendorProfileRepository
 
   /** The org's vendor profile with its active offerings. 404 if not created yet. */
   const get = async (orgId: string): Promise<VendorProfileResponse> => {
-    const profile = await repo.findByOrg(orgId);
-    if (!profile) {
+    const found = await repo.findByOrg(orgId);
+    if (!found) {
       throw createError(404, 'Vendor profile not found', {
         code: 'VENDOR_PROFILE_NOT_FOUND',
       });
     }
-    const offerings = await repo.listActiveOfferings(profile.id);
-    return toVendorProfile(profile, offerings);
+    const offerings = await repo.listActiveOfferings(found.profile.id);
+    return toVendorProfile({ ...found, offerings });
   };
 
   /**
@@ -80,7 +81,11 @@ export const createVendorProfileService = (deps: { repo: VendorProfileRepository
         code: 'VENDOR_PROFILE_NOT_FOUND',
       });
     }
-    return toVendorProfile(result.profile, result.offerings);
+    return toVendorProfile({
+      profile: result.profile,
+      orgName: result.orgName,
+      offerings: result.offerings,
+    });
   };
 
   return { create, get, update };
