@@ -332,6 +332,26 @@ export type LineType = (typeof LINE_TYPES)[number];
 export const SERVICE_TYPES = ['component_sourcing', 'pcb_assembly'] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
+// The services a VENDOR can offer, one per `vendor_service_offerings` row. Distinct from
+// SERVICE_TYPES above, which is what the platform SELLS — a vendor may do sheet metal or
+// logistics without either ever being an orderable service. Closed on purpose: the key is
+// what the offering is filed under, so a typo would create a category nothing can find.
+export const VENDOR_SERVICE_CATEGORIES = [
+  'component_sourcing',
+  'pcb_fabrication',
+  'assembly_ems',
+  'mechanical_electromech',
+  'enclosure',
+  'consumables',
+  'equipments',
+  'battery',
+  'logistics',
+  'packaging',
+  'testing_aero_defence',
+  'other',
+] as const;
+export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
+
 // --- PAYMENTS PHASE 2 (invoices / receipts / refunds) — re-enable later ---
 // Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
 // (post-payment). Both are rows in the invoices table.

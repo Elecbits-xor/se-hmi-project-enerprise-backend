@@ -12,11 +12,11 @@ const service = (req: Request) =>
   createVendorProfileService({ repo: createVendorProfileRepository(req.db) });
 
 /**
- * HTTP layer for the vendor profile. `authenticate` + `loadMembership` ran, so the caller's
- * org (the profile's scope) and membership come from `req.membership` — never the body.
+ * HTTP layer for the vendor profile. The route chain has authenticated the caller, resolved
+ * their vendor membership for `:orgId` and required the owner role — so the org scope comes
+ * from `req.membership`, never the body, and every handler here is already owner-gated.
  */
 export const vendorProfileController = {
-  // Create is owner-only (a company-level action); requireRole ran on the route.
   create: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const input: CreateVendorProfileInput = req.body;
@@ -33,7 +33,6 @@ export const vendorProfileController = {
     res.json(await service(req).get(req.membership.orgId));
   },
 
-  // Update is owner-only; requireRole ran on the route.
   update: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const input: UpdateVendorProfileInput = req.body;
