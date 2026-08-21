@@ -22,21 +22,19 @@ import {
  */
 export const vendorProfileRoutes = Router({ mergeParams: true });
 
+vendorProfileRoutes.use(authenticate, loadMembership);
+
 vendorProfileRoutes.post(
   '/',
-  authenticate,
-  loadMembership,
   requireRole('owner'),
   validateBody(createVendorProfileSchema),
   vendorProfileController.create,
 );
 
-vendorProfileRoutes.get('/', authenticate, loadMembership, vendorProfileController.get);
+vendorProfileRoutes.get('/', vendorProfileController.get);
 
 vendorProfileRoutes.put(
   '/',
-  authenticate,
-  loadMembership,
   requireRole('owner'),
   validateBody(updateVendorProfileSchema),
   vendorProfileController.update,

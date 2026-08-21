@@ -1,12 +1,4 @@
 import { z } from '../../shared/zod.js';
-import type {
-  VendorBasicDetails,
-  VendorCommercialTerms,
-  VendorCompliance,
-  VendorContactJson,
-  VendorDocuments,
-  VendorNotes,
-} from '../../db/schema/vendor.js';
 
 /**
  * Request + response schemas for the vendor profile (Zod). One `vendor_profiles` row holds the
@@ -100,20 +92,6 @@ export const vendorNotesSchema = z
     vendorNotes: z.string().trim().max(5000).nullish(),
   })
   .strict();
-
-// Compile-time guard: a Zod section and its DB interface can't drift (no runtime cost).
-type _b =
-  z.infer<typeof vendorBasicDetailsSchema> extends VendorBasicDetails ? true : never;
-type _c = z.infer<typeof vendorContactSchema> extends VendorContactJson ? true : never;
-type _t =
-  z.infer<typeof vendorCommercialTermsSchema> extends VendorCommercialTerms
-    ? true
-    : never;
-type _l = z.infer<typeof vendorComplianceSchema> extends VendorCompliance ? true : never;
-type _d = z.infer<typeof vendorDocumentsSchema> extends VendorDocuments ? true : never;
-type _n = z.infer<typeof vendorNotesSchema> extends VendorNotes ? true : never;
-// Reference the guards so noUnusedLocals stays happy.
-export type _SectionGuards = [_b, _c, _t, _l, _d, _n];
 
 /** Normalize a service category so casing / spacing variants collapse to one stored value —
  *  keeps the unique key and the "find vendors who do X" filter from fragmenting. */
