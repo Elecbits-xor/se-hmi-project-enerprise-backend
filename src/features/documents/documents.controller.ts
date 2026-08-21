@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import type { PortalType } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createDocumentsRepository } from './documents.repository.js';
 import type { ListDocumentsQuery } from './documents.schema.js';
@@ -9,11 +10,14 @@ import { createDocumentsService } from './documents.service.js';
 const service = (req: Request) =>
   createDocumentsService({ repo: createDocumentsRepository(req.db) });
 
-/** The caller's own org, from the membership `loadMembership` resolved — never a client
- *  field, so a caller only ever reaches their own org's files. */
-const callerOrgId = (req: Request): string => {
+/**
+ * The caller's own org AND face, from the membership `loadMembership` resolved — never a
+ * client field. The face is half the scope, not decoration: one company can hold both, and
+ * its vendor-side files must not be reachable from the customer tree or the reverse.
+ */
+const callerScope = (req: Request): { orgId: string; portalType: PortalType } => {
   if (!req.membership) throw createError(403, 'No organization membership');
-  return req.membership.orgId;
+  return { orgId: req.membership.orgId, portalType: req.membership.portalType };
 };
 
 /** Path-param document id, validated before it reaches a query. */
@@ -35,10 +39,12 @@ const documentId = (req: Request): string => {
 export const documentsController = {
   listDocuments: async (req: Request, res: Response): Promise<void> => {
     const query: ListDocumentsQuery = res.locals.query;
-    res.json(await service(req).listDocuments(callerOrgId(req), query));
+    const { orgId, portalType } = callerScope(req);
+    res.json(await service(req).listDocuments(orgId, portalType, query));
   },
 
   getDocument: async (req: Request, res: Response): Promise<void> => {
-    res.json(await service(req).getDocument(callerOrgId(req), documentId(req)));
+    const { orgId, portalType } = callerScope(req);
+    res.json(await service(req).getDocument(orgId, portalType, documentId(req)));
   },
 };

@@ -1,13 +1,38 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import type { OrgFace } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { isUploadType, type UploadType } from './upload.config.js';
 import { runDeletes, runUploads } from './upload.pipeline.js';
-import type { DeleteFilesInput } from './upload.schema.js';
-import type { UploadContext, UploadedFile } from './upload.types.js';
+import { orgFaceSchema, type DeleteFilesInput } from './upload.schema.js';
+import type { DeleteContext, UploadContext, UploadedFile } from './upload.types.js';
 
 // A `kind` is a short label shown to a human, not free-form storage.
 export const MAX_KIND_LENGTH = 200;
+
+/**
+ * The face a god-mode UPLOAD is filed under, read from the request.
+ *
+ * Required, with no default: a new file has no row yet, so nothing in the request implies a
+ * face, and guessing is how a vendor's KYC paper silently lands on the customer side where
+ * the vendor can never see it. `portalOf(req)` is no help — it returns 'platform', which is
+ * not a home for a file.
+ *
+ * Deletes need none of this: `filekey` is unique, so the keys already name the rows.
+ *
+ * Sent as a multipart TEXT field (multer leaves it on `req.body`), so it's checked by hand
+ * for the same reason `:fileType` is — `validateBody` would run before the multipart stream
+ * is parsed.
+ */
+const targetFace = (req: Request): OrgFace => {
+  const parsed = orgFaceSchema.safeParse(
+    (req.body as { portalType?: unknown })?.portalType,
+  );
+  if (!parsed.success) {
+    throw createError(400, "portalType is required and must be 'customer' or 'vendor'");
+  }
+  return parsed.data;
+};
 
 /**
  * The two optional extras a caller may send alongside the files, as multipart TEXT fields
@@ -51,7 +76,7 @@ const uploadExtras = (
 const runUploadRequest = async (
   req: Request,
   res: Response,
-  ctx: { orgId: string; membershipId: string; userId: string },
+  ctx: Omit<UploadContext, 'projectId' | 'kind'>,
 ): Promise<void> => {
   const { fileType } = req.params;
   if (!isUploadType(fileType)) throw createError(404, `Unknown file type: ${fileType}`);
@@ -82,7 +107,7 @@ const runUploadRequest = async (
 const runDeleteRequest = async (
   req: Request,
   res: Response,
-  ctx: { orgId: string; membershipId: string; userId: string },
+  ctx: DeleteContext,
 ): Promise<void> => {
   const { fileType } = req.params;
   if (!isUploadType(fileType)) throw createError(404, `Unknown file type: ${fileType}`);
@@ -105,22 +130,26 @@ export const uploadController = {
 
     await runUploadRequest(req, res, {
       orgId: req.membership.orgId,
+      // The face the membership was resolved on, so a caller files under the side of their
+      // company they actually came through — never the other one.
+      portalType: req.membership.portalType,
       membershipId: req.membership.membershipId,
       userId: req.auth.userId,
     });
   },
 
   /**
-   * Platform (god-mode) variant: upload files FOR the customer org named in the path. The
-   * route confirmed the caller is platform staff and that the org exists (loadTargetOrg); the
-   * files are stored under that customer org but attributed to the acting admin (membership +
-   * user), for provenance.
+   * Platform (god-mode) variant: upload files FOR the org named in the path, on the face
+   * named in the body. The route confirmed the caller is platform staff and that the org
+   * exists (loadTargetOrg); the files are stored under that org and face but attributed to
+   * the acting admin (membership + user), for provenance.
    */
   uploadForOrg: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth || !req.membership) throw createError(403, 'No platform membership');
 
     await runUploadRequest(req, res, {
       orgId: req.params.orgId,
+      portalType: targetFace(req),
       membershipId: req.membership.membershipId,
       userId: req.auth.userId,
     });
@@ -132,18 +161,20 @@ export const uploadController = {
 
     await runDeleteRequest(req, res, {
       orgId: req.membership.orgId,
+      portalType: req.membership.portalType,
       membershipId: req.membership.membershipId,
       userId: req.auth.userId,
     });
   },
 
-  /** Platform (god-mode) variant of remove: delete files under the customer org named in the
-   *  path (keys outside it are rejected), attributed to the acting admin. */
+  /** Platform (god-mode) variant of remove: delete files under the org and face named in the
+   *  request (keys outside the org are rejected), attributed to the acting admin. */
   removeForOrg: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth || !req.membership) throw createError(403, 'No platform membership');
 
     await runDeleteRequest(req, res, {
       orgId: req.params.orgId,
+      // No face: staff may remove from either side, and the keys are already exact.
       membershipId: req.membership.membershipId,
       userId: req.auth.userId,
     });

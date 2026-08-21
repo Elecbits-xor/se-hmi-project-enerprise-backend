@@ -10,12 +10,17 @@ import { deleteFilesSchema } from './upload.schema.js';
  * Upload routes for the PLATFORM portal — mounted at
  * /api/v1/platform/organizations/:orgId/uploads.
  *
- *   POST   /:fileType   multipart field "files" -> 201 UploadResponse (for the path's org)
- *   DELETE /:fileType   { keys }  batch-delete files by S3 key (for the path's org)
+ *   POST   /:fileType   multipart "files" + portalType -> 201 UploadResponse
+ *   DELETE /:fileType   { keys }  batch-delete by S3 key
  *
- * The god-mode counterpart of the customer uploads: same pipeline/handlers, but access is by
- * platform membership and the files belong to the org named in the path (e.g. an admin
- * uploading/removing a BOM for a customer). `mergeParams` so `:orgId` reaches the controller.
+ * The god-mode counterpart of the customer and vendor uploads: same pipeline and handlers,
+ * but access is by platform membership and the files belong to the org named in the path.
+ *
+ * The UPLOAD requires `portalType` — which side of that org the file belongs to. The other
+ * trees take the face from the tree itself; staff hold neither, so on a create it has to be
+ * stated, and the caller who picked the org is the one who knows. The DELETE does not: keys
+ * are unique, so they already name the rows, and asking for a face there would only be a way
+ * to get it wrong. `mergeParams` so `:orgId` reaches the controller.
  */
 export const platformUploadRoutes = Router({ mergeParams: true });
 

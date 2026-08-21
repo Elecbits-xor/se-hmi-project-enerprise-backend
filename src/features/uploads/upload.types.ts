@@ -1,4 +1,5 @@
 import type { DbClient } from '../../db/client.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 
 /** A received file (multer memory storage), normalised for handlers. */
 export interface UploadedFile {
@@ -11,6 +12,12 @@ export interface UploadedFile {
 /** Request-scoped context passed to every handler. */
 export interface UploadContext {
   orgId: string;
+  /**
+   * The face of the org this upload belongs to, recorded on the `documents` row and used to
+   * scope every later read. Comes from the portal the request arrived through, so a caller
+   * cannot file something under the other face of their own company.
+   */
+  portalType: PortalType;
   membershipId: string;
   userId: string;
   /**
@@ -26,6 +33,16 @@ export interface UploadContext {
    */
   kind?: string;
 }
+
+/**
+ * Context for a DELETE. Same identity as an upload, but the face is OPTIONAL: platform staff
+ * act on both sides of an org, and `filekey` is unique, so (org, keys) already names the
+ * rows. The customer and vendor routes always pass it — without it a vendor-side member
+ * could delete customer files by quoting their keys.
+ */
+export type DeleteContext = Omit<UploadContext, 'portalType' | 'projectId' | 'kind'> & {
+  portalType?: PortalType;
+};
 
 /**
  * The per-file-type strategy. The shared pipeline does common validation (config),
@@ -61,7 +78,7 @@ export interface UploadHandler<TData = unknown, TResult = unknown> {
    * Clean up the type's own records for the given S3 keys, before they're deleted
    * from S3 (e.g. remove `bom_files` rows). Store-only types omit this.
    */
-  remove?: (keys: string[], ctx: UploadContext) => Promise<void>;
+  remove?: (keys: string[], ctx: DeleteContext) => Promise<void>;
 }
 
 /**

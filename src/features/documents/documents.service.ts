@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import { presignGetUrl } from '../../shared/s3.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 import { toDocument, toDocumentDetail } from './documents.dto.js';
 import type { DocumentsRepository } from './documents.repository.js';
 import type {
@@ -34,6 +35,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
    */
   const recordUpload = async (input: {
     orgId: string;
+    portalType: PortalType;
     membershipId: string;
     projectId?: string;
     kind: string;
@@ -45,6 +47,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
   }): Promise<string> => {
     const row = await repo.insert({
       orgId: input.orgId,
+      portalType: input.portalType,
       projectId: input.projectId ?? null,
       uploadedByMembershipId: input.membershipId,
       kind: input.kind,
@@ -57,10 +60,17 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     return row.id;
   };
 
-  /** Drop the rows for deleted S3 keys (called by the upload pipeline's delete path). */
-  const removeByKeys = async (orgId: string, keys: string[]): Promise<void> => {
-    await repo.deleteByKeys(orgId, keys);
-  };
+  /**
+   * Drop the rows for the given S3 keys and report which ones were really removed (called by
+   * the upload pipeline's delete path). The face is omitted only by god-mode, which may act
+   * on either side — see the repository. The returned list is what the pipeline then acts on,
+   * so a key belonging to the org's other face reaches neither the typed tables nor S3.
+   */
+  const removeByKeys = async (
+    orgId: string,
+    keys: string[],
+    portalType?: PortalType,
+  ): Promise<string[]> => repo.deleteByKeys(orgId, keys, portalType);
 
   /** Attach claimed files to the project that claimed them (called from the project-create
    *  transaction, so the mirror lands or rolls back with the claim itself). */
@@ -76,11 +86,13 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
    *  — that single list being the whole point of the table. */
   const listDocuments = async (
     orgId: string,
+    portalType: PortalType,
     query: ListDocumentsQuery,
   ): Promise<DocumentList> => {
     const { projectId, kind, search, limit, offset } = query;
     const { rows, total } = await repo.list({
       orgId,
+      portalType,
       projectId,
       kind,
       search,
@@ -91,8 +103,12 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
   };
 
   /** One document plus a short-lived presigned download URL. */
-  const getDocument = async (orgId: string, id: string): Promise<DocumentDetail> => {
-    const row = await repo.findById(orgId, id);
+  const getDocument = async (
+    orgId: string,
+    portalType: PortalType,
+    id: string,
+  ): Promise<DocumentDetail> => {
+    const row = await repo.findById(orgId, portalType, id);
     if (!row) throw createError(404, 'Document not found');
     return toDocumentDetail(row, await presignGetUrl(row.filekey));
   };

@@ -5,10 +5,12 @@
  * answers "all the paperwork for this project".
  *
  * Read-only: files arrive AND leave through the shared pipeline (features/uploads), which
- * writes this table for every type. Other code imports from here, not from the individual
- * files.
+ * writes this table for every type. A route file per tree (documents.routes.ts /
+ * documents.vendor.routes.ts) driving one controller — the tree decides which face of the
+ * org is read. Other code imports from here, not from the individual files.
  */
 export { documentsRoutes } from './documents.routes.js';
+export { vendorDocumentsRoutes } from './documents.vendor.routes.js';
 export { registerDocumentsDocs } from './documents.docs.js';
 export type {
   Document,
