@@ -19,6 +19,7 @@ import { registerProjectsDocs } from '../features/projects/projects.docs.js';
 import { registerRelationshipsDocs } from '../features/relationships/index.js';
 import { registerSubmissionsDocs } from '../features/submissions/index.js';
 import { registerUploadDocs } from '../features/uploads/upload.docs.js';
+import { registerVendorProfileDocs } from '../features/vendor-profile/index.js';
 import { apiErrorSchema } from './helpers.js';
 
 // The `.openapi()` extension is applied via src/shared/zod.js, which the schema
@@ -63,6 +64,7 @@ export const buildOpenApiDocument = () => {
   registerOrganizationsDocs(registry);
   registerSubmissionsDocs(registry);
   registerRelationshipsDocs(registry);
+  registerVendorProfileDocs(registry);
   registerOrgInvitesDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({

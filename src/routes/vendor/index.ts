@@ -17,6 +17,7 @@ import {
   orgProfileRoutes,
 } from '../../features/organizations/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
+import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -72,6 +73,9 @@ orgScoped.use('/incoming-invites', vendorIncomingInviteRoutes);
 // The customers sourcing from this vendor — the same org_relationships rows the customer tree
 // reads as its vendor list, from the other end.
 orgScoped.use('/customers', vendorCustomerRoutes);
+// The vendor's own profile (create/read) — the sectioned vendor_profiles row + its service
+// offerings. Owner-only to create; any vendor member can read.
+orgScoped.use('/profile', vendorProfileRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);
