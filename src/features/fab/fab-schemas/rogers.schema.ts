@@ -10,7 +10,7 @@ import {
   SILKSCREEN_COLORS_WHITE,
   SURFACE_FINISHES_ENIG,
   VIA_COVERINGS_BASIC,
-} from '../../../shared/constants/fab.constants.js';
+} from '../fab.constants.js';
 import { z } from '../../../shared/zod.js';
 import { commonProjectFields, packagingBaseSchema } from './common.schema.js';
 import { numberEnum } from './common.number.js';

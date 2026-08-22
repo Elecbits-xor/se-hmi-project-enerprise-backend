@@ -11,7 +11,7 @@ import {
   SILKSCREEN_COLORS_WHITE_BLACK,
   SILKSCREEN_TECHNOLOGIES,
   SURFACE_FINISHES_ALUMINUM,
-} from '../../../shared/constants/fab.constants.js';
+} from '../fab.constants.js';
 import { z } from '../../../shared/zod.js';
 import {
   castellatedHolesSchema,

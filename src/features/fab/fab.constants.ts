@@ -1,9 +1,10 @@
 /**
  * Option sets for the New PCB Fabrication form, one section per block below.
  *
- * Separate from `constants.ts` because this is ~200 lines of pure fabrication data
- * and it changes for its own reasons (a vendor adds a solder-mask colour) — the
- * shared file stays about identity, projects and commerce.
+ * Lives in the feature, not in `shared/constants`, because nothing outside fabrication
+ * reads it: ~200 lines of pure fabrication data that changes for its own reasons (a vendor
+ * adds a solder-mask colour). The shared file is for vocabulary several features must
+ * agree on — identity, projects, commerce — and this never was.
  *
  * Everything here is enforced by **Zod at the boundary**, not by a pg enum: the
  * values live inside jsonb groups on `fab_projects`, and a vendor revising an

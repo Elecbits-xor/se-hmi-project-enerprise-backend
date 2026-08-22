@@ -8,7 +8,7 @@ import {
   PRESS_FIT_HOLE_OPTIONS,
   SHIPPING_SPEEDS,
   X_OUT_BOARD_OPTIONS,
-} from '../../../shared/constants/fab.constants.js';
+} from '../fab.constants.js';
 import { z } from '../../../shared/zod.js';
 import { numberEnum } from './common.number.js';
 

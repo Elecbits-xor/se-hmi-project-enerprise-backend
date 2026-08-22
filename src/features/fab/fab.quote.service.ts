@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import type { FabQuoteFailureReason } from '../../shared/constants/fab.constants.js';
+import type { FabQuoteFailureReason } from './fab.constants.js';
 import type {
   FabQuoteRepository,
   FabQuoteWithVendors,

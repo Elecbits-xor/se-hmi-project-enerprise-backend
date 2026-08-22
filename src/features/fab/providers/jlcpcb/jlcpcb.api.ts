@@ -1,5 +1,5 @@
 import { env } from '../../../../config/env.js';
-import type { FabQuoteFailureReason } from '../../../../shared/constants/fab.constants.js';
+import type { FabQuoteFailureReason } from '../../fab.constants.js';
 import { signJlcpcbRequest } from './jlcpcb.signature.js';
 import type { JlcpcbCredentials } from './jlcpcb.signature.js';
 

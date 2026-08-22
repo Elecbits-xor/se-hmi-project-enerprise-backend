@@ -19,7 +19,7 @@ import {
   SURFACE_FINISHES_FR4,
   VIA_COVERINGS_FR4,
   VIA_PLATING_METHODS,
-} from '../../../shared/constants/fab.constants.js';
+} from '../fab.constants.js';
 import { z } from '../../../shared/zod.js';
 import {
   backdrillSchema,

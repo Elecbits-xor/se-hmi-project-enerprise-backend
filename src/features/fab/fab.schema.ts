@@ -1,7 +1,4 @@
-import {
-  FAB_QUOTE_SOURCES,
-  FAB_QUOTE_STATUSES,
-} from '../../shared/constants/fab.constants.js';
+import { FAB_QUOTE_SOURCES, FAB_QUOTE_STATUSES } from './fab.constants.js';
 import { z } from '../../shared/zod.js';
 import { aluminumProjectSchema } from './fab-schemas/aluminum.schema.js';
 import { copperProjectSchema } from './fab-schemas/copper.schema.js';

@@ -1,4 +1,4 @@
-import type { FabQuoteStatus } from '../../shared/constants/fab.constants.js';
+import type { FabQuoteStatus } from './fab.constants.js';
 import type { FabQuoteRow, FabVendorQuoteRow } from './fab.quote.repository.js';
 import type { FabProjectRow } from './fab.repository.js';
 import type { FabProject, FabQuote, FabVendorQuote } from './fab.types.js';
