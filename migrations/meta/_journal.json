@@ -372,6 +372,13 @@
       "when": 1787306690054,
       "tag": "0052_add-vendor-bank-details",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1787320314075,
+      "tag": "0053_add-documents-portal-type",
+      "breakpoints": true
     }
   ]
 }

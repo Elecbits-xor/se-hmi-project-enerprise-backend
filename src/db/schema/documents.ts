@@ -9,6 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { portalType } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 
@@ -28,8 +29,10 @@ import { projects } from './projects.js';
  * it details.
  *
  * As with those tables only the metadata lives here; the bytes are in S3 and `filekey`
- * is the object key. Documents are org-private: every read is scoped by `org_id`, and
- * there is no path that hands one to a counterparty org.
+ * is the object key. Documents are org-private AND face-private: every read is scoped by
+ * (`org_id`, `portal_type`), so neither a counterparty org nor the org's OTHER face can
+ * reach a file. That second half matters because one company can hold both faces — its
+ * vendor-side KYC papers must not be visible to its customer-side staff, or the reverse.
  */
 export const documents = pgTable(
   'documents',
@@ -49,6 +52,12 @@ export const documents = pgTable(
       () => memberships.id,
       { onDelete: 'set null' },
     ),
+    // Which face of the org owns this file. Set from the portal the upload arrived
+    // through, never from the client, and part of every read's predicate. A file has a
+    // face of its own rather than borrowing the uploader's: `uploaded_by_membership_id`
+    // is ON DELETE SET NULL, so deriving it from the member would lose the face — and
+    // silently widen who can see the document — the moment that person left.
+    portalType: portalType('portal_type').notNull(),
     filename: text('filename').notNull(), // original file name
     filetype: text('filetype').notNull(), // MIME content type
     filelocation: text('filelocation').notNull(), // S3 URL
@@ -79,7 +88,8 @@ export const documents = pgTable(
     // doesn't have. Without this there is nothing for such an FK to reference. Mirrors
     // `uq_projects_id_org`.
     unique('uq_documents_id_org').on(t.id, t.orgId),
-    index('idx_documents_org').on(t.orgId),
+    // (org_id, portal_type) is every read's predicate now, not org_id alone.
+    index('idx_documents_org_portal').on(t.orgId, t.portalType),
     index('idx_documents_project').on(t.projectId),
     // Trigram GIN index for the document-list substring search (filename ILIKE '%q%').
     // A leading wildcard can't use a btree, so trigram is what makes that search

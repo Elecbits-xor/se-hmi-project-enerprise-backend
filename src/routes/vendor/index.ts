@@ -16,6 +16,8 @@ import {
   orgCreateRoutes,
   orgProfileRoutes,
 } from '../../features/organizations/index.js';
+import { vendorDocumentsRoutes } from '../../features/documents/index.js';
+import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -73,6 +75,12 @@ orgScoped.use('/incoming-invites', vendorIncomingInviteRoutes);
 // The customers sourcing from this vendor — the same org_relationships rows the customer tree
 // reads as its vendor list, from the other end.
 orgScoped.use('/customers', vendorCustomerRoutes);
+// Files the vendor uploads for itself — KYC papers, certificates, whatever its profile
+// references. Safe on this tree because `documents` carries a portal_type: every read is
+// scoped by (org_id, portal_type), so a two-faced org's vendor side and customer side never
+// see each other's files. Without that column this would be the leak docs/14 D6 warns about.
+orgScoped.use('/uploads', vendorUploadRoutes);
+orgScoped.use('/documents', vendorDocumentsRoutes);
 // The vendor's own profile (create/read) — the sectioned vendor_profiles row + its service
 // offerings. Owner-only to create; any vendor member can read.
 orgScoped.use('/profile', vendorProfileRoutes);
