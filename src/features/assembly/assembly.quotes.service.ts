@@ -1,14 +1,20 @@
 import createError from 'http-errors';
 import {
   toAssemblyQuoteOffer,
+  toAssemblyQuoteOfferWithMember,
   toAssemblyQuoteOrgSelection,
+  toCustomerForwardedQuote,
 } from './assembly.quotes.dto.js';
 import type { AssemblyQuotesRepository } from './assembly.quotes.repository.js';
 import type {
+  AcceptedQuoteResult,
   AddAssemblyQuoteInput,
+  AssemblyQuoteList,
   AssemblyQuoteOffer,
   AssemblyQuoteOrgSelection,
-  ForwardAssemblyQuoteInput,
+  CustomerQuoteList,
+  SetAcceptedQuoteInput,
+  SetForwardedOfferInput,
 } from './assembly.quotes.schema.js';
 
 /**
@@ -21,6 +27,39 @@ import type {
  */
 export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesRepository }) => {
   const { repo } = deps;
+
+  /** Price an offer from its lines (Σ quantity × unitCost), in rupees; no margin yet. Rejects a
+   *  non-positive total. Shared by add + update so both price the same way. */
+  const priceOffer = (
+    input: AddAssemblyQuoteInput,
+  ): { subtotal: number; total: number } => {
+    const subtotal = input.costBreakdown.reduce(
+      (sum, line) => sum + line.unitCost * line.quantity,
+      0,
+    );
+    const total = subtotal;
+    if (!Number.isFinite(total) || total <= 0) {
+      throw createError(400, 'Quote total must be a positive amount', {
+        code: 'ASSEMBLY_QUOTE_BAD_TOTAL',
+      });
+    }
+    return { subtotal, total };
+  };
+
+  /** A quote may be for FEWER boards than the project needs (a partial quote), but never MORE.
+   *  Skipped when the project didn't record a board count (`projectBoards` null). */
+  const assertBoardsWithinProject = (
+    projectBoards: number | null,
+    requested: number,
+  ): void => {
+    if (projectBoards !== null && requested > projectBoards) {
+      throw createError(
+        400,
+        `Quote board count (${requested}) exceeds the project's board quantity (${projectBoards})`,
+        { code: 'ASSEMBLY_QUOTE_BOARDS_EXCEEDED' },
+      );
+    }
+  };
 
   /**
    * Add the caller's offer to a project's assembly quote. `ctx.customerOrgId`/`projectId` name
@@ -37,9 +76,11 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     input: AddAssemblyQuoteInput,
   ): Promise<AssemblyQuoteOffer> => {
     // The quote must target an assembly project the customer org owns.
-    if (!(await repo.findProject(ctx.customerOrgId, ctx.projectId))) {
+    const project = await repo.findProject(ctx.customerOrgId, ctx.projectId);
+    if (!project) {
       throw createError(404, 'Project not found');
     }
+    assertBoardsWithinProject(project.boardsCount, input.boardsCount);
 
     const quote = await repo.getOrCreateQuote(ctx.customerOrgId, ctx.projectId);
 
@@ -53,16 +94,7 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     }
 
     // Backend prices the offer from the lines (Σ quantity × unitCost), in rupees; no margin yet.
-    const subtotal = input.costBreakdown.reduce(
-      (sum, line) => sum + line.unitCost * line.quantity,
-      0,
-    );
-    const total = subtotal;
-    if (!Number.isFinite(total) || total <= 0) {
-      throw createError(400, 'Quote total must be a positive amount', {
-        code: 'ASSEMBLY_QUOTE_BAD_TOTAL',
-      });
-    }
+    const { subtotal, total } = priceOffer(input);
 
     const offer = await repo.insertOffer({
       assemblyQuoteId: quote.id,
@@ -83,42 +115,67 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
   };
 
   /**
-   * Forward (send to the client) one of the caller org's team member offers — tier 2. The
-   * offer must belong to THIS project and be authored by the caller's org (an org forwards
-   * only its own). Upserts the org's single forwarded pick.
+   * Set (tier 2) which of the caller org's team member offers is forwarded to the client, or
+   * clear it. `offerId` non-null forwards/switches to that offer — which must belong to THIS
+   * project and be authored by the caller's org (an org forwards only its own); `offerId` null
+   * un-forwards. Upserts the org's single forwarded pick (`selected_offer_id`).
    */
-  const forwardOffer = async (
+  const setForwardedOffer = async (
     ctx: {
       customerOrgId: string;
       projectId: string;
       quotedByOrgId: string;
       membershipId: string;
     },
-    input: ForwardAssemblyQuoteInput,
+    input: SetForwardedOfferInput,
   ): Promise<AssemblyQuoteOrgSelection> => {
     if (!(await repo.findProject(ctx.customerOrgId, ctx.projectId))) {
       throw createError(404, 'Project not found');
     }
 
-    const offer = await repo.findOffer(input.offerId);
-    // Must be an offer of this project, this customer, authored by the caller's org — else a
-    // 404 (don't reveal offers of other projects/orgs).
-    if (
-      !offer ||
-      offer.projectId !== ctx.projectId ||
-      offer.orgId !== ctx.customerOrgId ||
-      offer.quotedByOrgId !== ctx.quotedByOrgId
-    ) {
-      throw createError(404, 'Offer not found for this project');
+    // Accept-lock: if the customer has accepted this org's current selection, it can't be
+    // switched or un-forwarded until they release it — otherwise the accepted quote would change
+    // or vanish under them.
+    const existing = await repo.findOrgSelectionByOrg(ctx.projectId, ctx.quotedByOrgId);
+    if (existing && (await repo.isSelectionAccepted(existing.id))) {
+      throw createError(
+        409,
+        'The customer has accepted this quote; it cannot be changed until they release it',
+        { code: 'ASSEMBLY_QUOTE_ACCEPTED_LOCKED' },
+      );
+    }
+
+    let assemblyQuoteId: string;
+    let selectedOfferId: string | null;
+
+    if (input.offerId === null) {
+      // Un-forward: resolve the project's quote sheet (parent) and clear the pick.
+      const quote = await repo.getOrCreateQuote(ctx.customerOrgId, ctx.projectId);
+      assemblyQuoteId = quote.id;
+      selectedOfferId = null;
+    } else {
+      const offer = await repo.findOffer(input.offerId);
+      // Must be an offer of this project, this customer, authored by the caller's org — else a
+      // 404 (don't reveal offers of other projects/orgs).
+      if (
+        !offer ||
+        offer.projectId !== ctx.projectId ||
+        offer.orgId !== ctx.customerOrgId ||
+        offer.quotedByOrgId !== ctx.quotedByOrgId
+      ) {
+        throw createError(404, 'Offer not found for this project');
+      }
+      assemblyQuoteId = offer.assemblyQuoteId;
+      selectedOfferId = offer.id;
     }
 
     const selection = await repo.upsertOrgSelection({
-      assemblyQuoteId: offer.assemblyQuoteId,
+      assemblyQuoteId,
       projectId: ctx.projectId,
       orgId: ctx.customerOrgId,
       quotedByOrgId: ctx.quotedByOrgId,
       selectedByMembershipId: ctx.membershipId,
-      selectedOfferId: offer.id,
+      selectedOfferId,
     });
 
     return toAssemblyQuoteOrgSelection(selection);
@@ -130,10 +187,12 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
    * exist. No relationship gate today — a vendor may quote any assembly project it has the id
    * for; RFQ-share/assignment visibility gates come later (see docs/14).
    */
-  const resolveVendorProject = async (projectId: string): Promise<string> => {
+  const resolveVendorProject = async (
+    projectId: string,
+  ): Promise<{ customerOrgId: string; boardsCount: number | null }> => {
     const project = await repo.findAssemblyProjectById(projectId);
     if (!project) throw createError(404, 'Project not found');
-    return project.orgId;
+    return { customerOrgId: project.orgId, boardsCount: project.boardsCount };
   };
 
   /** Vendor entry point for adding an offer — the vendor org is the caller's own org. */
@@ -141,7 +200,8 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
     input: AddAssemblyQuoteInput,
   ): Promise<AssemblyQuoteOffer> => {
-    const customerOrgId = await resolveVendorProject(ctx.projectId);
+    // addOffer re-validates board count against the project via findProject.
+    const { customerOrgId } = await resolveVendorProject(ctx.projectId);
     return addOffer(
       {
         customerOrgId,
@@ -153,13 +213,13 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     );
   };
 
-  /** Vendor entry point for forwarding a team member's offer to the client. */
-  const forwardOfferAsVendor = async (
+  /** Vendor entry point for setting/clearing the forwarded offer. */
+  const setForwardedOfferAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
-    input: ForwardAssemblyQuoteInput,
+    input: SetForwardedOfferInput,
   ): Promise<AssemblyQuoteOrgSelection> => {
-    const customerOrgId = await resolveVendorProject(ctx.projectId);
-    return forwardOffer(
+    const { customerOrgId } = await resolveVendorProject(ctx.projectId);
+    return setForwardedOffer(
       {
         customerOrgId,
         projectId: ctx.projectId,
@@ -170,7 +230,161 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     );
   };
 
-  return { addOffer, forwardOffer, addOfferAsVendor, forwardOfferAsVendor };
+  /**
+   * Update an existing offer — ONLY the member who authored it may modify it (not even an
+   * owner/admin). The offer must belong to this project + customer and to the caller's vendor
+   * org (else 404, not revealing others' offers); a non-author gets 403. Re-prices from the new
+   * lines. If the offer was already forwarded, the selection points at the same offer id, so the
+   * forwarded quote reflects the new pricing automatically.
+   */
+  const updateOfferAsVendor = async (
+    ctx: {
+      vendorOrgId: string;
+      projectId: string;
+      offerId: string;
+      membershipId: string;
+    },
+    input: AddAssemblyQuoteInput,
+  ): Promise<AssemblyQuoteOffer> => {
+    const { customerOrgId, boardsCount } = await resolveVendorProject(ctx.projectId); // 404 if missing
+
+    const offer = await repo.findOffer(ctx.offerId);
+    if (
+      !offer ||
+      offer.projectId !== ctx.projectId ||
+      offer.orgId !== customerOrgId ||
+      offer.quotedByOrgId !== ctx.vendorOrgId
+    ) {
+      throw createError(404, 'Offer not found for this project');
+    }
+
+    // Author-only: the person who created it, never anyone else (owners included).
+    if (offer.quotedByMembershipId !== ctx.membershipId) {
+      throw createError(403, 'Only the member who created this offer can modify it', {
+        code: 'ASSEMBLY_QUOTE_NOT_AUTHOR',
+      });
+    }
+
+    // Accept-lock: once the customer has accepted this offer, it can't be edited until they
+    // release it (clear their selection). Keeps the accepted price/terms from shifting.
+    if (await repo.isOfferAccepted(ctx.offerId)) {
+      throw createError(
+        409,
+        'The customer has accepted this quote; it cannot be edited until they release it',
+        { code: 'ASSEMBLY_QUOTE_ACCEPTED_LOCKED' },
+      );
+    }
+
+    assertBoardsWithinProject(boardsCount, input.boardsCount);
+    const { subtotal, total } = priceOffer(input);
+    const updated = await repo.updateOffer(ctx.offerId, {
+      currency: input.currency,
+      boardsCount: input.boardsCount,
+      costBreakdown: input.costBreakdown,
+      subtotalAmount: subtotal.toFixed(2),
+      totalAmount: total.toFixed(2),
+      note: input.note ?? null,
+      updatedAt: new Date(),
+    });
+    return toAssemblyQuoteOffer(updated);
+  };
+
+  /**
+   * List the vendor org's own offers on a project — every team member's quote plus the owner's,
+   * scoped to the caller's org (never other orgs' offers) — with `forwardedOfferId` marking the
+   * one currently sent to the client, so the owner can review and pick which to forward. 404 if
+   * the project id doesn't resolve to an assembly project.
+   */
+  const listOffersAsVendor = async (ctx: {
+    vendorOrgId: string;
+    projectId: string;
+  }): Promise<AssemblyQuoteList> => {
+    await resolveVendorProject(ctx.projectId); // 404 guard; the offer filter scopes by org
+    const [offers, selection] = await Promise.all([
+      repo.listOffersByOrg(ctx.projectId, ctx.vendorOrgId),
+      repo.findOrgSelectionByOrg(ctx.projectId, ctx.vendorOrgId),
+    ]);
+    return {
+      offers: offers.map(toAssemblyQuoteOfferWithMember),
+      forwardedOfferId: selection?.selectedOfferId ?? null,
+    };
+  };
+
+  /**
+   * The CUSTOMER's compare list for a project: every quoting org's forwarded offer (one per
+   * org), plus which selection they've already accepted (`acceptedSelectionId`). Scoped to the
+   * customer's own org; 404 if the project isn't theirs. The vendor's internal author is not
+   * exposed — only the quoting org + pricing.
+   */
+  const listForwardedOffers = async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<CustomerQuoteList> => {
+    if (!(await repo.findProject(customerOrgId, projectId))) {
+      throw createError(404, 'Project not found');
+    }
+    const [rows, quote] = await Promise.all([
+      repo.listForwardedOffers(customerOrgId, projectId),
+      repo.findQuoteByProject(customerOrgId, projectId),
+    ]);
+    return {
+      acceptedSelectionId: quote?.acceptedOrgSelectionId ?? null,
+      quotes: rows.map(toCustomerForwardedQuote),
+    };
+  };
+
+  /**
+   * The customer accepts one forwarded quote — or clears the choice (tier 3). `selectionId`
+   * non-null accepts that org selection (which must belong to THIS project + customer and carry
+   * a forwarded offer); null un-selects. Sets `assembly_quotes.accepted_org_selection_id`, which
+   * is what the assembly checkout charges.
+   */
+  const setAcceptedQuote = async (
+    customerOrgId: string,
+    projectId: string,
+    input: SetAcceptedQuoteInput,
+  ): Promise<AcceptedQuoteResult> => {
+    if (!(await repo.findProject(customerOrgId, projectId))) {
+      throw createError(404, 'Project not found');
+    }
+
+    if (input.selectionId === null) {
+      // Clear: only if a quote sheet exists (nothing to clear otherwise).
+      const quote = await repo.findQuoteByProject(customerOrgId, projectId);
+      if (quote) await repo.setAcceptedSelection(quote.id, null);
+      return { acceptedSelectionId: null };
+    }
+
+    const selection = await repo.findOrgSelectionById(input.selectionId);
+    // Must be a selection of this project + customer — else 404 (don't reveal others').
+    if (
+      !selection ||
+      selection.projectId !== projectId ||
+      selection.orgId !== customerOrgId
+    ) {
+      throw createError(404, 'Quote selection not found for this project');
+    }
+    // Can't accept a selection an org has un-forwarded (no offer behind it).
+    if (!selection.selectedOfferId) {
+      throw createError(400, 'This selection has no forwarded offer to accept', {
+        code: 'ASSEMBLY_SELECTION_EMPTY',
+      });
+    }
+
+    await repo.setAcceptedSelection(selection.assemblyQuoteId, selection.id);
+    return { acceptedSelectionId: selection.id };
+  };
+
+  return {
+    addOffer,
+    setForwardedOffer,
+    addOfferAsVendor,
+    setForwardedOfferAsVendor,
+    updateOfferAsVendor,
+    listOffersAsVendor,
+    listForwardedOffers,
+    setAcceptedQuote,
+  };
 };
 
 export type AssemblyQuotesService = ReturnType<typeof createAssemblyQuotesService>;

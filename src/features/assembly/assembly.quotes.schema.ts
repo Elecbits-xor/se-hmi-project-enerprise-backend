@@ -53,16 +53,86 @@ export const assemblyQuoteOfferSchema = z
 
 export type AssemblyQuoteOffer = z.infer<typeof assemblyQuoteOfferSchema>;
 
-/** Forward (send to client) one of the caller org's own team member offers. The offer must
- *  belong to this project and to the caller's org. */
-export const forwardAssemblyQuoteSchema = z
+/** An offer as the LIST returns it: the author's membership is resolved to `{ id, name }` (name
+ *  null if unset; the whole object null if the member has since been removed) so the owner can
+ *  see who quoted without a second lookup. Otherwise identical to `assemblyQuoteOfferSchema`. */
+export const assemblyQuoteOfferWithMemberSchema = assemblyQuoteOfferSchema
+  .omit({ quotedByMembershipId: true })
+  .extend({
+    quotedByMembership: z
+      .object({ id: z.string().uuid(), name: z.string().nullable() })
+      .nullable(),
+  })
+  .openapi('AssemblyQuoteOfferWithMember');
+
+export type AssemblyQuoteOfferWithMember = z.infer<
+  typeof assemblyQuoteOfferWithMemberSchema
+>;
+
+/** A quoting org's own offers on a project (its team's + the owner's), plus which offer it has
+ *  currently forwarded to the client (`forwardedOfferId`, null if none yet) — the list an
+ *  admin/owner reads to pick one to forward. */
+export const assemblyQuoteListSchema = z
   .object({
-    offerId: z.string().uuid(),
+    offers: z.array(assemblyQuoteOfferWithMemberSchema),
+    forwardedOfferId: z.string().uuid().nullable(),
+  })
+  .openapi('AssemblyQuoteList');
+
+export type AssemblyQuoteList = z.infer<typeof assemblyQuoteListSchema>;
+
+/** Set which of the caller org's own team offers is forwarded to the client — or clear it. A
+ *  non-null `offerId` forwards/switches to that offer (which must belong to this project and the
+ *  caller's org); `null` un-forwards (clears the org's pick). */
+export const setForwardedOfferSchema = z
+  .object({
+    offerId: z.string().uuid().nullable(),
   })
   .strict()
-  .openapi('ForwardAssemblyQuote');
+  .openapi('SetForwardedOffer');
 
-export type ForwardAssemblyQuoteInput = z.infer<typeof forwardAssemblyQuoteSchema>;
+export type SetForwardedOfferInput = z.infer<typeof setForwardedOfferSchema>;
+
+/** A forwarded quote as the CUSTOMER sees it: the quoting ORG (not its internal member) plus
+ *  the offer pricing, and `selectionId` — the tier-2 org selection the customer accepts. Omits
+ *  the vendor's internal fields (author membership, quote-sheet id, quoted-by-org id — the org
+ *  is surfaced as `quotedByOrg` instead). */
+export const customerForwardedQuoteSchema = assemblyQuoteOfferSchema
+  .omit({ assemblyQuoteId: true, quotedByOrgId: true, quotedByMembershipId: true })
+  .extend({
+    selectionId: z.string().uuid(),
+    quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+  })
+  .openapi('CustomerForwardedQuote');
+
+export type CustomerForwardedQuote = z.infer<typeof customerForwardedQuoteSchema>;
+
+/** The customer's view of a project's quotes: every quoting org's forwarded offer (one per org),
+ *  plus which selection (if any) the customer has already accepted. */
+export const customerQuoteListSchema = z
+  .object({
+    acceptedSelectionId: z.string().uuid().nullable(),
+    quotes: z.array(customerForwardedQuoteSchema),
+  })
+  .openapi('CustomerQuoteList');
+
+export type CustomerQuoteList = z.infer<typeof customerQuoteListSchema>;
+
+/** The customer's quote decision — accept one forwarded quote, or clear it. `selectionId` is a
+ *  tier-2 org selection id (from the compare list); non-null accepts it, `null` un-selects. */
+export const setAcceptedQuoteSchema = z
+  .object({ selectionId: z.string().uuid().nullable() })
+  .strict()
+  .openapi('SetAcceptedQuote');
+
+export type SetAcceptedQuoteInput = z.infer<typeof setAcceptedQuoteSchema>;
+
+/** Result of the accept/clear — the currently accepted selection (null once cleared). */
+export const acceptedQuoteResultSchema = z
+  .object({ acceptedSelectionId: z.string().uuid().nullable() })
+  .openapi('AcceptedQuoteResult');
+
+export type AcceptedQuoteResult = z.infer<typeof acceptedQuoteResultSchema>;
 
 /** A quoting org's forwarded pick — which of its member offers it sends to the client. */
 export const assemblyQuoteOrgSelectionSchema = z

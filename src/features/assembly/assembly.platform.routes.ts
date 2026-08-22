@@ -10,7 +10,7 @@ import { assemblyController } from './assembly.controller.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
 import {
   addAssemblyQuoteSchema,
-  forwardAssemblyQuoteSchema,
+  setForwardedOfferSchema,
 } from './assembly.quotes.schema.js';
 import { createAssemblyProjectSchema } from './assembly.schema.js';
 
@@ -18,9 +18,9 @@ import { createAssemblyProjectSchema } from './assembly.schema.js';
  * Assembly routes for the PLATFORM portal — mounted at
  * /api/v1/platform/organizations/:orgId/assembly.
  *
- *   POST /projects                        create a PCB-assembly project (god-mode)
- *   POST /projects/:projectId/quotes      add the caller's quote (offer) to a project
- *   PUT  /projects/:projectId/quotes/forward  forward one team offer to the client (admin/owner)
+ *   POST /projects                          create a PCB-assembly project (god-mode)
+ *   POST /projects/:projectId/quotes        add the caller's quote (offer) to a project
+ *   PUT  /projects/:projectId/quotes/selection  set/clear the forwarded offer (admin/owner)
  *
  * The admin counterpart of the customer routes: same body schemas and services, but access is
  * by platform membership (loadPlatformMembership), the org comes from the path (loadTargetOrg
@@ -43,11 +43,12 @@ platformAssemblyRoutes.post(
   assemblyQuotesController.addOffer,
 );
 
-// Forwarding a team member's offer to the client is an org-admin decision, so gate it to the
-// platform org's admins/owners (loadPlatformMembership already set the role).
+// Setting/clearing which offer is forwarded to the client is an org-admin decision, so gate it
+// to the platform org's admins/owners (loadPlatformMembership already set the role). `offerId:
+// null` un-forwards.
 platformAssemblyRoutes.put(
-  '/projects/:projectId/quotes/forward',
+  '/projects/:projectId/quotes/selection',
   requireRole('owner'),
-  validateBody(forwardAssemblyQuoteSchema),
-  assemblyQuotesController.forwardOffer,
+  validateBody(setForwardedOfferSchema),
+  assemblyQuotesController.setForwardedOffer,
 );
