@@ -4,7 +4,8 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js';
 import type {
   AddAssemblyQuoteInput,
-  ForwardAssemblyQuoteInput,
+  SetAcceptedQuoteInput,
+  SetForwardedOfferInput,
 } from './assembly.quotes.schema.js';
 import { createAssemblyQuotesService } from './assembly.quotes.service.js';
 
@@ -38,16 +39,16 @@ export const assemblyQuotesController = {
     res.status(201).json(offer);
   },
 
-  /** Forward one of the platform org's team member offers to the client (tier 2). Gated to
-   *  platform admins/owners on the route. */
-  forwardOffer: async (req: Request, res: Response): Promise<void> => {
+  /** Set (or clear, with `offerId: null`) which of the platform org's team offers is forwarded
+   *  to the client (tier 2). Gated to platform admins/owners on the route. */
+  setForwardedOffer: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No platform membership');
 
     const { orgId, projectId } = req.params;
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    const data: ForwardAssemblyQuoteInput = req.body;
-    const selection = await service(req).forwardOffer(
+    const data: SetForwardedOfferInput = req.body;
+    const selection = await service(req).setForwardedOffer(
       {
         customerOrgId: orgId,
         projectId,
@@ -84,14 +85,14 @@ export const assemblyQuotesController = {
     res.status(201).json(offer);
   },
 
-  forwardOfferAsVendor: async (req: Request, res: Response): Promise<void> => {
+  setForwardedOfferAsVendor: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No vendor membership');
 
     const { projectId } = req.params;
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    const data: ForwardAssemblyQuoteInput = req.body;
-    const selection = await service(req).forwardOfferAsVendor(
+    const data: SetForwardedOfferInput = req.body;
+    const selection = await service(req).setForwardedOfferAsVendor(
       {
         vendorOrgId: req.membership.orgId,
         projectId,
@@ -101,5 +102,66 @@ export const assemblyQuotesController = {
     );
 
     res.json(selection);
+  },
+
+  /** Update an existing offer — the service enforces that only its author may modify it. */
+  updateOfferAsVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No vendor membership');
+
+    const { projectId, offerId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+    if (!isUuid(offerId)) throw createError(400, 'Invalid offer id');
+
+    const data: AddAssemblyQuoteInput = req.body;
+    const offer = await service(req).updateOfferAsVendor(
+      {
+        vendorOrgId: req.membership.orgId,
+        projectId,
+        offerId,
+        membershipId: req.membership.membershipId,
+      },
+      data,
+    );
+
+    res.json(offer);
+  },
+
+  /** List the vendor org's own offers on a project (team's + own) + its forwarded pick, so an
+   *  owner can review them and choose one to forward. Any vendor member of the org may read. */
+  listOffersAsVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No vendor membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(
+      await service(req).listOffersAsVendor({
+        vendorOrgId: req.membership.orgId,
+        projectId,
+      }),
+    );
+  },
+
+  /** Customer view: every quoting org's forwarded offer on the customer's project (the compare
+   *  list) + which selection they've accepted. Scoped to the caller's own org; any member reads. */
+  listForwardedOffersForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(await service(req).listForwardedOffers(req.membership.orgId, projectId));
+  },
+
+  /** Customer accepts one forwarded quote, or clears it (`selectionId: null`). Owner-only on the
+   *  route — it's what checkout charges. */
+  setAcceptedQuoteForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: SetAcceptedQuoteInput = req.body;
+    res.json(await service(req).setAcceptedQuote(req.membership.orgId, projectId, data));
   },
 };

@@ -5,15 +5,17 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
 import {
   addAssemblyQuoteSchema,
-  forwardAssemblyQuoteSchema,
+  setForwardedOfferSchema,
 } from './assembly.quotes.schema.js';
 
 /**
  * Assembly-quote routes for the VENDOR portal — mounted at
  * /api/v1/vendor/orgs/:orgId/assembly.
  *
- *   POST /projects/:projectId/quotes          add the caller's quote (offer) to a project
- *   PUT  /projects/:projectId/quotes/forward  forward one team offer to the client (admin/owner)
+ *   GET  /projects/:projectId/quotes            list the vendor org's offers (team's + own) + pick
+ *   POST /projects/:projectId/quotes            add the caller's quote (offer) to a project
+ *   PUT  /projects/:projectId/quotes/selection  set/clear the forwarded offer (admin/owner)
+ *   PUT  /projects/:projectId/quotes/:offerId   modify an offer (ONLY its author)
  *
  * `:orgId` is the VENDOR's own org — `loadMembership` (portal='vendor', bound by the vendor
  * tree) confirms the caller is a vendor-member of it, so `req.membership.orgId` is the vendor
@@ -24,17 +26,32 @@ export const vendorAssemblyRoutes = Router({ mergeParams: true });
 
 vendorAssemblyRoutes.use(authenticate, loadMembership);
 
+// Read the org's own offers on a project (any vendor member) — the owner uses it to pick which
+// to forward.
+vendorAssemblyRoutes.get(
+  '/projects/:projectId/quotes',
+  assemblyQuotesController.listOffersAsVendor,
+);
+
 vendorAssemblyRoutes.post(
   '/projects/:projectId/quotes',
   validateBody(addAssemblyQuoteSchema),
   assemblyQuotesController.addOfferAsVendor,
 );
 
-// Forwarding a team member's offer is an org-admin decision — gate to the vendor org's
-// admins/owners.
+// Setting/clearing which offer is forwarded is an org-admin decision — gate to the vendor org's
+// admins/owners. `offerId: null` un-forwards.
 vendorAssemblyRoutes.put(
-  '/projects/:projectId/quotes/forward',
+  '/projects/:projectId/quotes/selection',
   requireRole('owner'),
-  validateBody(forwardAssemblyQuoteSchema),
-  assemblyQuotesController.forwardOfferAsVendor,
+  validateBody(setForwardedOfferSchema),
+  assemblyQuotesController.setForwardedOfferAsVendor,
+);
+
+// Modify an offer — no requireRole; the service allows ONLY the offer's author (not owners).
+// Registered AFTER /quotes/forward so that literal path isn't captured by `:offerId`.
+vendorAssemblyRoutes.put(
+  '/projects/:projectId/quotes/:offerId',
+  validateBody(addAssemblyQuoteSchema),
+  assemblyQuotesController.updateOfferAsVendor,
 );

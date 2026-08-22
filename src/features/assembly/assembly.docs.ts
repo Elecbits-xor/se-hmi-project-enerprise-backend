@@ -2,10 +2,14 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  acceptedQuoteResultSchema,
   addAssemblyQuoteSchema,
+  assemblyQuoteListSchema,
   assemblyQuoteOfferSchema,
   assemblyQuoteOrgSelectionSchema,
-  forwardAssemblyQuoteSchema,
+  customerQuoteListSchema,
+  setAcceptedQuoteSchema,
+  setForwardedOfferSchema,
 } from './assembly.quotes.schema.js';
 import { assemblyProjectSchema, createAssemblyProjectSchema } from './assembly.schema.js';
 
@@ -76,6 +80,54 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
+  // Customer: the compare list — every quoting org's forwarded offer + the accepted selection.
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/assembly/projects/{projectId}/quotes',
+    tags: ['PCB Assembly'],
+    summary: "List each org's forwarded quote for the project (customer compare list)",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse(
+        'Forwarded quotes + acceptedSelectionId',
+        customerQuoteListSchema,
+      ),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Assembly project not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // Customer: accept one forwarded quote, or clear the choice (selectionId null). Owner-only.
+  registry.registerPath({
+    method: 'put',
+    path: '/customer/orgs/{orgId}/assembly/projects/{projectId}/quotes/selection',
+    tags: ['PCB Assembly'],
+    summary:
+      'Accept one forwarded quote or clear it (customer, owner); selectionId null clears',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+      body: jsonBody(setAcceptedQuoteSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'The accepted selection (null if cleared)',
+        acceptedQuoteResultSchema,
+      ),
+      400: errorResponse('Invalid id, or the selection has no forwarded offer'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not an owner of the organization'),
+      404: errorResponse('Project or selection not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
   // Platform (god-mode): a platform member adds their quote (offer) to an assembly project.
   registry.registerPath({
     method: 'post',
@@ -89,7 +141,9 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     },
     responses: {
       201: jsonResponse('The created offer', assemblyQuoteOfferSchema),
-      400: errorResponse('Validation error or non-positive total'),
+      400: errorResponse(
+        'Validation error, non-positive total, or board count exceeds project',
+      ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a platform member'),
       404: errorResponse('Organization or assembly project not found'),
@@ -98,17 +152,17 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
-  // Platform (god-mode): an org admin/owner forwards one of its team's offers to the client.
+  // Platform (god-mode): an org admin/owner sets/clears which of its offers is forwarded.
   registry.registerPath({
     method: 'put',
-    path: '/platform/organizations/{orgId}/assembly/projects/{projectId}/quotes/forward',
+    path: '/platform/organizations/{orgId}/assembly/projects/{projectId}/quotes/selection',
     tags: ['PCB Assembly'],
     summary:
-      "Forward one of the org's team offers to the client — god-mode (admin/owner)",
+      "Set or clear the org's forwarded offer — god-mode (admin/owner); offerId null un-forwards",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
-      body: jsonBody(forwardAssemblyQuoteSchema),
+      body: jsonBody(setForwardedOfferSchema),
     },
     responses: {
       200: jsonResponse('The org forwarded selection', assemblyQuoteOrgSelectionSchema),
@@ -116,6 +170,28 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a platform member, or insufficient role'),
       404: errorResponse('Organization, project, or offer not found'),
+      409: errorResponse('The customer has accepted this quote (locked)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // Vendor: the org lists its own offers on a project (team's + owner's) to choose one to forward.
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes',
+    tags: ['PCB Assembly'],
+    summary:
+      "List the vendor org's offers on a project (team's + own) with the forwarded pick",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse("The org's offers + forwardedOfferId", assemblyQuoteListSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a vendor member of this org'),
+      404: errorResponse('Assembly project not found'),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -133,7 +209,9 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     },
     responses: {
       201: jsonResponse('The created offer', assemblyQuoteOfferSchema),
-      400: errorResponse('Validation error or non-positive total'),
+      400: errorResponse(
+        'Validation error, non-positive total, or board count exceeds project',
+      ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a vendor member of this org'),
       404: errorResponse('Assembly project not found'),
@@ -142,16 +220,45 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
-  // Vendor: the vendor org's admin/owner forwards one of its team's offers to the client.
+  // Vendor: the offer's AUTHOR modifies their own offer (not owners/admins).
   registry.registerPath({
     method: 'put',
-    path: '/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes/forward',
+    path: '/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes/{offerId}',
     tags: ['PCB Assembly'],
-    summary: "Forward one of the org's team offers to the client (vendor, admin/owner)",
+    summary: 'Modify an assembly offer — only the member who created it (vendor)',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        orgId: z.string().uuid(),
+        projectId: z.string().uuid(),
+        offerId: z.string().uuid(),
+      }),
+      body: jsonBody(addAssemblyQuoteSchema),
+    },
+    responses: {
+      200: jsonResponse('The updated offer', assemblyQuoteOfferSchema),
+      400: errorResponse(
+        'Validation error, invalid id, non-positive total, or board count exceeds project',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the offer author'),
+      404: errorResponse('Project or offer not found'),
+      409: errorResponse('The customer has accepted this quote (locked)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // Vendor: the vendor org's admin/owner sets/clears which of its offers is forwarded.
+  registry.registerPath({
+    method: 'put',
+    path: '/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes/selection',
+    tags: ['PCB Assembly'],
+    summary:
+      "Set or clear the org's forwarded offer (vendor, admin/owner); offerId null un-forwards",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
-      body: jsonBody(forwardAssemblyQuoteSchema),
+      body: jsonBody(setForwardedOfferSchema),
     },
     responses: {
       200: jsonResponse('The org forwarded selection', assemblyQuoteOrgSelectionSchema),
@@ -159,6 +266,7 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a vendor member, or insufficient role'),
       404: errorResponse('Project or offer not found'),
+      409: errorResponse('The customer has accepted this quote (locked)'),
       default: errorResponse('Unexpected error'),
     },
   });

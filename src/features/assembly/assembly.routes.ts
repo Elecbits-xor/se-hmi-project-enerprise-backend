@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyController } from './assembly.controller.js';
+import { assemblyQuotesController } from './assembly.quotes.controller.js';
+import { setAcceptedQuoteSchema } from './assembly.quotes.schema.js';
 import { createAssemblyProjectSchema } from './assembly.schema.js';
 
 /**
  * PCB-assembly routes (mounted at /api/v1/customer/orgs/:orgId/assembly).
  *
- *   POST /projects      create a project from already-uploaded files
- *   GET  /projects/:id  fetch one project with its files and stage timeline
+ *   POST /projects                             create a project from already-uploaded files
+ *   GET  /projects/:id                         fetch one project with its files + stage timeline
+ *   GET  /projects/:projectId/quotes           list each org's forwarded quote (compare list)
+ *   PUT  /projects/:projectId/quotes/selection accept one forwarded quote / clear it (owner)
  *
  * Protected: the caller must present a valid Cognito access token and be a member
  * of the org in the path. The chain runs authenticate -> loadMembership ->
@@ -27,3 +31,19 @@ assemblyRoutes.post(
 );
 
 assemblyRoutes.get('/projects/:id', assemblyController.getProject);
+
+// The customer's compare list: every quoting org's forwarded quote for the project. Any member
+// of the customer org may read it.
+assemblyRoutes.get(
+  '/projects/:projectId/quotes',
+  assemblyQuotesController.listForwardedOffersForCustomer,
+);
+
+// Accept one forwarded quote (or clear with selectionId: null) — owner-only, since it's what
+// checkout charges.
+assemblyRoutes.put(
+  '/projects/:projectId/quotes/selection',
+  requireRole('owner'),
+  validateBody(setAcceptedQuoteSchema),
+  assemblyQuotesController.setAcceptedQuoteForCustomer,
+);
