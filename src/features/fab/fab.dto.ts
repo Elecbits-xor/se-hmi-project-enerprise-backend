@@ -1,3 +1,4 @@
+import type { FabQuoteStatus } from '../../shared/constants/fab.constants.js';
 import type { FabQuoteRow, FabVendorQuoteRow } from './fab.quote.repository.js';
 import type { FabProjectRow } from './fab.repository.js';
 import type { FabProject, FabQuote, FabVendorQuote } from './fab.types.js';
@@ -25,7 +26,25 @@ const toFabVendorQuote = (row: FabVendorQuoteRow): FabVendorQuote => ({
   leadTimeDays: row.leadTimeDays,
   reason: row.reason,
   respondedAt: row.respondedAt?.toISOString() ?? null,
+  validUntil: row.validUntil?.toISOString() ?? null,
 });
+
+/**
+ * The run's outcome, computed from its sources rather than stored.
+ *
+ * Awaiting beats everything: a run with one price in hand and one vendor still to reply is
+ * not finished, so it reads `pending` until every source has answered. After that the split
+ * is simply how many produced a price. Derived, so a vendor RFQ answered next week moves
+ * the run without anything having to remember to update it.
+ */
+const rollUpStatus = (vendorQuotes: FabVendorQuoteRow[]): FabQuoteStatus => {
+  if (vendorQuotes.length === 0) return 'failed';
+  if (vendorQuotes.some((v) => v.respondedAt === null)) return 'pending';
+  const priced = vendorQuotes.filter((v) => v.reason === null);
+  if (priced.length === 0) return 'failed';
+  if (priced.length < vendorQuotes.length) return 'partial';
+  return 'completed';
+};
 
 /** The customer's view of a quote run. The vendors' raw payloads stay server-side. */
 export const toFabQuote = (
@@ -33,11 +52,8 @@ export const toFabQuote = (
   vendorQuotes: FabVendorQuoteRow[],
 ): FabQuote => ({
   id: quote.id,
-  status: quote.status,
-  currency: quote.currency,
-  itemizedBreakdown: quote.itemizedBreakdown,
+  status: rollUpStatus(vendorQuotes),
   selectedVendorQuoteId: quote.selectedVendorQuoteId,
-  validUntil: quote.validUntil?.toISOString() ?? null,
   vendorQuotes: vendorQuotes.map(toFabVendorQuote),
   createdAt: quote.createdAt.toISOString(),
 });

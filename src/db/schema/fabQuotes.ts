@@ -13,7 +13,6 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { fabQuoteStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 
@@ -27,12 +26,28 @@ import { projects } from './projects.js';
  * That cache earns its place because its key — (component, source) — recurs across
  * thousands of BOM lines. A fab cache key would be the entire board configuration, which
  * two customers essentially never share, so it would be a cache that only ever writes.
- * Repeat-quote protection lives on `fab_quotes.valid_until` instead, at the level where
- * reuse actually exists: the project. See docs/15 §9.5.
+ * Repeat-quote protection lives on `fab_vendor_quotes.valid_until` instead — per SOURCE,
+ * since each vendor sets its own window and a re-quote should only re-ask the ones whose
+ * price has actually lapsed. See docs/15 §9.5.
  */
 
 /**
- * fab_quotes — one quote run for a project.
+ * fab_quotes — one quote run for a project: which sources were asked, how the run turned
+ * out, and which answer the customer is being shown.
+ *
+ * No money lives here. The platform takes no cut of a fabrication order — it earns by
+ * being a vendor itself, through the default Elecbits relationship — so there is no markup,
+ * fee or tax to layer on top, and the price the customer sees is the one the chosen vendor
+ * gave. That price, its currency and how long it holds all sit on `fab_vendor_quotes`,
+ * beside the source that quoted it. Should the platform ever price on its own account, the
+ * customer-facing total belongs here rather than on a vendor's row.
+ *
+ * There is no status column either. The run's outcome — pending / completed / partial /
+ * failed — is entirely a function of its children: whether any is still awaiting a reply,
+ * and how many carry a `reason` instead of a price. Stored, it would be a second copy that
+ * drifts the moment a vendor RFQ is finally answered, since that write touches the child.
+ * `bom_quote_lines` makes the same call: it holds the CHOICE and nothing else, and the
+ * outcome falls out of its offers. The API still exposes `status`, computed on read.
  *
  * A re-quote INSERTs a new row rather than mutating this one, so price history is free
  * and the newest row is the current quote. Hence no unique constraint on project_id.
@@ -52,21 +67,6 @@ export const fabQuotes = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
 
-    status: fabQuoteStatus('status').notNull(),
-    currency: text('currency'),
-
-    /**
-     * What the customer is shown: pcbFabrication, kitCost, shipping, deliveryFee,
-     * platformFee, subtotal, gst {rate, amount}, grandTotal.
-     *
-     * jsonb because which lines appear is a presentation decision, not a schema one.
-     * NULL until the pricing policy exists — the reference builds this breakdown on the
-     * CLIENT and posts it back, so there is no server-side markup/fee/GST logic to port
-     * (docs/15 §11.2 Q11). A vendor price with no breakdown is an honest intermediate
-     * state; a breakdown computed from guessed rules would not be.
-     */
-    itemizedBreakdown: jsonb('itemized_breakdown'),
-
     // The quote reflected to the customer. Circular FK -> fab_vendor_quotes.id; set null
     // so deleting a vendor row clears the pick rather than blocking it. One FK instead of
     // an is_selected flag per row makes exactly-one-selected structural.
@@ -74,10 +74,6 @@ export const fabQuotes = pgTable(
       (): AnyPgColumn => fabVendorQuotes.id,
       { onDelete: 'set null' },
     ),
-
-    // A vendor price is not forever. Also the re-quote gate: inside this window, serve
-    // the stored quote instead of calling the vendor again.
-    validUntil: timestamp('valid_until', { withTimezone: true }),
 
     // Who asked for this run. The project's created_by covers the first quote; a re-quote
     // months later is often someone else, and only this records it. The counterpart to
@@ -163,6 +159,12 @@ export const fabVendorQuotes = pgTable(
     totalPrice: numeric('total_price'),
     currency: text('currency'),
     leadTimeDays: integer('lead_time_days'),
+    // How long THIS source's price holds, and so the re-quote gate: inside the window
+    // serve the stored price instead of asking again. Per source because each sets its
+    // own window — an API provider may hold for days where a vendor RFQ holds for weeks —
+    // and because a lapsed source should be re-asked without re-asking the others.
+    // NULL when there is no price to qualify (reason is set).
+    validUntil: timestamp('valid_until', { withTimezone: true }),
     // NULL = still awaiting a reply (a vendor RFQ). An API row is complete on insert, so
     // it is stamped immediately.
     respondedAt: timestamp('responded_at', { withTimezone: true }),

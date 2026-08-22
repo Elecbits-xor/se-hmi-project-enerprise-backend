@@ -1,8 +1,5 @@
 import type { Logger } from 'pino';
-import type {
-  FabQuoteFailureReason,
-  FabQuoteStatus,
-} from '../../shared/constants/fab.constants.js';
+import type { FabQuoteFailureReason } from '../../shared/constants/fab.constants.js';
 import type {
   FabQuoteRepository,
   FabQuoteWithVendors,
@@ -29,6 +26,13 @@ import { buildJlcpcbRequest } from './providers/jlcpcb/jlcpcb.mapper.js';
 
 /** How long a vendor price is treated as current before a re-quote is warranted. */
 const QUOTE_VALIDITY_DAYS = 7;
+
+/** A date `days` from now — how long a quoted price is treated as still good. */
+const addDays = (days: number): Date => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d;
+};
 
 /**
  * Pull the comparable numbers out of a vendor payload.
@@ -78,15 +82,6 @@ const extractPrice = (
         : null;
 
   return { totalPrice: total, currency, leadTimeDays: lead };
-};
-
-/** Roll the per-source outcomes up into the run's status. */
-const rollUpStatus = (vendorQuotes: NewFabVendorQuote[]): FabQuoteStatus => {
-  if (vendorQuotes.length === 0) return 'failed';
-  const priced = vendorQuotes.filter((v) => v.reason === null || v.reason === undefined);
-  if (priced.length === 0) return 'failed';
-  if (priced.length < vendorQuotes.length) return 'partial';
-  return 'completed';
 };
 
 export const createFabQuoteService = (deps: {
@@ -140,6 +135,8 @@ export const createFabQuoteService = (deps: {
     }
 
     const { totalPrice, currency, leadTimeDays } = extractPrice(result.data);
+    // Only a real price has a window to hold for; a `no_price` answer qualifies nothing.
+    const validUntil = totalPrice === null ? null : addDays(QUOTE_VALIDITY_DAYS);
     return {
       ...base,
       requestParams: request,
@@ -147,6 +144,7 @@ export const createFabQuoteService = (deps: {
       totalPrice,
       currency,
       leadTimeDays,
+      validUntil,
       // A priced answer with no parseable total is still an answer; `no_price` records
       // that we got one and couldn't use it, which is a different problem from a refusal.
       reason: totalPrice === null ? 'no_price' : null,
@@ -171,22 +169,10 @@ export const createFabQuoteService = (deps: {
     // here; the schema and the roll-up already handle several sources per run.
     attempts.push(await quoteWithJlcpcb(input, ctx));
 
-    const status = rollUpStatus(attempts);
-    const priced = attempts.find((a) => !a.reason);
-    const validUntil = new Date();
-    validUntil.setDate(validUntil.getDate() + QUOTE_VALIDITY_DAYS);
-
     const run = await repo.createRun(
       {
         projectId: ctx.projectId,
         orgId: ctx.orgId,
-        status,
-        currency: priced?.currency ?? null,
-        // Left null deliberately: the customer-facing breakdown (markup, platform fee,
-        // shipping, GST) has no agreed policy yet, and a breakdown computed from guessed
-        // rates would be worse than none. See docs/15 §11.2 Q11.
-        itemizedBreakdown: null,
-        validUntil: status === 'failed' ? null : validUntil,
         requestedByMembershipId: ctx.membershipId,
       },
       attempts,
@@ -196,7 +182,8 @@ export const createFabQuoteService = (deps: {
       {
         projectId: ctx.projectId,
         quoteId: run.quote.id,
-        status,
+        // Logged from the rows just written, not from a stored column — there isn't one.
+        priced: attempts.filter((a) => !a.reason).length,
         sources: attempts.length,
       },
       'fab quote run recorded',

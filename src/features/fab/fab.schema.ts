@@ -39,22 +39,30 @@ export const fabVendorQuoteSchema = z
     leadTimeDays: z.number().int().nullable(),
     reason: z.string().nullable(),
     respondedAt: z.string().datetime().nullable(),
+    // How long this source's price holds. Null when there is no price to qualify.
+    validUntil: z.string().datetime().nullable(),
   })
   .openapi('FabVendorQuote');
 
 /**
- * A quote run. `itemizedBreakdown` is null until the pricing policy is defined — the
- * vendor price is real, the customer-facing breakdown built on top of it is not yet
- * computed anywhere (docs/15 §11.2 Q11).
+ * A quote run: which sources were asked, how it turned out, and which answer is being
+ * shown. It carries no money of its own — the platform adds no markup, fee or tax, so the
+ * customer's price IS the chosen vendor's price. Read it from the entry in `vendorQuotes`
+ * that `selectedVendorQuoteId` points at.
+ *
+ * Currency and validity live there too: a run can hold several sources quoting different
+ * currencies and holding for different windows, which one pair on the run could only
+ * misrepresent.
+ *
+ * `status` is computed from `vendorQuotes` on read, not stored — see the note on the
+ * `fab_quotes` table. It is here because it is genuinely useful to a client, not because
+ * anything persists it.
  */
 export const fabQuoteSchema = z
   .object({
     id: z.string().uuid(),
     status: z.enum(FAB_QUOTE_STATUSES),
-    currency: z.string().nullable(),
-    itemizedBreakdown: z.unknown().nullable(),
     selectedVendorQuoteId: z.string().uuid().nullable(),
-    validUntil: z.string().datetime().nullable(),
     vendorQuotes: z.array(fabVendorQuoteSchema),
     createdAt: z.string().datetime(),
   })
