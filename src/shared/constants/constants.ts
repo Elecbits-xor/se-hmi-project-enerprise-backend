@@ -13,17 +13,58 @@ export const DEFAULT_ROLE: Role = 'member';
 export const INVITABLE_ROLES = ['member', 'admin'] as const;
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
-// Lifecycle of an invitation. Expiry is derived from expiresAt, not a status.
+// Lifecycle of a member-join invitation (the `invitations` table). Expiry is derived from
+// expiresAt, not a status.
 export const INVITATION_STATUSES = ['pending', 'accepted', 'revoked'] as const;
 export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
 
 export const DEFAULT_INVITATION_STATUS: InvitationStatus = 'pending';
 
-// Customer<->vendor relationship lifecycle.
-export const RELATIONSHIP_STATUSES = ['pending', 'active', 'removed'] as const;
+// Lifecycle of a partner invite (the `org_invites` table) — its own enum, distinct from the
+// member-join one above, because it needs two extra states. 'org_selected' is the one two-step
+// case: a MEMBER of the invitee's org picked the org, and it now awaits that org's OWNER to
+// finalize (→ 'accepted', which creates the org_relationships row) or 'rejected'. An owner acting
+// directly goes 'pending' → 'accepted' with no intermediate step. 'revoked' is the inviter
+// cancelling; expiry is still derived from expiresAt, not a status.
+export const ORG_INVITE_STATUSES = [
+  'pending',
+  'org_selected',
+  'accepted',
+  'rejected',
+  'revoked',
+] as const;
+export type OrgInviteStatus = (typeof ORG_INVITE_STATUSES)[number];
+
+export const DEFAULT_ORG_INVITE_STATUS: OrgInviteStatus = 'pending';
+
+// Customer<->vendor relationship lifecycle — two states, because a link only ever exists in
+// one of two conditions: it is on, or it has been ended.
+//
+//   active   the two orgs are connected and may trade
+//   removed  a link either side dropped; the row stays so history survives and a later
+//            re-accept reopens it rather than duplicating the pair
+//
+// No row exists until a partner invite is accepted, and accepting IS the agreement — both
+// companies have now said yes (the inviter by sending, the invitee's owner by accepting), so
+// there is nobody left to wait for and a link is born 'active'. There is deliberately no
+// platform approval step: XOR does not sit between two orgs that have agreed to work
+// together. The elecbits auto-connect at signup writes the same 'active' and so is no longer
+// a special case.
+//
+// The earlier 'pending' / 'pending_approval' / 'rejected' states are gone (dropped from the
+// pg enum in 0047). They modelled a platform gate that no longer exists; keeping them would
+// leave states nothing writes and nothing advances.
+export const RELATIONSHIP_STATUSES = ['active', 'removed'] as const;
 export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
 export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
+
+// What an invited org will BE in the relationship the invite forms — the generic direction
+// that lets one org_invites table serve every case: 'vendor' (a customer inviting a
+// supplier, today) or 'customer' (a vendor inviting a buyer, later). Not 'platform' — the
+// platform org isn't invited into relationships.
+export const ORG_INVITE_ROLES = ['customer', 'vendor'] as const;
+export type OrgInviteRole = (typeof ORG_INVITE_ROLES)[number];
 
 // The platform org every new org is auto-connected to (as their vendor).
 // Looked up by this slug; if absent, the auto-connection is skipped.
@@ -295,6 +336,26 @@ export type LineType = (typeof LINE_TYPES)[number];
 export const SERVICE_TYPES = ['component_sourcing', 'pcb_assembly'] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
+// The services a VENDOR can offer, one per `vendor_service_offerings` row. Distinct from
+// SERVICE_TYPES above, which is what the platform SELLS — a vendor may do sheet metal or
+// logistics without either ever being an orderable service. Closed on purpose: the key is
+// what the offering is filed under, so a typo would create a category nothing can find.
+export const VENDOR_SERVICE_CATEGORIES = [
+  'component_sourcing',
+  'pcb_fabrication',
+  'assembly_ems',
+  'mechanical_electromech',
+  'enclosure',
+  'consumables',
+  'equipments',
+  'battery',
+  'logistics',
+  'packaging',
+  'testing_aero_defence',
+  'other',
+] as const;
+export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
+
 // --- PAYMENTS PHASE 2 (invoices / receipts / refunds) — re-enable later ---
 // Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
 // (post-payment). Both are rows in the invoices table.
@@ -312,10 +373,12 @@ export type ServiceType = (typeof SERVICE_TYPES)[number];
 // export type RefundStatus = (typeof REFUND_STATUSES)[number];
 // --- end PHASE 2 ---
 
-// The kinds of address an org keeps in the `addresses` table (the registered BILLING
-// address lives on billing_profiles, not here). Type-specific extras live in the
-// `details` jsonb; a new kind (e.g. 'vendor') is a new value, no migration.
-export const ADDRESS_TYPES = ['shipping'] as const;
+// The kinds of address an org keeps in the `addresses` table: 'registered' is the
+// company's legal/registered office (one per org), 'shipping' is a delivery address
+// (many). The registered BILLING address is separate — it lives on billing_profiles.
+// Type-specific extras live in the `details` jsonb; a new kind (e.g. 'vendor') is a
+// new value, no migration.
+export const ADDRESS_TYPES = ['registered', 'shipping'] as const;
 export type AddressType = (typeof ADDRESS_TYPES)[number];
 
 // Document number series — each an independent, gap-free counter in number_sequences.
@@ -408,3 +471,25 @@ export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
 // Center X / Center Y carry no token list: they're matched on an isolated axis token
 // ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
 // classifyHeaderCell in pnp.parser.ts.
+
+// --- Submissions (the "consult" section; feedback later) --------------------
+// A single polymorphic table; `kind` is the discriminator. Both are listed now so adding
+// feedback needs no `ALTER TYPE`.
+export const SUBMISSION_KINDS = ['consult', 'feedback'] as const;
+export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
+
+export const SUBMISSION_STATUSES = ['open', 'closed'] as const;
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+export const DEFAULT_SUBMISSION_STATUS: SubmissionStatus = 'open';
+
+// The categories a customer can consult about (the chips in the UI). Stored as slugs on
+// `submissions.category`; validated by Zod at the boundary, not a DB enum (feedback and future
+// kinds won't share this set).
+export const CONSULT_CATEGORIES = [
+  'procurement',
+  'research_and_development',
+  'finance',
+  'dfma',
+  'engineering',
+] as const;
+export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];

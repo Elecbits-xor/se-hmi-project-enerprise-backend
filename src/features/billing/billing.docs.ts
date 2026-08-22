@@ -8,6 +8,7 @@ import {
   billingProfileSchema,
   createAddressSchema,
   createBillingProfileSchema,
+  listAddressesQuerySchema,
   updateAddressSchema,
   updateBillingProfileSchema,
 } from './billing.schema.js';
@@ -86,12 +87,15 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
     path: '/customer/orgs/{orgId}/billing-profiles/{id}',
     tags: ['Billing'],
     summary: 'Delete a billing profile',
+    description:
+      'The default profile cannot be deleted — promote another to default first.',
     security: [{ bearerAuth: [] }],
     request: { params: orgIdParam },
     responses: {
       204: { description: 'Deleted' },
       400: errorResponse('Invalid id'),
       404: errorResponse('Billing profile not found'),
+      409: errorResponse('Cannot delete the default billing profile'),
       ...authErrors,
     },
   });
@@ -101,12 +105,16 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/customer/orgs/{orgId}/addresses',
     tags: ['Billing'],
-    summary: 'Create a shipping address',
+    summary: 'Create an address (shipping by default, or registered)',
+    description:
+      "`type` defaults to 'shipping' (many allowed). 'registered' is the org's one " +
+      'legal address — a second returns 409.',
     security: [{ bearerAuth: [] }],
     request: { params: orgParam, body: jsonBody(createAddressSchema) },
     responses: {
       201: jsonResponse('Created', addressSchema),
       400: errorResponse('Invalid request body'),
+      409: errorResponse('Organization already has a registered address'),
       ...authErrors,
     },
   });
@@ -115,10 +123,15 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
     method: 'get',
     path: '/customer/orgs/{orgId}/addresses',
     tags: ['Billing'],
-    summary: "List the org's shipping addresses",
+    summary: "List the org's addresses (shipping + registered)",
+    description: 'Optional `?type=shipping|registered` filter; omit for both.',
     security: [{ bearerAuth: [] }],
-    request: { params: orgParam },
-    responses: { 200: jsonResponse('Addresses', addressListSchema), ...authErrors },
+    request: { params: orgParam, query: listAddressesQuerySchema },
+    responses: {
+      200: jsonResponse('Addresses', addressListSchema),
+      400: errorResponse('Invalid query parameters'),
+      ...authErrors,
+    },
   });
 
   registry.registerPath({
@@ -156,12 +169,15 @@ export const registerBillingDocs = (registry: OpenAPIRegistry): void => {
     path: '/customer/orgs/{orgId}/addresses/{id}',
     tags: ['Billing'],
     summary: 'Delete a shipping address',
+    description:
+      'The default address cannot be deleted — promote another to default first.',
     security: [{ bearerAuth: [] }],
     request: { params: orgIdParam },
     responses: {
       204: { description: 'Deleted' },
       400: errorResponse('Invalid id'),
       404: errorResponse('Address not found'),
+      409: errorResponse('Cannot delete the default address'),
       ...authErrors,
     },
   });

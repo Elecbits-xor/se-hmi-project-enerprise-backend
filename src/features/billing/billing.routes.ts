@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { validateQuery } from '../../middleware/validateQuery.js';
 import { billingController } from './billing.controller.js';
 import {
   createAddressSchema,
   createBillingProfileSchema,
+  listAddressesQuerySchema,
   updateAddressSchema,
   updateBillingProfileSchema,
 } from './billing.schema.js';
@@ -45,7 +47,11 @@ billingRoutes.post(
   validateBody(createAddressSchema),
   billingController.createAddress,
 );
-billingRoutes.get('/addresses', billingController.listAddresses);
+billingRoutes.get(
+  '/addresses',
+  validateQuery(listAddressesQuerySchema),
+  billingController.listAddresses,
+);
 billingRoutes.get('/addresses/:id', billingController.getAddress);
 billingRoutes.patch(
   '/addresses/:id',

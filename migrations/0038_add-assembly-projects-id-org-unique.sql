@@ -1,0 +1,1 @@
+ALTER TABLE "assembly_projects" ADD CONSTRAINT "uq_assembly_projects_id_org" UNIQUE("id","org_id");

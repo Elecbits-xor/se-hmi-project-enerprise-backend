@@ -1,17 +1,52 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
-import { UPLOAD_CONFIGS, isUploadType } from './upload.config.js';
+import { isUuid } from '../../shared/helpers/helpers.js';
+import { isUploadType, type UploadType } from './upload.config.js';
 import { runDeletes, runUploads } from './upload.pipeline.js';
-import { resolveHandler } from './upload.registry.js';
 import type { DeleteFilesInput } from './upload.schema.js';
-import type { UploadedFile } from './upload.types.js';
+import type { UploadContext, UploadedFile } from './upload.types.js';
+
+// A `kind` is a short label shown to a human, not free-form storage.
+export const MAX_KIND_LENGTH = 200;
 
 /**
- * Shared body for the customer and platform upload handlers: resolve the `:fileType` config
- * + handler, parse the multipart files multer left on `req.files`, and run the pipeline for
- * the given (already-resolved) org context. The only thing that differs between the two
- * callers is where `orgId` comes from — the caller's membership vs the path — so that's
- * passed in.
+ * The two optional extras a caller may send alongside the files, as multipart TEXT fields
+ * (multer leaves them on `req.body`). They're validated here rather than by `validateBody`
+ * because that middleware can't run ahead of multer — the body doesn't exist until the
+ * multipart stream is parsed — which is the same reason `:fileType` is checked by hand.
+ *
+ * Both are read only for the general `document` type. A typed upload is claimed by a later
+ * project create and is labelled with its own name, so accepting either here would let a
+ * client put a BOM's `documents` row out of step with `bom_files` — the two must agree.
+ */
+const uploadExtras = (
+  req: Request,
+  fileType: UploadType,
+): Pick<UploadContext, 'projectId' | 'kind'> => {
+  if (fileType !== 'document') return {};
+  const body = req.body as { projectId?: unknown; kind?: unknown };
+
+  const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+  if (projectId.length > 0 && !isUuid(projectId)) {
+    throw createError(400, 'Invalid project id');
+  }
+
+  const kind = typeof body.kind === 'string' ? body.kind.trim() : '';
+  if (kind.length > MAX_KIND_LENGTH) {
+    throw createError(400, `kind must be ${MAX_KIND_LENGTH} characters or fewer`);
+  }
+
+  return {
+    projectId: projectId.length > 0 ? projectId : undefined,
+    kind: kind.length > 0 ? kind : undefined,
+  };
+};
+
+/**
+ * Shared body for the customer and platform upload handlers: resolve the `:fileType`, parse
+ * the multipart files multer left on `req.files`, and run the pipeline for the given
+ * (already-resolved) org context. The only thing that differs between the two callers is
+ * where `orgId` comes from — the caller's membership vs the path — so that's passed in.
  */
 const runUploadRequest = async (
   req: Request,
@@ -33,12 +68,10 @@ const runUploadRequest = async (
     buffer: f.buffer,
   }));
 
-  const outcomes = await runUploads(
-    UPLOAD_CONFIGS[fileType],
-    resolveHandler(fileType, req.db),
-    files,
-    ctx,
-  );
+  const outcomes = await runUploads(req.db, fileType, files, {
+    ...ctx,
+    ...uploadExtras(req, fileType),
+  });
 
   res.status(201).json({ fileType, files: outcomes });
 };
@@ -55,15 +88,15 @@ const runDeleteRequest = async (
   if (!isUploadType(fileType)) throw createError(404, `Unknown file type: ${fileType}`);
 
   const { keys }: DeleteFilesInput = req.body;
-  await runDeletes(UPLOAD_CONFIGS[fileType], resolveHandler(fileType, req.db), keys, ctx);
+  await runDeletes(req.db, fileType, keys, ctx);
 
   res.status(204).end();
 };
 
 /**
  * HTTP layer for uploads. `authenticate` + `loadMembership` ran, and multer has
- * parsed the multipart body into `req.files`. We resolve the config + handler for
- * the `:fileType` and run the shared pipeline; the per-type result is returned.
+ * parsed the multipart body into `req.files`. We resolve the `:fileType` and run the
+ * shared pipeline; the per-type result is returned.
  */
 export const uploadController = {
   upload: async (req: Request, res: Response): Promise<void> => {

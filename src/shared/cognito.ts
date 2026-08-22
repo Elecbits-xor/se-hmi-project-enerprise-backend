@@ -1,14 +1,20 @@
 import { createHmac } from 'node:crypto';
 import {
+  AdminUpdateUserAttributesCommand,
+  AssociateSoftwareTokenCommand,
   ChangePasswordCommand,
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
   ForgotPasswordCommand,
+  GetUserCommand,
   GlobalSignOutCommand,
   InitiateAuthCommand,
   ResendConfirmationCodeCommand,
+  RespondToAuthChallengeCommand,
+  SetUserMFAPreferenceCommand,
   SignUpCommand,
+  VerifySoftwareTokenCommand,
   type AuthenticationResultType,
 } from '@aws-sdk/client-cognito-identity-provider';
 import createError from 'http-errors';
@@ -163,11 +169,21 @@ export const cognitoConfirmForgotPassword = async (input: {
   }
 };
 
+/**
+ * Result of a password login: either tokens, or — when the user has TOTP MFA
+ * enabled — the challenge handle Cognito hands back so the caller can finish the
+ * sign-in with a one-time code (`cognitoRespondToTotpChallenge`). Modelled as a
+ * discriminated union so a caller can't read tokens off an unfinished login.
+ */
+export type CognitoLoginResult =
+  | { status: 'authenticated'; tokens: AuthenticationResultType }
+  | { status: 'mfaRequired'; session: string };
+
 /** Exchange email/password for tokens (USER_PASSWORD_AUTH). */
 export const cognitoLogin = async (
   email: string,
   password: string,
-): Promise<AuthenticationResultType> => {
+): Promise<CognitoLoginResult> => {
   const hash = secretHash(email);
   let res;
   try {
@@ -186,11 +202,125 @@ export const cognitoLogin = async (
     throw mapCognitoError(err);
   }
 
-  // A challenge (MFA, NEW_PASSWORD_REQUIRED, …) isn't handled in this phase.
+  // TOTP MFA: not a failure, a second step. Surface the opaque Session so the
+  // caller can complete the login with a code; the password was already accepted.
+  if (res.ChallengeName === 'SOFTWARE_TOKEN_MFA') {
+    if (!res.Session) throw createError(502, 'Cognito omitted the MFA challenge session');
+    return { status: 'mfaRequired', session: res.Session };
+  }
+  // Any other challenge (NEW_PASSWORD_REQUIRED, …) isn't handled in this phase.
   if (res.ChallengeName || !res.AuthenticationResult) {
     throw createError(400, 'Additional authentication step required');
   }
+  return { status: 'authenticated', tokens: res.AuthenticationResult };
+};
+
+/**
+ * Complete a login stalled on the TOTP MFA challenge: exchange the `session` from
+ * `cognitoLogin` plus the authenticator's current 6-digit code for tokens. A wrong
+ * or stale code surfaces as CodeMismatch/ExpiredCode -> 400 via the mapper.
+ *
+ * Uses SECRET_HASH like the other flows and sends USERNAME (the email) so a
+ * confidential app client's hash validates — RespondToAuthChallenge, unlike
+ * refresh, does carry the username.
+ */
+export const cognitoRespondToTotpChallenge = async (input: {
+  email: string;
+  session: string;
+  code: string;
+}): Promise<AuthenticationResultType> => {
+  const hash = secretHash(input.email);
+  let res;
+  try {
+    res = await cognito.send(
+      new RespondToAuthChallengeCommand({
+        ClientId: env.cognito.clientId,
+        ChallengeName: 'SOFTWARE_TOKEN_MFA',
+        Session: input.session,
+        ChallengeResponses: {
+          USERNAME: input.email,
+          SOFTWARE_TOKEN_MFA_CODE: input.code,
+          ...(hash ? { SECRET_HASH: hash } : {}),
+        },
+      }),
+    );
+  } catch (err) {
+    // Unlike a wrong code (CodeMismatch -> 400), NotAuthorized here means the login
+    // `session` itself expired or was already used — the password step must be
+    // redone. Give that its own message instead of the generic login 401, which
+    // would misleadingly read as "Incorrect email or password".
+    if ((err as { name?: string }).name === 'NotAuthorizedException') {
+      throw createError(401, 'Your login session has expired — please sign in again', {
+        code: 'MFA_SESSION_EXPIRED',
+      });
+    }
+    throw mapCognitoError(err);
+  }
+  // A fresh challenge instead of a result means the code was rejected without an
+  // SDK error (Cognito re-issues the same challenge); treat it as a bad code.
+  if (!res.AuthenticationResult) throw createError(400, 'Invalid authenticator code');
   return res.AuthenticationResult;
+};
+
+/**
+ * Begin TOTP enrolment: associate a software-token authenticator with the caller
+ * and return the shared SECRET the user scans into their authenticator app. This
+ * only *registers* the secret — it isn't active until a generated code is verified
+ * with `cognitoVerifySoftwareToken` and the preference is turned on.
+ */
+export const cognitoAssociateSoftwareToken = async (
+  accessToken: string,
+): Promise<string> => {
+  try {
+    const res = await cognito.send(
+      new AssociateSoftwareTokenCommand({ AccessToken: accessToken }),
+    );
+    if (!res.SecretCode) throw createError(502, 'Cognito did not return a TOTP secret');
+    return res.SecretCode;
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Verify a code from the just-associated authenticator, proving the user scanned
+ * the secret correctly. Cognito returns a Status rather than throwing on a bad
+ * code, so a non-SUCCESS status maps to a clear 400.
+ */
+export const cognitoVerifySoftwareToken = async (
+  accessToken: string,
+  code: string,
+): Promise<void> => {
+  try {
+    const res = await cognito.send(
+      new VerifySoftwareTokenCommand({ AccessToken: accessToken, UserCode: code }),
+    );
+    if (res.Status !== 'SUCCESS') throw createError(400, 'Invalid authenticator code');
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Turn TOTP MFA on or off for the caller. Enabling also makes it the preferred
+ * factor so Cognito issues the SOFTWARE_TOKEN_MFA challenge at the next login;
+ * disabling clears the preference. Enrolment (associate + verify) must precede
+ * enabling, or Cognito rejects it.
+ */
+export const cognitoSetTotpMfaEnabled = async (
+  accessToken: string,
+  enabled: boolean,
+): Promise<void> => {
+  try {
+    await cognito.send(
+      new SetUserMFAPreferenceCommand({
+        AccessToken: accessToken,
+        SoftwareTokenMfaSettings: { Enabled: enabled, PreferredMfa: enabled },
+      }),
+    );
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
 };
 
 /**
@@ -262,6 +392,50 @@ export const cognitoChangePassword = async (input: {
 };
 
 /**
+ * Whether the user has TOTP (authenticator-app) MFA ENABLED. Reads the user's own record with
+ * their access token (no admin creds). `UserMFASettingList` lists the methods for which a
+ * preference is set, so SOFTWARE_TOKEN_MFA being present means 2FA is on (a merely *associated*
+ * but not-yet-enabled token isn't listed). Cognito is the source of truth for this.
+ */
+export const cognitoGetMfaEnabled = async (accessToken: string): Promise<boolean> => {
+  try {
+    const res = await cognito.send(new GetUserCommand({ AccessToken: accessToken }));
+    return (res.UserMFASettingList ?? []).includes('SOFTWARE_TOKEN_MFA');
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/**
+ * Sync the user's display name into Cognito after a profile edit. Mirrors signup: the pool
+ * mandates `given_name`, so we set `name` AND the split `given_name`/`family_name` together —
+ * updating only `name` would leave the others on the OLD value. Admin API keyed by the user's
+ * `sub` (the pool's real username; email is only an alias), so it needs the pool's admin creds.
+ */
+export const cognitoUpdateName = async (
+  cognitoSub: string,
+  fullName: string,
+): Promise<void> => {
+  const display = fullName.trim();
+  const { given, family } = splitName(display);
+  try {
+    await cognito.send(
+      new AdminUpdateUserAttributesCommand({
+        UserPoolId: env.cognito.userPoolId,
+        Username: cognitoSub,
+        UserAttributes: [
+          { Name: 'name', Value: display },
+          { Name: 'given_name', Value: given },
+          { Name: 'family_name', Value: family },
+        ],
+      }),
+    );
+  } catch (err) {
+    throw mapCognitoError(err);
+  }
+};
+
+/**
  * Global sign-out: invalidate all of the user's refresh tokens so no new access
  * tokens can be minted (existing access tokens still work until they expire).
  * Idempotent — an already-invalid/expired token means the session is gone, so we
@@ -297,6 +471,10 @@ export const mapCognitoError = (err: unknown): createError.HttpError | unknown =
       return createError(400, 'Invalid request parameters');
     case 'CodeMismatchException':
       return createError(400, 'Invalid confirmation code');
+    // TOTP enrolment/verification rejected the code (e.g. clock drift, wrong secret).
+    case 'EnableSoftwareTokenMFAException':
+    case 'SoftwareTokenMFANotFoundException':
+      return createError(400, 'Invalid authenticator code');
     case 'ExpiredCodeException':
       return createError(400, 'Confirmation code has expired');
     case 'UserNotConfirmedException':

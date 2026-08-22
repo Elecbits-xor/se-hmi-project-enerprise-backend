@@ -56,6 +56,9 @@ export const createBomService = (deps: { repo: BomRepository }) => {
 
   /** Record a freshly uploaded BOM file (called by the upload handler). */
   const createFromUpload = async (input: {
+    // The `documents` row's id, reused as this table's primary key — one file, one
+    // identity. Minted by the pipeline, never here.
+    id: string;
     orgId: string;
     membershipId: string;
     filename: string;
@@ -65,6 +68,7 @@ export const createBomService = (deps: { repo: BomRepository }) => {
     extractedBom: unknown;
   }): Promise<UploadedBomFile> => {
     const record = await repo.insert({
+      id: input.id,
       orgId: input.orgId,
       uploadedByMembershipId: input.membershipId,
       filename: input.filename,

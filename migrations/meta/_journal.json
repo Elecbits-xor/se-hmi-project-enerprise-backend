@@ -267,6 +267,111 @@
       "when": 1786512918200,
       "tag": "0037_add-organizations-trgm-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1786688719884,
+      "tag": "0038_add-assembly-projects-id-org-unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1786692559834,
+      "tag": "0039_add-assembly-quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1786783197810,
+      "tag": "0040_add-submissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1786798489028,
+      "tag": "0041_add-company-profile-fields-to-orgs",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1786799624664,
+      "tag": "0042_add-company-name-to-addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1786800023797,
+      "tag": "0043_add-registered-address-type",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1786942506479,
+      "tag": "0044_relationships-and-invites-lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1786976724377,
+      "tag": "0045_evolve-org-invites-status-and-selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1787033870324,
+      "tag": "0046_drop-invite-token-and-default-pending-approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1787046466003,
+      "tag": "0047_simplify-relationship-status-to-active-removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1787124826132,
+      "tag": "0048_add-documents-table",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1787136316461,
+      "tag": "0049_make-typed-files-subtypes-of-documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1787201339849,
+      "tag": "0050_add-documents-filename-trgm-index",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1787288495087,
+      "tag": "0051_add-vendor-profiles-and-service-offerings",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1787306690054,
+      "tag": "0052_add-vendor-bank-details",
+      "breakpoints": true
     }
   ]
 }

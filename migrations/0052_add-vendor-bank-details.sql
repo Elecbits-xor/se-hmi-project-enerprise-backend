@@ -1,0 +1,1 @@
+ALTER TABLE "vendor_profiles" ADD COLUMN "bank_details" jsonb DEFAULT '{}'::jsonb NOT NULL;

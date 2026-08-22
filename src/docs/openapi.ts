@@ -4,16 +4,23 @@ import { registerAuthDocs } from '../features/auth/auth.docs.js';
 import { registerBillingDocs } from '../features/billing/billing.docs.js';
 import { registerBomDocs } from '../features/bom/bom.docs.js';
 import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
+import { registerDocumentsDocs } from '../features/documents/index.js';
 import { registerFabDocs } from '../features/fab/fab.docs.js';
 import { registerGerberDocs } from '../features/gerber/gerber.docs.js';
 import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
+import { registerMembersDocs } from '../features/members/index.js';
+import { registerMfaDocs } from '../features/mfa/index.js';
 import { registerMpnDocs } from '../features/mpn/mpn.docs.js';
+import { registerOrgInvitesDocs } from '../features/org-invites/index.js';
 import { registerOrganizationsDocs } from '../features/organizations/index.js';
 import { registerPaymentDocs } from '../features/payments/payment.docs.js';
 import { registerPnpDocs } from '../features/pnp/pnp.docs.js';
 import { registerProjectsDocs } from '../features/projects/projects.docs.js';
+import { registerRelationshipsDocs } from '../features/relationships/index.js';
+import { registerSubmissionsDocs } from '../features/submissions/index.js';
 import { registerUploadDocs } from '../features/uploads/upload.docs.js';
+import { registerVendorProfileDocs } from '../features/vendor-profile/index.js';
 import { apiErrorSchema } from './helpers.js';
 
 // The `.openapi()` extension is applied via src/shared/zod.js, which the schema
@@ -41,6 +48,8 @@ export const buildOpenApiDocument = () => {
   // Each feature registers its own paths (feature-based ownership).
   registerAuthDocs(registry);
   registerMeDocs(registry);
+  registerMembersDocs(registry);
+  registerMfaDocs(registry);
   registerBillingDocs(registry);
   registerProjectsDocs(registry);
   registerComponentSourcingDocs(registry);
@@ -51,9 +60,14 @@ export const buildOpenApiDocument = () => {
   registerBomDocs(registry);
   registerGerberDocs(registry);
   registerPnpDocs(registry);
+  registerDocumentsDocs(registry);
   registerMpnDocs(registry);
   registerPaymentDocs(registry);
   registerOrganizationsDocs(registry);
+  registerSubmissionsDocs(registry);
+  registerRelationshipsDocs(registry);
+  registerVendorProfileDocs(registry);
+  registerOrgInvitesDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: '3.0.3',
@@ -65,4 +79,47 @@ export const buildOpenApiDocument = () => {
     },
     servers: [{ url: '/api/v1', description: 'API v1' }],
   });
+};
+
+export type PortalDocKey = 'platform' | 'customer' | 'vendor' | 'neutral';
+
+/**
+ * The portal views of the API, for the Swagger UI switcher (its dropdown acts as Platform /
+ * Customer / Vendor / Neutral tabs). Each is the full generated document filtered to one front
+ * door's paths by URL prefix — so *within* a portal the endpoints still group by their feature
+ * tag (Projects, BOM, …). The Neutral view holds everything that binds no portal: the pre-login
+ * email-lookup and the provider-facing Razorpay webhook (mirrors routes/neutral).
+ */
+export const buildPortalDocuments = (
+  full = buildOpenApiDocument(),
+): Record<PortalDocKey, ReturnType<typeof buildOpenApiDocument>> => {
+  const PORTAL_PREFIXES = ['/customer/', '/vendor/', '/platform/'];
+  const isPortalScoped = (path: string): boolean =>
+    PORTAL_PREFIXES.some((prefix) => path.startsWith(prefix));
+  const view = (
+    keep: (path: string) => boolean,
+    title: string,
+  ): ReturnType<typeof buildOpenApiDocument> => ({
+    ...full,
+    info: { ...full.info, title },
+    paths: Object.fromEntries(
+      Object.entries(full.paths ?? {}).filter(([path]) => keep(path)),
+    ),
+  });
+  return {
+    platform: view(
+      (p) => p.startsWith('/platform/'),
+      'XOR for Enterprise — Platform (admin) API',
+    ),
+    customer: view(
+      (p) => p.startsWith('/customer/'),
+      'XOR for Enterprise — Customer API',
+    ),
+    vendor: view((p) => p.startsWith('/vendor/'), 'XOR for Enterprise — Vendor API'),
+    // Everything that belongs to no single portal — the pre-login questions and the webhook.
+    neutral: view(
+      (p) => !isPortalScoped(p),
+      'XOR for Enterprise — Neutral (pre-login) API',
+    ),
+  };
 };

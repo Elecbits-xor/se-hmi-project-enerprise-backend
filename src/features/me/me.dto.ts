@@ -8,10 +8,12 @@ import type { MeProfile, MembershipSummary } from './me.types.js';
 export const toMeProfile = (
   user: UserRow,
   memberships: MembershipSummary[],
+  mfaEnabled: boolean,
 ): MeProfile => ({
   id: user.id,
   email: user.email,
   fullName: user.fullName ?? null,
   emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+  mfaEnabled,
   memberships,
 });

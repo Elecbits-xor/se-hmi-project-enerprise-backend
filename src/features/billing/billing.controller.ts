@@ -5,6 +5,7 @@ import { createBillingRepository } from './billing.repository.js';
 import type {
   CreateAddressInput,
   CreateBillingProfileInput,
+  ListAddressesQuery,
   UpdateAddressInput,
   UpdateBillingProfileInput,
 } from './billing.schema.js';
@@ -77,7 +78,9 @@ export const billingController = {
   listAddresses: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
-    res.json(await service(req).listAddresses(req.membership.orgId));
+    // Parsed + optional `type` filter from validateQuery (see the route).
+    const { type }: ListAddressesQuery = res.locals.query;
+    res.json(await service(req).listAddresses(req.membership.orgId, type));
   },
 
   getAddress: async (req: Request, res: Response): Promise<void> => {

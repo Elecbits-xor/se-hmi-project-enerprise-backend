@@ -4,6 +4,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import {
@@ -11,10 +12,21 @@ import {
   invitationPublicRoutes,
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
-import { mpnRoutes } from '../../features/mpn/index.js';
+import { membersRoutes } from '../../features/members/index.js';
+import {
+  customerIncomingInviteRoutes,
+  customerVendorInviteRoutes,
+} from '../../features/org-invites/index.js';
+import {
+  enableVendorFaceRoutes,
+  orgCreateRoutes,
+  orgProfileRoutes,
+} from '../../features/organizations/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
+import { customerVendorRoutes } from '../../features/relationships/index.js';
+import { submissionsRoutes } from '../../features/submissions/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -47,8 +59,9 @@ customerRoutes.use('/auth', authRoutes);
 customerRoutes.use('/invitations', invitationPublicRoutes);
 
 customerRoutes.use('/me', meRoutes);
-// Authenticated but not org-scoped: a lookup against the shared components catalog.
-customerRoutes.use('/mpn', mpnRoutes);
+// Create a new org (account-level: POST /orgs, no :orgId). Shares the /orgs prefix with the
+// org-scoped tree below; its per-route auth means it doesn't interfere with /orgs/:orgId.
+customerRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });
@@ -57,11 +70,34 @@ orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
+orgScoped.use('/members', membersRoutes);
+// A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).
+orgScoped.use(enableVendorFaceRoutes);
+// The live vendor links (list + remove). Adding one isn't here — see /vendor-invites.
+orgScoped.use('/vendors', customerVendorRoutes);
+// Partner invites this org sends. The portal bound above is what makes this side invite a
+// VENDOR; the vendor tree's mirror lives in org-invites.vendor.routes.ts.
+orgScoped.use('/vendor-invites', customerVendorInviteRoutes);
+// Invites a member routed to THIS org, awaiting an owner. Here the face is not inverted: our
+// org was invited as a customer, so the counterparty is the vendor we'd gain.
+orgScoped.use('/incoming-invites', customerIncomingInviteRoutes);
 orgScoped.use('/uploads', uploadRoutes);
 orgScoped.use('/bom-files', bomRoutes);
 orgScoped.use('/gerber-files', gerberRoutes);
 orgScoped.use('/pnp-files', pnpRoutes);
+// Every uploaded file the org has, whatever its type — the general store, plus a mirrored
+// row for each BOM / Gerber / PnP so one query answers "all the paperwork for this project".
+// Customer tree only, for the same reason as its neighbours above: the table is scoped by
+// org_id alone, so mounting it on the vendor tree would expose the customer face's files to
+// a vendor-face member of a two-faced org (docs/14 D6).
+orgScoped.use('/documents', documentsRoutes);
 orgScoped.use('/payments', paymentRoutes);
+orgScoped.use('/submissions', submissionsRoutes);
+// The org profile itself (Company tab) IS the org resource, so it answers at the org
+// root: GET/PATCH /orgs/:orgId. Mounted BEFORE billing (the other root-mounted router)
+// and using per-route auth so the org-root request matches here without first falling
+// through billing's router-level middleware — see organizations.routes.ts.
+orgScoped.use(orgProfileRoutes);
 // Billing profiles + shipping addresses define their own paths (/billing-profiles,
 // /addresses), so mount at the org root.
 orgScoped.use(billingRoutes);

@@ -1,4 +1,5 @@
 import { z } from '../../shared/zod.js';
+import { ADDRESS_TYPES } from '../../shared/constants/constants.js';
 
 /**
  * Request + response schemas for billing profiles (tax identity + registered billing
@@ -71,6 +72,7 @@ export type BillingProfileDto = z.infer<typeof billingProfileSchema>;
 
 const addressFields = {
   label: z.string().trim().max(100).nullish(),
+  companyName: z.string().trim().max(200).nullish(),
   line1: z.string().trim().min(1).max(200),
   line2: z.string().trim().max(200).nullish(),
   city: z.string().trim().max(100).nullish(),
@@ -84,7 +86,13 @@ const addressFields = {
 };
 
 export const createAddressSchema = z
-  .object(addressFields)
+  .object({
+    // Which kind of address this is. Defaults to 'shipping' (the common case, and
+    // backward-compatible with clients that omit it). 'registered' is the org's one
+    // legal address — a second is rejected by the uq_addresses_registered index.
+    type: z.enum(ADDRESS_TYPES).default('shipping'),
+    ...addressFields,
+  })
   .strict()
   .openapi('CreateAddress');
 
@@ -95,11 +103,20 @@ export const updateAddressSchema = z
   .strict()
   .openapi('UpdateAddress');
 
+// Optional filter for the address list. Omitted = both types (the default, so a
+// client that just wants everything sends nothing).
+export const listAddressesQuerySchema = z.object({
+  type: z.enum(ADDRESS_TYPES).optional(),
+});
+
+export type ListAddressesQuery = z.infer<typeof listAddressesQuerySchema>;
+
 export const addressSchema = z
   .object({
     id: z.string().uuid(),
     type: z.string(),
     label: z.string().nullable(),
+    companyName: z.string().nullable(),
     line1: z.string(),
     line2: z.string().nullable(),
     city: z.string().nullable(),

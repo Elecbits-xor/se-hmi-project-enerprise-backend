@@ -83,6 +83,7 @@ export const addresses = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     type: addressType('type').notNull(),
     label: text('label'), // user's name for it, to tell several apart — "HQ", "Warehouse 2"
+    companyName: text('company_name'), // recipient company printed on the shipping label
     line1: text('line1').notNull(),
     line2: text('line2'),
     city: text('city'),
@@ -103,6 +104,12 @@ export const addresses = pgTable(
     uniqueIndex('uq_addresses_default')
       .on(t.orgId, t.type)
       .where(sql`is_default`),
+    // "One registered (legal) address per org" is enforced in the repository, NOT with a
+    // partial unique index: the index predicate would have to reference the 'registered' enum
+    // value, but that value is added in a prior migration and Drizzle applies all pending
+    // migrations in ONE transaction — Postgres rejects using a just-added enum value in the
+    // same tx (and a `type::text` cast isn't IMMUTABLE, which index predicates require). So
+    // createAddress serializes registered inserts per org with an advisory lock instead.
   ],
 );
 

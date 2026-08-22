@@ -8,6 +8,7 @@ import {
   pnpFiles,
   projects,
 } from '../../db/schema/index.js';
+import { createDocumentsRepository } from '../documents/documents.repository.js';
 import type { LinkedFileIds } from './assembly.types.js';
 
 /** Assembly data access — the only place this feature touches the DB. */
@@ -93,6 +94,7 @@ export const createAssemblyRepository = (db: DbClient) => ({
         .returning({ id: bomFiles.id });
       assertAllClaimed(claimedBoms.length, bomIds.length, 'BOM', 'BOM_NOT_LINKABLE');
 
+      const claimedGerberIds: string[] = [];
       if (gerberIds.length > 0) {
         const claimedGerbers = await tx.orm
           .update(gerberFiles)
@@ -111,6 +113,7 @@ export const createAssemblyRepository = (db: DbClient) => ({
           'Gerber',
           'GERBER_NOT_LINKABLE',
         );
+        claimedGerberIds.push(...claimedGerbers.map((g) => g.id));
       }
 
       const claimedPnps = await tx.orm
@@ -130,6 +133,17 @@ export const createAssemblyRepository = (db: DbClient) => ({
         'Pick & Place',
         'PNP_NOT_LINKABLE',
       );
+
+      // `documents` keeps its own project link, so the same claim has to move it —
+      // otherwise "all the paperwork for this project" would omit the very files the
+      // project was created from. A typed file's id IS its document's id (they are subtypes
+      // of `documents`), so the claimed ids can be reused directly. Inside this
+      // transaction, so it lands or rolls back with the claim itself.
+      await createDocumentsRepository(tx).attachToProject(orgId, parent.id, [
+        ...claimedBoms.map((b) => b.id),
+        ...claimedGerberIds,
+        ...claimedPnps.map((p) => p.id),
+      ]);
 
       return project;
     }),

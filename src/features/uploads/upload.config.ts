@@ -55,6 +55,37 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 20 * 1024 * 1024,
     keyPrefix: 'pnp-files',
   },
+  /**
+   * The general document: KYC papers at onboarding, the invoices and inward invoices a
+   * project accumulates stage by stage, anything else with no parsed shape of its own.
+   *
+   * Store-only — deliberately NO handler in upload.registry.ts. Every upload already
+   * writes a `documents` row, so for this type that record IS the persist step; adding a
+   * handler would only write the same row twice. The permissive extension list is the
+   * point: what arrives here is whatever a company was asked for, not a format we parse.
+   */
+  document: {
+    extensions: [
+      '.pdf',
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.webp',
+      '.doc',
+      '.docx',
+      '.xls',
+      '.xlsx',
+      '.csv',
+      '.zip',
+    ],
+    // Left open: scans and exports reach us as too many near-synonymous content types
+    // (and browsers routinely send application/octet-stream for all of them) to enumerate
+    // usefully. The extension list above is what actually narrows the type.
+    mimeTypes: [],
+    // Nothing opens the file, so this only bounds what we hold in memory on the way to S3.
+    maxBytes: 25 * 1024 * 1024, // 25MB
+    keyPrefix: 'documents',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;

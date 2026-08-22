@@ -1,3 +1,4 @@
+import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -48,3 +49,71 @@ export const organizationListSchema = z
   .openapi('OrganizationList');
 
 export type OrganizationList = z.infer<typeof organizationListSchema>;
+
+// --- Own-org profile (the customer "Company" tab) ---------------------------
+
+// The editable company-profile fields. `name` and `slug` are intentionally absent
+// and NOT editable here: `slug` is derived from `name` and is the signup dedupe key
+// (and is looked up by fixed value for auto-connection), so letting either drift risks
+// silent breakage — renaming an org is a deliberate, separate operation, not a profile
+// edit. All fields are free text — the picklists (industry, turnover, legal entity)
+// live in the client, so new options need no migration.
+const orgProfileFields = {
+  legalEntity: z.string().trim().max(100).nullish(),
+  industry: z.string().trim().max(100).nullish(),
+  website: z.string().trim().max(300).nullish(),
+  description: z.string().trim().max(2000).nullish(),
+  annualTurnover: z.string().trim().max(50).nullish(),
+};
+
+// PATCH: any subset of the editable fields; `.strict()` rejects unknown keys (so a
+// client can't try to set slug/id). An empty body is a no-op that returns the org.
+export const updateOrgProfileSchema = z
+  .object(orgProfileFields)
+  .partial()
+  .strict()
+  .openapi('UpdateOrgProfile');
+
+export type UpdateOrgProfileInput = z.infer<typeof updateOrgProfileSchema>;
+
+/**
+ * Create a new organization for the authenticated caller (they become its owner on the
+ * portal they call through). Only the name here — company profile is filled later via PATCH.
+ * No email/password: unlike signup, the account already exists.
+ */
+export const createOrgSchema = z
+  .object({ name: z.string().trim().min(1).max(200) })
+  .strict()
+  .openapi('CreateOrg');
+
+export type CreateOrgInput = z.infer<typeof createOrgSchema>;
+
+/** The membership created when an owner enables a second face (vendor/customer) on their org. */
+export const enabledFaceSchema = z
+  .object({
+    membershipId: z.string().uuid(),
+    orgId: z.string().uuid(),
+    portalType: z.enum(PORTAL_TYPES),
+    role: z.enum(ROLES),
+  })
+  .openapi('EnabledFace');
+
+export type EnabledFace = z.infer<typeof enabledFaceSchema>;
+
+/** The caller's own organization profile. */
+export const orgProfileSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    legalEntity: z.string().nullable(),
+    industry: z.string().nullable(),
+    website: z.string().nullable(),
+    description: z.string().nullable(),
+    annualTurnover: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('OrgProfile');
+
+export type OrgProfile = z.infer<typeof orgProfileSchema>;

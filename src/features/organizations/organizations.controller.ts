@@ -1,7 +1,12 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import { portalOf } from '../../middleware/portal.js';
 import { createOrganizationsRepository } from './organizations.repository.js';
-import type { ListOrganizationsQuery } from './organizations.schema.js';
+import type {
+  CreateOrgInput,
+  ListOrganizationsQuery,
+  UpdateOrgProfileInput,
+} from './organizations.schema.js';
 import { createOrganizationsService } from './organizations.service.js';
 
 /** Composition root: wire the service with the repository bound to the request-scoped db. */
@@ -20,5 +25,49 @@ export const organizationsController = {
     // Parsed + defaulted by validateQuery (see the route).
     const query: ListOrganizationsQuery = res.locals.query;
     res.json(await service(req).listOrganizations(query));
+  },
+
+  // Own-org profile: scoped by the caller's membership orgId (set by loadMembership from
+  // the path), never a client-supplied field — so a caller only ever reads/writes their own.
+  getOrg: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    res.json(await service(req).getOrgProfile(req.membership.orgId));
+  },
+
+  updateOrg: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const patch: UpdateOrgProfileInput = req.body;
+    res.json(await service(req).updateOrgProfile(req.membership.orgId, patch));
+  },
+
+  // Create a new org for the authenticated caller — account-level (no membership yet); the
+  // owner face is the portal this request arrived on (portalOf), never a client field.
+  createOrg: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) throw createError(401, 'Not authenticated');
+    const data: CreateOrgInput = req.body;
+    const org = await service(req).createOrg(req.auth.userId, portalOf(req), data);
+    res.status(201).json(org);
+  },
+
+  // Enable a second face on the org the caller owns. `loadMembership` + `requireRole('owner')`
+  // proved they own the CURRENT face; the target face is fixed by the route (opposite of it).
+  enableVendorFace: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth || !req.membership)
+      throw createError(403, 'No organization membership');
+    res
+      .status(201)
+      .json(
+        await service(req).enableFace(req.auth.userId, req.membership.orgId, 'vendor'),
+      );
+  },
+
+  enableCustomerFace: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth || !req.membership)
+      throw createError(403, 'No organization membership');
+    res
+      .status(201)
+      .json(
+        await service(req).enableFace(req.auth.userId, req.membership.orgId, 'customer'),
+      );
   },
 };

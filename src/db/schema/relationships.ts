@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  index,
+  jsonb,
+  pgTable,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { relationshipStatus } from './enums.js';
 import { organizations } from './identity.js';
 import { DEFAULT_RELATIONSHIP_STATUS } from '../../shared/constants/constants.js';
@@ -23,6 +31,14 @@ export const orgRelationships = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     status: relationshipStatus('status').notNull().default(DEFAULT_RELATIONSHIP_STATUS),
+    // The customer's requested services for this vendor (the "Services Required" selection).
+    // This is the relationship's own data; the org_invite only carries it transiently until
+    // the relationship exists (off-platform), then copies it here. Kept so the platform can
+    // verify the ask against the vendor's real capabilities at approval.
+    services: jsonb('services')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

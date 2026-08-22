@@ -11,6 +11,7 @@ export const toInvitation = (inv: InvitationRow): Invitation => ({
   orgId: inv.orgId,
   email: inv.email,
   role: inv.role,
+  portalType: inv.portalType,
   status: inv.status,
   expiresAt: inv.expiresAt.toISOString(),
   acceptedAt: inv.acceptedAt?.toISOString() ?? null,

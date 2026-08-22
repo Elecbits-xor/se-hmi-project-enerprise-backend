@@ -117,6 +117,29 @@ export const createAuthRepository = (db: DbClient) => ({
     return rows[0]?.cognitoSub ?? undefined;
   },
 
+  /**
+   * The distinct portals this email holds a membership on. DISTINCT because the
+   * question is about faces, not memberships: an email in ten customer orgs is one
+   * 'customer' entry, so the result can never exceed the three portal types.
+   *
+   * Membership is the only filter: whether the account may actually sign in
+   * (`is_active`, and email verification when that lands) is login's answer to
+   * give, with a message the user can act on. Suppressing the portal here would
+   * only leave them staring at a door that isn't drawn.
+   *
+   * Ordered by the enum column, which sorts in declaration order (customer, vendor,
+   * platform), so the array is stable across calls.
+   */
+  findPortalTypesByEmail: async (email: string): Promise<PortalType[]> => {
+    const rows = await db.orm
+      .selectDistinct({ portalType: memberships.portalType })
+      .from(memberships)
+      .innerJoin(users, eq(memberships.userId, users.id))
+      .where(eq(users.email, email))
+      .orderBy(memberships.portalType);
+    return rows.map((row) => row.portalType);
+  },
+
   /** Mark the email verified once Cognito confirms it. */
   markEmailVerified: async (email: string): Promise<void> => {
     await db.orm

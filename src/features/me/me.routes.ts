@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
+import { validateBody } from '../../middleware/validateBody.js';
 import { meController } from './me.controller.js';
+import { updateProfileSchema } from './me.schema.js';
 
 /**
  * `/me` route (mounted at /api/v1/<portal>/me on every portal tree).
@@ -19,3 +21,4 @@ import { meController } from './me.controller.js';
 export const meRoutes = Router();
 
 meRoutes.get('/', authenticate, meController.getMe);
+meRoutes.patch('/', authenticate, validateBody(updateProfileSchema), meController.update);

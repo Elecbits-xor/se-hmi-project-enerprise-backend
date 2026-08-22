@@ -5,7 +5,10 @@ import {
   authTokensSchema,
   changePasswordSchema,
   confirmSchema,
+  emailLookupResultSchema,
+  emailLookupSchema,
   forgotPasswordSchema,
+  loginResultSchema,
   loginSchema,
   refreshSchema,
   resendCodeSchema,
@@ -78,9 +81,13 @@ const registerSessionPaths = (registry: OpenAPIRegistry, portal: PortalType): vo
     path: path('login'),
     tags,
     summary: 'Log in for Cognito tokens',
+    description:
+      'Returns tokens, or — when the account has TOTP MFA enabled — an ' +
+      '`{ mfaRequired: true, session, email }` challenge to complete at ' +
+      '`/mfa/challenge` with a one-time code.',
     request: { body: jsonBody(loginSchema) },
     responses: {
-      200: jsonResponse('Tokens', authTokensSchema),
+      200: jsonResponse('Tokens, or the MFA challenge to complete', loginResultSchema),
       400: errorResponse('Validation error, or an extra auth step is required'),
       401: errorResponse('Incorrect email or password'),
       403: errorResponse('Email not confirmed'),
@@ -173,6 +180,32 @@ const registerOnboardingPaths = (registry: OpenAPIRegistry, portal: PortalType):
 };
 
 /**
+ * The one auth path that belongs to no portal — it's how a client decides which
+ * portal to use, so it's registered once, not per front door (see
+ * auth.lookup.routes.ts).
+ */
+const registerLookupPaths = (registry: OpenAPIRegistry): void => {
+  registry.registerPath({
+    method: 'post',
+    path: '/auth/email-lookup',
+    tags: ['Auth (portal-neutral)'],
+    summary: 'List the portals an email can sign in through',
+    description:
+      'Answers the pre-login "which front door?" question, so it takes no token ' +
+      'and sits above the portal trees. At most one entry per portal however many ' +
+      'organizations the email belongs to — the org and role behind each portal ' +
+      'come from `/me` after sign-in. An unknown email returns an empty list, not ' +
+      'a 404.',
+    request: { body: jsonBody(emailLookupSchema) },
+    responses: {
+      200: jsonResponse('Portals held by this email', emailLookupResultSchema),
+      400: errorResponse('Validation error'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+};
+
+/**
  * OpenAPI registration for the auth routes. Schemas come straight from
  * auth.schema.ts, so the docs can't drift from validation or the response types.
  *
@@ -182,6 +215,7 @@ const registerOnboardingPaths = (registry: OpenAPIRegistry, portal: PortalType):
  * happen to share an implementation, and a client of one has no use for the others.
  */
 export const registerAuthDocs = (registry: OpenAPIRegistry): void => {
+  registerLookupPaths(registry);
   for (const portal of PORTAL_TYPES) {
     registerSessionPaths(registry, portal);
     if (SELF_SERVE_PORTALS.includes(portal)) registerOnboardingPaths(registry, portal);

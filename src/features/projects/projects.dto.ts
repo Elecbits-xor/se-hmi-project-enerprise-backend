@@ -12,6 +12,12 @@ import type {
  * mapper's own kind, not a column. The return type is the type's Zod-inferred variant,
  * so the mapper can't drift from the documented shape.
  */
+/** The creator as { id, name }, or null once the membership has been removed (set-null). */
+const createdByOf = (row: ProjectSummaryRow) =>
+  row.createdByMembershipId
+    ? { id: row.createdByMembershipId, name: row.createdByName }
+    : null;
+
 export const toComponentSourcingSummary = (
   row: ProjectSummaryRow,
 ): ComponentSourcingSummary => ({
@@ -20,7 +26,7 @@ export const toComponentSourcingSummary = (
   type: 'component_sourcing',
   name: row.name,
   description: row.description,
-  createdByMembershipId: row.createdByMembershipId,
+  createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -31,7 +37,20 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
   type: 'pcb_assembly',
   name: row.name,
   description: row.description,
-  createdByMembershipId: row.createdByMembershipId,
+  createdByMembership: createdByOf(row),
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+export const toPcbFabricationSummary = (
+  row: ProjectSummaryRow,
+): PcbFabricationSummary => ({
+  id: row.id,
+  orgId: row.orgId,
+  type: 'pcb_fabrication',
+  name: row.name,
+  description: row.description,
+  createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -41,19 +60,6 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
  * variant. The switch is total over ProjectType — a new kind fails to compile here until
  * it's handled, so the mixed list can't silently drop a type.
  */
-export const toPcbFabricationSummary = (
-  row: ProjectSummaryRow,
-): PcbFabricationSummary => ({
-  id: row.id,
-  orgId: row.orgId,
-  type: 'pcb_fabrication',
-  name: row.name,
-  description: row.description,
-  createdByMembershipId: row.createdByMembershipId,
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-});
-
 export const toProjectSummary = (row: AllProjectRow): ProjectSummary => {
   switch (row.type) {
     case 'component_sourcing':

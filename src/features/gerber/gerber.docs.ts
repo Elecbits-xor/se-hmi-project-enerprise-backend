@@ -28,7 +28,7 @@ export const registerGerberDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations/{orgId}/gerber-files/{id}',
-    tags: ['Platform'],
+    tags: ['Gerber'],
     summary: "Get any org's Gerber file and a presigned download URL — god-mode",
     security: [{ bearerAuth: [] }],
     request: {

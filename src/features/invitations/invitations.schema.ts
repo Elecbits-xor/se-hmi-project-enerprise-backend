@@ -1,6 +1,7 @@
 import {
   INVITABLE_ROLES,
   INVITATION_STATUSES,
+  PORTAL_TYPES,
   ROLES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
@@ -37,6 +38,7 @@ export const invitationSchema = z
     orgId: z.string().uuid(),
     email: z.string().email(),
     role: z.enum(ROLES),
+    portalType: z.enum(PORTAL_TYPES), // the face this invite joins
     status: z.enum(INVITATION_STATUSES),
     expiresAt: z.string().datetime(),
     acceptedAt: z.string().datetime().nullable(),
@@ -50,6 +52,8 @@ export const invitationPreviewSchema = z
     orgName: z.string(),
     email: z.string().email(),
     role: z.enum(ROLES),
+    // The face this invite joins — the client routes the accept to this portal's tree.
+    portalType: z.enum(PORTAL_TYPES),
     status: z.enum(INVITATION_STATUSES),
     expiresAt: z.string().datetime(),
     expired: z.boolean(),

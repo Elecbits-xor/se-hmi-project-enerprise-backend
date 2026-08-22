@@ -30,6 +30,7 @@ export const toAddressDto = (a: AddressRow): AddressDto => ({
   id: a.id,
   type: a.type,
   label: a.label,
+  companyName: a.companyName,
   line1: a.line1,
   line2: a.line2,
   city: a.city,

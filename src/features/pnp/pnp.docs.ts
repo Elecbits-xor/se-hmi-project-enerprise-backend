@@ -48,7 +48,7 @@ export const registerPnpDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations/{orgId}/pnp-files/{id}',
-    tags: ['Platform'],
+    tags: ['PNP'],
     summary: "Get any org's Pick & Place file and a presigned download URL — god-mode",
     security: [{ bearerAuth: [] }],
     request: {
@@ -67,7 +67,7 @@ export const registerPnpDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'patch',
     path: '/platform/organizations/{orgId}/pnp-files/{id}',
-    tags: ['Platform'],
+    tags: ['PNP'],
     summary: 'Save the edited placements for any org (updated_pnp) — god-mode',
     security: [{ bearerAuth: [] }],
     request: {

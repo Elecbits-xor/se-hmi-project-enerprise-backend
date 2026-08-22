@@ -1,20 +1,31 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadPlatformMembership, loadTargetOrg } from '../../middleware/authorize.js';
+import {
+  loadPlatformMembership,
+  loadTargetOrg,
+  requireRole,
+} from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyController } from './assembly.controller.js';
+import { assemblyQuotesController } from './assembly.quotes.controller.js';
+import {
+  addAssemblyQuoteSchema,
+  forwardAssemblyQuoteSchema,
+} from './assembly.quotes.schema.js';
 import { createAssemblyProjectSchema } from './assembly.schema.js';
 
 /**
  * Assembly routes for the PLATFORM portal — mounted at
  * /api/v1/platform/organizations/:orgId/assembly.
  *
- *   POST /projects   create a PCB-assembly project FOR the customer org in the path (god-mode)
+ *   POST /projects                        create a PCB-assembly project (god-mode)
+ *   POST /projects/:projectId/quotes      add the caller's quote (offer) to a project
+ *   PUT  /projects/:projectId/quotes/forward  forward one team offer to the client (admin/owner)
  *
- * The admin counterpart of the customer create (assembly.routes.ts): same body schema and
- * service, but access is by platform membership (loadPlatformMembership), the org comes from
- * the path (loadTargetOrg confirms it exists), and the project is attributed to the acting
- * admin. `mergeParams` so the `:orgId` from the platform mount reaches the controller.
+ * The admin counterpart of the customer routes: same body schemas and services, but access is
+ * by platform membership (loadPlatformMembership), the org comes from the path (loadTargetOrg
+ * confirms it exists), and writes are attributed to the acting platform org + member.
+ * `mergeParams` so `:orgId`/`:projectId` reach the controllers.
  */
 export const platformAssemblyRoutes = Router({ mergeParams: true });
 
@@ -24,4 +35,19 @@ platformAssemblyRoutes.post(
   '/projects',
   validateBody(createAssemblyProjectSchema),
   assemblyController.createProjectForOrg,
+);
+
+platformAssemblyRoutes.post(
+  '/projects/:projectId/quotes',
+  validateBody(addAssemblyQuoteSchema),
+  assemblyQuotesController.addOffer,
+);
+
+// Forwarding a team member's offer to the client is an org-admin decision, so gate it to the
+// platform org's admins/owners (loadPlatformMembership already set the role).
+platformAssemblyRoutes.put(
+  '/projects/:projectId/quotes/forward',
+  requireRole('owner'),
+  validateBody(forwardAssemblyQuoteSchema),
+  assemblyQuotesController.forwardOffer,
 );

@@ -18,6 +18,15 @@ export const organizations = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     slug: text('slug').notNull().unique(), // normalized name; signup dedupe key
+    // Company-profile metadata — all optional, filled in after signup. Free text
+    // (including annualTurnover, which the UI presents as a range label like
+    // "25-100Cr", and legalEntity, a type such as "Pvt Ltd"); no enum on the DB so
+    // the picklists can change without a migration.
+    legalEntity: text('legal_entity'),
+    industry: text('industry'),
+    website: text('website'),
+    description: text('description'),
+    annualTurnover: text('annual_turnover'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

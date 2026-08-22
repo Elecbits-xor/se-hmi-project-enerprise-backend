@@ -1,6 +1,23 @@
 import { Router } from 'express';
+import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
+import {
+  invitationOwnerRoutes,
+  invitationPublicRoutes,
+} from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
+import { membersRoutes } from '../../features/members/index.js';
+import {
+  vendorCustomerInviteRoutes,
+  vendorIncomingInviteRoutes,
+} from '../../features/org-invites/index.js';
+import {
+  enableCustomerFaceRoutes,
+  orgCreateRoutes,
+  orgProfileRoutes,
+} from '../../features/organizations/index.js';
+import { vendorCustomerRoutes } from '../../features/relationships/index.js';
+import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -27,5 +44,43 @@ vendorRoutes.use(withPortal('vendor'));
 
 // --- Account-level: no org in context yet -----------------------------------
 vendorRoutes.use('/auth', authRoutes);
+// Public, token-based invitation acceptance (the invitee has no membership yet). Which face
+// they join is decided here by the tree (portalOf -> 'vendor'), since the invite records none.
+vendorRoutes.use('/invitations', invitationPublicRoutes);
 // Scoped by the bound portal, so this answers with the caller's vendor faces only.
 vendorRoutes.use('/me', meRoutes);
+// Create a new org (account-level: POST /orgs). Owner face = vendor here.
+vendorRoutes.use('/orgs', orgCreateRoutes);
+
+// --- Org-scoped (the vendor's OWN org). Only vendor-specific features mount here — NOT the
+// customer project tables (those are org_id-scoped and would leak across faces, docs/14 D6).
+// Assembly quoting is vendor-specific: the vendor acts as quoted_by_org on a customer project
+// it was given the id for. `loadMembership` (per feature router) proves the vendor face.
+const orgScoped = Router({ mergeParams: true });
+orgScoped.use('/assembly', vendorAssemblyRoutes);
+// The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
+// membership portalType (vendor here via loadMembership), so it lists the vendor face only.
+orgScoped.use('/members', membersRoutes);
+// A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
+orgScoped.use(enableCustomerFaceRoutes);
+// Partner invites this org sends — the mirror of the customer tree's /vendor-invites, sharing
+// its controller. The portal bound above is what makes this side invite a CUSTOMER, so the
+// two trees stay separate endpoints without a branch in a handler (features/org-invites).
+orgScoped.use('/customer-invites', vendorCustomerInviteRoutes);
+// Invites a member routed to THIS org, awaiting an owner. Our org was invited as a vendor, so
+// the counterparty is the customer we'd gain.
+orgScoped.use('/incoming-invites', vendorIncomingInviteRoutes);
+// The customers sourcing from this vendor — the same org_relationships rows the customer tree
+// reads as its vendor list, from the other end.
+orgScoped.use('/customers', vendorCustomerRoutes);
+// The vendor's own profile (create/read) — the sectioned vendor_profiles row + its service
+// offerings. Owner-only to create; any vendor member can read.
+orgScoped.use('/profile', vendorProfileRoutes);
+// Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
+// is the public /invitations tree above.
+orgScoped.use('/invitations', invitationOwnerRoutes);
+// The org profile (Company tab) IS the org resource, answering at the org root
+// (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
+// it doesn't shadow the feature subpaths above.
+orgScoped.use(orgProfileRoutes);
+vendorRoutes.use('/orgs/:orgId', orgScoped);

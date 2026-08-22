@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { AddressType } from '../../shared/constants/constants.js';
 import { toAddressDto, toBillingProfileDto } from './billing.dto.js';
 import type { BillingRepository } from './billing.repository.js';
 import type {
@@ -49,9 +50,17 @@ export const createBillingService = (deps: { repo: BillingRepository }) => {
   };
 
   const deleteBillingProfile = async (orgId: string, id: string): Promise<void> => {
-    if (!(await repo.deleteBillingProfile(orgId, id))) {
+    const outcome = await repo.deleteBillingProfile(orgId, id);
+    if ('ok' in outcome) return;
+    if (outcome.reason === 'not_found')
       throw createError(404, 'Billing profile not found');
-    }
+    // The default is protected: an org must always keep a default billing profile,
+    // so a client has to promote another one first.
+    throw createError(
+      409,
+      'Cannot delete the default billing profile; set another profile as default first',
+      { code: 'DEFAULT_BILLING_PROFILE_DELETE' },
+    );
   };
 
   // --- Shipping addresses ---------------------------------------------------
@@ -59,13 +68,18 @@ export const createBillingService = (deps: { repo: BillingRepository }) => {
   const createAddress = async (
     orgId: string,
     input: CreateAddressInput,
-  ): Promise<AddressDto> => toAddressDto(await repo.createAddress(orgId, input));
+  ): Promise<AddressDto> =>
+    // The repo enforces one-registered-address-per-org (advisory lock + check) and throws
+    // 409 REGISTERED_ADDRESS_EXISTS itself; a plain shipping insert just returns.
+    toAddressDto(await repo.createAddress(orgId, input));
 
-  const listAddresses = async (orgId: string): Promise<AddressDto[]> =>
-    (await repo.listAddresses(orgId)).map(toAddressDto);
+  const listAddresses = async (
+    orgId: string,
+    type?: AddressType,
+  ): Promise<AddressDto[]> => (await repo.listAddresses(orgId, type)).map(toAddressDto);
 
   const getAddress = async (orgId: string, id: string): Promise<AddressDto> => {
-    const row = await repo.findShippingAddress(orgId, id);
+    const row = await repo.findAddress(orgId, id);
     if (!row) throw createError(404, 'Address not found');
     return toAddressDto(row);
   };
@@ -81,9 +95,16 @@ export const createBillingService = (deps: { repo: BillingRepository }) => {
   };
 
   const deleteAddress = async (orgId: string, id: string): Promise<void> => {
-    if (!(await repo.deleteAddress(orgId, id))) {
-      throw createError(404, 'Address not found');
-    }
+    const outcome = await repo.deleteAddress(orgId, id);
+    if ('ok' in outcome) return;
+    if (outcome.reason === 'not_found') throw createError(404, 'Address not found');
+    // The default is protected (either type): an org must always keep a default address
+    // of the kind it has, so a client has to promote another one first.
+    throw createError(
+      409,
+      'Cannot delete the default address; set another address as default first',
+      { code: 'DEFAULT_ADDRESS_DELETE' },
+    );
   };
 
   return {

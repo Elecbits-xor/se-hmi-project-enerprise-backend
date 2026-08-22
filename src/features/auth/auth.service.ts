@@ -10,12 +10,20 @@ import {
   cognitoResendConfirmationCode,
   cognitoSignUp,
 } from '../../shared/cognito.js';
+import type { AuthenticationResultType } from '@aws-sdk/client-cognito-identity-provider';
 import type { PortalType } from '../../shared/constants/constants.js';
+import { slugify } from '../../shared/helpers/helpers.js';
 import type { AuthRepository } from './auth.repository.js';
-import type { AuthTokens, SignupResult } from './auth.types.js';
+import type {
+  AuthTokens,
+  EmailLookupResult,
+  LoginResult,
+  SignupResult,
+} from './auth.types.js';
 import type {
   ChangePasswordInput,
   ConfirmInput,
+  EmailLookupInput,
   ForgotPasswordInput,
   LoginInput,
   RefreshInput,
@@ -24,13 +32,14 @@ import type {
   SignupInput,
 } from './auth.schema.js';
 
-/** Normalise an organization name into its unique slug (lowercase, hyphenated). */
-const slugify = (name: string): string =>
-  name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+/** Shape Cognito's auth result into our token response (shared by login + refresh). */
+const toAuthTokens = (r: AuthenticationResultType): AuthTokens => ({
+  accessToken: r.AccessToken ?? '',
+  idToken: r.IdToken ?? '',
+  refreshToken: r.RefreshToken,
+  expiresIn: r.ExpiresIn ?? 0,
+  tokenType: r.TokenType ?? 'Bearer',
+});
 
 /**
  * Auth business logic. Cognito is the identity provider (via src/shared/cognito);
@@ -122,16 +131,36 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     });
   };
 
-  /** Exchange email/password for Cognito tokens. */
-  const login = async (input: LoginInput): Promise<AuthTokens> => {
+  /**
+   * Exchange email/password for Cognito tokens — unless the account has TOTP MFA
+   * on, in which case the password was accepted but the caller must still finish
+   * with a one-time code. That case returns the MFA challenge (not tokens); the
+   * client completes it via `mfa/challenge`. The `mfaRequired` flag is the
+   * discriminant the controller/serializer and the client both switch on.
+   */
+  const login = async (input: LoginInput): Promise<LoginResult> => {
     const r = await cognitoLogin(input.email, input.password);
-    return {
-      accessToken: r.AccessToken ?? '',
-      idToken: r.IdToken ?? '',
-      refreshToken: r.RefreshToken,
-      expiresIn: r.ExpiresIn ?? 0,
-      tokenType: r.TokenType ?? 'Bearer',
-    };
+    if (r.status === 'mfaRequired') {
+      return { mfaRequired: true, session: r.session, email: input.email };
+    }
+    return toAuthTokens(r.tokens);
+  };
+
+  /**
+   * Which portals an email can sign in through, asked before there is a session.
+   *
+   * An unknown email is a 200 with an empty array, not a 404: the caller is
+   * unauthenticated, and "no such account" and "an account with no memberships"
+   * are the same answer as far as a sign-in page is concerned. It still reveals
+   * that *something* exists for an email that has memberships — unavoidable for a
+   * pre-login portal chooser — so this route wants a rate limit in front of it.
+   *
+   * At most three entries (one per portal) however many orgs the email belongs to;
+   * resolving org and role within a portal is `/me`'s job once a token exists.
+   */
+  const lookupEmail = async (input: EmailLookupInput): Promise<EmailLookupResult> => {
+    const portalTypes = await repo.findPortalTypesByEmail(input.email);
+    return { email: input.email, portalTypes };
   };
 
   /**
@@ -148,13 +177,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     if (!cognitoSub) throw createError(401, 'Invalid or expired refresh token');
 
     const r = await cognitoRefresh(input.refreshToken, cognitoSub);
-    return {
-      accessToken: r.AccessToken ?? '',
-      idToken: r.IdToken ?? '',
-      refreshToken: r.RefreshToken,
-      expiresIn: r.ExpiresIn ?? 0,
-      tokenType: r.TokenType ?? 'Bearer',
-    };
+    return toAuthTokens(r);
   };
 
   /** Global sign-out: revoke the caller's refresh tokens via their access token. */
@@ -181,6 +204,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     forgotPassword,
     resetPassword,
     login,
+    lookupEmail,
     refresh,
     logout,
     changePassword,

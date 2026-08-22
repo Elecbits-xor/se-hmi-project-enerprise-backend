@@ -12,6 +12,8 @@ import {
   LINE_TYPES,
   NUMBER_SEQUENCE_KINDS,
   OFFER_FLAGS,
+  ORG_INVITE_ROLES,
+  ORG_INVITE_STATUSES,
   OFFER_REASONS,
   OFFER_SOURCES,
   ORDER_STATUSES,
@@ -24,6 +26,8 @@ import {
   RELATIONSHIP_STATUSES,
   ROLES,
   SERVICE_TYPES,
+  SUBMISSION_KINDS,
+  SUBMISSION_STATUSES,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -37,6 +41,8 @@ export const roleType = pgEnum('role_type', ROLES);
 export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
+export const orgInviteRole = pgEnum('org_invite_role', ORG_INVITE_ROLES);
+export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
@@ -62,3 +68,7 @@ export const serviceType = pgEnum('service_type', SERVICE_TYPES);
 // --- end PHASE 2 ---
 export const addressType = pgEnum('address_type', ADDRESS_TYPES);
 export const numberSequenceKind = pgEnum('number_sequence_kind', NUMBER_SEQUENCE_KINDS);
+
+// --- Submissions (consult / feedback) ---
+export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
+export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);

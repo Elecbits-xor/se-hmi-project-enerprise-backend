@@ -60,24 +60,26 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
     await sendEmail({ to: email, subject, html, text });
   };
 
-  /** Owner creates an invitation and emails the link. */
+  /** Owner creates an invitation and emails the link. `portalType` is the inviting owner's
+   *  face — it's stored on the invite so acceptance joins that face, not whichever tree the
+   *  invitee happens to accept on. */
   const create = async (
     input: CreateInvitationInput,
-    ctx: { orgId: string; invitedByMembershipId: string },
+    ctx: { orgId: string; invitedByMembershipId: string; portalType: PortalType },
   ): Promise<Invitation> => {
-    if (await repo.isMember(ctx.orgId, input.email)) {
+    if (await repo.isMember(ctx.orgId, input.email, ctx.portalType)) {
       throw createError(409, 'This person is already a member of the organization', {
         code: 'ALREADY_MEMBER',
       });
     }
-    // Re-inviting replaces any outstanding pending invite (partial-unique index).
-    await repo.revokePending(ctx.orgId, input.email);
-
+    // Re-inviting replaces any outstanding pending invite on this face; the revoke + insert
+    // are atomic and retried on a unique-violation race (see insertReplacingPending).
     const rawToken = randomBytes(32).toString('base64url');
-    const invitation = await repo.insert({
+    const invitation = await repo.insertReplacingPending({
       orgId: ctx.orgId,
       email: input.email,
       role: input.role,
+      portalType: ctx.portalType,
       tokenHash: hashToken(rawToken),
       invitedByMembershipId: ctx.invitedByMembershipId,
       expiresAt: new Date(Date.now() + env.inviteExpiryDays * DAY_MS),
@@ -95,11 +97,15 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
     return toInvitation(invitation);
   };
 
-  const list = async (orgId: string): Promise<Invitation[]> =>
-    (await repo.listByOrg(orgId)).map(toInvitation);
+  const list = async (orgId: string, portalType: PortalType): Promise<Invitation[]> =>
+    (await repo.listByOrg(orgId, portalType)).map(toInvitation);
 
-  const revoke = async (orgId: string, id: string): Promise<Invitation> => {
-    const revoked = await repo.revokeById(orgId, id);
+  const revoke = async (
+    orgId: string,
+    id: string,
+    portalType: PortalType,
+  ): Promise<Invitation> => {
+    const revoked = await repo.revokeById(orgId, id, portalType);
     if (!revoked) throw createError(404, 'Pending invitation not found');
     return toInvitation(revoked);
   };
@@ -115,6 +121,7 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
       orgName: org?.name ?? '',
       email: inv.email,
       role: inv.role,
+      portalType: inv.portalType,
       status: inv.status,
       expiresAt: inv.expiresAt.toISOString(),
       expired,
@@ -124,20 +131,18 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
   };
 
   /**
-   * Existing, authenticated user accepts. Their email must match the invite.
-   * `portalType` is the tree it arrived on — the invitation records none, so this
-   * decides which face they join.
+   * Existing, authenticated user accepts. Their email must match the invite. The face they
+   * join comes from the invitation's own `portal_type`, not the tree this arrived on.
    */
   const acceptExisting = async (
     token: string,
     authUser: { userId: string; email: string },
-    portalType: PortalType,
   ): Promise<InvitationAcceptResult> => {
     const inv = requireUsable(await repo.findByTokenHash(hashToken(token)));
     if (authUser.email.toLowerCase() !== inv.email.toLowerCase()) {
       throw createError(403, 'This invitation was sent to a different email address');
     }
-    await repo.acceptExisting({ invitation: inv, userId: authUser.userId, portalType });
+    await repo.acceptExisting({ invitation: inv, userId: authUser.userId });
     return { orgId: inv.orgId, role: inv.role, joined: true };
   };
 
@@ -167,17 +172,16 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
     return { email: inv.email, codeSent: true };
   };
 
-  /** New user: confirm the code, verify the email, and join the org. */
+  /** New user: confirm the code, verify the email, and join the org (on the invite's face). */
   const confirm = async (
     token: string,
     input: InvitationConfirmInput,
-    portalType: PortalType,
   ): Promise<InvitationAcceptResult> => {
     const inv = requireUsable(await repo.findByTokenHash(hashToken(token)));
     await cognitoConfirmSignUp(inv.email, input.code);
     const user = await repo.findUserByEmail(inv.email);
     if (!user) throw createError(400, 'Complete signup before confirming');
-    await repo.confirmNewUser({ invitation: inv, userId: user.id, portalType });
+    await repo.confirmNewUser({ invitation: inv, userId: user.id });
     return { orgId: inv.orgId, role: inv.role, joined: true };
   };
 

@@ -1,11 +1,23 @@
 import { asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { organizations } from '../../db/schema/index.js';
+import { memberships, organizations, orgRelationships } from '../../db/schema/index.js';
+import {
+  ELECBITS_ORG_SLUG,
+  type PortalType,
+  type Role,
+} from '../../shared/constants/constants.js';
+import type { UpdateOrgProfileInput } from './organizations.schema.js';
+
+/** The result of enabling a second face — the new membership, or that it already exists. */
+export type EnableFaceOutcome =
+  | { ok: true; membership: { membershipId: string; portalType: PortalType; role: Role } }
+  | { reason: 'exists' };
 
 /**
- * Organizations data access for the PLATFORM portal. Deliberately NOT org-scoped: this is
- * the audited god-mode path (list every tenant), reachable only behind
- * `loadPlatformMembership`. The only place the organizations table is read cross-tenant.
+ * The only place the organizations table is written or read. Serves two callers: the
+ * platform god-mode list (cross-tenant, behind `loadPlatformMembership`) and a customer's
+ * own-org profile read/update (scoped by the caller's `orgId` from `loadMembership`).
  */
 export type OrganizationRow = typeof organizations.$inferSelect;
 
@@ -24,6 +36,106 @@ export const createOrganizationsRepository = (db: DbClient) => ({
       .where(eq(organizations.id, id))
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * Create an organization for an EXISTING user and make them its owner on the given portal —
+   * the provisioning half of signup, minus the Cognito step (the account already exists). All
+   * in one transaction. Customer orgs auto-connect to elecbits as their default vendor, exactly
+   * as signup does, so the invariant holds however an org is created. A slug clash → 409.
+   */
+  createOrg: async (input: {
+    userId: string;
+    name: string;
+    slug: string;
+    portalType: PortalType;
+  }): Promise<OrganizationRow> =>
+    db.transaction(async (tx) => {
+      const [org] = await tx.orm
+        .insert(organizations)
+        .values({ name: input.name, slug: input.slug })
+        .onConflictDoNothing({ target: organizations.slug })
+        .returning();
+      if (!org) {
+        throw createError(409, 'An organization with this name already exists', {
+          code: 'ORG_EXISTS',
+        });
+      }
+
+      await tx.orm.insert(memberships).values({
+        userId: input.userId,
+        orgId: org.id,
+        portalType: input.portalType,
+        role: 'owner',
+      });
+
+      // Customer orgs are auto-connected to elecbits (the platform vendor); vendor orgs aren't.
+      if (input.portalType === 'customer') {
+        const [elecbits] = await tx.orm
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+          .limit(1);
+        if (elecbits && elecbits.id !== org.id) {
+          await tx.orm
+            .insert(orgRelationships)
+            .values({ customerOrgId: org.id, vendorOrgId: elecbits.id, status: 'active' })
+            .onConflictDoNothing({
+              target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
+            });
+        }
+      }
+      return org;
+    }),
+
+  /**
+   * Add an OWNER membership on `portalType` for `userId` in the org — enabling a second face
+   * on an org they already own (two-faced org). Race-safe via the `(user, org, portal_type)`
+   * unique index: `onConflictDoNothing` returns no row when the face already exists, which the
+   * caller maps to a 409. Ownership of the caller's CURRENT face is proven by the route.
+   */
+  enableFace: async (
+    userId: string,
+    orgId: string,
+    portalType: PortalType,
+  ): Promise<EnableFaceOutcome> => {
+    const [row] = await db.orm
+      .insert(memberships)
+      .values({ userId, orgId, portalType, role: 'owner' })
+      .onConflictDoNothing({
+        target: [memberships.userId, memberships.orgId, memberships.portalType],
+      })
+      .returning({
+        membershipId: memberships.id,
+        portalType: memberships.portalType,
+        role: memberships.role,
+      });
+    if (!row) return { reason: 'exists' };
+    return { ok: true, membership: row };
+  },
+
+  /** The full org row for the caller's own-org profile. */
+  findProfile: async (id: string): Promise<OrganizationRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, id))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Update the caller's own-org profile fields. `id` is the caller's orgId (from their
+   *  membership), so the WHERE is the tenant scope — a caller can only touch their own org. */
+  updateProfile: async (
+    id: string,
+    patch: UpdateOrgProfileInput,
+  ): Promise<OrganizationRow | undefined> => {
+    const [row] = await db.orm
+      .update(organizations)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(organizations.id, id))
+      .returning();
+    return row;
   },
 
   /**
