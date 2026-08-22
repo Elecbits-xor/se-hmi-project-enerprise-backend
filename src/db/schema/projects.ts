@@ -210,9 +210,12 @@ export const fabProjects = pgTable(
     testingQualityAndIdentification: jsonb(
       'testing_quality_and_identification',
     ).notNull(),
+
     electricalAndSurface: jsonb('electrical_and_surface').notNull(),
+
     // Nullable — see the header. Absent, not empty, for the materials that lack them.
     edgeAndMechanical: jsonb('edge_and_mechanical'),
+
     viasAndDrill: jsonb('vias_and_drill'),
 
     packagingAndHandling: jsonb('packaging_and_handling').notNull(),
@@ -227,6 +230,11 @@ export const fabProjects = pgTable(
       foreignColumns: [projects.id, projects.orgId],
       name: 'fab_projects_project_fk',
     }).onDelete('cascade'),
+    // Redundant as a key — `id` is unique on its own — and that is the point: the quote
+    // tables keep their own copy of org_id and point a COMPOSITE FK at this pair, so a quote
+    // can neither claim an owner the project doesn't have nor attach to a project of another
+    // kind. Mirrors uq_assembly_projects_id_org.
+    unique('uq_fab_projects_id_org').on(t.id, t.orgId),
     index('idx_fab_projects_org').on(t.orgId),
     // The dashboard's "FR-4 boards in this org" filter; also serves plain org lookups.
     index('idx_fab_projects_org_material').on(t.orgId, t.baseMaterial),

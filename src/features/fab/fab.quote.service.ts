@@ -96,11 +96,18 @@ export const createFabQuoteService = (deps: {
     ctx: { projectId: string; orgId: string },
   ): Promise<NewFabVendorQuote> => {
     const base = {
+      // project + org denormalized onto every row: the composite FK to fab_projects is
+      // what makes the pair unfalsifiable, so both must be present from the first insert.
+      projectId: ctx.projectId,
       orgId: ctx.orgId,
       source: 'jlcpcb',
       quotedByOrgId: null,
       submittedByMembershipId: null,
-    } satisfies Partial<NewFabVendorQuote> & { source: string; orgId: string };
+    } satisfies Partial<NewFabVendorQuote> & {
+      projectId: string;
+      source: string;
+      orgId: string;
+    };
 
     if (!isJlcpcbConfigured()) {
       log.warn({ projectId: ctx.projectId }, 'JLCPCB credentials absent; skipping quote');

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -14,13 +15,18 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { memberships, organizations } from './identity.js';
-import { projects } from './projects.js';
+import { fabProjects } from './projects.js';
 
 /**
  * Pricing for a fabrication project: one quote RUN, and one row per source that was
  * asked. The pair mirrors `bom_quote_lines` / `bom_quote_offers` in quotes.ts, which
  * is this repo's established answer to "several candidate prices, one chosen, keep the
  * losers and the failures".
+ *
+ * Both tables denormalize the CUSTOMER `project_id` + `org_id` and composite-FK them to
+ * `fab_projects (id, org_id)`, exactly as the assembly quote tables do: the tenant becomes
+ * unfalsifiable, AND a fab quote can only ever attach to a fab project. Pointing at the
+ * `projects` supertype instead would have allowed a fab quote onto an assembly project.
  *
  * There is deliberately no fab equivalent of `supplier_offers` (the TTL price cache).
  * That cache earns its place because its key — (component, source) — recurs across
@@ -56,16 +62,11 @@ export const fabQuotes = pgTable(
   'fab_quotes',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    // The supertype, not fab_projects — same choice as bom_line_items.project_id: the
-    // quote belongs to a project, and nothing here needs to know which kind it is.
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    // The CUSTOMER org. Denormalized for tenant-scoped reads without joining up through
-    // the project. NOT the vendor — that is fab_vendor_quotes.quoted_by_org_id.
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    // The CUSTOMER org (project owner), denormalized for tenant-scoped reads without
+    // joining up through the project. NOT the vendor — that is
+    // fab_vendor_quotes.quoted_by_org_id. Kept honest by the composite FK below.
+    orgId: uuid('org_id').notNull(),
 
     // The quote reflected to the customer. Circular FK -> fab_vendor_quotes.id; set null
     // so deleting a vendor row clears the pick rather than blocking it. One FK instead of
@@ -87,6 +88,11 @@ export const fabQuotes = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [fabProjects.id, fabProjects.orgId],
+      name: 'fab_quotes_project_fk',
+    }).onDelete('cascade'),
     index('idx_fab_quotes_org').on(t.orgId),
     // The GET path: newest quote for a project. Both keys descending so the index
     // serves the ORDER BY directly; id breaks a same-millisecond tie.
@@ -113,10 +119,10 @@ export const fabVendorQuotes = pgTable(
     quoteId: uuid('quote_id')
       .notNull()
       .references((): AnyPgColumn => fabQuotes.id, { onDelete: 'cascade' }),
+
+    projectId: uuid('project_id').notNull(), // denormalized (customer project)
     // The CUSTOMER org again (tenant scope) — see the two-orgs note below.
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id').notNull(),
 
     // jlcpcb | nextpcb | pcbway | vendor. TEXT, not a pg enum, for the same reason as
     // supplier_offers.source: a new provider should be a data change plus a mapper.
@@ -173,6 +179,11 @@ export const fabVendorQuotes = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [fabProjects.id, fabProjects.orgId],
+      name: 'fab_vendor_quotes_project_fk',
+    }).onDelete('cascade'),
     index('idx_fab_vendor_quotes_quote').on(t.quoteId),
     index('idx_fab_vendor_quotes_org').on(t.orgId),
     index('idx_fab_vendor_quotes_quoted_by_org').on(t.quotedByOrgId),
