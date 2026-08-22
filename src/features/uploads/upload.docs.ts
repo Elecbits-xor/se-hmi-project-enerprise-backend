@@ -1,6 +1,7 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
+import { ORG_FACES } from '../../shared/constants/constants.js';
 import { UPLOAD_TYPES } from './upload.config.js';
 import {
   deleteFilesSchema,
@@ -50,37 +51,46 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
     }),
   });
 
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/orgs/{orgId}/uploads/{fileType}',
-    tags: ['Uploads'],
-    summary: `Upload one or more files of a given type (${UPLOAD_TYPES.join(', ')})`,
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({
-        orgId: z.string().uuid(),
-        fileType: z.string(),
-      }),
-      body: {
-        required: true,
-        content: { 'multipart/form-data': { schema: filesForm } },
+  // One arm per tree this router is mounted on. Generated rather than written out, so a
+  // future mount cannot end up live but undocumented — which is what happened when the
+  // vendor tree was added and only the customer path was registered here.
+  for (const face of ORG_FACES) {
+    registry.registerPath({
+      method: 'post',
+      path: `/${face}/orgs/{orgId}/uploads/{fileType}`,
+      tags: ['Uploads'],
+      summary: `Upload one or more files of a given type (${UPLOAD_TYPES.join(', ')})`,
+      description:
+        'The file is filed under the face of the tree it arrived through, and every later ' +
+        'read is scoped by that — so a two-faced org keeps its two sides apart, and neither ' +
+        "can reach or delete the other's files. Nothing in the request can change it.",
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({
+          orgId: z.string().uuid(),
+          fileType: z.string(),
+        }),
+        body: {
+          required: true,
+          content: { 'multipart/form-data': { schema: filesForm } },
+        },
       },
-    },
-    responses: {
-      201: jsonResponse(
-        'Uploaded (per-file result varies by type)',
-        uploadResponseSchema,
-      ),
-      400: errorResponse('No files, unsupported extension/type, or too many files'),
-      401: errorResponse('Not authenticated'),
-      403: errorResponse('Not a member of the organization'),
-      404: errorResponse('Unknown file type'),
-      413: errorResponse('A file exceeds the size limit'),
-      422: errorResponse('A file is empty or invalid'),
-      500: errorResponse('Uploads not configured (S3_BUCKET missing)'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
+      responses: {
+        201: jsonResponse(
+          'Uploaded (per-file result varies by type)',
+          uploadResponseSchema,
+        ),
+        400: errorResponse('No files, unsupported extension/type, or too many files'),
+        401: errorResponse('Not authenticated'),
+        403: errorResponse('Not a member of the organization'),
+        404: errorResponse('Unknown file type'),
+        413: errorResponse('A file exceeds the size limit'),
+        422: errorResponse('A file is empty or invalid'),
+        500: errorResponse('Uploads not configured (S3_BUCKET missing)'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+  }
 
   // Platform (god-mode): an admin uploads files FOR the customer org in the path.
   registry.registerPath({
@@ -115,26 +125,33 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
-  registry.registerPath({
-    method: 'delete',
-    path: '/customer/orgs/{orgId}/uploads/{fileType}',
-    tags: ['Uploads'],
-    summary: 'Delete files by their S3 keys (batch)',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ orgId: z.string().uuid(), fileType: z.string() }),
-      body: jsonBody(deleteFilesSchema),
-    },
-    responses: {
-      204: { description: 'Deleted' },
-      400: errorResponse('Validation error'),
-      401: errorResponse('Not authenticated'),
-      403: errorResponse('Not a member, or a key outside this organization'),
-      404: errorResponse('Unknown file type'),
-      500: errorResponse('Uploads not configured (S3_BUCKET missing)'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
+  for (const face of ORG_FACES) {
+    registry.registerPath({
+      method: 'delete',
+      path: `/${face}/orgs/{orgId}/uploads/{fileType}`,
+      tags: ['Uploads'],
+      summary: 'Delete files by their S3 keys (batch)',
+      description:
+        "Bounded by the org AND this face: a key belonging to the org's other side matches " +
+        'nothing and is skipped, so neither the record nor the stored object is touched. A ' +
+        'key that matches nothing for any reason — already deleted, mistyped — is skipped ' +
+        'the same way, which keeps the call idempotent rather than erroring.',
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({ orgId: z.string().uuid(), fileType: z.string() }),
+        body: jsonBody(deleteFilesSchema),
+      },
+      responses: {
+        204: { description: 'Deleted (keys that matched nothing are skipped)' },
+        400: errorResponse('Validation error'),
+        401: errorResponse('Not authenticated'),
+        403: errorResponse('Not a member, or a key outside this organization'),
+        404: errorResponse('Unknown file type'),
+        500: errorResponse('Uploads not configured (S3_BUCKET missing)'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+  }
 
   // Platform (god-mode): an admin deletes files under the customer org in the path.
   registry.registerPath({
