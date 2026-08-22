@@ -1,5 +1,6 @@
 import { and, desc, eq, ilike, inArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 import {
   assemblyProjects,
   csProjects,
@@ -10,9 +11,14 @@ import {
 
 /**
  * Data access for the general document store — the only place the `documents` table is
- * touched. Org-scoped: every query is bounded by the caller's org id (tenant isolation),
- * and the project link is guarded further by the table's composite FK, so a document can
- * never be attached to another org's project even if a service forgot to check.
+ * touched. Every read is bounded by (org_id, portal_type): the org is tenant isolation, the
+ * face keeps one company's two sides apart, so a vendor-side member cannot reach the
+ * customer side's files or the reverse. The project link is guarded further by the table's
+ * composite FK, so a document can never be attached to another org's project even if a
+ * service forgot to check.
+ *
+ * Every function that reads or deletes takes the caller's face; there is deliberately no
+ * default, so a new query has to state which side it is acting on.
  */
 
 /** The raw table row — what `insert` returns (used only for its id). */
@@ -35,6 +41,7 @@ export type DocumentRow = DocumentInsertRow & {
 const documentSelection = {
   id: documents.id,
   orgId: documents.orgId,
+  portalType: documents.portalType,
   projectId: documents.projectId,
   uploadedByMembershipId: documents.uploadedByMembershipId,
   filename: documents.filename,
@@ -68,6 +75,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
    */
   list: async (opts: {
     orgId: string;
+    portalType: PortalType;
     projectId?: string;
     kind?: string;
     search?: string;
@@ -76,6 +84,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
   }): Promise<{ rows: DocumentRow[]; total: number }> => {
     const scope = and(
       eq(documents.orgId, opts.orgId),
+      eq(documents.portalType, opts.portalType),
       opts.projectId ? eq(documents.projectId, opts.projectId) : undefined,
       opts.kind ? eq(documents.kind, opts.kind) : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
@@ -100,9 +109,14 @@ export const createDocumentsRepository = (db: DbClient) => ({
     return { rows, total };
   },
 
-  /** One document scoped to its org (tenant isolation on read), enriched with project +
-   *  uploader names for the response. */
-  findById: async (orgId: string, id: string): Promise<DocumentRow | undefined> => {
+  /** One document scoped to its org AND face, enriched with project + uploader names for
+   *  the response. A document belonging to the org's other face reads as absent, so the
+   *  caller 404s rather than learning it exists. */
+  findById: async (
+    orgId: string,
+    portalType: PortalType,
+    id: string,
+  ): Promise<DocumentRow | undefined> => {
     const rows = await db.orm
       .select(documentSelection)
       .from(documents)
@@ -110,19 +124,50 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documents.projectId))
       .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
-      .where(and(eq(documents.id, id), eq(documents.orgId, orgId)))
+      .where(
+        and(
+          eq(documents.id, id),
+          eq(documents.orgId, orgId),
+          eq(documents.portalType, portalType),
+        ),
+      )
       .limit(1);
     return rows[0];
   },
 
-  /** Delete rows for the given S3 keys, scoped to the org. Mirrors the typed file tables'
-   *  `deleteByKeys`, and is what keeps this table in step when a BOM or Gerber is removed
-   *  through the generic upload route. */
-  deleteByKeys: async (orgId: string, keys: string[]): Promise<void> => {
-    if (keys.length === 0) return;
-    await db.orm
+  /**
+   * Delete rows for the given S3 keys, scoped to the org. Mirrors the typed file tables'
+   * `deleteByKeys`, and is what keeps this table in step when a BOM or Gerber is removed
+   * through the generic upload route.
+   *
+   * `portalType` is what stops one side of a two-faced org deleting the other's files by
+   * passing their keys, so the org-scoped routes ALWAYS pass it. It is optional only for
+   * god-mode, which is allowed on both faces: `filekey` is unique, so (org, keys) already
+   * names the exact rows, and demanding a face there would add no precision — only a way to
+   * get it wrong.
+   *
+   * Returns the keys it actually removed, which is the point: the caller uses THAT list to
+   * clean up the typed tables and S3, never the keys it was handed. A key the predicate
+   * rejected therefore reaches nothing downstream — otherwise a vendor could name a
+   * customer's key and, while this row stayed safe, still destroy the object behind it.
+   */
+  deleteByKeys: async (
+    orgId: string,
+    keys: string[],
+    portalType?: PortalType,
+  ): Promise<string[]> => {
+    if (keys.length === 0) return [];
+    const removed = await db.orm
       .delete(documents)
-      .where(and(eq(documents.orgId, orgId), inArray(documents.filekey, keys)));
+      .where(
+        and(
+          eq(documents.orgId, orgId),
+          portalType ? eq(documents.portalType, portalType) : undefined,
+          inArray(documents.filekey, keys),
+        ),
+      )
+      .returning({ filekey: documents.filekey });
+    return removed.map((r) => r.filekey);
   },
 
   /**
@@ -133,6 +178,11 @@ export const createDocumentsRepository = (db: DbClient) => ({
    * keeps its own `project_id`, so without this the document rows would stay unattached and
    * "every document for project X" would quietly omit them. The ids ARE the typed rows'
    * ids — the typed tables are subtypes of this one — so no lookup is needed.
+   *
+   * No face predicate here, unlike the reads: the ids come from typed files just claimed by
+   * a project, and those tables are mounted on the customer tree only, so the rows are
+   * customer-side by construction. Requiring one would push knowledge of portals into the
+   * project repositories for nothing.
    */
   attachToProject: async (
     orgId: string,

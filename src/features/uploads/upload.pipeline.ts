@@ -7,7 +7,7 @@ import { createDocumentsRepository } from '../documents/documents.repository.js'
 import { createDocumentsService } from '../documents/documents.service.js';
 import { UPLOAD_CONFIGS, type UploadConfig, type UploadType } from './upload.config.js';
 import { resolveHandler } from './upload.registry.js';
-import type { UploadContext, UploadedFile } from './upload.types.js';
+import type { DeleteContext, UploadContext, UploadedFile } from './upload.types.js';
 
 /** Keep S3 keys clean and bounded while staying recognisable. */
 const safeName = (name: string): string =>
@@ -90,6 +90,7 @@ export const runUploads = async (
         // First, because it is the supertype: the typed row below reuses this id.
         const documentId = await documentsService(tx).recordUpload({
           orgId: ctx.orgId,
+          portalType: ctx.portalType,
           membershipId: ctx.membershipId,
           projectId: ctx.projectId,
           // A typed upload is labelled with its own type, so `kind` and the key prefix
@@ -131,7 +132,14 @@ export const runUploads = async (
 /**
  * Delete a batch of files by S3 key. Every key must live under this org+type's
  * prefix (`<keyPrefix>/<orgId>/…`) so a caller can only delete their own org's
- * files.
+ * files. On the customer and vendor trees the delete is bounded by the caller's FACE as
+ * well — the key prefix alone can't tell one side of a two-faced org from the other.
+ * God-mode passes no face, since it may act on either and the keys are already exact.
+ *
+ * A key that matches nothing — the other face, already deleted, a typo — is silently
+ * skipped rather than erroring, so the call stays idempotent. One consequence: an S3 object
+ * with no `documents` row can no longer be removed by naming its key. Those are orphans from
+ * a failed upload, harmless and swept separately.
  *
  * Records are removed BEFORE the S3 objects on purpose: if the DB delete fails,
  * nothing is removed from S3 (no row left dangling to a missing object). A later
@@ -142,7 +150,7 @@ export const runDeletes = async (
   db: DbClient,
   fileType: UploadType,
   keys: string[],
-  ctx: UploadContext,
+  ctx: DeleteContext,
 ): Promise<void> => {
   const config = UPLOAD_CONFIGS[fileType];
   const prefix = `${config.keyPrefix}/${ctx.orgId}/`;
@@ -152,10 +160,20 @@ export const runDeletes = async (
     }
   }
 
-  await db.transaction(async (tx) => {
-    await documentsService(tx).removeByKeys(ctx.orgId, keys);
+  // What the caller ASKED to delete is not what gets deleted: `removeByKeys` returns only the
+  // keys that passed (org, face), and everything after works from that list. A key naming the
+  // org's other face therefore drops out here and reaches neither the type's own table nor
+  // S3 — without which the face predicate would guard one row while the object behind it,
+  // and the typed row beside it, were destroyed anyway.
+  const removed = await db.transaction(async (tx) => {
+    const matched = await documentsService(tx).removeByKeys(
+      ctx.orgId,
+      keys,
+      ctx.portalType,
+    );
     const handler = resolveHandler(fileType, tx);
-    if (handler?.remove) await handler.remove(keys, ctx);
+    if (handler?.remove) await handler.remove(matched, ctx);
+    return matched;
   });
-  await deleteObjects(keys);
+  await deleteObjects(removed);
 };

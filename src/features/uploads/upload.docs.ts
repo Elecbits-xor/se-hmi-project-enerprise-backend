@@ -2,7 +2,11 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { UPLOAD_TYPES } from './upload.config.js';
-import { deleteFilesSchema, uploadResponseSchema } from './upload.schema.js';
+import {
+  deleteFilesSchema,
+  orgFaceSchema,
+  uploadResponseSchema,
+} from './upload.schema.js';
 import { MAX_KIND_LENGTH } from './upload.controller.js';
 
 /** OpenAPI registration for the generic upload route. */
@@ -32,6 +36,18 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
           'stored as the label the document list filters on. Free text, no fixed set. ' +
           'Ignored for the typed file types, which are labelled with their own name.',
       }),
+  });
+
+  // The god-mode form: everything the org-scoped one takes, plus the face. Separate schema
+  // rather than an optional field on the shared one, because here it is REQUIRED — platform
+  // staff hold neither face, so there is nothing to infer it from.
+  const platformFilesForm = filesForm.extend({
+    portalType: orgFaceSchema.openapi({
+      description:
+        'Which side of the organization the files belong to. Required: staff act on either ' +
+        'face, and a wrong guess files a document where the org can never see it. Show the ' +
+        'caller a picker when the org holds both faces.',
+    }),
   });
 
   registry.registerPath({
@@ -80,7 +96,7 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
       }),
       body: {
         required: true,
-        content: { 'multipart/form-data': { schema: filesForm } },
+        content: { 'multipart/form-data': { schema: platformFilesForm } },
       },
     },
     responses: {

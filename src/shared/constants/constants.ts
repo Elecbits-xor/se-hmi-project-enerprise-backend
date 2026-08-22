@@ -3,6 +3,19 @@
 export const PORTAL_TYPES = ['customer', 'vendor', 'platform'] as const;
 export type PortalType = (typeof PORTAL_TYPES)[number];
 
+/**
+ * The two faces an ORG can hold. Every portal minus 'platform': the platform is a front door
+ * for staff, not a side of a customer's or vendor's company, so nothing an org owns — a
+ * relationship, an invite, a document — can belong to it.
+ *
+ * Written out rather than filtered from PORTAL_TYPES so it keeps its literal tuple type
+ * (pgEnum and z.enum both need one); `satisfies` is what ties it back, so a value that stops
+ * being a portal type fails to compile here. A NEW portal is deliberately not an org face
+ * until someone says so.
+ */
+export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly PortalType[];
+export type OrgFace = (typeof ORG_FACES)[number];
+
 // Membership roles
 export const ROLES = ['member', 'admin', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -63,8 +76,11 @@ export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 // that lets one org_invites table serve every case: 'vendor' (a customer inviting a
 // supplier, today) or 'customer' (a vendor inviting a buyer, later). Not 'platform' — the
 // platform org isn't invited into relationships.
-export const ORG_INVITE_ROLES = ['customer', 'vendor'] as const;
-export type OrgInviteRole = (typeof ORG_INVITE_ROLES)[number];
+// Same pair as ORG_FACES, aliased rather than restated: what an invited org will BE is a
+// face, so the two can't be allowed to drift. The name stays because `org_invite_role` is
+// what the column and its pgEnum are called.
+export const ORG_INVITE_ROLES = ORG_FACES;
+export type OrgInviteRole = OrgFace;
 
 // The platform org every new org is auto-connected to (as their vendor).
 // Looked up by this slug; if absent, the auto-connection is skipped.
