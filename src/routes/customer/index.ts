@@ -26,6 +26,7 @@ import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
+import { customerRfqRoutes } from '../../features/rfq/index.js';
 import { submissionsRoutes } from '../../features/submissions/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
@@ -69,6 +70,9 @@ orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);
+// Cross-org RFQ sharing: which vendors a project is shared with. Customer tree only — the
+// vendor-facing inbox/view mounts on the vendor tree.
+orgScoped.use('/rfq', customerRfqRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/members', membersRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).

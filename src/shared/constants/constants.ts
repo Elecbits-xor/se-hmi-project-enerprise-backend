@@ -72,6 +72,14 @@ export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
 export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 
+// Where a vendor stands on a project's RFQ (see rfq_recipients): 'pending' — shared with
+// them, awaiting their quote; 'submitted' — they've quoted. The row's existence is what
+// grants the vendor access; the status just tracks quote progress.
+export const RFQ_RECIPIENT_STATUSES = ['pending', 'submitted'] as const;
+export type RfqRecipientStatus = (typeof RFQ_RECIPIENT_STATUSES)[number];
+
+export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
+
 // What an invited org will BE in the relationship the invite forms — the generic direction
 // that lets one org_invites table serve every case: 'vendor' (a customer inviting a
 // supplier, today) or 'customer' (a vendor inviting a buyer, later). Not 'platform' — the

@@ -21,6 +21,7 @@ export * from './pnp.js';
 export * from './projects.js';
 export * from './quotes.js';
 export * from './relationships.js';
+export * from './rfq.js';
 export * from './sequences.js';
 export * from './submissions.js';
 export * from './vendor.js';

@@ -3,6 +3,8 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createFabQuoteRepository } from './fab.quote.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import { createFabRepository } from './fab.repository.js';
 import type { CreateFabProjectInput } from './fab.schema.js';
 import { createFabService } from './fab.service.js';
@@ -17,6 +19,7 @@ const service = (req: Request) =>
     quotes: createFabQuoteService({
       repo: createFabQuoteRepository(req.db),
       log: req.log,
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     }),
   });
 

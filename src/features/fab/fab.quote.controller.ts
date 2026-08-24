@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import { createFabQuoteRepository } from './fab.quote.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
 import type {
@@ -9,9 +11,14 @@ import type {
   SetFabForwardedOfferInput,
 } from './fab.quotes.schema.js';
 
-/** Composition root: build the fab-quote service with a request-scoped repository + logger. */
+/** Composition root: build the fab-quote service with a request-scoped repository + logger, and
+ *  the RFQ service that gates vendor access + tracks submission status. */
 const service = (req: Request) =>
-  createFabQuoteService({ repo: createFabQuoteRepository(req.db), log: req.log });
+  createFabQuoteService({
+    repo: createFabQuoteRepository(req.db),
+    log: req.log,
+    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+  });
 
 /**
  * HTTP layer for fab quotes. Vendor side today: mounted on the vendor tree at

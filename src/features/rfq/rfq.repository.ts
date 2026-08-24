@@ -1,0 +1,306 @@
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import {
+  assemblyProjects,
+  assemblyQuotes,
+  csProjects,
+  fabProjects,
+  fabQuotes,
+  organizations,
+  orgRelationships,
+  projects,
+  rfqRecipients,
+  vendorProfiles,
+} from '../../db/schema/index.js';
+import type { RfqRecipientRow } from '../../db/schema/rfq.js';
+import type {
+  ProjectType,
+  RfqRecipientStatus,
+} from '../../shared/constants/constants.js';
+
+/** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
+ *  (`\` is Postgres's default ILIKE escape char). Same helper the projects list uses. */
+const likePattern = (term: string): string =>
+  `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/** One shared project as the vendor's inbox needs it: the recipient state + the project
+ *  summary (name/description coalesced from its detail table) + the customer org that shared it. */
+export interface RfqInboxRow {
+  recipientId: string;
+  status: RfqRecipientStatus;
+  sharedAt: Date;
+  projectId: string;
+  projectType: ProjectType;
+  name: string;
+  description: string | null;
+  projectCreatedAt: Date;
+  customerOrgId: string;
+  customerOrgName: string;
+}
+
+/**
+ * Data access for RFQ shares (rfq_recipients). Org-scoped on the customer side; the vendor
+ * gate reads a single recipient row by (project, vendor). The only place these rows are
+ * touched.
+ *
+ * "Can I share with this vendor" is two facts, both read here: a LIVE `org_relationships`
+ * link (it's my vendor) AND a verified `vendor_profiles` row (the platform has KYC'd it).
+ */
+
+/** A recipient row joined to its vendor org's name, for the customer's recipient list. */
+export type RfqRecipientWithOrgRow = RfqRecipientRow & { vendorName: string };
+
+export const createRfqRepository = (db: DbClient) => ({
+  /** The shared `projects` row IF it belongs to this org — the share's target check (a clean
+   *  404 instead of a composite-FK violation on insert). Returns the kind too. */
+  findProject: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<{ id: string; type: ProjectType } | undefined> => {
+    const rows = await db.orm
+      .select({ id: projects.id, type: projects.type })
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Whether the project's quote has already been ACCEPTED — which closes its RFQ (no new
+   * vendors). The accepted flag lives on the per-kind quote sheet (`accepted_org_selection_id`),
+   * so this dispatches by project type. Component-sourcing has no such accept model yet, so it
+   * never blocks.
+   */
+  hasAcceptedQuote: async (projectId: string, type: string): Promise<boolean> => {
+    if (type === 'pcb_fabrication') {
+      const rows = await db.orm
+        .select({ id: fabQuotes.id })
+        .from(fabQuotes)
+        .where(
+          and(
+            eq(fabQuotes.projectId, projectId),
+            isNotNull(fabQuotes.acceptedOrgSelectionId),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
+    if (type === 'pcb_assembly') {
+      const rows = await db.orm
+        .select({ id: assemblyQuotes.id })
+        .from(assemblyQuotes)
+        .where(
+          and(
+            eq(assemblyQuotes.projectId, projectId),
+            isNotNull(assemblyQuotes.acceptedOrgSelectionId),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
+    return false;
+  },
+
+  /**
+   * Of the given vendor ids, the ones ELIGIBLE to receive this customer's RFQ: an active
+   * vendor relationship AND a platform-verified vendor profile. Anything the caller passed
+   * that isn't in the result is either not their vendor or not KYC-verified — the service
+   * rejects those. Empty `ids` short-circuits (an empty `inArray` is an invalid query).
+   */
+  filterEligibleVendorIds: async (
+    customerOrgId: string,
+    ids: string[],
+  ): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    const rows = await db.orm
+      .select({ vendorOrgId: orgRelationships.vendorOrgId })
+      .from(orgRelationships)
+      .innerJoin(
+        vendorProfiles,
+        and(
+          eq(vendorProfiles.orgId, orgRelationships.vendorOrgId),
+          eq(vendorProfiles.vendorVerified, true),
+        ),
+      )
+      .where(
+        and(
+          eq(orgRelationships.customerOrgId, customerOrgId),
+          eq(orgRelationships.status, 'active'),
+          inArray(orgRelationships.vendorOrgId, ids),
+        ),
+      );
+    return rows.map((r) => r.vendorOrgId);
+  },
+
+  /** Whether `vendorOrgId` is currently an active vendor of `customerOrgId` — the live half of
+   *  the vendor reply gate (a share can outlive the relationship it was granted under). */
+  isActiveVendor: async (
+    customerOrgId: string,
+    vendorOrgId: string,
+  ): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: orgRelationships.id })
+      .from(orgRelationships)
+      .where(
+        and(
+          eq(orgRelationships.customerOrgId, customerOrgId),
+          eq(orgRelationships.vendorOrgId, vendorOrgId),
+          eq(orgRelationships.status, 'active'),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  },
+
+  /** Set a vendor's recipient status on a project (`pending` <-> `submitted`). Idempotent; a
+   *  no-op if the vendor isn't a recipient (the caller gates that). */
+  setRecipientStatus: async (
+    projectId: string,
+    vendorOrgId: string,
+    status: RfqRecipientStatus,
+  ): Promise<void> => {
+    await db.orm
+      .update(rfqRecipients)
+      .set({ status, updatedAt: new Date() })
+      .where(
+        and(
+          eq(rfqRecipients.projectId, projectId),
+          eq(rfqRecipients.vendorOrgId, vendorOrgId),
+        ),
+      );
+  },
+
+  /** Share the project with these vendors — one row per (project, vendor). A re-send of an
+   *  already-shared vendor is a no-op (keeps its status, e.g. an existing `submitted`), so the
+   *  call is idempotent. `values` is assumed already validated + deduped by the service. */
+  upsertRecipients: async (
+    values: (typeof rfqRecipients.$inferInsert)[],
+  ): Promise<void> => {
+    if (values.length === 0) return;
+    await db.orm
+      .insert(rfqRecipients)
+      .values(values)
+      .onConflictDoNothing({
+        target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+      });
+  },
+
+  /** Every vendor a project has been shared with (customer-scoped), each joined to its org
+   *  name. Newest share first. */
+  listRecipientsByProject: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<RfqRecipientWithOrgRow[]> =>
+    db.orm
+      .select({
+        id: rfqRecipients.id,
+        projectId: rfqRecipients.projectId,
+        orgId: rfqRecipients.orgId,
+        vendorOrgId: rfqRecipients.vendorOrgId,
+        invitedByMembershipId: rfqRecipients.invitedByMembershipId,
+        status: rfqRecipients.status,
+        createdAt: rfqRecipients.createdAt,
+        updatedAt: rfqRecipients.updatedAt,
+        vendorName: organizations.name,
+      })
+      .from(rfqRecipients)
+      .innerJoin(organizations, eq(organizations.id, rfqRecipients.vendorOrgId))
+      .where(and(eq(rfqRecipients.orgId, orgId), eq(rfqRecipients.projectId, projectId)))
+      .orderBy(rfqRecipients.createdAt),
+
+  /** One recipient row by (project, vendor) — the vendor gate's first half ("was I shared
+   *  this project"). Carries the customer `orgId` so the caller can then check the live
+   *  relationship. */
+  findRecipient: async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<RfqRecipientRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(rfqRecipients)
+      .where(
+        and(
+          eq(rfqRecipients.projectId, projectId),
+          eq(rfqRecipients.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * The vendor's RFQ inbox: a page of projects shared WITH this vendor, newest share first
+   * (or oldest with `sort:'asc'`). Anchored on `rfq_recipients` (vendor-scoped), joined to the
+   * `projects` supertype for kind + created-at, to the detail tables for the display
+   * name/description (exactly one is non-null per project, so they coalesce), and to the
+   * customer org that sent it. Optional `status` narrows to pending/submitted; `search`
+   * matches the coalesced name OR description. Returns the total matching the filter too, for
+   * the page envelope.
+   */
+  listInboxForVendor: async (
+    vendorOrgId: string,
+    opts: {
+      status?: RfqRecipientStatus;
+      search?: string;
+      sort: 'asc' | 'desc';
+      limit: number;
+      offset: number;
+    },
+  ): Promise<{ rows: RfqInboxRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
+    // One coalesce per display field across every detail table — a project has exactly one
+    // detail row, so exactly one side is non-null.
+    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`;
+    const description = sql<
+      string | null
+    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description})`;
+
+    const scope = and(
+      eq(rfqRecipients.vendorOrgId, vendorOrgId),
+      opts.status ? eq(rfqRecipients.status, opts.status) : undefined,
+      opts.search
+        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)})`
+        : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          recipientId: rfqRecipients.id,
+          status: rfqRecipients.status,
+          sharedAt: rfqRecipients.createdAt,
+          projectId: projects.id,
+          projectType: projects.type,
+          name,
+          description,
+          projectCreatedAt: projects.createdAt,
+          customerOrgId: organizations.id,
+          customerOrgName: organizations.name,
+        })
+        .from(rfqRecipients)
+        .innerJoin(projects, eq(projects.id, rfqRecipients.projectId))
+        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        // The customer org that shared it (the project's owner).
+        .innerJoin(organizations, eq(organizations.id, projects.orgId))
+        .where(scope)
+        // Newest share first; recipient id as the unique tiebreaker so offset paging can't
+        // skip or duplicate rows.
+        .orderBy(dir(rfqRecipients.createdAt), dir(rfqRecipients.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(rfqRecipients)
+        .innerJoin(projects, eq(projects.id, rfqRecipients.projectId))
+        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .where(scope),
+    ]);
+    return { rows: rows as RfqInboxRow[], total };
+  },
+});
+
+export type RfqRepository = ReturnType<typeof createRfqRepository>;

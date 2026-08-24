@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
+import type { RfqService } from '../rfq/rfq.service.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
 import type { FabQuoteFailureReason } from './fab.constants.js';
 import {
@@ -26,18 +27,19 @@ import { fabQuoteProviders } from './providers/index.js';
 export const createFabQuoteService = (deps: {
   repo: FabQuoteRepository;
   log: Logger;
+  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
 }) => {
-  const { repo, log } = deps;
+  const { repo, log, rfq } = deps;
 
   // --- Vendor-submitted offers (assembly-quote pattern) ---------------------
 
-  /** Resolve the customer org a vendor is quoting from the project id it was given (404 if the
-   *  project doesn't exist). No relationship gate today — visibility gates come later. */
-  const resolveVendorProject = async (projectId: string): Promise<string> => {
-    const project = await repo.findProjectById(projectId);
-    if (!project) throw createError(404, 'Project not found');
-    return project.orgId;
-  };
+  /** Resolve the customer org a vendor is quoting, GATED by the RFQ share: the project must
+   *  have been shared with this vendor AND the relationship still be active (404 if not shared,
+   *  403 if revoked). Returns the customer org id. */
+  const resolveVendorProject = async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<string> => rfq.resolveInvitedVendor(projectId, vendorOrgId);
 
   /** Price a fab offer from its fixed parameters: Σ cost params, then add GST. */
   const priceFabOffer = (b: FabCostBreakdown): { subtotal: number; total: number } => {
@@ -239,7 +241,7 @@ export const createFabQuoteService = (deps: {
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
     input: AddFabQuoteInput,
   ): Promise<FabQuoteOffer> => {
-    const customerOrgId = await resolveVendorProject(ctx.projectId);
+    const customerOrgId = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
     return addOffer(
       {
         customerOrgId,
@@ -266,7 +268,7 @@ export const createFabQuoteService = (deps: {
     },
     input: AddFabQuoteInput,
   ): Promise<FabQuoteOffer> => {
-    const customerOrgId = await resolveVendorProject(ctx.projectId);
+    const customerOrgId = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
 
     const offer = await repo.findOffer(ctx.offerId);
     if (
@@ -315,7 +317,7 @@ export const createFabQuoteService = (deps: {
     vendorOrgId: string;
     projectId: string;
   }): Promise<FabQuoteList> => {
-    await resolveVendorProject(ctx.projectId); // 404 guard; the offer filter scopes by org
+    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId); // gate; the filter scopes by org
     const [offers, selection] = await Promise.all([
       repo.listOffersByOrg(ctx.projectId, ctx.vendorOrgId),
       repo.findOrgSelectionByOrg(ctx.projectId, ctx.vendorOrgId),
@@ -389,13 +391,15 @@ export const createFabQuoteService = (deps: {
     return toFabQuoteOrgSelection(selection);
   };
 
-  /** Vendor entry point for setting/clearing the forwarded offer. */
+  /** Vendor entry point for setting/clearing the forwarded offer. Forwarding an offer is the
+   *  org's decision to SUBMIT its quote to the client, so it flips the RFQ recipient to
+   *  `submitted`; un-forwarding (clearing) reverts it to `pending`. */
   const setForwardedOfferAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
     input: SetFabForwardedOfferInput,
   ): Promise<FabQuoteOrgSelection> => {
-    const customerOrgId = await resolveVendorProject(ctx.projectId);
-    return setForwardedOffer(
+    const customerOrgId = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    const selection = await setForwardedOffer(
       {
         customerOrgId,
         projectId: ctx.projectId,
@@ -404,6 +408,16 @@ export const createFabQuoteService = (deps: {
       },
       input,
     );
+
+    // Forwarding = submitting to the client; clearing withdraws it. Reflect that on the RFQ
+    // recipient status (the customer's inbox / the org's own inbox view).
+    if (input.offerId === null) {
+      await rfq.markPending(ctx.projectId, ctx.vendorOrgId);
+    } else {
+      await rfq.markSubmitted(ctx.projectId, ctx.vendorOrgId);
+    }
+
+    return selection;
   };
 
   /**

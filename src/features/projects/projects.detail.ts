@@ -10,6 +10,8 @@ import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import { createFabQuoteService } from '../fab/fab.quote.service.js';
 import { createFabRepository } from '../fab/fab.repository.js';
 import { createFabService } from '../fab/fab.service.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import type { ProjectDetail } from './projects.types.js';
 
 /**
@@ -50,7 +52,13 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     // and the vendor calls that actually log live on the create path.
     const service = createFabService({
       repo: createFabRepository(db),
-      quotes: createFabQuoteService({ repo: createFabQuoteRepository(db), log: logger }),
+      quotes: createFabQuoteService({
+        repo: createFabQuoteRepository(db),
+        log: logger,
+        // This path only reads (getProject); the rfq gate is unused here but the dep is
+        // required, so wire the real one from the same db.
+        rfq: createRfqService({ repo: createRfqRepository(db) }),
+      }),
     });
     return async (orgId, id) => ({
       type: 'pcb_fabrication',

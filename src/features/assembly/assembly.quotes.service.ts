@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { RfqService } from '../rfq/rfq.service.js';
 import {
   toAssemblyQuoteOffer,
   toAssemblyQuoteOfferWithMember,
@@ -25,8 +26,11 @@ import type {
  * Amounts are kept in RUPEES (major units) as the vendor quoted; the assembly checkout
  * contributor converts to paise when it builds the order.
  */
-export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesRepository }) => {
-  const { repo } = deps;
+export const createAssemblyQuotesService = (deps: {
+  repo: AssemblyQuotesRepository;
+  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
+}) => {
+  const { repo, rfq } = deps;
 
   /** Price an offer from its lines (Σ quantity × unitCost), in rupees; no margin yet. Rejects a
    *  non-positive total. Shared by add + update so both price the same way. */
@@ -182,17 +186,19 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
   };
 
   /**
-   * Resolve the customer org a vendor is quoting from the project id it was given (the vendor
-   * doesn't pass the customer org — it comes from the project). 404 if the project doesn't
-   * exist. No relationship gate today — a vendor may quote any assembly project it has the id
-   * for; RFQ-share/assignment visibility gates come later (see docs/14).
+   * Resolve the customer org a vendor is quoting, GATED by the RFQ share: the project must have
+   * been shared with this vendor AND the relationship still be active (404 if not shared, 403 if
+   * revoked). Also returns the project's board count (needed to price/validate the offer).
    */
   const resolveVendorProject = async (
     projectId: string,
+    vendorOrgId: string,
   ): Promise<{ customerOrgId: string; boardsCount: number | null }> => {
+    const customerOrgId = await rfq.resolveInvitedVendor(projectId, vendorOrgId);
+    // The gate proved the project is shared with this vendor; look it up for the board count.
     const project = await repo.findAssemblyProjectById(projectId);
     if (!project) throw createError(404, 'Project not found');
-    return { customerOrgId: project.orgId, boardsCount: project.boardsCount };
+    return { customerOrgId, boardsCount: project.boardsCount };
   };
 
   /** Vendor entry point for adding an offer — the vendor org is the caller's own org. */
@@ -201,7 +207,7 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     input: AddAssemblyQuoteInput,
   ): Promise<AssemblyQuoteOffer> => {
     // addOffer re-validates board count against the project via findProject.
-    const { customerOrgId } = await resolveVendorProject(ctx.projectId);
+    const { customerOrgId } = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
     return addOffer(
       {
         customerOrgId,
@@ -213,13 +219,15 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     );
   };
 
-  /** Vendor entry point for setting/clearing the forwarded offer. */
+  /** Vendor entry point for setting/clearing the forwarded offer. Forwarding an offer is the
+   *  org's decision to SUBMIT its quote to the client, so it flips the RFQ recipient to
+   *  `submitted`; un-forwarding (clearing) reverts it to `pending`. */
   const setForwardedOfferAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
     input: SetForwardedOfferInput,
   ): Promise<AssemblyQuoteOrgSelection> => {
-    const { customerOrgId } = await resolveVendorProject(ctx.projectId);
-    return setForwardedOffer(
+    const { customerOrgId } = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    const selection = await setForwardedOffer(
       {
         customerOrgId,
         projectId: ctx.projectId,
@@ -228,6 +236,15 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
       },
       input,
     );
+
+    // Forwarding = submitting to the client; clearing withdraws it.
+    if (input.offerId === null) {
+      await rfq.markPending(ctx.projectId, ctx.vendorOrgId);
+    } else {
+      await rfq.markSubmitted(ctx.projectId, ctx.vendorOrgId);
+    }
+
+    return selection;
   };
 
   /**
@@ -246,7 +263,10 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     },
     input: AddAssemblyQuoteInput,
   ): Promise<AssemblyQuoteOffer> => {
-    const { customerOrgId, boardsCount } = await resolveVendorProject(ctx.projectId); // 404 if missing
+    const { customerOrgId, boardsCount } = await resolveVendorProject(
+      ctx.projectId,
+      ctx.vendorOrgId,
+    );
 
     const offer = await repo.findOffer(ctx.offerId);
     if (
@@ -299,7 +319,7 @@ export const createAssemblyQuotesService = (deps: { repo: AssemblyQuotesReposito
     vendorOrgId: string;
     projectId: string;
   }): Promise<AssemblyQuoteList> => {
-    await resolveVendorProject(ctx.projectId); // 404 guard; the offer filter scopes by org
+    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId); // gate; the filter scopes by org
     const [offers, selection] = await Promise.all([
       repo.listOffersByOrg(ctx.projectId, ctx.vendorOrgId),
       repo.findOrgSelectionByOrg(ctx.projectId, ctx.vendorOrgId),

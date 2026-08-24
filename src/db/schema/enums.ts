@@ -23,6 +23,7 @@ import {
   // RECEIPT_TYPES, // PHASE 2
   // REFUND_STATUSES, // PHASE 2
   RELATIONSHIP_STATUSES,
+  RFQ_RECIPIENT_STATUSES,
   ROLES,
   SERVICE_TYPES,
   SUBMISSION_KINDS,
@@ -40,6 +41,7 @@ export const roleType = pgEnum('role_type', ROLES);
 export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
+export const rfqRecipientStatus = pgEnum('rfq_recipient_status', RFQ_RECIPIENT_STATUSES);
 export const orgInviteRole = pgEnum('org_invite_role', ORG_INVITE_ROLES);
 export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);

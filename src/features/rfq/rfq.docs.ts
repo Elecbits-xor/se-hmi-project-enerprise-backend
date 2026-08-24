@@ -1,0 +1,109 @@
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { errorResponse, jsonResponse, jsonBody } from '../../docs/helpers.js';
+import { z } from '../../shared/zod.js';
+import { projectDetailSchema } from '../projects/projects.schema.js';
+import {
+  rfqInboxQuerySchema,
+  rfqInboxSchema,
+  rfqRecipientListSchema,
+  sendRfqSchema,
+} from './rfq.schema.js';
+
+/** OpenAPI registration for the RFQ-share routes (customer side). */
+export const registerRfqDocs = (registry: OpenAPIRegistry): void => {
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/rfq/projects/{projectId}/recipients',
+    tags: ['RFQ'],
+    summary: "Share a project's RFQ with vendors",
+    description:
+      'Shares the project with one or more of the caller owner/admin. Every target must ' +
+      'be an ACTIVE vendor of the caller AND platform-verified (KYC); otherwise the whole ' +
+      'call is rejected (422). Idempotent — a vendor already on the RFQ is left as-is. ' +
+      'Returns the full recipient set.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+      body: jsonBody(sendRfqSchema),
+    },
+    responses: {
+      201: jsonResponse('The project RFQ recipient set', rfqRecipientListSchema),
+      400: errorResponse('Invalid id, or an unknown/empty field'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not an owner/admin of the organization'),
+      404: errorResponse('Project not found'),
+      409: errorResponse('The project already has an accepted quote — its RFQ is closed'),
+      422: errorResponse(
+        'One or more vendors are not eligible (not your vendor / not verified)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/rfq/projects/{projectId}/recipients',
+    tags: ['RFQ'],
+    summary: 'List the vendors a project has been shared with',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('The project RFQ recipient set', rfqRecipientListSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Project not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // Vendor: the RFQ inbox — projects shared with the caller's vendor org.
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/rfq',
+    tags: ['RFQ'],
+    summary: "The vendor's RFQ inbox (projects shared with this vendor)",
+    description:
+      'Projects customers have shared with this vendor org. Filter by `status` ' +
+      '(`pending`/`submitted`; omit for all) and `search` (project name/description); paged, ' +
+      'newest share first.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid() }),
+      query: rfqInboxQuerySchema,
+    },
+    responses: {
+      200: jsonResponse('A page of the RFQ inbox', rfqInboxSchema),
+      400: errorResponse('Invalid query parameter'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // Vendor: read a shared project's full spec (gated). Same kind-tagged detail the owner sees.
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/rfq/projects/{projectId}',
+    tags: ['RFQ'],
+    summary: 'View a shared project (vendor) so it can be quoted',
+    description:
+      'The full, kind-tagged project detail — but only if the project was shared with this ' +
+      'vendor AND the customer relationship is still active. A project not shared with the ' +
+      'caller is a 404 (its existence is not confirmed).',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('The shared project detail', projectDetailSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('The project is no longer shared with your organization'),
+      404: errorResponse('Project not found / not shared with this vendor'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+};

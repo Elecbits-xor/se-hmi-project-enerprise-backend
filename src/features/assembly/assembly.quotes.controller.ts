@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js';
 import type {
   AddAssemblyQuoteInput,
@@ -9,9 +11,13 @@ import type {
 } from './assembly.quotes.schema.js';
 import { createAssemblyQuotesService } from './assembly.quotes.service.js';
 
-/** Composition root: build the assembly-quotes service with a request-scoped repository. */
+/** Composition root: build the assembly-quotes service with a request-scoped repository, and
+ *  the RFQ service that gates vendor access + tracks submission status. */
 const service = (req: Request) =>
-  createAssemblyQuotesService({ repo: createAssemblyQuotesRepository(req.db) });
+  createAssemblyQuotesService({
+    repo: createAssemblyQuotesRepository(req.db),
+    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+  });
 
 /**
  * HTTP layer for assembly quotes. Platform (god-mode) today: the route chain has confirmed
