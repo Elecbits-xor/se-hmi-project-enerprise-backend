@@ -1,8 +1,8 @@
 import createError from 'http-errors';
-import { toFabProject, toFabQuote } from './fab.dto.js';
+import { toFabProject } from './fab.dto.js';
 import type { FabQuoteService } from './fab.quote.service.js';
 import type { FabRepository } from './fab.repository.js';
-import type { FabProject, FabQuote } from './fab.types.js';
+import type { FabProject } from './fab.types.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
 
 /**
@@ -16,18 +16,17 @@ export const createFabService = (deps: {
   const { repo, quotes } = deps;
 
   /**
-   * Create a fabrication project, link its Gerber archives, and quote it.
+   * Create a fabrication project, link its Gerber archives, and quote it by API.
    *
-   * Three phases, and the boundaries between them are the point:
+   * Two phases, and the boundary between them is the point:
    *
    *   1. one transaction inserts the project and claims its files;
-   *   2. the vendor is called with NO transaction open — a slow or hung API would
-   *      otherwise pin a connection and hold row locks for its duration;
-   *   3. a second transaction records the quote run.
+   *   2. the API providers are called with NO transaction open — a slow or hung provider
+   *      would otherwise pin a connection and hold row locks for its duration.
    *
-   * A vendor failure therefore cannot roll back phase 1. The customer keeps a project
-   * they fully configured, and the failure is recorded as a quote they can retry —
-   * which is the whole reason the quote call sits outside the create transaction.
+   * A provider failure therefore cannot roll back phase 1. The customer keeps a project
+   * they fully configured, and each provider lands as an offer or a recorded failed
+   * attempt — which is the whole reason the quote call sits outside the create transaction.
    */
   const createProject = async (
     input: CreateFabProjectInput,
@@ -57,35 +56,26 @@ export const createFabService = (deps: {
       ctx.membershipId,
     );
 
-    const run = await quotes.quoteProject(input, {
-      orgId: ctx.orgId,
-      projectId: row.id,
-      membershipId: ctx.membershipId,
-    });
+    // Fetch API quotes now, so the customer sees provider prices instantly. Best-effort and
+    // self-contained (never throws): attributed to elecbits, surfaced through the quote
+    // endpoints, not bundled into this project response.
+    await quotes.quoteProjectByApi(input, { orgId: ctx.orgId, projectId: row.id });
 
     // The linked files are exactly the (deduped) ids we just claimed — the create rolls
     // back unless every one was claimed, so there's no need to re-query.
-    return toFabProject(
-      row,
-      [...new Set(gerberFileIds)],
-      toFabQuote(run.quote, run.vendorQuotes),
-    );
+    return toFabProject(row, [...new Set(gerberFileIds)]);
   };
 
-  /** Fetch a project the caller's org owns, with its files and current quote. */
+  /** Fetch a project the caller's org owns, with its files. The quote is fetched separately
+   *  (its own endpoint), not bundled into the project read. */
   const getProject = async (orgId: string, id: string): Promise<FabProject> => {
     const row = await repo.findById(orgId, id);
     // A cross-org id is a 404, not a 403 — the endpoint must not confirm that a row it
     // won't return exists.
     if (!row) throw createError(404, 'Project not found');
 
-    const [gerberFileIds, run] = await Promise.all([
-      repo.findLinkedGerberFileIds(orgId, id),
-      quotes.getCurrentQuote(orgId, id),
-    ]);
-
-    const quote: FabQuote | null = run ? toFabQuote(run.quote, run.vendorQuotes) : null;
-    return toFabProject(row, gerberFileIds, quote);
+    const gerberFileIds = await repo.findLinkedGerberFileIds(orgId, id);
+    return toFabProject(row, gerberFileIds);
   };
 
   return { createProject, getProject };

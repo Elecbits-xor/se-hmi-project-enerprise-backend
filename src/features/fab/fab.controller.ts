@@ -41,7 +41,6 @@ export const fabController = {
         projectId: project.id,
         baseMaterial: project.baseMaterial,
         pcbQuantity: project.pcbQuantity,
-        quoteStatus: project.quote?.status,
       },
       'fab project created',
     );

@@ -95,8 +95,6 @@ export const flexPackagingSchema = packagingBaseSchema.omit({ xOutBoard: true })
 export const orderPreferencesSchema = z.strictObject({
   productType: z.enum(FAB_PRODUCT_TYPES).default('industrial_consumer_electronics'),
   destinationCountry: z.string().trim().min(1).max(100).default('India'),
-  // Maps to JLCPCB's orderType (PCB vs PCB + stencil) at quote time.
-  stencilRequired: z.boolean().default(false),
   /**
    * "Confirm production file before manufacturing" — the fab sends the panelised
    * production file for the customer's sign-off before any board is cut.

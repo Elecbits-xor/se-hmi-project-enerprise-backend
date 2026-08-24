@@ -349,7 +349,11 @@ export type LineType = (typeof LINE_TYPES)[number];
 
 // The services a line/order can be for. A new service is a migrated addition AND must
 // register its checkout (+ fulfilment) handlers in checkout.registry.ts.
-export const SERVICE_TYPES = ['component_sourcing', 'pcb_assembly'] as const;
+export const SERVICE_TYPES = [
+  'component_sourcing',
+  'pcb_assembly',
+  'pcb_fabrication',
+] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
 // The services a VENDOR can offer, one per `vendor_service_offerings` row. Distinct from

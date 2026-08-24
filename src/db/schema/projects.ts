@@ -125,6 +125,7 @@ export const assemblyProjects = pgTable(
     // BOM quoting ever lands, CLAIM_SQL has to read it as
     // (assembly_configuration->>'boardsCount')::int rather than a plain column.
     buildType: text('build_type'),
+    // TODO: put boards count outside the json
     assembledPcbDeliveryLeadTime: text('assembled_pcb_delivery_lead_time'),
 
     // --- Zod-validated jsonb groups, one per remaining wizard section ---------

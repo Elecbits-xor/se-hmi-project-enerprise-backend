@@ -7,9 +7,9 @@ import type { JlcpcbCredentials } from './jlcpcb.signature.js';
  * JLCPCB Open API client — one call, `calculate`, which prices a board.
  *
  * Modelled on the distributor providers in features/component-sourcing/providers: it
- * never throws for a vendor-side problem. Every failure comes back as a `reason` code so
- * the caller can record the attempt (see fab_vendor_quotes) rather than losing it, and
- * so a vendor outage can't fail a project create.
+ * never throws for a provider-side problem. Every failure comes back as a `reason` code so
+ * the caller can record the attempt (see fab_quote_attempts) rather than losing it, and
+ * so a provider outage can't fail a project create.
  */
 
 const CALCULATE_PATH = '/overseas/openapi/pcb/calculate';
@@ -70,7 +70,7 @@ export const requestJlcpcbQuote = async (
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
-    // A timeout surfaces as an AbortError; anything else here is a network failure.
+    // AbortSignal.timeout throws a TimeoutError; anything else here is a network failure.
     const isTimeout = error instanceof Error && error.name === 'TimeoutError';
     const reason: FabQuoteFailureReason = isTimeout ? 'timeout' : 'server_error';
     if (attempt === 1) return requestJlcpcbQuote(params, 2);
@@ -88,7 +88,15 @@ export const requestJlcpcbQuote = async (
     return { ok: false, reason, detail: `HTTP ${response.status}` };
   }
 
-  const payload: unknown = await response.json();
+  // A 200 with an empty or non-JSON body would make `.json()` throw; that's not a price,
+  // so treat it as a terminal no_price rather than letting it escape the client's
+  // never-throws contract.
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return { ok: false, reason: 'no_price', detail: 'JLCPCB returned a non-JSON body' };
+  }
 
   // JLC answers 200 with a success flag; a false flag is a rejected spec, not a
   // transport problem, so it is terminal.
@@ -98,7 +106,11 @@ export const requestJlcpcbQuote = async (
     'success' in payload &&
     (payload as { success?: unknown }).success === false
   ) {
-    return { ok: false, reason: 'invalid_params', detail: 'vendor reported failure' };
+    return {
+      ok: false,
+      reason: 'invalid_params',
+      detail: 'JLCPCB rejected the parameters',
+    };
   }
 
   return { ok: true, data: payload };

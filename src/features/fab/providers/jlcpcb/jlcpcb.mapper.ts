@@ -317,13 +317,13 @@ export const mapToJlcpcbParams = (
 };
 
 /**
- * The full request body. `orderType` and `achieveDate` are the two order-level knobs:
- * whether a stencil ships with the boards, and how fast. The reference hardcodes both,
- * so neither the stencil checkbox nor the Standard/Express choice reached JLCPCB.
+ * The full request body. We quote the bare board only — `orderType` is fixed at 1 (PCB,
+ * no stencil); a stencil is not part of the fabrication quote. `achieveDate` is the one
+ * order-level knob we vary: Express asks JLC for the shortest build.
  */
 export const buildJlcpcbRequest = (input: CreateFabProjectInput) => ({
-  // 1 = PCB only, 2 = PCB + stencil.
-  orderType: input.orderPreferences.stencilRequired ? 2 : 1,
+  // 1 = PCB only. Stencil (orderType 2) is intentionally not offered here.
+  orderType: 1,
   // Target build days. Express asks for the shortest JLC offers.
   achieveDate: input.packagingAndHandling.shippingSpeed === 'express' ? 2 : 5,
   country: input.orderPreferences.destinationCountry === 'India' ? 'IN' : 'IN',

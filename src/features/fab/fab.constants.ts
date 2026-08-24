@@ -290,51 +290,25 @@ export const MARK_ON_PCB_OPTIONS_WITH_BARCODE = [
 export const SHIPPING_SPEEDS = ['standard', 'express'] as const;
 export type ShippingSpeed = (typeof SHIPPING_SPEEDS)[number];
 
-// --- Quoting ----------------------------------------------------------------
+// --- API quote provider outcomes --------------------------------------------
 
 /**
- * Where a fab price came from. Open TEXT in the database (not a pg enum) for the
- * same reason as `supplier_offers.source`: adding a provider should be a data change
- * plus a mapper, never a migration. `vendor` means an organization in this system
- * quoted it — see `fab_vendor_quotes.quoted_by_org_id`.
- */
-export const FAB_QUOTE_SOURCES = ['jlcpcb', 'nextpcb', 'pcbway', 'vendor'] as const;
-export type FabQuoteSource = (typeof FAB_QUOTE_SOURCES)[number];
-
-/** Only these are fetched over an API; `vendor` prices are submitted by a person. */
-export const FAB_API_QUOTE_SOURCES = ['jlcpcb', 'nextpcb', 'pcbway'] as const;
-export type FabApiQuoteSource = (typeof FAB_API_QUOTE_SOURCES)[number];
-
-/**
- * Roll-up state of a quote run, across every source attempted:
- *   pending   — at least one source is still outstanding (a vendor RFQ awaiting reply)
- *   completed — every source answered with a price
- *   partial   — some priced, some failed
- *   failed    — nothing priced
- * A real pg enum: this is a state machine, not a product-managed option list.
- */
-export const FAB_QUOTE_STATUSES = ['pending', 'completed', 'partial', 'failed'] as const;
-export type FabQuoteStatus = (typeof FAB_QUOTE_STATUSES)[number];
-
-/**
- * Why a source produced no price. NULL on a priced row. Mirrors OFFER_REASONS: the
- * distinction that matters is terminal vs transient, because only transient failures
- * are worth re-quoting automatically.
- *   invalid_params      — the vendor rejected the board spec itself — terminal
- *   no_price            — answered, but quoted nothing orderable — terminal
- *   credentials_missing — this deployment has no credentials for the provider — terminal
- *   auth_error          — credentials rejected — transient (they may be fixed)
- *   rate_limited        — 429 — transient
- *   server_error        — provider 5xx — transient
- *   timeout             — no response in time — transient
+ * Why an API provider call produced no offer — stored as `fab_quote_attempts.reason` so
+ * elecbits can see, per provider, why a quote run yielded nothing (instead of a silently
+ * missing column in their portal).
+ *
+ * The terminal/transient split is meaningful to the provider client (jlcpcb.api.ts retries
+ * only the transient ones): `rate_limited`, `timeout`, and `server_error` are transient;
+ * `auth_error`, `invalid_params`, `credentials_missing`, and `no_price` are terminal —
+ * retrying the same spec would fail the same way.
  */
 export const FAB_QUOTE_FAILURE_REASONS = [
-  'invalid_params',
-  'no_price',
-  'credentials_missing',
-  'auth_error',
-  'rate_limited',
-  'server_error',
-  'timeout',
+  'credentials_missing', // no API keys configured for this provider on this deployment
+  'auth_error', // 401/403 — the provider rejected our keys
+  'rate_limited', // 429 — transient
+  'invalid_params', // the provider rejected the board spec (terminal)
+  'timeout', // the request timed out (transient)
+  'server_error', // network error / 5xx (transient)
+  'no_price', // 200, but no parseable price in the payload
 ] as const;
 export type FabQuoteFailureReason = (typeof FAB_QUOTE_FAILURE_REASONS)[number];

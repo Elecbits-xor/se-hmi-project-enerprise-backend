@@ -1,0 +1,52 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { validateBody } from '../../middleware/validateBody.js';
+import { fabQuotesController } from './fab.quote.controller.js';
+import { addFabQuoteSchema, setFabForwardedOfferSchema } from './fab.quotes.schema.js';
+
+/**
+ * Fab-quote routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/fab.
+ *
+ *   GET  /projects/:projectId/quotes            list the vendor org's offers (team's + own) + pick
+ *   POST /projects/:projectId/quotes            add the caller's quote (offer) to a project
+ *   PUT  /projects/:projectId/quotes/selection  set/clear the forwarded offer (admin/owner)
+ *   PUT  /projects/:projectId/quotes/:offerId   modify an offer (ONLY its author)
+ *
+ * `:orgId` is the VENDOR's own org — `loadMembership` (portal='vendor', bound by the vendor
+ * tree) confirms the caller is a vendor-member of it, so `req.membership.orgId` is the vendor
+ * org. `:projectId` is the customer's fab project; the customer org is derived from it in the
+ * service. `mergeParams` so `:orgId`/`:projectId` reach the controller.
+ */
+export const vendorFabRoutes = Router({ mergeParams: true });
+
+vendorFabRoutes.use(authenticate, loadMembership);
+
+// Read the org's own offers on a project (any vendor member) — the owner uses it to pick which
+// to forward.
+vendorFabRoutes.get(
+  '/projects/:projectId/quotes',
+  fabQuotesController.listOffersAsVendor,
+);
+
+vendorFabRoutes.post(
+  '/projects/:projectId/quotes',
+  validateBody(addFabQuoteSchema),
+  fabQuotesController.addOfferAsVendor,
+);
+
+// Setting/clearing which offer is forwarded is an org-admin decision — gate to owner. `offerId:
+// null` un-forwards. Registered BEFORE /quotes/:offerId so the literal isn't captured.
+vendorFabRoutes.put(
+  '/projects/:projectId/quotes/selection',
+  requireRole('owner'),
+  validateBody(setFabForwardedOfferSchema),
+  fabQuotesController.setForwardedOfferAsVendor,
+);
+
+// Modify an offer — no requireRole; the service allows ONLY the offer's author (not owners).
+vendorFabRoutes.put(
+  '/projects/:projectId/quotes/:offerId',
+  validateBody(addFabQuoteSchema),
+  fabQuotesController.updateOfferAsVendor,
+);

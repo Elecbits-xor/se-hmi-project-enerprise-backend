@@ -53,12 +53,13 @@ export const assemblyQuoteOfferSchema = z
 
 export type AssemblyQuoteOffer = z.infer<typeof assemblyQuoteOfferSchema>;
 
-/** An offer as the LIST returns it: the author's membership is resolved to `{ id, name }` (name
- *  null if unset; the whole object null if the member has since been removed) so the owner can
- *  see who quoted without a second lookup. Otherwise identical to `assemblyQuoteOfferSchema`. */
+/** An offer as the LIST returns it: the quoting org and the author's membership are each
+ *  resolved to `{ id, name }` (member name null if unset; the whole membership null if the
+ *  member has since been removed) so the owner sees who quoted without a second lookup. */
 export const assemblyQuoteOfferWithMemberSchema = assemblyQuoteOfferSchema
-  .omit({ quotedByMembershipId: true })
+  .omit({ quotedByOrgId: true, quotedByMembershipId: true })
   .extend({
+    quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     quotedByMembership: z
       .object({ id: z.string().uuid(), name: z.string().nullable() })
       .nullable(),

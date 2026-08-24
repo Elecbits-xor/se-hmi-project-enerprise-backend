@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
+import { vendorFabRoutes } from '../../features/fab/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -60,6 +61,9 @@ vendorRoutes.use('/orgs', orgCreateRoutes);
 // it was given the id for. `loadMembership` (per feature router) proves the vendor face.
 const orgScoped = Router({ mergeParams: true });
 orgScoped.use('/assembly', vendorAssemblyRoutes);
+// Fab quoting is vendor-specific, same as assembly: the vendor prices a customer's fab project
+// it was given the id for.
+orgScoped.use('/fab', vendorFabRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 orgScoped.use('/members', membersRoutes);
