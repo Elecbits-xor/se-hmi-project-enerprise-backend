@@ -47,6 +47,8 @@ export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
 export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);
 export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);
+// Roll-up state of a fab quote run. A real enum (unlike the fab option sets, which are
+// Zod-only): this is a state machine the code branches on, not a product-managed list.
 
 // --- Payments & commerce ---
 export const paymentProvider = pgEnum('payment_provider', PAYMENT_PROVIDERS);

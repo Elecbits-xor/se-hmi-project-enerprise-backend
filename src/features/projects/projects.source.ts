@@ -2,6 +2,7 @@ import type { DbClient } from '../../db/client.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import { createComponentSourcingSource } from './projects.source.component-sourcing.js';
 import { createPcbAssemblySource } from './projects.source.pcb-assembly.js';
+import { createPcbFabricationSource } from './projects.source.pcb-fabrication.js';
 import type { ProjectSource, ProjectSummary } from './projects.types.js';
 
 /** The summary variant that belongs to project type `T` (its member of the union). */
@@ -22,6 +23,7 @@ const SOURCE_FACTORIES: {
 } = {
   component_sourcing: createComponentSourcingSource,
   pcb_assembly: createPcbAssemblySource,
+  pcb_fabrication: createPcbFabricationSource,
 };
 
 /** Instantiate every registered source with the request-scoped db. */

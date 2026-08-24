@@ -379,6 +379,20 @@
       "when": 1787320314075,
       "tag": "0053_add-documents-portal-type",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1787556203530,
+      "tag": "0054_add-pcb-fabrication-service-type",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1787559452556,
+      "tag": "0055_add-fab-quote-attempts",
+      "breakpoints": true
     }
   ]
 }

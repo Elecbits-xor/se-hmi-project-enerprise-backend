@@ -3,6 +3,7 @@ import type {
   componentSourcingSummarySchema,
   pcbAssemblySummarySchema,
   projectDetailSchema,
+  pcbFabricationSummarySchema,
   projectListSchema,
   projectSummarySchema,
 } from './projects.schema.js';
@@ -17,6 +18,8 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 export type ComponentSourcingSummary = z.infer<typeof componentSourcingSummarySchema>;
 /** The `pcb_assembly` variant of the summary. */
 export type PcbAssemblySummary = z.infer<typeof pcbAssemblySummarySchema>;
+/** The `pcb_fabrication` variant of the summary. */
+export type PcbFabricationSummary = z.infer<typeof pcbFabricationSummarySchema>;
 export type ProjectList = z.infer<typeof projectListSchema>;
 /** One project's full, kind-tagged detail (the platform detail response). */
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;

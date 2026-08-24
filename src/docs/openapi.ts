@@ -5,6 +5,7 @@ import { registerBillingDocs } from '../features/billing/billing.docs.js';
 import { registerBomDocs } from '../features/bom/bom.docs.js';
 import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
 import { registerDocumentsDocs } from '../features/documents/index.js';
+import { registerFabDocs } from '../features/fab/fab.docs.js';
 import { registerGerberDocs } from '../features/gerber/gerber.docs.js';
 import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
 import { registerMeDocs } from '../features/me/me.docs.js';
@@ -53,6 +54,7 @@ export const buildOpenApiDocument = () => {
   registerProjectsDocs(registry);
   registerComponentSourcingDocs(registry);
   registerAssemblyDocs(registry);
+  registerFabDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);

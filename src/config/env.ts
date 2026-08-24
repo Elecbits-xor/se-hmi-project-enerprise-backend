@@ -195,6 +195,19 @@ export const env = {
     baseUrl: process.env.DIGIKEY_BASE_URL ?? 'https://api.digikey.com',
   },
 
+  // --- JLCPCB Open API (bare-board fabrication quotes) -----------------------
+  // Signs each request with HMAC-SHA256 (see fab/vendors/jlcpcb/signature.ts).
+  // Optional, like the distributor keys above: without them a fab project is still
+  // created, and its quote records `credentials_missing` instead of a price. That
+  // keeps a dev environment usable and means a credential problem degrades the
+  // quote rather than the whole endpoint.
+  jlcpcb: {
+    appId: process.env.JLCPCB_APP_ID || undefined,
+    accessKey: process.env.JLCPCB_ACCESS_KEY || undefined,
+    secretKey: process.env.JLCPCB_SECRET_KEY || undefined,
+    baseUrl: process.env.JLCPCB_BASE_URL ?? 'https://open.jlcpcb.com',
+  },
+
   // --- Tavily web search (MPN lookup + discovery) ----------------------------
   // One key, two consumers behind POST /api/v1/mpn/lookup:
   //   - mpn.tavily.ts: for MPNs absent from the components catalog, confirms

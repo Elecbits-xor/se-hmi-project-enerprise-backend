@@ -5,6 +5,7 @@ import {
   createCsCheckoutContributor,
   // createCsFulfilmentHandler, // PHASE 2 (fulfilment)
 } from '../component-sourcing/component-sourcing.checkout.js';
+import { createFabCheckoutContributor } from '../fab/fab.checkout.js';
 import type { CheckoutContributor } from './checkout.types.js';
 // import type { FulfilmentHandler } from './checkout.types.js'; // PHASE 2 (fulfilment)
 
@@ -18,6 +19,7 @@ const CHECKOUT_CONTRIBUTORS: Record<ServiceType, (db: DbClient) => CheckoutContr
   {
     component_sourcing: createCsCheckoutContributor,
     pcb_assembly: createAssemblyCheckoutContributor,
+    pcb_fabrication: createFabCheckoutContributor,
   };
 
 // --- PAYMENTS PHASE 2 (fulfilment) — re-enable later ---

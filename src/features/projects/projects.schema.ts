@@ -2,6 +2,7 @@ import { PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
 import { projectSchema as componentSourcingProjectSchema } from '../component-sourcing/component-sourcing.schema.js';
+import { fabProjectSchema } from '../fab/fab.schema.js';
 
 /**
  * Cross-type projects listing. A project's TYPE is implied by its source table
@@ -73,11 +74,32 @@ export const pcbAssemblySummarySchema = z
   .openapi('PcbAssemblyProjectSummary');
 
 /**
+ * The `pcb_fabrication` variant — the base fields only, like the two above.
+ *
+ * `base_material` and `pcb_quantity` ARE real columns here (unlike assembly's board
+ * count, which is buried in jsonb), so a per-type list could surface them for free. They
+ * are left out anyway: the cross-type `listAll` reaches fab_projects through a LEFT JOIN,
+ * where both come back nullable, and a variant whose fields are present in one listing
+ * and absent in another is worse for a client than a variant that never has them. Add
+ * them to both paths together, or not at all.
+ */
+export const pcbFabricationSummarySchema = z
+  .object({
+    ...projectSummaryBase,
+    type: z.literal('pcb_fabrication'),
+  })
+  .openapi('PcbFabricationProjectSummary');
+
+/**
  * A project summary in the list. A discriminated union on `type` — one member per
  * project kind, so a kind can carry its own shape without widening the others.
  */
 export const projectSummarySchema = z
-  .discriminatedUnion('type', [componentSourcingSummarySchema, pcbAssemblySummarySchema])
+  .discriminatedUnion('type', [
+    componentSourcingSummarySchema,
+    pcbAssemblySummarySchema,
+    pcbFabricationSummarySchema,
+  ])
   .openapi('ProjectSummary');
 
 /** A page of project summaries plus the paging envelope. */
@@ -108,6 +130,10 @@ export const projectDetailSchema = z
     z.object({
       type: z.literal('pcb_assembly'),
       project: assemblyProjectSchema,
+    }),
+    z.object({
+      type: z.literal('pcb_fabrication'),
+      project: fabProjectSchema,
     }),
   ])
   .openapi('ProjectDetail');

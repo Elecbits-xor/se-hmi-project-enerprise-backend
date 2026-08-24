@@ -2,6 +2,7 @@ import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js'
 import type {
   ComponentSourcingSummary,
   PcbAssemblySummary,
+  PcbFabricationSummary,
   ProjectSummary,
 } from './projects.types.js';
 
@@ -41,6 +42,19 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
   updatedAt: row.updatedAt.toISOString(),
 });
 
+export const toPcbFabricationSummary = (
+  row: ProjectSummaryRow,
+): PcbFabricationSummary => ({
+  id: row.id,
+  orgId: row.orgId,
+  type: 'pcb_fabrication',
+  name: row.name,
+  description: row.description,
+  createdByMembership: createdByOf(row),
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
 /**
  * Map a cross-type row (tagged with its kind from the parent) to the matching summary
  * variant. The switch is total over ProjectType — a new kind fails to compile here until
@@ -52,5 +66,7 @@ export const toProjectSummary = (row: AllProjectRow): ProjectSummary => {
       return toComponentSourcingSummary(row);
     case 'pcb_assembly':
       return toPcbAssemblySummary(row);
+    case 'pcb_fabrication':
+      return toPcbFabricationSummary(row);
   }
 };

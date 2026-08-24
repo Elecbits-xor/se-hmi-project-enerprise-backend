@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   csProjects,
+  fabProjects,
   memberships,
   projects,
   users,
@@ -17,7 +18,7 @@ const likePattern = (term: string): string =>
 /**
  * Projects data access. Each project TYPE lives in its own table, so this layer has
  * one query per source; the service picks the source(s) from the `type` filter and
- * tags each row. Today the only source is cs_projects (component sourcing).
+ * tags each row.
  */
 
 /** The type-agnostic summary columns, shared by every source query. */
@@ -171,6 +172,52 @@ export const createProjectsRepository = (db: DbClient) => ({
   },
 
   /**
+   * A page of PCB-fabrication projects for an org. Third clone of the same contract —
+   * each kind pages its own detail table (see projects.source.ts).
+   */
+  listFabrication: async (
+    orgId: string,
+    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+  ): Promise<ProjectPage> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
+    const scope = and(
+      eq(fabProjects.orgId, orgId),
+      opts.search
+        ? or(
+            ilike(fabProjects.name, likePattern(opts.search)),
+            ilike(fabProjects.description, likePattern(opts.search)),
+          )
+        : undefined,
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          id: fabProjects.id,
+          orgId: fabProjects.orgId,
+          name: fabProjects.name,
+          description: fabProjects.description,
+          createdByMembershipId: fabProjects.createdByMembershipId,
+          createdByName: users.fullName,
+          createdAt: fabProjects.createdAt,
+          updatedAt: fabProjects.updatedAt,
+        })
+        .from(fabProjects)
+        // Resolve the creator's name via membership -> user (left: the membership may be gone).
+        .leftJoin(memberships, eq(memberships.id, fabProjects.createdByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
+        .where(scope)
+        .orderBy(dir(fabProjects.createdAt), dir(fabProjects.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(fabProjects)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
    * A page of the org's projects of EVERY kind, driven by the `projects` supertype so the
    * sort + pagination happen on one table that holds all kinds (correct at any depth). The
    * detail tables are joined only to surface the display fields — `name`/`description` live
@@ -182,13 +229,15 @@ export const createProjectsRepository = (db: DbClient) => ({
     opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
   ): Promise<AllProjectPage> => {
     const dir = opts.sort === 'asc' ? asc : desc;
-    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name})`;
+    // One coalesce per display field, across every detail table: exactly one of them is
+    // non-null for a given project, since a project has exactly one detail row.
+    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`;
     const description = sql<
       string | null
-    >`coalesce(${csProjects.description}, ${assemblyProjects.description})`;
+    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description})`;
     const createdBy = sql<
       string | null
-    >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId})`;
+    >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId}, ${fabProjects.createdByMembershipId})`;
 
     // org scope always; a search matches the coalesced name OR description of whichever
     // detail table this project lives in.
@@ -215,8 +264,10 @@ export const createProjectsRepository = (db: DbClient) => ({
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         // The creator lives on whichever detail table (coalesced above); resolve its name
-        // through membership -> user. Joined after cs/assembly so `createdBy` is defined.
+        // through membership -> user. Joined after every detail table so `createdBy` is
+        // defined.
         .leftJoin(memberships, eq(memberships.id, createdBy))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
@@ -229,6 +280,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .where(scope),
     ]);
     return { rows, total };

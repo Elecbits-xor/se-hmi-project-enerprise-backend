@@ -13,9 +13,11 @@ import {
   type AssemblyQuoteRow,
 } from '../../db/schema/index.js';
 
-/** An offer row enriched with its author's name (via membership -> user), for the list. Null
- *  when the author's membership is gone or their name is unset. */
+/** An offer row enriched with the quoting org's name and the author's name (via membership ->
+ *  user), for the list. `memberName` is null when the author's membership is gone or their name
+ *  is unset; `orgName` is always present (quoted_by_org_id is not null). */
 export type AssemblyQuoteOfferWithMemberRow = AssemblyQuoteOfferRow & {
+  orgName: string;
   memberName: string | null;
 };
 
@@ -145,9 +147,11 @@ export const createAssemblyQuotesRepository = (db: DbClient) => ({
     db.orm
       .select({
         ...getTableColumns(assemblyQuoteOffers),
+        orgName: organizations.name,
         memberName: users.fullName,
       })
       .from(assemblyQuoteOffers)
+      .innerJoin(organizations, eq(organizations.id, assemblyQuoteOffers.quotedByOrgId))
       .leftJoin(memberships, eq(memberships.id, assemblyQuoteOffers.quotedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
       .where(

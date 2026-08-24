@@ -43,7 +43,7 @@ export const toAssemblyQuoteOfferWithMember = (
   id: o.id,
   assemblyQuoteId: o.assemblyQuoteId,
   projectId: o.projectId,
-  quotedByOrgId: o.quotedByOrgId,
+  quotedByOrg: { id: o.quotedByOrgId, name: o.orgName },
   quotedByMembership: o.quotedByMembershipId
     ? { id: o.quotedByMembershipId, name: o.memberName }
     : null,
