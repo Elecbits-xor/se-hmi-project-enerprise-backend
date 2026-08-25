@@ -15,10 +15,9 @@ export const membershipSummarySchema = z
     orgSlug: z.string(),
     portalType: z.enum(PORTAL_TYPES),
     role: z.enum(ROLES),
-    // Vendor-only: whether the vendor's KYC has been verified by the platform, so the client
-    // can keep an unverified vendor on the onboarding page. Present only on vendor faces
-    // (absent for customer/platform). Hardcoded false for now — not yet derived from
-    // vendor_profiles.verification_status.
+    // Vendor-only: `vendor_profiles.vendor_verified` for this org, so the client can keep an
+    // unverified vendor on the onboarding page. Present only on vendor faces (absent for
+    // customer/platform), and false for a vendor that has no profile row yet.
     kycVerified: z.boolean().optional(),
   })
   .openapi('MembershipSummary');

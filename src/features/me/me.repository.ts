@@ -1,6 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { memberships, organizations, users } from '../../db/schema/index.js';
+import {
+  memberships,
+  organizations,
+  users,
+  vendorProfiles,
+} from '../../db/schema/index.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import type { MembershipSummary } from './me.types.js';
 
@@ -50,18 +55,35 @@ export const createMeRepository = (db: DbClient) => ({
         role: memberships.role,
         orgName: organizations.name,
         orgSlug: organizations.slug,
+        vendorVerified: vendorProfiles.vendorVerified,
       })
       .from(memberships)
       .innerJoin(organizations, eq(memberships.orgId, organizations.id))
+      // Left, not inner: a vendor org has no profile row until someone starts filling it in,
+      // and that org must still appear in the list as unverified rather than disappear from
+      // it — vanishing would look like lost access instead of unfinished onboarding.
+      //
+      // The portal predicate sits in the join, not the mapping below, so a customer-face row
+      // never carries its org's vendor KYC even inside this function. A two-faced org has one
+      // `vendor_profiles` row that both faces would otherwise match.
+      .leftJoin(
+        vendorProfiles,
+        and(
+          eq(vendorProfiles.orgId, memberships.orgId),
+          eq(memberships.portalType, 'vendor'),
+        ),
+      )
       .where(and(eq(memberships.userId, userId), eq(memberships.portalType, portalType)))
       .orderBy(organizations.name);
 
     // KYC gating applies only to the vendor face — the client keeps an unverified vendor on
-    // onboarding. Every row here shares the route's portal, so we set it once for vendor and
-    // leave it absent otherwise. Hardcoded false for now (not yet derived from vendor_profiles).
-    return portalType === 'vendor'
-      ? rows.map((r) => ({ ...r, kycVerified: false }))
-      : rows;
+    // onboarding. Every row here shares the route's portal, so the flag is set once for
+    // vendor and left absent otherwise. Null means no profile yet, which is not verified.
+    return rows.map(({ vendorVerified, ...membership }) =>
+      portalType === 'vendor'
+        ? { ...membership, kycVerified: vendorVerified ?? false }
+        : membership,
+    );
   },
 });
 
