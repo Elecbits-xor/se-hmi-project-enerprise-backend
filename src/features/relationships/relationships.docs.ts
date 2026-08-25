@@ -4,12 +4,17 @@ import { z } from '../../shared/zod.js';
 import {
   customerListSchema,
   listPartnersQuerySchema,
+  vendorDetailSchema,
   vendorListSchema,
   vendorRelationshipSchema,
 } from './relationships.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
 const idParam = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
+const vendorParam = z.object({
+  orgId: z.string().uuid(),
+  vendorOrgId: z.string().uuid(),
+});
 
 /** OpenAPI registration for the customer-side relationship routes (the vendor list + remove). */
 export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
@@ -29,6 +34,29 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Invalid query parameters'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/vendors/{vendorOrgId}',
+    tags: ['Vendors'],
+    summary: "One vendor's detail (basics, services, KYC, certificates)",
+    description:
+      "A trimmed, customer-safe view of one of the caller's vendors: public company basics, " +
+      'the services it offers, its KYC (`kycVerified`) and the current link state ' +
+      '(`relationshipActive`), and per-certificate verified status (a certificate appears only ' +
+      'when the vendor has that document on file; `verified` follows KYC). 404 if the caller ' +
+      'has no link to this vendor.',
+    security: [{ bearerAuth: [] }],
+    request: { params: vendorParam },
+    responses: {
+      200: jsonResponse('The vendor detail', vendorDetailSchema),
+      400: errorResponse('Invalid vendor id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Vendor not found (no link to this vendor)'),
       default: errorResponse('Unexpected error'),
     },
   });

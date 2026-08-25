@@ -10,8 +10,9 @@ import { listPartnersQuerySchema } from './relationships.schema.js';
  * /api/v1/customer/orgs/:orgId/vendors. The vendor mirror (its customer list) is in
  * relationships.vendor.routes.ts; both drive the same controller.
  *
- *   GET  /             a page of the caller's vendors (search, status filter, paging) — any member
- *   POST /:id/remove   soft-delete a vendor link (status -> removed) — owner
+ *   GET  /                 a page of the caller's vendors (search, paging) — any member
+ *   GET  /:vendorOrgId     one vendor's detail (basics, services, KYC, certs) — any member
+ *   POST /:id/remove       soft-delete a vendor link (status -> removed) — owner
  *
  * There is no create route: a link comes into existence only when the vendor accepts a
  * partner invite, so adding a vendor means POSTing to /vendor-invites (features/org-invites).
@@ -30,6 +31,9 @@ customerVendorRoutes.get(
   validateQuery(listPartnersQuerySchema),
   relationshipsController.listVendors,
 );
+
+// One vendor's detail — keyed by the vendor ORG id. Any member may read.
+customerVendorRoutes.get('/:vendorOrgId', relationshipsController.getVendorDetail);
 
 customerVendorRoutes.post(
   '/:id/remove',

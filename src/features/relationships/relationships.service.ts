@@ -1,6 +1,7 @@
 import createError from 'http-errors';
 import {
   toCustomerRelationship,
+  toVendorDetail,
   toVendorFromParts,
   toVendorRelationship,
 } from './relationships.dto.js';
@@ -8,6 +9,7 @@ import type { RelationshipsRepository } from './relationships.repository.js';
 import type {
   CustomerList,
   ListPartnersQuery,
+  VendorDetail,
   VendorList,
   VendorRelationship,
 } from './relationships.schema.js';
@@ -84,7 +86,18 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     });
   };
 
-  return { listVendors, listCustomers, removeVendor };
+  /** One of the customer's vendors in detail (public basics, services, KYC + relationship state,
+   *  certificate statuses). 404 if the caller has no link to that vendor. */
+  const getVendorDetail = async (
+    customerOrgId: string,
+    vendorOrgId: string,
+  ): Promise<VendorDetail> => {
+    const parts = await repo.getVendorDetail(customerOrgId, vendorOrgId);
+    if (!parts) throw createError(404, 'Vendor not found');
+    return toVendorDetail(parts);
+  };
+
+  return { listVendors, listCustomers, removeVendor, getVendorDetail };
 };
 
 export type RelationshipsService = ReturnType<typeof createRelationshipsService>;

@@ -38,4 +38,10 @@ export const relationshipsController = {
     if (!isUuid(id)) throw createError(400, 'Invalid vendor id');
     res.json(await service(req).removeVendor(callerOrgId(req), id));
   },
+
+  getVendorDetail: async (req: Request, res: Response): Promise<void> => {
+    const { vendorOrgId } = req.params;
+    if (!isUuid(vendorOrgId)) throw createError(400, 'Invalid vendor id');
+    res.json(await service(req).getVendorDetail(callerOrgId(req), vendorOrgId));
+  },
 };

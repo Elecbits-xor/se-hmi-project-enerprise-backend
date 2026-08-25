@@ -1,6 +1,12 @@
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { organizations, orgRelationships } from '../../db/schema/index.js';
+import {
+  organizations,
+  orgRelationships,
+  vendorProfiles,
+  vendorServiceOfferings,
+} from '../../db/schema/index.js';
+import type { VendorBasicDetails, VendorDocuments } from '../../db/schema/vendor.js';
 import {
   ELECBITS_ORG_SLUG,
   type RelationshipStatus,
@@ -32,6 +38,30 @@ export type PartnerRelationshipRow = {
 
 // Just enough of an org to render it as the other side of a link.
 export type PartnerOrgRef = { orgId: string; name: string; slug: string };
+
+// The pieces the customer's vendor-detail view is assembled from: the link's state, the vendor
+// org, its verification + public basics, the services it actively offers, and which compliance
+// certificates it has on file. `basicDetails` / `vendorVerified` come from the vendor's profile,
+// which may not exist (null) for a bare vendor.
+export type VendorDetailParts = {
+  org: PartnerOrgRef;
+  relationshipStatus: RelationshipStatus;
+  vendorVerified: boolean;
+  basicDetails: VendorBasicDetails | null;
+  serviceCategories: string[];
+  certificates: { name: string; verified: boolean }[];
+};
+
+// The compliance documents surfaced to a customer, and the display name for each. Only these
+// keys are exposed, and only when the vendor has actually uploaded that document (the array is
+// non-empty) — everything else in `documents` (cheques, NDAs, internal proofs) stays private.
+const CERTIFICATE_DOCS: { key: keyof VendorDocuments; name: string }[] = [
+  { key: 'panCardDocs', name: 'PAN Card' },
+  { key: 'addressProofs', name: 'Address Proof' },
+  { key: 'gstDetailsFormDocs', name: 'GST Details' },
+  { key: 'tradeLicenseProofs', name: 'Trade License' },
+  { key: 'bankVerificationLetterDocs', name: 'Bank Verification' },
+];
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
  *  (`\` is Postgres's default ILIKE escape char). Same helper the org/projects lists use. */
@@ -150,6 +180,87 @@ export const createRelationshipsRepository = (db: DbClient) => ({
         .returning();
       return { ok: true, vendor, rel: updated };
     }),
+
+  /**
+   * One vendor's detail for the customer that sources from it: gated by an EXISTING link (any
+   * status) between them — a vendor the caller isn't connected to returns undefined (404). The
+   * vendor's profile (verification + public basics + documents) and active service categories
+   * are joined in; a vendor with no profile yet yields `vendorVerified: false`, null basics, no
+   * services, no certificates.
+   *
+   * Certificates are derived, not raw: for the whitelisted compliance docs, one entry per
+   * category the vendor has actually FILLED, each `verified` iff the vendor is KYC-verified. The
+   * underlying files are never exposed.
+   */
+  getVendorDetail: async (
+    customerOrgId: string,
+    vendorOrgId: string,
+  ): Promise<VendorDetailParts | undefined> => {
+    // The link is the access gate + carries the current status; the org gives name/slug.
+    const [link] = await db.orm
+      .select({
+        status: orgRelationships.status,
+        orgId: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+      })
+      .from(orgRelationships)
+      .innerJoin(organizations, eq(organizations.id, orgRelationships.vendorOrgId))
+      .where(
+        and(
+          eq(orgRelationships.customerOrgId, customerOrgId),
+          eq(orgRelationships.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .limit(1);
+    if (!link) return undefined;
+
+    const [profile] = await db.orm
+      .select({
+        id: vendorProfiles.id,
+        vendorVerified: vendorProfiles.vendorVerified,
+        basicDetails: vendorProfiles.basicDetails,
+        documents: vendorProfiles.documents,
+      })
+      .from(vendorProfiles)
+      .where(eq(vendorProfiles.orgId, vendorOrgId))
+      .limit(1);
+
+    // Active service categories, only if the vendor has a profile to hang them off.
+    const serviceCategories = profile
+      ? (
+          await db.orm
+            .select({ category: vendorServiceOfferings.serviceCategory })
+            .from(vendorServiceOfferings)
+            .where(
+              and(
+                eq(vendorServiceOfferings.vendorProfileId, profile.id),
+                eq(vendorServiceOfferings.offeringStatus, 'active'),
+              ),
+            )
+        ).map((r) => r.category)
+      : [];
+
+    const vendorVerified = profile?.vendorVerified ?? false;
+    const documents = profile?.documents ?? null;
+    // A certificate shows only when its document array is present and non-empty; its verified
+    // flag is the vendor's KYC status.
+    const certificates = CERTIFICATE_DOCS.flatMap(({ key, name }) => {
+      const files = documents ? documents[key] : undefined;
+      return Array.isArray(files) && files.length > 0
+        ? [{ name, verified: vendorVerified }]
+        : [];
+    });
+
+    return {
+      org: { orgId: link.orgId, name: link.name, slug: link.slug },
+      relationshipStatus: link.status,
+      vendorVerified,
+      basicDetails: profile?.basicDetails ?? null,
+      serviceCategories,
+      certificates,
+    };
+  },
 });
 
 // The removed link (relationship row + its vendor org) on success, or why it was refused

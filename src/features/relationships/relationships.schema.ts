@@ -76,6 +76,50 @@ export const customerRelationshipSchema = z
 
 export type CustomerRelationship = z.infer<typeof customerRelationshipSchema>;
 
+// --- Vendor detail (customer's view of one vendor) --------------------------
+
+/** The public slice of a vendor's `basicDetails` a customer may see — company blurb + focus,
+ *  not commercial/compliance internals. Every field is nullable/defaulted since the stored
+ *  section can be partial. */
+export const vendorPublicBasicDetailsSchema = z.object({
+  website: z.string().nullable(),
+  catalogUrl: z.string().nullable(),
+  aboutVendor: z.string().nullable(),
+  focusProducts: z.array(z.string()),
+  modeOfBusiness: z.array(z.string()),
+  focusIndustries: z.array(z.string()),
+  vendorOfferings: z.string().nullable(),
+  companyProfileLink: z.string().nullable(),
+  preferredCommModes: z.array(z.string()),
+  yearOfEstablishment: z.number().nullable(),
+});
+
+/** One compliance certificate as the customer sees it: the document's name and whether it's
+ *  verified (true iff the vendor is KYC-verified). The underlying files are NOT exposed. */
+export const vendorCertificateSchema = z.object({
+  name: z.string(), // e.g. 'PAN Card', 'GST Details'
+  verified: z.boolean(),
+});
+
+/** A customer's detail view of ONE of its vendors — a trimmed, safe projection: company basics,
+ *  the services it offers, KYC + relationship state, and per-certificate verified status. */
+export const vendorDetailSchema = z
+  .object({
+    vendor: z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      slug: z.string(),
+    }),
+    kycVerified: z.boolean(), // the vendor's platform KYC (vendor_profiles.vendor_verified)
+    relationshipActive: z.boolean(), // is the caller's link to this vendor currently active
+    basicDetails: vendorPublicBasicDetailsSchema,
+    services: z.array(z.string()), // the vendor's active service categories
+    certificates: z.array(vendorCertificateSchema),
+  })
+  .openapi('VendorDetail');
+
+export type VendorDetail = z.infer<typeof vendorDetailSchema>;
+
 /** A page of the vendor's customers plus the paging envelope. */
 export const customerListSchema = z
   .object({
