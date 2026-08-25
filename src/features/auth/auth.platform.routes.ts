@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
+import { requireBootstrapSecret } from '../../middleware/bootstrapSecret.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { authController } from './auth.controller.js';
 import {
@@ -9,6 +10,7 @@ import {
   refreshSchema,
   resendCodeSchema,
   resetPasswordSchema,
+  signupSchema,
 } from './auth.schema.js';
 
 /**
@@ -27,6 +29,14 @@ import {
  * route table rather than a conditional inside a shared handler. Same mechanism
  * that keeps the org-scoped features off this tree (docs/14 D6).
  *
+ * The one exception to "no self-serve platform account" is `bootstrap-signup`: the same
+ * `signup` handler, but gated by the **bootstrap secret** (`X-Bootstrap-Token`) instead of the
+ * open tree, and deliberately absent from the API docs. It reuses the normal flow — because it
+ * runs on this tree, `portalOf(req)` is 'platform', so it provisions a platform-owner account;
+ * the emailed confirmation code is then redeemed via the usual `/confirm` (on the customer
+ * tree). This is the provisioning door for the FIRST platform user; keep it secret-only.
+ *
+ *   POST /bootstrap-signup { email, password, fullName, orgName } (X-Bootstrap-Token) -> 201
  *   POST /resend-code      { email }                     -> 204  (resend signup code)
  *   POST /forgot-password  { email }                     -> 204  (email a reset code)
  *   POST /reset-password   { email, code, newPassword }  -> 204  (set new password)
@@ -36,6 +46,15 @@ import {
  *   POST /change-password  { currentPassword, newPassword } (Bearer) -> 204
  */
 export const authPlatformRoutes = Router();
+
+// Out-of-band platform provisioning — NOT public (secret-gated, undocumented). Same signup
+// handler; the platform portal is supplied by this tree, not the body.
+authPlatformRoutes.post(
+  '/bootstrap-signup',
+  requireBootstrapSecret,
+  validateBody(signupSchema),
+  authController.signup,
+);
 
 authPlatformRoutes.post(
   '/resend-code',

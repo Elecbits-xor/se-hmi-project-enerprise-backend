@@ -208,6 +208,23 @@ export const env = {
     baseUrl: process.env.JLCPCB_BASE_URL ?? 'https://open.jlcpcb.com',
   },
 
+  // --- Elecbits seed (npm run db:seed-elecbits) ------------------------------
+  // The login for the default-vendor admin the seed creates in Cognito + attaches to the
+  // elecbits vendor face. Seed-only, so optional here; the script fails fast if unset.
+  elecbitsSeed: {
+    adminEmail: process.env.ELECBITS_ADMIN_EMAIL || undefined,
+    adminPassword: process.env.ELECBITS_ADMIN_PASSWORD || undefined,
+  },
+
+  // --- Platform bootstrap ----------------------------------------------------
+  // Shared secret that gates the out-of-band platform-signup route (POST
+  // /platform/bootstrap, deliberately NOT in the public docs). Sent as the
+  // `X-Bootstrap-Token` header. When UNSET the route is disabled entirely (403), so it
+  // can never be left open by omission.
+  platform: {
+    bootstrapSecret: process.env.PLATFORM_BOOTSTRAP_SECRET || undefined,
+  },
+
   // --- Tavily web search (MPN lookup + discovery) ----------------------------
   // One key, two consumers behind POST /api/v1/mpn/lookup:
   //   - mpn.tavily.ts: for MPNs absent from the components catalog, confirms

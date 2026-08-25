@@ -1,5 +1,8 @@
 import { createHmac } from 'node:crypto';
 import {
+  AdminCreateUserCommand,
+  AdminGetUserCommand,
+  AdminSetUserPasswordCommand,
   AdminUpdateUserAttributesCommand,
   AssociateSoftwareTokenCommand,
   ChangePasswordCommand,
@@ -83,6 +86,65 @@ export const cognitoSignUp = async (input: {
   } catch (err) {
     throw mapCognitoError(err);
   }
+};
+
+/**
+ * ADMIN create a ready-to-login user — for seeds/back-office, NOT self-serve signup. Unlike
+ * `cognitoSignUp`, this needs the pool's admin creds (`userPoolId`) and produces a user that can
+ * log in immediately: no invite email (`MessageAction: SUPPRESS`), `email_verified` set, and a
+ * PERMANENT password (so Cognito doesn't force a reset). Idempotent — if the user already exists,
+ * it fetches the existing `sub` and resets the password to the given value. Returns the `sub`.
+ */
+export const cognitoAdminCreateConfirmedUser = async (input: {
+  email: string;
+  password: string;
+  fullName?: string;
+}): Promise<string> => {
+  const display = input.fullName?.trim() || input.email.split('@')[0];
+  const { given, family } = splitName(display);
+
+  let sub: string | undefined;
+  try {
+    const res = await cognito.send(
+      new AdminCreateUserCommand({
+        UserPoolId: env.cognito.userPoolId,
+        Username: input.email,
+        MessageAction: 'SUPPRESS', // no invite email — this is a seed
+        UserAttributes: [
+          { Name: 'email', Value: input.email },
+          { Name: 'email_verified', Value: 'true' },
+          { Name: 'name', Value: display },
+          { Name: 'given_name', Value: given },
+          { Name: 'family_name', Value: family },
+        ],
+      }),
+    );
+    sub = res.User?.Attributes?.find((a) => a.Name === 'sub')?.Value;
+  } catch (err) {
+    // Re-runnable: an existing user isn't an error, just look up its sub.
+    if ((err as { name?: string }).name !== 'UsernameExistsException') {
+      throw mapCognitoError(err);
+    }
+    const existing = await cognito.send(
+      new AdminGetUserCommand({
+        UserPoolId: env.cognito.userPoolId,
+        Username: input.email,
+      }),
+    );
+    sub = existing.UserAttributes?.find((a) => a.Name === 'sub')?.Value;
+  }
+  if (!sub) throw createError(502, 'Cognito did not return a user sub');
+
+  // Set (or reset) a permanent password so the seeded account has a known, ready login.
+  await cognito.send(
+    new AdminSetUserPasswordCommand({
+      UserPoolId: env.cognito.userPoolId,
+      Username: input.email,
+      Password: input.password,
+      Permanent: true,
+    }),
+  );
+  return sub;
 };
 
 /** Confirm a signup with the emailed verification code. */
