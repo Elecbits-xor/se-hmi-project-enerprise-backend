@@ -53,7 +53,7 @@ export const copperTesting = z.strictObject({
  * cannot — the one way its packaging differs from the base shape.
  */
 export const copperPackaging = packagingBaseSchema.extend({
-  markOnPcb: z.enum(MARK_ON_PCB_OPTIONS_WITH_BARCODE).default('order_number'),
+  markOnPcb: z.enum(MARK_ON_PCB_OPTIONS_WITH_BARCODE).default('remove_mark'),
 });
 
 export const copperProjectSchema = z

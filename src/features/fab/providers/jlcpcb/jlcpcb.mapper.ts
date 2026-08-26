@@ -94,9 +94,11 @@ const commonParams = (input: CreateFabProjectInput) => {
   const packaging = input.packagingAndHandling;
 
   if (!(packaging.markOnPcb in MARK_ON_PCB_CODE)) {
-    // Reachable only for the 2D-barcode option on Copper/Flex, which JLCPCB publishes
-    // no code for. Refusing beats sending `markOnPcb: undefined` and quoting a board
-    // with an unspecified marking.
+    // Reachable for both order-number variants, which JLCPCB cannot mark (see
+    // MARK_ON_PCB_CODE). Refusing records an `invalid_params` attempt naming the option;
+    // sending a code JLCPCB rejects cost the whole quote and reported only that the
+    // parameters were bad. The project is still created -- a provider that cannot price a
+    // spec is not an error, just no price.
     throw createError(
       422,
       `JLCPCB does not support the mark-on-PCB option "${packaging.markOnPcb}"`,

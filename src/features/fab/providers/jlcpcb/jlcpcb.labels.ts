@@ -50,18 +50,27 @@ export const VIA_COVERING_CODE: Record<string, number> = {
 };
 
 /**
- * Note both order-number variants map to 2 — JLCPCB's API has no separate code for
- * "specify position", so the distinction survives in our data but not on the wire. The
- * position itself would have to travel as a remark.
+ * JLCPCB accepts exactly two markings on the calculate endpoint. Probed against the live
+ * API, which answers `2909 Mark on PCB option only supports 'Remove Mark' and '2D barcode'`
+ * for everything else:
  *
- * `2d_barcode_serial_number` is absent deliberately: JLCPCB publishes no code for it, so
- * the mapper must refuse the option rather than send `undefined` (which is what the
- * reference does today). See docs/15 §11.2 Q6b.
+ *     1 = Remove Mark      4 = 2D barcode
+ *     0, 2, 3, 5           rejected
+ *
+ * Both order-number variants are therefore ABSENT rather than mapped. They used to map to
+ * 2, which JLCPCB refuses -- and since `order_number` was also the schema default, the
+ * ordinary request that never mentions this field could not be priced at all.
+ *
+ * `2d_barcode_serial_number` maps to 4. It used to be omitted on the belief that JLCPCB
+ * published no code for it; the probe shows 4 is accepted, so the one option that was
+ * refused is the one that actually works.
+ *
+ * A value missing here is refused by the mapper, not silently swapped for `remove_mark`:
+ * a board marked other than as ordered is a different board.
  */
 export const MARK_ON_PCB_CODE: Record<string, number> = {
   remove_mark: 1,
-  order_number: 2,
-  order_number_specify_position: 2,
+  '2d_barcode_serial_number': 4,
 };
 
 export const FLYING_PROBE_TEST_CODE: Record<string, number> = {
