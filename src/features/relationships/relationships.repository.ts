@@ -68,6 +68,39 @@ const CERTIFICATE_DOCS: { key: keyof VendorDocuments; name: string }[] = [
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
+/**
+ * Auto-connect an org (as the CUSTOMER) to the platform default vendor, elecbits.
+ *
+ * Called wherever a CUSTOMER FACE comes into existence — self-serve customer signup, creating a
+ * customer org, and enabling the customer face on an existing org — so the invariant "every
+ * customer has elecbits as a vendor" holds however that face is created. One implementation the
+ * three call sites share, so they can't drift.
+ *
+ * Best-effort: if elecbits isn't seeded (looked up by slug) the connect is simply skipped, so it
+ * never fails the operation that triggered it. Idempotent on the `(customer, vendor)` unique, and
+ * a no-op if the org somehow IS elecbits. Pass the caller's transaction (`tx`, itself a DbClient)
+ * so the link commits/rolls back with the face it belongs to.
+ */
+export const connectDefaultVendor = async (
+  tx: DbClient,
+  customerOrgId: string,
+): Promise<void> => {
+  const [elecbits] = await tx.orm
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+    .limit(1);
+  // Not seeded, or the org is elecbits itself — nothing to connect.
+  if (!elecbits || elecbits.id === customerOrgId) return;
+
+  await tx.orm
+    .insert(orgRelationships)
+    .values({ customerOrgId, vendorOrgId: elecbits.id, status: 'active' })
+    .onConflictDoNothing({
+      target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
+    });
+};
+
 export const createRelationshipsRepository = (db: DbClient) => ({
   /**
    * A page of the org's partners on one side of the link, plus the total matching the filter

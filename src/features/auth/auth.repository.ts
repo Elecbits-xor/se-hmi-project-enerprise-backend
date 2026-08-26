@@ -1,13 +1,9 @@
 import { eq } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import {
-  memberships,
-  orgRelationships,
-  organizations,
-  users,
-} from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG, type PortalType } from '../../shared/constants/constants.js';
+import { memberships, organizations, users } from '../../db/schema/index.js';
+import type { PortalType } from '../../shared/constants/constants.js';
+import { connectDefaultVendor } from '../relationships/relationships.repository.js';
 
 /**
  * Auth data access — the only place the auth module touches the database, and
@@ -85,23 +81,11 @@ export const createAuthRepository = (db: DbClient) => ({
         })
         .returning();
 
-      // Auto-connect the new org as a customer of elecbits (the vendor).
-      // Customer-side signups only — a vendor org shouldn't become a customer of
-      // another vendor. Best-effort: skip if elecbits isn't seeded.
+      // A new CUSTOMER face gets elecbits as its default vendor (skipped for vendor signups —
+      // a vendor org shouldn't become a customer of another vendor). Shared with createOrg /
+      // enableFace so the invariant holds however a customer face is created.
       if (input.portalType === 'customer') {
-        const [elecbits] = await tx.orm
-          .select({ id: organizations.id })
-          .from(organizations)
-          .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
-          .limit(1);
-        if (elecbits && elecbits.id !== org.id) {
-          await tx.orm
-            .insert(orgRelationships)
-            .values({ customerOrgId: org.id, vendorOrgId: elecbits.id, status: 'active' })
-            .onConflictDoNothing({
-              target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
-            });
-        }
+        await connectDefaultVendor(tx, org.id);
       }
 
       return { user, org, membership };

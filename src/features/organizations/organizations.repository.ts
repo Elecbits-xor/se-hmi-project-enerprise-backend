@@ -1,12 +1,9 @@
 import { asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { memberships, organizations, orgRelationships } from '../../db/schema/index.js';
-import {
-  ELECBITS_ORG_SLUG,
-  type PortalType,
-  type Role,
-} from '../../shared/constants/constants.js';
+import { memberships, organizations } from '../../db/schema/index.js';
+import type { PortalType, Role } from '../../shared/constants/constants.js';
+import { connectDefaultVendor } from '../relationships/relationships.repository.js';
 import type { UpdateOrgProfileInput } from './organizations.schema.js';
 
 /** The result of enabling a second face — the new membership, or that it already exists. */
@@ -70,20 +67,9 @@ export const createOrganizationsRepository = (db: DbClient) => ({
       });
 
       // Customer orgs are auto-connected to elecbits (the platform vendor); vendor orgs aren't.
+      // Same shared helper as signup / enableFace, so the invariant can't drift.
       if (input.portalType === 'customer') {
-        const [elecbits] = await tx.orm
-          .select({ id: organizations.id })
-          .from(organizations)
-          .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
-          .limit(1);
-        if (elecbits && elecbits.id !== org.id) {
-          await tx.orm
-            .insert(orgRelationships)
-            .values({ customerOrgId: org.id, vendorOrgId: elecbits.id, status: 'active' })
-            .onConflictDoNothing({
-              target: [orgRelationships.customerOrgId, orgRelationships.vendorOrgId],
-            });
-        }
+        await connectDefaultVendor(tx, org.id);
       }
       return org;
     }),
@@ -93,26 +79,34 @@ export const createOrganizationsRepository = (db: DbClient) => ({
    * on an org they already own (two-faced org). Race-safe via the `(user, org, portal_type)`
    * unique index: `onConflictDoNothing` returns no row when the face already exists, which the
    * caller maps to a 409. Ownership of the caller's CURRENT face is proven by the route.
+   *
+   * Transactional, because enabling a CUSTOMER face also auto-connects elecbits (its default
+   * vendor) — the face and its default vendor must appear together or not at all, exactly like
+   * signup / createOrg. Only runs the connect when the face is newly created (not on the
+   * already-exists path).
    */
   enableFace: async (
     userId: string,
     orgId: string,
     portalType: PortalType,
-  ): Promise<EnableFaceOutcome> => {
-    const [row] = await db.orm
-      .insert(memberships)
-      .values({ userId, orgId, portalType, role: 'owner' })
-      .onConflictDoNothing({
-        target: [memberships.userId, memberships.orgId, memberships.portalType],
-      })
-      .returning({
-        membershipId: memberships.id,
-        portalType: memberships.portalType,
-        role: memberships.role,
-      });
-    if (!row) return { reason: 'exists' };
-    return { ok: true, membership: row };
-  },
+  ): Promise<EnableFaceOutcome> =>
+    db.transaction(async (tx) => {
+      const [row] = await tx.orm
+        .insert(memberships)
+        .values({ userId, orgId, portalType, role: 'owner' })
+        .onConflictDoNothing({
+          target: [memberships.userId, memberships.orgId, memberships.portalType],
+        })
+        .returning({
+          membershipId: memberships.id,
+          portalType: memberships.portalType,
+          role: memberships.role,
+        });
+      if (!row) return { reason: 'exists' };
+      // A newly enabled customer face gets elecbits as its default vendor.
+      if (portalType === 'customer') await connectDefaultVendor(tx, orgId);
+      return { ok: true, membership: row };
+    }),
 
   /** The full org row for the caller's own-org profile. */
   findProfile: async (id: string): Promise<OrganizationRow | undefined> => {
