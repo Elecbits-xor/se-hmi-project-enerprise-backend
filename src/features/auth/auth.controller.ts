@@ -62,7 +62,8 @@ export const authController = {
 
   login: async (req: Request, res: Response): Promise<void> => {
     const data: LoginInput = req.body;
-    const tokens = await service(req).login(data);
+    // The tree this arrived on is the portal the caller must hold a face on to sign in here.
+    const tokens = await service(req).login(data, portalOf(req));
     res.json(tokens);
   },
 

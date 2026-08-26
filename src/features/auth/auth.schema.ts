@@ -79,7 +79,6 @@ export type EmailLookupInput = z.infer<typeof emailLookupSchema>;
 export const signupResultSchema = z
   .object({
     userId: z.string().uuid(),
-    cognitoSub: z.string(),
     email: z.string().email(),
     orgId: z.string().uuid(),
     portalType: z.enum(PORTAL_TYPES),

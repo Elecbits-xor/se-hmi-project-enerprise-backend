@@ -90,7 +90,7 @@ const registerSessionPaths = (registry: OpenAPIRegistry, portal: PortalType): vo
       200: jsonResponse('Tokens, or the MFA challenge to complete', loginResultSchema),
       400: errorResponse('Validation error, or an extra auth step is required'),
       401: errorResponse('Incorrect email or password'),
-      403: errorResponse('Email not confirmed'),
+      403: errorResponse('Email not confirmed, or no account on this portal'),
       429: errorResponse('Too many attempts (Cognito throttled)'),
       default: errorResponse('Unexpected error'),
     },

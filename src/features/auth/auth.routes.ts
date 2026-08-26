@@ -58,7 +58,7 @@ authRoutes.post(
 );
 authRoutes.post('/login', validateBody(loginSchema), authController.login);
 authRoutes.post('/refresh', validateBody(refreshSchema), authController.refresh);
-authRoutes.post('/logout', authController.logout);
+authRoutes.post('/logout', authenticate, authController.logout);
 authRoutes.post(
   '/change-password',
   authenticate,

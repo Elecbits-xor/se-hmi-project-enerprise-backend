@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import {
+  cognitoAdminDeleteUser,
   cognitoChangePassword,
   cognitoConfirmForgotPassword,
   cognitoConfirmSignUp,
@@ -86,18 +87,28 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
       fullName: input.fullName,
     });
 
-    const { user, org, membership } = await repo.provisionSignup({
-      email: input.email,
-      cognitoSub,
-      fullName: input.fullName,
-      orgName: input.orgName,
-      orgSlug,
-      portalType,
-    });
+    // Cognito identity now exists. If DB provisioning fails (a concurrent org-slug race, or any
+    // DB error), delete that identity — otherwise the email is orphaned: it can't log in (no
+    // `users` row) and can't re-sign-up (Cognito reports the account exists). The cleanup is
+    // best-effort; the original error is always what surfaces to the caller.
+    let provisioned;
+    try {
+      provisioned = await repo.provisionSignup({
+        email: input.email,
+        cognitoSub,
+        fullName: input.fullName,
+        orgName: input.orgName,
+        orgSlug,
+        portalType,
+      });
+    } catch (err) {
+      await cognitoAdminDeleteUser(input.email).catch(() => undefined);
+      throw err;
+    }
 
+    const { user, org, membership } = provisioned;
     return {
       userId: user.id,
-      cognitoSub,
       email: user.email,
       orgId: org.id,
       portalType: membership.portalType,
@@ -138,8 +149,23 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
    * client completes it via `mfa/challenge`. The `mfaRequired` flag is the
    * discriminant the controller/serializer and the client both switch on.
    */
-  const login = async (input: LoginInput): Promise<LoginResult> => {
+  const login = async (
+    input: LoginInput,
+    portalType: PortalType,
+  ): Promise<LoginResult> => {
     const r = await cognitoLogin(input.email, input.password);
+
+    // Password accepted — but only let them in through a portal they actually hold a face on.
+    // Otherwise the token would authenticate yet reach nothing here (every org route 403s), so a
+    // clean "no <portal> access" beats a working-but-useless token. Runs before the MFA branch
+    // so a wrong-portal login isn't asked for a code it can't use.
+    const portals = await repo.findPortalTypesByEmail(input.email);
+    if (!portals.includes(portalType)) {
+      throw createError(403, `This account has no ${portalType} access`, {
+        code: 'NO_PORTAL_ACCESS',
+      });
+    }
+
     if (r.status === 'mfaRequired') {
       return { mfaRequired: true, session: r.session, email: input.email };
     }

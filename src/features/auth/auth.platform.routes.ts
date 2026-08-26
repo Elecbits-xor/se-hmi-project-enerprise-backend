@@ -5,6 +5,7 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { authController } from './auth.controller.js';
 import {
   changePasswordSchema,
+  confirmSchema,
   forgotPasswordSchema,
   loginSchema,
   refreshSchema,
@@ -33,10 +34,12 @@ import {
  * `signup` handler, but gated by the **bootstrap secret** (`X-Bootstrap-Token`) instead of the
  * open tree, and deliberately absent from the API docs. It reuses the normal flow — because it
  * runs on this tree, `portalOf(req)` is 'platform', so it provisions a platform-owner account;
- * the emailed confirmation code is then redeemed via the usual `/confirm` (on the customer
- * tree). This is the provisioning door for the FIRST platform user; keep it secret-only.
+ * the emailed confirmation code is redeemed via `/confirm` below. `confirm` is safe to expose
+ * (it creates no membership — just marks the Cognito account confirmed), unlike `signup`. This
+ * is the provisioning door for the FIRST platform user; keep it secret-only.
  *
  *   POST /bootstrap-signup { email, password, fullName, orgName } (X-Bootstrap-Token) -> 201
+ *   POST /confirm          { email, code }               -> 204  (confirm the bootstrap signup)
  *   POST /resend-code      { email }                     -> 204  (resend signup code)
  *   POST /forgot-password  { email }                     -> 204  (email a reset code)
  *   POST /reset-password   { email, code, newPassword }  -> 204  (set new password)
@@ -56,6 +59,10 @@ authPlatformRoutes.post(
   authController.signup,
 );
 
+// Confirm a bootstrap signup with the emailed code. Portal-agnostic and membership-free, so —
+// unlike signup — it's safe to expose here; it just marks the Cognito account confirmed.
+authPlatformRoutes.post('/confirm', validateBody(confirmSchema), authController.confirm);
+
 authPlatformRoutes.post(
   '/resend-code',
   validateBody(resendCodeSchema),
@@ -73,7 +80,7 @@ authPlatformRoutes.post(
 );
 authPlatformRoutes.post('/login', validateBody(loginSchema), authController.login);
 authPlatformRoutes.post('/refresh', validateBody(refreshSchema), authController.refresh);
-authPlatformRoutes.post('/logout', authController.logout);
+authPlatformRoutes.post('/logout', authenticate, authController.logout);
 authPlatformRoutes.post(
   '/change-password',
   authenticate,

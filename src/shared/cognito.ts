@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import {
   AdminCreateUserCommand,
+  AdminDeleteUserCommand,
   AdminGetUserCommand,
   AdminSetUserPasswordCommand,
   AdminUpdateUserAttributesCommand,
@@ -145,6 +146,27 @@ export const cognitoAdminCreateConfirmedUser = async (input: {
     }),
   );
   return sub;
+};
+
+/**
+ * ADMIN delete a user from the pool. Its purpose is a COMPENSATING action: when a signup
+ * created the Cognito identity but our DB provisioning then failed, the email would otherwise be
+ * orphaned — unable to log in (no `users` row) AND unable to re-sign-up (Cognito reports the
+ * account exists). Deleting the just-created identity lets the user simply try again. A
+ * user that's already gone is treated as success (idempotent).
+ */
+export const cognitoAdminDeleteUser = async (email: string): Promise<void> => {
+  try {
+    await cognito.send(
+      new AdminDeleteUserCommand({
+        UserPoolId: env.cognito.userPoolId,
+        Username: email,
+      }),
+    );
+  } catch (err) {
+    if ((err as { name?: string }).name === 'UserNotFoundException') return;
+    throw mapCognitoError(err);
+  }
 };
 
 /** Confirm a signup with the emailed verification code. */
