@@ -11,6 +11,11 @@ export const orgMemberSchema = z
       id: z.string().uuid(),
       name: z.string().nullable(),
       email: z.string().email(),
+      // The person's ACCOUNT status (users.is_active) — whether the identity still exists on the
+      // platform, shared across every org they belong to. NOT a per-membership flag: removing a
+      // member from this org deletes the membership row, so a removed member drops out of the
+      // list rather than showing false.
+      isActive: z.boolean(),
     }),
     createdAt: z.string().datetime(),
   })

@@ -3,7 +3,9 @@ import type { DbClient } from '../../db/client.js';
 import { memberships, users } from '../../db/schema/index.js';
 import type { PortalType, Role } from '../../shared/constants/constants.js';
 
-/** A membership row joined to its user — the roster row shape. */
+/** A membership row joined to its user — the roster row shape. `userIsActive` is the shared
+ *  ACCOUNT status (users.is_active): a deactivated person reads inactive in every org they're in,
+ *  whereas removing them from an org deletes the membership row entirely. */
 export interface MemberRow {
   membershipId: string;
   role: Role;
@@ -12,6 +14,7 @@ export interface MemberRow {
   userId: string;
   userName: string | null;
   userEmail: string;
+  userIsActive: boolean;
 }
 
 /** The result of a role change / removal — the service maps it to an HTTP response. */
@@ -25,6 +28,7 @@ const memberFields = {
   userId: users.id,
   userName: users.fullName,
   userEmail: users.email,
+  userIsActive: users.isActive,
 };
 
 /**

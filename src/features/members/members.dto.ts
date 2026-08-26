@@ -6,6 +6,11 @@ export const toOrgMember = (r: MemberRow): OrgMember => ({
   membershipId: r.membershipId,
   role: r.role,
   portalType: r.portalType,
-  user: { id: r.userId, name: r.userName, email: r.userEmail },
+  user: {
+    id: r.userId,
+    name: r.userName,
+    email: r.userEmail,
+    isActive: r.userIsActive,
+  },
   createdAt: r.createdAt.toISOString(),
 });
