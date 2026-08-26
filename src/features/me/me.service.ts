@@ -57,8 +57,10 @@ export const createMeService = (deps: { repo: MeRepository }) => {
     if (!user) throw createError(404, 'User not found');
 
     // Keep Cognito's name attributes in step. Best-effort: our DB is the source of truth the
-    // app reads, so a Cognito hiccup shouldn't fail a change we've already persisted — a
-    // refresh will re-sync the token's name once Cognito is reachable.
+    // app reads, so a Cognito hiccup shouldn't fail a change we've already persisted. On failure
+    // the token keeps the OLD name (a refresh mints tokens from Cognito's current attributes, not
+    // our DB, so it won't re-sync) until the next successful update — cosmetic, since the name is
+    // read from our DB, not the token.
     if (user.cognitoSub) {
       try {
         await cognitoUpdateName(user.cognitoSub, input.fullName);

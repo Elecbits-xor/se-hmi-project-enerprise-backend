@@ -12,7 +12,6 @@ export const membershipSummarySchema = z
   .object({
     orgId: z.string().uuid(),
     orgName: z.string(),
-    orgSlug: z.string(),
     portalType: z.enum(PORTAL_TYPES),
     role: z.enum(ROLES),
     // Vendor-only: `vendor_profiles.vendor_verified` for this org, so the client can keep an
