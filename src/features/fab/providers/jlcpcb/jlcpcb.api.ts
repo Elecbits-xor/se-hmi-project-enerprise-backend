@@ -17,10 +17,19 @@ const CALCULATE_PATH = '/overseas/openapi/pcb/calculate';
 // request. JLC typically answers in well under a second.
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/** What the caller gets back: a payload, or a reason there isn't one. Never both. */
+/**
+ * What the caller gets back: a payload, or a reason there isn't one.
+ *
+ * `data` on the FAILURE arm is the point of this shape. JLCPCB refuses a spec with HTTP 200
+ * and a body like `{"success":false,"code":2909,"message":"Mark on PCB option only supports
+ * ..."}`. Reducing that to `invalid_params` and dropping the body leaves nobody able to say
+ * WHICH parameter it objected to - the attempt row records that we were refused, not why,
+ * and the only way to find out is to re-probe the API by hand. It is absent only when there
+ * was no answer to keep: no credentials, a timeout, a dead socket.
+ */
 export type JlcpcbQuoteResult =
   | { ok: true; data: unknown }
-  | { ok: false; reason: FabQuoteFailureReason; detail?: string };
+  | { ok: false; reason: FabQuoteFailureReason; detail?: string; data?: unknown };
 
 /** Credentials, or undefined when this deployment has none configured. */
 const credentials = (): JlcpcbCredentials | undefined => {
@@ -31,6 +40,40 @@ const credentials = (): JlcpcbCredentials | undefined => {
 
 /** Whether quoting is possible at all here — lets the service skip the call cleanly. */
 export const isJlcpcbConfigured = (): boolean => credentials() !== undefined;
+
+// A vendor body is stored verbatim on the attempt row, so cap what we keep: an error page
+// or an HTML redirect can be enormous and nothing past the first lines is diagnostic.
+const MAX_STORED_BODY_CHARS = 4_000;
+
+/**
+ * The body as JSON when it parses, otherwise the raw text - so a failure always carries
+ * whatever arrived. Reads as text and parses here rather than calling `.json()`: a body can
+ * only be consumed once, so `.json()` throwing would take the raw text with it, which is
+ * exactly the case where seeing what came back matters most. Returns undefined only when the
+ * body cannot be read at all.
+ */
+const readBody = async (response: Response): Promise<unknown> => {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text.slice(0, MAX_STORED_BODY_CHARS);
+  }
+};
+
+/** JLCPCB's own `code` + `message`, when the body carries them - so the reason a spec was
+ *  refused reads out of the log line without opening the stored payload. */
+const vendorDetail = (payload: unknown): string | undefined => {
+  if (typeof payload !== 'object' || payload === null) return undefined;
+  const { code, message } = payload as { code?: unknown; message?: unknown };
+  if (typeof message !== 'string') return undefined;
+  return typeof code === 'number' ? `${code} ${message}` : message;
+};
 
 /** Map an HTTP status to a reason, keeping the terminal/transient split meaningful. */
 const reasonForStatus = (status: number): FabQuoteFailureReason => {
@@ -85,17 +128,27 @@ export const requestJlcpcbQuote = async (
     const reason = reasonForStatus(response.status);
     const transient = reason === 'rate_limited' || reason === 'server_error';
     if (transient && attempt === 1) return requestJlcpcbQuote(params, 2);
-    return { ok: false, reason, detail: `HTTP ${response.status}` };
+    // An error body usually names the parameter JLCPCB objected to; `HTTP 400` alone never
+    // does. Read it before giving up - a body we cannot read is not worth failing over.
+    const data = await readBody(response);
+    return {
+      ok: false,
+      reason,
+      detail: vendorDetail(data) ?? `HTTP ${response.status}`,
+      data,
+    };
   }
 
-  // A 200 with an empty or non-JSON body would make `.json()` throw; that's not a price,
-  // so treat it as a terminal no_price rather than letting it escape the client's
-  // never-throws contract.
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return { ok: false, reason: 'no_price', detail: 'JLCPCB returned a non-JSON body' };
+  const payload = await readBody(response);
+  if (typeof payload === 'string' || payload === undefined) {
+    // Parsing failed, so what came back was not JSON. That is not a price - but the text is
+    // kept, because an HTML error page says more than "non-JSON body" does.
+    return {
+      ok: false,
+      reason: 'no_price',
+      detail: 'JLCPCB returned a non-JSON body',
+      data: payload,
+    };
   }
 
   // JLC answers 200 with a success flag; a false flag is a rejected spec, not a
@@ -106,10 +159,14 @@ export const requestJlcpcbQuote = async (
     'success' in payload &&
     (payload as { success?: unknown }).success === false
   ) {
+    // Keep the body. It carries JLCPCB's own code and message (e.g. `2909 Mark on PCB
+    // option only supports ...`), which is the only description of what it objected to
+    // that anyone will ever get.
     return {
       ok: false,
       reason: 'invalid_params',
-      detail: 'JLCPCB rejected the parameters',
+      detail: vendorDetail(payload) ?? 'JLCPCB rejected the parameters',
+      data: payload,
     };
   }
 

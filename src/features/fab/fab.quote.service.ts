@@ -95,6 +95,20 @@ export const createFabQuoteService = (deps: {
     try {
       const result = await provider.fetchQuote(input);
       if (!result.ok) {
+        // Warn, not error: a provider that cannot price a spec is an ordinary outcome, and
+        // the project was still created. But it must be VISIBLE — without this, a provider
+        // refusing every board looks exactly like a provider nobody is using, and the only
+        // record is a row someone has to think to query. `response` carries the vendor's
+        // own code and message, so the reason reads out of the log line.
+        log.warn(
+          {
+            source: provider.source,
+            projectId: ctx.projectId,
+            reason: result.reason,
+            response: result.response,
+          },
+          'fab API quote produced no price',
+        );
         await recordFailure(result.reason, result.requestParams, result.response);
         return;
       }
