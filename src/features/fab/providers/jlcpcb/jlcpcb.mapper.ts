@@ -10,6 +10,7 @@ import {
   EMI_SHIELDING_FILM_LABEL,
   FLYING_PROBE_TEST_CODE,
   INSPECTION_REPORT_LABEL,
+  JLCPCB_DEFAULT_OPTION,
   MARK_ON_PCB_CODE,
   MATERIAL_CONSTANTS,
   MATERIAL_TYPE_FR4_LABEL,
@@ -26,7 +27,6 @@ import {
   VIA_COVERING_CODE,
   VIA_PLATING_METHOD_LABEL,
   X_OUT_BOARD_LABEL,
-  yesNo,
 } from './jlcpcb.labels.js';
 import type { ServiceConfigKey } from './jlcpcb.labels.js';
 
@@ -121,22 +121,66 @@ const commonParams = (input: CreateFabProjectInput) => {
   };
 };
 
+/**
+ * Add an option only when the customer's choice differs from JLCPCB's default.
+ *
+ * The whole point of the module: a default-valued option is a no-op on price, and on the
+ * 1-layer and 8-layer tiers it is fatal -- those accept no process options at all, and a
+ * payload of defaults is refused where an empty one prices (docs/16-jlcpcb-fixes.md Fix 3).
+ * `label` maps our value to JLCPCB's string; a value with no label is left to the caller,
+ * which knows whether that means "refuse" or "not offered here".
+ */
+const addIfChosen = (
+  svc: ReturnType<typeof serviceConfigs>,
+  key: ServiceConfigKey,
+  value: string | undefined,
+  jlcpcbDefault: string,
+  label: Record<string, string>,
+): void => {
+  if (value === undefined || value === jlcpcbDefault) return;
+  svc.add(key, label[value]);
+};
+
+/** The boolean shape: JLCPCB's default is always "No", so only a yes travels. */
+const addIfYes = (
+  svc: ReturnType<typeof serviceConfigs>,
+  key: ServiceConfigKey,
+  enabled: boolean,
+): void => {
+  if (enabled) svc.add(key, 'Yes');
+};
+
 /** Options shared across materials, added to the accumulator in a consistent order. */
 const addCommonServiceConfigs = (
   svc: ReturnType<typeof serviceConfigs>,
   input: CreateFabProjectInput,
 ): void => {
   const packaging = input.packagingAndHandling;
-  svc.add('paperBetweenPcb', yesNo(packaging.paperBetweenPcbs));
-  svc.add('packageBox', BOX_TYPE_LABEL[packaging.boxType]);
+  addIfYes(svc, 'paperBetweenPcb', packaging.paperBetweenPcbs);
+  addIfChosen(
+    svc,
+    'packageBox',
+    packaging.boxType,
+    JLCPCB_DEFAULT_OPTION.boxType,
+    BOX_TYPE_LABEL,
+  );
   // Flex's packaging group has no xOutBoard at all — the narrowing here is the union
   // doing its job, not a defensive check.
-  if ('xOutBoard' in packaging && packaging.xOutBoard) {
-    svc.add('xOutBoard', X_OUT_BOARD_LABEL[packaging.xOutBoard]);
+  if ('xOutBoard' in packaging) {
+    addIfChosen(
+      svc,
+      'xOutBoard',
+      packaging.xOutBoard,
+      JLCPCB_DEFAULT_OPTION.xOutBoard,
+      X_OUT_BOARD_LABEL,
+    );
   }
-  svc.add(
+  addIfChosen(
+    svc,
     'appearanceQuality',
-    APPEARANCE_QUALITY_LABEL[input.testingQualityAndIdentification.appearanceQuality],
+    input.testingQualityAndIdentification.appearanceQuality,
+    JLCPCB_DEFAULT_OPTION.appearanceQuality,
+    APPEARANCE_QUALITY_LABEL,
   );
   // Sent only when the customer opted in, never as an explicit "No".
   //
@@ -185,41 +229,56 @@ export const mapToJlcpcbParams = (
           FLYING_PROBE_TEST_CODE[input.testingQualityAndIdentification.flyingProbeTest];
       }
 
-      svc.add('materialType', MATERIAL_TYPE_FR4_LABEL[spec.materialType]);
-      if (spec.boardOutlineTolerance) {
-        svc.add(
-          'boardOutlineTolerance',
-          BOARD_OUTLINE_TOLERANCE_LABEL[spec.boardOutlineTolerance],
-        );
-      }
-      if (input.viasAndDrill.minViaHoleSize) {
-        svc.add(
-          'minViaHoleSize',
-          MIN_VIA_HOLE_SIZE_LABEL[input.viasAndDrill.minViaHoleSize],
-        );
-      }
-      if (input.viasAndDrill.viaPlatingMethod) {
-        svc.add(
-          'viaPlatingMethod',
-          VIA_PLATING_METHOD_LABEL[input.viasAndDrill.viaPlatingMethod],
-        );
-      }
-      svc.add('edgePlating', yesNo(input.edgeAndMechanical.edgePlating));
-      svc.add('backdrill', yesNo(input.edgeAndMechanical.backdrill.enabled));
-      svc.add('pressFitHole', PRESS_FIT_HOLE_LABEL[input.edgeAndMechanical.pressFitHole]);
-      svc.add(
-        'fourWireKelvinTest',
-        yesNo(input.testingQualityAndIdentification.fourWireKelvinTest),
+      addIfChosen(
+        svc,
+        'materialType',
+        spec.materialType,
+        JLCPCB_DEFAULT_OPTION.materialTypeFr4,
+        MATERIAL_TYPE_FR4_LABEL,
       );
-      svc.add('ulMarking', yesNo(input.testingQualityAndIdentification.ulMarking));
-      if (input.testingQualityAndIdentification.silkscreenTechnology) {
-        svc.add(
-          'silkscreenTechnology',
-          SILKSCREEN_TECHNOLOGY_LABEL[
-            input.testingQualityAndIdentification.silkscreenTechnology
-          ],
-        );
-      }
+      addIfChosen(
+        svc,
+        'boardOutlineTolerance',
+        spec.boardOutlineTolerance,
+        JLCPCB_DEFAULT_OPTION.boardOutlineTolerance,
+        BOARD_OUTLINE_TOLERANCE_LABEL,
+      );
+      addIfChosen(
+        svc,
+        'minViaHoleSize',
+        input.viasAndDrill.minViaHoleSize,
+        JLCPCB_DEFAULT_OPTION.minViaHoleSize,
+        MIN_VIA_HOLE_SIZE_LABEL,
+      );
+      addIfChosen(
+        svc,
+        'viaPlatingMethod',
+        input.viasAndDrill.viaPlatingMethod,
+        JLCPCB_DEFAULT_OPTION.viaPlatingMethod,
+        VIA_PLATING_METHOD_LABEL,
+      );
+      addIfYes(svc, 'edgePlating', input.edgeAndMechanical.edgePlating);
+      addIfYes(svc, 'backdrill', input.edgeAndMechanical.backdrill.enabled);
+      addIfChosen(
+        svc,
+        'pressFitHole',
+        input.edgeAndMechanical.pressFitHole,
+        JLCPCB_DEFAULT_OPTION.pressFitHole,
+        PRESS_FIT_HOLE_LABEL,
+      );
+      addIfYes(
+        svc,
+        'fourWireKelvinTest',
+        input.testingQualityAndIdentification.fourWireKelvinTest,
+      );
+      addIfYes(svc, 'ulMarking', input.testingQualityAndIdentification.ulMarking);
+      addIfChosen(
+        svc,
+        'silkscreenTechnology',
+        input.testingQualityAndIdentification.silkscreenTechnology,
+        JLCPCB_DEFAULT_OPTION.silkscreenTechnology,
+        SILKSCREEN_TECHNOLOGY_LABEL,
+      );
       addInspectionReports(svc, input.testingQualityAndIdentification.inspectionReports);
       break;
     }
@@ -232,15 +291,14 @@ export const mapToJlcpcbParams = (
 
       svc.add('thermalConductivity', MATERIAL_CONSTANTS.aluminum.thermalConductivity);
       svc.add('breakDownVoltage', MATERIAL_CONSTANTS.aluminum.breakDownVoltage);
-      svc.add('ulMarking', yesNo(input.testingQualityAndIdentification.ulMarking));
-      if (input.testingQualityAndIdentification.silkscreenTechnology) {
-        svc.add(
-          'silkscreenTechnology',
-          SILKSCREEN_TECHNOLOGY_LABEL[
-            input.testingQualityAndIdentification.silkscreenTechnology
-          ],
-        );
-      }
+      addIfYes(svc, 'ulMarking', input.testingQualityAndIdentification.ulMarking);
+      addIfChosen(
+        svc,
+        'silkscreenTechnology',
+        input.testingQualityAndIdentification.silkscreenTechnology,
+        JLCPCB_DEFAULT_OPTION.silkscreenTechnology,
+        SILKSCREEN_TECHNOLOGY_LABEL,
+      );
       addInspectionReports(svc, input.testingQualityAndIdentification.inspectionReports);
       break;
     }
@@ -290,11 +348,12 @@ export const mapToJlcpcbParams = (
       params.goldFinger = 0;
 
       svc.add('highFrequencyMaterialType', MATERIAL_TYPE_ROGERS_LABEL[spec.materialType]);
-      svc.add(
+      addIfYes(
+        svc,
         'fourWireKelvinTest',
-        yesNo(input.testingQualityAndIdentification.fourWireKelvinTest),
+        input.testingQualityAndIdentification.fourWireKelvinTest,
       );
-      svc.add('ulMarking', yesNo(input.testingQualityAndIdentification.ulMarking));
+      addIfYes(svc, 'ulMarking', input.testingQualityAndIdentification.ulMarking);
       break;
     }
 
@@ -309,7 +368,7 @@ export const mapToJlcpcbParams = (
       params.goldFinger = 0;
 
       svc.add('highFrequencyMaterialType', MATERIAL_TYPE_TEFLON_LABEL[spec.materialType]);
-      svc.add('ulMarking', yesNo(input.testingQualityAndIdentification.ulMarking));
+      addIfYes(svc, 'ulMarking', input.testingQualityAndIdentification.ulMarking);
       break;
     }
   }

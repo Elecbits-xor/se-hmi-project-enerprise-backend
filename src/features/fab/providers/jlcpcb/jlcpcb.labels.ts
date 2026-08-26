@@ -114,8 +114,38 @@ export const SERVICE_CODES = {
 
 export type ServiceConfigKey = keyof typeof SERVICE_CODES;
 
-/** Yes/No is the shape most service options take. */
-export const yesNo = (value: boolean): string => (value ? 'Yes' : 'No');
+/**
+ * JLCPCB's OWN default for each optional process, in our vocabulary.
+ *
+ * An option sitting at its default is a no-op on the wire: probed one at a time, every value
+ * below returned the baseline price unchanged. Sending them is not merely wasteful, it is
+ * what breaks boards -- JLCPCB's 1-layer and 8-layer tiers accept NO process options at all
+ * and cannot tell "asked for the default" from "asked for something", so a payload of
+ * fourteen defaults is refused where an empty one prices. See docs/16-jlcpcb-fixes.md Fix 3.
+ *
+ * `packageBox` is the subtle one. Unlike the rest it is NOT a no-op -- omitting it prices
+ * 0.75 lower than "Blank box", so JLCPCB's default packaging is something else. It is still
+ * listed here, because `blank_box` is our own schema default rather than anything the
+ * customer picked: sending it charged every quote 0.75 for a box nobody asked for, and on a
+ * 0.6mm board at 1 or 4 layers it was the single option that sank the whole quote.
+ */
+export const JLCPCB_DEFAULT_OPTION = {
+  paperBetweenPcbs: false,
+  edgePlating: false,
+  backdrill: false,
+  pressFitHole: 'none',
+  fourWireKelvinTest: false,
+  ulMarking: false,
+  confirmProductionFile: false,
+  appearanceQuality: 'ipc_class_2',
+  xOutBoard: 'accept',
+  boardOutlineTolerance: 'regular_0_2mm',
+  minViaHoleSize: 'd0_3mm_p0_4_0_45mm',
+  viaPlatingMethod: 'not_specified',
+  silkscreenTechnology: 'ink_jet_printing',
+  materialTypeFr4: 'fr4_tg135',
+  boxType: 'blank_box',
+} as const;
 
 export const APPEARANCE_QUALITY_LABEL: Record<string, string> = {
   ipc_class_2: 'IPC Class 2 Standard',
