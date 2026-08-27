@@ -77,7 +77,7 @@ export const packagingBaseSchema = z.strictObject({
   panelRow: z.number().int().positive().optional(),
   panelColumn: z.number().int().positive().optional(),
   xOutBoard: z.enum(X_OUT_BOARD_OPTIONS).optional(),
-  markOnPcb: z.enum(MARK_ON_PCB_OPTIONS).default('order_number'),
+  markOnPcb: z.enum(MARK_ON_PCB_OPTIONS).default('remove_mark'),
   shippingSpeed: z.enum(SHIPPING_SPEEDS).default('standard'),
   // Free text the fab line reads — the reference's `pcbRemark`.
   remarks: z.string().trim().max(2000).optional(),
