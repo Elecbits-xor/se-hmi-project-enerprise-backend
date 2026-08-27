@@ -50,18 +50,27 @@ export const VIA_COVERING_CODE: Record<string, number> = {
 };
 
 /**
- * Note both order-number variants map to 2 — JLCPCB's API has no separate code for
- * "specify position", so the distinction survives in our data but not on the wire. The
- * position itself would have to travel as a remark.
+ * JLCPCB accepts exactly two markings on the calculate endpoint. Probed against the live
+ * API, which answers `2909 Mark on PCB option only supports 'Remove Mark' and '2D barcode'`
+ * for everything else:
  *
- * `2d_barcode_serial_number` is absent deliberately: JLCPCB publishes no code for it, so
- * the mapper must refuse the option rather than send `undefined` (which is what the
- * reference does today). See docs/15 §11.2 Q6b.
+ *     1 = Remove Mark      4 = 2D barcode
+ *     0, 2, 3, 5           rejected
+ *
+ * Both order-number variants are therefore ABSENT rather than mapped. They used to map to
+ * 2, which JLCPCB refuses -- and since `order_number` was also the schema default, the
+ * ordinary request that never mentions this field could not be priced at all.
+ *
+ * `2d_barcode_serial_number` maps to 4. It used to be omitted on the belief that JLCPCB
+ * published no code for it; the probe shows 4 is accepted, so the one option that was
+ * refused is the one that actually works.
+ *
+ * A value missing here is refused by the mapper, not silently swapped for `remove_mark`:
+ * a board marked other than as ordered is a different board.
  */
 export const MARK_ON_PCB_CODE: Record<string, number> = {
   remove_mark: 1,
-  order_number: 2,
-  order_number_specify_position: 2,
+  '2d_barcode_serial_number': 4,
 };
 
 export const FLYING_PROBE_TEST_CODE: Record<string, number> = {
@@ -105,8 +114,38 @@ export const SERVICE_CODES = {
 
 export type ServiceConfigKey = keyof typeof SERVICE_CODES;
 
-/** Yes/No is the shape most service options take. */
-export const yesNo = (value: boolean): string => (value ? 'Yes' : 'No');
+/**
+ * JLCPCB's OWN default for each optional process, in our vocabulary.
+ *
+ * An option sitting at its default is a no-op on the wire: probed one at a time, every value
+ * below returned the baseline price unchanged. Sending them is not merely wasteful, it is
+ * what breaks boards -- JLCPCB's 1-layer and 8-layer tiers accept NO process options at all
+ * and cannot tell "asked for the default" from "asked for something", so a payload of
+ * fourteen defaults is refused where an empty one prices. See docs/16-jlcpcb-fixes.md Fix 3.
+ *
+ * `packageBox` is the subtle one. Unlike the rest it is NOT a no-op -- omitting it prices
+ * 0.75 lower than "Blank box", so JLCPCB's default packaging is something else. It is still
+ * listed here, because `blank_box` is our own schema default rather than anything the
+ * customer picked: sending it charged every quote 0.75 for a box nobody asked for, and on a
+ * 0.6mm board at 1 or 4 layers it was the single option that sank the whole quote.
+ */
+export const JLCPCB_DEFAULT_OPTION = {
+  paperBetweenPcbs: false,
+  edgePlating: false,
+  backdrill: false,
+  pressFitHole: 'none',
+  fourWireKelvinTest: false,
+  ulMarking: false,
+  confirmProductionFile: false,
+  appearanceQuality: 'ipc_class_2',
+  xOutBoard: 'accept',
+  boardOutlineTolerance: 'regular_0_2mm',
+  minViaHoleSize: 'd0_3mm_p0_4_0_45mm',
+  viaPlatingMethod: 'not_specified',
+  silkscreenTechnology: 'ink_jet_printing',
+  materialTypeFr4: 'fr4_tg135',
+  boxType: 'blank_box',
+} as const;
 
 export const APPEARANCE_QUALITY_LABEL: Record<string, string> = {
   ipc_class_2: 'IPC Class 2 Standard',

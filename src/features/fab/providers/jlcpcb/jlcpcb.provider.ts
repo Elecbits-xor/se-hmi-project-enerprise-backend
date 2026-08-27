@@ -75,20 +75,44 @@ export const jlcpcbProvider: FabQuoteProvider = {
   source: 'jlcpcb',
   isConfigured: isJlcpcbConfigured,
   fetchQuote: async (input: CreateFabProjectInput): Promise<FabProviderResult> => {
-    // Building the request can throw: the mapper refuses an option JLC has no code for
-    // (e.g. the 2D-barcode mark on Copper/Flex). That's a rejected spec, not an outage —
-    // record it as invalid_params rather than letting it escape the never-throws contract.
+    // Building the request can throw: the mapper refuses an option JLCPCB has no code for
+    // (e.g. either order-number mark). That's a rejected spec, not an outage — record it
+    // rather than letting it escape the never-throws contract.
+    //
+    // The message is kept. It names the option, and it is the only description of the
+    // refusal that exists: past this point the run collapses to a `reason`, and
+    // `invalid_params` with an empty response is what made the original mark-on-PCB bug
+    // take a live API probe to diagnose.
+    //
+    // A deliberate refusal (`VENDOR_OPTION_UNSUPPORTED`) is a rejected spec; anything else
+    // out of the mapper is OUR bug — a missing lookup, a bad narrowing — and must not be
+    // filed as though the customer chose badly.
     let request: ReturnType<typeof buildJlcpcbRequest>;
     try {
       request = buildJlcpcbRequest(input);
-    } catch {
-      return { ok: false, reason: 'invalid_params' };
+    } catch (error) {
+      const refusedOption =
+        (error as { code?: string } | null)?.code === 'VENDOR_OPTION_UNSUPPORTED';
+      return {
+        ok: false,
+        reason: refusedOption ? 'invalid_params' : 'server_error',
+        response: {
+          source: 'mapper',
+          error: error instanceof Error ? error.message : 'request mapping failed',
+        },
+      };
     }
 
     const result = await requestJlcpcbQuote(request);
     if (!result.ok) {
-      // The client already retried the transient failures; record the reason + what we sent.
-      return { ok: false, reason: result.reason, requestParams: request };
+      // The client already retried the transient failures; record the reason, what we sent,
+      // and whatever JLCPCB said back — `response` is null only when it never answered.
+      return {
+        ok: false,
+        reason: result.reason,
+        requestParams: request,
+        response: result.data ?? (result.detail ? { error: result.detail } : undefined),
+      };
     }
 
     const { priceWithoutFreight, freight } = parseJlcpcbQuote(result.data);

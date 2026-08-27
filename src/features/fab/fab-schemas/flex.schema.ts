@@ -85,7 +85,7 @@ export const flexTesting = z.strictObject({
 
 /** No X-out board (Flex has never had it), and the 2D barcode is available. */
 export const flexPackaging = flexPackagingSchema.extend({
-  markOnPcb: z.enum(MARK_ON_PCB_OPTIONS_WITH_BARCODE).default('order_number'),
+  markOnPcb: z.enum(MARK_ON_PCB_OPTIONS_WITH_BARCODE).default('remove_mark'),
 });
 
 export const flexProjectSchema = z
