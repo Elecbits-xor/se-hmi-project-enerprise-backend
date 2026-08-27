@@ -504,7 +504,7 @@ export const createFabQuoteService = (deps: {
 
     if (input.selectionId === null) {
       const quote = await repo.findQuoteByProject(customerOrgId, projectId);
-      if (quote) await repo.setAcceptedSelection(quote.id, null);
+      if (quote) await repo.setAcceptedSelection(quote.id, projectId, null);
       return { acceptedSelectionId: null };
     }
 
@@ -522,7 +522,7 @@ export const createFabQuoteService = (deps: {
       });
     }
 
-    await repo.setAcceptedSelection(selection.fabQuoteId, selection.id);
+    await repo.setAcceptedSelection(selection.fabQuoteId, projectId, selection.id);
     return { acceptedSelectionId: selection.id };
   };
 

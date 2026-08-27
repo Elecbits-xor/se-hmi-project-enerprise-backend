@@ -12,6 +12,7 @@ import {
   type AssemblyQuoteOrgSelectionRow,
   type AssemblyQuoteRow,
 } from '../../db/schema/index.js';
+import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
 
 /** An offer row enriched with the quoting org's name and the author's name (via membership ->
  *  user), for the list. `memberName` is null when the author's membership is gone or their name
@@ -293,16 +294,48 @@ export const createAssemblyQuotesRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** Set (or clear) the quote sheet's accepted org selection — tier 3, the customer's choice. */
+  /**
+   * Set (or clear) the quote sheet's accepted org selection — tier 3, the customer's choice —
+   * and keep the RFQ recipient statuses in step in the SAME transaction: the previously-accepted
+   * vendor reverts to `submitted`, the newly-accepted one becomes `accepted` (see
+   * `syncAcceptedRecipient`). `selectionId` null un-accepts.
+   */
   setAcceptedSelection: async (
     quoteId: string,
+    projectId: string,
     selectionId: string | null,
-  ): Promise<void> => {
-    await db.orm
-      .update(assemblyQuotes)
-      .set({ acceptedOrgSelectionId: selectionId, updatedAt: new Date() })
-      .where(eq(assemblyQuotes.id, quoteId));
-  },
+  ): Promise<void> =>
+    db.transaction(async (tx) => {
+      // The vendor whose selection is CURRENTLY accepted (before overwrite), to revert it.
+      const [prev] = await tx.orm
+        .select({ vendorOrgId: assemblyQuoteOrgSelections.quotedByOrgId })
+        .from(assemblyQuotes)
+        .innerJoin(
+          assemblyQuoteOrgSelections,
+          eq(assemblyQuoteOrgSelections.id, assemblyQuotes.acceptedOrgSelectionId),
+        )
+        .where(eq(assemblyQuotes.id, quoteId))
+        .limit(1);
+      const previousVendorOrgId = prev?.vendorOrgId ?? null;
+
+      // The vendor being accepted now (null on un-accept).
+      let newVendorOrgId: string | null = null;
+      if (selectionId) {
+        const [sel] = await tx.orm
+          .select({ vendorOrgId: assemblyQuoteOrgSelections.quotedByOrgId })
+          .from(assemblyQuoteOrgSelections)
+          .where(eq(assemblyQuoteOrgSelections.id, selectionId))
+          .limit(1);
+        newVendorOrgId = sel?.vendorOrgId ?? null;
+      }
+
+      await tx.orm
+        .update(assemblyQuotes)
+        .set({ acceptedOrgSelectionId: selectionId, updatedAt: new Date() })
+        .where(eq(assemblyQuotes.id, quoteId));
+
+      await syncAcceptedRecipient(tx, projectId, previousVendorOrgId, newVendorOrgId);
+    }),
 
   /**
    * Upsert the quoting org's forwarded pick — one per (assembly_quote_id, quoted_by_org_id).

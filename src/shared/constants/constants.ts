@@ -73,9 +73,11 @@ export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 
 // Where a vendor stands on a project's RFQ (see rfq_recipients): 'pending' — shared with
-// them, awaiting their quote; 'submitted' — they've quoted. The row's existence is what
-// grants the vendor access; the status just tracks quote progress.
-export const RFQ_RECIPIENT_STATUSES = ['pending', 'submitted'] as const;
+// them, awaiting their quote; 'submitted' — they've forwarded a quote to the client;
+// 'accepted' — the client accepted this vendor's quote. The row's existence is what grants the
+// vendor access; the status tracks quote progress. `accepted` mirrors the per-service quote
+// sheet's `accepted_org_selection_id` (the source of truth), kept in sync on accept/un-accept.
+export const RFQ_RECIPIENT_STATUSES = ['pending', 'submitted', 'accepted'] as const;
 export type RfqRecipientStatus = (typeof RFQ_RECIPIENT_STATUSES)[number];
 
 export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';

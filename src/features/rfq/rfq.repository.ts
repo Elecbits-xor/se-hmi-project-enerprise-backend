@@ -60,6 +60,49 @@ export const addElecbitsRecipient = async (
     });
 };
 
+/** Set one vendor's recipient status on a project (tx-scoped). Shared by the sync below. */
+const setRecipientStatusTx = (
+  tx: DbClient,
+  projectId: string,
+  vendorOrgId: string,
+  status: RfqRecipientStatus,
+): Promise<unknown> =>
+  tx.orm
+    .update(rfqRecipients)
+    .set({ status, updatedAt: new Date() })
+    .where(
+      and(
+        eq(rfqRecipients.projectId, projectId),
+        eq(rfqRecipients.vendorOrgId, vendorOrgId),
+      ),
+    );
+
+/**
+ * Keep the RFQ recipient statuses in step with a project's ACCEPTED quote — the one bit of
+ * accept/un-accept logic that's identical for every service (fab, assembly, …), so it lives
+ * here and each feature's accept flow calls it inside its own transaction.
+ *
+ * `previousVendorOrgId` is the vendor whose selection WAS accepted (null if none);
+ * `newVendorOrgId` is the vendor being accepted now (null on un-accept). The previous vendor
+ * reverts to `submitted` (its quote is still forwarded, just no longer chosen) unless it's the
+ * same vendor being re-accepted; the new vendor becomes `accepted`. Switching A -> B therefore
+ * flips A back to `submitted` and B to `accepted` in one step. Must run in the SAME transaction
+ * that writes the quote sheet's `accepted_org_selection_id`, or the mirror can drift.
+ */
+export const syncAcceptedRecipient = async (
+  tx: DbClient,
+  projectId: string,
+  previousVendorOrgId: string | null,
+  newVendorOrgId: string | null,
+): Promise<void> => {
+  if (previousVendorOrgId && previousVendorOrgId !== newVendorOrgId) {
+    await setRecipientStatusTx(tx, projectId, previousVendorOrgId, 'submitted');
+  }
+  if (newVendorOrgId) {
+    await setRecipientStatusTx(tx, projectId, newVendorOrgId, 'accepted');
+  }
+};
+
 /** One shared project as the vendor's inbox needs it: the recipient state + the project
  *  summary (name/description coalesced from its detail table) + the customer org that shared it. */
 export interface RfqInboxRow {

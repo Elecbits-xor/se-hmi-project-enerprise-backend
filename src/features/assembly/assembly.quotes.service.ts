@@ -374,7 +374,7 @@ export const createAssemblyQuotesService = (deps: {
     if (input.selectionId === null) {
       // Clear: only if a quote sheet exists (nothing to clear otherwise).
       const quote = await repo.findQuoteByProject(customerOrgId, projectId);
-      if (quote) await repo.setAcceptedSelection(quote.id, null);
+      if (quote) await repo.setAcceptedSelection(quote.id, projectId, null);
       return { acceptedSelectionId: null };
     }
 
@@ -394,7 +394,7 @@ export const createAssemblyQuotesService = (deps: {
       });
     }
 
-    await repo.setAcceptedSelection(selection.assemblyQuoteId, selection.id);
+    await repo.setAcceptedSelection(selection.assemblyQuoteId, projectId, selection.id);
     return { acceptedSelectionId: selection.id };
   };
 

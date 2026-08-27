@@ -1,0 +1,1 @@
+ALTER TYPE "public"."rfq_recipient_status" ADD VALUE 'accepted';
