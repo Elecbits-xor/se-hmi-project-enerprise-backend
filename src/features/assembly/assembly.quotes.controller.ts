@@ -110,7 +110,8 @@ export const assemblyQuotesController = {
     res.json(selection);
   },
 
-  /** Update an existing offer — the service enforces that only its author may modify it. */
+  /** Update an existing offer — the service enforces that only its author or an org owner may
+   *  modify it. */
   updateOfferAsVendor: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No vendor membership');
 
@@ -125,6 +126,7 @@ export const assemblyQuotesController = {
         projectId,
         offerId,
         membershipId: req.membership.membershipId,
+        role: req.membership.role,
       },
       data,
     );

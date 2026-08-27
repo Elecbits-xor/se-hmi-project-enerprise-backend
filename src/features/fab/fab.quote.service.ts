@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
+import type { Role } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
 import type { FabQuoteFailureReason } from './fab.constants.js';
@@ -9,7 +10,7 @@ import {
   toFabQuoteOfferWithMember,
   toFabQuoteOrgSelection,
 } from './fab.quote.dto.js';
-import type { FabQuoteRepository } from './fab.quote.repository.js';
+import type { FabQuoteOfferRow, FabQuoteRepository } from './fab.quote.repository.js';
 import type {
   AcceptedFabQuoteResult,
   AddFabQuoteInput,
@@ -64,8 +65,9 @@ export const createFabQuoteService = (deps: {
 
   /**
    * One provider's turn in an API quote run: fetch, then persist EITHER a priced offer
-   * (attributed to elecbits, converted to INR) OR an attempt row recording why there was
-   * none. Its own try/catch so `Promise.allSettled` never lets one provider break the batch.
+   * (attributed to elecbits) OR an attempt row recording why there was none. Returns the
+   * inserted offer so the run can pick the cheapest to auto-forward, or `null` on any failure.
+   * Its own try/catch so `Promise.allSettled` never lets one provider break the batch.
    */
   const storeProviderQuote = async (
     provider: FabQuoteProvider,
@@ -76,7 +78,7 @@ export const createFabQuoteService = (deps: {
       customerOrgId: string;
       elecbitsOrgId: string;
     },
-  ): Promise<void> => {
+  ): Promise<FabQuoteOfferRow | null> => {
     const recordFailure = (
       reason: FabQuoteFailureReason,
       requestParams: unknown,
@@ -110,7 +112,7 @@ export const createFabQuoteService = (deps: {
           'fab API quote produced no price',
         );
         await recordFailure(result.reason, result.requestParams, result.response);
-        return;
+        return null;
       }
 
       // Store the provider's price in its native currency (USD for JLC) — like BOM keeps a
@@ -130,7 +132,7 @@ export const createFabQuoteService = (deps: {
 
       const { subtotal, total } = priceFabOffer(costBreakdown);
 
-      await repo.insertOffer({
+      return await repo.insertOffer({
         fabQuoteId: ctx.fabQuoteId,
         projectId: ctx.projectId,
         orgId: ctx.customerOrgId,
@@ -153,6 +155,7 @@ export const createFabQuoteService = (deps: {
         'fab API quote store failed',
       );
       await recordFailure('server_error', null, null).catch(() => undefined);
+      return null;
     }
   };
 
@@ -189,7 +192,7 @@ export const createFabQuoteService = (deps: {
       }
 
       const quote = await repo.getOrCreateQuote(ctx.orgId, ctx.projectId);
-      await Promise.allSettled(
+      const settled = await Promise.allSettled(
         providers.map((provider) =>
           storeProviderQuote(provider, input, {
             fabQuoteId: quote.id,
@@ -199,6 +202,31 @@ export const createFabQuoteService = (deps: {
           }),
         ),
       );
+
+      // The priced offers this run produced (a provider that failed returns null).
+      const offers = settled.flatMap((r) =>
+        r.status === 'fulfilled' && r.value ? [r.value] : [],
+      );
+      if (offers.length === 0) {
+        // Nothing priced — leave elecbits' recipient at `pending`; a human there can still quote.
+        return;
+      }
+
+      // Auto-forward the CHEAPEST API offer from elecbits, so the customer sees a quote instantly
+      // and can accept it or not. One forwarded pick per org — the cheapest by total.
+      const cheapest = offers.reduce((a, b) =>
+        Number(b.totalAmount) < Number(a.totalAmount) ? b : a,
+      );
+      await repo.upsertOrgSelection({
+        fabQuoteId: quote.id,
+        projectId: ctx.projectId,
+        orgId: ctx.orgId,
+        quotedByOrgId: elecbitsOrgId,
+        selectedByMembershipId: null, // automated forward, not a person
+        selectedOfferId: cheapest.id,
+      });
+      // Elecbits has now submitted a quote on this project (pending -> submitted).
+      await rfq.markSubmitted(ctx.projectId, elecbitsOrgId);
     } catch (err) {
       // Belt-and-braces: the setup above (provider list, elecbits lookup, sheet get-or-create)
       // must not bubble into the create response either.
@@ -268,10 +296,11 @@ export const createFabQuoteService = (deps: {
   };
 
   /**
-   * Update an existing offer — ONLY the member who authored it may modify it (not even an
-   * owner/admin). The offer must belong to this project + customer and to the caller's vendor
-   * org (else 404); a non-author gets 403. Once the customer has accepted it, it's locked (409).
-   * Re-prices from the new breakdown.
+   * Update an existing offer — the member who AUTHORED it, or an org OWNER, may modify it; anyone
+   * else gets 403. Owner rights also cover API-fetched offers (authored by no person, membership
+   * null), which the owner edits to add margin/fees. The offer must belong to this project +
+   * customer and to the caller's vendor org (else 404). Once the customer has accepted it, it's
+   * locked (409). Re-prices from the new breakdown.
    */
   const updateOfferAsVendor = async (
     ctx: {
@@ -279,6 +308,7 @@ export const createFabQuoteService = (deps: {
       projectId: string;
       offerId: string;
       membershipId: string;
+      role: Role;
     },
     input: AddFabQuoteInput,
   ): Promise<FabQuoteOffer> => {
@@ -294,9 +324,11 @@ export const createFabQuoteService = (deps: {
       throw createError(404, 'Offer not found for this project');
     }
 
-    // Author-only: the person who created it, never anyone else (owners included).
-    if (offer.quotedByMembershipId !== ctx.membershipId) {
-      throw createError(403, 'Only the member who created this offer can modify it', {
+    // The author may edit their own offer; an owner may edit any of the org's offers (including
+    // API-fetched ones, which have no author). Nobody else.
+    const isAuthor = offer.quotedByMembershipId === ctx.membershipId;
+    if (!isAuthor && ctx.role !== 'owner') {
+      throw createError(403, 'Only the offer author or an org owner can modify it', {
         code: 'FAB_QUOTE_NOT_AUTHOR',
       });
     }

@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { Role } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   toAssemblyQuoteOffer,
@@ -248,11 +249,11 @@ export const createAssemblyQuotesService = (deps: {
   };
 
   /**
-   * Update an existing offer — ONLY the member who authored it may modify it (not even an
-   * owner/admin). The offer must belong to this project + customer and to the caller's vendor
-   * org (else 404, not revealing others' offers); a non-author gets 403. Re-prices from the new
-   * lines. If the offer was already forwarded, the selection points at the same offer id, so the
-   * forwarded quote reflects the new pricing automatically.
+   * Update an existing offer — the member who AUTHORED it, or an org OWNER, may modify it; anyone
+   * else gets 403. The offer must belong to this project + customer and to the caller's vendor
+   * org (else 404, not revealing others' offers). Re-prices from the new lines. If the offer was
+   * already forwarded, the selection points at the same offer id, so the forwarded quote reflects
+   * the new pricing automatically.
    */
   const updateOfferAsVendor = async (
     ctx: {
@@ -260,6 +261,7 @@ export const createAssemblyQuotesService = (deps: {
       projectId: string;
       offerId: string;
       membershipId: string;
+      role: Role;
     },
     input: AddAssemblyQuoteInput,
   ): Promise<AssemblyQuoteOffer> => {
@@ -278,9 +280,10 @@ export const createAssemblyQuotesService = (deps: {
       throw createError(404, 'Offer not found for this project');
     }
 
-    // Author-only: the person who created it, never anyone else (owners included).
-    if (offer.quotedByMembershipId !== ctx.membershipId) {
-      throw createError(403, 'Only the member who created this offer can modify it', {
+    // The author may edit their own offer; an owner may edit any of the org's offers. Nobody else.
+    const isAuthor = offer.quotedByMembershipId === ctx.membershipId;
+    if (!isAuthor && ctx.role !== 'owner') {
+      throw createError(403, 'Only the offer author or an org owner can modify it', {
         code: 'ASSEMBLY_QUOTE_NOT_AUTHOR',
       });
     }
