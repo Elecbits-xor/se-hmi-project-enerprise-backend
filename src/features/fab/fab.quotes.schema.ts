@@ -1,3 +1,4 @@
+import { CURRENCIES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -33,7 +34,7 @@ export type FabCostBreakdown = z.infer<typeof fabCostBreakdownSchema>;
  *  priced server-side. `projectId`/org come from the path, the author from the caller. */
 export const addFabQuoteSchema = z
   .object({
-    currency: z.string().trim().length(3).toUpperCase(),
+    currency: z.enum(CURRENCIES),
     costBreakdown: fabCostBreakdownSchema,
     note: z.string().trim().max(2000).optional(),
   })

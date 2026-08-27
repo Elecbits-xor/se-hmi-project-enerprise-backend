@@ -1,3 +1,4 @@
+import { CURRENCIES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -21,7 +22,7 @@ const costLineSchema = z.object({
  *  priced server-side. `projectId`/org come from the path, the author from the caller. */
 export const addAssemblyQuoteSchema = z
   .object({
-    currency: z.string().trim().length(3).toUpperCase(),
+    currency: z.enum(CURRENCIES),
     boardsCount: z.number().int().positive(),
     note: z.string().trim().max(2000).optional(),
     costBreakdown: z.array(costLineSchema).min(1),
