@@ -19,11 +19,10 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
   const { repo } = deps;
 
   /**
-   * Share a project's RFQ with one or more of the caller's vendors. Every target must be an
-   * ELIGIBLE vendor — an active relationship AND platform-verified (KYC) — or the whole call
-   * is rejected (all-or-nothing, so a partial share never happens silently). Idempotent: a
-   * vendor already on the RFQ is left as-is (its `submitted` status survives a re-send).
-   * Returns the project's full recipient set.
+   * Share a project's RFQ with one or more of the caller's vendors. All-or-nothing: every target
+   * must be an ELIGIBLE vendor (active relationship AND platform-verified KYC) and NOT already a
+   * recipient of this project — otherwise the whole call is rejected, so a partial share never
+   * happens. Returns the project's full recipient set.
    */
   const sendRfq = async (
     ctx: { orgId: string; membershipId: string },
@@ -59,6 +58,20 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
       throw createError(422, message, {
         code: 'RFQ_VENDOR_INELIGIBLE',
         ineligibleVendorOrgIds: ineligible,
+      });
+    }
+
+    // Already shared with any of these vendors? Re-sharing is a no-op that would confuse the
+    // client, so surface it as a conflict listing the offenders rather than silently absorbing it.
+    const alreadyShared = await repo.findExistingRecipientIds(projectId, ids);
+    if (alreadyShared.length > 0) {
+      const message =
+        alreadyShared.length === 1
+          ? "This project's RFQ is already shared with this vendor"
+          : "This project's RFQ is already shared with one or more of these vendors";
+      throw createError(409, message, {
+        code: 'RFQ_ALREADY_SHARED',
+        alreadySharedVendorOrgIds: alreadyShared,
       });
     }
 

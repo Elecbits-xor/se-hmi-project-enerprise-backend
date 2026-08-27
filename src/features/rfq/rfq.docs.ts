@@ -32,7 +32,9 @@ export const registerRfqDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner/admin of the organization'),
       404: errorResponse('Project not found'),
-      409: errorResponse('The project already has an accepted quote — its RFQ is closed'),
+      409: errorResponse(
+        'RFQ already shared with one or more of these vendors, or the project has an accepted quote (RFQ closed)',
+      ),
       422: errorResponse(
         'One or more vendors are not eligible (not your vendor / not verified)',
       ),

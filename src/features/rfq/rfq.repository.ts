@@ -232,6 +232,25 @@ export const createRfqRepository = (db: DbClient) => ({
     return rows.length > 0;
   },
 
+  /** Of the given vendor ids, the ones ALREADY shared this project (existing recipient rows) —
+   *  so the service can reject a re-share. Empty `ids` short-circuits. */
+  findExistingRecipientIds: async (
+    projectId: string,
+    ids: string[],
+  ): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    const rows = await db.orm
+      .select({ vendorOrgId: rfqRecipients.vendorOrgId })
+      .from(rfqRecipients)
+      .where(
+        and(
+          eq(rfqRecipients.projectId, projectId),
+          inArray(rfqRecipients.vendorOrgId, ids),
+        ),
+      );
+    return rows.map((r) => r.vendorOrgId);
+  },
+
   /** Set a vendor's recipient status on a project (`pending` <-> `submitted`). Idempotent; a
    *  no-op if the vendor isn't a recipient (the caller gates that). */
   setRecipientStatus: async (
