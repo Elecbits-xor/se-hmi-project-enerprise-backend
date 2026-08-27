@@ -201,6 +201,31 @@ export const createAssemblyQuotesRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /** The offer the customer has ACCEPTED for this project (customer-scoped), resolved through the
+   *  quote sheet's `accepted_org_selection_id` -> selection -> offer. Undefined when nothing is
+   *  accepted — the checkout gate. */
+  findAcceptedOffer: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<AssemblyQuoteOfferRow | undefined> => {
+    const rows = await db.orm
+      .select(getTableColumns(assemblyQuoteOffers))
+      .from(assemblyQuotes)
+      .innerJoin(
+        assemblyQuoteOrgSelections,
+        eq(assemblyQuoteOrgSelections.id, assemblyQuotes.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        assemblyQuoteOffers,
+        eq(assemblyQuoteOffers.id, assemblyQuoteOrgSelections.selectedOfferId),
+      )
+      .where(
+        and(eq(assemblyQuotes.projectId, projectId), eq(assemblyQuotes.orgId, orgId)),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
   /**
    * Every org's FORWARDED offer on this project (the customer's compare list) — one per quoting
    * org. Inner-joins the selection to its offer (so cleared/un-forwarded picks with a null

@@ -98,6 +98,29 @@ export const createFabQuoteRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /** The offer the customer has ACCEPTED for this project (customer-scoped), resolved through
+   *  the quote sheet's `accepted_org_selection_id` -> selection -> offer. Undefined when nothing
+   *  is accepted — the checkout gate. */
+  findAcceptedOffer: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<FabQuoteOfferRow | undefined> => {
+    const rows = await db.orm
+      .select(getTableColumns(fabQuoteOffers))
+      .from(fabQuotes)
+      .innerJoin(
+        fabQuoteOrgSelections,
+        eq(fabQuoteOrgSelections.id, fabQuotes.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        fabQuoteOffers,
+        eq(fabQuoteOffers.id, fabQuoteOrgSelections.selectedOfferId),
+      )
+      .where(and(eq(fabQuotes.projectId, projectId), eq(fabQuotes.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
   /** This member's existing offer on the quote, if any — the add-once / modify guard. */
   findOfferByMember: async (
     fabQuoteId: string,
