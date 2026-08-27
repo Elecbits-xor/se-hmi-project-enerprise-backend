@@ -4,6 +4,7 @@ import type { DbClient } from '../../db/client.js';
 import { bomFiles, bomLineItems, csProjects, projects } from '../../db/schema/index.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
+import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof csProjects.$inferSelect;
@@ -110,6 +111,14 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
       if (lineRows.length > 0) {
         await tx.orm.insert(bomLineItems).values(lineRows);
       }
+
+      // Elecbits (the default vendor) is an RFQ recipient of every project from the start.
+      await addElecbitsRecipient(
+        tx,
+        parent.id,
+        values.orgId,
+        values.createdByMembershipId ?? null,
+      );
 
       return project;
     }),

@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { fabProjects, gerberFiles, projects } from '../../db/schema/index.js';
+import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 
 /** Fabrication project data access — the only place this feature touches fab_projects. */
 export type FabProjectRow = typeof fabProjects.$inferSelect;
@@ -68,6 +69,10 @@ export const createFabRepository = (db: DbClient) => ({
           { code: 'GERBER_NOT_LINKABLE' },
         );
       }
+
+      // Elecbits (the default vendor) is an RFQ recipient of every project from the start, so it
+      // appears in the vendor inbox and can forward its API quotes without a manual share.
+      await addElecbitsRecipient(tx, parent.id, orgId, membershipId);
 
       return project;
     }),

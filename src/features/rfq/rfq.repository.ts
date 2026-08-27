@@ -13,15 +13,52 @@ import {
   vendorProfiles,
 } from '../../db/schema/index.js';
 import type { RfqRecipientRow } from '../../db/schema/rfq.js';
-import type {
-  ProjectType,
-  RfqRecipientStatus,
+import {
+  ELECBITS_ORG_SLUG,
+  type ProjectType,
+  type RfqRecipientStatus,
 } from '../../shared/constants/constants.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
  *  (`\` is Postgres's default ILIKE escape char). Same helper the projects list uses. */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/**
+ * Materialise elecbits (the platform default vendor) as an RFQ recipient of a freshly-created
+ * project, so it's a normal recipient everywhere — the vendor inbox, the reply gate, forwarding
+ * its API quotes, and the customer's recipient list — with no special-case anywhere. Called
+ * INSIDE the project-create transaction (`tx`), because the composite FK needs the project to
+ * exist first, and so the recipient commits or rolls back with the project.
+ *
+ * Best-effort on seeding: skips if elecbits isn't present (bare dev DB) or somehow IS the
+ * customer. Idempotent on `(project, vendor)`.
+ */
+export const addElecbitsRecipient = async (
+  tx: DbClient,
+  projectId: string,
+  customerOrgId: string,
+  invitedByMembershipId: string | null,
+): Promise<void> => {
+  const [elecbits] = await tx.orm
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+    .limit(1);
+  if (!elecbits || elecbits.id === customerOrgId) return;
+
+  await tx.orm
+    .insert(rfqRecipients)
+    .values({
+      projectId,
+      orgId: customerOrgId,
+      vendorOrgId: elecbits.id,
+      invitedByMembershipId,
+    })
+    .onConflictDoNothing({
+      target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+    });
+};
 
 /** One shared project as the vendor's inbox needs it: the recipient state + the project
  *  summary (name/description coalesced from its detail table) + the customer org that shared it. */

@@ -9,6 +9,7 @@ import {
   projects,
 } from '../../db/schema/index.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
+import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 import type { LinkedFileIds } from './assembly.types.js';
 
 /** Assembly data access — the only place this feature touches the DB. */
@@ -144,6 +145,9 @@ export const createAssemblyRepository = (db: DbClient) => ({
         ...claimedGerberIds,
         ...claimedPnps.map((p) => p.id),
       ]);
+
+      // Elecbits (the default vendor) is an RFQ recipient of every project from the start.
+      await addElecbitsRecipient(tx, parent.id, orgId, membershipId);
 
       return project;
     }),
