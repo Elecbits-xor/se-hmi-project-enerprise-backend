@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { Role } from '../../shared/constants/constants.js';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   toAssemblyQuoteOffer,
@@ -30,8 +31,9 @@ import type {
 export const createAssemblyQuotesService = (deps: {
   repo: AssemblyQuotesRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
 }) => {
-  const { repo, rfq } = deps;
+  const { repo, rfq, poPi } = deps;
 
   /** Price an offer from its lines (Σ quantity × unitCost), in rupees; no margin yet. Rejects a
    *  non-positive total. Shared by add + update so both price the same way. */
@@ -371,10 +373,20 @@ export const createAssemblyQuotesService = (deps: {
       throw createError(404, 'Project not found');
     }
 
+    // Un-select lock: once a PO is raised (a non-terminal PO/PI agreement exists), the accepted
+    // offer is frozen — it can't be cleared or switched until the agreement goes terminal.
+    if (await poPi.findActiveByProject(projectId)) {
+      throw createError(
+        409,
+        'A PO/PI is in progress for this project; the accepted quote is locked',
+        { code: 'PO_PI_ACTIVE' },
+      );
+    }
+
     if (input.selectionId === null) {
       // Clear: only if a quote sheet exists (nothing to clear otherwise).
       const quote = await repo.findQuoteByProject(customerOrgId, projectId);
-      if (quote) await repo.setAcceptedSelection(quote.id, projectId, null);
+      if (quote) await repo.setAcceptedSelection(quote.id, null);
       return { acceptedSelectionId: null };
     }
 
@@ -394,7 +406,7 @@ export const createAssemblyQuotesService = (deps: {
       });
     }
 
-    await repo.setAcceptedSelection(selection.assemblyQuoteId, projectId, selection.id);
+    await repo.setAcceptedSelection(selection.assemblyQuoteId, selection.id);
     return { acceptedSelectionId: selection.id };
   };
 

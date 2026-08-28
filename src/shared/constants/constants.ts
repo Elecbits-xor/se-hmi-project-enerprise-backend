@@ -72,6 +72,22 @@ export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
 export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 
+// The PO→PI commercial handshake between a customer and the accepted vendor (see
+// po_pi_agreements + docs/po-pi-approval-flow.md). Progression: po_issued → po_accepted →
+// pi_issued → pi_accepted. Terminal: po_rejected / pi_rejected (both RELEASE the accepted offer
+// back to the compare-list) and cancelled (the deferred cancel-PO escape hatch — kept in the enum
+// so it lands without a migration, but nothing writes it in this build).
+export const PO_PI_STATUSES = [
+  'po_issued',
+  'po_accepted',
+  'pi_issued',
+  'pi_accepted',
+  'po_rejected',
+  'pi_rejected',
+  'cancelled',
+] as const;
+export type PoPiStatus = (typeof PO_PI_STATUSES)[number];
+
 // Where a vendor stands on a project's RFQ (see rfq_recipients): 'pending' — shared with
 // them, awaiting their quote; 'submitted' — they've forwarded a quote to the client;
 // 'accepted' — the client accepted this vendor's quote. The row's existence is what grants the

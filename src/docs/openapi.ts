@@ -17,6 +17,7 @@ import { registerOrganizationsDocs } from '../features/organizations/index.js';
 import { registerPaymentDocs } from '../features/payments/payment.docs.js';
 import { registerPnpDocs } from '../features/pnp/pnp.docs.js';
 import { registerProjectsDocs } from '../features/projects/projects.docs.js';
+import { registerPoPiDocs } from '../features/po-pi/index.js';
 import { registerRelationshipsDocs } from '../features/relationships/index.js';
 import { registerRfqDocs } from '../features/rfq/index.js';
 import { registerSubmissionsDocs } from '../features/submissions/index.js';
@@ -68,6 +69,7 @@ export const buildOpenApiDocument = () => {
   registerSubmissionsDocs(registry);
   registerRelationshipsDocs(registry);
   registerRfqDocs(registry);
+  registerPoPiDocs(registry);
   registerVendorProfileDocs(registry);
   registerOrgInvitesDocs(registry);
 

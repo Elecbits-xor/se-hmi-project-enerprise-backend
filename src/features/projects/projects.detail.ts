@@ -10,6 +10,7 @@ import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import { createFabQuoteService } from '../fab/fab.quote.service.js';
 import { createFabRepository } from '../fab/fab.repository.js';
 import { createFabService } from '../fab/fab.service.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import type { ProjectDetail } from './projects.types.js';
@@ -55,9 +56,10 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       quotes: createFabQuoteService({
         repo: createFabQuoteRepository(db),
         log: logger,
-        // This path only reads (getProject); the rfq gate is unused here but the dep is
-        // required, so wire the real one from the same db.
+        // This path only reads (getProject); the rfq gate + poPi lock are unused here but the
+        // deps are required, so wire the real ones from the same db.
         rfq: createRfqService({ repo: createRfqRepository(db) }),
+        poPi: createPoPiRepository(db),
       }),
     });
     return async (orgId, id) => ({

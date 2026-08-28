@@ -24,6 +24,7 @@ import {
 } from '../../features/organizations/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
+import { customerPoPiRoutes } from '../../features/po-pi/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
@@ -73,6 +74,8 @@ orgScoped.use('/fab', fabRoutes);
 // Cross-org RFQ sharing: which vendors a project is shared with. Customer tree only — the
 // vendor-facing inbox/view mounts on the vendor tree.
 orgScoped.use('/rfq', customerRfqRoutes);
+// The PO→PI commercial handshake (customer side): issue PO, respond to PI, list.
+orgScoped.use('/po', customerPoPiRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
 orgScoped.use('/members', membersRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).

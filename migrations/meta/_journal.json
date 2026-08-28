@@ -407,6 +407,13 @@
       "when": 1787833544980,
       "tag": "0057_add-accepted-rfq-recipient-status",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1787850736922,
+      "tag": "0058_add-po-pi-agreements",
+      "breakpoints": true
     }
   ]
 }

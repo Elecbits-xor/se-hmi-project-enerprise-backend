@@ -1,0 +1,171 @@
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { z } from '../../shared/zod.js';
+import {
+  piResponseSchema,
+  poPiAgreementSchema,
+  poPiListQuerySchema,
+  poPiListSchema,
+  poResponseSchema,
+} from './po-pi.schema.js';
+
+const orgParam = z.object({ orgId: z.string().uuid() });
+const projectParam = z.object({
+  orgId: z.string().uuid(),
+  projectId: z.string().uuid(),
+});
+
+/** OpenAPI registration for the PO→PI approval routes (customer + vendor). */
+export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
+  // --- Customer ---
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/po',
+    tags: ['PO/PI'],
+    summary: "List the customer's PO/PI agreements (paged)",
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: poPiListQuerySchema },
+    responses: {
+      200: jsonResponse('A page of PO/PI agreements', poPiListSchema),
+      400: errorResponse('Invalid query parameter'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/po/projects/{projectId}',
+    tags: ['PO/PI'],
+    summary:
+      'Issue the PO for a project (owner) — auto-generated from the accepted offer',
+    description:
+      'Requires an accepted offer on the project and no other active agreement. Issuing a PO ' +
+      'locks the offer (it can no longer be un-selected until the agreement goes terminal).',
+    security: [{ bearerAuth: [] }],
+    request: { params: projectParam },
+    responses: {
+      201: jsonResponse('The PO/PI agreement', poPiAgreementSchema),
+      400: errorResponse('Invalid id, or unsupported project kind'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not an owner of the organization'),
+      404: errorResponse('Project not found'),
+      409: errorResponse('No accepted quote, or a PO/PI is already active'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/po/projects/{projectId}',
+    tags: ['PO/PI'],
+    summary: "The project's current PO/PI agreement (customer)",
+    security: [{ bearerAuth: [] }],
+    request: { params: projectParam },
+    responses: {
+      200: jsonResponse('The PO/PI agreement', poPiAgreementSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('No PO/PI for this project'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/po/projects/{projectId}/pi-response',
+    tags: ['PO/PI'],
+    summary: 'Accept or reject the PI (owner)',
+    description:
+      'Accept → the deal is set and checkout is enabled. Reject → terminal (a `rejectionNote` ' +
+      'is required); the customer re-selects an offer.',
+    security: [{ bearerAuth: [] }],
+    request: { params: projectParam, body: jsonBody(piResponseSchema) },
+    responses: {
+      200: jsonResponse('The updated agreement', poPiAgreementSchema),
+      400: errorResponse('Invalid id / body (rejectionNote required to reject)'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not an owner of the organization'),
+      404: errorResponse('No PO/PI awaiting a response'),
+      409: errorResponse(
+        'Stale (not awaiting your response), or the accepted offer changed',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // --- Vendor ---
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/po',
+    tags: ['PO/PI'],
+    summary: "The vendor's PO inbox (paged)",
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: poPiListQuerySchema },
+    responses: {
+      200: jsonResponse('A page of PO/PI agreements', poPiListSchema),
+      400: errorResponse('Invalid query parameter'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/po/projects/{projectId}',
+    tags: ['PO/PI'],
+    summary: 'One PO/PI agreement (vendor)',
+    security: [{ bearerAuth: [] }],
+    request: { params: projectParam },
+    responses: {
+      200: jsonResponse('The PO/PI agreement', poPiAgreementSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('The project is no longer shared with your organization'),
+      404: errorResponse('No PO/PI for this project / not shared with this vendor'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/po/projects/{projectId}/po-response',
+    tags: ['PO/PI'],
+    summary: 'Accept or reject the PO (owner)',
+    description:
+      'Accept → the vendor may then issue the PI. Reject → terminal (a `rejectionNote` is ' +
+      'required); the customer re-selects.',
+    security: [{ bearerAuth: [] }],
+    request: { params: projectParam, body: jsonBody(poResponseSchema) },
+    responses: {
+      200: jsonResponse('The updated agreement', poPiAgreementSchema),
+      400: errorResponse('Invalid id / body (rejectionNote required to reject)'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not an owner / project no longer shared'),
+      404: errorResponse('No PO for this project'),
+      409: errorResponse('Stale — not awaiting your response'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/po/projects/{projectId}/pi',
+    tags: ['PO/PI'],
+    summary: 'Issue the PI (owner)',
+    security: [{ bearerAuth: [] }],
+    request: { params: projectParam },
+    responses: {
+      201: jsonResponse('The updated agreement', poPiAgreementSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not an owner / project no longer shared'),
+      404: errorResponse('No PO for this project'),
+      409: errorResponse('Stale — the PO is not accepted'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+};

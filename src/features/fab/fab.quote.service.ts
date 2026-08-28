@@ -1,6 +1,7 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { Role } from '../../shared/constants/constants.js';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
 import type { FabQuoteFailureReason } from './fab.constants.js';
@@ -29,8 +30,9 @@ export const createFabQuoteService = (deps: {
   repo: FabQuoteRepository;
   log: Logger;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
 }) => {
-  const { repo, log, rfq } = deps;
+  const { repo, log, rfq, poPi } = deps;
 
   // --- Vendor-submitted offers (assembly-quote pattern) ---------------------
 
@@ -502,9 +504,19 @@ export const createFabQuoteService = (deps: {
       throw createError(404, 'Project not found');
     }
 
+    // Un-select lock: once a PO is raised (a non-terminal PO/PI agreement exists), the accepted
+    // offer is frozen — it can't be cleared or switched until the agreement goes terminal.
+    if (await poPi.findActiveByProject(projectId)) {
+      throw createError(
+        409,
+        'A PO/PI is in progress for this project; the accepted quote is locked',
+        { code: 'PO_PI_ACTIVE' },
+      );
+    }
+
     if (input.selectionId === null) {
       const quote = await repo.findQuoteByProject(customerOrgId, projectId);
-      if (quote) await repo.setAcceptedSelection(quote.id, projectId, null);
+      if (quote) await repo.setAcceptedSelection(quote.id, null);
       return { acceptedSelectionId: null };
     }
 
@@ -522,7 +534,7 @@ export const createFabQuoteService = (deps: {
       });
     }
 
-    await repo.setAcceptedSelection(selection.fabQuoteId, projectId, selection.id);
+    await repo.setAcceptedSelection(selection.fabQuoteId, selection.id);
     return { acceptedSelectionId: selection.id };
   };
 

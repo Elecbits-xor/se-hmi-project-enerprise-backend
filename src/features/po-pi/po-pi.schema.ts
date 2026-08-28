@@ -1,0 +1,115 @@
+import { PO_PI_STATUSES, PROJECT_TYPES } from '../../shared/constants/constants.js';
+import { z } from '../../shared/zod.js';
+
+/**
+ * PO→PI approval schemas (see docs/po-pi-approval-flow.md). The PO/PI carry no independent price:
+ * both are rendered LIVE from the project's currently-accepted offer, so the response nests a
+ * light `quote` view rather than storing amounts on the agreement. Request + response are Zod so
+ * the docs and TS types can't drift.
+ *
+ * Issuing a PO or PI takes NO body — the content is auto-generated from the accepted offer, and the
+ * PO/PI documents themselves are generated backend-side later (the `*_document_key` columns are
+ * reserved for that). Only the reject path carries input (a required reason).
+ */
+
+// --- Requests ---------------------------------------------------------------
+
+/** Respond to a PO (vendor) / PI (customer): accept or reject. `rejectionNote` is REQUIRED when
+ *  rejecting, forbidden when accepting. */
+const responseSchema = z
+  .object({
+    action: z.enum(['accept', 'reject']),
+    rejectionNote: z.string().trim().min(1).max(2000).optional(),
+  })
+  .strict()
+  .refine((v) => (v.action === 'reject' ? !!v.rejectionNote : !v.rejectionNote), {
+    message: 'Rejection Note is required when rejecting',
+    path: ['rejectionNote'],
+  });
+
+export const poResponseSchema = responseSchema.openapi('PoResponse');
+export type PoResponseInput = z.infer<typeof poResponseSchema>;
+export const piResponseSchema = responseSchema.openapi('PiResponse');
+export type PiResponseInput = z.infer<typeof piResponseSchema>;
+
+/** List query for either side's paginated PO/PI list. */
+export const poPiListQuerySchema = z.object({
+  status: z.enum(PO_PI_STATUSES).optional(),
+  search: z.string().trim().optional(),
+  sort: z.enum(['asc', 'desc']).default('desc'),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
+
+// --- Responses --------------------------------------------------------------
+
+/** The live view of the accepted offer the PO/PI represents — read from the project's quote sheet,
+ *  never copied onto the agreement (§4.1 / §5). `costBreakdown` shape differs per kind, so it's
+ *  passed through untyped. */
+export const acceptedQuoteViewSchema = z
+  .object({
+    offerId: z.string().uuid(),
+    vendorOrgId: z.string().uuid(),
+    currency: z.string(),
+    totalAmount: z.number(), // major units, the offer's currency
+    costBreakdown: z.unknown(),
+  })
+  .openapi('AcceptedQuoteView');
+export type AcceptedQuoteView = z.infer<typeof acceptedQuoteViewSchema>;
+
+/** A PO/PI agreement as returned: the handshake state + audit stamps + the live quote it's for.
+ *  `quote` is null once the offer has been released (a terminal reject) — there's nothing to
+ *  render then. The `*_document_key` fields are reserved for backend-generated PO/PI docs (null
+ *  for now). */
+export const poPiAgreementSchema = z
+  .object({
+    id: z.string().uuid(),
+    projectId: z.string().uuid(),
+    vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    status: z.enum(PO_PI_STATUSES),
+    poRejectionNote: z.string().nullable(),
+    piRejectionNote: z.string().nullable(),
+    poDocumentKey: z.string().nullable(),
+    piDocumentKey: z.string().nullable(),
+    poIssuedAt: z.string().datetime().nullable(),
+    poRespondedAt: z.string().datetime().nullable(),
+    piIssuedAt: z.string().datetime().nullable(),
+    piRespondedAt: z.string().datetime().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+    quote: acceptedQuoteViewSchema.nullable(),
+  })
+  .openapi('PoPiAgreement');
+export type PoPiAgreement = z.infer<typeof poPiAgreementSchema>;
+
+/** One agreement as a LIST row: the handshake state + the project summary + the counterparty org.
+ *  The vendor list shows the customer org; the customer list shows the vendor org. */
+export const poPiListItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    status: z.enum(PO_PI_STATUSES),
+    project: z.object({
+      id: z.string().uuid(),
+      type: z.enum(PROJECT_TYPES),
+      name: z.string(),
+    }),
+    counterpartyOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('PoPiListItem');
+export type PoPiListItem = z.infer<typeof poPiListItemSchema>;
+
+/** A page of PO/PI list items + the paging envelope. */
+export const poPiListSchema = z
+  .object({
+    items: z.array(poPiListItemSchema),
+    pagination: z.object({
+      total: z.number().int(),
+      limit: z.number().int(),
+      offset: z.number().int(),
+    }),
+  })
+  .openapi('PoPiList');
+export type PoPiList = z.infer<typeof poPiListSchema>;
