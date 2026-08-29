@@ -297,7 +297,7 @@ the **RFQ gate** (`resolveInvitedVendor` — shared with this vendor + active re
 | 19 | **Relationship re-added after revoke** | The agreement wasn't auto-cancelled, so the flow resumes once the vendor is active again. Acceptable; noted. |
 | 20 | **Project deleted** | `ON DELETE cascade` via the composite FK. |
 | 21 | **Vendor with no vendor face / unverified** | Unreachable — RFQ eligibility already required active + verified before the vendor could be accepted. |
-| 22 | **Elecbits (auto-forwarded API quote)** | Uniform — elecbits is the accepted vendor like any other: customer issues PO to elecbits, elecbits' owner accepts + issues PI. (Auto-accepting elecbits' side is a later optimization.) |
+| 22 | **Elecbits (auto-forwarded API quote)** | Uniform — elecbits is the accepted vendor like any other: customer issues PO to elecbits, and a human on elecbits' side accepts the PO + issues the PI. NOT auto-accepted — the PO/PI is a binding commitment (§11). |
 | 23 | **PO/PI never responded (ghosting)** | No timeout in v1 — the customer's cancel-PO (#4) is the escape; most cases resolve out-of-band (call/chat). Response-expiry is deferred. |
 | 24 | **Double-click a transition** | Second click hits the wrong `from` state → `409 PO_PI_STALE`. (Could later treat "already in target state" as idempotent success for nicer UX.) |
 
@@ -339,6 +339,9 @@ total (vs the current dummy) stays a separate change.
   out-of-band or by a platform/admin release. **(This is the only flow deliberately left out of an
   otherwise-complete build.)**
 - Generated PO/PI numbers + PDF documents, amount/line snapshots, counter-offer/negotiation,
-  component-sourcing support, PO/PI response-expiry, auto-accept for elecbits' own side, auto-cancel
-  on relationship revoke, and locking project edits once accepted (when a project-edit endpoint
-  exists).
+  component-sourcing support, PO/PI response-expiry, auto-cancel on relationship revoke, and
+  locking project edits once accepted (when a project-edit endpoint exists).
+
+> **elecbits is NOT auto-accepted.** The PO/PI is the binding commercial commitment, so even for
+> elecbits' machine-generated quote a human on elecbits' side deliberately accepts the PO and
+> issues the PI — elecbits is treated like any other vendor here.

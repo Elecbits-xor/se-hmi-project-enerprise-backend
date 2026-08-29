@@ -1,23 +1,21 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
-import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
+import { buildAcceptedOfferResolvers } from './po-pi.quote-source.js';
 import { createPoPiRepository } from './po-pi.repository.js';
 import type { PiResponseInput, PoPiListQuery, PoResponseInput } from './po-pi.schema.js';
 import { createPoPiService } from './po-pi.service.js';
 
-/** Composition root: wire the PO/PI service with all its request-scoped repositories + the RFQ
- *  gate (for the vendor side). */
+/** Composition root: wire the PO/PI service with its request-scoped repositories, the per-kind
+ *  accepted-offer resolvers, and the RFQ gate (for the vendor side). */
 const service = (req: Request) =>
   createPoPiService({
     repo: createPoPiRepository(req.db),
     projects: createProjectsRepository(req.db),
-    fabQuotes: createFabQuoteRepository(req.db),
-    assemblyQuotes: createAssemblyQuotesRepository(req.db),
+    acceptedOffer: buildAcceptedOfferResolvers(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
   });
 

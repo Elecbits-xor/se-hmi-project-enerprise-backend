@@ -1,11 +1,11 @@
 import createError from 'http-errors';
 import type { ProjectType } from '../../shared/constants/constants.js';
-import type { AssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
-import type { FabQuoteRepository } from '../fab/fab.quote.repository.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
+import type { AcceptedOfferResolver } from './po-pi.quote-source.js';
 import type { PoPiRepository } from './po-pi.repository.js';
+import { poPiActiveConflictReason } from './po-pi.util.js';
 import type {
   AcceptedQuoteView,
   PiResponseInput,
@@ -24,21 +24,22 @@ import type {
 export const createPoPiService = (deps: {
   repo: PoPiRepository;
   projects: ProjectsRepository;
-  fabQuotes: FabQuoteRepository;
-  assemblyQuotes: AssemblyQuotesRepository;
+  /** Per-kind accepted-offer resolvers (total over ProjectType; `null` = kind not supported). */
+  acceptedOffer: Record<ProjectType, AcceptedOfferResolver | null>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
 }) => {
-  const { repo, projects, fabQuotes, assemblyQuotes, rfq } = deps;
+  const { repo, projects, acceptedOffer, rfq } = deps;
 
-  /** Resolve a customer's project + kind, restricted to the kinds that have the accepted-offer
-   *  model. 404 if not the caller's; 400 for an unsupported kind (component-sourcing). */
+  /** Resolve a customer's project + kind, restricted to the kinds the PO/PI flow supports — which
+   *  is exactly the kinds with a (non-null) accepted-offer resolver. 404 if not the caller's; 400
+   *  for an unsupported kind (component-sourcing). */
   const resolveCustomerProject = async (
     orgId: string,
     projectId: string,
   ): Promise<ProjectType> => {
     const project = await projects.findByIdWithType(orgId, projectId);
     if (!project) throw createError(404, 'Project not found');
-    if (project.type !== 'pcb_fabrication' && project.type !== 'pcb_assembly') {
+    if (!acceptedOffer[project.type]) {
       throw createError(400, 'PO/PI is not supported for this project kind', {
         code: 'PO_PI_UNSUPPORTED_KIND',
       });
@@ -47,26 +48,15 @@ export const createPoPiService = (deps: {
   };
 
   /** The project's currently-accepted offer as a light view, read LIVE from the quote sheet
-   *  (never copied onto the agreement). Null when nothing is accepted. Kind-dispatched. */
+   *  (never copied onto the agreement). Null when nothing is accepted or the kind is unsupported.
+   *  Dispatched through the resolver registry — no per-kind branching here. */
   const resolveQuote = async (
     customerOrgId: string,
     projectId: string,
     kind: ProjectType,
   ): Promise<AcceptedQuoteView | null> => {
-    const offer =
-      kind === 'pcb_fabrication'
-        ? await fabQuotes.findAcceptedOffer(customerOrgId, projectId)
-        : kind === 'pcb_assembly'
-          ? await assemblyQuotes.findAcceptedOffer(customerOrgId, projectId)
-          : undefined;
-    if (!offer) return null;
-    return {
-      offerId: offer.id,
-      vendorOrgId: offer.quotedByOrgId,
-      currency: offer.currency,
-      totalAmount: Number(offer.totalAmount),
-      costBreakdown: offer.costBreakdown,
-    };
+    const resolver = acceptedOffer[kind];
+    return resolver ? resolver(customerOrgId, projectId) : null;
   };
 
   /** The live quote to show on an agreement — but ONLY if the project's currently-accepted offer
@@ -116,9 +106,11 @@ export const createPoPiService = (deps: {
       });
     }
 
-    // Single active agreement per project — a PO can't be raised while one is in flight.
-    if (await repo.findActiveByProject(projectId)) {
-      throw createError(409, 'This project already has an active PO/PI', {
+    // Single active agreement per project — a PO can't be raised while one is in flight. The
+    // message names the stage it's at (awaiting the vendor, PI issued, …).
+    const active = await repo.findActiveByProject(projectId);
+    if (active) {
+      throw createError(409, poPiActiveConflictReason(active.status), {
         code: 'PO_PI_ALREADY_ACTIVE',
       });
     }

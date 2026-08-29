@@ -1,6 +1,7 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import { poPiCheckoutBlockedReason } from '../po-pi/po-pi.util.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
@@ -40,9 +41,10 @@ export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor 
     }
 
     // The PO→PI must be complete (`pi_accepted`) before we can charge — the mutual commitment.
+    // The error names the pending step (PO awaiting acceptance, PI not issued, …).
     const agreement = await poPi.findActiveByProject(ctx.projectId);
     if (!agreement || agreement.status !== 'pi_accepted') {
-      throw createError(409, 'The PO/PI is not accepted for this project', {
+      throw createError(409, poPiCheckoutBlockedReason(agreement?.status ?? null), {
         code: 'CHECKOUT_PI_NOT_ACCEPTED',
       });
     }

@@ -52,11 +52,19 @@ export const acceptedQuoteViewSchema = z
     offerId: z.string().uuid(),
     vendorOrgId: z.string().uuid(),
     currency: z.string(),
+    subtotalAmount: z.number(), // major units, the offer's currency (before GST)
     totalAmount: z.number(), // major units, the offer's currency
     costBreakdown: z.unknown(),
   })
   .openapi('AcceptedQuoteView');
 export type AcceptedQuoteView = z.infer<typeof acceptedQuoteViewSchema>;
+
+/** A member reference on an agreement (who issued/responded). `name` is null if the member's name
+ *  is unset; the whole ref is null when that transition hasn't happened (or the member is gone). */
+const membershipRefSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().nullable(),
+});
 
 /** A PO/PI agreement as returned: the handshake state + audit stamps + the live quote it's for.
  *  `quote` is null once the offer has been released (a terminal reject) — there's nothing to
@@ -66,12 +74,20 @@ export const poPiAgreementSchema = z
   .object({
     id: z.string().uuid(),
     projectId: z.string().uuid(),
+    // Both parties shown explicitly (not a single "counterparty"), so the SAME object serves the
+    // customer and vendor views without its meaning flipping per face.
+    customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     status: z.enum(PO_PI_STATUSES),
     poRejectionNote: z.string().nullable(),
     piRejectionNote: z.string().nullable(),
     poDocumentKey: z.string().nullable(),
     piDocumentKey: z.string().nullable(),
+    // Who fired each transition (null until it happens / member removed).
+    issuedByMembership: membershipRefSchema.nullable(),
+    poRespondedByMembership: membershipRefSchema.nullable(),
+    piIssuedByMembership: membershipRefSchema.nullable(),
+    piRespondedByMembership: membershipRefSchema.nullable(),
     poIssuedAt: z.string().datetime().nullable(),
     poRespondedAt: z.string().datetime().nullable(),
     piIssuedAt: z.string().datetime().nullable(),
@@ -83,8 +99,7 @@ export const poPiAgreementSchema = z
   .openapi('PoPiAgreement');
 export type PoPiAgreement = z.infer<typeof poPiAgreementSchema>;
 
-/** One agreement as a LIST row: the handshake state + the project summary + the counterparty org.
- *  The vendor list shows the customer org; the customer list shows the vendor org. */
+/** One agreement as a LIST row: the handshake state + the project summary + both orgs. */
 export const poPiListItemSchema = z
   .object({
     id: z.string().uuid(),
@@ -94,7 +109,13 @@ export const poPiListItemSchema = z
       type: z.enum(PROJECT_TYPES),
       name: z.string(),
     }),
-    counterpartyOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    // Both orgs shown explicitly (not a single "counterparty"), consistent with the detail view.
+    customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    poIssuedAt: z.string().datetime().nullable(),
+    poRespondedAt: z.string().datetime().nullable(),
+    piIssuedAt: z.string().datetime().nullable(),
+    piRespondedAt: z.string().datetime().nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })

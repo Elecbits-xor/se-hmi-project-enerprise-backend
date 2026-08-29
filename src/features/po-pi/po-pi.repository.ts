@@ -1,16 +1,59 @@
 import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   csProjects,
   fabProjects,
+  memberships,
   organizations,
   poPiAgreements,
   projects,
+  users,
 } from '../../db/schema/index.js';
 import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
 import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
 import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
+
+// Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
+// (membership -> user). Module-level so the column refs and the joins share the same alias objects.
+const vendorOrg = alias(organizations, 'po_pi_vendor_org');
+const customerOrg = alias(organizations, 'po_pi_customer_org');
+const issuedMem = alias(memberships, 'po_pi_issued_mem');
+const issuedUsr = alias(users, 'po_pi_issued_usr');
+const poRespMem = alias(memberships, 'po_pi_po_resp_mem');
+const poRespUsr = alias(users, 'po_pi_po_resp_usr');
+const piIssMem = alias(memberships, 'po_pi_pi_iss_mem');
+const piIssUsr = alias(users, 'po_pi_pi_iss_usr');
+const piRespMem = alias(memberships, 'po_pi_pi_resp_mem');
+const piRespUsr = alias(users, 'po_pi_pi_resp_usr');
+
+const DETAIL_COLUMNS = {
+  ...getTableColumns(poPiAgreements),
+  vendorOrgName: vendorOrg.name,
+  customerOrgName: customerOrg.name,
+  issuedByName: issuedUsr.fullName,
+  poRespondedByName: poRespUsr.fullName,
+  piIssuedByName: piIssUsr.fullName,
+  piRespondedByName: piRespUsr.fullName,
+};
+
+/** The detail fetch, joined to both orgs + each actor's name — awaits a `.where(...)` from the
+ *  caller. Shared by find-by-pair and find-latest so the 10 joins live in one place. */
+const selectDetail = (db: DbClient) =>
+  db.orm
+    .select(DETAIL_COLUMNS)
+    .from(poPiAgreements)
+    .innerJoin(vendorOrg, eq(vendorOrg.id, poPiAgreements.vendorOrgId))
+    .innerJoin(customerOrg, eq(customerOrg.id, poPiAgreements.customerOrgId))
+    .leftJoin(issuedMem, eq(issuedMem.id, poPiAgreements.issuedByMembershipId))
+    .leftJoin(issuedUsr, eq(issuedUsr.id, issuedMem.userId))
+    .leftJoin(poRespMem, eq(poRespMem.id, poPiAgreements.poRespondedByMembershipId))
+    .leftJoin(poRespUsr, eq(poRespUsr.id, poRespMem.userId))
+    .leftJoin(piIssMem, eq(piIssMem.id, poPiAgreements.piIssuedByMembershipId))
+    .leftJoin(piIssUsr, eq(piIssUsr.id, piIssMem.userId))
+    .leftJoin(piRespMem, eq(piRespMem.id, poPiAgreements.piRespondedByMembershipId))
+    .leftJoin(piRespUsr, eq(piRespUsr.id, piRespMem.userId));
 
 /**
  * Data access for the PO→PI handshake (po_pi_agreements). One row per (project, vendor); the
@@ -23,18 +66,34 @@ import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
 /** Terminal statuses — a row here is done and can be reset + re-issued by a fresh PO. */
 const TERMINAL: readonly PoPiStatus[] = ['po_rejected', 'pi_rejected', 'cancelled'];
 
-/** An agreement row joined to its vendor org's name — for the single-agreement responses. */
-export type PoPiAgreementWithVendorRow = PoPiAgreementRow & { vendorOrgName: string };
+/** An agreement row joined to both orgs' names + each transition actor's name — for the
+ *  single-agreement (detail) responses. Actor names are null until that step / if the member is
+ *  gone or unnamed. */
+export type PoPiAgreementDetailRow = PoPiAgreementRow & {
+  vendorOrgName: string;
+  customerOrgName: string;
+  issuedByName: string | null;
+  poRespondedByName: string | null;
+  piIssuedByName: string | null;
+  piRespondedByName: string | null;
+};
 
-/** A list row: the agreement's state + its project summary + the counterparty org. */
+/** A list row: the agreement's state + its project summary + BOTH orgs (shown explicitly so the
+ *  same shape serves the customer and vendor lists). */
 export interface PoPiListRow {
   id: string;
   status: PoPiStatus;
   projectId: string;
   projectType: ProjectType;
   projectName: string;
-  counterpartyOrgId: string;
-  counterpartyOrgName: string;
+  customerOrgId: string;
+  customerOrgName: string;
+  vendorOrgId: string;
+  vendorOrgName: string;
+  poIssuedAt: Date | null;
+  poRespondedAt: Date | null;
+  piIssuedAt: Date | null;
+  piRespondedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -86,16 +145,13 @@ export const createPoPiRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** One agreement by (project, vendor), joined to the vendor org name — for rendering the vendor
-   *  detail view. */
+  /** One agreement by (project, vendor), with both org names + actor names — the vendor detail
+   *  view. */
   findRenderableByProjectVendor: async (
     projectId: string,
     vendorOrgId: string,
-  ): Promise<PoPiAgreementWithVendorRow | undefined> => {
-    const rows = await db.orm
-      .select({ ...getTableColumns(poPiAgreements), vendorOrgName: organizations.name })
-      .from(poPiAgreements)
-      .innerJoin(organizations, eq(organizations.id, poPiAgreements.vendorOrgId))
+  ): Promise<PoPiAgreementDetailRow | undefined> => {
+    const rows = await selectDetail(db)
       .where(
         and(
           eq(poPiAgreements.projectId, projectId),
@@ -106,16 +162,13 @@ export const createPoPiRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** The project's most-recent agreement (any status), joined to the vendor org name — the
+  /** The project's most-recent agreement (any status), with both org names + actor names — the
    *  customer's per-project view. Scoped by the customer org. */
   findLatestRenderableByProject: async (
     customerOrgId: string,
     projectId: string,
-  ): Promise<PoPiAgreementWithVendorRow | undefined> => {
-    const rows = await db.orm
-      .select({ ...getTableColumns(poPiAgreements), vendorOrgName: organizations.name })
-      .from(poPiAgreements)
-      .innerJoin(organizations, eq(organizations.id, poPiAgreements.vendorOrgId))
+  ): Promise<PoPiAgreementDetailRow | undefined> => {
+    const rows = await selectDetail(db)
       .where(
         and(
           eq(poPiAgreements.projectId, projectId),
@@ -277,8 +330,8 @@ export const createPoPiRepository = (db: DbClient) => ({
     return row;
   },
 
-  /** The VENDOR's paginated list: agreements (POs) issued to this vendor, counterparty = the
-   *  customer org. Optional status + name/description search. Newest first by default. */
+  /** The VENDOR's paginated list: agreements (POs) issued to this vendor. Optional status +
+   *  name/description search. Newest first by default. */
   listForVendor: async (
     vendorOrgId: string,
     opts: {
@@ -292,11 +345,10 @@ export const createPoPiRepository = (db: DbClient) => ({
     listAgreements(db, {
       scopeColumn: poPiAgreements.vendorOrgId,
       scopeId: vendorOrgId,
-      counterpartyOrgIdCol: projects.orgId, // the customer org
       ...opts,
     }),
 
-  /** The CUSTOMER's paginated list: all their agreements, counterparty = the vendor org. */
+  /** The CUSTOMER's paginated list: all their agreements. */
   listForCustomer: async (
     customerOrgId: string,
     opts: {
@@ -310,19 +362,17 @@ export const createPoPiRepository = (db: DbClient) => ({
     listAgreements(db, {
       scopeColumn: poPiAgreements.customerOrgId,
       scopeId: customerOrgId,
-      counterpartyOrgIdCol: poPiAgreements.vendorOrgId, // the vendor org
       ...opts,
     }),
 });
 
-/** Shared list query for both sides — differs only in which column scopes the caller and which org
- *  is the counterparty (customer sees the vendor, vendor sees the customer). */
+/** Shared list query for both sides — differs only in which column scopes the caller; both orgs
+ *  are always returned (customer sees the vendor, vendor sees the customer, same shape). */
 const listAgreements = async (
   db: DbClient,
   opts: {
     scopeColumn: typeof poPiAgreements.vendorOrgId | typeof poPiAgreements.customerOrgId;
     scopeId: string;
-    counterpartyOrgIdCol: typeof projects.orgId | typeof poPiAgreements.vendorOrgId;
     status?: PoPiStatus;
     search?: string;
     sort: 'asc' | 'desc';
@@ -347,8 +397,14 @@ const listAgreements = async (
         projectId: projects.id,
         projectType: projects.type,
         projectName,
-        counterpartyOrgId: organizations.id,
-        counterpartyOrgName: organizations.name,
+        customerOrgId: customerOrg.id,
+        customerOrgName: customerOrg.name,
+        vendorOrgId: vendorOrg.id,
+        vendorOrgName: vendorOrg.name,
+        poIssuedAt: poPiAgreements.poIssuedAt,
+        poRespondedAt: poPiAgreements.poRespondedAt,
+        piIssuedAt: poPiAgreements.piIssuedAt,
+        piRespondedAt: poPiAgreements.piRespondedAt,
         createdAt: poPiAgreements.createdAt,
         updatedAt: poPiAgreements.updatedAt,
       })
@@ -357,7 +413,8 @@ const listAgreements = async (
       .leftJoin(csProjects, eq(csProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
       .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
-      .innerJoin(organizations, eq(organizations.id, opts.counterpartyOrgIdCol))
+      .innerJoin(customerOrg, eq(customerOrg.id, poPiAgreements.customerOrgId))
+      .innerJoin(vendorOrg, eq(vendorOrg.id, poPiAgreements.vendorOrgId))
       .where(scope)
       .orderBy(dir(poPiAgreements.updatedAt), dir(poPiAgreements.id))
       .limit(opts.limit)
