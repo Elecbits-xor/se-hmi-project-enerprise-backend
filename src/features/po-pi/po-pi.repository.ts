@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
@@ -138,7 +138,11 @@ export const createPoPiRepository = (db: DbClient) => ({
       .where(
         and(
           eq(poPiAgreements.projectId, projectId),
-          sql`${poPiAgreements.status} <> all(${TERMINAL})`,
+          // `notInArray`, not a raw `<> all(...)`: interpolating a JS array into an `sql`
+          // template expands it to a comma-separated parameter LIST, which Postgres reads as
+          // a row constructor and rejects with `42809 op ANY/ALL (array) requires array on
+          // right side`. The builder emits a real `not in (...)` instead.
+          notInArray(poPiAgreements.status, [...TERMINAL]),
         ),
       )
       .limit(1);
