@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
+import { billingRoutes } from '../../features/billing/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import {
   invitationOwnerRoutes,
@@ -19,6 +20,7 @@ import {
 } from '../../features/organizations/index.js';
 import { vendorDocumentsRoutes } from '../../features/documents/index.js';
 import { vendorUploadRoutes } from '../../features/uploads/index.js';
+import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
 import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
@@ -68,6 +70,8 @@ orgScoped.use('/fab', vendorFabRoutes);
 // The vendor's RFQ inbox — projects customers have shared with this vendor org. Portal-specific
 // (scoped by the vendor's own rfq_recipients rows), so no customer-face leak.
 orgScoped.use('/rfq', vendorRfqRoutes);
+// The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
+orgScoped.use('/po', vendorPoPiRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 orgScoped.use('/members', membersRoutes);
@@ -95,6 +99,10 @@ orgScoped.use('/profile', vendorProfileRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);
+// Billing profiles + shipping addresses (/billing-profiles, /addresses). Org-level, one legal
+// identity per company (one GSTIN), so it's the SAME shared data as the customer face — the
+// vendor needs it to supply its seller tax id on the PI. Mounted on both trees for that reason.
+orgScoped.use(billingRoutes);
 // The org profile (Company tab) IS the org resource, answering at the org root
 // (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
 // it doesn't shadow the feature subpaths above.

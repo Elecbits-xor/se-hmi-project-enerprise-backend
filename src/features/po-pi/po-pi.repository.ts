@@ -1,0 +1,463 @@
+import { and, asc, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { DbClient } from '../../db/client.js';
+import {
+  assemblyProjects,
+  csProjects,
+  fabProjects,
+  memberships,
+  organizations,
+  poPiAgreements,
+  projects,
+  users,
+} from '../../db/schema/index.js';
+import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
+import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
+import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
+
+// Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
+// (membership -> user). Module-level so the column refs and the joins share the same alias objects.
+const vendorOrg = alias(organizations, 'po_pi_vendor_org');
+const customerOrg = alias(organizations, 'po_pi_customer_org');
+const issuedMem = alias(memberships, 'po_pi_issued_mem');
+const issuedUsr = alias(users, 'po_pi_issued_usr');
+const poRespMem = alias(memberships, 'po_pi_po_resp_mem');
+const poRespUsr = alias(users, 'po_pi_po_resp_usr');
+const piIssMem = alias(memberships, 'po_pi_pi_iss_mem');
+const piIssUsr = alias(users, 'po_pi_pi_iss_usr');
+const piRespMem = alias(memberships, 'po_pi_pi_resp_mem');
+const piRespUsr = alias(users, 'po_pi_pi_resp_usr');
+
+const DETAIL_COLUMNS = {
+  ...getTableColumns(poPiAgreements),
+  vendorOrgName: vendorOrg.name,
+  customerOrgName: customerOrg.name,
+  issuedByName: issuedUsr.fullName,
+  poRespondedByName: poRespUsr.fullName,
+  piIssuedByName: piIssUsr.fullName,
+  piRespondedByName: piRespUsr.fullName,
+};
+
+/** The detail fetch, joined to both orgs + each actor's name — awaits a `.where(...)` from the
+ *  caller. Shared by find-by-pair and find-latest so the 10 joins live in one place. */
+const selectDetail = (db: DbClient) =>
+  db.orm
+    .select(DETAIL_COLUMNS)
+    .from(poPiAgreements)
+    .innerJoin(vendorOrg, eq(vendorOrg.id, poPiAgreements.vendorOrgId))
+    .innerJoin(customerOrg, eq(customerOrg.id, poPiAgreements.customerOrgId))
+    .leftJoin(issuedMem, eq(issuedMem.id, poPiAgreements.issuedByMembershipId))
+    .leftJoin(issuedUsr, eq(issuedUsr.id, issuedMem.userId))
+    .leftJoin(poRespMem, eq(poRespMem.id, poPiAgreements.poRespondedByMembershipId))
+    .leftJoin(poRespUsr, eq(poRespUsr.id, poRespMem.userId))
+    .leftJoin(piIssMem, eq(piIssMem.id, poPiAgreements.piIssuedByMembershipId))
+    .leftJoin(piIssUsr, eq(piIssUsr.id, piIssMem.userId))
+    .leftJoin(piRespMem, eq(piRespMem.id, poPiAgreements.piRespondedByMembershipId))
+    .leftJoin(piRespUsr, eq(piRespUsr.id, piRespMem.userId));
+
+/**
+ * Data access for the PO→PI handshake (po_pi_agreements). One row per (project, vendor); the
+ * lifecycle is driven by status-precondition UPDATEs (optimistic concurrency), so a transition
+ * that no longer applies matches 0 rows and the caller maps it to a 409. The `pi_accepted`
+ * transition also flips the vendor's RFQ recipient to `accepted` in the same transaction — the
+ * one place that status is set (a vendor is `accepted` only once the whole deal is done).
+ */
+
+/** Terminal statuses — a row here is done and can be reset + re-issued by a fresh PO. */
+const TERMINAL: readonly PoPiStatus[] = ['po_rejected', 'pi_rejected', 'cancelled'];
+
+/** An agreement row joined to both orgs' names + each transition actor's name — for the
+ *  single-agreement (detail) responses. Actor names are null until that step / if the member is
+ *  gone or unnamed. */
+export type PoPiAgreementDetailRow = PoPiAgreementRow & {
+  vendorOrgName: string;
+  customerOrgName: string;
+  issuedByName: string | null;
+  poRespondedByName: string | null;
+  piIssuedByName: string | null;
+  piRespondedByName: string | null;
+};
+
+/** A list row: the agreement's state + its project summary + BOTH orgs (shown explicitly so the
+ *  same shape serves the customer and vendor lists). */
+export interface PoPiListRow {
+  id: string;
+  status: PoPiStatus;
+  projectId: string;
+  projectType: ProjectType;
+  projectName: string;
+  customerOrgId: string;
+  customerOrgName: string;
+  vendorOrgId: string;
+  vendorOrgName: string;
+  poIssuedAt: Date | null;
+  poRespondedAt: Date | null;
+  piIssuedAt: Date | null;
+  piRespondedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally. */
+const likePattern = (term: string): string =>
+  `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/** Coalesced project name across the detail tables (exactly one is non-null per project). */
+const projectName = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`;
+const projectDescription = sql<
+  string | null
+>`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description})`;
+
+export const createPoPiRepository = (db: DbClient) => ({
+  /** The agreement for a (project, vendor) pair, if any. */
+  findByProjectVendor: async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(poPiAgreements)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          eq(poPiAgreements.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** The NON-TERMINAL agreement for a project, if any — the single-active guard (a new PO is
+   *  refused while one exists) and the un-select lock (§4.2). At most one by construction. */
+  findActiveByProject: async (
+    projectId: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(poPiAgreements)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          // `notInArray`, not a raw `<> all(...)`: interpolating a JS array into an `sql`
+          // template expands it to a comma-separated parameter LIST, which Postgres reads as
+          // a row constructor and rejects with `42809 op ANY/ALL (array) requires array on
+          // right side`. The builder emits a real `not in (...)` instead.
+          notInArray(poPiAgreements.status, [...TERMINAL]),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** One agreement by (project, vendor), with both org names + actor names — the vendor detail
+   *  view. */
+  findRenderableByProjectVendor: async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<PoPiAgreementDetailRow | undefined> => {
+    const rows = await selectDetail(db)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          eq(poPiAgreements.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** The project's most-recent agreement (any status), with both org names + actor names — the
+   *  customer's per-project view. Scoped by the customer org. */
+  findLatestRenderableByProject: async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<PoPiAgreementDetailRow | undefined> => {
+    const rows = await selectDetail(db)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          eq(poPiAgreements.customerOrgId, customerOrgId),
+        ),
+      )
+      .orderBy(desc(poPiAgreements.updatedAt), desc(poPiAgreements.id))
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Issue a PO: insert `po_issued`, or RESET an existing terminal row for the pair (a prior
+   * reject/cancel) back to `po_issued` — clearing every responder/PI field and stamping a fresh
+   * `po_issued_at`, so the prior attempt isn't mistaken for the new one. The service guarantees no
+   * other active agreement exists before calling this.
+   */
+  issuePo: async (input: {
+    projectId: string;
+    customerOrgId: string;
+    vendorOrgId: string;
+    membershipId: string;
+    // Buyer snapshot frozen at PO-issue.
+    billingSnapshot: unknown;
+    shippingSnapshot: unknown;
+    placeOfSupply: string | null;
+    buyerTaxId: string | null;
+    buyerTaxIdType: string | null;
+  }): Promise<PoPiAgreementRow> => {
+    const now = new Date();
+    const buyer = {
+      billingSnapshot: input.billingSnapshot,
+      shippingSnapshot: input.shippingSnapshot,
+      placeOfSupply: input.placeOfSupply,
+      buyerTaxId: input.buyerTaxId,
+      buyerTaxIdType: input.buyerTaxIdType,
+    };
+    const [row] = await db.orm
+      .insert(poPiAgreements)
+      .values({
+        projectId: input.projectId,
+        customerOrgId: input.customerOrgId,
+        vendorOrgId: input.vendorOrgId,
+        status: 'po_issued',
+        issuedByMembershipId: input.membershipId,
+        poIssuedAt: now,
+        ...buyer,
+      })
+      .onConflictDoUpdate({
+        target: [poPiAgreements.projectId, poPiAgreements.vendorOrgId],
+        set: {
+          status: 'po_issued',
+          issuedByMembershipId: input.membershipId,
+          poIssuedAt: now,
+          ...buyer, // re-freeze the buyer snapshot from the current selection
+          // Reset the prior attempt.
+          poRespondedByMembershipId: null,
+          poRespondedAt: null,
+          piIssuedByMembershipId: null,
+          piIssuedAt: null,
+          piRespondedByMembershipId: null,
+          piRespondedAt: null,
+          poRejectionNote: null,
+          piRejectionNote: null,
+          poDocumentKey: null,
+          piDocumentKey: null,
+          // Seller snapshot is re-set at the next PI-issue.
+          sellerTaxId: null,
+          sellerTaxIdType: null,
+          updatedAt: now,
+        },
+      })
+      .returning();
+    return row;
+  },
+
+  /** Vendor accepts the PO (`po_issued → po_accepted`). Undefined if not in `po_issued`. */
+  acceptPo: async (
+    id: string,
+    membershipId: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const [row] = await db.orm
+      .update(poPiAgreements)
+      .set({
+        status: 'po_accepted',
+        poRespondedByMembershipId: membershipId,
+        poRespondedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(poPiAgreements.id, id), eq(poPiAgreements.status, 'po_issued')))
+      .returning();
+    return row;
+  },
+
+  /** Vendor rejects the PO (`po_issued → po_rejected`) with a reason. Terminal; the customer
+   *  re-selects. Undefined if not in `po_issued`. */
+  rejectPo: async (
+    id: string,
+    membershipId: string,
+    note: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const [row] = await db.orm
+      .update(poPiAgreements)
+      .set({
+        status: 'po_rejected',
+        poRespondedByMembershipId: membershipId,
+        poRespondedAt: new Date(),
+        poRejectionNote: note,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(poPiAgreements.id, id), eq(poPiAgreements.status, 'po_issued')))
+      .returning();
+    return row;
+  },
+
+  /** Vendor issues the PI (`po_accepted → pi_issued`), freezing the SELLER tax identity from the
+   *  vendor's chosen billing profile. Undefined if not in `po_accepted`. */
+  issuePi: async (input: {
+    id: string;
+    membershipId: string;
+    sellerTaxId: string | null;
+    sellerTaxIdType: string | null;
+  }): Promise<PoPiAgreementRow | undefined> => {
+    const [row] = await db.orm
+      .update(poPiAgreements)
+      .set({
+        status: 'pi_issued',
+        piIssuedByMembershipId: input.membershipId,
+        piIssuedAt: new Date(),
+        sellerTaxId: input.sellerTaxId,
+        sellerTaxIdType: input.sellerTaxIdType,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(poPiAgreements.id, input.id), eq(poPiAgreements.status, 'po_accepted')),
+      )
+      .returning();
+    return row;
+  },
+
+  /**
+   * Customer accepts the PI (`pi_issued → pi_accepted`) — the deal is set. In the SAME transaction
+   * the vendor's RFQ recipient is flipped to `accepted` (the one place that status is set).
+   * Undefined if not in `pi_issued`.
+   */
+  acceptPi: async (
+    id: string,
+    membershipId: string,
+  ): Promise<PoPiAgreementRow | undefined> =>
+    db.transaction(async (tx) => {
+      const [row] = await tx.orm
+        .update(poPiAgreements)
+        .set({
+          status: 'pi_accepted',
+          piRespondedByMembershipId: membershipId,
+          piRespondedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(poPiAgreements.id, id), eq(poPiAgreements.status, 'pi_issued')))
+        .returning();
+      if (!row) return undefined;
+      await syncAcceptedRecipient(tx, row.projectId, null, row.vendorOrgId);
+      return row;
+    }),
+
+  /** Customer rejects the PI (`pi_issued → pi_rejected`) with a reason. Terminal; the customer
+   *  re-selects. Undefined if not in `pi_issued`. */
+  rejectPi: async (
+    id: string,
+    membershipId: string,
+    note: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const [row] = await db.orm
+      .update(poPiAgreements)
+      .set({
+        status: 'pi_rejected',
+        piRespondedByMembershipId: membershipId,
+        piRespondedAt: new Date(),
+        piRejectionNote: note,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(poPiAgreements.id, id), eq(poPiAgreements.status, 'pi_issued')))
+      .returning();
+    return row;
+  },
+
+  /** The VENDOR's paginated list: agreements (POs) issued to this vendor. Optional status +
+   *  name/description search. Newest first by default. */
+  listForVendor: async (
+    vendorOrgId: string,
+    opts: {
+      status?: PoPiStatus;
+      search?: string;
+      sort: 'asc' | 'desc';
+      limit: number;
+      offset: number;
+    },
+  ): Promise<{ rows: PoPiListRow[]; total: number }> =>
+    listAgreements(db, {
+      scopeColumn: poPiAgreements.vendorOrgId,
+      scopeId: vendorOrgId,
+      ...opts,
+    }),
+
+  /** The CUSTOMER's paginated list: all their agreements. */
+  listForCustomer: async (
+    customerOrgId: string,
+    opts: {
+      status?: PoPiStatus;
+      search?: string;
+      sort: 'asc' | 'desc';
+      limit: number;
+      offset: number;
+    },
+  ): Promise<{ rows: PoPiListRow[]; total: number }> =>
+    listAgreements(db, {
+      scopeColumn: poPiAgreements.customerOrgId,
+      scopeId: customerOrgId,
+      ...opts,
+    }),
+});
+
+/** Shared list query for both sides — differs only in which column scopes the caller; both orgs
+ *  are always returned (customer sees the vendor, vendor sees the customer, same shape). */
+const listAgreements = async (
+  db: DbClient,
+  opts: {
+    scopeColumn: typeof poPiAgreements.vendorOrgId | typeof poPiAgreements.customerOrgId;
+    scopeId: string;
+    status?: PoPiStatus;
+    search?: string;
+    sort: 'asc' | 'desc';
+    limit: number;
+    offset: number;
+  },
+): Promise<{ rows: PoPiListRow[]; total: number }> => {
+  const dir = opts.sort === 'asc' ? asc : desc;
+  const scope = and(
+    eq(opts.scopeColumn, opts.scopeId),
+    opts.status ? eq(poPiAgreements.status, opts.status) : undefined,
+    opts.search
+      ? sql`(${projectName} ILIKE ${likePattern(opts.search)} OR ${projectDescription} ILIKE ${likePattern(opts.search)})`
+      : undefined,
+  );
+
+  const [rows, [{ total }]] = await Promise.all([
+    db.orm
+      .select({
+        id: poPiAgreements.id,
+        status: poPiAgreements.status,
+        projectId: projects.id,
+        projectType: projects.type,
+        projectName,
+        customerOrgId: customerOrg.id,
+        customerOrgName: customerOrg.name,
+        vendorOrgId: vendorOrg.id,
+        vendorOrgName: vendorOrg.name,
+        poIssuedAt: poPiAgreements.poIssuedAt,
+        poRespondedAt: poPiAgreements.poRespondedAt,
+        piIssuedAt: poPiAgreements.piIssuedAt,
+        piRespondedAt: poPiAgreements.piRespondedAt,
+        createdAt: poPiAgreements.createdAt,
+        updatedAt: poPiAgreements.updatedAt,
+      })
+      .from(poPiAgreements)
+      .innerJoin(projects, eq(projects.id, poPiAgreements.projectId))
+      .leftJoin(csProjects, eq(csProjects.id, projects.id))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+      .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+      .innerJoin(customerOrg, eq(customerOrg.id, poPiAgreements.customerOrgId))
+      .innerJoin(vendorOrg, eq(vendorOrg.id, poPiAgreements.vendorOrgId))
+      .where(scope)
+      .orderBy(dir(poPiAgreements.updatedAt), dir(poPiAgreements.id))
+      .limit(opts.limit)
+      .offset(opts.offset),
+    db.orm
+      .select({ total: sql<number>`count(*)::int` })
+      .from(poPiAgreements)
+      .innerJoin(projects, eq(projects.id, poPiAgreements.projectId))
+      .leftJoin(csProjects, eq(csProjects.id, projects.id))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+      .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+      .where(scope),
+  ]);
+  return { rows: rows as PoPiListRow[], total };
+};
+
+export type PoPiRepository = ReturnType<typeof createPoPiRepository>;

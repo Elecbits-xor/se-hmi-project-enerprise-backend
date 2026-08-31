@@ -11,8 +11,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { DEFAULT_PAYMENT_CURRENCY } from '../../shared/constants/constants.js';
 import { paymentProvider, paymentStatus } from './enums.js';
+// import { DEFAULT_PAYMENT_CURRENCY } from '../../shared/constants/constants.js'; // PHASE 2 (refunds)
 // import { refundStatus } from './enums.js'; // PHASE 2 (refunds)
 import { organizations } from './identity.js';
 import { orderInstallments, orders } from './orders.js';
@@ -38,7 +38,7 @@ export const payments = pgTable(
       .references(() => orderInstallments.id, { onDelete: 'cascade' }), // the true payable
     provider: paymentProvider('provider').notNull(),
     amount: bigint('amount', { mode: 'number' }).notNull(), // = the installment's amount
-    currency: char('currency', { length: 3 }).notNull().default(DEFAULT_PAYMENT_CURRENCY),
+    currency: char('currency', { length: 3 }).notNull(), // copied from the order — never defaulted here
     status: paymentStatus('status').notNull().default('created'),
     providerOrderId: text('provider_order_id').unique(), // Razorpay order id
     providerPaymentId: text('provider_payment_id').unique(), // set on success

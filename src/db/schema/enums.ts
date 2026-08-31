@@ -19,8 +19,9 @@ import {
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
   PORTAL_TYPES,
+  PO_PI_STATUSES,
   PROJECT_TYPES,
-  // RECEIPT_TYPES, // PHASE 2
+  RECEIPT_TYPES,
   // REFUND_STATUSES, // PHASE 2
   RELATIONSHIP_STATUSES,
   RFQ_RECIPIENT_STATUSES,
@@ -42,6 +43,7 @@ export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const rfqRecipientStatus = pgEnum('rfq_recipient_status', RFQ_RECIPIENT_STATUSES);
+export const poPiStatus = pgEnum('po_pi_status', PO_PI_STATUSES);
 export const orgInviteRole = pgEnum('org_invite_role', ORG_INVITE_ROLES);
 export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
@@ -60,10 +62,10 @@ export const installmentStatus = pgEnum('installment_status', INSTALLMENT_STATUS
 export const installmentKind = pgEnum('installment_kind', INSTALLMENT_KINDS);
 export const lineType = pgEnum('line_type', LINE_TYPES);
 export const serviceType = pgEnum('service_type', SERVICE_TYPES);
-// --- PAYMENTS PHASE 2 (invoice / receipt / refund enums) — re-enable later ---
+export const receiptType = pgEnum('receipt_type', RECEIPT_TYPES);
+// --- PAYMENTS PHASE 2 (invoice / refund enums) — re-enable later ---
 // export const invoiceType = pgEnum('invoice_type', INVOICE_TYPES);
 // export const invoiceStatus = pgEnum('invoice_status', INVOICE_STATUSES);
-// export const receiptType = pgEnum('receipt_type', RECEIPT_TYPES);
 // export const refundStatus = pgEnum('refund_status', REFUND_STATUSES);
 // --- end PHASE 2 ---
 export const addressType = pgEnum('address_type', ADDRESS_TYPES);

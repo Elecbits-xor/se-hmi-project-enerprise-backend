@@ -1,0 +1,62 @@
+import type { PoPiAgreementDetailRow, PoPiListRow } from './po-pi.repository.js';
+import type { AcceptedQuoteView, PoPiAgreement, PoPiListItem } from './po-pi.schema.js';
+
+/** A member reference `{ id, name }`, or null when that transition hasn't happened (no membership
+ *  id). `name` is null when the member is gone / unnamed. */
+const memberRef = (id: string | null, name: string | null) => (id ? { id, name } : null);
+
+/** An agreement detail row (+ both org names + actor names) + the live accepted-quote view → the
+ *  API shape. `quote` is null when the project has no currently-accepted offer to render. Pure. */
+export const toPoPiAgreement = (
+  row: PoPiAgreementDetailRow,
+  quote: AcceptedQuoteView | null,
+): PoPiAgreement => ({
+  id: row.id,
+  projectId: row.projectId,
+  customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
+  vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
+  status: row.status,
+  poRejectionNote: row.poRejectionNote,
+  piRejectionNote: row.piRejectionNote,
+  poDocumentKey: row.poDocumentKey,
+  piDocumentKey: row.piDocumentKey,
+  billingSnapshot: row.billingSnapshot ?? null,
+  shippingSnapshot: row.shippingSnapshot ?? null,
+  placeOfSupply: row.placeOfSupply,
+  buyerTaxId: row.buyerTaxId,
+  buyerTaxIdType: row.buyerTaxIdType,
+  sellerTaxId: row.sellerTaxId,
+  sellerTaxIdType: row.sellerTaxIdType,
+  issuedByMembership: memberRef(row.issuedByMembershipId, row.issuedByName),
+  poRespondedByMembership: memberRef(
+    row.poRespondedByMembershipId,
+    row.poRespondedByName,
+  ),
+  piIssuedByMembership: memberRef(row.piIssuedByMembershipId, row.piIssuedByName),
+  piRespondedByMembership: memberRef(
+    row.piRespondedByMembershipId,
+    row.piRespondedByName,
+  ),
+  poIssuedAt: row.poIssuedAt?.toISOString() ?? null,
+  poRespondedAt: row.poRespondedAt?.toISOString() ?? null,
+  piIssuedAt: row.piIssuedAt?.toISOString() ?? null,
+  piRespondedAt: row.piRespondedAt?.toISOString() ?? null,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+  quote,
+});
+
+/** A list row → the API list item (state + project summary + both orgs). */
+export const toPoPiListItem = (row: PoPiListRow): PoPiListItem => ({
+  id: row.id,
+  status: row.status,
+  project: { id: row.projectId, type: row.projectType, name: row.projectName },
+  customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
+  vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
+  poIssuedAt: row.poIssuedAt?.toISOString() ?? null,
+  poRespondedAt: row.poRespondedAt?.toISOString() ?? null,
+  piIssuedAt: row.piIssuedAt?.toISOString() ?? null,
+  piRespondedAt: row.piRespondedAt?.toISOString() ?? null,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});

@@ -1,0 +1,111 @@
+import {
+  foreignKey,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { poPiStatus } from './enums.js';
+import { memberships, organizations } from './identity.js';
+import { projects } from './projects.js';
+
+/**
+ * po_pi_agreements — the PO→PI commercial handshake between a customer and the vendor whose quote
+ * it accepted (see docs/po-pi-approval-flow.md). It sits between "customer accepted an offer" and
+ * "customer pays": the customer issues a PO, the vendor accepts it and issues a PI, the customer
+ * accepts the PI, and only then (pi_accepted) is checkout allowed.
+ *
+ * KIND-AGNOSTIC on purpose. It does NOT reference the offer — the project already knows its
+ * accepted offer (`<kind>_quotes.accepted_org_selection_id → selection → offer`), so the PO/PI is
+ * rendered LIVE from that. This is safe because an accepted offer is accept-locked (frozen), and it
+ * means a new project kind needs zero change here. The row is just `(project, vendor)` + the state
+ * machine + who/when + optional rejection reasons and document keys.
+ */
+export const poPiAgreements = pgTable(
+  'po_pi_agreements',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    projectId: uuid('project_id').notNull(), // the shared projects.id (the subject)
+    customerOrgId: uuid('customer_org_id').notNull(), // the CUSTOMER org (buyer), denormalized
+
+    // The accepted vendor (seller) this handshake is with.
+    vendorOrgId: uuid('vendor_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+
+    // Progression: po_issued → po_accepted → pi_issued → pi_accepted. Terminal: po_rejected /
+    // pi_rejected (both release the accepted offer) and cancelled (deferred cancel-PO).
+    status: poPiStatus('status').notNull().default('po_issued'),
+
+    // Rejection reasons — REQUIRED when rejecting (enforced by the service/Zod), null otherwise.
+    poRejectionNote: text('po_rejection_note'), // vendor's reason on reject PO
+    piRejectionNote: text('pi_rejection_note'), // customer's reason on reject PI
+
+    // Optional uploaded-document S3 KEYS (customer's PO pdf / vendor's PI pdf). We store the S3
+    // object key directly, not a documents row. Null when no file was attached.
+    poDocumentKey: text('po_document_key'),
+    piDocumentKey: text('pi_document_key'),
+
+    // --- Party snapshots, frozen when the PO is raised (the buyer side) and the PI is issued
+    //     (the seller side). A PO is a formal document, so the parties are captured at issue time
+    //     rather than read live; checkout inherits these (each downstream stage re-freezes). ---
+    // BUYER (customer) — snapshotted at PO-issue from the customer's chosen billing/shipping.
+    billingSnapshot: jsonb('billing_snapshot'), // frozen billing profile
+    shippingSnapshot: jsonb('shipping_snapshot'), // frozen shipping address (null if none chosen)
+    placeOfSupply: text('place_of_supply'),
+    buyerTaxId: text('buyer_tax_id'),
+    buyerTaxIdType: text('buyer_tax_id_type'),
+    // SELLER (vendor) — snapshotted at PI-issue from the vendor's billing profile. Null until then.
+    sellerTaxId: text('seller_tax_id'),
+    sellerTaxIdType: text('seller_tax_id_type'),
+
+    // Actor + timestamp per transition — the audit trail of the handshake. Memberships set null on
+    // delete so a departed member doesn't take the agreement's history with them.
+    issuedByMembershipId: uuid('issued_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    poRespondedByMembershipId: uuid('po_responded_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    piIssuedByMembershipId: uuid('pi_issued_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    piRespondedByMembershipId: uuid('pi_responded_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    poIssuedAt: timestamp('po_issued_at', { withTimezone: true }),
+    poRespondedAt: timestamp('po_responded_at', { withTimezone: true }),
+    piIssuedAt: timestamp('pi_issued_at', { withTimezone: true }),
+    piRespondedAt: timestamp('pi_responded_at', { withTimezone: true }),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Tenant unfalsifiable + can only attach to a project the customer owns. The customer column
+    // maps to projects.org_id (names differ across the FK — legal).
+    foreignKey({
+      columns: [t.projectId, t.customerOrgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'po_pi_agreements_project_fk',
+    }).onDelete('cascade'),
+    // One agreement per (project, vendor). A terminal row for the pair is reset + re-issued rather
+    // than duplicated; the single-non-terminal-per-project rule is enforced in the service.
+    unique('uq_po_pi_project_vendor').on(t.projectId, t.vendorOrgId),
+    // The vendor's "POs sent to me" inbox.
+    index('idx_po_pi_vendor').on(t.vendorOrgId),
+    index('idx_po_pi_project').on(t.projectId),
+  ],
+);
+
+export type PoPiAgreementRow = typeof poPiAgreements.$inferSelect;

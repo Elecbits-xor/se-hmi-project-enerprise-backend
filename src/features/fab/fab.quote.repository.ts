@@ -11,7 +11,6 @@ import {
   users,
 } from '../../db/schema/index.js';
 import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
-import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
 
 /** Quote data access for fabrication projects (mirrors the assembly quote repository). */
 export type FabQuoteRow = typeof fabQuotes.$inferSelect;
@@ -255,47 +254,22 @@ export const createFabQuoteRepository = (db: DbClient) => ({
   },
 
   /**
-   * Set (or clear) the quote sheet's accepted org selection — tier 3, the customer's choice —
-   * and keep the RFQ recipient statuses in step in the SAME transaction: the previously-accepted
-   * vendor reverts to `submitted`, the newly-accepted one becomes `accepted` (see
-   * `syncAcceptedRecipient`). `selectionId` null un-accepts.
+   * Set (or clear) the quote sheet's accepted org selection — tier 3, the customer's choice.
+   * `selectionId` null un-accepts.
+   *
+   * This does NOT touch the RFQ recipient status: a vendor is only marked `accepted` once the
+   * whole PO→PI handshake completes (`pi_accepted`), not when the customer picks the offer — so
+   * selection stays a pure pointer write and the recipient stays `submitted` until then.
    */
   setAcceptedSelection: async (
     quoteId: string,
-    projectId: string,
     selectionId: string | null,
-  ): Promise<void> =>
-    db.transaction(async (tx) => {
-      // The vendor whose selection is CURRENTLY accepted (before overwrite), to revert it.
-      const [prev] = await tx.orm
-        .select({ vendorOrgId: fabQuoteOrgSelections.quotedByOrgId })
-        .from(fabQuotes)
-        .innerJoin(
-          fabQuoteOrgSelections,
-          eq(fabQuoteOrgSelections.id, fabQuotes.acceptedOrgSelectionId),
-        )
-        .where(eq(fabQuotes.id, quoteId))
-        .limit(1);
-      const previousVendorOrgId = prev?.vendorOrgId ?? null;
-
-      // The vendor being accepted now (null on un-accept).
-      let newVendorOrgId: string | null = null;
-      if (selectionId) {
-        const [sel] = await tx.orm
-          .select({ vendorOrgId: fabQuoteOrgSelections.quotedByOrgId })
-          .from(fabQuoteOrgSelections)
-          .where(eq(fabQuoteOrgSelections.id, selectionId))
-          .limit(1);
-        newVendorOrgId = sel?.vendorOrgId ?? null;
-      }
-
-      await tx.orm
-        .update(fabQuotes)
-        .set({ acceptedOrgSelectionId: selectionId, updatedAt: new Date() })
-        .where(eq(fabQuotes.id, quoteId));
-
-      await syncAcceptedRecipient(tx, projectId, previousVendorOrgId, newVendorOrgId);
-    }),
+  ): Promise<void> => {
+    await db.orm
+      .update(fabQuotes)
+      .set({ acceptedOrgSelectionId: selectionId, updatedAt: new Date() })
+      .where(eq(fabQuotes.id, quoteId));
+  },
 
   /** One offer by id (the update/forward target — the service checks it's this project's + org's). */
   findOffer: async (offerId: string): Promise<FabQuoteOfferRow | undefined> => {

@@ -1,13 +1,18 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { createBillingRepository } from '../billing/billing.repository.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { getCheckoutContributor } from './checkout.registry.js';
 import { createCheckoutService } from './payment.checkout.service.js';
+import { createInvoiceRepository } from './payment.invoice.repository.js';
 import { createOrderRepository } from './payment.order.repository.js';
 import { createPaymentRepository } from './payment.repository.js';
-import type { CheckoutInput, VerifyPaymentInput } from './payment.schema.js';
+import type {
+  CheckoutInput,
+  PayInstallmentInput,
+  VerifyPaymentInput,
+} from './payment.schema.js';
 import { createPaymentService } from './payment.service.js';
 import { createSettlementRepository } from './payment.settlement.repository.js';
 import { createPaymentProvider } from './providers/index.js';
@@ -24,7 +29,7 @@ const checkoutService = (req: Request) =>
   createCheckoutService({
     provider,
     getContributor: (type) => getCheckoutContributor(req.db, type),
-    billing: createBillingRepository(req.db),
+    poPi: createPoPiRepository(req.db),
     projects: createProjectsRepository(req.db),
     orderRepo: createOrderRepository(req.db),
     paymentRepo: createPaymentRepository(req.db),
@@ -36,6 +41,7 @@ const paymentService = (req: Request) =>
     repo: createPaymentRepository(req.db),
     settlement: createSettlementRepository(req.db),
     orderRepo: createOrderRepository(req.db),
+    invoices: createInvoiceRepository(req.db),
     projects: createProjectsRepository(req.db),
   });
 
@@ -47,6 +53,23 @@ export const paymentController = {
     const data: CheckoutInput = req.body;
     const result = await checkoutService(req).createCheckout(
       { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
+      data,
+    );
+
+    res.status(201).json(result);
+  },
+
+  /** Open a provider order for a specific pending installment (installments 2..N of a split). */
+  payInstallment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { installmentId } = req.params;
+    if (!isUuid(installmentId)) throw createError(400, 'Invalid installment id');
+
+    const data: PayInstallmentInput = req.body;
+    const result = await checkoutService(req).payInstallment(
+      { orgId: req.membership.orgId },
+      installmentId,
       data,
     );
 
@@ -81,5 +104,15 @@ export const paymentController = {
     res.json(
       await paymentService(req).getProjectPaymentSummary(req.membership.orgId, projectId),
     );
+  },
+
+  /** A single receipt's detail (this payment + order paid/due + the installment it settled). */
+  getReceipt: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid receipt id');
+
+    res.json(await paymentService(req).getReceipt(req.membership.orgId, id));
   },
 };

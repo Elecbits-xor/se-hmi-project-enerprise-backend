@@ -1,12 +1,14 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
-import { toPaymentStatusDto, toProjectPaymentSummary } from './payment.dto.js';
+import { toPaymentStatusDto, toProjectPaymentSummary, toReceipt } from './payment.dto.js';
+import type { InvoiceRepository } from './payment.invoice.repository.js';
 import type { OrderRepository } from './payment.order.repository.js';
 import type { PaymentRepository } from './payment.repository.js';
 import type {
   PaymentStatusDto,
   ProjectPaymentSummaryDto,
+  ReceiptDto,
   VerifyPaymentInput,
 } from './payment.schema.js';
 import type { SettlementRepository } from './payment.settlement.repository.js';
@@ -25,9 +27,10 @@ export const createPaymentService = (deps: {
   repo: PaymentRepository;
   settlement: SettlementRepository;
   orderRepo: OrderRepository;
+  invoices: Pick<InvoiceRepository, 'findReceiptDetail' | 'listReceiptsByProject'>;
   projects: ProjectsRepository;
 }) => {
-  const { provider, repo, settlement, orderRepo, projects } = deps;
+  const { provider, repo, settlement, orderRepo, invoices, projects } = deps;
 
   const verifyCallback = async (
     orgId: string,
@@ -101,16 +104,31 @@ export const createPaymentService = (deps: {
     if (!(await projects.findById(orgId, projectId))) {
       throw createError(404, 'Project not found');
     }
+    // Receipts span the project's whole history (any past order), so they're fetched
+    // independently of the live order — a project with no live order can still have receipts
+    // from an earlier fully-paid one.
+    const receipts = await invoices.listReceiptsByProject(orgId, projectId);
     const order = await orderRepo.findActiveByProject(orgId, projectId);
-    if (!order) return toProjectPaymentSummary(projectId, null);
+    if (!order) return toProjectPaymentSummary(projectId, null, receipts);
     const [installments, payments] = await Promise.all([
       orderRepo.listInstallments(order.id),
       repo.findByOrder(order.id),
     ]);
-    return toProjectPaymentSummary(projectId, { order, installments, payments });
+    return toProjectPaymentSummary(
+      projectId,
+      { order, installments, payments },
+      receipts,
+    );
   };
 
-  return { verifyCallback, getPayment, getProjectPaymentSummary };
+  /** One receipt (with its order + installment context), scoped to the caller's org. */
+  const getReceipt = async (orgId: string, id: string): Promise<ReceiptDto> => {
+    const detail = await invoices.findReceiptDetail(orgId, id);
+    if (!detail) throw createError(404, 'Receipt not found');
+    return toReceipt(detail);
+  };
+
+  return { verifyCallback, getPayment, getProjectPaymentSummary, getReceipt };
 };
 
 export type PaymentService = ReturnType<typeof createPaymentService>;

@@ -1,5 +1,11 @@
 import type { OrderInstallmentRow, OrderRow, PaymentRow } from '../../db/schema/index.js';
-import type { PaymentStatusDto, ProjectPaymentSummaryDto } from './payment.schema.js';
+import type { ReceiptDetailRow } from './payment.invoice.repository.js';
+import type {
+  PaymentStatusDto,
+  ProjectPaymentSummaryDto,
+  ReceiptDto,
+  ReceiptListItemDto,
+} from './payment.schema.js';
 
 /**
  * Pure row -> response mappers for the money plane. Because each return type is the
@@ -32,9 +38,18 @@ export const toProjectPaymentSummary = (
     installments: OrderInstallmentRow[];
     payments: PaymentRow[];
   } | null,
+  receipts: ReceiptDetailRow[],
 ): ProjectPaymentSummaryDto => {
+  const receiptItems = receipts.map(toReceiptListItem);
   if (!data) {
-    return { projectId, hasOrder: false, order: null, installments: [], payments: [] };
+    return {
+      projectId,
+      hasOrder: false,
+      order: null,
+      installments: [],
+      payments: [],
+      receipts: receiptItems,
+    };
   }
   const { order, installments, payments } = data;
   return {
@@ -68,5 +83,60 @@ export const toProjectPaymentSummary = (
       method: p.method,
       createdAt: p.createdAt.toISOString(),
     })),
+    receipts: receiptItems,
   };
 };
+
+/** A receipt with its order + installment context — the detail view. `amount` is this
+ *  payment; the order block's paid/due are read live from the order row. */
+export const toReceipt = ({
+  receipt,
+  order,
+  installment,
+}: ReceiptDetailRow): ReceiptDto => ({
+  id: receipt.id,
+  receiptNumber: receipt.receiptNumber,
+  type: receipt.type,
+  amount: receipt.amount,
+  currency: receipt.currency,
+  method: receipt.method,
+  receivedAt: receipt.receivedAt.toISOString(),
+  createdAt: receipt.createdAt.toISOString(),
+  order: {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    currency: order.currency,
+    totalAmount: order.totalAmount,
+    amountPaid: order.amountPaid,
+    amountDue: Math.max(order.totalAmount - order.amountPaid, 0),
+    isFullyPaid: order.amountPaid >= order.totalAmount,
+  },
+  installment: {
+    id: installment.id,
+    sequence: installment.sequence,
+    label: installment.label,
+    amount: installment.amount,
+    status: installment.status,
+  },
+});
+
+/** A receipt as a project-list row (its order ref + a brief installment). */
+export const toReceiptListItem = ({
+  receipt,
+  order,
+  installment,
+}: ReceiptDetailRow): ReceiptListItemDto => ({
+  id: receipt.id,
+  receiptNumber: receipt.receiptNumber,
+  amount: receipt.amount,
+  currency: receipt.currency,
+  method: receipt.method,
+  receivedAt: receipt.receivedAt.toISOString(),
+  orderId: order.id,
+  orderNumber: order.orderNumber,
+  installment: {
+    id: installment.id,
+    sequence: installment.sequence,
+    label: installment.label,
+  },
+});

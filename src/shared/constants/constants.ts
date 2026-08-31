@@ -72,6 +72,22 @@ export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
 export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 
+// The PO→PI commercial handshake between a customer and the accepted vendor (see
+// po_pi_agreements + docs/po-pi-approval-flow.md). Progression: po_issued → po_accepted →
+// pi_issued → pi_accepted. Terminal: po_rejected / pi_rejected (both RELEASE the accepted offer
+// back to the compare-list) and cancelled (the deferred cancel-PO escape hatch — kept in the enum
+// so it lands without a migration, but nothing writes it in this build).
+export const PO_PI_STATUSES = [
+  'po_issued',
+  'po_accepted',
+  'pi_issued',
+  'pi_accepted',
+  'po_rejected',
+  'pi_rejected',
+  'cancelled',
+] as const;
+export type PoPiStatus = (typeof PO_PI_STATUSES)[number];
+
 // Where a vendor stands on a project's RFQ (see rfq_recipients): 'pending' — shared with
 // them, awaiting their quote; 'submitted' — they've forwarded a quote to the client;
 // 'accepted' — the client accepted this vendor's quote. The row's existence is what grants the
@@ -386,7 +402,12 @@ export const VENDOR_SERVICE_CATEGORIES = [
 ] as const;
 export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
 
-// --- PAYMENTS PHASE 2 (invoices / receipts / refunds) — re-enable later ---
+// A receipt acknowledges money received — one per captured payment (each settled
+// installment). `payment_receipt` is the only kind today.
+export const RECEIPT_TYPES = ['payment_receipt'] as const;
+export type ReceiptType = (typeof RECEIPT_TYPES)[number];
+
+// --- PAYMENTS PHASE 2 (invoices / refunds) — re-enable later ---
 // Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
 // (post-payment). Both are rows in the invoices table.
 // export const INVOICE_TYPES = ['proforma', 'tax_invoice'] as const;
@@ -394,10 +415,6 @@ export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
 //
 // export const INVOICE_STATUSES = ['issued', 'cancelled'] as const;
 // export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
-//
-// // A receipt acknowledges money received (one per captured payment).
-// export const RECEIPT_TYPES = ['payment_receipt'] as const;
-// export type ReceiptType = (typeof RECEIPT_TYPES)[number];
 //
 // export const REFUND_STATUSES = ['created', 'processed', 'failed'] as const;
 // export type RefundStatus = (typeof REFUND_STATUSES)[number];
@@ -415,10 +432,10 @@ export type AddressType = (typeof ADDRESS_TYPES)[number];
 // PHASE 1 issues only order numbers; the invoice/receipt/credit-note series are PHASE 2.
 export const NUMBER_SEQUENCE_KINDS = [
   'order',
+  'receipt', // one per captured payment (settled installment)
   // --- PAYMENTS PHASE 2 (re-enable later) ---
   // 'proforma', // the PI
   // 'invoice', // the GST tax invoice
-  // 'receipt',
   // 'credit_note',
 ] as const;
 export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
@@ -450,13 +467,6 @@ export const MIN_CHARGE_AMOUNT_MINOR = 100;
 // Upper bound on billable lines in a single checkout — a DoS guard on request size, not a
 // domain limit. Generous for real electronics BOMs; bump if a legitimate BOM exceeds it.
 export const MAX_CHECKOUT_LINES = 1000;
-
-// Seller (platform) tax identity, printed on every PI / tax invoice. A single, stable
-// value shared across environments, so it lives here rather than env. SELLER_STATE_CODE
-// is the place-of-supply base: buyer state == seller state -> CGST+SGST, else IGST.
-// TODO: replace with the real registered GSTIN before issuing live invoices.
-export const SELLER_GSTIN = '29AABCE1234F1Z5';
-export const SELLER_STATE_CODE = '29'; // Karnataka
 
 // The five columns a valid Pick & Place (centroid) file must expose; used to locate the
 // header row — a header is the first row that carries ALL of them. Matched on TOKENS, same
