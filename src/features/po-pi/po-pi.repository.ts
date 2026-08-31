@@ -191,8 +191,21 @@ export const createPoPiRepository = (db: DbClient) => ({
     customerOrgId: string;
     vendorOrgId: string;
     membershipId: string;
+    // Buyer snapshot frozen at PO-issue.
+    billingSnapshot: unknown;
+    shippingSnapshot: unknown;
+    placeOfSupply: string | null;
+    buyerTaxId: string | null;
+    buyerTaxIdType: string | null;
   }): Promise<PoPiAgreementRow> => {
     const now = new Date();
+    const buyer = {
+      billingSnapshot: input.billingSnapshot,
+      shippingSnapshot: input.shippingSnapshot,
+      placeOfSupply: input.placeOfSupply,
+      buyerTaxId: input.buyerTaxId,
+      buyerTaxIdType: input.buyerTaxIdType,
+    };
     const [row] = await db.orm
       .insert(poPiAgreements)
       .values({
@@ -202,6 +215,7 @@ export const createPoPiRepository = (db: DbClient) => ({
         status: 'po_issued',
         issuedByMembershipId: input.membershipId,
         poIssuedAt: now,
+        ...buyer,
       })
       .onConflictDoUpdate({
         target: [poPiAgreements.projectId, poPiAgreements.vendorOrgId],
@@ -209,6 +223,7 @@ export const createPoPiRepository = (db: DbClient) => ({
           status: 'po_issued',
           issuedByMembershipId: input.membershipId,
           poIssuedAt: now,
+          ...buyer, // re-freeze the buyer snapshot from the current selection
           // Reset the prior attempt.
           poRespondedByMembershipId: null,
           poRespondedAt: null,
@@ -220,6 +235,9 @@ export const createPoPiRepository = (db: DbClient) => ({
           piRejectionNote: null,
           poDocumentKey: null,
           piDocumentKey: null,
+          // Seller snapshot is re-set at the next PI-issue.
+          sellerTaxId: null,
+          sellerTaxIdType: null,
           updatedAt: now,
         },
       })
@@ -266,20 +284,27 @@ export const createPoPiRepository = (db: DbClient) => ({
     return row;
   },
 
-  /** Vendor issues the PI (`po_accepted → pi_issued`). Undefined if not in `po_accepted`. */
-  issuePi: async (
-    id: string,
-    membershipId: string,
-  ): Promise<PoPiAgreementRow | undefined> => {
+  /** Vendor issues the PI (`po_accepted → pi_issued`), freezing the SELLER tax identity from the
+   *  vendor's chosen billing profile. Undefined if not in `po_accepted`. */
+  issuePi: async (input: {
+    id: string;
+    membershipId: string;
+    sellerTaxId: string | null;
+    sellerTaxIdType: string | null;
+  }): Promise<PoPiAgreementRow | undefined> => {
     const [row] = await db.orm
       .update(poPiAgreements)
       .set({
         status: 'pi_issued',
-        piIssuedByMembershipId: membershipId,
+        piIssuedByMembershipId: input.membershipId,
         piIssuedAt: new Date(),
+        sellerTaxId: input.sellerTaxId,
+        sellerTaxIdType: input.sellerTaxIdType,
         updatedAt: new Date(),
       })
-      .where(and(eq(poPiAgreements.id, id), eq(poPiAgreements.status, 'po_accepted')))
+      .where(
+        and(eq(poPiAgreements.id, input.id), eq(poPiAgreements.status, 'po_accepted')),
+      )
       .returning();
     return row;
   },

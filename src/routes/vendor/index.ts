@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
+import { billingRoutes } from '../../features/billing/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import {
   invitationOwnerRoutes,
@@ -98,6 +99,10 @@ orgScoped.use('/profile', vendorProfileRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);
+// Billing profiles + shipping addresses (/billing-profiles, /addresses). Org-level, one legal
+// identity per company (one GSTIN), so it's the SAME shared data as the customer face — the
+// vendor needs it to supply its seller tax id on the PI. Mounted on both trees for that reason.
+orgScoped.use(billingRoutes);
 // The org profile (Company tab) IS the org resource, answering at the org root
 // (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
 // it doesn't shadow the feature subpaths above.

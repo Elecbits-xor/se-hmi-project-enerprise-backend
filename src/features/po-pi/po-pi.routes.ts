@@ -4,7 +4,7 @@ import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { poPiController } from './po-pi.controller.js';
-import { piResponseSchema, poPiListQuerySchema } from './po-pi.schema.js';
+import { issuePoSchema, piResponseSchema, poPiListQuerySchema } from './po-pi.schema.js';
 
 /**
  * Customer-portal PO→PI routes, mounted at /api/v1/customer/orgs/:orgId/po.
@@ -29,6 +29,7 @@ customerPoPiRoutes.get(
 customerPoPiRoutes.post(
   '/projects/:projectId',
   requireRole('owner'),
+  validateBody(issuePoSchema),
   poPiController.issuePo,
 );
 customerPoPiRoutes.get('/projects/:projectId', poPiController.getForCustomer);

@@ -4,8 +4,10 @@ import { z } from '../../shared/zod.js';
 import {
   checkoutResponseSchema,
   checkoutSchema,
+  payInstallmentSchema,
   paymentStatusSchema,
   projectPaymentSummarySchema,
+  receiptSchema,
   verifyPaymentSchema,
 } from './payment.schema.js';
 
@@ -15,7 +17,8 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/customer/orgs/{orgId}/payments/checkout',
     tags: ['Payments'],
-    summary: 'Start a checkout (create order + proforma invoice + provider order)',
+    summary:
+      'Start a checkout (create the order + the provider order for the first part)',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid() }),
@@ -30,6 +33,36 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
         'Billing profile / shipping address / referenced item not found',
       ),
       409: errorResponse('A referenced offer is no longer purchasable'),
+      503: errorResponse('Payments are not configured'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/payments/installments/{installmentId}/pay',
+    tags: ['Payments'],
+    summary: 'Open the provider order for a later installment (2..N of a split)',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        orgId: z.string().uuid(),
+        installmentId: z.string().uuid(),
+      }),
+      body: jsonBody(payInstallmentSchema),
+    },
+    responses: {
+      201: jsonResponse(
+        'Provider order opened for the installment',
+        checkoutResponseSchema,
+      ),
+      400: errorResponse('Invalid organization or installment id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Installment not found'),
+      409: errorResponse(
+        'Order not payable, installment already settled/cancelled, or an earlier installment is still unpaid',
+      ),
       503: errorResponse('Payments are not configured'),
       default: errorResponse('Unexpected error'),
     },
@@ -78,7 +111,8 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
     method: 'get',
     path: '/customer/orgs/{orgId}/payments/project/{projectId}',
     tags: ['Payments'],
-    summary: "A project's whole payment summary (order, paid/due, installments)",
+    summary:
+      "A project's whole payment summary (order, paid/due, installments, receipts)",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -92,6 +126,25 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of the org'),
       404: errorResponse('Project not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/payments/receipts/{id}',
+    tags: ['Payments'],
+    summary: "A single receipt's detail (this payment + order paid/due + installment)",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('Receipt', receiptSchema),
+      400: errorResponse('Invalid organization or receipt id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Receipt not found'),
       default: errorResponse('Unexpected error'),
     },
   });

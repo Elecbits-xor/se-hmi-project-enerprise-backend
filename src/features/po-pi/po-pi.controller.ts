@@ -1,21 +1,29 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createBillingRepository } from '../billing/billing.repository.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { buildAcceptedOfferResolvers } from './po-pi.quote-source.js';
 import { createPoPiRepository } from './po-pi.repository.js';
-import type { PiResponseInput, PoPiListQuery, PoResponseInput } from './po-pi.schema.js';
+import type {
+  IssuePiInput,
+  IssuePoInput,
+  PiResponseInput,
+  PoPiListQuery,
+  PoResponseInput,
+} from './po-pi.schema.js';
 import { createPoPiService } from './po-pi.service.js';
 
 /** Composition root: wire the PO/PI service with its request-scoped repositories, the per-kind
- *  accepted-offer resolvers, and the RFQ gate (for the vendor side). */
+ *  accepted-offer resolvers, the billing repo (buyer snapshot), and the RFQ gate (vendor side). */
 const service = (req: Request) =>
   createPoPiService({
     repo: createPoPiRepository(req.db),
     projects: createProjectsRepository(req.db),
     acceptedOffer: buildAcceptedOfferResolvers(req.db),
+    billing: createBillingRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
   });
 
@@ -36,9 +44,11 @@ export const poPiController = {
   issuePo: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const projectId = projectIdOf(req);
+    const data: IssuePoInput = req.body;
     const result = await service(req).issuePo(
       { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
       projectId,
+      data,
     );
     req.log.info(
       { orgId: req.membership.orgId, projectId, agreementId: result.id },
@@ -91,9 +101,11 @@ export const poPiController = {
   issuePi: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const projectId = projectIdOf(req);
+    const data: IssuePiInput = req.body;
     const result = await service(req).issuePi(
       { vendorOrgId: req.membership.orgId, membershipId: req.membership.membershipId },
       projectId,
+      data,
     );
     req.log.info(
       { vendorOrgId: req.membership.orgId, projectId, agreementId: result.id },

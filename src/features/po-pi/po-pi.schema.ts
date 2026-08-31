@@ -14,6 +14,28 @@ import { z } from '../../shared/zod.js';
 
 // --- Requests ---------------------------------------------------------------
 
+/** Issue a PO (customer): the buyer selects which billing identity and (optionally) shipping
+ *  address the PO is raised under. Both are validated to belong to the customer org and frozen
+ *  onto the agreement (a PO is a formal document, so the parties are captured at issue time). Place
+ *  of supply + buyer tax id are derived from the chosen billing profile, not passed in. */
+export const issuePoSchema = z
+  .object({
+    billingProfileId: z.string().uuid(),
+    shippingAddressId: z.string().uuid(),
+  })
+  .strict()
+  .openapi('IssuePo');
+export type IssuePoInput = z.infer<typeof issuePoSchema>;
+
+/** Issue a PI (vendor): the seller selects which of its billing profiles the PI is issued under —
+ *  validated to belong to the vendor org, and its tax id frozen onto the agreement as the seller
+ *  identity. */
+export const issuePiSchema = z
+  .object({ billingProfileId: z.string().uuid() })
+  .strict()
+  .openapi('IssuePi');
+export type IssuePiInput = z.infer<typeof issuePiSchema>;
+
 /** Respond to a PO (vendor) / PI (customer): accept or reject. `rejectionNote` is REQUIRED when
  *  rejecting, forbidden when accepting. */
 const responseSchema = z
@@ -83,6 +105,15 @@ export const poPiAgreementSchema = z
     piRejectionNote: z.string().nullable(),
     poDocumentKey: z.string().nullable(),
     piDocumentKey: z.string().nullable(),
+    // Party snapshots frozen at PO/PI issue (null until that step). `billingSnapshot`/
+    // `shippingSnapshot` are the frozen buyer billing profile + shipping address.
+    billingSnapshot: z.unknown().nullable(),
+    shippingSnapshot: z.unknown().nullable(),
+    placeOfSupply: z.string().nullable(),
+    buyerTaxId: z.string().nullable(),
+    buyerTaxIdType: z.string().nullable(),
+    sellerTaxId: z.string().nullable(),
+    sellerTaxIdType: z.string().nullable(),
     // Who fired each transition (null until it happens / member removed).
     issuedByMembership: membershipRefSchema.nullable(),
     poRespondedByMembership: membershipRefSchema.nullable(),

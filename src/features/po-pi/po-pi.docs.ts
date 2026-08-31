@@ -2,6 +2,8 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  issuePiSchema,
+  issuePoSchema,
   piResponseSchema,
   poPiAgreementSchema,
   poPiListQuerySchema,
@@ -41,10 +43,12 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
     summary:
       'Issue the PO for a project (owner) — auto-generated from the accepted offer',
     description:
-      'Requires an accepted offer on the project and no other active agreement. Issuing a PO ' +
-      'locks the offer (it can no longer be un-selected until the agreement goes terminal).',
+      'Requires an accepted offer on the project and no other active agreement. The buyer ' +
+      'selects a billing profile (+ optional shipping address), which is validated and frozen ' +
+      'onto the agreement. Issuing a PO locks the offer (it can no longer be un-selected until ' +
+      'the agreement goes terminal).',
     security: [{ bearerAuth: [] }],
-    request: { params: projectParam },
+    request: { params: projectParam, body: jsonBody(issuePoSchema) },
     responses: {
       201: jsonResponse('The PO/PI agreement', poPiAgreementSchema),
       400: errorResponse('Invalid id, or unsupported project kind'),
@@ -156,8 +160,11 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
     path: '/vendor/orgs/{orgId}/po/projects/{projectId}/pi',
     tags: ['PO/PI'],
     summary: 'Issue the PI (owner)',
+    description:
+      "The vendor selects one of its billing profiles; the profile's tax id is frozen onto the " +
+      'agreement as the seller identity.',
     security: [{ bearerAuth: [] }],
-    request: { params: projectParam },
+    request: { params: projectParam, body: jsonBody(issuePiSchema) },
     responses: {
       201: jsonResponse('The updated agreement', poPiAgreementSchema),
       400: errorResponse('Invalid project id'),

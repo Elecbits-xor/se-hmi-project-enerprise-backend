@@ -1,7 +1,5 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
-import { poPiCheckoutBlockedReason } from '../po-pi/po-pi.util.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
@@ -14,10 +12,10 @@ import { createAssemblyRepository } from './assembly.repository.js';
  * project IS the thing being ordered, so the segment needs no payload — the contributor
  * uses `ctx.projectId` (the order's project, already org-validated by the core).
  *
- * Checkout requires the PO→PI handshake to have COMPLETED — a `po_pi_agreements` row in
- * `pi_accepted` — the mutual commitment that gates payment (it implies an accepted offer, so it
- * subsumes the old accepted-offer check). The billed AMOUNT is still a PLACEHOLDER for now; wiring
- * the accepted offer's real total is the only remaining change here.
+ * The PO→PI `pi_accepted` gate (and the party/tax snapshot it carries) is enforced ONCE in the
+ * core checkout service, not per contributor — so this file only builds the assembly line. The
+ * billed AMOUNT is still a PLACEHOLDER for now; wiring the accepted offer's real total is the only
+ * remaining change here.
  */
 
 // TODO(assembly-quoting): placeholder price in minor units (₹1000 in paise) until the accepted
@@ -26,7 +24,6 @@ const DUMMY_ASSEMBLY_AMOUNT = 100_000;
 
 export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const repo = createAssemblyRepository(db);
-  const poPi = createPoPiRepository(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
     // The order's project must be an assembly project in the caller's org — findById
@@ -36,15 +33,6 @@ export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContrib
     if (!project) {
       throw createError(404, `Project not found`, {
         code: 'CHECKOUT_ASSEMBLY_NOT_FOUND',
-      });
-    }
-
-    // The PO→PI must be complete (`pi_accepted`) before we can charge — the mutual commitment.
-    // The error names the pending step (PO awaiting acceptance, PI not issued, …).
-    const agreement = await poPi.findActiveByProject(ctx.projectId);
-    if (!agreement || agreement.status !== 'pi_accepted') {
-      throw createError(409, poPiCheckoutBlockedReason(agreement?.status ?? null), {
-        code: 'CHECKOUT_PI_NOT_ACCEPTED',
       });
     }
 

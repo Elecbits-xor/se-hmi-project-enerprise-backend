@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { ProjectType } from '../../shared/constants/constants.js';
+import type { BillingRepository } from '../billing/billing.repository.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
@@ -8,6 +9,8 @@ import type { PoPiRepository } from './po-pi.repository.js';
 import { poPiActiveConflictReason } from './po-pi.util.js';
 import type {
   AcceptedQuoteView,
+  IssuePiInput,
+  IssuePoInput,
   PiResponseInput,
   PoPiAgreement,
   PoPiList,
@@ -26,9 +29,10 @@ export const createPoPiService = (deps: {
   projects: ProjectsRepository;
   /** Per-kind accepted-offer resolvers (total over ProjectType; `null` = kind not supported). */
   acceptedOffer: Record<ProjectType, AcceptedOfferResolver | null>;
+  billing: Pick<BillingRepository, 'findBillingProfile' | 'findShippingAddress'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
 }) => {
-  const { repo, projects, acceptedOffer, rfq } = deps;
+  const { repo, projects, acceptedOffer, billing, rfq } = deps;
 
   /** Resolve a customer's project + kind, restricted to the kinds the PO/PI flow supports — which
    *  is exactly the kinds with a (non-null) accepted-offer resolver. 404 if not the caller's; 400
@@ -96,6 +100,7 @@ export const createPoPiService = (deps: {
   const issuePo = async (
     ctx: { orgId: string; membershipId: string },
     projectId: string,
+    input: IssuePoInput,
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
 
@@ -115,11 +120,28 @@ export const createPoPiService = (deps: {
       });
     }
 
+    // The buyer's billing identity + shipping — validated to belong to the customer and FROZEN onto
+    // the agreement, since a PO is a formal document. Buyer tax id comes from the billing profile;
+    // place of supply is the SHIPPING state — for goods, GST place of supply is where they're
+    // delivered, not where the buyer is billed.
+    const profile = await billing.findBillingProfile(ctx.orgId, input.billingProfileId);
+    if (!profile) throw createError(404, 'Billing profile not found');
+    const shipping = await billing.findShippingAddress(
+      ctx.orgId,
+      input.shippingAddressId,
+    );
+    if (!shipping) throw createError(404, 'Shipping address not found');
+
     await repo.issuePo({
       projectId,
       customerOrgId: ctx.orgId,
       vendorOrgId: quote.vendorOrgId,
       membershipId: ctx.membershipId,
+      billingSnapshot: { ...profile },
+      shippingSnapshot: { ...shipping },
+      placeOfSupply: shipping.stateCode ?? null,
+      buyerTaxId: profile.taxId ?? null,
+      buyerTaxIdType: profile.taxIdType ?? null,
     });
     return render(ctx.orgId, projectId, quote.vendorOrgId, kind);
   };
@@ -226,16 +248,31 @@ export const createPoPiService = (deps: {
     return render(customerOrgId, projectId, ctx.vendorOrgId, kind);
   };
 
-  /** Vendor issues the PI (`po_accepted → pi_issued`). */
+  /** Vendor issues the PI (`po_accepted → pi_issued`), freezing the SELLER tax identity from the
+   *  vendor's chosen billing profile. */
   const issuePi = async (
     ctx: { vendorOrgId: string; membershipId: string },
     projectId: string,
+    input: IssuePiInput,
   ): Promise<PoPiAgreement> => {
     const customerOrgId = await rfq.resolveInvitedVendor(projectId, ctx.vendorOrgId);
     const row = await repo.findByProjectVendor(projectId, ctx.vendorOrgId);
     if (!row) throw createError(404, 'No PO for this project');
 
-    const updated = await repo.issuePi(row.id, ctx.membershipId);
+    // The seller's tax identity comes from the vendor's OWN billing profile (scoped to the vendor
+    // org), frozen onto the agreement as the seller side of the PI.
+    const profile = await billing.findBillingProfile(
+      ctx.vendorOrgId,
+      input.billingProfileId,
+    );
+    if (!profile) throw createError(404, 'Billing profile not found');
+
+    const updated = await repo.issuePi({
+      id: row.id,
+      membershipId: ctx.membershipId,
+      sellerTaxId: profile.taxId ?? null,
+      sellerTaxIdType: profile.taxIdType ?? null,
+    });
     if (!updated) throw stale();
 
     const kind = await projectKind(customerOrgId, projectId);

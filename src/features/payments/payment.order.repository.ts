@@ -10,9 +10,6 @@ import {
 } from '../../db/schema/index.js';
 import type { OrderItemDraft } from './checkout.types.js';
 import { createNumberingRepository } from './payment.numbering.repository.js';
-// --- PAYMENTS PHASE 2 (proforma invoice) — re-enable later ---
-// import { createInvoiceRepository } from './payment.invoice.repository.js';
-// import { toInvoiceItemDraft } from './payment.util.js';
 
 /**
  * Commercial-plane data access: orders, their billing lines, and their installments. The
@@ -77,37 +74,6 @@ export const createOrderRepository = (db: DbClient) => ({
           .insert(orderItems)
           .values(input.items.map((d) => ({ ...d, orderId: order.id })));
       }
-
-      /* --- PAYMENTS PHASE 2 (proforma invoice) — re-enable later ---
-      // Proforma invoice (PI) — issued now, from the same frozen lines, in the same tx.
-      const invoiceRepo = createInvoiceRepository(tx);
-      const piNumber = (
-        await numbering.allocate({
-          kind: 'proforma',
-          series: input.series,
-          prefix: `PI/${input.series}/`,
-        })
-      ).number;
-      const pi = await invoiceRepo.insertInvoice({
-        orgId: input.order.orgId,
-        orderId: order.id,
-        invoiceNumber: piNumber,
-        type: 'proforma',
-        status: 'issued',
-        invoiceDate: new Date().toISOString().slice(0, 10),
-        placeOfSupply: input.order.placeOfSupply ?? null,
-        sellerTaxId: input.order.sellerTaxId,
-        sellerTaxIdType: input.order.sellerTaxIdType,
-        buyerTaxId: input.order.buyerTaxId,
-        buyerTaxIdType: input.order.buyerTaxIdType,
-        billingSnapshot: input.order.billingSnapshot ?? {},
-        shippingSnapshot: input.order.shippingSnapshot ?? null,
-        subtotalAmount: input.order.subtotalAmount,
-        taxAmount: input.order.taxAmount,
-        totalAmount: input.order.totalAmount,
-      });
-      await invoiceRepo.insertInvoiceItems(pi.id, input.items.map(toInvoiceItemDraft));
-      --- end PHASE 2 --- */
 
       return { order, firstInstallment: installments[0] };
     }),

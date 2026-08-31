@@ -1,13 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import { env } from '../../config/env.js';
 import type { PaymentRow } from '../../db/schema/index.js';
 import {
   DEFAULT_PAYMENT_CURRENCY,
   MIN_CHARGE_AMOUNT_MINOR,
-  SELLER_GSTIN,
 } from '../../shared/constants/constants.js';
 import type { ServiceType } from '../../shared/constants/constants.js';
-import type { BillingRepository } from '../billing/billing.repository.js';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
+import { poPiCheckoutBlockedReason } from '../po-pi/po-pi.util.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { CheckoutContributor, OrderItemDraft } from './checkout.types.js';
 import {
@@ -15,7 +16,11 @@ import {
   type OrderRepository,
 } from './payment.order.repository.js';
 import type { PaymentRepository } from './payment.repository.js';
-import type { CheckoutInput, CheckoutResponse } from './payment.schema.js';
+import type {
+  CheckoutInput,
+  CheckoutResponse,
+  PayInstallmentInput,
+} from './payment.schema.js';
 import { financialYear } from './payment.util.js';
 import type { PaymentProvider } from './providers/index.js';
 
@@ -86,12 +91,12 @@ const toCheckoutResponse = (payment: PaymentRow): CheckoutResponse => ({
 export const createCheckoutService = (deps: {
   provider: PaymentProvider;
   getContributor: (type: ServiceType) => CheckoutContributor;
-  billing: BillingRepository;
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
   projects: ProjectsRepository;
   orderRepo: OrderRepository;
   paymentRepo: PaymentRepository;
 }) => {
-  const { provider, getContributor, billing, projects, orderRepo, paymentRepo } = deps;
+  const { provider, getContributor, poPi, projects, orderRepo, paymentRepo } = deps;
 
   const createCheckout = async (
     ctx: { orgId: string; membershipId: string },
@@ -163,6 +168,7 @@ export const createCheckoutService = (deps: {
 
     // 3. Installments — user-chosen split or a single full payment. Every installment is
     //    eventually charged, so each must clear the provider's minimum (else it 502s later).
+    // TODO: need to confirm the installments with the vendor customer can't put installments of their choice.
     const installmentDrafts = resolveInstallments(input.installments, total);
     if (installmentDrafts.some((i) => i.amount < MIN_CHARGE_AMOUNT_MINOR)) {
       throw createError(
@@ -172,17 +178,17 @@ export const createCheckoutService = (deps: {
       );
     }
 
-    // 4. Billing identity (+ optional shipping), snapshotted onto the order.
-    const profile = await billing.findBillingProfile(ctx.orgId, input.billingProfileId);
-    if (!profile) throw createError(404, 'Billing profile not found');
-    const shipping = input.shippingAddressId
-      ? await billing.findShippingAddress(ctx.orgId, input.shippingAddressId)
-      : undefined;
-    if (input.shippingAddressId && !shipping) {
-      throw createError(404, 'Shipping address not found');
+    // 4. PO→PI gate + party/tax identity, enforced ONCE here (not per contributor). The handshake
+    //    must be COMPLETE (`pi_accepted`) before we can charge — the mutual commitment. Checkout
+    //    carries no billing/shipping ids: the buyer snapshot (frozen at PO-issue) and seller tax id
+    //    (frozen at PI-issue) are inherited from the agreement and re-frozen onto the order. The
+    //    error names the pending step (PO awaiting acceptance, PI not issued, …).
+    const agreement = await poPi.findActiveByProject(input.projectId);
+    if (!agreement || agreement.status !== 'pi_accepted') {
+      throw createError(409, poPiCheckoutBlockedReason(agreement?.status ?? null), {
+        code: 'CHECKOUT_PI_NOT_ACCEPTED',
+      });
     }
-    const billingSnapshot = { ...profile };
-    const shippingSnapshot = shipping ? { ...shipping } : null;
 
     const now = new Date();
 
@@ -201,13 +207,13 @@ export const createCheckoutService = (deps: {
         taxAmount: tax,
         totalAmount: total,
         amountPaid: 0,
-        placeOfSupply: profile.stateCode ?? null,
-        sellerTaxId: SELLER_GSTIN,
-        sellerTaxIdType: 'gstin',
-        buyerTaxId: profile.taxId,
-        buyerTaxIdType: profile.taxIdType,
-        billingSnapshot,
-        shippingSnapshot,
+        placeOfSupply: agreement.placeOfSupply,
+        sellerTaxId: agreement.sellerTaxId,
+        sellerTaxIdType: agreement.sellerTaxIdType,
+        buyerTaxId: agreement.buyerTaxId,
+        buyerTaxIdType: agreement.buyerTaxIdType,
+        billingSnapshot: agreement.billingSnapshot,
+        shippingSnapshot: agreement.shippingSnapshot,
         expiresAt: new Date(now.getTime() + ORDER_EXPIRY_MS),
         createdByMembershipId: ctx.membershipId,
       },
@@ -240,7 +246,92 @@ export const createCheckoutService = (deps: {
     return toCheckoutResponse(payment);
   };
 
-  return { createCheckout };
+  /**
+   * Open a provider order for a specific pending installment of an EXISTING order — how
+   * installments 2..N of a split get paid (checkout only opens the first). No line data or
+   * PO/PI re-check: the order was already gated and frozen at checkout; this just charges one
+   * of its installments. Returns the same shape as checkout so the frontend opens it identically.
+   */
+  const payInstallment = async (
+    ctx: { orgId: string },
+    installmentId: string,
+    input: PayInstallmentInput,
+  ): Promise<CheckoutResponse> => {
+    const installment = await orderRepo.findInstallment(installmentId);
+    if (!installment) throw createError(404, 'Installment not found');
+
+    // Tenant scope: the installment's order must belong to the caller's org. Using findById
+    // (org-scoped) means a wrong-org installment id 404s exactly like a missing one.
+    const order = await orderRepo.findById(ctx.orgId, installment.orderId);
+    if (!order) throw createError(404, 'Installment not found');
+
+    // The order must still be payable — not already fully paid, cancelled, or expired.
+    if (order.status !== 'awaiting_payment' && order.status !== 'partially_paid') {
+      throw createError(409, `This order is not payable (${order.status})`, {
+        code: 'ORDER_NOT_PAYABLE',
+      });
+    }
+    // …and the installment itself must not be settled or cancelled.
+    if (installment.status === 'paid' || installment.status === 'cancelled') {
+      throw createError(409, `This installment is ${installment.status}`, {
+        code: 'INSTALLMENT_NOT_PAYABLE',
+      });
+    }
+
+    // Milestone splits pay IN SEQUENCE: the target must be the earliest still-outstanding
+    // installment (cancelled ones are skipped, not blocking). This stops installment 3 being
+    // paid before 2. listInstallments is ordered by sequence, so the first non-terminal row is
+    // the next payable; since the target is outstanding here, one always exists.
+    const installments = await orderRepo.listInstallments(order.id);
+    const nextPayable = installments.find(
+      (i) => i.status !== 'paid' && i.status !== 'cancelled',
+    );
+    if (nextPayable && nextPayable.id !== installmentId) {
+      throw createError(409, 'Pay the earlier installment first', {
+        code: 'INSTALLMENT_OUT_OF_ORDER',
+      });
+    }
+
+    // Idempotent replay for a client-supplied key (a double-submit of the SAME pay action).
+    const idempotencyKey = input.idempotencyKey
+      ? `installment:${ctx.orgId}:${input.idempotencyKey}`
+      : undefined;
+    if (idempotencyKey) {
+      const existing = await paymentRepo.findByIdempotencyKey(idempotencyKey);
+      if (existing && existing.orgId === ctx.orgId) return toCheckoutResponse(existing);
+    }
+
+    // Double-payment guard: if a payment for this installment is already in flight, replay it
+    // instead of opening a second provider order (mirrors uq_active_payment_per_installment).
+    const active = await paymentRepo.findActiveForInstallment(installmentId);
+    if (active) return toCheckoutResponse(active);
+
+    // A fresh, unique key per genuine attempt, so a retry AFTER a failed one (its payment is
+    // terminal, no longer "active") isn't blocked by the unique idempotency_key.
+    const paymentKey = idempotencyKey ?? `installment:${installmentId}:${randomUUID()}`;
+    const { providerOrderId } = await provider.createOrder({
+      amount: installment.amount,
+      currency: order.currency,
+      receipt: order.orderNumber.slice(0, 40),
+      notes: { orderId: order.id, installmentId },
+      idempotencyKey: paymentKey,
+    });
+    const payment = await paymentRepo.insertPayment({
+      orgId: ctx.orgId,
+      orderId: order.id,
+      installmentId,
+      provider: provider.name,
+      amount: installment.amount,
+      currency: order.currency,
+      status: 'created',
+      providerOrderId,
+      idempotencyKey: paymentKey,
+    });
+
+    return toCheckoutResponse(payment);
+  };
+
+  return { createCheckout, payInstallment };
 };
 
 export type CheckoutService = ReturnType<typeof createCheckoutService>;

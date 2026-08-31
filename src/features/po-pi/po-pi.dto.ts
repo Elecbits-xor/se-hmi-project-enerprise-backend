@@ -20,6 +20,13 @@ export const toPoPiAgreement = (
   piRejectionNote: row.piRejectionNote,
   poDocumentKey: row.poDocumentKey,
   piDocumentKey: row.piDocumentKey,
+  billingSnapshot: row.billingSnapshot ?? null,
+  shippingSnapshot: row.shippingSnapshot ?? null,
+  placeOfSupply: row.placeOfSupply,
+  buyerTaxId: row.buyerTaxId,
+  buyerTaxIdType: row.buyerTaxIdType,
+  sellerTaxId: row.sellerTaxId,
+  sellerTaxIdType: row.sellerTaxIdType,
   issuedByMembership: memberRef(row.issuedByMembershipId, row.issuedByName),
   poRespondedByMembership: memberRef(
     row.poRespondedByMembershipId,

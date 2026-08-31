@@ -3,6 +3,7 @@ import {
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
+  RECEIPT_TYPES,
   SERVICE_TYPES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
@@ -16,8 +17,8 @@ export const checkoutSchema = z
   .object({
     // Every order belongs to a project — required.
     projectId: z.string().uuid(),
-    billingProfileId: z.string().uuid(),
-    shippingAddressId: z.string().uuid().optional(),
+    // No billing/shipping ids: the buyer + seller identity is inherited from the project's
+    // pi_accepted PO/PI agreement (frozen at PO/PI issue). A project without one can't check out.
     // Client-supplied idempotency key: a stable id the frontend reuses across retries of
     // the SAME checkout, so a double-submit returns the original order instead of creating
     // a duplicate. Omit to opt out (each call then creates a new order).
@@ -66,6 +67,21 @@ export const checkoutResponseSchema = z
 export type CheckoutResponse = z.infer<typeof checkoutResponseSchema>;
 
 /**
+ * Pay a specific pending installment of an EXISTING order (installments 2..N of a split, the
+ * first is opened by checkout). Carries no line data — the installment already exists — only
+ * an optional idempotency key so a double-submit of the same pay action replays the same
+ * provider order instead of opening a second.
+ */
+export const payInstallmentSchema = z
+  .object({
+    idempotencyKey: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict()
+  .openapi('PayInstallment');
+
+export type PayInstallmentInput = z.infer<typeof payInstallmentSchema>;
+
+/**
  * Browser success-callback verification. Razorpay's Checkout returns these three fields
  * to the frontend on success; we verify the signature server-side (never trust the
  * browser) before optimistically reflecting the payment. The webhook remains authoritative.
@@ -98,11 +114,35 @@ export const paymentStatusSchema = z
 
 export type PaymentStatusDto = z.infer<typeof paymentStatusSchema>;
 
+/** One receipt as a list row — the receipts raised on a project (each carries its order ref
+ *  since a project may have more than one order over its life). Embedded in the project
+ *  payment summary so the payments page needs a single call. */
+export const receiptListItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    receiptNumber: z.string(),
+    amount: z.number().int(),
+    currency: z.string(),
+    method: z.string().nullable(),
+    receivedAt: z.string().datetime(),
+    orderId: z.string().uuid(),
+    orderNumber: z.string(),
+    installment: z.object({
+      id: z.string().uuid(),
+      sequence: z.number().int(),
+      label: z.string().nullable(),
+    }),
+  })
+  .openapi('ReceiptListItem');
+
+export type ReceiptListItemDto = z.infer<typeof receiptListItemSchema>;
+
 /**
  * A project's payment picture in one call (for the "proceed to checkout" gate and a
  * per-project payments view): whether the project has a live order, how much of it is
- * paid, and the installment/payment breakdown. `order` is null when the project has no
- * live order (never checked out, or its only order was cancelled/expired).
+ * paid, the installment/payment breakdown, and every receipt raised on the project.
+ * `order` is null when the project has no live order (never checked out, or its only order
+ * was cancelled/expired) — receipts can still be present from a past paid order.
  */
 export const projectPaymentSummarySchema = z
   .object({
@@ -142,7 +182,45 @@ export const projectPaymentSummarySchema = z
         createdAt: z.string(),
       }),
     ),
+    receipts: z.array(receiptListItemSchema), // every receipt raised on the project, newest first
   })
   .openapi('ProjectPaymentSummary');
 
 export type ProjectPaymentSummaryDto = z.infer<typeof projectPaymentSummarySchema>;
+
+/**
+ * A payment receipt — acknowledges ONE captured payment (one settled installment).
+ * `amount` is what THIS payment settled; the `order` block carries the running
+ * total/paid/due (read live from the order) and `installment` the milestone it paid, both
+ * derived by join so the receipt row itself stays a minimal immutable record.
+ */
+export const receiptSchema = z
+  .object({
+    id: z.string().uuid(),
+    receiptNumber: z.string(),
+    type: z.enum(RECEIPT_TYPES),
+    amount: z.number().int(), // this payment (minor units)
+    currency: z.string(),
+    method: z.string().nullable(),
+    receivedAt: z.string().datetime(),
+    createdAt: z.string().datetime(),
+    order: z.object({
+      id: z.string().uuid(),
+      orderNumber: z.string(),
+      currency: z.string(),
+      totalAmount: z.number().int(),
+      amountPaid: z.number().int(),
+      amountDue: z.number().int(), // max(total - paid, 0)
+      isFullyPaid: z.boolean(),
+    }),
+    installment: z.object({
+      id: z.string().uuid(),
+      sequence: z.number().int(),
+      label: z.string().nullable(),
+      amount: z.number().int(),
+      status: z.enum(INSTALLMENT_STATUSES),
+    }),
+  })
+  .openapi('Receipt');
+
+export type ReceiptDto = z.infer<typeof receiptSchema>;

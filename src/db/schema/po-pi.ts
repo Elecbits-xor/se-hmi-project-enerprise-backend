@@ -1,6 +1,7 @@
 import {
   foreignKey,
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -48,6 +49,19 @@ export const poPiAgreements = pgTable(
     // object key directly, not a documents row. Null when no file was attached.
     poDocumentKey: text('po_document_key'),
     piDocumentKey: text('pi_document_key'),
+
+    // --- Party snapshots, frozen when the PO is raised (the buyer side) and the PI is issued
+    //     (the seller side). A PO is a formal document, so the parties are captured at issue time
+    //     rather than read live; checkout inherits these (each downstream stage re-freezes). ---
+    // BUYER (customer) — snapshotted at PO-issue from the customer's chosen billing/shipping.
+    billingSnapshot: jsonb('billing_snapshot'), // frozen billing profile
+    shippingSnapshot: jsonb('shipping_snapshot'), // frozen shipping address (null if none chosen)
+    placeOfSupply: text('place_of_supply'),
+    buyerTaxId: text('buyer_tax_id'),
+    buyerTaxIdType: text('buyer_tax_id_type'),
+    // SELLER (vendor) — snapshotted at PI-issue from the vendor's billing profile. Null until then.
+    sellerTaxId: text('seller_tax_id'),
+    sellerTaxIdType: text('seller_tax_id_type'),
 
     // Actor + timestamp per transition — the audit trail of the handshake. Memberships set null on
     // delete so a departed member doesn't take the agreement's history with them.

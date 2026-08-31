@@ -1,7 +1,5 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
-import { poPiCheckoutBlockedReason } from '../po-pi/po-pi.util.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
@@ -14,9 +12,8 @@ import { createFabRepository } from './fab.repository.js';
  * project IS the thing being ordered, so the segment needs no payload — the contributor uses
  * `ctx.projectId` (the order's project, already org-validated by the core).
  *
- * Checkout requires the PO→PI handshake to have COMPLETED — a `po_pi_agreements` row in
- * `pi_accepted` — the mutual commitment that gates payment. That implies an accepted offer (you
- * can't reach `pi_accepted` without one), so this subsumes the old accepted-offer check. The
+ * The PO→PI `pi_accepted` gate (and the party/tax snapshot it carries) is enforced ONCE in the
+ * core checkout service, not per contributor — so this file only builds the fabrication line. The
  * billed AMOUNT is still a PLACEHOLDER; wiring the accepted offer's real total is the only
  * remaining change here. Everything is frozen onto the order line at checkout.
  */
@@ -27,7 +24,6 @@ const DUMMY_FAB_AMOUNT = 100_000;
 
 export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const repo = createFabRepository(db);
-  const poPi = createPoPiRepository(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
     // The order's project must be a fabrication project in the caller's org — findById returns
@@ -37,15 +33,6 @@ export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor 
     if (!project) {
       throw createError(404, `Project not found`, {
         code: 'CHECKOUT_FAB_NOT_FOUND',
-      });
-    }
-
-    // The PO→PI must be complete (`pi_accepted`) before we can charge — the mutual commitment.
-    // The error names the pending step (PO awaiting acceptance, PI not issued, …).
-    const agreement = await poPi.findActiveByProject(ctx.projectId);
-    if (!agreement || agreement.status !== 'pi_accepted') {
-      throw createError(409, poPiCheckoutBlockedReason(agreement?.status ?? null), {
-        code: 'CHECKOUT_PI_NOT_ACCEPTED',
       });
     }
 

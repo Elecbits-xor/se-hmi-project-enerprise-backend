@@ -4,7 +4,7 @@ import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { poPiController } from './po-pi.controller.js';
-import { poPiListQuerySchema, poResponseSchema } from './po-pi.schema.js';
+import { issuePiSchema, poPiListQuerySchema, poResponseSchema } from './po-pi.schema.js';
 
 /**
  * Vendor-portal PO→PI routes, mounted at /api/v1/vendor/orgs/:orgId/po.
@@ -37,5 +37,6 @@ vendorPoPiRoutes.post(
 vendorPoPiRoutes.post(
   '/projects/:projectId/pi',
   requireRole('owner'),
+  validateBody(issuePiSchema),
   poPiController.issuePi,
 );

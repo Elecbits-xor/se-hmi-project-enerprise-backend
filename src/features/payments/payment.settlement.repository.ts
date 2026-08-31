@@ -3,11 +3,20 @@ import type { DbClient } from '../../db/client.js';
 import type { PaymentRow } from '../../db/schema/index.js';
 import type { PaymentProvider as PaymentProviderName } from '../../shared/constants/constants.js';
 import {
+  createInvoiceRepository,
+  type InvoiceRepository,
+} from './payment.invoice.repository.js';
+import {
+  createNumberingRepository,
+  type NumberingRepository,
+} from './payment.numbering.repository.js';
+import {
   createOrderRepository,
   type OrderRepository,
 } from './payment.order.repository.js';
 import { createPaymentRepository, type PaymentRepository } from './payment.repository.js';
 import { decideAuthorize, decideCapture } from './payment.settlement.rules.js';
+import { financialYear } from './payment.util.js';
 import type { ProviderPayment, WebhookEvent } from './providers/index.js';
 
 /**
@@ -57,6 +66,8 @@ export const createSettlementRepository = (db: DbClient) => ({
     db.transaction(async (tx) => {
       const paymentRepo = createPaymentRepository(tx);
       const orderRepo = createOrderRepository(tx);
+      const invoiceRepo = createInvoiceRepository(tx);
+      const numbering = createNumberingRepository(tx);
 
       // Attribute the event: prefer the provider payment id, fall back to the order id we
       // created at checkout (an `authorized` event may precede a stored payment id).
@@ -82,7 +93,14 @@ export const createSettlementRepository = (db: DbClient) => ({
 
       switch (event.eventType) {
         case 'payment.captured':
-          return applyCaptured(paymentRepo, orderRepo, payment, event);
+          return applyCaptured(
+            paymentRepo,
+            orderRepo,
+            invoiceRepo,
+            numbering,
+            payment,
+            event,
+          );
         case 'payment.authorized':
           return applyAuthorized(paymentRepo, payment, event);
         case 'payment.failed':
@@ -106,11 +124,20 @@ export const createSettlementRepository = (db: DbClient) => ({
     db.transaction(async (tx) => {
       const paymentRepo = createPaymentRepository(tx);
       const orderRepo = createOrderRepository(tx);
+      const invoiceRepo = createInvoiceRepository(tx);
+      const numbering = createNumberingRepository(tx);
       const fresh = (await paymentRepo.findById(payment.orgId, payment.id)) ?? payment;
 
       switch (provider.status) {
         case 'captured':
-          return applyCaptured(paymentRepo, orderRepo, fresh, provider);
+          return applyCaptured(
+            paymentRepo,
+            orderRepo,
+            invoiceRepo,
+            numbering,
+            fresh,
+            provider,
+          );
         case 'failed':
           await applyFailed(paymentRepo, fresh, provider);
           return { kind: 'failed' };
@@ -128,13 +155,15 @@ export type SettlementRepository = ReturnType<typeof createSettlementRepository>
 
 /**
  * A payment settled. Read the current order/installment, let the pure state machine decide
- * the effect, then apply it: mark the payment captured, its installment paid, and credit the
- * order. PHASE 2: also write the payment receipt and, when the order becomes fully paid,
- * issue the tax invoice and hand the paid lines to fulfilment (dispatched after commit).
+ * the effect, then apply it: mark the payment captured, its installment paid, credit the
+ * order, and mint the payment receipt — all in one tx. PHASE 2: when the order becomes fully
+ * paid, issue the tax invoice and hand the paid lines to fulfilment (dispatched after commit).
  */
 const applyCaptured = async (
   paymentRepo: PaymentRepository,
   orderRepo: OrderRepository,
+  invoiceRepo: InvoiceRepository,
+  numbering: NumberingRepository,
   payment: PaymentRow,
   src: SettlementSource,
 ): Promise<SettlementOutcome> => {
@@ -157,11 +186,13 @@ const applyCaptured = async (
       : { kind: 'noop' };
   }
 
+  const capturedAt = new Date();
+  const method = src.method ?? payment.method;
   await paymentRepo.updatePayment(payment.id, {
     status: 'captured',
     providerPaymentId: src.providerPaymentId ?? payment.providerPaymentId,
-    method: src.method,
-    capturedAt: new Date(),
+    method,
+    capturedAt,
   });
   await orderRepo.updateInstallment(payment.installmentId, {
     status: 'paid',
@@ -172,14 +203,33 @@ const applyCaptured = async (
     status: decision.orderStatus,
   });
 
+  // Payment receipt — one per captured payment, minted in the SAME tx so it commits with the
+  // settlement (a rollback releases both the state advance and the receipt number). Idempotent
+  // on the unique payment_id: the verify path and the webhook can both reach here, but the
+  // decideCapture guard + the order row lock make this the single settling pass, and the
+  // onConflictDoNothing is the backstop. Currency copies the payment's (never defaulted).
+  const series = financialYear(capturedAt);
+  const receiptNumber = (
+    await numbering.allocate({ kind: 'receipt', series, prefix: `RCT/${series}/` })
+  ).number;
+  await invoiceRepo.insertReceipt({
+    orgId: payment.orgId,
+    paymentId: payment.id,
+    orderId: order.id,
+    installmentId: payment.installmentId,
+    receiptNumber,
+    amount: payment.amount,
+    currency: payment.currency,
+    method,
+    receivedAt: capturedAt,
+  });
+
   return { kind: 'captured', fullyPaid: decision.fullyPaid };
 
-  /* --- PAYMENTS PHASE 2 (receipt / tax invoice / fulfilment) — re-enable later ---
-  // Compose the invoice repo + numbering on the same tx (pass them into this helper), then:
-  //   1. insert the payment receipt (idempotent on payment_id) for `installment.amount`;
-  //   2. when `fullyPaid`, issue the tax invoice once (guard on an existing tax_invoice)
-  //      from the order's frozen lines (`orderRepo.findItems(order.id)` -> toInvoiceItemDraft);
-  //   3. return { kind: 'captured', fullyPaid, items } so the caller can dispatch fulfilment.
+  /* --- PAYMENTS PHASE 2 (tax invoice / fulfilment) — re-enable later ---
+  // When `fullyPaid`, issue the tax invoice once (guard on an existing tax_invoice) from the
+  // order's frozen lines (`orderRepo.findItems(order.id)` -> toInvoiceItemDraft), then return
+  // { kind: 'captured', fullyPaid, items } so the caller can dispatch fulfilment.
   --- end PHASE 2 --- */
 };
 
