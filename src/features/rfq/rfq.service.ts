@@ -123,6 +123,29 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
   };
 
   /**
+   * The same two checks as `resolveInvitedVendor`, but REPORTED rather than enforced: a vendor
+   * never shared the project still gets a 404, while a dead relationship comes back as
+   * `writable: false` instead of a 403.
+   *
+   * The split exists because a severed relationship must not erase what was already said. Chat
+   * reads history through this and keeps showing it read-only; chat WRITES still go through
+   * `resolveInvitedVendor`, which throws. Both are built from the same two repository calls, so
+   * "shared with me" and "still active" are decided in one place whichever way the caller needs
+   * the answer.
+   */
+  const resolveSharedVendorRead = async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<{ customerOrgId: string; writable: boolean }> => {
+    const recipient = await repo.findRecipient(projectId, vendorOrgId);
+    if (!recipient) throw createError(404, 'Project not found');
+    return {
+      customerOrgId: recipient.orgId,
+      writable: await repo.isActiveVendor(recipient.orgId, vendorOrgId),
+    };
+  };
+
+  /**
    * The view gate for a vendor opening a shared project: run `resolveInvitedVendor`, then
    * resolve the project's owning customer + kind so the caller can dispatch to the right
    * detail fetcher. Returns `{ customerOrgId, type }`; the same 404/403 as the gate.
@@ -179,6 +202,7 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
     sendRfq,
     listRecipients,
     resolveInvitedVendor,
+    resolveSharedVendorRead,
     resolveSharedProject,
     listInbox,
     markSubmitted,

@@ -1,0 +1,98 @@
+import { z } from '../../shared/zod.js';
+
+/**
+ * Project-chat schemas. Request + response are Zod so the docs and the TS types can't drift.
+ *
+ * Sending is plain JSON, not multipart: a file is uploaded FIRST through the shared pipeline
+ * (`POST /uploads/chat-attachment`), and the message references the key it got back. That keeps
+ * `validateBody` usable here — multer parses the body, so a multipart route can't validate with
+ * middleware and has to check its text fields by hand (see upload.controller.ts).
+ */
+
+// --- Requests ---------------------------------------------------------------
+
+/** Longer than a chat line needs, short enough that a message stays a message. */
+export const MAX_BODY_LENGTH = 4000;
+
+/**
+ * Send a message: text, an attachment, or both — but not neither. The attachment is named by the
+ * S3 key returned from the upload, which the service resolves back to a `documents` row owned by
+ * the SENDER before it will accept it.
+ */
+export const sendChatMessageSchema = z
+  .object({
+    body: z.string().trim().min(1).max(MAX_BODY_LENGTH).optional(),
+    attachmentKey: z.string().trim().min(1).optional(),
+  })
+  .strict()
+  .refine((v) => !!v.body || !!v.attachmentKey, {
+    message: 'A message must have text or an attachment',
+    path: ['body'],
+  })
+  .openapi('SendChatMessage');
+export type SendChatMessageInput = z.infer<typeof sendChatMessageSchema>;
+
+/**
+ * List query for a thread's history. Defaults to OLDEST-first, unlike the other list endpoints
+ * in this codebase — a conversation reads downward, so `asc` is the natural page-one view.
+ */
+export const chatListQuerySchema = z.object({
+  sort: z.enum(['asc', 'desc']).default('asc'),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type ChatListQuery = z.infer<typeof chatListQuerySchema>;
+
+// --- Responses --------------------------------------------------------------
+
+/** Who sent a message. `membershipId`/`name` go null once that member leaves the org; the org
+ *  itself is stored on the message, so which SIDE spoke always survives. */
+const chatSenderSchema = z.object({
+  membershipId: z.string().uuid().nullable(),
+  name: z.string().nullable(),
+  orgId: z.string().uuid(),
+  orgName: z.string().nullable(),
+});
+
+/** An attached file. `url` is a short-lived presigned GET, minted per request — never the S3
+ *  key, which is internal. Null on the whole object when the message is plain text OR when the
+ *  sender has since deleted the file (the FK is ON DELETE SET NULL, so the message survives it). */
+const chatAttachmentSchema = z.object({
+  documentId: z.string().uuid(),
+  filename: z.string(),
+  mimeType: z.string(),
+  size: z.number().int(),
+  url: z.string(),
+});
+
+export const chatMessageSchema = z
+  .object({
+    id: z.string().uuid(),
+    threadId: z.string().uuid(),
+    body: z.string().nullable(),
+    sender: chatSenderSchema,
+    attachment: chatAttachmentSchema.nullable(),
+    createdAt: z.string(),
+  })
+  .openapi('ChatMessage');
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+
+/**
+ * A page of a thread's history.
+ *
+ * `writable` is the whole read/write split in one field: it is false once the customer<->vendor
+ * relationship has been severed, at which point history stays readable but sending 403s. The
+ * client disables its composer on this rather than discovering the block by posting.
+ */
+export const chatMessageListSchema = z
+  .object({
+    items: z.array(chatMessageSchema),
+    writable: z.boolean(),
+    pagination: z.object({
+      total: z.number().int(),
+      limit: z.number().int(),
+      offset: z.number().int(),
+    }),
+  })
+  .openapi('ChatMessageList');
+export type ChatMessageList = z.infer<typeof chatMessageListSchema>;

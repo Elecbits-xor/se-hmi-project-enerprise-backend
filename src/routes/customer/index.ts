@@ -3,6 +3,7 @@ import { assemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
+import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
@@ -67,6 +68,15 @@ customerRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });
+// Per-project chat with ONE invited vendor — hence the vendor in the path: a project shared with
+// several vendors has a separate, private thread with each.
+//
+// Mounted BEFORE `/projects` deliberately. `use('/projects', …)` matches on PREFIX, so with the
+// other order a chat request would enter projectsRoutes first, run its router-level
+// `authenticate` + `loadMembership`, fail to match any route there, fall through, and then run
+// both again here — two membership lookups per message. Matching the specific path first avoids
+// that, the same reason orgProfileRoutes is mounted ahead of billing further down.
+orgScoped.use('/projects/:projectId/chat/:vendorOrgId', customerChatRoutes);
 orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);

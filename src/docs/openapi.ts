@@ -3,6 +3,7 @@ import { registerAssemblyDocs } from '../features/assembly/assembly.docs.js';
 import { registerAuthDocs } from '../features/auth/auth.docs.js';
 import { registerBillingDocs } from '../features/billing/billing.docs.js';
 import { registerBomDocs } from '../features/bom/bom.docs.js';
+import { registerChatDocs } from '../features/chat/index.js';
 import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
 import { registerDocumentsDocs } from '../features/documents/index.js';
 import { registerFabDocs } from '../features/fab/fab.docs.js';
@@ -70,6 +71,7 @@ export const buildOpenApiDocument = () => {
   registerRelationshipsDocs(registry);
   registerRfqDocs(registry);
   registerPoPiDocs(registry);
+  registerChatDocs(registry);
   registerVendorProfileDocs(registry);
   registerOrgInvitesDocs(registry);
 
