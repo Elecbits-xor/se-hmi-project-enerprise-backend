@@ -86,6 +86,41 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 25 * 1024 * 1024, // 25MB
     keyPrefix: 'documents',
   },
+
+  /**
+   * A file attached to a message in a project's customer<->vendor chat.
+   *
+   * Store-only, like the general document above — deliberately NO handler in
+   * upload.registry.ts: the `documents` row every upload writes IS the record, and the chat
+   * message points at it.
+   *
+   * Its own type rather than reusing `document`, for two reasons. The limits differ — this is
+   * something dropped into a conversation, not the archive the general store has to allow. And
+   * only `document` reads a caller-supplied `projectId` (see upload.controller.ts), so a chat
+   * attachment always lands unattached, which is precisely what lets EITHER side upload one:
+   * `documents_project_fk` pairs (project_id, org_id), so a vendor naming the customer's
+   * project would be rejected by the database. The project link lives on the chat thread.
+   */
+  'chat-attachment': {
+    extensions: [
+      '.pdf',
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.webp',
+      '.csv',
+      '.xlsx',
+      '.doc',
+      '.docx',
+      '.zip',
+    ],
+    // Left open for the same reason as the general document: what people attach reaches us as
+    // too many near-synonymous content types to enumerate. The extensions narrow the type.
+    mimeTypes: [],
+    // Nothing opens the file, so this only bounds what we hold in memory on the way to S3.
+    maxBytes: 10 * 1024 * 1024, // 10MB
+    keyPrefix: 'chat-attachments',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;
