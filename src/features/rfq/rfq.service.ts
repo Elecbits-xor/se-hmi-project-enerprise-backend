@@ -146,6 +146,27 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
   };
 
   /**
+   * Is THIS vendor still sitting at `pending` on the project — shared, but nothing quoted yet?
+   * A missing recipient row counts as pending too: no share at all is, if anything, less far
+   * along than one that hasn't been quoted.
+   *
+   * Written as the negative deliberately. The callers want "has anything happened yet", and
+   * asking that as `!isPending` survives a fourth status being added later — enumerating the
+   * allowed values instead (`submitted || accepted`) would silently exclude any new one until
+   * someone remembered to widen it here.
+   *
+   * Chat-specific: the customer<->vendor thread requires `!isPending` before it can be WRITTEN
+   * to (read history is unaffected — see chat.service.ts). Deliberately its own function rather
+   * than folded into `resolveSharedVendorRead`: that function is shared with assembly/fab/po-pi,
+   * which must let a vendor act while still `pending` — a vendor can't submit a quote if quoting
+   * required one to already exist.
+   */
+  const isPending = async (projectId: string, vendorOrgId: string): Promise<boolean> => {
+    const recipient = await repo.findRecipient(projectId, vendorOrgId);
+    return !recipient || recipient.status === 'pending';
+  };
+
+  /**
    * The view gate for a vendor opening a shared project: run `resolveInvitedVendor`, then
    * resolve the project's owning customer + kind so the caller can dispatch to the right
    * detail fetcher. Returns `{ customerOrgId, type }`; the same 404/403 as the gate.
@@ -203,6 +224,7 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
     listRecipients,
     resolveInvitedVendor,
     resolveSharedVendorRead,
+    isPending,
     resolveSharedProject,
     listInbox,
     markSubmitted,

@@ -58,8 +58,9 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
     description:
       'Oldest message first by default. A thread nobody has written to yet is not an error — ' +
       'it answers with an empty list, so the chat box renders before either side speaks. ' +
-      '`writable` is false once the vendor relationship has been removed: the history stays ' +
-      'readable, but sending will be refused.',
+      '`writable` is false once the vendor relationship has been removed, OR while this ' +
+      "vendor hasn't submitted a quote yet: either way the history stays readable, but " +
+      'sending will be refused.',
     security: [{ bearerAuth: [] }],
     request: { params: customerParams, query: chatListQuerySchema },
     responses: {
@@ -77,7 +78,12 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
     path: '/customer/orgs/{orgId}/projects/{projectId}/chat/{vendorOrgId}',
     tags: ['Chat'],
     summary: 'Send a message to a vendor about a project (any member)',
-    description: ATTACHMENT_NOTE,
+    description:
+      ATTACHMENT_NOTE +
+      ' Sending additionally requires this vendor to have at least submitted a quote ' +
+      "(rfq_recipients.status 'submitted' or 'accepted', not 'pending') — a " +
+      "shared-but-not-yet-quoted vendor's thread is readable but not writable (403 " +
+      'CHAT_QUOTE_NOT_SUBMITTED).',
     security: [{ bearerAuth: [] }],
     request: { params: customerParams, body: jsonBody(sendChatMessageSchema) },
     responses: {
@@ -86,7 +92,10 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
         'Empty message, invalid id, or the file is not a chat attachment',
       ),
       401: errorResponse('Not authenticated'),
-      403: errorResponse('The vendor relationship is no longer active'),
+      403: errorResponse(
+        "The vendor relationship is no longer active, or this vendor hasn't submitted a " +
+          'quote yet',
+      ),
       404: errorResponse('Project or attachment not found'),
       default: errorResponse('Unexpected error'),
     },
@@ -149,7 +158,9 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
     description:
       "The thread for the project this vendor was shared. Same shape as the customer's view; " +
       'no vendor id in the path because the caller IS the vendor side. A project never shared ' +
-      'with this organization answers 404, the same as one that does not exist.',
+      'with this organization answers 404, the same as one that does not exist. `writable` is ' +
+      'false until this vendor has at least submitted a quote, same as the customer sees ' +
+      'it — history is unaffected either way.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorParams, query: chatListQuerySchema },
     responses: {
@@ -167,7 +178,11 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
     path: '/vendor/orgs/{orgId}/projects/{projectId}/chat',
     tags: ['Chat'],
     summary: 'Send a message to the customer about a shared project (any member)',
-    description: ATTACHMENT_NOTE,
+    description:
+      ATTACHMENT_NOTE +
+      ' Sending additionally requires this vendor to have at least submitted a quote ' +
+      "(rfq_recipients.status 'submitted' or 'accepted', not 'pending') — 403 " +
+      'CHAT_QUOTE_NOT_SUBMITTED otherwise; reading is unaffected.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorParams, body: jsonBody(sendChatMessageSchema) },
     responses: {
@@ -176,7 +191,10 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
         'Empty message, invalid id, or the file is not a chat attachment',
       ),
       401: errorResponse('Not authenticated'),
-      403: errorResponse('This project is no longer shared with your organization'),
+      403: errorResponse(
+        "This project is no longer shared with your organization, or you haven't " +
+          'submitted a quote yet',
+      ),
       404: errorResponse('Project not found, not shared, or attachment not found'),
       default: errorResponse('Unexpected error'),
     },
@@ -190,9 +208,11 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
     summary: "A page of the project chat with the platform (vendor's view)",
     description:
       'The same thread platform staff see from their own portal, read from the vendor end. ' +
-      "Unlike the customer's platform thread, `writable` CAN be false here: this conversation " +
-      "rides on the vendor's relationship with the customer, so if that is removed both ends " +
-      'go read-only while the history stays visible.',
+      "Unlike the customer's platform thread, `writable` CAN be false here, for either of two " +
+      "reasons: this conversation rides on the vendor's relationship with the customer (removed " +
+      '→ read-only), and on that vendor having submitted a quote (still `pending` → read-only). ' +
+      'Both apply identically to the staff end, so the two never disagree; history stays ' +
+      'visible throughout.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorPlatformParams, query: chatListQuerySchema },
     responses: {
@@ -213,7 +233,11 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
     path: '/vendor/orgs/{orgId}/projects/{projectId}/chat/platform/{platformOrgId}',
     tags: ['Chat'],
     summary: 'Send a message to the platform about a shared project (any member)',
-    description: ATTACHMENT_NOTE,
+    description:
+      ATTACHMENT_NOTE +
+      ' Sending requires both that the relationship with the customer is still active (403 ' +
+      'CHAT_ACCESS_REVOKED) and that this vendor has submitted a quote — still `pending` gives ' +
+      '403 CHAT_QUOTE_NOT_SUBMITTED. Reading is unaffected by either.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorPlatformParams, body: jsonBody(sendChatMessageSchema) },
     responses: {
@@ -222,7 +246,9 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
         'Empty message, invalid id, or the file is not a chat attachment',
       ),
       401: errorResponse('Not authenticated'),
-      403: errorResponse('The vendor relationship is no longer active'),
+      403: errorResponse(
+        "The vendor relationship is no longer active, or you haven't submitted a quote yet",
+      ),
       404: errorResponse(
         'Project not shared, attachment not found, or the named organization does not hold ' +
           'platform access',
@@ -241,7 +267,9 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
       "The org can be the project's OWNER or one of its invited vendors — both are reached " +
       "through this same path, and the response is that org's own thread with the platform, " +
       'whichever kind it is. A `:orgId` that is neither the owner nor an invited vendor answers ' +
-      '404, the same as a project that does not exist.',
+      "404, the same as a project that does not exist. `writable` is always true for the owner's " +
+      "thread; for a vendor's it is false while that vendor's relationship is severed or it " +
+      "hasn't submitted a quote yet — matching exactly what the vendor sees from its own end.",
     security: [{ bearerAuth: [] }],
     request: { params: platformParams, query: chatListQuerySchema },
     responses: {
@@ -263,8 +291,11 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
       "The acting staff member's own organization is recorded as the sender. Text only — " +
       '`attachmentKey` is rejected, because a document cannot be stored under the platform ' +
       "face; staff can still read attachments the other side sent. Writing to the project's " +
-      "owner is always allowed; writing to a vendor follows that vendor's own relationship " +
-      'with the customer, same as the vendor chat — sever it and this 403s too.',
+      "owner is always allowed; writing to a VENDOR carries that vendor's own two conditions, " +
+      'identical to what the vendor sees from its end — the relationship must still be active ' +
+      '(403 CHAT_ACCESS_REVOKED) and the vendor must have moved off `pending` by submitting a ' +
+      'quote (403 CHAT_QUOTE_NOT_SUBMITTED). Neither side can write into a thread the other ' +
+      'cannot answer.',
     security: [{ bearerAuth: [] }],
     request: { params: platformParams, body: jsonBody(sendChatMessageSchema) },
     responses: {
@@ -272,7 +303,8 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Empty message, invalid id, or an attachment was supplied'),
       401: errorResponse('Not authenticated'),
       403: errorResponse(
-        'No platform access, or the vendor relationship is no longer active',
+        'No platform access, the vendor relationship is no longer active, or that vendor ' +
+          "hasn't submitted a quote yet",
       ),
       404: errorResponse('Project not found, or not shared with this organization'),
       default: errorResponse('Unexpected error'),

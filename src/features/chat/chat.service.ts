@@ -29,6 +29,15 @@ import type { ChatThreadKey } from './chat.types.js';
  *    the same `org_relationships` row the RFQ gate reads, checked per request rather than cached.
  *    platform↔customer has no such gate: platform's access to its own org's project is
  *    unconditional, since it isn't invited the way a vendor is.
+ *  - customer↔vendor has ONE extra write requirement the other two kinds don't: this vendor must
+ *    have at least SUBMITTED a quote — `rfq_recipients.status` past `pending` (`submitted` or
+ *    `accepted`) — via `!RfqService.isPending`, chat-only, not folded into the shared
+ *    `resolveInvitedVendor`/`resolveSharedVendorRead` gate those functions also serve
+ *    assembly/fab/po-pi with, where a vendor must be able to act on a still-`pending` share (you
+ *    can't require a quote to exist before the vendor has even been allowed to submit one). Read
+ *    is unaffected — a `pending`-status thread's history still renders, only sending is blocked
+ *    (`CHAT_QUOTE_NOT_SUBMITTED`). platform↔vendor deliberately has NO such requirement: staff
+ *    may discuss a vendor's quote with them at any stage.
  *
  * Every read therefore reports `writable` instead of throwing, and every write goes through a
  * gate that does throw. The vendor-involving checks come from `RfqService` so "shared with me"
@@ -44,7 +53,7 @@ export const createChatService = (deps: {
   documents: Pick<DocumentsRepository, 'findByKey'>;
   projects: Pick<ProjectsRepository, 'findByIdWithType'>;
   identity: Pick<IdentityRepository, 'hasPlatformMembership'>;
-  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead'>;
+  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead' | 'isPending'>;
 }) => {
   const { repo, documents, projects, identity, rfq } = deps;
 
@@ -62,16 +71,30 @@ export const createChatService = (deps: {
    * Ownership still has to hold, and comes free: the recipient row names the project's owner, so
    * a project belonging to someone else fails the comparison and 404s exactly like one that
    * doesn't exist.
+   *
+   * WRITING additionally requires THIS vendor to have at least submitted a quote —
+   * `relationshipActive && quoteSubmitted`. History stays readable through either failure (both
+   * fold into `writable`); only the write path (`sendAsCustomer`/`sendAsVendor`) needs to tell
+   * the two apart, which is why both flags are returned rather than just the one boolean.
    */
   const gateCustomer = async (
     customerOrgId: string,
     projectId: string,
     vendorOrgId: string,
-  ): Promise<{ writable: boolean }> => {
+  ): Promise<{
+    writable: boolean;
+    relationshipActive: boolean;
+    quoteSubmitted: boolean;
+  }> => {
     const shared = await rfq.resolveSharedVendorRead(projectId, vendorOrgId);
     if (shared.customerOrgId !== customerOrgId)
       throw createError(404, 'Project not found');
-    return { writable: shared.writable };
+    const quoteSubmitted = !(await rfq.isPending(projectId, vendorOrgId));
+    return {
+      writable: shared.writable && quoteSubmitted,
+      relationshipActive: shared.writable,
+      quoteSubmitted,
+    };
   };
 
   /**
@@ -119,20 +142,34 @@ export const createChatService = (deps: {
    * The platform-org check and its indistinguishable 404 are identical to the customer side, for
    * the same reason: this must not become a probe for which orgs hold platform access.
    *
-   * Unlike `platform_customer`, `writable` here is NOT always true. It follows the vendor's own
-   * relationship with the customer, exactly as the platform side does for this kind — remove the
-   * vendor and both ends of the staff↔vendor thread go read-only together.
+   * Unlike `platform_customer`, `writable` here is NOT always true. Two things can withhold it,
+   * and both are shared verbatim with the staff end (`resolvePlatformContext`) so the two never
+   * disagree about who may speak: the vendor's own relationship with the customer, and whether
+   * that vendor has moved off `pending` (see `!rfq.isPending`). Remove the vendor, or catch them
+   * before they've quoted, and BOTH ends of the staff↔vendor thread go read-only together —
+   * never one side able to write into a thread the other cannot answer.
    */
   const gateVendorToPlatform = async (
     vendorOrgId: string,
     projectId: string,
     platformOrgId: string,
-  ): Promise<{ customerOrgId: string; writable: boolean }> => {
+  ): Promise<{
+    customerOrgId: string;
+    writable: boolean;
+    relationshipActive: boolean;
+    quoteSubmitted: boolean;
+  }> => {
     const shared = await rfq.resolveSharedVendorRead(projectId, vendorOrgId);
     if (!(await identity.hasPlatformMembership(platformOrgId))) {
       throw createError(404, 'Project not found');
     }
-    return { customerOrgId: shared.customerOrgId, writable: shared.writable };
+    const quoteSubmitted = !(await rfq.isPending(projectId, vendorOrgId));
+    return {
+      customerOrgId: shared.customerOrgId,
+      writable: shared.writable && quoteSubmitted,
+      relationshipActive: shared.writable,
+      quoteSubmitted,
+    };
   };
 
   /**
@@ -144,8 +181,10 @@ export const createChatService = (deps: {
    *
    * `platform_customer` is unconditionally writable — platform wasn't invited the way a vendor
    * was, so there's no relationship to sever. `platform_vendor` inherits the vendor's own
-   * writability: if the customer has removed that vendor, staff lose the ability to write about
-   * it too, same as the vendor itself does.
+   * writability on BOTH counts, matching `gateVendorToPlatform` exactly: if the customer has
+   * removed that vendor, or that vendor is still `pending` with nothing quoted, staff lose the
+   * ability to write about it just as the vendor does. Keeping the two identical is the point —
+   * a thread only one side can write into is the outcome worth designing out.
    */
   const resolvePlatformContext = async (
     targetOrgId: string,
@@ -162,6 +201,8 @@ export const createChatService = (deps: {
         customerOrgId: string;
         vendorOrgId: string;
         writable: boolean;
+        relationshipActive: boolean;
+        quoteSubmitted: boolean;
       }
   > => {
     const ownProject = await projects.findByIdWithType(targetOrgId, projectId);
@@ -175,11 +216,14 @@ export const createChatService = (deps: {
     }
     // Throws 404 if targetOrgId is neither the owner nor ever shared this project at all.
     const shared = await rfq.resolveSharedVendorRead(projectId, targetOrgId);
+    const quoteSubmitted = !(await rfq.isPending(projectId, targetOrgId));
     return {
       kind: 'platform_vendor',
       customerOrgId: shared.customerOrgId,
       vendorOrgId: targetOrgId,
-      writable: shared.writable,
+      writable: shared.writable && quoteSubmitted,
+      relationshipActive: shared.writable,
+      quoteSubmitted,
     };
   };
 
@@ -299,10 +343,19 @@ export const createChatService = (deps: {
     vendorOrgId: string,
     input: SendChatMessageInput,
   ): Promise<ChatMessage> => {
-    const { writable } = await gateCustomer(ctx.customerOrgId, projectId, vendorOrgId);
-    if (!writable) {
+    const { relationshipActive, quoteSubmitted } = await gateCustomer(
+      ctx.customerOrgId,
+      projectId,
+      vendorOrgId,
+    );
+    if (!relationshipActive) {
       throw createError(403, 'This vendor relationship is no longer active', {
         code: 'CHAT_ACCESS_REVOKED',
+      });
+    }
+    if (!quoteSubmitted) {
+      throw createError(403, "This vendor hasn't submitted a quote yet", {
+        code: 'CHAT_QUOTE_NOT_SUBMITTED',
       });
     }
     return send(
@@ -389,14 +442,16 @@ export const createChatService = (deps: {
     platformOrgId: string,
     input: SendChatMessageInput,
   ): Promise<ChatMessage> => {
-    const { customerOrgId, writable } = await gateVendorToPlatform(
-      ctx.vendorOrgId,
-      projectId,
-      platformOrgId,
-    );
-    if (!writable) {
+    const { customerOrgId, relationshipActive, quoteSubmitted } =
+      await gateVendorToPlatform(ctx.vendorOrgId, projectId, platformOrgId);
+    if (!relationshipActive) {
       throw createError(403, 'This vendor relationship is no longer active', {
         code: 'CHAT_ACCESS_REVOKED',
+      });
+    }
+    if (!quoteSubmitted) {
+      throw createError(403, "You haven't submitted a quote yet", {
+        code: 'CHAT_QUOTE_NOT_SUBMITTED',
       });
     }
     return send(
@@ -426,10 +481,11 @@ export const createChatService = (deps: {
     projectId: string,
     query: ChatListQuery,
   ): Promise<ChatMessageList> => {
-    const { writable } = await rfq.resolveSharedVendorRead(projectId, vendorOrgId);
+    const shared = await rfq.resolveSharedVendorRead(projectId, vendorOrgId);
+    const quoteSubmitted = !(await rfq.isPending(projectId, vendorOrgId));
     return renderHistory(
       { kind: 'customer_vendor', projectId, vendorOrgId },
-      writable,
+      shared.writable && quoteSubmitted,
       query,
     );
   };
@@ -442,6 +498,11 @@ export const createChatService = (deps: {
     // Throws 404 when never shared, 403 (RFQ_ACCESS_REVOKED) when the relationship is gone —
     // exactly the write gate wanted, so it's reused rather than re-derived.
     const customerOrgId = await rfq.resolveInvitedVendor(projectId, ctx.vendorOrgId);
+    if (await rfq.isPending(projectId, ctx.vendorOrgId)) {
+      throw createError(403, "This vendor hasn't submitted a quote yet", {
+        code: 'CHAT_QUOTE_NOT_SUBMITTED',
+      });
+    }
     return send(
       {
         key: { kind: 'customer_vendor', projectId, vendorOrgId: ctx.vendorOrgId },
@@ -494,9 +555,16 @@ export const createChatService = (deps: {
     }
 
     const resolved = await resolvePlatformContext(ctx.targetOrgId, projectId);
-    if (!resolved.writable) {
+    // Only the vendor kind can be unwritable; platform_customer is always true, and TS narrows
+    // on that so the two reasons below are only reachable for platform_vendor.
+    if (resolved.kind === 'platform_vendor' && !resolved.relationshipActive) {
       throw createError(403, 'This vendor relationship is no longer active', {
         code: 'CHAT_ACCESS_REVOKED',
+      });
+    }
+    if (resolved.kind === 'platform_vendor' && !resolved.quoteSubmitted) {
+      throw createError(403, "This vendor hasn't submitted a quote yet", {
+        code: 'CHAT_QUOTE_NOT_SUBMITTED',
       });
     }
     const key: ChatThreadKey =
