@@ -98,6 +98,19 @@ export type RfqRecipientStatus = (typeof RFQ_RECIPIENT_STATUSES)[number];
 
 export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
 
+// Which relation a chat_threads row represents. A project can host up to three separate
+// conversations: the customer with an invited vendor (the original case), the customer with
+// platform staff about the project itself, and platform staff with an invited vendor about that
+// vendor's participation. `customer_org_id` is present on every kind (it anchors the tenant-safety
+// FK to the project regardless of who is actually talking), but `vendor_org_id` / `platform_org_id`
+// are populated only for the kinds that involve that side — see chat.ts for which.
+export const CHAT_THREAD_KINDS = [
+  'customer_vendor',
+  'platform_customer',
+  'platform_vendor',
+] as const;
+export type ChatThreadKind = (typeof CHAT_THREAD_KINDS)[number];
+
 // What an invited org will BE in the relationship the invite forms — the generic direction
 // that lets one org_invites table serve every case: 'vendor' (a customer inviting a
 // supplier, today) or 'customer' (a vendor inviting a buyer, later). Not 'platform' — the

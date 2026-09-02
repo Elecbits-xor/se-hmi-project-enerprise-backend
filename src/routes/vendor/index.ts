@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
-import { vendorChatRoutes } from '../../features/chat/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
+import { vendorChatRoutes, vendorPlatformChatRoutes } from '../../features/chat/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import {
   invitationOwnerRoutes,
@@ -73,6 +73,12 @@ orgScoped.use('/fab', vendorFabRoutes);
 orgScoped.use('/rfq', vendorRfqRoutes);
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
+// This vendor's end of its thread with the PLATFORM, about a project it was shared. Mounted before
+// the customer thread below — specific path first, as elsewhere in the trees.
+orgScoped.use(
+  '/projects/:projectId/chat/platform/:platformOrgId',
+  vendorPlatformChatRoutes,
+);
 // Per-project chat with the customer. No vendor id in the path — this org IS the vendor side.
 // Safe on this tree despite reading a customer's project: the service gates on the RFQ share, so
 // only a project actually given to this vendor is reachable, and only its own thread within it.

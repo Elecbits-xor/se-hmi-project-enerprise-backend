@@ -3,7 +3,10 @@ import { assemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
-import { customerChatRoutes } from '../../features/chat/index.js';
+import {
+  customerChatRoutes,
+  customerPlatformChatRoutes,
+} from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
@@ -76,6 +79,12 @@ const orgScoped = Router({ mergeParams: true });
 // `authenticate` + `loadMembership`, fail to match any route there, fall through, and then run
 // both again here — two membership lookups per message. Matching the specific path first avoids
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
+// The customer's end of its thread with the PLATFORM. A sibling of the vendor route below, not a
+// nesting: two path segments after /chat/ versus one, so the two patterns can't collide.
+orgScoped.use(
+  '/projects/:projectId/chat/platform/:platformOrgId',
+  customerPlatformChatRoutes,
+);
 orgScoped.use('/projects/:projectId/chat/:vendorOrgId', customerChatRoutes);
 orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);

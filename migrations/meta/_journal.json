@@ -435,6 +435,13 @@
       "when": 1788252367355,
       "tag": "0061_add-chat-threads-and-messages",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1788330931403,
+      "tag": "0062_add-chat-thread-kind",
+      "breakpoints": true
     }
   ]
 }
