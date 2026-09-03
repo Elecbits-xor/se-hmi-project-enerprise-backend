@@ -112,9 +112,15 @@ export const createPoPiService = (deps: {
       );
     }
 
-    // Single active agreement per project — a PO can't be raised while one is in flight. The
-    // message names the stage it's at (awaiting the vendor, PI issued, …).
-    const active = await repo.findActiveByProject(projectId);
+    // One live agreement per (project, VENDOR) — this vendor's PO can't be raised while their
+    // last one is still in flight. The message names the stage it's at (awaiting the vendor, PI
+    // issued, …).
+    //
+    // Scoped to the vendor, not the project: a project sourced from several vendors needs an
+    // agreement each, and `uq_po_pi_project_vendor` is already keyed that way. Asking whether the
+    // PROJECT had any live agreement blocked a PO for vendor B because vendor A had one, which
+    // defeats multi-vendor sourcing entirely (docs/23 §17).
+    const active = await repo.findActiveByProjectVendor(projectId, vendorOrgId);
     if (active) {
       throw createError(409, poPiActiveConflictReason(active.status), {
         code: 'PO_PI_ALREADY_ACTIVE',
