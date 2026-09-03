@@ -153,17 +153,17 @@ export const createPoPiService = (deps: {
    *  agreement per vendor the customer accepted from, so "has this project got an agreement" is a
    *  count, and a collection with no members is an ordinary state rather than a missing resource. */
   const getForCustomer = async (
-    orgId: string,
+    customerOrgId: string,
     projectId: string,
   ): Promise<PoPiAgreementList> => {
-    const kind = await resolveCustomerProject(orgId, projectId);
-    const rows = await repo.findRenderableByProject(orgId, projectId);
+    const kind = await resolveCustomerProject(customerOrgId, projectId);
+    const rows = await repo.findRenderableByProject(customerOrgId, projectId);
     // One quote read per agreement — each names a different vendor, so they cannot share a query.
     const agreements = await Promise.all(
       rows.map(async (row) =>
         toPoPiAgreement(
           row,
-          await quoteForVendor(orgId, projectId, row.vendorOrgId, kind),
+          await quoteForVendor(customerOrgId, projectId, row.vendorOrgId, kind),
         ),
       ),
     );
