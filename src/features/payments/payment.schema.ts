@@ -17,6 +17,10 @@ export const checkoutSchema = z
   .object({
     // Every order belongs to a project — required.
     projectId: z.string().uuid(),
+    // WHICH vendor's basket is being paid for. Required: a project can carry a live order per
+    // vendor, so "check out this project" is ambiguous once it is sourced from several
+    // (docs/23 §17). For fabrication and assembly this is the single accepted vendor.
+    vendorOrgId: z.string().uuid(),
     // No billing/shipping ids: the buyer + seller identity is inherited from the project's
     // pi_accepted PO/PI agreement (frozen at PO/PI issue). A project without one can't check out.
     // Client-supplied idempotency key: a stable id the frontend reuses across retries of

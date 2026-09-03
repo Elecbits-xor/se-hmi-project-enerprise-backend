@@ -554,26 +554,54 @@ A second currency then becomes impossible rather than merely refused — the sam
 
 ---
 
-## 17. TODO — what is left, and what is knowingly inconsistent
+## 17. Checkout is per vendor
+
+`POST /payments/checkout` takes `vendorOrgId`. "Check out this project" is ambiguous once a project
+carries a live order per vendor, so the caller names whose basket they are paying for.
+
+Three things follow from it, and all three were previously project-wide:
+
+| lookup | was | now |
+| --- | --- | --- |
+| PO/PI gate | `findActiveByProject` — *an* agreement | `findActiveByProjectVendor` — **this** vendor's |
+| duplicate-order guard | `findActiveByProject` | `findActiveByProjectSeller` |
+| CS order items | every offer the customer owns | only offers `quoted_by_org_id = vendorOrgId` |
+
+### The guard finally mirrors its index
+
+`uq_active_order_per_project_seller` permits one live order per (project, seller). The service
+guard keyed on the project alone, making it **stricter than the constraint it backstops** — it
+would have refused a second vendor's order that the database was happy to accept. Now the two agree
+exactly: the service 409s on what the database refuses, and permits what it allows.
+
+### Why the contributor must be vendor-scoped too
+
+An order records **one** `seller_org_id`. Billing another vendor's offer under it produces lines
+that contradict the order's own seller — an invoice from vendor A containing vendor B's parts.
+
+The offer lookup filters on the vendor, so a foreign offer is simply not found and comes back as
+`CHECKOUT_OFFER_NOT_FOUND`. Enforced by the query rather than a comparison the next writer could
+omit.
+
+### What is still project-wide
+
+`GET /payments/project/:projectId` still reads *the* order for a project and returns an arbitrary
+one when there are several. It is a reporting path, not a payment path, and becomes a summary per
+vendor in step 7 — marked with a TODO rather than half-changed here.
+
+---
+
+## 18. TODO — what is left, and what is knowingly inconsistent
 
 Live gaps, in the order they should be closed. Each is deliberate; none is an oversight.
 
-### 17.1 IMPORTANT — the duplicate-order guard no longer mirrors its index
+### 18.1 RESOLVED in v2 step 5 — the duplicate-order guard
 
-`orderRepo.findActiveByProject(orgId, projectId)` 409s a second checkout for a project. The index
-behind it is now `uq_active_order_per_project_seller`, keyed on **(project, seller)**.
+`orderRepo.findActiveByProject` keyed on the project while its index keyed on (project, seller), so
+the service was stricter than the constraint it backstopped. Checkout now takes a vendor and the
+guard uses `findActiveByProjectSeller`, so the two match (§18).
 
-So the guard is **stricter than the constraint it backstops**: once component sourcing can check
-out, a second vendor's order would be refused in the service while the database would accept it.
-
-**Not reachable today** — CS cannot check out at all (17.2), and fab/assembly have one vendor per
-project, so project-wide and per-vendor are the same answer.
-
-**The fix belongs with v2 step 5**, not before: the guard needs a `sellerOrgId`, and no caller has
-one until checkout takes a vendor. Threading a parameter with no source would be worse than the
-inconsistency. Two call sites: `payment.checkout.service.ts` and `payment.service.ts`.
-
-### 17.2 Component-sourcing checkout — RESOLVED in v2 step 3
+### 18.2 Component-sourcing checkout — RESOLVED in v2 step 3
 
 `RESOLVER_FACTORIES.component_sourcing` used to be `null`, so `resolveCustomerProject` threw
 `PO_PI_UNSUPPORTED_KIND` and a CS project could never obtain an agreement — which meant the core
@@ -588,7 +616,7 @@ Worth testing after steps 4 and 5, which add per-vendor PO/PI reads and a vendor
 (An earlier note claimed CS was "payable with no commercial agreement". That was wrong: the gate
 was moved into the payment core and is unconditional.)
 
-### 17.3 Migration 0062 cannot replay against a non-empty `orders` table
+### 18.3 Migration 0062 cannot replay against a non-empty `orders` table
 
 It does `ALTER COLUMN project_id SET NOT NULL` and `ADD COLUMN seller_org_id uuid NOT NULL`, both
 of which fail if any row exists. It applied locally only because `orders` was emptied first.
@@ -596,13 +624,13 @@ of which fail if any row exists. It applied locally only because `orders` was em
 Before this reaches an environment with real orders, either clear them there too, or split it into
 add-nullable → backfill → tighten. **Do not discover this during a deploy.**
 
-### 17.4 `RESTRICT` will break existing delete paths
+### 18.4 `RESTRICT` will break existing delete paths
 
 Any code that deletes a project or an organization now fails once orders reference it (§13). That
 failure is intended, but those paths must be converted to soft deletes before anyone tries it.
 Not yet audited — a grep for project/org delete endpoints is the next step.
 
-### 17.5 PARKED — a paid order blocks that vendor forever
+### 18.5 PARKED — a paid order blocks that vendor forever
 
 `uq_active_order_per_project_seller` treats only `cancelled` and `expired` as terminal, so a
 **fully paid** order still counts as live and refuses a second order for the same vendor on that
@@ -613,7 +641,7 @@ on one project, which is not a flow that exists yet. Whether `paid` / `completed
 set is an order-lifecycle question, not a component-sourcing one — revisit it when re-ordering is
 actually built.
 
-### 17.6 Smaller, already recorded
+### 18.6 Smaller, already recorded
 
 - The platform vendor stays `pending` when a project's last line ends `failed` with no offers (§5).
 - `hasAcceptedQuote` / `RFQ_CLOSED` returns false for CS, so sharing stays open until checkout.

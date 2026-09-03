@@ -150,6 +150,27 @@ export const createPoPiRepository = (db: DbClient) => ({
     return rows.map((r) => r.vendorOrgId);
   },
 
+  /** The live agreement for one (project, vendor) — what checkout gates on. `findActiveByProject`
+   *  answers "does this project have any", which stops being the right question once a project can
+   *  carry one per vendor. */
+  findActiveByProjectVendor: async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(poPiAgreements)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          eq(poPiAgreements.vendorOrgId, vendorOrgId),
+          notInArray(poPiAgreements.status, [...TERMINAL]),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
   findActiveByProject: async (
     projectId: string,
   ): Promise<PoPiAgreementRow | undefined> => {

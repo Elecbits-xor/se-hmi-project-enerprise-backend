@@ -133,12 +133,35 @@ export const createOrderRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** A LIVE order for a project (status not cancelled/expired), if any — the checkout guard
-   *  against ordering the same project twice.
+  /** A LIVE order for one (project, SELLER), if any — the checkout guard against ordering the
+   *  same vendor's basket twice. Mirrors `uq_active_order_per_project_seller` exactly, so the
+   *  service 409s on the case the database would also refuse, and permits the one it allows: a
+   *  second vendor on the same project. */
+  findActiveByProjectSeller: async (
+    orgId: string,
+    projectId: string,
+    sellerOrgId: string,
+  ): Promise<OrderRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(
+        and(
+          eq(orders.orgId, orgId),
+          eq(orders.projectId, projectId),
+          eq(orders.sellerOrgId, sellerOrgId),
+          notInArray(orders.status, ['cancelled', 'expired']),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Any live order on a project, regardless of seller.
    *
-   *  TODO(v2 step 5): no longer mirrors its index. `uq_active_order_per_project_seller` keys on
-   *  (project, seller), so this needs a `sellerOrgId` argument to match. Deferred until checkout
-   *  supplies a vendor — docs/23 §17. */
+   *  TODO(v2 step 7): the payments summary still reads THE order for a project, which returns an
+   *  arbitrary one once a project is sourced from several vendors. It becomes a summary per
+   *  vendor — docs/23 §17. */
   findActiveByProject: async (
     orgId: string,
     projectId: string,
