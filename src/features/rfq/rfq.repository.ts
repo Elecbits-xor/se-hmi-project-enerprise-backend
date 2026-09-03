@@ -208,6 +208,10 @@ export const createRfqRepository = (db: DbClient) => ({
         .limit(1);
       return rows.length > 0;
     }
+    // Component sourcing deliberately reports FALSE, so sharing stays open after an acceptance:
+    // its quotes settle per BOM line, and a customer who has accepted 20 of 100 lines is still
+    // sourcing the rest — closing the RFQ then would block them from inviting anyone else.
+    // "The RFQ is closed" only becomes meaningful for CS at checkout (docs/23 §10).
     return false;
   },
 

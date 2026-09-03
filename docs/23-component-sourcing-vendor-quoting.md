@@ -234,11 +234,34 @@ A line is locked for an org only when the accepted selection is **that org's own
 check — "is the line accepted at all?" — would freeze every vendor the moment any one of them won.
 A customer accepting a rival's quote leaves your price fully editable; it simply did not win.
 
-Changing an acceptance is additionally refused while a **live PO** exists, since that would
-invalidate a document the vendor has already acted on. That lock is **project-wide in v1**: one
-accepted vendor means one agreement covering every line, so per-line and project-wide are
-equivalent. Per-line becomes necessary with mixed sourcing — a PO with vendor A must not freeze
-sourcing from vendor B — and is deferred, not overlooked.
+### A live agreement locks the VENDOR, not the project
+
+Once a vendor's PO is live their basket is committed, so **no line may move into or out of it** —
+while every other vendor's lines stay editable.
+
+| direction | why |
+| --- | --- |
+| a line **leaving** a locked vendor | changing or clearing it moves a total they signed a PI against |
+| a line **joining** a locked vendor | adding to a live order means amending a signed document |
+
+Both are reported in `skipped[]` as `LINE_LOCKED`, not thrown: 95 lines applying while 5 report is
+a better answer than refusing all 100.
+
+The earlier version keyed on the project — one live agreement froze every line — which is exactly
+what mixed sourcing must not do, since a PO with vendor A would stop the customer sourcing the rest
+of the BOM from vendor B.
+
+### Adding lines to a vendor who already has an order
+
+Refused, deliberately — neither amended nor split into a second order.
+
+Amending changes an agreed total after signature, which is a renegotiation and should look like
+one. A second live order for the same vendor means two POs and two payment flows for one
+relationship, and the `(project_id, seller_org_id)` index forbids it anyway. Refusing says
+something true: *finish or cancel this vendor's order before adding to it.*
+
+The customer who wants those lines now can accept them from a **different** vendor immediately,
+which is what per-vendor scoping buys.
 
 ---
 
@@ -579,7 +602,18 @@ Any code that deletes a project or an organization now fails once orders referen
 failure is intended, but those paths must be converted to soft deletes before anyone tries it.
 Not yet audited — a grep for project/org delete endpoints is the next step.
 
-### 17.5 Smaller, already recorded
+### 17.5 PARKED — a paid order blocks that vendor forever
+
+`uq_active_order_per_project_seller` treats only `cancelled` and `expired` as terminal, so a
+**fully paid** order still counts as live and refuses a second order for the same vendor on that
+project.
+
+Accepted as-is for now. It only surfaces when a customer wants to order from the same vendor twice
+on one project, which is not a flow that exists yet. Whether `paid` / `completed` join the terminal
+set is an order-lifecycle question, not a component-sourcing one — revisit it when re-ordering is
+actually built.
+
+### 17.6 Smaller, already recorded
 
 - The platform vendor stays `pending` when a project's last line ends `failed` with no offers (§5).
 - `hasAcceptedQuote` / `RFQ_CLOSED` returns false for CS, so sharing stays open until checkout.

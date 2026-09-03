@@ -16,7 +16,7 @@ import type { Project, SelectionsResult } from './component-sourcing.types.js';
 export const createComponentSourcingService = (deps: {
   repo: ComponentSourcingRepository;
   quotes: QuoteRepository;
-  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  poPi: Pick<PoPiRepository, 'findActiveVendorOrgIds'>;
 }) => {
   const { repo, quotes, poPi } = deps;
 
@@ -75,24 +75,22 @@ export const createComponentSourcingService = (deps: {
       throw createError(404, 'Project not found');
     }
 
-    // Once a PO is live the accepted quote is committed — changing it would invalidate a document
-    // the vendor has already acted on.
+    // Once a vendor's PO is live their basket is committed, so no line may move into or out of
+    // it. Scoped to that VENDOR, not the project: a PO with vendor A must not freeze the
+    // customer's ability to source the rest of the BOM from vendor B (docs/23 §10).
     //
-    // Project-wide, not per line. docs/23 §10 puts the lock on the LINE, which is right once a
-    // project can source from several vendors: a PO with vendor A must not freeze sourcing from
-    // vendor B. In v1 one accepted vendor means one agreement covering every line, so the two are
-    // equivalent — deferred deliberately, not overlooked.
-    if (await poPi.findActiveByProject(projectId)) {
-      throw createError(
-        409,
-        'A purchase order is active for this project; its quotes are locked',
-        { code: 'PROJECT_LOCKED' },
-      );
-    }
+    // Locked lines are reported in `skipped`, not thrown — 95 lines applying while 5 report is a
+    // better answer than refusing all 100.
+    const lockedVendorOrgIds = await poPi.findActiveVendorOrgIds(projectId);
 
     // Lines that could not be applied are REPORTED, not thrown: rejecting a 100-line accept
     // because one vendor withdrew one line mid-flight would make the grid unusable.
-    return quotes.applyAcceptances({ orgId, projectId, selections: input.selections });
+    return quotes.applyAcceptances({
+      orgId,
+      projectId,
+      selections: input.selections,
+      lockedVendorOrgIds,
+    });
   };
 
   return { createProject, getProject, setSelections };

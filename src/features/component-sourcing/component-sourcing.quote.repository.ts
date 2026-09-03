@@ -85,7 +85,7 @@ const markElecbitsSubmittedIfDone = async (
 };
 
 /** Why one line of an accept could not be applied. */
-export type AcceptSkipReason = 'OFFER_NOT_FORWARDED' | 'LINE_NOT_QUOTED';
+export type AcceptSkipReason = 'OFFER_NOT_FORWARDED' | 'LINE_NOT_QUOTED' | 'LINE_LOCKED';
 
 /**
  * Bring every RFQ recipient on a CS project back in step with what the customer has accepted.
@@ -365,6 +365,9 @@ export const createQuoteRepository = (db: DbClient) => ({
     orgId: string;
     projectId: string;
     selections: { lineId: string; offerId: string | null }[];
+    /** Vendors holding a live agreement — their baskets are committed, so no line may move into
+     *  or out of them. Every other vendor's lines stay editable (docs/23 §10). */
+    lockedVendorOrgIds: string[];
   }): Promise<{
     applied: { lineId: string; selectionId: string | null }[];
     skipped: { lineId: string; reason: AcceptSkipReason }[];
@@ -373,15 +376,54 @@ export const createQuoteRepository = (db: DbClient) => ({
       const applied: { lineId: string; selectionId: string | null }[] = [];
       const skipped: { lineId: string; reason: AcceptSkipReason }[] = [];
 
+      const locked = new Set(ctx.lockedVendorOrgIds);
+
+      // Which vendor currently holds each line, so a line LEAVING a committed basket is refused
+      // as well as one joining it. Read once for the whole batch rather than per line.
+      const held = new Map<string, string>();
+      if (locked.size > 0) {
+        const rows = await tx.orm
+          .select({
+            lineId: bomQuoteLines.bomLineItemId,
+            vendorOrgId: bomQuoteOrgSelections.quotedByOrgId,
+          })
+          .from(bomQuoteLines)
+          .innerJoin(
+            bomQuoteOrgSelections,
+            eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+          )
+          .where(
+            and(
+              eq(bomQuoteLines.orgId, ctx.orgId),
+              inArray(
+                bomQuoteLines.bomLineItemId,
+                ctx.selections.map((sel) => sel.lineId),
+              ),
+            ),
+          );
+        for (const row of rows) held.set(row.lineId, row.vendorOrgId);
+      }
+
       for (const selection of ctx.selections) {
         let selectionId: string | null = null;
+
+        // Leaving a committed basket: changing or clearing a line this vendor already holds would
+        // move a total they have signed a PI against.
+        const current = held.get(selection.lineId);
+        if (current && locked.has(current)) {
+          skipped.push({ lineId: selection.lineId, reason: 'LINE_LOCKED' });
+          continue;
+        }
 
         if (selection.offerId) {
           // The offer must be the one its own org forwarded for this line, and it must be priced.
           // A forwarded offer is priced by construction, but asserting it here means a bad row can
           // never become a commitment.
           const [forwarded] = await tx.orm
-            .select({ id: bomQuoteOrgSelections.id })
+            .select({
+              id: bomQuoteOrgSelections.id,
+              quotedByOrgId: bomQuoteOrgSelections.quotedByOrgId,
+            })
             .from(bomQuoteOrgSelections)
             .innerJoin(
               bomQuoteOffers,
@@ -398,6 +440,12 @@ export const createQuoteRepository = (db: DbClient) => ({
             .limit(1);
           if (!forwarded) {
             skipped.push({ lineId: selection.lineId, reason: 'OFFER_NOT_FORWARDED' });
+            continue;
+          }
+          // Joining a committed basket: adding to a vendor whose order is already live means
+          // amending a signed document. Finish or cancel that agreement first.
+          if (locked.has(forwarded.quotedByOrgId)) {
+            skipped.push({ lineId: selection.lineId, reason: 'LINE_LOCKED' });
             continue;
           }
           selectionId = forwarded.id;

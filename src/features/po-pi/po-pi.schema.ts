@@ -139,6 +139,13 @@ export const poPiAgreementSchema = z
   .openapi('PoPiAgreement');
 export type PoPiAgreement = z.infer<typeof poPiAgreementSchema>;
 
+/** Every agreement on one project, each carrying its own vendor's live quote. Empty when none has
+ *  been raised — a project with no agreements is an ordinary state, not a missing resource. */
+export const poPiAgreementListSchema = z
+  .object({ agreements: z.array(poPiAgreementSchema) })
+  .openapi('PoPiAgreementList');
+export type PoPiAgreementList = z.infer<typeof poPiAgreementListSchema>;
+
 /** One agreement as a LIST row: the handshake state + the project summary + both orgs. */
 export const poPiListItemSchema = z
   .object({

@@ -118,9 +118,6 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of the org'),
       404: errorResponse('Project not found'),
-      409: errorResponse(
-        'A purchase order is active for this project; its quotes are locked (PROJECT_LOCKED)',
-      ),
       default: errorResponse('Unexpected error'),
     },
   });

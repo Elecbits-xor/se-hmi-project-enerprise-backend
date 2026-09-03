@@ -211,7 +211,7 @@ const skippedSelectionSchema = z
   .object({
     lineId: z.string().uuid(),
     // The offer was never forwarded by the org that owns it, or the line has no quote at all.
-    reason: z.enum(['OFFER_NOT_FORWARDED', 'LINE_NOT_QUOTED']),
+    reason: z.enum(['OFFER_NOT_FORWARDED', 'LINE_NOT_QUOTED', 'LINE_LOCKED']),
   })
   .openapi('SkippedSelection');
 

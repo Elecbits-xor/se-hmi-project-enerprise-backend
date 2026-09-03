@@ -13,6 +13,7 @@ import type {
   IssuePoInput,
   PiResponseInput,
   PoPiAgreement,
+  PoPiAgreementList,
   PoPiList,
   PoPiListQuery,
   PoResponseInput,
@@ -146,18 +147,27 @@ export const createPoPiService = (deps: {
     return render(ctx.orgId, projectId, vendorOrgId, kind);
   };
 
-  /** The project's current PO/PI agreement (customer view). 404 if none has ever been raised. */
+  /** Every PO/PI agreement on a project (customer view), each with its own vendor's live quote.
+   *
+   *  Empty rather than 404 when none has been raised: a component-sourcing project carries one
+   *  agreement per vendor the customer accepted from, so "has this project got an agreement" is a
+   *  count, and a collection with no members is an ordinary state rather than a missing resource. */
   const getForCustomer = async (
     orgId: string,
     projectId: string,
-  ): Promise<PoPiAgreement> => {
+  ): Promise<PoPiAgreementList> => {
     const kind = await resolveCustomerProject(orgId, projectId);
-    const row = await repo.findLatestRenderableByProject(orgId, projectId);
-    if (!row) throw createError(404, 'No PO/PI for this project');
-    return toPoPiAgreement(
-      row,
-      await quoteForVendor(orgId, projectId, row.vendorOrgId, kind),
+    const rows = await repo.findRenderableByProject(orgId, projectId);
+    // One quote read per agreement — each names a different vendor, so they cannot share a query.
+    const agreements = await Promise.all(
+      rows.map(async (row) =>
+        toPoPiAgreement(
+          row,
+          await quoteForVendor(orgId, projectId, row.vendorOrgId, kind),
+        ),
+      ),
     );
+    return { agreements };
   };
 
   /** Customer accepts or rejects the PI. Accept → `pi_accepted` (deal set, checkout enabled);
