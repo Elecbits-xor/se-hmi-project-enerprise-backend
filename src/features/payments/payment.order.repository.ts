@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   orderInstallments,
   orderItems,
+  organizations,
   orders,
   type OrderInstallmentRow,
   type OrderItemRow,
@@ -157,18 +158,17 @@ export const createOrderRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** Any live order on a project, regardless of seller.
-   *
-   *  TODO(v2 step 7): the payments summary still reads THE order for a project, which returns an
-   *  arbitrary one once a project is sourced from several vendors. It becomes a summary per
-   *  vendor — docs/23 §17. */
-  findActiveByProject: async (
+  /** EVERY live order on a project, with the seller's name — one per vendor the customer has
+   *  checked out with. The payments summary used to read a single one, which returned an
+   *  arbitrary vendor's order once a project could be bought from several (docs/23 §17). */
+  listActiveByProject: async (
     orgId: string,
     projectId: string,
-  ): Promise<OrderRow | undefined> => {
+  ): Promise<{ order: OrderRow; vendorOrg: { id: string; name: string } }[]> => {
     const rows = await db.orm
-      .select()
+      .select({ order: orders, vendorName: organizations.name })
       .from(orders)
+      .innerJoin(organizations, eq(organizations.id, orders.sellerOrgId))
       .where(
         and(
           eq(orders.orgId, orgId),
@@ -176,8 +176,11 @@ export const createOrderRepository = (db: DbClient) => ({
           notInArray(orders.status, ['cancelled', 'expired']),
         ),
       )
-      .limit(1);
-    return rows[0];
+      .orderBy(asc(orders.createdAt));
+    return rows.map((r) => ({
+      order: r.order,
+      vendorOrg: { id: r.order.sellerOrgId, name: r.vendorName },
+    }));
   },
 
   /**

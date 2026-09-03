@@ -583,11 +583,20 @@ The offer lookup filters on the vendor, so a foreign offer is simply not found a
 `CHECKOUT_OFFER_NOT_FOUND`. Enforced by the query rather than a comparison the next writer could
 omit.
 
-### What is still project-wide
+### The payments summary is grouped by vendor too
 
-`GET /payments/project/:projectId` still reads *the* order for a project and returns an arbitrary
-one when there are several. It is a reporting path, not a payment path, and becomes a summary per
-vendor in step 7 — marked with a TODO rather than half-changed here.
+`GET /payments/project/:projectId` returned one order plus a `hasOrder` flag, which meant an
+arbitrary vendor's order once a project could be bought from several. It now returns:
+
+```jsonc
+{ "projectId": "…",
+  "orders": [ { "vendorOrg": {…}, "order": {…}, "installments": [], "payments": [] } ],
+  "receipts": [ … ] }
+```
+
+`hasOrder` is gone — it is `orders.length > 0`. **Receipts stay project-wide**, deliberately: they
+span the whole history, including orders from vendors with nothing live now, so grouping them under
+a current vendor would hide them.
 
 ---
 
