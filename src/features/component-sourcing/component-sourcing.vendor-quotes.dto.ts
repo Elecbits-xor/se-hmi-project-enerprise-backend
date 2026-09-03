@@ -1,8 +1,11 @@
 import type {
   QuotableLineRow,
   VendorOfferRow,
-} from './component-sourcing.quotes.repository.js';
-import type { CsQuotableLine, CsQuoteOffer } from './component-sourcing.quotes.schema.js';
+} from './component-sourcing.vendor-quotes.repository.js';
+import type {
+  CsQuotableLine,
+  CsQuoteOffer,
+} from './component-sourcing.vendor-quotes.schema.js';
 
 /**
  * Row -> response mappers for vendor-side CS quotes. Pure: no repository, no logger, no await.

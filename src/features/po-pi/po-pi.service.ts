@@ -4,7 +4,7 @@ import type { BillingRepository } from '../billing/billing.repository.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
-import type { AcceptedOfferResolver } from './po-pi.quote-source.js';
+import type { AcceptedQuoteResolver } from './po-pi.quote-source.js';
 import type { PoPiRepository } from './po-pi.repository.js';
 import { poPiActiveConflictReason } from './po-pi.util.js';
 import type {
@@ -28,7 +28,7 @@ export const createPoPiService = (deps: {
   repo: PoPiRepository;
   projects: ProjectsRepository;
   /** Per-kind accepted-offer resolvers (total over ProjectType; `null` = kind not supported). */
-  acceptedOffer: Record<ProjectType, AcceptedOfferResolver | null>;
+  acceptedOffer: Record<ProjectType, AcceptedQuoteResolver | null>;
   billing: Pick<BillingRepository, 'findBillingProfile' | 'findShippingAddress'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
 }) => {
@@ -51,30 +51,21 @@ export const createPoPiService = (deps: {
     return project.type;
   };
 
-  /** The project's currently-accepted offer as a light view, read LIVE from the quote sheet
-   *  (never copied onto the agreement). Null when nothing is accepted or the kind is unsupported.
-   *  Dispatched through the resolver registry — no per-kind branching here. */
-  const resolveQuote = async (
-    customerOrgId: string,
-    projectId: string,
-    kind: ProjectType,
-  ): Promise<AcceptedQuoteView | null> => {
-    const resolver = acceptedOffer[kind];
-    return resolver ? resolver(customerOrgId, projectId) : null;
-  };
-
-  /** The live quote to show on an agreement — but ONLY if the project's currently-accepted offer
-   *  is still this agreement's vendor. A terminal (rejected) agreement can outlive its acceptance
-   *  (the customer moved to another vendor), so blindly attaching "whatever is accepted now" would
-   *  render vendor A's rejected agreement with vendor B's price. Null when it no longer matches. */
+  /** THIS VENDOR's accepted quote as a light view, read LIVE from the quote tables (never copied
+   *  onto the agreement, so it always reflects what is currently accepted). Null when the vendor
+   *  holds nothing accepted, or the kind is unsupported.
+   *
+   *  Asking per vendor rather than asking and then filtering is what lets a project have several
+   *  accepted vendors at once, and is also what stops a terminal agreement rendering with a rival
+   *  vendor's price. Dispatched through the resolver registry — no per-kind branching here. */
   const quoteForVendor = async (
     customerOrgId: string,
     projectId: string,
     vendorOrgId: string,
     kind: ProjectType,
   ): Promise<AcceptedQuoteView | null> => {
-    const quote = await resolveQuote(customerOrgId, projectId, kind);
-    return quote && quote.vendorOrgId === vendorOrgId ? quote : null;
+    const resolver = acceptedOffer[kind];
+    return resolver ? resolver.forVendor(customerOrgId, projectId, vendorOrgId) : null;
   };
 
   /** Re-read the agreement (with vendor name) + the matching live quote and shape the response —
@@ -95,8 +86,12 @@ export const createPoPiService = (deps: {
 
   // --- Customer side --------------------------------------------------------
 
-  /** Issue the PO for a project — auto-generated from the currently-accepted offer, to that
-   *  offer's vendor. Requires an accepted offer and no other active agreement. */
+  /** Issue the PO for a project — auto-generated from the accepted quote, to that quote's vendor.
+   *  Requires an accepted quote and no other active agreement.
+   *
+   *  The caller NAMES the vendor; it is never inferred from whatever is accepted at that instant.
+   *  Inferring it silently raises a formal PO to a vendor the customer may not have chosen if
+   *  their acceptance changed since the page loaded (docs/23 §14). */
   const issuePo = async (
     ctx: { orgId: string; membershipId: string },
     projectId: string,
@@ -104,11 +99,16 @@ export const createPoPiService = (deps: {
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
 
-    const quote = await resolveQuote(ctx.orgId, projectId, kind);
+    // Validating the named vendor and reading its quote are the same query: a vendor with nothing
+    // accepted resolves to null, which is exactly the case to refuse.
+    const { vendorOrgId } = input;
+    const quote = await quoteForVendor(ctx.orgId, projectId, vendorOrgId, kind);
     if (!quote) {
-      throw createError(409, 'This project has no accepted quote to raise a PO against', {
-        code: 'PO_PI_NO_ACCEPTED_QUOTE',
-      });
+      throw createError(
+        409,
+        'This vendor has no accepted quote on this project to raise a PO against',
+        { code: 'PO_PI_NO_ACCEPTED_QUOTE' },
+      );
     }
 
     // Single active agreement per project — a PO can't be raised while one is in flight. The
@@ -135,7 +135,7 @@ export const createPoPiService = (deps: {
     await repo.issuePo({
       projectId,
       customerOrgId: ctx.orgId,
-      vendorOrgId: quote.vendorOrgId,
+      vendorOrgId,
       membershipId: ctx.membershipId,
       billingSnapshot: { ...profile },
       shippingSnapshot: { ...shipping },
@@ -143,7 +143,7 @@ export const createPoPiService = (deps: {
       buyerTaxId: profile.taxId ?? null,
       buyerTaxIdType: profile.taxIdType ?? null,
     });
-    return render(ctx.orgId, projectId, quote.vendorOrgId, kind);
+    return render(ctx.orgId, projectId, vendorOrgId, kind);
   };
 
   /** The project's current PO/PI agreement (customer view). 404 if none has ever been raised. */
@@ -174,8 +174,8 @@ export const createPoPiService = (deps: {
     if (input.action === 'accept') {
       // Defended: the project's accepted offer must still be this vendor's (can't normally change
       // — un-select is locked — but the render is live, so verify rather than trust).
-      const quote = await resolveQuote(ctx.orgId, projectId, kind);
-      if (!quote || quote.vendorOrgId !== active.vendorOrgId) {
+      const quote = await quoteForVendor(ctx.orgId, projectId, active.vendorOrgId, kind);
+      if (!quote) {
         throw createError(409, 'The accepted offer for this project has changed', {
           code: 'PO_PI_OFFER_CHANGED',
         });

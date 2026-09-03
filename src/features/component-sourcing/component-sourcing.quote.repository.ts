@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -135,6 +135,58 @@ const syncAcceptedRecipients = async (tx: DbClient, projectId: string): Promise<
 };
 
 export const createQuoteRepository = (db: DbClient) => ({
+  /**
+   * What one vendor's ACCEPTED lines on a project come to — the figure a PO is raised against.
+   *
+   * Component sourcing has no single accepted offer, so this is a sum over the lines whose
+   * acceptance points at that vendor's forward.
+   *
+   * Returns one row PER CURRENCY, never a single total. Summing across currencies is meaningless,
+   * so the shape makes it impossible rather than leaving it to the caller to remember: an empty
+   * array means nothing is accepted, one row is the normal case, and more than one is a
+   * mixed-currency acceptance the caller must refuse (docs/23 §15, §17).
+   */
+  findAcceptedTotalForVendor: async (
+    customerOrgId: string,
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<{ currency: string; total: string; lineCount: number }[]> => {
+    const rows = await db.orm
+      .select({
+        currency: bomQuoteOffers.currency,
+        // unit_price x the qty actually priced — the same basis the grid and the auto-forward
+        // use, so a PO total can never disagree with the cell the customer accepted.
+        amount: sql<string>`sum(${bomQuoteOffers.unitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}))`,
+        lineCount: count(),
+      })
+      .from(bomLineItems)
+      .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
+      .innerJoin(
+        bomQuoteOrgSelections,
+        eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        bomQuoteOffers,
+        eq(bomQuoteOffers.id, bomQuoteOrgSelections.selectedOfferId),
+      )
+      .where(
+        and(
+          eq(bomLineItems.projectId, projectId),
+          eq(bomQuoteLines.orgId, customerOrgId),
+          eq(bomQuoteOrgSelections.quotedByOrgId, vendorOrgId),
+        ),
+      )
+      // Grouped by currency so a mixed-currency acceptance is VISIBLE to the caller as more than
+      // one row, instead of being silently summed across currencies into a meaningless number.
+      .groupBy(bomQuoteOffers.currency);
+
+    return rows.map((r) => ({
+      currency: r.currency ?? '',
+      total: Number(r.amount).toFixed(2),
+      lineCount: r.lineCount,
+    }));
+  },
+
   /**
    * Freeze (or re-freeze) the quote for one BOM line, and forward elecbits' best offer for it.
    * Idempotent: this run's own API offers are cleared first, so a retry never stacks duplicate

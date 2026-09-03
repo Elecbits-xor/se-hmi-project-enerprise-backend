@@ -1,15 +1,16 @@
 import createError from 'http-errors';
+import { DEFAULT_OFFER_CURRENCY } from '../../shared/constants/constants.js';
 import type { Logger } from 'pino';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   orderQuantityOf,
   toCsQuotableLine,
   toCsQuoteOffer,
-} from './component-sourcing.quotes.dto.js';
+} from './component-sourcing.vendor-quotes.dto.js';
 import type {
-  CsQuotesRepository,
+  CsVendorQuotesRepository,
   QuotableLineRow,
-} from './component-sourcing.quotes.repository.js';
+} from './component-sourcing.vendor-quotes.repository.js';
 import type {
   AddCsQuotesInput,
   AddCsQuotesResult,
@@ -18,7 +19,7 @@ import type {
   SetCsForwardedOffersInput,
   SetCsForwardedOffersResult,
   UpdateCsQuoteInput,
-} from './component-sourcing.quotes.schema.js';
+} from './component-sourcing.vendor-quotes.schema.js';
 
 /**
  * Vendor-side component-sourcing quoting: a vendor prices a customer's BOM line by line, its
@@ -30,7 +31,7 @@ import type {
  */
 
 interface Deps {
-  repo: CsQuotesRepository;
+  repo: CsVendorQuotesRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   log: Logger;
 }
@@ -39,7 +40,7 @@ interface Deps {
  *  not reject the other ninety-nine, or a vendor can never revise a partly-accepted BOM. */
 type Skipped = AddCsQuotesResult['skipped'][number];
 
-export const createCsQuotesService = (deps: Deps) => {
+export const createCsVendorQuotesService = (deps: Deps) => {
   const { repo, rfq, log } = deps;
 
   /**
@@ -85,6 +86,54 @@ export const createCsQuotesService = (deps: Deps) => {
     return { lines, offersByLine };
   };
 
+  /**
+   * A vendor's offers on one project must share ONE currency.
+   *
+   * The comparison grid puts every vendor's price on the same line, and a PO is raised per
+   * (project, vendor) — so a vendor contradicting itself across currencies produces a basket with
+   * no honest total, which PO/PI can then only refuse (docs/23 §16). Holding it here means the
+   * mixed state is never created, rather than discovered later by a customer who cannot tell which
+   * lines to fix.
+   *
+   * NOT applied per project: two different vendors may quote in two different currencies, because
+   * each gets its own PO, its own order and its own total.
+   */
+  const assertCurrencyConsistent = async (ctx: {
+    vendorOrgId: string;
+    projectId: string;
+    currency: string;
+    /** Lines this write replaces — their existing currency does not constrain the new one. */
+    replacingLineIds: string[];
+  }): Promise<void> => {
+    // The platform vendor's prices come from distributors that quote USD, and enrichment writes
+    // those offers without passing through here — so pin it rather than let a hand-entered offer
+    // create a mix the worker would then complete.
+    if (
+      ctx.currency !== DEFAULT_OFFER_CURRENCY &&
+      (await repo.isPlatformVendor(ctx.vendorOrgId))
+    ) {
+      throw createError(
+        409,
+        `The platform vendor quotes in ${DEFAULT_OFFER_CURRENCY} only`,
+        { code: 'VENDOR_CURRENCY_MISMATCH' },
+      );
+    }
+
+    const existing = await repo.findOfferCurrencies(
+      ctx.projectId,
+      ctx.vendorOrgId,
+      ctx.replacingLineIds,
+    );
+    const clash = existing.find((c) => c !== ctx.currency);
+    if (clash) {
+      throw createError(
+        409,
+        `This project is already quoted in ${clash}; a vendor cannot mix currencies on one project`,
+        { code: 'VENDOR_CURRENCY_MISMATCH' },
+      );
+    }
+  };
+
   /** The vendor's quoting grid: every line it may price, with its own offers only. */
   const listQuotesAsVendor = async (ctx: {
     vendorOrgId: string;
@@ -118,7 +167,8 @@ export const createCsQuotesService = (deps: Deps) => {
     const lineById = new Map(lines.map((l) => [l.lineId, l]));
 
     const skipped: Skipped[] = [];
-    const entries: Parameters<CsQuotesRepository['upsertOwnOffers']>[0]['entries'] = [];
+    const entries: Parameters<CsVendorQuotesRepository['upsertOwnOffers']>[0]['entries'] =
+      [];
 
     for (const quote of input.quotes) {
       const line = lineById.get(quote.lineId);
@@ -140,6 +190,22 @@ export const createCsQuotesService = (deps: Deps) => {
       // Nothing writable. Not an error — the report is the answer.
       return { offers: [], skipped };
     }
+
+    // A property of the whole request, not of individual lines — so it throws rather than joining
+    // `skipped`. Checked on the entries that will actually be written, after the accept-lock
+    // filter above.
+    const currencies = new Set(entries.map((e) => e.currency));
+    if (currencies.size > 1) {
+      throw createError(400, 'All quotes in one request must share a currency', {
+        code: 'QUOTE_CURRENCY_MIXED',
+      });
+    }
+    await assertCurrencyConsistent({
+      vendorOrgId: ctx.vendorOrgId,
+      projectId: ctx.projectId,
+      currency: entries[0].currency,
+      replacingLineIds: entries.map((e) => e.lineId),
+    });
 
     const offerIds = await repo.upsertOwnOffers({
       vendorOrgId: ctx.vendorOrgId,
@@ -204,6 +270,13 @@ export const createCsQuotesService = (deps: Deps) => {
         },
       );
     }
+
+    await assertCurrencyConsistent({
+      vendorOrgId: ctx.vendorOrgId,
+      projectId: ctx.projectId,
+      currency: input.currency,
+      replacingLineIds: [offer.lineId],
+    });
 
     await repo.updateOffer(ctx.offerId, ctx.vendorOrgId, {
       ...input,
@@ -323,4 +396,4 @@ export const createCsQuotesService = (deps: Deps) => {
   };
 };
 
-export type CsQuotesService = ReturnType<typeof createCsQuotesService>;
+export type CsVendorQuotesService = ReturnType<typeof createCsVendorQuotesService>;

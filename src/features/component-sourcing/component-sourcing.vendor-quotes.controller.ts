@@ -3,19 +3,19 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import { createCsQuotesRepository } from './component-sourcing.quotes.repository.js';
-import { createCsQuotesService } from './component-sourcing.quotes.service.js';
+import { createCsVendorQuotesRepository } from './component-sourcing.vendor-quotes.repository.js';
+import { createCsVendorQuotesService } from './component-sourcing.vendor-quotes.service.js';
 import type {
   AddCsQuotesInput,
   SetCsForwardedOffersInput,
   UpdateCsQuoteInput,
-} from './component-sourcing.quotes.schema.js';
+} from './component-sourcing.vendor-quotes.schema.js';
 
 /** Composition root: the quoting service with a request-scoped repository + logger, and the RFQ
  *  service that gates vendor access and carries the submitted/pending status. */
 const service = (req: Request) =>
-  createCsQuotesService({
-    repo: createCsQuotesRepository(req.db),
+  createCsVendorQuotesService({
+    repo: createCsVendorQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     log: req.log,
   });
@@ -25,7 +25,7 @@ const service = (req: Request) =>
  * /vendor/orgs/:orgId/component-sourcing. The vendor org is the caller's own (`loadMembership`
  * resolved it); the customer org is derived from the project by the RFQ gate.
  */
-export const csQuotesController = {
+export const csVendorQuotesController = {
   /** The vendor's quoting grid for a project — its own offers only. Any vendor member may read. */
   listQuotesAsVendor: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No vendor membership');

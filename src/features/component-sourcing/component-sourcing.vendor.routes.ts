@@ -2,12 +2,12 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
-import { csQuotesController } from './component-sourcing.quotes.controller.js';
+import { csVendorQuotesController } from './component-sourcing.vendor-quotes.controller.js';
 import {
   addCsQuotesSchema,
   setCsForwardedOffersSchema,
   updateCsQuoteSchema,
-} from './component-sourcing.quotes.schema.js';
+} from './component-sourcing.vendor-quotes.schema.js';
 
 /**
  * Component-sourcing quote routes for the VENDOR portal — mounted at
@@ -29,13 +29,13 @@ vendorComponentSourcingRoutes.use(authenticate, loadMembership);
 
 vendorComponentSourcingRoutes.get(
   '/projects/:projectId/quotes',
-  csQuotesController.listQuotesAsVendor,
+  csVendorQuotesController.listQuotesAsVendor,
 );
 
 vendorComponentSourcingRoutes.post(
   '/projects/:projectId/quotes',
   validateBody(addCsQuotesSchema),
-  csQuotesController.addQuotesAsVendor,
+  csVendorQuotesController.addQuotesAsVendor,
 );
 
 // What the customer sees is an org decision, not an individual quoter's — gate to owner.
@@ -44,12 +44,12 @@ vendorComponentSourcingRoutes.put(
   '/projects/:projectId/quotes/selection',
   requireRole('owner'),
   validateBody(setCsForwardedOffersSchema),
-  csQuotesController.setForwardedOffersAsVendor,
+  csVendorQuotesController.setForwardedOffersAsVendor,
 );
 
 // Modify one offer — no requireRole; the service allows the author, or an org owner.
 vendorComponentSourcingRoutes.put(
   '/projects/:projectId/quotes/:offerId',
   validateBody(updateCsQuoteSchema),
-  csQuotesController.updateQuoteAsVendor,
+  csVendorQuotesController.updateQuoteAsVendor,
 );

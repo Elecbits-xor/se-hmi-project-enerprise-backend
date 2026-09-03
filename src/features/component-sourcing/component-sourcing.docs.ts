@@ -9,7 +9,7 @@ import {
   setCsForwardedOffersResultSchema,
   setCsForwardedOffersSchema,
   updateCsQuoteSchema,
-} from './component-sourcing.quotes.schema.js';
+} from './component-sourcing.vendor-quotes.schema.js';
 import {
   createProjectSchema,
   projectSchema,
@@ -165,10 +165,15 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
         'Offers written, with any skipped lines',
         addCsQuotesResultSchema,
       ),
-      400: errorResponse('Invalid id or request body'),
+      400: errorResponse(
+        'Invalid id or body, or the quotes mix currencies (QUOTE_CURRENCY_MIXED)',
+      ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a vendor member of the org'),
       404: errorResponse('Project not found or not shared with this vendor'),
+      409: errorResponse(
+        "The currency differs from this vendor's other quotes on the project (VENDOR_CURRENCY_MISMATCH)",
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -206,7 +211,10 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not the offer author, and not an org owner'),
       404: errorResponse('Project or offer not found'),
-      409: errorResponse('The customer has accepted this quote; it is locked'),
+      409: errorResponse(
+        'The customer has accepted this quote (OFFER_ACCEPTED), or the currency differs from this ' +
+          "vendor's other quotes on the project (VENDOR_CURRENCY_MISMATCH)",
+      ),
       default: errorResponse('Unexpected error'),
     },
   });

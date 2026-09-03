@@ -20,6 +20,11 @@ import { z } from '../../shared/zod.js';
  *  of supply + buyer tax id are derived from the chosen billing profile, not passed in. */
 export const issuePoSchema = z
   .object({
+    // WHICH vendor this PO is raised to. Required, and validated against the project's accepted
+    // quotes — never inferred from "whoever is accepted right now". Inferring it means a customer
+    // whose acceptance changed since the page loaded gets a formal PO to a vendor they did not
+    // choose, silently. Naming it turns that into a 409 (docs/23 §14).
+    vendorOrgId: z.string().uuid(),
     billingProfileId: z.string().uuid(),
     shippingAddressId: z.string().uuid(),
   })
@@ -71,7 +76,11 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
  *  passed through untyped. */
 export const acceptedQuoteViewSchema = z
   .object({
-    offerId: z.string().uuid(),
+    // The single offer behind this quote — NULL when the quote is not one offer. Fabrication
+    // and assembly accept one offer per project, so it is always set for them; component
+    // sourcing accepts per BOM line, so a vendor's quote is N accepted lines summed and there
+    // is no one id to name (docs/23 §14).
+    offerId: z.string().uuid().nullable(),
     vendorOrgId: z.string().uuid(),
     currency: z.string(),
     subtotalAmount: z.number(), // major units, the offer's currency (before GST)

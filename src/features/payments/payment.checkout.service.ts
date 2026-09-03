@@ -121,10 +121,16 @@ export const createCheckoutService = (deps: {
       throw createError(404, 'Project not found');
     }
 
-    // A project can have only one LIVE order — reject a duplicate checkout with a clean
-    // 409 that carries the existing order's actual status (awaiting_payment / partially_paid
-    // / paid / …) so the client can act on it. The DB's uq_active_order_per_project index is
-    // the backstop against the race.
+    // Reject a duplicate checkout with a clean 409 that carries the existing order's actual
+    // status (awaiting_payment / partially_paid / paid / …) so the client can act on it.
+    //
+    // TODO(v2 step 5): this guard is PROJECT-wide, but the index behind it is now
+    // `uq_active_order_per_project_seller` — one live order per (project, VENDOR). The guard is
+    // therefore stricter than the constraint it backstops: once component sourcing can check
+    // out, a second vendor's order would be refused here while the database would accept it.
+    // Not reachable yet (CS cannot check out, and fab/assembly have one vendor per project), so
+    // it is left project-wide until checkout takes a `vendorOrgId` and can pass one — see
+    // docs/23 §17.
     const activeOrder = await orderRepo.findActiveByProject(ctx.orgId, input.projectId);
     if (activeOrder) {
       throw createError(
@@ -199,7 +205,11 @@ export const createCheckoutService = (deps: {
       items,
       order: {
         orgId: ctx.orgId,
-        projectId: input.projectId ?? null,
+        projectId: input.projectId,
+        // The seller is the vendor on the agreement the gate above just required — the org
+        // behind the `sellerTaxId` copied a few lines down. Always present: no agreement, no
+        // checkout.
+        sellerOrgId: agreement.vendorOrgId,
         status: 'awaiting_payment',
         currency: DEFAULT_PAYMENT_CURRENCY,
         subtotalAmount: subtotal,

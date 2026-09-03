@@ -278,3 +278,313 @@ the wrong supplier. An empty cell the customer can see and act on beats a confid
 
 Offers forward in their source currency; the customer compares currencies with their own
 judgement. That is the same posture fab takes with JLCPCB prices in USD.
+
+---
+
+## 13. Orders outrank what they reference: deletion becomes soft
+
+`orders` now carries two `NOT NULL` foreign keys, both `ON DELETE RESTRICT`:
+
+```
+orders.project_id     -> projects(id)        RESTRICT
+orders.seller_org_id  -> organizations(id)   RESTRICT
+```
+
+`project_id` was `SET NULL` before. That is incompatible with `NOT NULL`, and it was the wrong
+posture anyway: an order is a financial record and outranks the project it bills for. Silently
+orphaning it — leaving a paid order that can no longer say what it was for — is worse than
+refusing the delete.
+
+### The rule this sets, from here on
+
+> **Anything an order references is soft-deleted, never hard-deleted.**
+
+A project or an organization with orders against it cannot be removed from the database. If the
+customer or the frontend wants it gone, that is a **status change** — archived, deactivated,
+hidden — not a `DELETE`. The row stays so the order can still explain itself.
+
+This is not a limitation to work around by clearing orders first. Deleting orders to permit a
+project delete destroys the audit trail the constraint exists to protect. If a project must
+disappear from every screen, it disappears from the *reads*.
+
+### Why `RESTRICT` rather than a convention
+
+The same reasoning as the composite tenant FK in §2: an invariant the database enforces cannot be
+forgotten by the next person writing a cleanup script. A convention that orders must be preserved
+survives exactly as long as everyone remembers it.
+
+**What it costs:** any existing delete path for projects or orgs will now fail once orders exist
+against them. That failure is the feature — but it means those paths need converting to soft
+deletes before a project with orders is ever deleted in anger.
+
+### Why the index had to change with it
+
+```sql
+-- was: UNIQUE (project_id)              WHERE status NOT IN ('cancelled','expired')
+-- now: UNIQUE (project_id, seller_org_id) WHERE status NOT IN ('cancelled','expired')
+```
+
+Component sourcing buys one project from several vendors at once, so "one live order per project"
+is the wrong invariant — it would permit only the first vendor. The correct one is **one live
+order per (project, vendor)**.
+
+Worth knowing: the old index had **never fired**. Every order predating this change had
+`project_id = NULL`, and Postgres treats NULLs as distinct, so the constraint matched nothing.
+Making `project_id` NOT NULL is what turns it into a real invariant rather than a no-op.
+
+Fabrication and assembly are unaffected in behaviour: one accepted vendor means one seller, so the
+pair permits exactly the single live order the project-only key was intended to.
+
+---
+
+## 14. The accepted quote is asked FOR a vendor, not asked and then filtered
+
+The PO/PI flow used to resolve "the" accepted quote for a project and let callers check the vendor
+afterwards:
+
+```ts
+const quote = await resolveQuote(orgId, projectId, kind);
+return quote && quote.vendorOrgId === vendorOrgId ? quote : null;   // discover, then filter
+```
+
+That holds only while a project has exactly one acceptance. Component sourcing accepts per BOM
+line, so several vendors can be accepted at once and **"the" accepted quote does not exist**. The
+vendor has to be an input, not something read off the answer.
+
+### The contract
+
+```ts
+interface AcceptedQuoteResolver {
+  forVendor(customerOrgId, projectId, vendorOrgId): Promise<AcceptedQuoteView | null>;
+}
+```
+
+One method, because **the caller always names the vendor** — so "does this vendor hold an accepted
+quote" and "what is it" are the same question and the same query. A vendor with nothing accepted
+resolves to `null`, which is exactly the case to refuse.
+
+Both single-acceptance kinds share one implementation (`singleAcceptance`), so their behaviour is
+identical to before: the offer counts only for the vendor that authored it, and the accepted set is
+that vendor or nobody. **This was done while only fab and assembly implemented it**, deliberately —
+the shape settles against two known-good cases before component sourcing is added to it (v2 step 3).
+
+### `AcceptedQuoteView.offerId` is now nullable
+
+Fabrication and assembly accept one offer, so the id is a real handle. A component-sourcing vendor's
+quote is **N accepted lines summed** — there is no one offer to name, and any id we picked would be
+one of twenty-two chosen arbitrarily.
+
+Nothing is stored: `quote` is resolved live on every read from the quote tables and deliberately
+never copied onto `po_pi_agreements`, so it always reflects what is *currently* accepted. That is
+also why it was already nullable at the top level — a terminal agreement can outlive its acceptance.
+So this change costs no migration; it is a response-contract change on the eight PO/PI endpoints
+that return an agreement.
+
+`costBreakdown` has the same problem and the same answer: it is shaped by fabrication's fixed cost
+parameters, and a per-line basket does not reduce to them. It will be null for component sourcing.
+
+### `issuePo` requires `vendorOrgId`
+
+`POST /po/projects/:projectId` now takes `vendorOrgId` as a **required** field, for every project
+kind. It is validated against the project's accepted quotes and never inferred.
+
+**This fixes a live bug in fabrication and assembly, independent of component sourcing.** Inferring
+the vendor meant `issuePo` raised a PO to whoever happened to be accepted at that instant — so a
+customer whose acceptance changed since the page loaded got a formal PO to a vendor they did not
+choose, with no error. Naming it turns that into a `409`.
+
+An optional-with-fallback variant was rejected: it keeps that bug alive on the path that omits the
+field, and leaves two code paths where the point of the change was to have one.
+
+The alternative considered — auto-pick when exactly one vendor is accepted, `409` when several —
+was dropped for the same reason. It also required a second resolver method (`acceptedVendors`) and
+an error code (`PO_PI_VENDOR_REQUIRED`) that exist only to describe an ambiguity the caller could
+simply have resolved.
+
+---
+
+## 15. What a component-sourcing quote is worth to PO/PI
+
+A fabrication quote is one offer with a stored total. A component-sourcing quote is **N accepted
+BOM lines summed**, so the resolver computes it:
+
+```sql
+sum(unit_price * coalesce(adjusted_qty, quantity))
+  FROM the lines whose accepted_org_selection_id belongs to this vendor
+```
+
+That is the same basis the grid and the auto-forward use (§3), so a PO total can never disagree
+with the cells the customer accepted.
+
+### Mixed currency is refused, not converted
+
+The query groups by currency, so an acceptance spanning two currencies comes back as more than one
+row and the resolver returns `null` — surfacing as `PO_PI_NO_ACCEPTED_QUOTE`.
+
+Reachable, if unusual: the platform vendor forwards USD from distributors while a partner vendor
+may quote INR, and the schema permits either per entry.
+
+**A PO is a signed commitment.** An absent total the customer has to resolve beats a confident one
+computed on the hardcoded rate in `FX_RATES_TO_INR` — the same posture §12 takes for the
+auto-forward.
+
+Worth naming the tension: **CS checkout already converts** when it builds order items. So the two
+disagree about whether mixed currency is acceptable. The honest resolution is that checkout's
+conversion is the thing to revisit, not that PO/PI should copy it — a total is a commitment, an
+order line is a charge, and the charge should not be quietly denominated on a stale constant
+either.
+
+### The fields that cannot be filled
+
+| field | value | why |
+| --- | --- | --- |
+| `offerId` | `null` | no single offer — see §14 |
+| `subtotalAmount` | same as `totalAmount` | component sourcing has no tax pass yet (checkout snapshots `taxRateBps: 0`), so a distinct subtotal would be invented |
+| `costBreakdown` | `null` | fabrication's fixed parameters (pcbCost / freight / margin) have no meaning for a per-line basket |
+
+### Consequence
+
+`RESOLVER_FACTORIES` now has **no `null` entries**, so `PO_PI_UNSUPPORTED_KIND` no longer fires for
+component sourcing. The `null` case stays in the type for the next project kind added — which
+cannot compile until someone has considered it.
+
+---
+
+## 16. One currency per VENDOR per project
+
+> A vendor's offers on one project must share a single currency. Two different vendors on the same
+> project may use two different currencies.
+
+Per vendor, not per project, because that is the granularity everything downstream already uses:
+PO/PI is per `(project, vendor)` and orders are per `(project, seller_org_id)`. So each vendor's
+basket has its own total, its own PO and its own order — and they never need to be added together.
+
+```
+elecbits  → USD (distributor-sourced)  → its own PO, its own order
+Vendor B  → INR (local supplier)       → its own PO, its own order
+```
+
+### Why the rule exists
+
+A vendor contradicting itself across currencies produces a basket with no honest total. PO/PI can
+then only refuse it (§15), which is **late**: the customer has already accepted lines and is told
+they cannot raise a PO, with nothing indicating which lines to change.
+
+Holding it at write time means the mixed state is never created.
+
+### Where it is enforced
+
+`POST /quotes` and `PUT /quotes/:offerId`:
+
+- all quotes in one request share a currency → else `400 QUOTE_CURRENCY_MIXED`
+- that currency matches the vendor's other offers on the project → else `409 VENDOR_CURRENCY_MISMATCH`
+
+Both **throw** rather than joining `skipped[]`: it is a property of the whole request, not of
+individual lines, so reporting it per line would misdescribe it.
+
+The check runs **after** the accept-lock filter, so it only considers lines that will actually be
+written.
+
+### Changing currency is possible, without a special case
+
+The existing-currency lookup ignores the lines the request is replacing. So re-pricing every line
+in one call leaves nothing to conflict with and the currency changes cleanly, while a partial
+re-price in a new currency still conflicts. The exclusion does the work; no "is this a change?"
+branch exists.
+
+### The platform vendor is pinned to USD
+
+Its prices come from distributors that quote USD, and **enrichment writes those offers without
+passing through the guard**. Without a pin, an elecbits member could hand-enter INR before the
+worker reaches the project, and the worker would then complete the mix itself — creating exactly
+the state the rule forbids, through a path the rule does not cover.
+
+One lookup per write (`isPlatformVendor`) closes it. Note this is a consequence of *where its
+prices come from*, not a privilege: any vendor whose offers are API-sourced would be held the same
+way by the ordinary rule.
+
+### Why not USD-only for everyone
+
+Considered and rejected. The **vendor is the seller of record** and issues the PI under its own
+GSTIN. An Indian vendor invoicing an Indian customer in USD is an export transaction, with LUT and
+FIRC obligations and different GST treatment — most partner vendors cannot do it, and those that
+can would price in FX risk.
+
+It also pushes the conversion onto the vendor at a rate nobody can see, which is the problem §12
+exists to avoid.
+
+### Not enforced in the database
+
+A `CHECK` cannot express it: the rule spans rows (all of a vendor's offers must agree) and tables
+(`bom_quote_offers` has no `project_id` — it reaches the project through `bom_quote_lines`).
+
+The structural version would be a pin table:
+
+```sql
+vendor_project_currency (project_id, vendor_org_id, currency)
+bom_quote_offers → FK (project_id, quoted_by_org_id, currency) → that table
+```
+
+A second currency then becomes impossible rather than merely refused — the same argument §2 and
+§13 make about enforcing invariants in the schema. It costs a migration, denormalizing
+`project_id` onto the offers, and a pin row on a vendor's first offer. Worth doing; not done.
+
+---
+
+## 17. TODO — what is left, and what is knowingly inconsistent
+
+Live gaps, in the order they should be closed. Each is deliberate; none is an oversight.
+
+### 17.1 IMPORTANT — the duplicate-order guard no longer mirrors its index
+
+`orderRepo.findActiveByProject(orgId, projectId)` 409s a second checkout for a project. The index
+behind it is now `uq_active_order_per_project_seller`, keyed on **(project, seller)**.
+
+So the guard is **stricter than the constraint it backstops**: once component sourcing can check
+out, a second vendor's order would be refused in the service while the database would accept it.
+
+**Not reachable today** — CS cannot check out at all (17.2), and fab/assembly have one vendor per
+project, so project-wide and per-vendor are the same answer.
+
+**The fix belongs with v2 step 5**, not before: the guard needs a `sellerOrgId`, and no caller has
+one until checkout takes a vendor. Threading a parameter with no source would be worse than the
+inconsistency. Two call sites: `payment.checkout.service.ts` and `payment.service.ts`.
+
+### 17.2 Component-sourcing checkout — RESOLVED in v2 step 3
+
+`RESOLVER_FACTORIES.component_sourcing` used to be `null`, so `resolveCustomerProject` threw
+`PO_PI_UNSUPPORTED_KIND` and a CS project could never obtain an agreement — which meant the core
+checkout gate (`pi_accepted`, unconditional) refused every CS checkout, and
+`component-sourcing.checkout.ts` built order items nothing could pay for.
+
+The resolver now exists (§15), so a CS project can raise a PO, receive a PI, and reach checkout.
+
+**Still unproven:** no CS project has been taken through PO → PI → checkout against real data.
+Worth testing after steps 4 and 5, which add per-vendor PO/PI reads and a vendor-scoped checkout.
+
+(An earlier note claimed CS was "payable with no commercial agreement". That was wrong: the gate
+was moved into the payment core and is unconditional.)
+
+### 17.3 Migration 0062 cannot replay against a non-empty `orders` table
+
+It does `ALTER COLUMN project_id SET NOT NULL` and `ADD COLUMN seller_org_id uuid NOT NULL`, both
+of which fail if any row exists. It applied locally only because `orders` was emptied first.
+
+Before this reaches an environment with real orders, either clear them there too, or split it into
+add-nullable → backfill → tighten. **Do not discover this during a deploy.**
+
+### 17.4 `RESTRICT` will break existing delete paths
+
+Any code that deletes a project or an organization now fails once orders reference it (§13). That
+failure is intended, but those paths must be converted to soft deletes before anyone tries it.
+Not yet audited — a grep for project/org delete endpoints is the next step.
+
+### 17.5 Smaller, already recorded
+
+- The platform vendor stays `pending` when a project's last line ends `failed` with no offers (§5).
+- `hasAcceptedQuote` / `RFQ_CLOSED` returns false for CS, so sharing stays open until checkout.
+  Decided, never exercised.
+- `requireRole('owner')` on the vendor forward endpoint is untested — no non-owner vendor account
+  existed during testing.
+- Cross-vendor grid isolation is proven by construction (`quoted_by_org_id` on every offer read),
+  never with two live vendor tenants on one project.

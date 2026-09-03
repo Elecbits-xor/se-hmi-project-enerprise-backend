@@ -133,8 +133,12 @@ export const createOrderRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** A LIVE order for a project (status not cancelled/expired), if any — the checkout
-   *  guard against ordering the same project twice (mirrors uq_active_order_per_project). */
+  /** A LIVE order for a project (status not cancelled/expired), if any — the checkout guard
+   *  against ordering the same project twice.
+   *
+   *  TODO(v2 step 5): no longer mirrors its index. `uq_active_order_per_project_seller` keys on
+   *  (project, seller), so this needs a `sellerOrgId` argument to match. Deferred until checkout
+   *  supplies a vendor — docs/23 §17. */
   findActiveByProject: async (
     orgId: string,
     projectId: string,

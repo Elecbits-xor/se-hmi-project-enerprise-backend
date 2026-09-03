@@ -5,7 +5,7 @@ import { createBillingRepository } from '../billing/billing.repository.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import { buildAcceptedOfferResolvers } from './po-pi.quote-source.js';
+import { buildAcceptedQuoteResolvers } from './po-pi.quote-source.js';
 import { createPoPiRepository } from './po-pi.repository.js';
 import type {
   IssuePiInput,
@@ -22,7 +22,7 @@ const service = (req: Request) =>
   createPoPiService({
     repo: createPoPiRepository(req.db),
     projects: createProjectsRepository(req.db),
-    acceptedOffer: buildAcceptedOfferResolvers(req.db),
+    acceptedOffer: buildAcceptedQuoteResolvers(req.db),
     billing: createBillingRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
   });

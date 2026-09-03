@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -8,12 +8,14 @@ import {
   components,
   csProjects,
   memberships,
+  organizations,
   users,
 } from '../../db/schema/index.js';
-import type {
-  Currency,
-  EnrichmentStatus,
-  OfferReason,
+import {
+  ELECBITS_ORG_SLUG,
+  type Currency,
+  type EnrichmentStatus,
+  type OfferReason,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -76,7 +78,51 @@ export interface UpsertOfferInput {
   packaging?: string;
 }
 
-export const createCsQuotesRepository = (db: DbClient) => ({
+export const createCsVendorQuotesRepository = (db: DbClient) => ({
+  /**
+   * The distinct currencies of this vendor's offers on the project, IGNORING the lines the
+   * caller is about to overwrite.
+   *
+   * That exclusion is what lets a vendor legitimately CHANGE currency: re-price every line in one
+   * call and nothing survives to conflict with, while a partial re-price in a new currency still
+   * conflicts. No special case needed for the change.
+   *
+   * API-sourced offers are included, which is what holds the platform vendor to the currency its
+   * distributors quote in without naming it anywhere (docs/23 §16).
+   */
+  findOfferCurrencies: async (
+    projectId: string,
+    vendorOrgId: string,
+    excludingLineIds: string[],
+  ): Promise<string[]> => {
+    const rows = await db.orm
+      .selectDistinct({ currency: bomQuoteOffers.currency })
+      .from(bomQuoteOffers)
+      .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+      .innerJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+      .where(
+        and(
+          eq(bomLineItems.projectId, projectId),
+          eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          excludingLineIds.length > 0
+            ? notInArray(bomQuoteLines.bomLineItemId, excludingLineIds)
+            : undefined,
+        ),
+      );
+    return rows.flatMap((r) => (r.currency ? [r.currency] : []));
+  },
+
+  /** Whether this org is the platform vendor. Its prices come from distributors that quote USD,
+   *  so a hand-entered offer of its own must match (docs/23 §16). */
+  isPlatformVendor: async (orgId: string): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), eq(organizations.slug, ELECBITS_ORG_SLUG)))
+      .limit(1);
+    return rows.length > 0;
+  },
+
   /** The project's board count — the multiplier that turns a BOM's per-board qty into the order
    *  qty a vendor prices against. Undefined when the id is not a CS project. */
   findCsProject: async (
@@ -400,4 +446,4 @@ export const createCsQuotesRepository = (db: DbClient) => ({
     }),
 });
 
-export type CsQuotesRepository = ReturnType<typeof createCsQuotesRepository>;
+export type CsVendorQuotesRepository = ReturnType<typeof createCsVendorQuotesRepository>;
