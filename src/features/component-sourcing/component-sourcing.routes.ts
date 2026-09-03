@@ -3,7 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { componentSourcingController } from './component-sourcing.controller.js';
-import { createProjectSchema, selectOfferSchema } from './component-sourcing.schema.js';
+import { createProjectSchema, setSelectionsSchema } from './component-sourcing.schema.js';
 
 /**
  * Component-sourcing routes (mounted at
@@ -38,10 +38,11 @@ componentSourcingRoutes.get(
   componentSourcingController.getQuotations,
 );
 
-// Manually pick (or clear) the winning offer for a line. Best-price / best-lead-time
-// are derived on the client; this persists only a deliberate manual choice.
+// Accept (or clear) vendors' forwarded quotes across the project's lines. Bulk and project-
+// scoped rather than one call per line: the customer's action is "source these lines from this
+// vendor", and applying it in pieces can leave the project split across two vendors mid-way.
 componentSourcingRoutes.patch(
-  '/lines/:lineId/selected-offer',
-  validateBody(selectOfferSchema),
-  componentSourcingController.selectOffer,
+  '/projects/:projectId/selections',
+  validateBody(setSelectionsSchema),
+  componentSourcingController.setSelections,
 );

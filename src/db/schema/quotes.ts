@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -9,20 +10,28 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { DEFAULT_ENRICHMENT_STATUS } from '../../shared/constants/constants.js';
 import { bomFiles } from './bom.js';
 import { components } from './components.js';
 import { enrichmentStatus, offerFlag, offerReason, offerSource } from './enums.js';
-import { organizations } from './identity.js';
+import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 
 /**
- * The quoting flow: a parsed BOM line -> the quote line that records its choice ->
- * the frozen candidate offers it chose from. bom_quote_lines and bom_quote_offers
- * form a circular FK pair (line points at the winning offer; offer points back at
- * its line), so they live together here.
+ * The quoting flow, in tiers: a parsed BOM line -> the quote line that records the customer's
+ * acceptance -> the frozen candidate offers -> the per-org forwards that decide which of those
+ * offers the customer ever sees.
+ *
+ *   bom_line_items          one parsed BOM row
+ *   bom_quote_lines         the customer's ACCEPTED forward for that row (tier 3)
+ *   bom_quote_offers        every frozen candidate price, from an API or a vendor (tier 1)
+ *   bom_quote_org_selections  what each org FORWARDS for that row (tier 2)
+ *
+ * The four form a reference cycle (line -> selection -> offer -> line), so they live together
+ * here and the back-references are annotated `AnyPgColumn` to break it.
  */
 
 /**
@@ -138,10 +147,17 @@ export const bomQuoteLines = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
 
-    // The chosen offer. Circular FK -> bom_quote_offers.id; set null so deleting an
-    // offer clears the pick rather than blocking it.
-    selectedOfferId: uuid('selected_offer_id').references(
-      (): AnyPgColumn => bomQuoteOffers.id,
+    // The forwarded submission the customer ACCEPTED for this line — the same role
+    // `fab_quotes.accepted_org_selection_id` plays for a whole fab project, one level down
+    // because component sourcing settles per line rather than per project.
+    //
+    // It names a bom_quote_org_selections row, not an offer, and that is the point: a
+    // customer can only accept something a vendor actually forwarded, and the FK is what
+    // guarantees it rather than a service check that can be forgotten. Circular FK (line ->
+    // selection -> offer -> line), so the reference type is annotated to break the cycle.
+    // Set null so withdrawing a forward clears the acceptance instead of blocking it.
+    acceptedOrgSelectionId: uuid('accepted_org_selection_id').references(
+      (): AnyPgColumn => bomQuoteOrgSelections.id,
       { onDelete: 'set null' },
     ),
 
@@ -194,9 +210,25 @@ export const bomQuoteOffers = pgTable(
     componentId: uuid('component_id').references(() => components.id, {
       onDelete: 'set null',
     }),
-    // Where the offer came from — the offer_source enum (digikey | mouser | ...).
-    // Add 'vendor' to the enum when vendor quoting lands.
+    // Where the offer came from — the offer_source enum (digikey | mouser | vendor).
     source: offerSource('source').notNull(),
+
+    // WHOSE offer this is. Distinct from `source`: a DigiKey price is sourced from DigiKey but
+    // belongs to elecbits, which quotes it to the customer like any other vendor. Every offer
+    // has an owning org; that is what lets the comparison grid put one column per vendor and
+    // what an order line records so a payout can be computed from frozen rows.
+    quotedByOrgId: uuid('quoted_by_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    // The person who entered it, for a vendor-authored price. NULL for an API-sourced offer —
+    // nobody authored those — which is also how they are found (see the partial indexes below).
+    // Set null on delete so a departed member's quote is orphaned, not removed.
+    quotedByMembershipId: uuid('quoted_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
     // Provenance back to the live row it was snapshotted from (a supplier_offers or
     // vendor_quote id). Nullable — that row may be gone/refreshed later; the frozen
     // values below are the source of truth regardless.
@@ -241,5 +273,79 @@ export const bomQuoteOffers = pgTable(
     index('idx_bom_quote_offers_line_price').on(t.quoteLineId, t.unitPrice),
     index('idx_bom_quote_offers_component').on(t.componentId),
     index('idx_bom_quote_offers_org').on(t.orgId),
+    // The comparison grid reads a line's offers grouped by the org that quoted them.
+    index('idx_bom_quote_offers_quoted_by').on(t.quoteLineId, t.quotedByOrgId),
+    // Two uniqueness rules, split on whether a person authored the offer, because the two
+    // kinds key on different things:
+    //   vendor-authored — one price per person per line, add-once then modify (fab's rule);
+    //   API-sourced     — one row per provider per line, refreshed in place by enrichment.
+    uniqueIndex('uq_bom_quote_offers_member')
+      .on(t.quoteLineId, t.quotedByMembershipId)
+      .where(sql`${t.quotedByMembershipId} IS NOT NULL`),
+    uniqueIndex('uq_bom_quote_offers_api_source')
+      .on(t.quoteLineId, t.quotedByOrgId, t.source)
+      .where(sql`${t.quotedByMembershipId} IS NULL`),
+  ],
+);
+
+/**
+ * bom_quote_org_selections — tier 2. The offer one org FORWARDS to the customer for one BOM
+ * line. Sits between "a vendor priced this line" and "the customer accepted it": an offer that
+ * has not been forwarded is the vendor's own working note and must never reach the customer.
+ *
+ * Keyed per (line, org) rather than per (project, org) as fab is, because component sourcing
+ * settles line by line — a vendor forwards 60 of a project's 100 lines and stays silent on the
+ * rest, and the customer takes line 7 from one supplier and line 8 from another.
+ *
+ * This is the row the comparison grid renders as one cell, and the row
+ * `bom_quote_lines.accepted_org_selection_id` points at when the customer accepts.
+ */
+export const bomQuoteOrgSelections = pgTable(
+  'bom_quote_org_selections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // The line being forwarded, and the project + customer it belongs to (denormalized so the
+    // composite FK below can pin the tenant).
+    bomLineItemId: uuid('bom_line_item_id')
+      .notNull()
+      .references(() => bomLineItems.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    orgId: uuid('org_id').notNull(), // the CUSTOMER org (project owner)
+
+    // The org doing the forwarding, and the member who did it.
+    quotedByOrgId: uuid('quoted_by_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    selectedByMembershipId: uuid('selected_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+
+    // The offer this org is putting forward. Nullable so un-forwarding clears the pick and
+    // keeps the row — the history of who forwarded, and when, survives a withdrawal.
+    selectedOfferId: uuid('selected_offer_id').references(
+      (): AnyPgColumn => bomQuoteOffers.id,
+      { onDelete: 'set null' },
+    ),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Tenant unfalsifiable, and can only attach to a project the customer owns — the same
+    // composite-FK trick the quote and PO/PI tables use.
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'bom_quote_org_selections_project_fk',
+    }).onDelete('cascade'),
+    // One forwarded offer per org per line. A re-forward replaces the pick rather than
+    // adding a second row, so "what is this vendor offering on this line" has one answer.
+    unique('uq_bom_quote_org_selection').on(t.bomLineItemId, t.quotedByOrgId),
+    // The grid: every org's forward for a line.
+    index('idx_bom_quote_org_selections_line').on(t.bomLineItemId),
+    // The vendor's own view, and the per-vendor roll-up the customer sees before checkout.
+    index('idx_bom_quote_org_selections_project_org').on(t.projectId, t.quotedByOrgId),
   ],
 );

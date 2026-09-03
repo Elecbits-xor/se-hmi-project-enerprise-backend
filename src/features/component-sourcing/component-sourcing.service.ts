@@ -1,9 +1,13 @@
 import createError from 'http-errors';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import { toProject } from './component-sourcing.dto.js';
 import type { QuoteRepository } from './component-sourcing.quote.repository.js';
 import type { ComponentSourcingRepository } from './component-sourcing.repository.js';
-import type { CreateProjectInput } from './component-sourcing.schema.js';
-import type { Project, SelectedOffer } from './component-sourcing.types.js';
+import type {
+  CreateProjectInput,
+  SetSelectionsInput,
+} from './component-sourcing.schema.js';
+import type { Project, SelectionsResult } from './component-sourcing.types.js';
 
 /**
  * Component-sourcing business logic. Factory function + DI (no classes). Row ->
@@ -12,8 +16,9 @@ import type { Project, SelectedOffer } from './component-sourcing.types.js';
 export const createComponentSourcingService = (deps: {
   repo: ComponentSourcingRepository;
   quotes: QuoteRepository;
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
 }) => {
-  const { repo, quotes } = deps;
+  const { repo, quotes, poPi } = deps;
 
   /** Create a project for the caller's org and link it to the given BOMs. */
   const createProject = async (
@@ -49,35 +54,48 @@ export const createComponentSourcingService = (deps: {
   };
 
   /**
-   * Select (or clear, with `offerId: null`) the manually-chosen offer for a BOM
-   * line. Best-price / best-lead-time are derived on the client, so the only thing
-   * persisted here is a human pick. Guard: only a PRICED offer (reason null) can be
-   * chosen — selecting an out-of-stock / not-found / errored one is rejected with
-   * that exact reason so the UI can explain why the cell isn't selectable.
+   * Accept (or clear) vendors' forwarded quotes across a project's BOM lines.
+   *
+   * This is a commercial act, not a display preference: it is what a PO is raised against and what
+   * checkout charges. So it can only ever name a quote a vendor actually FORWARDED — the
+   * repository resolves each offer to an existing `bom_quote_org_selections` row and refuses if
+   * there is none, rather than creating one (docs/20 §6.3).
+   *
+   * Every line applies in one transaction. A partly-applied accept can leave a project sourced
+   * from two vendors, and v1 has one PO, one order and one checkout per project — there is no
+   * state to represent the half-way point.
    */
-  const selectOffer = async (
+  const setSelections = async (
     orgId: string,
-    bomLineItemId: string,
-    offerId: string | null,
-  ): Promise<SelectedOffer> => {
-    if (offerId) {
-      const offer = await quotes.findOfferForLine(orgId, bomLineItemId, offerId);
-      if (!offer) throw createError(404, 'Offer not found for this line');
-      if (offer.reason) {
-        // Only the `message` and `code` reach the client (see errorHandler), so the
-        // exact reason rides in the message — the UI shows why the cell can't be picked.
-        throw createError(409, `Offer is not selectable: ${offer.reason}`, {
-          code: 'OFFER_NOT_SELECTABLE',
-        });
-      }
+    projectId: string,
+    input: SetSelectionsInput,
+  ): Promise<SelectionsResult> => {
+    // A cross-org project id is a 404, not a 403 — the caller learns nothing about it.
+    if (!(await repo.findById(orgId, projectId))) {
+      throw createError(404, 'Project not found');
     }
 
-    const updated = await quotes.setSelectedOffer(orgId, bomLineItemId, offerId);
-    if (!updated) throw createError(404, 'Quote line not found');
-    return { lineId: updated.bomLineItemId, selectedOfferId: updated.selectedOfferId };
+    // Once a PO is live the accepted quote is committed — changing it would invalidate a document
+    // the vendor has already acted on.
+    //
+    // Project-wide, not per line. docs/20 §4.6 puts the lock on the LINE, which is right once a
+    // project can source from several vendors: a PO with vendor A must not freeze sourcing from
+    // vendor B. In v1 one accepted vendor means one agreement covering every line, so the two are
+    // equivalent — deferred deliberately, not overlooked.
+    if (await poPi.findActiveByProject(projectId)) {
+      throw createError(
+        409,
+        'A purchase order is active for this project; its quotes are locked',
+        { code: 'PROJECT_LOCKED' },
+      );
+    }
+
+    // Lines that could not be applied are REPORTED, not thrown: rejecting a 100-line accept
+    // because one vendor withdrew one line mid-flight would make the grid unusable.
+    return quotes.applyAcceptances({ orgId, projectId, selections: input.selections });
   };
 
-  return { createProject, getProject, selectOffer };
+  return { createProject, getProject, setSelections };
 };
 
 export type ComponentSourcingService = ReturnType<typeof createComponentSourcingService>;

@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type {
   projectSchema,
   quotationsResponseSchema,
-  selectedOfferSchema,
+  selectionsResultSchema,
 } from './component-sourcing.schema.js';
 
 /**
@@ -11,4 +11,4 @@ import type {
  */
 export type Project = z.infer<typeof projectSchema>;
 export type Quotations = z.infer<typeof quotationsResponseSchema>;
-export type SelectedOffer = z.infer<typeof selectedOfferSchema>;
+export type SelectionsResult = z.infer<typeof selectionsResultSchema>;

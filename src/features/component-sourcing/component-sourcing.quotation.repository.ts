@@ -1,11 +1,18 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   bomLineItems,
   bomQuoteLines,
   bomQuoteOffers,
+  bomQuoteOrgSelections,
   components,
+  organizations,
 } from '../../db/schema/index.js';
+
+// `bom_quote_org_selections` is joined twice for different reasons — once to prove an offer was
+// forwarded, once to read what the customer accepted — so the second needs its own alias.
+const acceptedSelection = alias(bomQuoteOrgSelections, 'accepted_selection');
 import type {
   EnrichmentStatus,
   OfferFlag,
@@ -35,6 +42,8 @@ export interface QuoteLineRow {
 export interface QuoteOfferRow {
   bomLineItemId: string;
   offerId: string;
+  quotedByOrgId: string;
+  quotedByOrgName: string;
   selectedOfferId: string | null;
   componentId: string | null;
   source: string;
@@ -88,31 +97,64 @@ export const createQuotationRepository = (db: DbClient) => ({
       .where(and(eq(bomLineItems.orgId, orgId), eq(bomLineItems.bomFileId, bomFileId)))
       .orderBy(asc(bomLineItems.position), asc(bomLineItems.id)),
 
-  /** The frozen per-provider offers for the given lines, with the selected id. */
+  /**
+   * The FORWARDED offers for the given lines — one per quoting org per line — each carrying the
+   * org that stands behind it.
+   *
+   * Forwarded-only is the point: an offer a member entered but nobody forwarded is that org's
+   * working note, and showing it would make forwarding meaningless (docs/20 §6.3). The inner join
+   * to `bom_quote_org_selections` enforces it structurally — a draft has no selection row pointing
+   * at it, so it cannot appear no matter what else is true.
+   *
+   * The default vendor is included on the same terms: its distributor offers are auto-forwarded
+   * one per line (docs/22 §1), so the customer compares one price per vendor rather than picking
+   * between DigiKey and Mouser themselves.
+   */
   findOffersByLineIds: async (bomLineItemIds: string[]): Promise<QuoteOfferRow[]> => {
     if (bomLineItemIds.length === 0) return [];
-    return db.orm
-      .select({
-        bomLineItemId: bomQuoteLines.bomLineItemId,
-        offerId: bomQuoteOffers.id,
-        selectedOfferId: bomQuoteLines.selectedOfferId,
-        componentId: bomQuoteOffers.componentId,
-        source: bomQuoteOffers.source,
-        reason: bomQuoteOffers.reason,
-        currency: bomQuoteOffers.currency,
-        unitPrice: bomQuoteOffers.unitPrice,
-        quantity: bomQuoteOffers.quantity,
-        adjustedQty: bomQuoteOffers.adjustedQty,
-        stock: bomQuoteOffers.stock,
-        moq: bomQuoteOffers.moq,
-        packaging: bomQuoteOffers.packaging,
-        leadTimeDays: bomQuoteOffers.leadTimeDays,
-        priceBreaks: bomQuoteOffers.priceBreaks,
-        flags: bomQuoteOffers.flags,
-      })
-      .from(bomQuoteOffers)
-      .innerJoin(bomQuoteLines, eq(bomQuoteOffers.quoteLineId, bomQuoteLines.id))
-      .where(inArray(bomQuoteLines.bomLineItemId, bomLineItemIds));
+    return (
+      db.orm
+        .select({
+          bomLineItemId: bomQuoteLines.bomLineItemId,
+          offerId: bomQuoteOffers.id,
+          quotedByOrgId: bomQuoteOffers.quotedByOrgId,
+          quotedByOrgName: organizations.name,
+          selectedOfferId: acceptedSelection.selectedOfferId,
+          componentId: bomQuoteOffers.componentId,
+          source: bomQuoteOffers.source,
+          reason: bomQuoteOffers.reason,
+          currency: bomQuoteOffers.currency,
+          unitPrice: bomQuoteOffers.unitPrice,
+          quantity: bomQuoteOffers.quantity,
+          adjustedQty: bomQuoteOffers.adjustedQty,
+          stock: bomQuoteOffers.stock,
+          moq: bomQuoteOffers.moq,
+          packaging: bomQuoteOffers.packaging,
+          leadTimeDays: bomQuoteOffers.leadTimeDays,
+          priceBreaks: bomQuoteOffers.priceBreaks,
+          flags: bomQuoteOffers.flags,
+        })
+        .from(bomQuoteOffers)
+        .innerJoin(bomQuoteLines, eq(bomQuoteOffers.quoteLineId, bomQuoteLines.id))
+        .innerJoin(organizations, eq(organizations.id, bomQuoteOffers.quotedByOrgId))
+        // Forwarded-only, per (line, org): the offer must be the one its OWN org put forward.
+        .innerJoin(
+          bomQuoteOrgSelections,
+          and(
+            eq(bomQuoteOrgSelections.bomLineItemId, bomQuoteLines.bomLineItemId),
+            eq(bomQuoteOrgSelections.quotedByOrgId, bomQuoteOffers.quotedByOrgId),
+            eq(bomQuoteOrgSelections.selectedOfferId, bomQuoteOffers.id),
+          ),
+        )
+        // The accepted pick is one hop further away than it used to be: the line names the
+        // forwarded selection, and the selection names the offer. Left join because a line that
+        // has not been accepted yet still has offers to show.
+        .leftJoin(
+          acceptedSelection,
+          eq(acceptedSelection.id, bomQuoteLines.acceptedOrgSelectionId),
+        )
+        .where(inArray(bomQuoteLines.bomLineItemId, bomLineItemIds))
+    );
   },
 
   /** Display fields for the given component ids. */

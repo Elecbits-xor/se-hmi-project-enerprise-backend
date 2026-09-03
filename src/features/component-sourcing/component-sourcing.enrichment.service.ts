@@ -40,7 +40,13 @@ const ttlExpiry = (): Date =>
   new Date(Date.now() + SUPPLIER_OFFER_TTL_DAYS * 24 * 60 * 60 * 1000);
 
 /** A frozen-offer row for the snapshot (quote_line_id assigned by the freeze). */
-export type FreezeOffer = Omit<typeof bomQuoteOffers.$inferInsert, 'quoteLineId'>;
+// `quotedByOrgId` is omitted alongside `quoteLineId`: both are stamped by the repository. That a
+// distributor price belongs to the default vendor is a storage fact, not something enrichment
+// decides, so the service has no reason to carry it.
+export type FreezeOffer = Omit<
+  typeof bomQuoteOffers.$inferInsert,
+  'quoteLineId' | 'quotedByOrgId'
+>;
 
 /**
  * What `enrichLine` hands back to the worker: how the line resolved plus the
