@@ -176,16 +176,20 @@ export const createPoPiService = (deps: {
     return { agreements };
   };
 
-  /** Customer accepts or rejects the PI. Accept → `pi_accepted` (deal set, checkout enabled);
-   *  reject → `pi_rejected` (with a required reason). */
+  /** Customer accepts or rejects ONE VENDOR's PI. Accept → `pi_accepted` (deal set, checkout
+   *  enabled); reject → `pi_rejected` (with a required reason).
+   *
+   *  The response names the vendor because a project can carry one agreement per vendor. Reading
+   *  "the" active agreement picked an arbitrary one, so a customer looking at vendor B's PI could
+   *  accept vendor A's — unlocking payment on a basket they never agreed to (docs/23 §17). */
   const respondToPi = async (
     ctx: { orgId: string; membershipId: string },
     projectId: string,
     input: PiResponseInput,
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
-    const active = await repo.findActiveByProject(projectId);
-    if (!active) throw createError(404, 'No PO/PI awaiting a response');
+    const active = await repo.findActiveByProjectVendor(projectId, input.vendorOrgId);
+    if (!active) throw createError(404, 'No PO/PI from this vendor awaiting a response');
 
     if (input.action === 'accept') {
       // Defended: the project's accepted offer must still be this vendor's (can't normally change

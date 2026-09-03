@@ -42,21 +42,38 @@ export const issuePiSchema = z
 export type IssuePiInput = z.infer<typeof issuePiSchema>;
 
 /** Respond to a PO (vendor) / PI (customer): accept or reject. `rejectionNote` is REQUIRED when
- *  rejecting, forbidden when accepting. */
-const responseSchema = z
-  .object({
-    action: z.enum(['accept', 'reject']),
-    rejectionNote: z.string().trim().min(1).max(2000).optional(),
-  })
-  .strict()
-  .refine((v) => (v.action === 'reject' ? !!v.rejectionNote : !v.rejectionNote), {
-    message: 'Rejection Note is required when rejecting',
-    path: ['rejectionNote'],
-  });
+ *  rejecting, forbidden when accepting.
+ *
+ *  Kept as a plain object so each side can extend it before the refinement is applied — refining
+ *  first produces a ZodEffects, which cannot be extended. */
+const responseShape = {
+  action: z.enum(['accept', 'reject']),
+  rejectionNote: z.string().trim().min(1).max(2000).optional(),
+};
 
-export const poResponseSchema = responseSchema.openapi('PoResponse');
+const rejectionNoteRule = (v: { action: string; rejectionNote?: string }) =>
+  v.action === 'reject' ? !!v.rejectionNote : !v.rejectionNote;
+const rejectionNoteError = {
+  message: 'Rejection Note is required when rejecting',
+  path: ['rejectionNote'],
+};
+
+/** The VENDOR answers a PO, so there is no vendor to name — it is the caller. */
+export const poResponseSchema = z
+  .object(responseShape)
+  .strict()
+  .refine(rejectionNoteRule, rejectionNoteError)
+  .openapi('PoResponse');
 export type PoResponseInput = z.infer<typeof poResponseSchema>;
-export const piResponseSchema = responseSchema.openapi('PiResponse');
+
+/** The CUSTOMER answers a PI, and a project can carry one agreement per vendor — so the response
+ *  must name whose PI is being answered. Accepting sets `pi_accepted`, which unlocks payment, so
+ *  picking one of several on the customer's behalf is the worst option available (docs/23 §17). */
+export const piResponseSchema = z
+  .object({ ...responseShape, vendorOrgId: z.string().uuid() })
+  .strict()
+  .refine(rejectionNoteRule, rejectionNoteError)
+  .openapi('PiResponse');
 export type PiResponseInput = z.infer<typeof piResponseSchema>;
 
 /** List query for either side's paginated PO/PI list. */
