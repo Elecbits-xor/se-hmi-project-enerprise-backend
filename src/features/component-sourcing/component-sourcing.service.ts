@@ -7,7 +7,11 @@ import type {
   CreateProjectInput,
   SetSelectionsInput,
 } from './component-sourcing.schema.js';
-import type { Project, SelectionsResult } from './component-sourcing.types.js';
+import type {
+  Project,
+  SelectionsResult,
+  VendorTotals,
+} from './component-sourcing.types.js';
 
 /**
  * Component-sourcing business logic. Factory function + DI (no classes). Row ->
@@ -93,7 +97,37 @@ export const createComponentSourcingService = (deps: {
     });
   };
 
-  return { createProject, getProject, setSelections };
+  /**
+   * What each vendor's accepted lines come to. Read before raising POs: a project sourced from
+   * three vendors needs three POs, and this is what each will carry.
+   *
+   * Rows arrive per (vendor, currency); they are folded into one entry per vendor here so the
+   * response has one row per PO the customer will raise.
+   */
+  const getVendorTotals = async (
+    orgId: string,
+    projectId: string,
+  ): Promise<VendorTotals> => {
+    if (!(await repo.findById(orgId, projectId))) {
+      throw createError(404, 'Project not found');
+    }
+    const rows = await quotes.listAcceptedVendorTotals(orgId, projectId);
+
+    const byVendor = new Map<string, VendorTotals['vendors'][number]>();
+    for (const row of rows) {
+      const entry = byVendor.get(row.vendorOrgId) ?? {
+        vendorOrg: { id: row.vendorOrgId, name: row.vendorName },
+        lineCount: 0,
+        totals: [],
+      };
+      entry.lineCount += row.lineCount;
+      entry.totals.push({ currency: row.currency, total: row.total });
+      byVendor.set(row.vendorOrgId, entry);
+    }
+    return { projectId, vendors: [...byVendor.values()] };
+  };
+
+  return { createProject, getProject, setSelections, getVendorTotals };
 };
 
 export type ComponentSourcingService = ReturnType<typeof createComponentSourcingService>;

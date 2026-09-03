@@ -583,6 +583,19 @@ The offer lookup filters on the vendor, so a foreign offer is simply not found a
 `CHECKOUT_OFFER_NOT_FOUND`. Enforced by the query rather than a comparison the next writer could
 omit.
 
+### The pre-PO roll-up: `GET /projects/:id/vendor-totals`
+
+Before raising any PO the customer needs to know what each vendor's accepted lines come to — a
+project sourced from three vendors needs three POs, and this is what each will carry.
+
+It sums the same way `findAcceptedTotalForVendor` does, so the roll-up and the PO total can never
+disagree. Grouped by (vendor, currency) and folded to one entry per vendor, with `totals` as a
+LIST: §16 holds a vendor to one currency, but this is a read and describes what is there rather
+than assuming the rule held.
+
+Component-sourcing only. For fabrication and assembly there is one accepted vendor and the customer
+already knows which.
+
 ### The payments summary is grouped by vendor too
 
 `GET /payments/project/:projectId` returned one order plus a `hasOrder` flag, which meant an

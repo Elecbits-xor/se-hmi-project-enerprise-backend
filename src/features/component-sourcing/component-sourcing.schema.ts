@@ -229,3 +229,29 @@ export const selectionsResultSchema = z
   .openapi('SelectionsResult');
 
 export type SetSelectionsInput = z.infer<typeof setSelectionsSchema>;
+
+/**
+ * What each vendor's accepted lines come to — the roll-up read before raising any PO, and the
+ * figure each PO and checkout will carry.
+ *
+ * `totals` is a LIST per vendor, one entry per currency. A vendor is held to a single currency on
+ * a project, so it normally has exactly one entry; more than one means that rule was broken before
+ * it was enforced, and the read says so rather than summing across currencies.
+ */
+export const vendorTotalsSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    vendors: z.array(
+      z.object({
+        vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+        lineCount: z.number().int(),
+        totals: z.array(
+          z.object({
+            currency: z.string(),
+            total: z.string(), // decimal string — no float rounding in transit
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi('VendorTotals');

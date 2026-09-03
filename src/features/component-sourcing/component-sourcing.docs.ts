@@ -16,6 +16,7 @@ import {
   quotationsResponseSchema,
   selectionsResultSchema,
   setSelectionsSchema,
+  vendorTotalsSchema,
 } from './component-sourcing.schema.js';
 
 /** OpenAPI registration for the component-sourcing routes. */
@@ -121,6 +122,25 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
       default: errorResponse('Unexpected error'),
     },
   });
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/component-sourcing/projects/{projectId}/vendor-totals',
+    tags: ['Component Sourcing'],
+    summary: "What each vendor's accepted lines come to — one row per PO to raise",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('Accepted totals per vendor', vendorTotalsSchema),
+      400: errorResponse('Invalid organization or project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Project not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
   // --- Vendor portal: quoting a customer's BOM ------------------------------------------------
   // Every path is gated by the RFQ share (`resolveInvitedVendor`), so a 404 covers both "no such
   // project" and "not shared with you" — a vendor cannot probe for project ids.

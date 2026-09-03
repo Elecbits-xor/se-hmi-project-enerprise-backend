@@ -81,6 +81,16 @@ export const componentSourcingController = {
     res.json(await quotationService(req).getQuotations(req.membership.orgId, bomFileId));
   },
 
+  /** What each vendor's accepted lines come to — one row per PO the customer will raise. */
+  getVendorTotals: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(await service(req).getVendorTotals(req.membership.orgId, projectId));
+  },
+
   /** Accept (or clear) forwarded quotes across a project's lines — bulk, one transaction. */
   setSelections: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');

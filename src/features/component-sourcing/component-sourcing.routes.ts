@@ -38,6 +38,13 @@ componentSourcingRoutes.get(
   componentSourcingController.getQuotations,
 );
 
+// The per-vendor roll-up of what the customer has accepted — what each PO will contain and each
+// checkout will charge. Read-only; no vendor is named because the point is to list them all.
+componentSourcingRoutes.get(
+  '/projects/:projectId/vendor-totals',
+  componentSourcingController.getVendorTotals,
+);
+
 // Accept (or clear) vendors' forwarded quotes across the project's lines. Bulk and project-
 // scoped rather than one call per line: the customer's action is "source these lines from this
 // vendor", and applying it in pieces can leave the project split across two vendors mid-way.

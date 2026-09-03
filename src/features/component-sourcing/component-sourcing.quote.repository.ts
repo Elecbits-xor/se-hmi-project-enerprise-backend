@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -346,6 +346,67 @@ export const createQuoteRepository = (db: DbClient) => ({
       .where(and(eq(bomLineItems.id, bomLineItemId), eq(bomLineItems.orgId, orgId)))
       .limit(1);
     return rows[0]?.projectId ?? undefined;
+  },
+
+  /**
+   * What each vendor's ACCEPTED lines on a project come to — the roll-up the customer reads before
+   * raising any PO, and the figure each PO and checkout will carry.
+   *
+   * Grouped by (vendor, currency) rather than vendor alone: §16 holds a vendor to one currency, but
+   * this is a READ and must describe what is actually there rather than assume the rule held. A
+   * vendor appearing with two currencies is visible instead of silently summed.
+   */
+  listAcceptedVendorTotals: async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<
+    {
+      vendorOrgId: string;
+      vendorName: string;
+      currency: string;
+      total: string;
+      lineCount: number;
+    }[]
+  > => {
+    const rows = await db.orm
+      .select({
+        vendorOrgId: bomQuoteOrgSelections.quotedByOrgId,
+        vendorName: organizations.name,
+        currency: bomQuoteOffers.currency,
+        amount: sql<string>`sum(${bomQuoteOffers.unitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}))`,
+        lineCount: count(),
+      })
+      .from(bomLineItems)
+      .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
+      .innerJoin(
+        bomQuoteOrgSelections,
+        eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        bomQuoteOffers,
+        eq(bomQuoteOffers.id, bomQuoteOrgSelections.selectedOfferId),
+      )
+      .innerJoin(organizations, eq(organizations.id, bomQuoteOrgSelections.quotedByOrgId))
+      .where(
+        and(
+          eq(bomLineItems.projectId, projectId),
+          eq(bomQuoteLines.orgId, customerOrgId),
+        ),
+      )
+      .groupBy(
+        bomQuoteOrgSelections.quotedByOrgId,
+        organizations.name,
+        bomQuoteOffers.currency,
+      )
+      .orderBy(asc(organizations.name));
+
+    return rows.map((r) => ({
+      vendorOrgId: r.vendorOrgId,
+      vendorName: r.vendorName,
+      currency: r.currency ?? '',
+      total: Number(r.amount).toFixed(2),
+      lineCount: r.lineCount,
+    }));
   },
 
   /**
