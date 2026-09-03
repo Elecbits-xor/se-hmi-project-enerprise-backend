@@ -102,12 +102,12 @@ export const createQuotationRepository = (db: DbClient) => ({
    * org that stands behind it.
    *
    * Forwarded-only is the point: an offer a member entered but nobody forwarded is that org's
-   * working note, and showing it would make forwarding meaningless (docs/20 §6.3). The inner join
+   * working note, and showing it would make forwarding meaningless (docs/23 §7). The inner join
    * to `bom_quote_org_selections` enforces it structurally — a draft has no selection row pointing
    * at it, so it cannot appear no matter what else is true.
    *
    * The default vendor is included on the same terms: its distributor offers are auto-forwarded
-   * one per line (docs/22 §1), so the customer compares one price per vendor rather than picking
+   * one per line (docs/23 §3), so the customer compares one price per vendor rather than picking
    * between DigiKey and Mouser themselves.
    */
   findOffersByLineIds: async (bomLineItemIds: string[]): Promise<QuoteOfferRow[]> => {

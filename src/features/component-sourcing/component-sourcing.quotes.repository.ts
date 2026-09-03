@@ -20,7 +20,7 @@ import type {
  * Vendor-side data access for component-sourcing quotes. Everything here is scoped by BOTH the
  * project and the quoting org: the route proves the caller is an invited vendor of the project,
  * and these queries make sure that is all they can reach. A vendor never sees another vendor's
- * prices (docs/20 §11 case 28), so `quoted_by_org_id = :vendorOrgId` is on every offer read.
+ * prices (docs/23 §9), so `quoted_by_org_id = :vendorOrgId` is on every offer read.
  *
  * The write side is bulk by design — a vendor prices a 100-line BOM in one call — so the upserts
  * take arrays and run in a single transaction rather than a loop of round trips.

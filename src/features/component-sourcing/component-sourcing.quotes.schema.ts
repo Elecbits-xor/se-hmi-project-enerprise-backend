@@ -9,7 +9,7 @@ import { z } from '../../shared/zod.js';
  * Component-sourcing vendor-quoting schemas (mirrors fab.quotes.schema.ts). The shape differs
  * from fab in one way that drives everything else: a fab quote is one price for a whole project,
  * while a CS quote is one price per BOM LINE. So the write endpoints take arrays and the
- * forwarding decision is per line, not per project (docs/20 §2).
+ * forwarding decision is per line, not per project (docs/23 §8).
  *
  * A single line is simply an array of one — the endpoints do not special-case it.
  */
@@ -58,7 +58,7 @@ export const csForwardEntrySchema = z
   .openapi('CsForwardEntry');
 
 /** Bulk forward / withdraw, one transaction. A vendor with 60 priced lines forwards all 60 at
- *  once: a half-forwarded basket reads to the customer as a complete quote (docs/20 §11 case 8). */
+ *  once: a half-forwarded basket reads to the customer as a complete quote (docs/23 §8). */
 export const setCsForwardedOffersSchema = z
   .object({ forwards: z.array(csForwardEntrySchema).min(1).max(500) })
   .strict()
@@ -102,7 +102,7 @@ export const csQuoteOfferSchema = z
 export type CsQuoteOffer = z.infer<typeof csQuoteOfferSchema>;
 
 /** One BOM line as the quoting vendor sees it: what to price, plus this org's own offers and its
- *  current forwarded pick. Other vendors' prices are never included (docs/20 §11 case 28). */
+ *  current forwarded pick. Other vendors' prices are never included (docs/23 §9). */
 export const csQuotableLineSchema = z
   .object({
     lineId: z.string().uuid(),
@@ -116,7 +116,7 @@ export const csQuotableLineSchema = z
     enrichmentStatus: z.enum(ENRICHMENT_STATUSES),
     forwardedOfferId: z.string().uuid().nullable(),
     // True once the customer has accepted THIS org's forward for the line: it is now a
-    // commitment, so the offer behind it can no longer be edited or withdrawn (docs/20 §4.6).
+    // commitment, so the offer behind it can no longer be edited or withdrawn (docs/23 §10).
     isAccepted: z.boolean(),
     myOffers: z.array(csQuoteOfferSchema),
   })

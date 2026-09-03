@@ -54,7 +54,7 @@ export interface FreezeQuoteInput {
  * Flip elecbits' RFQ recipient row to `submitted` once this line is the last one the project was
  * waiting on. Fab can do this the moment it prices, because a fab quote is one call for the whole
  * project; component sourcing prices line by line, so "elecbits has quoted" only becomes true
- * when enrichment stops running — see docs/22 §3 for why it is the last line and not the first.
+ * when enrichment stops running — see docs/23 §5 for why it is the last line and not the first.
  *
  * `submitted` means enrichment finished ATTEMPTING every line, not that every line got a price:
  * plenty never do (not_found, out_of_stock), so waiting for a complete quote would mean never
@@ -93,7 +93,7 @@ export type AcceptSkipReason = 'OFFER_NOT_FORWARDED' | 'LINE_NOT_QUOTED';
  * `syncAcceptedRecipient` in rfq.repository.ts is a one-in-one-out swap, which is right for fab:
  * a project has a single accepted quote, so accepting B means demoting A. Component sourcing
  * settles per line, so several vendors can be `accepted` at once and one drops back to
- * `submitted` only when its LAST accepted line goes (docs/20 §4.5). That is a set difference, not
+ * `submitted` only when its LAST accepted line goes (docs/23 §11). That is a set difference, not
  * a swap.
  *
  * Both sets are read from the tables after the write rather than inferred from the request — the
@@ -181,7 +181,7 @@ export const createQuoteRepository = (db: DbClient) => ({
         })
         .returning({ id: bomQuoteLines.id });
 
-      // Accept-lock (docs/20 §3.5): once the customer has accepted OUR forward for this line, the
+      // Accept-lock (docs/23 §6): once the customer has accepted OUR forward for this line, the
       // price behind it is a commitment and a refresh must not touch it. Refreshing would do two
       // damaging things at once — deleting the accepted offer nulls the selection's pointer
       // (ON DELETE SET NULL), and the re-forward then aims it at whatever the distributor charges
@@ -207,7 +207,7 @@ export const createQuoteRepository = (db: DbClient) => ({
 
       // Re-freezing replaces THIS run's own rows only. `quoted_by_membership_id IS NULL` is what
       // identifies an API-sourced offer (nobody authored it), so a vendor's hand-entered price
-      // survives every refresh — docs/20 §12 case 4.
+      // survives every refresh — docs/23 §6.
       await tx.orm
         .delete(bomQuoteOffers)
         .where(
@@ -247,7 +247,7 @@ export const createQuoteRepository = (db: DbClient) => ({
         // A forward needs a project: `bom_quote_org_selections` carries (project_id, org_id) as a
         // composite FK so the tenant can't be falsified, and a line whose project was deleted has
         // neither. Skip rather than fail — otherwise deleting a project would turn the enrichment
-        // worker into a permanently failing job on rows nobody can fix (docs/22 §2).
+        // worker into a permanently failing job on rows nobody can fix (docs/23 §4).
         const best = input.projectId ? pickBestOffer(inserted) : undefined;
         if (input.projectId && best) {
           await tx.orm
@@ -304,7 +304,7 @@ export const createQuoteRepository = (db: DbClient) => ({
    * get-or-created the selection and repointed it at whatever the customer picked, which meant the
    * customer silently rewrote what a vendor had committed to — and let them accept an offer nobody
    * forwarded. Now an acceptance can only ever name a selection that already exists, which is the
-   * database enforcing docs/20 §6.3 rather than a service check that can be forgotten.
+   * database enforcing docs/23 §7 rather than a service check that can be forgotten.
    *
    * All lines apply together because a partly-applied accept can leave a project split across two
    * vendors — a state v1 has no PO, order or checkout for.

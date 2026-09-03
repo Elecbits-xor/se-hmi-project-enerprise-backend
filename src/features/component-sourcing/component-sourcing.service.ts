@@ -59,7 +59,7 @@ export const createComponentSourcingService = (deps: {
    * This is a commercial act, not a display preference: it is what a PO is raised against and what
    * checkout charges. So it can only ever name a quote a vendor actually FORWARDED — the
    * repository resolves each offer to an existing `bom_quote_org_selections` row and refuses if
-   * there is none, rather than creating one (docs/20 §6.3).
+   * there is none, rather than creating one (docs/23 §7).
    *
    * Every line applies in one transaction. A partly-applied accept can leave a project sourced
    * from two vendors, and v1 has one PO, one order and one checkout per project — there is no
@@ -78,7 +78,7 @@ export const createComponentSourcingService = (deps: {
     // Once a PO is live the accepted quote is committed — changing it would invalidate a document
     // the vendor has already acted on.
     //
-    // Project-wide, not per line. docs/20 §4.6 puts the lock on the LINE, which is right once a
+    // Project-wide, not per line. docs/23 §10 puts the lock on the LINE, which is right once a
     // project can source from several vendors: a PO with vendor A must not freeze sourcing from
     // vendor B. In v1 one accepted vendor means one agreement covering every line, so the two are
     // equivalent — deferred deliberately, not overlooked.

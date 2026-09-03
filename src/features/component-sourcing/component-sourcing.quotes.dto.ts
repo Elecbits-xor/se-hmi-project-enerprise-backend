@@ -13,7 +13,7 @@ import type { CsQuotableLine, CsQuoteOffer } from './component-sourcing.quotes.s
 /**
  * What the line actually costs at this offer. Derived rather than stored, and returned so the
  * frontend does not recompute it a different way: this is the figure the auto-forward ranked on
- * (docs/22 §1), so a second definition of it would make the grid disagree with the pick.
+ * (docs/23 §3), so a second definition of it would make the grid disagree with the pick.
  *
  * Null when the offer carries no price — an out-of-stock or not-found row has nothing to total.
  */

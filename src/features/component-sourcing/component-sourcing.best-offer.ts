@@ -6,7 +6,7 @@ import type { OfferReason } from '../../shared/constants/constants.js';
  * Enrichment freezes one offer per distributor, all owned by elecbits (the default vendor), but
  * `bom_quote_org_selections` allows an org exactly one forward per line — so a rule has to pick.
  * Pure and dependency-free on purpose: this is the one piece of the auto-forward that decides
- * money, and it must be testable without a database. See docs/22 §1 for why each key is here.
+ * money, and it must be testable without a database. See docs/23 §3 for why each key is here.
  */
 
 /** The fields the rule ranks on — the subset of a frozen offer row it actually reads. */
@@ -50,7 +50,7 @@ const moqRank = (offer: RankableOffer): number => offer.moq ?? 1;
  * Undefined in two cases, both deliberate:
  *  - no offer carries a price (every one has a `reason`), so there is nothing to forward;
  *  - the priced offers disagree on currency. Ranking across currencies would mean converting on
- *    the hardcoded FX rate (docs/18 §6.3) and silently forwarding the wrong supplier. An empty
+ *    the hardcoded FX rate (docs/23 §12) and silently forwarding the wrong supplier. An empty
  *    cell the customer can see beats a confident wrong answer.
  */
 export const pickBestOffer = (offers: RankableOffer[]): RankableOffer | undefined => {

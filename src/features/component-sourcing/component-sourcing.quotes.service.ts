@@ -26,7 +26,7 @@ import type {
  *
  * Mirrors fab.quote.service.ts, with one structural difference that shapes every rule here: fab
  * settles per PROJECT, this settles per LINE. So the accept-lock, the forwarding decision and the
- * RFQ status are all evaluated against a set of lines rather than a single quote (docs/20 §2).
+ * RFQ status are all evaluated against a set of lines rather than a single quote (docs/23 §8).
  */
 
 interface Deps {
@@ -107,7 +107,7 @@ export const createCsQuotesService = (deps: Deps) => {
    * add-vs-edit a meaningful distinction, and a 100-line BOM where it is only friction.
    *
    * Lines the customer has already accepted from THIS org are skipped, not rejected: the quote is
-   * a commitment once accepted (docs/20 §4.6), but the rest of the BOM stays revisable.
+   * a commitment once accepted (docs/23 §10), but the rest of the BOM stays revisable.
    */
   const addQuotesAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
@@ -223,10 +223,10 @@ export const createCsQuotesService = (deps: Deps) => {
 
   /**
    * Bulk forward / withdraw. Forwarding is what submits a quote to the customer — an offer nobody
-   * forwarded is a working note the customer never sees (docs/20 §6.3).
+   * forwarded is a working note the customer never sees (docs/23 §7).
    *
    * The whole list applies in one transaction because a half-forwarded basket reads to the
-   * customer as a complete quote, which is worse than no quote at all (docs/20 §11 case 8).
+   * customer as a complete quote, which is worse than no quote at all (docs/23 §8).
    */
   const setForwardedOffersAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
