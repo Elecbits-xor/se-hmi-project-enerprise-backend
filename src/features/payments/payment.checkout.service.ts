@@ -132,9 +132,12 @@ export const createCheckoutService = (deps: {
       input.vendorOrgId,
     );
     if (activeOrder) {
+      // Names the VENDOR, because the guard is per (project, seller): another vendor on the same
+      // project can still check out. The code stays `PROJECT_ALREADY_ORDERED` — clients may branch
+      // on it, and renaming it buys nothing the message does not already say.
       throw createError(
         409,
-        `This project already has an order (${activeOrder.status})`,
+        `This vendor already has an order on this project (${activeOrder.status})`,
         {
           code: 'PROJECT_ALREADY_ORDERED',
         },
