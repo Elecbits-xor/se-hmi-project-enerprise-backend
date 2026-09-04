@@ -4,7 +4,7 @@ import type { BillingRepository } from '../billing/billing.repository.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
-import type { AcceptedOfferResolver } from './po-pi.quote-source.js';
+import type { AcceptedQuoteResolver } from './po-pi.quote-source.js';
 import type { PoPiRepository } from './po-pi.repository.js';
 import { poPiActiveConflictReason } from './po-pi.util.js';
 import type {
@@ -13,6 +13,7 @@ import type {
   IssuePoInput,
   PiResponseInput,
   PoPiAgreement,
+  PoPiAgreementList,
   PoPiList,
   PoPiListQuery,
   PoResponseInput,
@@ -28,7 +29,7 @@ export const createPoPiService = (deps: {
   repo: PoPiRepository;
   projects: ProjectsRepository;
   /** Per-kind accepted-offer resolvers (total over ProjectType; `null` = kind not supported). */
-  acceptedOffer: Record<ProjectType, AcceptedOfferResolver | null>;
+  acceptedOffer: Record<ProjectType, AcceptedQuoteResolver | null>;
   billing: Pick<BillingRepository, 'findBillingProfile' | 'findShippingAddress'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
 }) => {
@@ -51,30 +52,21 @@ export const createPoPiService = (deps: {
     return project.type;
   };
 
-  /** The project's currently-accepted offer as a light view, read LIVE from the quote sheet
-   *  (never copied onto the agreement). Null when nothing is accepted or the kind is unsupported.
-   *  Dispatched through the resolver registry — no per-kind branching here. */
-  const resolveQuote = async (
-    customerOrgId: string,
-    projectId: string,
-    kind: ProjectType,
-  ): Promise<AcceptedQuoteView | null> => {
-    const resolver = acceptedOffer[kind];
-    return resolver ? resolver(customerOrgId, projectId) : null;
-  };
-
-  /** The live quote to show on an agreement — but ONLY if the project's currently-accepted offer
-   *  is still this agreement's vendor. A terminal (rejected) agreement can outlive its acceptance
-   *  (the customer moved to another vendor), so blindly attaching "whatever is accepted now" would
-   *  render vendor A's rejected agreement with vendor B's price. Null when it no longer matches. */
+  /** THIS VENDOR's accepted quote as a light view, read LIVE from the quote tables (never copied
+   *  onto the agreement, so it always reflects what is currently accepted). Null when the vendor
+   *  holds nothing accepted, or the kind is unsupported.
+   *
+   *  Asking per vendor rather than asking and then filtering is what lets a project have several
+   *  accepted vendors at once, and is also what stops a terminal agreement rendering with a rival
+   *  vendor's price. Dispatched through the resolver registry — no per-kind branching here. */
   const quoteForVendor = async (
     customerOrgId: string,
     projectId: string,
     vendorOrgId: string,
     kind: ProjectType,
   ): Promise<AcceptedQuoteView | null> => {
-    const quote = await resolveQuote(customerOrgId, projectId, kind);
-    return quote && quote.vendorOrgId === vendorOrgId ? quote : null;
+    const resolver = acceptedOffer[kind];
+    return resolver ? resolver.forVendor(customerOrgId, projectId, vendorOrgId) : null;
   };
 
   /** Re-read the agreement (with vendor name) + the matching live quote and shape the response —
@@ -95,8 +87,12 @@ export const createPoPiService = (deps: {
 
   // --- Customer side --------------------------------------------------------
 
-  /** Issue the PO for a project — auto-generated from the currently-accepted offer, to that
-   *  offer's vendor. Requires an accepted offer and no other active agreement. */
+  /** Issue the PO for a project — auto-generated from the accepted quote, to that quote's vendor.
+   *  Requires an accepted quote and no other active agreement.
+   *
+   *  The caller NAMES the vendor; it is never inferred from whatever is accepted at that instant.
+   *  Inferring it silently raises a formal PO to a vendor the customer may not have chosen if
+   *  their acceptance changed since the page loaded (docs/23 §14). */
   const issuePo = async (
     ctx: { orgId: string; membershipId: string },
     projectId: string,
@@ -104,16 +100,27 @@ export const createPoPiService = (deps: {
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
 
-    const quote = await resolveQuote(ctx.orgId, projectId, kind);
+    // Validating the named vendor and reading its quote are the same query: a vendor with nothing
+    // accepted resolves to null, which is exactly the case to refuse.
+    const { vendorOrgId } = input;
+    const quote = await quoteForVendor(ctx.orgId, projectId, vendorOrgId, kind);
     if (!quote) {
-      throw createError(409, 'This project has no accepted quote to raise a PO against', {
-        code: 'PO_PI_NO_ACCEPTED_QUOTE',
-      });
+      throw createError(
+        409,
+        'This vendor has no accepted quote on this project to raise a PO against',
+        { code: 'PO_PI_NO_ACCEPTED_QUOTE' },
+      );
     }
 
-    // Single active agreement per project — a PO can't be raised while one is in flight. The
-    // message names the stage it's at (awaiting the vendor, PI issued, …).
-    const active = await repo.findActiveByProject(projectId);
+    // One live agreement per (project, VENDOR) — this vendor's PO can't be raised while their
+    // last one is still in flight. The message names the stage it's at (awaiting the vendor, PI
+    // issued, …).
+    //
+    // Scoped to the vendor, not the project: a project sourced from several vendors needs an
+    // agreement each, and `uq_po_pi_project_vendor` is already keyed that way. Asking whether the
+    // PROJECT had any live agreement blocked a PO for vendor B because vendor A had one, which
+    // defeats multi-vendor sourcing entirely (docs/23 §17).
+    const active = await repo.findActiveByProjectVendor(projectId, vendorOrgId);
     if (active) {
       throw createError(409, poPiActiveConflictReason(active.status), {
         code: 'PO_PI_ALREADY_ACTIVE',
@@ -135,7 +142,7 @@ export const createPoPiService = (deps: {
     await repo.issuePo({
       projectId,
       customerOrgId: ctx.orgId,
-      vendorOrgId: quote.vendorOrgId,
+      vendorOrgId,
       membershipId: ctx.membershipId,
       billingSnapshot: { ...profile },
       shippingSnapshot: { ...shipping },
@@ -143,39 +150,52 @@ export const createPoPiService = (deps: {
       buyerTaxId: profile.taxId ?? null,
       buyerTaxIdType: profile.taxIdType ?? null,
     });
-    return render(ctx.orgId, projectId, quote.vendorOrgId, kind);
+    return render(ctx.orgId, projectId, vendorOrgId, kind);
   };
 
-  /** The project's current PO/PI agreement (customer view). 404 if none has ever been raised. */
+  /** Every PO/PI agreement on a project (customer view), each with its own vendor's live quote.
+   *
+   *  Empty rather than 404 when none has been raised: a component-sourcing project carries one
+   *  agreement per vendor the customer accepted from, so "has this project got an agreement" is a
+   *  count, and a collection with no members is an ordinary state rather than a missing resource. */
   const getForCustomer = async (
-    orgId: string,
+    customerOrgId: string,
     projectId: string,
-  ): Promise<PoPiAgreement> => {
-    const kind = await resolveCustomerProject(orgId, projectId);
-    const row = await repo.findLatestRenderableByProject(orgId, projectId);
-    if (!row) throw createError(404, 'No PO/PI for this project');
-    return toPoPiAgreement(
-      row,
-      await quoteForVendor(orgId, projectId, row.vendorOrgId, kind),
+  ): Promise<PoPiAgreementList> => {
+    const kind = await resolveCustomerProject(customerOrgId, projectId);
+    const rows = await repo.findRenderableByProject(customerOrgId, projectId);
+    // One quote read per agreement — each names a different vendor, so they cannot share a query.
+    const agreements = await Promise.all(
+      rows.map(async (row) =>
+        toPoPiAgreement(
+          row,
+          await quoteForVendor(customerOrgId, projectId, row.vendorOrgId, kind),
+        ),
+      ),
     );
+    return { agreements };
   };
 
-  /** Customer accepts or rejects the PI. Accept → `pi_accepted` (deal set, checkout enabled);
-   *  reject → `pi_rejected` (with a required reason). */
+  /** Customer accepts or rejects ONE VENDOR's PI. Accept → `pi_accepted` (deal set, checkout
+   *  enabled); reject → `pi_rejected` (with a required reason).
+   *
+   *  The response names the vendor because a project can carry one agreement per vendor. Reading
+   *  "the" active agreement picked an arbitrary one, so a customer looking at vendor B's PI could
+   *  accept vendor A's — unlocking payment on a basket they never agreed to (docs/23 §17). */
   const respondToPi = async (
     ctx: { orgId: string; membershipId: string },
     projectId: string,
     input: PiResponseInput,
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
-    const active = await repo.findActiveByProject(projectId);
-    if (!active) throw createError(404, 'No PO/PI awaiting a response');
+    const active = await repo.findActiveByProjectVendor(projectId, input.vendorOrgId);
+    if (!active) throw createError(404, 'No PO/PI from this vendor awaiting a response');
 
     if (input.action === 'accept') {
       // Defended: the project's accepted offer must still be this vendor's (can't normally change
       // — un-select is locked — but the render is live, so verify rather than trust).
-      const quote = await resolveQuote(ctx.orgId, projectId, kind);
-      if (!quote || quote.vendorOrgId !== active.vendorOrgId) {
+      const quote = await quoteForVendor(ctx.orgId, projectId, active.vendorOrgId, kind);
+      if (!quote) {
         throw createError(409, 'The accepted offer for this project has changed', {
           code: 'PO_PI_OFFER_CHANGED',
         });

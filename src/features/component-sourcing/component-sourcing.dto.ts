@@ -71,6 +71,7 @@ const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
 
 const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
   id: row.offerId,
+  quotedByOrg: { id: row.quotedByOrgId, name: row.quotedByOrgName },
   source: row.source,
   reason: row.reason,
   currency: row.currency,

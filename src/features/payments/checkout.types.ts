@@ -26,6 +26,9 @@ export type OrderItemDraft = Omit<
 export interface CheckoutContext {
   orgId: string;
   projectId: string;
+  /** The vendor whose basket is being paid for. A contributor must bill only that vendor's lines:
+   *  an order records one `seller_org_id`, so items from another vendor would contradict it. */
+  vendorOrgId: string;
   payload: unknown;
 }
 

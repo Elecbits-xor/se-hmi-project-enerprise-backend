@@ -28,33 +28,26 @@ export const toPaymentStatusDto = (p: PaymentRow): PaymentStatusDto => ({
 });
 
 /**
- * A project's payment summary: the live order (or null), its paid/due split, and the
- * installment + payment breakdown. `data` is null when the project has no live order.
+ * A project's payment summary, grouped by vendor: each live order with its paid/due split and its
+ * own installment + payment breakdown.
+ *
+ * A list rather than one order, because a project can be bought from several vendors at once and
+ * each is a separate commercial document with its own total and schedule (docs/23 §17). An empty
+ * array means nothing has been checked out — the flag that used to say so is `orders.length > 0`.
  */
 export const toProjectPaymentSummary = (
   projectId: string,
-  data: {
+  orders: {
     order: OrderRow;
+    vendorOrg: { id: string; name: string };
     installments: OrderInstallmentRow[];
     payments: PaymentRow[];
-  } | null,
+  }[],
   receipts: ReceiptDetailRow[],
-): ProjectPaymentSummaryDto => {
-  const receiptItems = receipts.map(toReceiptListItem);
-  if (!data) {
-    return {
-      projectId,
-      hasOrder: false,
-      order: null,
-      installments: [],
-      payments: [],
-      receipts: receiptItems,
-    };
-  }
-  const { order, installments, payments } = data;
-  return {
-    projectId,
-    hasOrder: true,
+): ProjectPaymentSummaryDto => ({
+  projectId,
+  orders: orders.map(({ order, vendorOrg, installments, payments }) => ({
+    vendorOrg,
     order: {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -83,9 +76,9 @@ export const toProjectPaymentSummary = (
       method: p.method,
       createdAt: p.createdAt.toISOString(),
     })),
-    receipts: receiptItems,
-  };
-};
+  })),
+  receipts: receipts.map(toReceiptListItem),
+});
 
 /** A receipt with its order + installment context — the detail view. `amount` is this
  *  payment; the order block's paid/due are read live from the order row. */

@@ -267,7 +267,11 @@ export type OfferFlag = (typeof OFFER_FLAGS)[number];
 // components.primary_source, and bom_quote_offers.source all draw from this set. An
 // enum, not free text: a new distributor is a deliberate, migrated addition, not any
 // string that happens to slip in. Add 'vendor' here when vendor quoting lands.
-export const OFFER_SOURCES = ['digikey', 'mouser'] as const;
+// Where a frozen offer came from. 'digikey' / 'mouser' are API-sourced and owned by the
+// platform vendor; 'vendor' is a price a partner org entered by hand. The source says HOW the
+// price was obtained; `bom_quote_offers.quoted_by_org_id` says WHOSE it is — a distributor
+// offer belongs to elecbits, so the two are independent.
+export const OFFER_SOURCES = ['digikey', 'mouser', 'vendor'] as const;
 export type OfferSource = (typeof OFFER_SOURCES)[number];
 
 // How components.hsn_code was determined — the provenance of the stored tariff

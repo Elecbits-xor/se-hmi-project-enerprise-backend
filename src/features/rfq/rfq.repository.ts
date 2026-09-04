@@ -60,8 +60,10 @@ export const addElecbitsRecipient = async (
     });
 };
 
-/** Set one vendor's recipient status on a project (tx-scoped). Shared by the sync below. */
-const setRecipientStatusTx = (
+/** Set one vendor's recipient status on a project (tx-scoped). Shared by the sync below, and by
+ *  any feature that must flip a status inside its own write — component sourcing marks elecbits
+ *  submitted in the same transaction as the forward it reports. */
+export const setRecipientStatusTx = (
   tx: DbClient,
   projectId: string,
   vendorOrgId: string,
@@ -74,6 +76,34 @@ const setRecipientStatusTx = (
       and(
         eq(rfqRecipients.projectId, projectId),
         eq(rfqRecipients.vendorOrgId, vendorOrgId),
+      ),
+    );
+
+/**
+ * Promote a recipient from `pending` to `submitted` — and only from `pending`.
+ *
+ * The guard is the point. Component sourcing quotes line by line, so its automated forward fires
+ * once per line and can still be running after the customer has accepted (the grid fills
+ * progressively, and nothing stops them accepting early). An unguarded write would demote that
+ * `accepted` back to `submitted`, leaving the RFQ inbox disagreeing with an acceptance that is
+ * still recorded on the quote line.
+ *
+ * Stated as `= 'pending'` rather than `!= 'accepted'` deliberately: this is a promotion from
+ * not-yet-quoted, and spelling it that way keeps it correct if another status is ever added.
+ */
+export const markRecipientSubmittedIfPending = (
+  tx: DbClient,
+  projectId: string,
+  vendorOrgId: string,
+): Promise<unknown> =>
+  tx.orm
+    .update(rfqRecipients)
+    .set({ status: 'submitted', updatedAt: new Date() })
+    .where(
+      and(
+        eq(rfqRecipients.projectId, projectId),
+        eq(rfqRecipients.vendorOrgId, vendorOrgId),
+        eq(rfqRecipients.status, 'pending'),
       ),
     );
 
@@ -178,6 +208,10 @@ export const createRfqRepository = (db: DbClient) => ({
         .limit(1);
       return rows.length > 0;
     }
+    // Component sourcing deliberately reports FALSE, so sharing stays open after an acceptance:
+    // its quotes settle per BOM line, and a customer who has accepted 20 of 100 lines is still
+    // sourcing the rest — closing the RFQ then would block them from inviting anyone else.
+    // "The RFQ is closed" only becomes meaningful for CS at checkout (docs/23 §10).
     return false;
   },
 

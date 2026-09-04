@@ -41,11 +41,29 @@ export const orders = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    // Link back to the project SUPERTYPE (nullable), so an order can attach to any project
-    // kind — component sourcing, assembly, box build — without a schema change.
-    projectId: uuid('project_id').references(() => projects.id, {
-      onDelete: 'set null',
-    }),
+    // Link back to the project SUPERTYPE, so an order can attach to any project kind —
+    // component sourcing, assembly, box build — without a schema change.
+    //
+    // NOT NULL: checkout has required a project since the PO/PI gate landed, and the partial
+    // unique index below is meaningless without it — a NULL project makes every row distinct,
+    // which is why that index has never once fired.
+    //
+    // RESTRICT, not SET NULL: an order is a financial record, so it outranks the project it
+    // bills for. Deleting a project that has orders is refused rather than silently orphaning
+    // them (docs/23 §13).
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'restrict' }),
+
+    // The vendor whose lines this order covers — the org behind `seller_tax_id`, which the
+    // order already freezes at PI time. One order per (project, vendor): a component-sourcing
+    // project bought from seven vendors has seven orders, seven totals, seven checkouts.
+    //
+    // Named `seller_`, not `vendor_`, to sit beside `seller_tax_id` / `seller_tax_id_type`
+    // below — three adjacent columns describing one party should not use two words for it.
+    sellerOrgId: uuid('seller_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
     orderNumber: text('order_number').notNull().unique(), // from number_sequences (kind=order)
     status: orderStatus('status').notNull().default('draft'),
     currency: char('currency', { length: 3 }).notNull().default(DEFAULT_PAYMENT_CURRENCY),
@@ -77,11 +95,16 @@ export const orders = pgTable(
   (t) => [
     index('idx_orders_org').on(t.orgId),
     index('idx_orders_project').on(t.projectId),
-    // At most one LIVE order per project — a project can't be ordered again while it still
-    // has an order that isn't cancelled/expired. The checkout service 409s first; this is
-    // the structural backstop that also closes the concurrent-checkout race.
-    uniqueIndex('uq_active_order_per_project')
-      .on(t.projectId)
+    // At most one LIVE order per (project, VENDOR) — that vendor's lines can't be ordered
+    // again while an order for them isn't cancelled/expired. The checkout service 409s first;
+    // this is the structural backstop that also closes the concurrent-checkout race.
+    //
+    // Keyed on the seller because a component-sourcing project is bought from several vendors
+    // at once; keyed on the project alone it would permit only the first of them. Fabrication
+    // and assembly are unaffected — one accepted vendor means one seller, so the pair permits
+    // exactly the single live order the project-only key was meant to.
+    uniqueIndex('uq_active_order_per_project_seller')
+      .on(t.projectId, t.sellerOrgId)
       .where(sql`${t.status} not in ('cancelled', 'expired')`),
   ],
 );

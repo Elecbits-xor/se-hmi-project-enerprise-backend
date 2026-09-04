@@ -61,6 +61,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
         await quote.freezeQuote({
           bomLineItemId: line.id,
           orgId: line.orgId,
+          projectId: line.projectId,
           offers,
         });
       }
@@ -79,6 +80,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
           await quote.freezeQuote({
             bomLineItemId: line.id,
             orgId: line.orgId,
+            projectId: line.projectId,
             offers: outcome.offers,
           });
           await lines.markSourced(line.id, outcome.componentId);
@@ -87,6 +89,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
           await quote.freezeQuote({
             bomLineItemId: line.id,
             orgId: line.orgId,
+            projectId: line.projectId,
             offers: outcome.offers,
           });
           await lines.markNoSource(line.id);

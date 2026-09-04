@@ -1,119 +1,538 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { bomQuoteLines, bomQuoteOffers } from '../../db/schema/index.js';
-import type { OfferReason } from '../../shared/constants/constants.js';
+import {
+  bomLineItems,
+  bomQuoteLines,
+  bomQuoteOffers,
+  bomQuoteOrgSelections,
+  organizations,
+} from '../../db/schema/index.js';
+import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
+import {
+  markRecipientSubmittedIfPending,
+  setRecipientStatusTx,
+} from '../rfq/rfq.repository.js';
+import { pickBestOffer } from './component-sourcing.best-offer.js';
 
 /**
  * Quote write-side data access for a BOM line's quote (`bom_quote_lines` +
- * `bom_quote_offers`):
+ * `bom_quote_offers` + `bom_quote_org_selections`):
  *  - freeze: snapshot every per-provider outcome into the immutable quote. One
  *    offer row per provider we attempted, including out-of-stock / not-found /
  *    errored ones (price null, `reason` set), so the admin grid can render every
- *    cell and reproduce it for old projects.
- *  - select: record the user's manual pick via `selected_offer_id`. Best-price /
- *    best-lead-time aren't stored — the client derives those from the offers; only
- *    a manual choice is persisted here.
+ *    cell and reproduce it for old projects. The freeze also forwards elecbits'
+ *    best offer, because a distributor price is elecbits' quote to the customer.
+ *  - select: record the user's manual pick. Best-price / best-lead-time aren't
+ *    stored — the client derives those from the offers; only a manual choice is
+ *    persisted here.
  *
- * The two tables form a circular FK, but the freeze is safe in one order because
- * we don't set a winner yet: insert the line (selected_offer_id null) -> insert
- * its offers. Selection fills `selected_offer_id` later.
+ * The tables form a circular FK, but the freeze is safe in one order because we
+ * don't set a winner yet: insert the line (accepted_org_selection_id null) ->
+ * insert its offers -> forward one of them. Acceptance fills the line later.
  */
 export type QuoteLineRow = typeof bomQuoteLines.$inferSelect;
 export type QuoteOfferRow = typeof bomQuoteOffers.$inferSelect;
 
+/** Enrichment states a line can still leave — anything else is settled for good. */
+const IN_FLIGHT = ['pending', 'fetching'] as const;
+
 /**
  * What the service hands over to freeze a line's quote: pre-shaped offer rows
- * (minus `quote_line_id`, assigned here), one per provider attempted.
+ * (minus `quote_line_id` and `quoted_by_org_id`, both assigned here), one per
+ * provider attempted.
  */
 export interface FreezeQuoteInput {
   bomLineItemId: string;
   orgId: string;
-  offers: Omit<typeof bomQuoteOffers.$inferInsert, 'quoteLineId'>[];
+  /** The project this line belongs to, or null for a BOM no project has claimed. A forward
+   *  needs one — see `freezeQuote` — but its absence is not an error. */
+  projectId: string | null;
+  offers: Omit<typeof bomQuoteOffers.$inferInsert, 'quoteLineId' | 'quotedByOrgId'>[];
 }
+
+/**
+ * Flip elecbits' RFQ recipient row to `submitted` once this line is the last one the project was
+ * waiting on. Fab can do this the moment it prices, because a fab quote is one call for the whole
+ * project; component sourcing prices line by line, so "elecbits has quoted" only becomes true
+ * when enrichment stops running — see docs/23 §5 for why it is the last line and not the first.
+ *
+ * `submitted` means enrichment finished ATTEMPTING every line, not that every line got a price:
+ * plenty never do (not_found, out_of_stock), so waiting for a complete quote would mean never
+ * marking it at all. The current line is excluded from the count because the worker settles its
+ * status just after this transaction — right now it is still in flight.
+ *
+ * Promotion only: the customer can accept elecbits while later lines are still enriching, and this
+ * must not demote that acceptance back to `submitted`.
+ */
+const markElecbitsSubmittedIfDone = async (
+  tx: DbClient,
+  projectId: string,
+  bomLineItemId: string,
+  elecbitsOrgId: string,
+): Promise<void> => {
+  const [row] = await tx.orm
+    .select({ remaining: count() })
+    .from(bomLineItems)
+    .where(
+      and(
+        eq(bomLineItems.projectId, projectId),
+        ne(bomLineItems.id, bomLineItemId),
+        inArray(bomLineItems.enrichmentStatus, [...IN_FLIGHT]),
+      ),
+    );
+  if (row.remaining > 0) return;
+  await markRecipientSubmittedIfPending(tx, projectId, elecbitsOrgId);
+};
+
+/** Why one line of an accept could not be applied. */
+export type AcceptSkipReason = 'OFFER_NOT_FORWARDED' | 'LINE_NOT_QUOTED' | 'LINE_LOCKED';
+
+/**
+ * Bring every RFQ recipient on a CS project back in step with what the customer has accepted.
+ *
+ * `syncAcceptedRecipient` in rfq.repository.ts is a one-in-one-out swap, which is right for fab:
+ * a project has a single accepted quote, so accepting B means demoting A. Component sourcing
+ * settles per line, so several vendors can be `accepted` at once and one drops back to
+ * `submitted` only when its LAST accepted line goes (docs/23 §11). That is a set difference, not
+ * a swap.
+ *
+ * Both sets are read from the tables after the write rather than inferred from the request — the
+ * request only ever describes a delta, and the status describes the whole project. The queries
+ * live here rather than in rfq.repository because they read component-sourcing tables; RFQ owns
+ * only the status primitive they call.
+ */
+const syncAcceptedRecipients = async (tx: DbClient, projectId: string): Promise<void> => {
+  const acceptedRows = await tx.orm
+    .selectDistinct({ orgId: bomQuoteOrgSelections.quotedByOrgId })
+    .from(bomQuoteLines)
+    .innerJoin(
+      bomQuoteOrgSelections,
+      eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+    )
+    .where(eq(bomQuoteOrgSelections.projectId, projectId));
+  const accepted = new Set(acceptedRows.map((r) => r.orgId));
+
+  // Every org still standing behind at least one forwarded line. An org that has withdrawn
+  // everything is not demoted here — its own withdrawal already set it back to `pending`.
+  const forwardedRows = await tx.orm
+    .selectDistinct({ orgId: bomQuoteOrgSelections.quotedByOrgId })
+    .from(bomQuoteOrgSelections)
+    .where(
+      and(
+        eq(bomQuoteOrgSelections.projectId, projectId),
+        isNotNull(bomQuoteOrgSelections.selectedOfferId),
+      ),
+    );
+
+  for (const row of forwardedRows) {
+    await setRecipientStatusTx(
+      tx,
+      projectId,
+      row.orgId,
+      accepted.has(row.orgId) ? 'accepted' : 'submitted',
+    );
+  }
+};
 
 export const createQuoteRepository = (db: DbClient) => ({
   /**
-   * Freeze (or re-freeze) the quote for one BOM line. Idempotent: any prior quote
-   * for this line is deleted first (its offers cascade), so a retry never stacks
-   * duplicate snapshots. Returns the new line id and its offer ids.
+   * What one vendor's ACCEPTED lines on a project come to — the figure a PO is raised against.
+   *
+   * Component sourcing has no single accepted offer, so this is a sum over the lines whose
+   * acceptance points at that vendor's forward.
+   *
+   * Returns one row PER CURRENCY, never a single total. Summing across currencies is meaningless,
+   * so the shape makes it impossible rather than leaving it to the caller to remember: an empty
+   * array means nothing is accepted, one row is the normal case, and more than one is a
+   * mixed-currency acceptance the caller must refuse (docs/23 §15, §17).
+   */
+  findAcceptedTotalForVendor: async (
+    customerOrgId: string,
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<{ currency: string; total: string; lineCount: number }[]> => {
+    const rows = await db.orm
+      .select({
+        currency: bomQuoteOffers.currency,
+        // unit_price x the qty actually priced — the same basis the grid and the auto-forward
+        // use, so a PO total can never disagree with the cell the customer accepted.
+        amount: sql<string>`sum(${bomQuoteOffers.unitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}))`,
+        lineCount: count(),
+      })
+      .from(bomLineItems)
+      .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
+      .innerJoin(
+        bomQuoteOrgSelections,
+        eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        bomQuoteOffers,
+        eq(bomQuoteOffers.id, bomQuoteOrgSelections.selectedOfferId),
+      )
+      .where(
+        and(
+          eq(bomLineItems.projectId, projectId),
+          eq(bomQuoteLines.orgId, customerOrgId),
+          eq(bomQuoteOrgSelections.quotedByOrgId, vendorOrgId),
+        ),
+      )
+      // Grouped by currency so a mixed-currency acceptance is VISIBLE to the caller as more than
+      // one row, instead of being silently summed across currencies into a meaningless number.
+      .groupBy(bomQuoteOffers.currency);
+
+    return rows.map((r) => ({
+      currency: r.currency ?? '',
+      total: Number(r.amount).toFixed(2),
+      lineCount: r.lineCount,
+    }));
+  },
+
+  /**
+   * Freeze (or re-freeze) the quote for one BOM line, and forward elecbits' best offer for it.
+   * Idempotent: this run's own API offers are cleared first, so a retry never stacks duplicate
+   * snapshots. Vendor-authored offers on the line are left alone. Returns the line id and the
+   * offer ids just written.
+   *
+   * The forward happens inside the freeze rather than as a later step because the two must not be
+   * able to disagree: an offer the customer can see that nobody forwarded, or a forward pointing
+   * at an offer a re-freeze deleted, are both states the grid cannot render honestly.
+   *
+   * A whole no-op on a line whose forward the customer has already accepted — see the accept-lock
+   * below.
    */
   freezeQuote: async (
     input: FreezeQuoteInput,
   ): Promise<{ lineId: string; offerIds: string[] }> =>
     db.transaction(async (tx) => {
-      // Replace any existing snapshot for this line (offers cascade on delete).
-      await tx.orm
-        .delete(bomQuoteLines)
-        .where(eq(bomQuoteLines.bomLineItemId, input.bomLineItemId));
+      // Every offer frozen here came from a distributor API, so it is elecbits' to quote: the
+      // customer compares it against other vendors' prices in the same grid. `source` still says
+      // where the number came from; `quoted_by_org_id` says whose offer it is. Resolved first
+      // because the accept-lock below needs it.
+      const [elecbits] = await tx.orm
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+        .limit(1);
+      if (!elecbits) {
+        // The column is NOT NULL, so there is no "attribute it to nobody" option — and fab
+        // already refuses to quote rather than price on behalf of no one. Same posture.
+        throw new Error(
+          `default vendor org '${ELECBITS_ORG_SLUG}' not found; cannot attribute offers`,
+        );
+      }
 
+      // Get-or-create rather than delete-and-recreate. The quote line is no longer enrichment's
+      // alone: a vendor can price a line before the worker ever reaches it, and their offer hangs
+      // off this row. Dropping it would cascade their quote away on a refresh they never saw.
       const [line] = await tx.orm
         .insert(bomQuoteLines)
         .values({ bomLineItemId: input.bomLineItemId, orgId: input.orgId })
+        .onConflictDoUpdate({
+          target: bomQuoteLines.bomLineItemId,
+          set: { updatedAt: new Date() },
+        })
         .returning({ id: bomQuoteLines.id });
+
+      // Accept-lock (docs/23 §6): once the customer has accepted OUR forward for this line, the
+      // price behind it is a commitment and a refresh must not touch it. Refreshing would do two
+      // damaging things at once — deleting the accepted offer nulls the selection's pointer
+      // (ON DELETE SET NULL), and the re-forward then aims it at whatever the distributor charges
+      // today. Either way the acceptance survives while the number under it silently changes.
+      //
+      // Scoped to elecbits' own selection: a line the customer accepted from ANOTHER vendor is
+      // still worth refreshing, because our price there is a losing quote, not a commitment.
+      const [accepted] = await tx.orm
+        .select({ id: bomQuoteOrgSelections.id })
+        .from(bomQuoteLines)
+        .innerJoin(
+          bomQuoteOrgSelections,
+          eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+        )
+        .where(
+          and(
+            eq(bomQuoteLines.id, line.id),
+            eq(bomQuoteOrgSelections.quotedByOrgId, elecbits.id),
+          ),
+        )
+        .limit(1);
+      if (accepted) return { lineId: line.id, offerIds: [] };
+
+      // Re-freezing replaces THIS run's own rows only. `quoted_by_membership_id IS NULL` is what
+      // identifies an API-sourced offer (nobody authored it), so a vendor's hand-entered price
+      // survives every refresh — docs/23 §6.
+      await tx.orm
+        .delete(bomQuoteOffers)
+        .where(
+          and(
+            eq(bomQuoteOffers.quoteLineId, line.id),
+            isNull(bomQuoteOffers.quotedByMembershipId),
+          ),
+        );
 
       let offerIds: string[] = [];
       if (input.offers.length > 0) {
+        // `quotedByMembershipId` stays null: nobody authored these, which is also what tells an
+        // API-sourced offer apart from a vendor's hand-entered price (see the partial indexes).
         const inserted = await tx.orm
           .insert(bomQuoteOffers)
-          .values(input.offers.map((o) => ({ ...o, quoteLineId: line.id })))
-          .returning({ id: bomQuoteOffers.id });
+          .values(
+            input.offers.map((o) => ({
+              ...o,
+              quoteLineId: line.id,
+              quotedByOrgId: elecbits.id,
+            })),
+          )
+          .returning({
+            id: bomQuoteOffers.id,
+            source: bomQuoteOffers.source,
+            reason: bomQuoteOffers.reason,
+            currency: bomQuoteOffers.currency,
+            unitPrice: bomQuoteOffers.unitPrice,
+            quantity: bomQuoteOffers.quantity,
+            adjustedQty: bomQuoteOffers.adjustedQty,
+            leadTimeDays: bomQuoteOffers.leadTimeDays,
+            stock: bomQuoteOffers.stock,
+            moq: bomQuoteOffers.moq,
+          });
         offerIds = inserted.map((r) => r.id);
+
+        // A forward needs a project: `bom_quote_org_selections` carries (project_id, org_id) as a
+        // composite FK so the tenant can't be falsified, and a line whose project was deleted has
+        // neither. Skip rather than fail — otherwise deleting a project would turn the enrichment
+        // worker into a permanently failing job on rows nobody can fix (docs/23 §4).
+        const best = input.projectId ? pickBestOffer(inserted) : undefined;
+        if (input.projectId && best) {
+          await tx.orm
+            .insert(bomQuoteOrgSelections)
+            .values({
+              bomLineItemId: input.bomLineItemId,
+              projectId: input.projectId,
+              orgId: input.orgId,
+              quotedByOrgId: elecbits.id,
+              selectedByMembershipId: null, // automated forward, not a person
+              selectedOfferId: best.id,
+            })
+            .onConflictDoUpdate({
+              target: [
+                bomQuoteOrgSelections.bomLineItemId,
+                bomQuoteOrgSelections.quotedByOrgId,
+              ],
+              set: { selectedOfferId: best.id, updatedAt: new Date() },
+            });
+        }
+      }
+
+      if (input.projectId) {
+        await markElecbitsSubmittedIfDone(
+          tx,
+          input.projectId,
+          input.bomLineItemId,
+          elecbits.id,
+        );
       }
 
       return { lineId: line.id, offerIds };
     }),
 
-  /**
-   * The reason an offer carries, if that offer belongs to this line's quote and
-   * org. Returns undefined when no such offer exists (wrong id, or the line/offer
-   * belongs to another tenant) — the caller turns that into a 404. Used to gate
-   * selection: only a priced offer (reason null) may be chosen.
-   */
-  findOfferForLine: async (
+  /** The project a line belongs to, if the line is the caller's. Undefined for a wrong-tenant id
+   *  or a line whose project was deleted — the caller turns either into a 404. */
+  findLineProject: async (
     orgId: string,
     bomLineItemId: string,
-    offerId: string,
-  ): Promise<{ reason: OfferReason | null } | undefined> => {
+  ): Promise<string | undefined> => {
     const rows = await db.orm
-      .select({ reason: bomQuoteOffers.reason })
-      .from(bomQuoteOffers)
-      .innerJoin(bomQuoteLines, eq(bomQuoteOffers.quoteLineId, bomQuoteLines.id))
-      .where(
-        and(
-          eq(bomQuoteOffers.id, offerId),
-          eq(bomQuoteLines.bomLineItemId, bomLineItemId),
-          eq(bomQuoteLines.orgId, orgId),
-        ),
-      )
+      .select({ projectId: bomLineItems.projectId })
+      .from(bomLineItems)
+      .where(and(eq(bomLineItems.id, bomLineItemId), eq(bomLineItems.orgId, orgId)))
       .limit(1);
-    return rows[0];
+    return rows[0]?.projectId ?? undefined;
   },
 
   /**
-   * Set (or clear, with null) the winning offer for a line's quote — org-scoped.
-   * Returns the updated selection, or undefined if the line hasn't been quoted yet
-   * (no bom_quote_lines row), which the caller turns into a 404.
+   * What each vendor's ACCEPTED lines on a project come to — the roll-up the customer reads before
+   * raising any PO, and the figure each PO and checkout will carry.
+   *
+   * Grouped by (vendor, currency) rather than vendor alone: §16 holds a vendor to one currency, but
+   * this is a READ and must describe what is actually there rather than assume the rule held. A
+   * vendor appearing with two currencies is visible instead of silently summed.
    */
-  setSelectedOffer: async (
-    orgId: string,
-    bomLineItemId: string,
-    offerId: string | null,
-  ): Promise<{ bomLineItemId: string; selectedOfferId: string | null } | undefined> => {
+  listAcceptedVendorTotals: async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<
+    {
+      vendorOrgId: string;
+      vendorName: string;
+      currency: string;
+      total: string;
+      lineCount: number;
+    }[]
+  > => {
     const rows = await db.orm
-      .update(bomQuoteLines)
-      .set({ selectedOfferId: offerId, updatedAt: new Date() })
+      .select({
+        vendorOrgId: bomQuoteOrgSelections.quotedByOrgId,
+        vendorName: organizations.name,
+        currency: bomQuoteOffers.currency,
+        amount: sql<string>`sum(${bomQuoteOffers.unitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}))`,
+        lineCount: count(),
+      })
+      .from(bomLineItems)
+      .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
+      .innerJoin(
+        bomQuoteOrgSelections,
+        eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        bomQuoteOffers,
+        eq(bomQuoteOffers.id, bomQuoteOrgSelections.selectedOfferId),
+      )
+      .innerJoin(organizations, eq(organizations.id, bomQuoteOrgSelections.quotedByOrgId))
       .where(
         and(
-          eq(bomQuoteLines.bomLineItemId, bomLineItemId),
-          eq(bomQuoteLines.orgId, orgId),
+          eq(bomLineItems.projectId, projectId),
+          eq(bomQuoteLines.orgId, customerOrgId),
         ),
       )
-      .returning({
-        bomLineItemId: bomQuoteLines.bomLineItemId,
-        selectedOfferId: bomQuoteLines.selectedOfferId,
-      });
-    return rows[0];
+      .groupBy(
+        bomQuoteOrgSelections.quotedByOrgId,
+        organizations.name,
+        bomQuoteOffers.currency,
+      )
+      .orderBy(asc(organizations.name));
+
+    return rows.map((r) => ({
+      vendorOrgId: r.vendorOrgId,
+      vendorName: r.vendorName,
+      currency: r.currency ?? '',
+      total: Number(r.amount).toFixed(2),
+      lineCount: r.lineCount,
+    }));
   },
+
+  /**
+   * Accept (or clear, with `offerId: null`) forwarded quotes for N lines, in one transaction, then
+   * bring the project's RFQ recipient statuses back in step.
+   *
+   * The acceptance is a LOOKUP, never a write to `bom_quote_org_selections`. An earlier version
+   * get-or-created the selection and repointed it at whatever the customer picked, which meant the
+   * customer silently rewrote what a vendor had committed to — and let them accept an offer nobody
+   * forwarded. Now an acceptance can only ever name a selection that already exists, which is the
+   * database enforcing docs/23 §7 rather than a service check that can be forgotten.
+   *
+   * All lines apply together because a partly-applied accept can leave a project split across two
+   * vendors — a state v1 has no PO, order or checkout for.
+   */
+  applyAcceptances: async (ctx: {
+    orgId: string;
+    projectId: string;
+    selections: { lineId: string; offerId: string | null }[];
+    /** Vendors holding a live agreement — their baskets are committed, so no line may move into
+     *  or out of them. Every other vendor's lines stay editable (docs/23 §10). */
+    lockedVendorOrgIds: string[];
+  }): Promise<{
+    applied: { lineId: string; selectionId: string | null }[];
+    skipped: { lineId: string; reason: AcceptSkipReason }[];
+  }> =>
+    db.transaction(async (tx) => {
+      const applied: { lineId: string; selectionId: string | null }[] = [];
+      const skipped: { lineId: string; reason: AcceptSkipReason }[] = [];
+
+      const locked = new Set(ctx.lockedVendorOrgIds);
+
+      // Which vendor currently holds each line, so a line LEAVING a committed basket is refused
+      // as well as one joining it. Read once for the whole batch rather than per line.
+      const held = new Map<string, string>();
+      if (locked.size > 0) {
+        const rows = await tx.orm
+          .select({
+            lineId: bomQuoteLines.bomLineItemId,
+            vendorOrgId: bomQuoteOrgSelections.quotedByOrgId,
+          })
+          .from(bomQuoteLines)
+          .innerJoin(
+            bomQuoteOrgSelections,
+            eq(bomQuoteOrgSelections.id, bomQuoteLines.acceptedOrgSelectionId),
+          )
+          .where(
+            and(
+              eq(bomQuoteLines.orgId, ctx.orgId),
+              inArray(
+                bomQuoteLines.bomLineItemId,
+                ctx.selections.map((sel) => sel.lineId),
+              ),
+            ),
+          );
+        for (const row of rows) held.set(row.lineId, row.vendorOrgId);
+      }
+
+      for (const selection of ctx.selections) {
+        let selectionId: string | null = null;
+
+        // Leaving a committed basket: changing or clearing a line this vendor already holds would
+        // move a total they have signed a PI against.
+        const current = held.get(selection.lineId);
+        if (current && locked.has(current)) {
+          skipped.push({ lineId: selection.lineId, reason: 'LINE_LOCKED' });
+          continue;
+        }
+
+        if (selection.offerId) {
+          // The offer must be the one its own org forwarded for this line, and it must be priced.
+          // A forwarded offer is priced by construction, but asserting it here means a bad row can
+          // never become a commitment.
+          const [forwarded] = await tx.orm
+            .select({
+              id: bomQuoteOrgSelections.id,
+              quotedByOrgId: bomQuoteOrgSelections.quotedByOrgId,
+            })
+            .from(bomQuoteOrgSelections)
+            .innerJoin(
+              bomQuoteOffers,
+              eq(bomQuoteOffers.id, bomQuoteOrgSelections.selectedOfferId),
+            )
+            .where(
+              and(
+                eq(bomQuoteOrgSelections.bomLineItemId, selection.lineId),
+                eq(bomQuoteOrgSelections.selectedOfferId, selection.offerId),
+                eq(bomQuoteOrgSelections.orgId, ctx.orgId),
+                isNull(bomQuoteOffers.reason),
+              ),
+            )
+            .limit(1);
+          if (!forwarded) {
+            skipped.push({ lineId: selection.lineId, reason: 'OFFER_NOT_FORWARDED' });
+            continue;
+          }
+          // Joining a committed basket: adding to a vendor whose order is already live means
+          // amending a signed document. Finish or cancel that agreement first.
+          if (locked.has(forwarded.quotedByOrgId)) {
+            skipped.push({ lineId: selection.lineId, reason: 'LINE_LOCKED' });
+            continue;
+          }
+          selectionId = forwarded.id;
+        }
+
+        const rows = await tx.orm
+          .update(bomQuoteLines)
+          .set({ acceptedOrgSelectionId: selectionId, updatedAt: new Date() })
+          .where(
+            and(
+              eq(bomQuoteLines.bomLineItemId, selection.lineId),
+              eq(bomQuoteLines.orgId, ctx.orgId),
+            ),
+          )
+          .returning({ id: bomQuoteLines.id });
+        if (!rows[0]) {
+          // No quote line: nothing has ever been frozen or quoted for it.
+          skipped.push({ lineId: selection.lineId, reason: 'LINE_NOT_QUOTED' });
+          continue;
+        }
+        applied.push({ lineId: selection.lineId, selectionId });
+      }
+
+      if (applied.length > 0) await syncAcceptedRecipients(tx, ctx.projectId);
+      return { applied, skipped };
+    }),
 });
 
 export type QuoteRepository = ReturnType<typeof createQuoteRepository>;

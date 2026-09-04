@@ -33,6 +33,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     const service = createComponentSourcingService({
       repo: createComponentSourcingRepository(db),
       quotes: createQuoteRepository(db),
+      poPi: createPoPiRepository(db),
     });
     return async (orgId, id) => ({
       type: 'component_sourcing',
