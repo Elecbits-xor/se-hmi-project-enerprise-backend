@@ -1,9 +1,11 @@
 import { z } from '../../shared/zod.js';
 
 /**
- * Gerber file response. Unlike a BOM there is no parsed payload — the archive is
- * forwarded to the fab vendor as-is, so the response is metadata plus a way to
- * fetch the bytes.
+ * Gerber file response: metadata, a way to fetch the bytes, and `extractedGerber` —
+ * the external parser's output for the archive (board spec, stack-up, DFM report,
+ * preview links), the same role `extractedBom` plays for a BOM. Typed `unknown` on
+ * purpose: the payload's keys belong to that service, so this schema documents that a
+ * parse is present without pinning a shape we don't own.
  */
 export const gerberFileSchema = z
   .object({
@@ -15,6 +17,7 @@ export const gerberFileSchema = z
     filekey: z.string(),
     // Short-lived presigned S3 GET URL for the archive, minted per request.
     presignedUrl: z.string().url(),
+    extractedGerber: z.unknown(),
     createdAt: z.string().datetime(),
   })
   .openapi('GerberFile');

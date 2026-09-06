@@ -1,0 +1,1 @@
+ALTER TABLE "gerber_files" ADD COLUMN "extracted_gerber" jsonb;

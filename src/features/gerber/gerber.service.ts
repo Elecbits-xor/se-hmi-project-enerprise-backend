@@ -31,6 +31,10 @@ export const createGerberService = (deps: { repo: GerberRepository }) => {
     filetype: string;
     location: string;
     key: string;
+    // The external parser's output for this archive, produced by the upload handler's
+    // `process` hook before the file was stored. `unknown` because it arrives from the
+    // pipeline's untyped `data` channel and is stored as-is (see `GerberExtraction`).
+    extractedGerber: unknown;
   }): Promise<UploadedGerberFile> => {
     const record = await repo.insert({
       id: input.id,
@@ -40,6 +44,7 @@ export const createGerberService = (deps: { repo: GerberRepository }) => {
       filetype: input.filetype,
       filelocation: input.location,
       filekey: input.key,
+      extractedGerber: input.extractedGerber,
     });
     return toUploadedGerberFile(record);
   };

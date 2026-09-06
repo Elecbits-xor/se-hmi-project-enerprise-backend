@@ -11,3 +11,14 @@ export interface UploadedGerberFile {
   key: string;
   location: string;
 }
+
+/**
+ * One archive's parse result, as stored in `gerber_files.extracted_gerber` and returned
+ * on the file — the parser's payload minus its `success` flag (`pcb_spec`, `dfma_report`,
+ * `validation_issues`, `previews`, its `job_id`).
+ *
+ * Deliberately open: the keys are the parser's, not ours, and re-declaring its nested
+ * shape here would be a second source of truth that drifts the moment that service adds a
+ * field. Anything reading a specific value narrows it at that point.
+ */
+export type GerberExtraction = Record<string, unknown>;

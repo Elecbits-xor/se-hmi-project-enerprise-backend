@@ -208,6 +208,18 @@ export const env = {
     baseUrl: process.env.JLCPCB_BASE_URL ?? 'https://open.jlcpcb.com',
   },
 
+  // --- Gerber parser (external) ---------------------------------------------
+  // The service that opens an uploaded Gerber archive and returns the board spec,
+  // stack-up, DFM report and preview links stored on `gerber_files.extracted_gerber`.
+  // Deliberately NOT defaulted — a deployment URL doesn't belong in the repo, and a
+  // baked-in host would have every environment (including a fresh clone and CI) quietly
+  // POSTing customer archives to it. Optional: with no URL the upload handler skips the
+  // call and stores the archive unparsed. Only the host is config; the path and request
+  // tuning live with the client (src/features/gerber/gerber.parser.ts).
+  gerberParser: {
+    baseUrl: process.env.GERBER_PARSER_URL || undefined,
+  },
+
   // --- Elecbits seed (npm run db:seed-elecbits) ------------------------------
   // The login for the default-vendor admin the seed creates in Cognito + attaches to the
   // elecbits vendor face. Seed-only, so optional here; the script fails fast if unset.
