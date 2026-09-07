@@ -91,7 +91,13 @@ export const chatController = {
 
   unreadCount: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
-    res.json(await service(req).unreadBadge(sideOf(req), req.membership.membershipId));
+    res.json(
+      await service(req).unreadBadge(
+        sideOf(req),
+        projectIdOf(req),
+        req.membership.membershipId,
+      ),
+    );
   },
 
   sendAsCustomer: async (req: Request, res: Response): Promise<void> => {
@@ -165,7 +171,14 @@ export const chatController = {
   unreadCountAsPlatform: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No platform membership');
     const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
-    res.json(await service(req).unreadBadge(side, req.membership.membershipId));
+    res.json(
+      await service(req).unreadBadge(
+        side,
+        projectIdOf(req),
+        req.membership.membershipId,
+        req.params.orgId,
+      ),
+    );
   },
 
   sendAsPlatform: async (req: Request, res: Response): Promise<void> => {

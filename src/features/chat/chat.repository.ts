@@ -172,7 +172,7 @@ export const createChatRepository = (db: DbClient) => ({
    * Every thread on a project where `side`'s column names the caller — i.e. every conversation
    * they're actually part of, both sides of it, `customer_vendor` and `platform_customer` alike
    * for a customer, `customer_vendor` and `platform_vendor` for a vendor, and so on. Includes
-   * threads with nothing unread (unlike the cross-project badge below); unread counts are merged
+   * threads with nothing unread (unlike the badge below); unread counts are merged
    * in from a second query rather than a join, since a thread with zero unread messages must
    * still appear here with `unreadCount: 0` — starting the aggregate FROM chat_messages would
    * silently drop it.
@@ -201,20 +201,21 @@ export const createChatRepository = (db: DbClient) => ({
   },
 
   /**
-   * Every thread, on ANY project, where `side` names the caller AND something is unread — the
-   * cross-project badge. Deliberately starts the aggregate FROM chat_messages rather than
+   * Every thread on a project where `side` names the caller AND something is unread — the
+   * per-project badge. Deliberately starts the aggregate FROM chat_messages rather than
    * chat_threads: a thread with nothing unread then simply never appears, for free, with no
    * separate HAVING clause and no risk of it drifting out of sync with `listThreads`'s counting
    * rule (both call the same `unreadCountsFor`).
    */
   listUnreadThreads: async (
+    projectId: string,
     side: ChatSide,
     membershipId: string,
   ): Promise<Array<ChatThreadRow & { unreadCount: number }>> => {
     const candidateIds = await db.orm
       .select({ id: chatThreads.id })
       .from(chatThreads)
-      .where(eq(sideColumn(side), side.orgId));
+      .where(and(eq(chatThreads.projectId, projectId), eq(sideColumn(side), side.orgId)));
     if (candidateIds.length === 0) return [];
 
     const counts = await unreadCountsFor(

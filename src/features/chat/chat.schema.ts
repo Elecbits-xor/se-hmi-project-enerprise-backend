@@ -132,10 +132,12 @@ export const chatThreadListSchema = z
 export type ChatThreadList = z.infer<typeof chatThreadListSchema>;
 
 /**
- * The cross-project unread badge. `unreadCount` at the top level counts CONVERSATIONS with
+ * The unread badge for one project. `unreadCount` at the top level counts CONVERSATIONS with
  * something unread, not messages — five unread messages in one thread still reads `1`, since the
  * badge answers "how many people are waiting on you", not "how much is there to read". Only
- * threads with at least one unread message appear in `threads` at all.
+ * threads with at least one unread message appear in `threads` at all. No `projectId` per thread
+ * here — the endpoint is already scoped to one project, unlike `ChatThreadSummary`'s `threadId`
+ * which stands alone.
  */
 export const chatUnreadBadgeSchema = z
   .object({
@@ -143,7 +145,6 @@ export const chatUnreadBadgeSchema = z
     threads: z.array(
       z.object({
         threadId: z.string().uuid(),
-        projectId: z.string().uuid(),
         counterparty: chatCounterpartySchema,
         unreadCount: z.number().int(),
       }),

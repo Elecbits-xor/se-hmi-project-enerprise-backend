@@ -300,9 +300,12 @@ export const createChatService = (deps: {
 
   const unreadBadge = async (
     side: ChatSide,
+    projectId: string,
     membershipId: string,
+    targetOrgId?: string,
   ): Promise<ChatUnreadBadge> => {
-    const rows = await repo.listUnreadThreads(side, membershipId);
+    await assertProjectAccessibleTo(side, projectId, targetOrgId);
+    const rows = await repo.listUnreadThreads(projectId, side, membershipId);
     return {
       unreadCount: rows.length,
       threads: rows.map((t) => toChatUnreadBadgeThread(t, side)),

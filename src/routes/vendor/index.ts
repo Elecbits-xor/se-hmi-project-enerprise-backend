@@ -73,11 +73,10 @@ orgScoped.use('/fab', vendorFabRoutes);
 orgScoped.use('/rfq', vendorRfqRoutes);
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
-// Project chat — the vendor's end, plus its unread badge, both on one router (see
+// Project chat — the vendor's end, plus its per-project unread badge, both on one router (see
 // chat.vendor.routes.ts). Same handlers as the customer tree (chat.controller.ts); the service
-// gates on the RFQ share, so only a project actually given to this vendor is reachable. Mounted
-// with no path prefix: the router's own routes carry their full paths.
-orgScoped.use(vendorChatRoutes);
+// gates on the RFQ share, so only a project actually given to this vendor is reachable.
+orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 orgScoped.use('/members', membersRoutes);

@@ -87,18 +87,17 @@ export const toChatThreadSummary = (
 
 /** A thread row -> one row of the unread badge's `threads` array. Thinner than the summary above
  *  (no `writable`, no `threadKind`): the badge is a notification, not a place to act from — a
- *  client follows `threadId`/`projectId` into the real thread to do anything. */
+ *  client follows `threadId` into the real thread to do anything. No `projectId`: the endpoint
+ *  is already scoped to one project. */
 export const toChatUnreadBadgeThread = (
   thread: ChatThreadRow & { unreadCount: number },
   side: ChatSide,
 ): {
   threadId: string;
-  projectId: string;
   counterparty: { orgId: string; orgName: string | null };
   unreadCount: number;
 } => ({
   threadId: thread.id,
-  projectId: thread.projectId,
   counterparty: counterpartyOf(thread, side),
   unreadCount: thread.unreadCount,
 });

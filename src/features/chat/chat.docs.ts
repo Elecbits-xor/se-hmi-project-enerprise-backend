@@ -15,7 +15,6 @@ const orgProjectParams = z.object({
   projectId: z.string().uuid(),
 });
 const threadParams = orgProjectParams.extend({ threadId: z.string().uuid() });
-const orgOnlyParams = z.object({ orgId: z.string().uuid() });
 
 const SEND_NOTE =
   'To attach a file, upload it FIRST via POST /{portal}/orgs/{orgId}/uploads/chat-attachment ' +
@@ -29,8 +28,8 @@ const THREAD_LIST_NOTE =
   'Every conversation this caller is party to on the project, each with its own `writable` and ' +
   '`unreadCount` — a project can host several threads at once (e.g. one per invited vendor).';
 
-/** Registers one portal's four project-scoped routes (threads, messages, read, send) plus its
- *  unread badge. The five are structurally identical across portals; only the descriptions, the
+/** Registers one portal's five project-scoped routes: threads, messages, read, send, and the
+ *  unread badge. All five are structurally identical across portals; only the descriptions, the
  *  path prefix, and which `send*` handler backs the POST differ — pulled into one function
  *  rather than triplicated by hand, since a change to one portal's wording is meant to apply to
  *  all three (see chat.controller.ts's own note that the handlers ARE the same across portals). */
@@ -39,13 +38,11 @@ const registerPortalChatDocs = (
   opts: {
     portal: 'customer' | 'vendor' | 'platform';
     basePath: string; // e.g. '/customer/orgs/{orgId}' or '/platform/organizations/{orgId}'
-    unreadPath: string; // e.g. '/customer/orgs/{orgId}/chat/unread-count'
-    unreadParams: typeof orgOnlyParams | z.ZodObject<Record<string, never>>;
     sendTypeNote: string;
     authNote: string;
   },
 ): void => {
-  const { portal, basePath, unreadPath, unreadParams, sendTypeNote, authNote } = opts;
+  const { portal, basePath, sendTypeNote, authNote } = opts;
 
   registry.registerPath({
     method: 'get',
@@ -128,33 +125,35 @@ const registerPortalChatDocs = (
 
   registry.registerPath({
     method: 'get',
-    path: unreadPath,
+    path: `${basePath}/projects/{projectId}/chat/unread-count`,
     tags: ['Chat'],
-    summary: `Unread chat badge (${portal})`,
+    summary: `Unread chat badge for a project (${portal})`,
     description:
       '`unreadCount` counts CONVERSATIONS with something unread, not messages — five unread ' +
       'messages in one thread still reads `1`. Only threads with at least one unread message ' +
-      'appear in `threads`. Not project-scoped: this is meant for a badge that renders before ' +
-      'any project is open.',
+      'appear in `threads`. Scoped to this project — one badge per project a client has open.',
     security: [{ bearerAuth: [] }],
-    request: { params: unreadParams },
+    request: { params: orgProjectParams },
     responses: {
-      200: jsonResponse('Threads with something unread', chatUnreadBadgeSchema),
+      200: jsonResponse(
+        'Threads with something unread on this project',
+        chatUnreadBadgeSchema,
+      ),
+      400: errorResponse('Invalid id'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Project not found'),
       default: errorResponse('Unexpected error'),
     },
   });
 };
 
-/** OpenAPI registration for project chat — 15 paths: (4 project-scoped + 1 unread badge) for
- *  each of the customer, vendor, and platform portals. */
+/** OpenAPI registration for project chat — 15 paths: 5 project-scoped routes (threads, messages,
+ *  read, send, unread-count) for each of the customer, vendor, and platform portals. */
 export const registerChatDocs = (registry: OpenAPIRegistry): void => {
   registerPortalChatDocs(registry, {
     portal: 'customer',
     basePath: '/customer/orgs/{orgId}',
-    unreadPath: '/customer/orgs/{orgId}/chat/unread-count',
-    unreadParams: orgOnlyParams,
     sendTypeNote:
       "`type` is 'vendor' (counterpartyOrgId required) or 'platform' (counterpartyOrgId " +
       'required, validated as a real platform org).',
@@ -164,8 +163,6 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
   registerPortalChatDocs(registry, {
     portal: 'vendor',
     basePath: '/vendor/orgs/{orgId}',
-    unreadPath: '/vendor/orgs/{orgId}/chat/unread-count',
-    unreadParams: orgOnlyParams,
     sendTypeNote:
       "`type` is 'customer' (no counterpartyOrgId needed — a project has exactly one owner) or " +
       "'platform' (counterpartyOrgId required).",
@@ -175,8 +172,6 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
   registerPortalChatDocs(registry, {
     portal: 'platform',
     basePath: '/platform/organizations/{orgId}',
-    unreadPath: '/platform/organizations/chat/unread-count',
-    unreadParams: z.object({}),
     sendTypeNote:
       "`type` is 'customer' (no counterpartyOrgId — it's `:orgId`, already proven to own the " +
       "project) or 'vendor' (counterpartyOrgId required). Attachments are always rejected on " +

@@ -7,30 +7,25 @@ import { chatController } from './chat.controller.js';
 import { chatListQuerySchema, sendChatMessageSchema } from './chat.schema.js';
 
 /**
- * Chat routes for the PLATFORM portal (XOR staff) — one router, mounted once at the platform
- * tree's root (see `src/routes/platform/index.ts`), with full absolute paths below rather than
- * a path prefix on the mount: the badge route has no `:orgId` at all, so it can't share a
- * `/organizations/:orgId/...` mount with the other four the way the customer/vendor routers
- * share `/orgs/:orgId`.
+ * Chat routes for the PLATFORM portal (XOR staff) — mounted at
+ * /api/v1/platform/organizations/:orgId/projects/:projectId/chat, the same shape every other
+ * per-org platform route uses (`/organizations/:orgId/projects`, `/organizations/:orgId/uploads`,
+ * …): `:orgId` names the project's OWNER, proven by `loadTargetOrg`, not a counterparty a caller
+ * gets to choose.
  *
- *   GET  /organizations/:orgId/projects/:projectId/chat/threads
- *          every conversation on this project — BOTH the one `platform_customer` thread and
- *          every `platform_vendor` thread, since staff are party to all of them (a
- *          customer_vendor thread between the owner and some vendor is NOT included — staff
- *          aren't part of that conversation, and this must not leak it)
- *   GET  /organizations/:orgId/projects/:projectId/chat/threads/:threadId/messages
- *   POST /organizations/:orgId/projects/:projectId/chat/threads/:threadId/read
- *   POST /organizations/:orgId/projects/:projectId/chat/messages
- *          { type, counterpartyOrgId?, body?, attachmentKey? }. `type: 'customer'` needs no
- *          `counterpartyOrgId` (it's `:orgId` itself — already proven to own this project).
- *          `type: 'vendor'` requires one (several vendors are possible on one project).
- *          Attachments are always rejected — see the TODO in chat.service.ts's `sendAsPlatform`.
- *   GET  /organizations/chat/unread-count
- *          cross-org (no `:orgId`): staff want "everything waiting on me across every org", the
- *          one endpoint in this feature that is. `loadTargetOrg` does NOT run on this route —
- *          there is no target org in the path to prove, only the caller's own platform access,
- *          which the shared `loadPlatformMembership` above already establishes for the whole
- *          router.
+ *   GET  /threads                every conversation on this project — BOTH the one
+ *                                 `platform_customer` thread and every `platform_vendor` thread,
+ *                                 since staff are party to all of them (a customer_vendor thread
+ *                                 between the owner and some vendor is NOT included — staff
+ *                                 aren't part of that conversation, and this must not leak it)
+ *   GET  /threads/:threadId/messages
+ *   POST /threads/:threadId/read
+ *   POST /messages   — { type, counterpartyOrgId?, body?, attachmentKey? }. `type: 'customer'`
+ *                       needs no `counterpartyOrgId` (it's `:orgId` itself — already proven to
+ *                       own this project). `type: 'vendor'` requires one (several vendors are
+ *                       possible on one project). Attachments are always rejected — see the TODO
+ *                       in chat.service.ts's `sendAsPlatform`.
+ *   GET  /unread-count   the badge for THIS project — see chat.routes.ts.
  *
  * Every handler resolves its own `ChatSide` from `req.membership.orgId` (the acting staff
  * member's OWN org, from their platform membership) — never from `:orgId`, which is the
@@ -39,33 +34,20 @@ import { chatListQuerySchema, sendChatMessageSchema } from './chat.schema.js';
  * No `requireRole`, matching the other two chat trees: any staff member with platform access may
  * read and write.
  */
-export const platformChatRoutes = Router();
+export const platformChatRoutes = Router({ mergeParams: true });
 
-platformChatRoutes.use(authenticate, loadPlatformMembership);
+platformChatRoutes.use(authenticate, loadPlatformMembership, loadTargetOrg);
 
+platformChatRoutes.get('/threads', chatController.listThreadsAsPlatform);
 platformChatRoutes.get(
-  '/organizations/:orgId/projects/:projectId/chat/threads',
-  loadTargetOrg,
-  chatController.listThreadsAsPlatform,
-);
-platformChatRoutes.get(
-  '/organizations/:orgId/projects/:projectId/chat/threads/:threadId/messages',
-  loadTargetOrg,
+  '/threads/:threadId/messages',
   validateQuery(chatListQuerySchema),
   chatController.getMessagesAsPlatform,
 );
+platformChatRoutes.post('/threads/:threadId/read', chatController.markReadAsPlatform);
 platformChatRoutes.post(
-  '/organizations/:orgId/projects/:projectId/chat/threads/:threadId/read',
-  loadTargetOrg,
-  chatController.markReadAsPlatform,
-);
-platformChatRoutes.post(
-  '/organizations/:orgId/projects/:projectId/chat/messages',
-  loadTargetOrg,
+  '/messages',
   validateBody(sendChatMessageSchema),
   chatController.sendAsPlatform,
 );
-platformChatRoutes.get(
-  '/organizations/chat/unread-count',
-  chatController.unreadCountAsPlatform,
-);
+platformChatRoutes.get('/unread-count', chatController.unreadCountAsPlatform);

@@ -52,11 +52,11 @@ platformRoutes.use('/me', meRoutes);
 // (member of the org). Per-org inspection names the org in the path but is still authorized
 // by platform access. The specific `/:orgId/projects` mount is listed BEFORE the bare
 // `/organizations` list so the shared prefix doesn't run the list router's gate first.
-// Chat (project-scoped threads AND the cross-org unread badge, both on one router — see
+// Chat (threads, history, sending, and the per-project unread badge, all on one router — see
 // chat.platform.routes.ts) sits above `/organizations/:orgId/projects` for the same prefix
 // reason: `use` matches on prefix, so the projects router would otherwise run its gate on every
-// chat request first. Mounted with no path prefix: its routes carry their own full paths.
-platformRoutes.use(platformChatRoutes);
+// chat request first.
+platformRoutes.use('/organizations/:orgId/projects/:projectId/chat', platformChatRoutes);
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
 platformRoutes.use(
   '/organizations/:orgId/component-sourcing',
