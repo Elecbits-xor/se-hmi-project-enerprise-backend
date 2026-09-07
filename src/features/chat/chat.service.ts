@@ -545,9 +545,20 @@ export const createChatService = (deps: {
     projectId: string,
     input: SendChatMessageInput,
   ): Promise<ChatMessage> => {
-    // Staff cannot attach a file yet. `documents` has no 'platform' face to store one under —
-    // refused explicitly rather than silently dropped; reading a counterparty's attachments
-    // works normally regardless of which side sent them.
+    // TODO: how a staff member uploads a chat attachment is NOT YET FIGURED OUT — this refusal
+    // is a placeholder for an unsolved problem, not a deliberate feature boundary.
+    //
+    // Two things block it today, and whichever way it's solved has to answer both:
+    //   1. `documents.portal_type` is only ever written as an ORG_FACE ('customer' | 'vendor');
+    //      no upload path produces a 'platform' row, so nothing could satisfy the ownership
+    //      check in `resolveAttachment`.
+    //   2. The platform upload route (`uploadForOrg`) files under the org named in the PATH —
+    //      the counterparty — not under the acting staff member's own org, so even reusing it
+    //      wouldn't produce a file owned by the sender.
+    //
+    // Refused explicitly rather than silently dropped, so a client gets a clear 400 instead of
+    // a confusing "attachment not found" from a lookup that could never match. Reading a
+    // counterparty's attachments is unaffected and works normally.
     if (input.attachmentKey) {
       throw createError(400, 'Attachments are not supported on platform messages', {
         code: 'CHAT_PLATFORM_ATTACHMENT_UNSUPPORTED',
