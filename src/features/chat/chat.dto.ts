@@ -37,16 +37,15 @@ export const counterpartyOf = (
 };
 
 /**
- * A joined message row + its presigned attachment URL -> the API shape.
- *
- * `attachmentUrl` is null in two different situations that deliberately render the same: the
- * message never had a file, or its sender has since deleted one (the FK nulls the reference but
- * keeps the message). Either way the client sees `attachment: null` and shows the text alone —
- * there is nothing useful it could do with a file that no longer exists.
+ * A joined message row + its attachments' presigned URLs (same order as `row.attachments`) ->
+ * the API shape. `attachments` is `[]` when the message never had a file, or when every one it
+ * had has since been deleted by its sender (`resolveMessageAttachments` in chat.repository.ts
+ * already dropped those ids) — either way there is nothing useful the client could do with a
+ * file that no longer exists.
  */
 export const toChatMessage = (
   row: ChatMessageDetailRow,
-  attachmentUrl: string | null,
+  attachmentUrls: string[],
 ): ChatMessage => ({
   id: row.id,
   threadId: row.threadId,
@@ -57,16 +56,13 @@ export const toChatMessage = (
     orgId: row.senderOrgId,
     orgName: row.senderOrgName,
   },
-  attachment:
-    row.attachmentDocumentId && attachmentUrl
-      ? {
-          documentId: row.attachmentDocumentId,
-          filename: row.attachmentFilename ?? '',
-          mimeType: row.attachmentMimeType ?? '',
-          size: row.attachmentSize ?? 0,
-          url: attachmentUrl,
-        }
-      : null,
+  attachments: row.attachments.map((a, i) => ({
+    documentId: a.documentId,
+    filename: a.filename,
+    mimeType: a.mimeType,
+    size: a.size,
+    url: attachmentUrls[i],
+  })),
   createdAt: row.createdAt.toISOString(),
 });
 

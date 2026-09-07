@@ -14,25 +14,34 @@ import { z } from '../../shared/zod.js';
 /** Longer than a chat line needs, short enough that a message stays a message. */
 export const MAX_BODY_LENGTH = 4000;
 
+/** Bounds how many files one message can carry — nothing did before this, when there was only
+ *  ever one. Each key triggers its own ownership lookup and presign, so an unbounded list is a
+ *  real cost per message, not just a UI concern. */
+export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+
 /**
- * Send a message: text, an attachment, or both — but not neither. `type` names which relation
+ * Send a message: text, attachments, or both — but not neither. `type` names which relation
  * this message belongs to; `counterpartyOrgId` names the specific org on the other end, when
  * there's more than one it could be (a project can have several invited vendors) — the service
  * rejects it as missing, or ignores it, per (portal, type) pair; see chat.service.ts's
  * `resolveSendTarget` functions for exactly which combinations require it.
  *
- * The attachment is named by the S3 key returned from the upload, which the service resolves
- * back to a `documents` row owned by the SENDER before it will accept it.
+ * Each attachment is named by the S3 key returned from its upload, which the service resolves
+ * back to a `documents` row owned by the SENDER before it will accept it. `attachmentKeys` is
+ * empty-or-absent for a text-only message, never an array containing an empty string.
  */
 export const sendChatMessageSchema = z
   .object({
     type: z.enum(['customer', 'vendor', 'platform']),
     counterpartyOrgId: z.string().uuid().optional(),
     body: z.string().trim().min(1).max(MAX_BODY_LENGTH).optional(),
-    attachmentKey: z.string().trim().min(1).optional(),
+    attachmentKeys: z
+      .array(z.string().trim().min(1))
+      .max(MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional(),
   })
   .strict()
-  .refine((v) => !!v.body || !!v.attachmentKey, {
+  .refine((v) => !!v.body || (v.attachmentKeys && v.attachmentKeys.length > 0), {
     message: 'A message must have text or an attachment',
     path: ['body'],
   })
@@ -61,9 +70,8 @@ const chatSenderSchema = z.object({
   orgName: z.string().nullable(),
 });
 
-/** An attached file. `url` is a short-lived presigned GET, minted per request — never the S3
- *  key, which is internal. Null on the whole object when the message is plain text OR when the
- *  sender has since deleted the file (the FK is ON DELETE SET NULL, so the message survives it). */
+/** One attached file. `url` is a short-lived presigned GET, minted per request — never the S3
+ *  key, which is internal. */
 const chatAttachmentSchema = z.object({
   documentId: z.string().uuid(),
   filename: z.string(),
@@ -78,7 +86,9 @@ export const chatMessageSchema = z
     threadId: z.string().uuid(),
     body: z.string().nullable(),
     sender: chatSenderSchema,
-    attachment: chatAttachmentSchema.nullable(),
+    // Empty, never null, when the message is plain text OR when every attached file has since
+    // been deleted by its sender — either way there is simply nothing to list.
+    attachments: z.array(chatAttachmentSchema),
     createdAt: z.string(),
   })
   .openapi('ChatMessage');

@@ -177,7 +177,7 @@ export const createChatService = (deps: {
   };
 
   /**
-   * Resolve an `attachmentKey` the sender claims, to the `documents` row it names.
+   * Resolve ONE `attachmentKey` the sender claims, to the `documents` row it names.
    *
    * Two checks, both load-bearing. The key must sit under the chat-attachment prefix, so a
    * sender cannot quote one of their OTHER files — a KYC paper, a BOM — and have chat hand it
@@ -186,10 +186,10 @@ export const createChatService = (deps: {
    * another org's key, or their other face's, reads as absent and 404s identically, so nothing
    * is revealed either way.
    *
-   * This check is the ONLY thing standing between a message and someone else's document — the
-   * FK on `chat_messages.attachment_document_id` is a plain reference to `documents.id` and
-   * cannot enforce ownership, because pairing it with `sender_org_id` would force ON DELETE SET
-   * NULL to null a NOT NULL column. Do not remove it.
+   * This check is the ONLY thing standing between a message and someone else's document —
+   * `chat_messages.attachment_document_ids` carries no FK at all (see db/schema/chat.ts: an
+   * array column can't reference another table), so unlike the old single-column design, the
+   * database enforces neither ownership NOR existence here. Do not remove it.
    */
   const resolveAttachment = async (
     senderOrgId: string,
@@ -210,12 +210,26 @@ export const createChatService = (deps: {
     return doc.id;
   };
 
-  /** Mint a short-lived download URL for a message's attachment, if it still has one. Signing is
-   *  per message, so a page of history costs one presign per attached file. */
-  const withAttachmentUrl = async (row: ChatMessageDetailRow): Promise<ChatMessage> =>
-    toChatMessage(row, row.attachmentKey ? await presignGetUrl(row.attachmentKey) : null);
+  /** Every claimed key, resolved in parallel — same per-key checks as `resolveAttachment`, just
+   *  looped. Order is preserved, matching send order through to `repo.appendMessage`. */
+  const resolveAttachments = (
+    senderOrgId: string,
+    senderPortalType: PortalType,
+    attachmentKeys: string[],
+  ): Promise<string[]> =>
+    Promise.all(
+      attachmentKeys.map((key) => resolveAttachment(senderOrgId, senderPortalType, key)),
+    );
 
-  /** Shared tail of every send path: resolve any attachment, then append. Every relation-specific
+  /** Mint a short-lived download URL for each of a message's attachments, in parallel. Signing is
+   *  per file, so a page of history costs one presign per attached file. */
+  const withAttachmentUrls = async (row: ChatMessageDetailRow): Promise<ChatMessage> =>
+    toChatMessage(
+      row,
+      await Promise.all(row.attachments.map((a) => presignGetUrl(a.key))),
+    );
+
+  /** Shared tail of every send path: resolve any attachments, then append. Every relation-specific
    *  function above this line exists only to work out what these five fields should be. */
   const send = async (
     ctx: {
@@ -227,13 +241,11 @@ export const createChatService = (deps: {
     },
     input: SendChatMessageInput,
   ): Promise<ChatMessage> => {
-    const attachmentDocumentId = input.attachmentKey
-      ? await resolveAttachment(
-          ctx.senderOrgId,
-          ctx.senderPortalType,
-          input.attachmentKey,
-        )
-      : null;
+    const attachmentDocumentIds = await resolveAttachments(
+      ctx.senderOrgId,
+      ctx.senderPortalType,
+      input.attachmentKeys ?? [],
+    );
 
     const row = await repo.appendMessage({
       key: ctx.key,
@@ -241,9 +253,9 @@ export const createChatService = (deps: {
       senderMembershipId: ctx.membershipId,
       senderOrgId: ctx.senderOrgId,
       body: input.body ?? null,
-      attachmentDocumentId,
+      attachmentDocumentIds,
     });
-    return withAttachmentUrl(row);
+    return withAttachmentUrls(row);
   };
 
   const invalidType = (portal: string, allowed: readonly string[]) =>
@@ -283,7 +295,7 @@ export const createChatService = (deps: {
       repo.listMessages(threadId, query),
     ]);
     return {
-      items: await Promise.all(rows.map(withAttachmentUrl)),
+      items: await Promise.all(rows.map(withAttachmentUrls)),
       writable,
       pagination: { total, limit: query.limit, offset: query.offset },
     };
@@ -429,7 +441,7 @@ export const createChatService = (deps: {
     // Refused explicitly rather than silently dropped, so a client gets a clear 400 instead of
     // a confusing "attachment not found" from a lookup that could never match. Reading a
     // counterparty's attachments is unaffected and works normally.
-    if (input.attachmentKey) {
+    if (input.attachmentKeys?.length) {
       throw createError(400, 'Attachments are not supported on platform messages', {
         code: 'CHAT_PLATFORM_ATTACHMENT_UNSUPPORTED',
       });

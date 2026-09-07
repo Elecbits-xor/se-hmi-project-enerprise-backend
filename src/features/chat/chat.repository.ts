@@ -41,10 +41,19 @@ const sideColumn = (side: ChatSide): PgColumn => {
   }
 };
 
+/** One resolved attachment on a message — a `documents` row's metadata, in send order. */
+export type ChatMessageAttachment = {
+  documentId: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  key: string;
+};
+
 /**
- * A message joined to everything the response needs: who said it (member + org names) and, when
- * one is attached, the document's metadata. Names are null when the membership was removed;
- * the attachment columns are null when the message is plain text.
+ * A message joined to everything the response needs: who said it (member + org names) and its
+ * attachments' metadata, resolved and in send order. Names are null when the membership was
+ * removed; `attachments` is `[]`, never `null`, when the message is plain text.
  */
 export type ChatMessageDetailRow = {
   id: string;
@@ -54,20 +63,20 @@ export type ChatMessageDetailRow = {
   senderName: string | null;
   senderOrgId: string;
   senderOrgName: string | null;
-  attachmentDocumentId: string | null;
-  attachmentFilename: string | null;
-  attachmentMimeType: string | null;
-  attachmentSize: number | null;
-  attachmentKey: string | null;
+  attachments: ChatMessageAttachment[];
   createdAt: Date;
 };
 
-// Shared projection for message reads. The `documents` join is deliberately NOT predicated on
-// org or face, unlike every query in documents.repository.ts: an attachment is owned by the
-// side that sent it, so scoping it to the reader would blank out exactly the half of the
-// conversation the reader did not write. What makes that safe is that the row is unreachable
-// except through a message in a thread the service has already gated — the document's own
-// (org_id, portal_type) is protecting it from the DOCUMENTS routes, not from its recipient.
+/** A message row before its `attachment_document_ids` are resolved against `documents` — what
+ *  `messageSelection` actually returns; `resolveMessageAttachments` turns this into the row
+ *  above. Kept separate because resolving requires its own query (see that function's comment). */
+type UnresolvedMessageRow = Omit<ChatMessageDetailRow, 'attachments'> & {
+  attachmentDocumentIds: string[];
+};
+
+// Shared projection for message reads. No `documents` join here — unlike the old single-column
+// design, a message can point at several attachments, so joining would multiply each message
+// into one row per attachment; `resolveMessageAttachments` below resolves them separately instead.
 const messageSelection = {
   id: chatMessages.id,
   threadId: chatMessages.threadId,
@@ -76,12 +85,59 @@ const messageSelection = {
   senderName: users.fullName,
   senderOrgId: chatMessages.senderOrgId,
   senderOrgName: organizations.name,
-  attachmentDocumentId: chatMessages.attachmentDocumentId,
-  attachmentFilename: documents.filename,
-  attachmentMimeType: documents.filetype,
-  attachmentSize: documents.filesize,
-  attachmentKey: documents.filekey,
+  attachmentDocumentIds: chatMessages.attachmentDocumentIds,
   createdAt: chatMessages.createdAt,
+};
+
+/**
+ * Resolves every row's `attachment_document_ids` against `documents` in ONE extra query (not a
+ * join, not N+1 — the same "collect ids, one `WHERE id = ANY(...)`, merge in JS" idiom
+ * `unreadCountsFor` below already uses), and drops the flat unresolved field for the nested
+ * `attachments` array the response actually wants.
+ *
+ * An id that resolves to nothing (the document was deleted since) is silently left out — same
+ * externally-visible behavior the old single-column `ON DELETE SET NULL` gave, just decided here
+ * instead of by the database, per the tradeoff documented on `chat_messages.attachment_document_ids`
+ * in db/schema/chat.ts. Order is preserved (send order), not the arbitrary order the query returns.
+ *
+ * The `documents` lookup is deliberately NOT predicated on org or face, unlike every query in
+ * documents.repository.ts: an attachment is owned by the side that sent it, so scoping it to the
+ * reader would blank out exactly the half of the conversation the reader did not write. What
+ * makes that safe is that a row is only reachable through a message in a thread the service has
+ * already gated — the document's own (org_id, portal_type) protects it from the DOCUMENTS
+ * routes, not from its recipient here.
+ */
+const resolveMessageAttachments = async (
+  db: DbClient,
+  rows: UnresolvedMessageRow[],
+): Promise<ChatMessageDetailRow[]> => {
+  const ids = [...new Set(rows.flatMap((r) => r.attachmentDocumentIds))];
+  const docs = ids.length
+    ? await db.orm
+        .select({
+          id: documents.id,
+          filename: documents.filename,
+          mimeType: documents.filetype,
+          size: documents.filesize,
+          key: documents.filekey,
+        })
+        .from(documents)
+        .where(inArray(documents.id, ids))
+    : [];
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  return rows.map(({ attachmentDocumentIds, ...rest }) => ({
+    ...rest,
+    attachments: attachmentDocumentIds
+      .map((id) => byId.get(id))
+      .filter((d): d is (typeof docs)[number] => d !== undefined)
+      .map((d) => ({
+        documentId: d.id,
+        filename: d.filename,
+        mimeType: d.mimeType,
+        size: d.size,
+        key: d.key,
+      })),
+  }));
 };
 
 /** A full `chat_threads` row plus every counterparty's name — never narrowed by kind, since the
@@ -262,7 +318,7 @@ export const createChatRepository = (db: DbClient) => ({
     senderMembershipId: string;
     senderOrgId: string;
     body: string | null;
-    attachmentDocumentId: string | null;
+    attachmentDocumentIds: string[];
   }): Promise<ChatMessageDetailRow> =>
     db.transaction(async (tx) => {
       const { key } = input;
@@ -287,7 +343,7 @@ export const createChatRepository = (db: DbClient) => ({
           senderMembershipId: input.senderMembershipId,
           senderOrgId: input.senderOrgId,
           body: input.body,
-          attachmentDocumentId: input.attachmentDocumentId,
+          attachmentDocumentIds: input.attachmentDocumentIds,
         })
         .returning({ id: chatMessages.id });
 
@@ -311,10 +367,10 @@ export const createChatRepository = (db: DbClient) => ({
         .leftJoin(memberships, eq(memberships.id, chatMessages.senderMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(organizations, eq(organizations.id, chatMessages.senderOrgId))
-        .leftJoin(documents, eq(documents.id, chatMessages.attachmentDocumentId))
         .where(eq(chatMessages.id, inserted.id))
         .limit(1);
-      return rows[0];
+      const [resolved] = await resolveMessageAttachments(tx, rows);
+      return resolved;
     }),
 
   /**
@@ -328,14 +384,13 @@ export const createChatRepository = (db: DbClient) => ({
     opts: { sort: 'asc' | 'desc'; limit: number; offset: number },
   ): Promise<{ rows: ChatMessageDetailRow[]; total: number }> => {
     const dir = opts.sort === 'asc' ? asc : desc;
-    const [rows, [{ total }]] = await Promise.all([
+    const [unresolved, [{ total }]] = await Promise.all([
       db.orm
         .select(messageSelection)
         .from(chatMessages)
         .leftJoin(memberships, eq(memberships.id, chatMessages.senderMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(organizations, eq(organizations.id, chatMessages.senderOrgId))
-        .leftJoin(documents, eq(documents.id, chatMessages.attachmentDocumentId))
         .where(eq(chatMessages.threadId, threadId))
         .orderBy(dir(chatMessages.createdAt), dir(chatMessages.id))
         .limit(opts.limit)
@@ -345,6 +400,7 @@ export const createChatRepository = (db: DbClient) => ({
         .from(chatMessages)
         .where(eq(chatMessages.threadId, threadId)),
     ]);
+    const rows = await resolveMessageAttachments(db, unresolved);
     return { rows, total };
   },
 

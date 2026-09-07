@@ -17,12 +17,13 @@ const orgProjectParams = z.object({
 const threadParams = orgProjectParams.extend({ threadId: z.string().uuid() });
 
 const SEND_NOTE =
-  'To attach a file, upload it FIRST via POST /{portal}/orgs/{orgId}/uploads/chat-attachment ' +
-  '(multipart, field "files") and pass the returned `key` as `attachmentKey`. The file must be ' +
-  "a chat attachment uploaded by the sender's own organization; anything else is rejected. A " +
-  'message needs text, an attachment, or both. `type` names which relation this message ' +
-  'belongs to; `counterpartyOrgId` is required whenever more than one candidate exists (e.g. a ' +
-  'project can have several invited vendors) and ignored/unneeded otherwise.';
+  'To attach files, upload them FIRST via POST /{portal}/orgs/{orgId}/uploads/chat-attachment ' +
+  '(multipart, field "files") and pass the returned `key`s as `attachmentKeys` (see that ' +
+  "field's own limit on how many). Every key must be a chat attachment uploaded by the " +
+  "sender's own organization; anything else is rejected. A message needs text, at least one " +
+  'attachment, or both. `type` names which relation this message belongs to; ' +
+  '`counterpartyOrgId` is required whenever more than one candidate exists (e.g. a project can ' +
+  'have several invited vendors) and ignored/unneeded otherwise.';
 
 const THREAD_LIST_NOTE =
   'Every conversation this caller is party to on the project, each with its own `writable` and ' +

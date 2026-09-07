@@ -11,7 +11,6 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { chatThreadKind } from './enums.js';
-import { documents } from './documents.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 
@@ -127,12 +126,12 @@ export const chatThreads = pgTable(
  * build, which is why the row carries `created_at` and no `updated_at` (every other table here
  * has both; a message deliberately does not, because nothing can change it).
  *
- * An attachment is NOT stored here. It is an ordinary `documents` row, owned by the sender's own
- * org and uploaded through the shared pipeline as the `chat-attachment` type — so it lands with
- * `project_id = NULL`, which is what lets EITHER side attach a file: `documents_project_fk` pairs
- * (project_id, org_id), so a vendor naming the customer's project would be rejected by the
- * database. This column is the join that ties the file to the conversation instead, and reaching
- * it is gated by the thread, not by the document's own org.
+ * Attachments are NOT stored here. Each is an ordinary `documents` row, owned by the sender's
+ * own org and uploaded through the shared pipeline as the `chat-attachment` type — so it lands
+ * with `project_id = NULL`, which is what lets EITHER side attach a file: `documents_project_fk`
+ * pairs (project_id, org_id), so a vendor naming the customer's project would be rejected by the
+ * database. `attachment_document_ids` below is the list that ties zero or more files to the
+ * message instead, and reaching them is gated by the thread, not by any document's own org.
  */
 export const chatMessages = pgTable(
   'chat_messages',
@@ -155,24 +154,32 @@ export const chatMessages = pgTable(
 
     body: text('body'), // null when the message is an attachment on its own
 
-    // The sender's uploaded file, if any. SET NULL, not CASCADE or RESTRICT: deleting the file
-    // must not delete what was said around it, and must not fail either — the existing
-    // DELETE /uploads/chat-attachment removes `documents` rows inside a transaction, so a
-    // RESTRICT here would turn that endpoint into an opaque 500 the moment a file was quoted in
-    // a chat. The message survives and simply renders without an attachment.
-    attachmentDocumentId: uuid('attachment_document_id').references(() => documents.id, {
-      onDelete: 'set null',
-    }),
+    // The sender's uploaded files, if any — zero or more `documents` rows, in send order. NOT
+    // an FK column: Postgres cannot put a REFERENCES constraint on individual array elements, so
+    // unlike everything else in this schema, a document's existence here is NOT enforced by the
+    // database. That's the accepted cost of storing this as an array instead of a join table
+    // (chosen deliberately over a `chat_message_attachments` table for this build). In practice
+    // it's harmless: `chat.repository.ts` resolves this array against `documents` at READ time
+    // (a `WHERE id = ANY(...)` lookup, not a JOIN keyed by FK), so a deleted file's id simply
+    // fails to resolve and is dropped from the response — the exact same "message survives,
+    // attachment quietly disappears" behavior the old single-column `ON DELETE SET NULL` gave,
+    // just enforced by the read path instead of the constraint. Nothing ever scrubs a stale id
+    // out of this array after a deletion; it is simply never resolved again.
+    attachmentDocumentIds: uuid('attachment_document_ids')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::uuid[]`),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     // A message is something said or something sent — never neither. The service rejects an
     // empty one first; this is the backstop that keeps a blank row out of the table whatever
-    // path wrote it.
+    // path wrote it. `array_length` on an empty array returns NULL (not 0), which reads as
+    // "false" here exactly like an absent value should.
     check(
       'chat_messages_not_empty',
-      sql`${t.body} IS NOT NULL OR ${t.attachmentDocumentId} IS NOT NULL`,
+      sql`${t.body} IS NOT NULL OR array_length(${t.attachmentDocumentIds}, 1) > 0`,
     ),
     // The only read there is: one thread's history, in order. `id` rides along as the unique
     // tiebreaker so offset paging can't skip or duplicate when two messages share a timestamp.
