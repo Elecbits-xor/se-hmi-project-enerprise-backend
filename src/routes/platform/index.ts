@@ -3,10 +3,7 @@ import { authPlatformRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { platformAssemblyRoutes } from '../../features/assembly/index.js';
 import { platformBomRoutes } from '../../features/bom/index.js';
-import {
-  platformChatRoutes,
-  platformChatUnreadRoutes,
-} from '../../features/chat/index.js';
+import { platformChatRoutes } from '../../features/chat/index.js';
 import { platformComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { platformGerberRoutes } from '../../features/gerber/index.js';
 import { organizationsRoutes } from '../../features/organizations/index.js';
@@ -55,13 +52,11 @@ platformRoutes.use('/me', meRoutes);
 // (member of the org). Per-org inspection names the org in the path but is still authorized
 // by platform access. The specific `/:orgId/projects` mount is listed BEFORE the bare
 // `/organizations` list so the shared prefix doesn't run the list router's gate first.
-// Chat sits above `/organizations/:orgId/projects` for the same prefix reason: `use` matches on
-// prefix, so the projects router would otherwise run its gate on every chat request first.
-platformRoutes.use('/organizations/:orgId/projects/:projectId/chat', platformChatRoutes);
-// The platform's unread chat badge — cross-org (no :orgId), same reason /submissions is: staff
-// want everything waiting on them, not one org's worth. Must sit ahead of the bare
-// `/organizations` mount below for the same prefix reason as every other specific mount here.
-platformRoutes.use('/organizations/chat', platformChatUnreadRoutes);
+// Chat (project-scoped threads AND the cross-org unread badge, both on one router — see
+// chat.platform.routes.ts) sits above `/organizations/:orgId/projects` for the same prefix
+// reason: `use` matches on prefix, so the projects router would otherwise run its gate on every
+// chat request first. Mounted with no path prefix: its routes carry their own full paths.
+platformRoutes.use(platformChatRoutes);
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
 platformRoutes.use(
   '/organizations/:orgId/component-sourcing',

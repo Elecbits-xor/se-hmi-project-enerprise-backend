@@ -120,9 +120,7 @@ const registerPortalChatDocs = (
         'Empty message, invalid id/type, or a missing counterpartyOrgId',
       ),
       401: errorResponse('Not authenticated'),
-      403: errorResponse(
-        'Not writable: relationship inactive, or no quote submitted yet',
-      ),
+      403: errorResponse('Not writable: the org relationship is no longer active'),
       404: errorResponse('Project, counterparty, or attachment not found'),
       default: errorResponse('Unexpected error'),
     },

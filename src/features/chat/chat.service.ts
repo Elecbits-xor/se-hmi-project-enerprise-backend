@@ -35,11 +35,11 @@ import type { ChatSide, ChatThreadKey } from './chat.types.js';
  *    by the customer still sees what was said — deleting history is not what "remove vendor"
  *    means. The same holds for platform<->vendor once the vendor relationship dies.
  *  - WRITING requires the relation to be live right now — for the two vendor-involving kinds,
- *    the same `org_relationships` row the RFQ gate reads, checked per request rather than cached,
- *    AND (customer<->vendor / platform<->vendor only) that the vendor has at least submitted a
- *    quote (`rfq_recipients.status` past `pending`). `platform_customer` has no such gate:
- *    platform's access to its own org's project is unconditional, since it isn't invited the way
- *    a vendor is.
+ *    the same `org_relationships` row the RFQ gate reads, checked per request rather than cached.
+ *    Being shared is enough to write: chat opens the moment the RFQ is sent, before the vendor
+ *    has quoted anything (`rfq_recipients.status` still `pending`) — quote status plays no part
+ *    in writability. `platform_customer` has no such gate: platform's access to its own org's
+ *    project is unconditional, since it isn't invited the way a vendor is.
  *
  * Three families of endpoint sit on top of that split, all reusable across every relation because
  * none of them needs to know WHICH relation a thread is once they have its row:
@@ -63,58 +63,31 @@ export const createChatService = (deps: {
   documents: Pick<DocumentsRepository, 'findByKey'>;
   projects: Pick<ProjectsRepository, 'findByIdWithType'>;
   identity: Pick<IdentityRepository, 'hasPlatformMembership'>;
-  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead' | 'isPending'>;
+  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead'>;
 }) => {
   const { repo, documents, projects, identity, rfq } = deps;
 
   // --- shared building blocks, reused by every relation and every endpoint family ------------
 
   /**
-   * Is a customer<->vendor relation (either as its own thread, or as the vendor half of a
-   * platform<->vendor one) currently writable, and why not if it isn't? Reused verbatim by
+   * `resolveSharedVendorRead`, collapsed to a single 403 — the shape every send path actually
+   * wants, since a write either proceeds or throws one specific error. Reused verbatim by
    * `writabilityForThread` (reads), every `sendAs*` (writes), and both platform-side entry
-   * points — one place decides "shared with me" (`resolveSharedVendorRead`) and "quoted yet"
-   * (`isPending`), so no two call sites can disagree about what "writable" means for a vendor.
-   * Throws 404 if the vendor was never shared this project at all — same shape as every other
-   * gate in this codebase for that condition.
+   * points, so no two call sites can disagree about what "writable" means for a vendor. Throws
+   * 404 if the vendor was never shared this project at all — same shape as every other gate in
+   * this codebase for that condition.
    */
-  const vendorWritability = async (
-    projectId: string,
-    vendorOrgId: string,
-  ): Promise<{
-    customerOrgId: string;
-    relationshipActive: boolean;
-    quoteSubmitted: boolean;
-  }> => {
-    const [shared, pending] = await Promise.all([
-      rfq.resolveSharedVendorRead(projectId, vendorOrgId),
-      rfq.isPending(projectId, vendorOrgId),
-    ]);
-    return {
-      customerOrgId: shared.customerOrgId,
-      relationshipActive: shared.writable,
-      quoteSubmitted: !pending,
-    };
-  };
-
-  /** `vendorWritability`, collapsed to a single boolean + the standard pair of 403s — the shape
-   *  every send path actually wants, since a write either proceeds or throws one specific error. */
   const assertVendorWritable = async (
     projectId: string,
     vendorOrgId: string,
   ): Promise<string> => {
-    const { customerOrgId, relationshipActive, quoteSubmitted } = await vendorWritability(
+    const { customerOrgId, writable } = await rfq.resolveSharedVendorRead(
       projectId,
       vendorOrgId,
     );
-    if (!relationshipActive) {
+    if (!writable) {
       throw createError(403, 'This vendor relationship is no longer active', {
         code: 'CHAT_ACCESS_REVOKED',
-      });
-    }
-    if (!quoteSubmitted) {
-      throw createError(403, "This vendor hasn't submitted a quote yet", {
-        code: 'CHAT_QUOTE_NOT_SUBMITTED',
       });
     }
     return customerOrgId;
@@ -125,11 +98,11 @@ export const createChatService = (deps: {
    *  reduce to the same vendor check either way. */
   const writabilityForThread = async (thread: ChatThreadRow): Promise<boolean> => {
     if (thread.threadKind === 'platform_customer') return true;
-    const { relationshipActive, quoteSubmitted } = await vendorWritability(
+    const { writable } = await rfq.resolveSharedVendorRead(
       thread.projectId,
       thread.vendorOrgId!,
     );
-    return relationshipActive && quoteSubmitted;
+    return writable;
   };
 
   /**
@@ -394,8 +367,8 @@ export const createChatService = (deps: {
     input: SendChatMessageInput,
   ): Promise<ChatMessage> => {
     if (input.type === 'customer') {
-      // Throws 404 when never shared, 403 (RFQ_ACCESS_REVOKED / CHAT_QUOTE_NOT_SUBMITTED) when
-      // not yet writable — exactly the write gate wanted, so it's reused rather than re-derived.
+      // Throws 404 when never shared, 403 (CHAT_ACCESS_REVOKED) when the relationship has since
+      // been severed — exactly the write gate wanted, so it's reused rather than re-derived.
       const customerOrgId = await assertVendorWritable(projectId, ctx.vendorOrgId);
       return send(
         {

@@ -3,10 +3,7 @@ import { assemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
-import {
-  customerChatRoutes,
-  customerChatUnreadRoutes,
-} from '../../features/chat/index.js';
+import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
@@ -71,20 +68,19 @@ customerRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });
-// Project chat: threads, history, read-tracking, sending — one router per portal sharing the
-// same handlers (see chat.controller.ts), the counterparty named in the SEND body now
-// (`{ type, counterpartyOrgId }`) rather than in the URL.
+// Project chat: threads, history, read-tracking, sending, and the unread badge — all on one
+// router (see chat.routes.ts), the counterparty named in the SEND body now
+// (`{ type, counterpartyOrgId }`) rather than in the URL. Mounted with no path prefix of its
+// own: its routes carry their own full paths (`/projects/:projectId/chat/...` and
+// `/chat/unread-count`), since the badge has no `:projectId` to nest under.
 //
 // Mounted BEFORE `/projects` deliberately. `use('/projects', …)` matches on PREFIX, so with the
 // other order a chat request would enter projectsRoutes first, run its router-level
 // `authenticate` + `loadMembership`, fail to match any route there, fall through, and then run
 // both again here — two membership lookups per message. Matching the specific path first avoids
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
-orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
+orgScoped.use(customerChatRoutes);
 orgScoped.use('/projects', projectsRoutes);
-// The unread badge — deliberately NOT nested under /projects/:projectId: it has to answer
-// "anything waiting on me, anywhere" before a project is even open. See chat.routes.ts.
-orgScoped.use('/chat', customerChatUnreadRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);

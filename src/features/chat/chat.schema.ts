@@ -88,9 +88,9 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
  * A page of a thread's history.
  *
  * `writable` is the whole read/write split in one field: false once the underlying relation is
- * no longer live (relationship severed, or — customer<->vendor only — the vendor hasn't
- * submitted a quote yet). History stays readable regardless; the client disables its composer on
- * this rather than discovering the block by posting.
+ * no longer live (the org relationship has been severed). Quote status plays no part in this —
+ * chat opens the moment the RFQ is shared. History stays readable regardless; the client
+ * disables its composer on this rather than discovering the block by posting.
  */
 export const chatMessageListSchema = z
   .object({

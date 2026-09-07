@@ -7,24 +7,26 @@ import { chatController } from './chat.controller.js';
 import { chatListQuerySchema, sendChatMessageSchema } from './chat.schema.js';
 
 /**
- * Chat routes for the CUSTOMER portal — mounted at
- * /api/v1/customer/orgs/:orgId/projects/:projectId/chat.
+ * Chat routes for the CUSTOMER portal — one router, mounted once at
+ * /api/v1/customer/orgs/:orgId (see `src/routes/customer/index.ts`).
  *
- *   GET  /threads                 every conversation on this project + an unread count on each
- *   GET  /threads/:threadId/messages   one conversation's history
- *   POST /threads/:threadId/read       advance MY read cursor on that conversation
- *   POST /messages                     send — { type, counterpartyOrgId?, body?, attachmentKey? };
- *                                       creates the thread automatically if it's the first message
- *
- * The unread BADGE is deliberately NOT here — it's a 5th endpoint, exported separately below as
- * `customerChatUnreadRoutes`, because it has no `:projectId` at all (a chat bubble has to render
- * on any page, before any project is open) and so cannot be nested under this router's
- * `/projects/:projectId/chat` mount. See `src/routes/customer/index.ts` for its sibling mount.
+ *   GET  /projects/:projectId/chat/threads                 every conversation on that project
+ *                                                            + an unread count on each
+ *   GET  /projects/:projectId/chat/threads/:threadId/messages   one conversation's history
+ *   POST /projects/:projectId/chat/threads/:threadId/read       advance MY read cursor on it
+ *   POST /projects/:projectId/chat/messages    send — { type, counterpartyOrgId?, body?,
+ *                                               attachmentKey? }; creates the thread on the
+ *                                               first message
+ *   GET  /chat/unread-count                    the badge — NOT nested under `/projects/:projectId`
+ *                                               because it has no project at all (a chat bubble
+ *                                               has to render before any project is open); it's
+ *                                               a route on this same router rather than a project
+ *                                               id it doesn't have, not a reason for a second router
  *
  * The counterparty lives in the SEND body now, not the URL — `type` is 'vendor' or 'platform' on
  * this tree, and `counterpartyOrgId` names which one (a project can have several invited
- * vendors). The three other endpoints don't need it at all: they're addressed by `:threadId`,
- * which the client already has from a prior `GET /threads`.
+ * vendors). The other endpoints don't need it: they're addressed by `:threadId`, which the
+ * client already has from a prior `GET /threads`.
  *
  * `getMessages`/`markRead`/`listThreads`/`unreadCount` are the SAME functions the vendor and
  * platform routers call — the handler derives which org/face it's scoped to from the request
@@ -40,24 +42,19 @@ export const customerChatRoutes = Router({ mergeParams: true });
 
 customerChatRoutes.use(authenticate, loadMembership);
 
-customerChatRoutes.get('/threads', chatController.listThreads);
+customerChatRoutes.get('/projects/:projectId/chat/threads', chatController.listThreads);
 customerChatRoutes.get(
-  '/threads/:threadId/messages',
+  '/projects/:projectId/chat/threads/:threadId/messages',
   validateQuery(chatListQuerySchema),
   chatController.getMessages,
 );
-customerChatRoutes.post('/threads/:threadId/read', chatController.markRead);
 customerChatRoutes.post(
-  '/messages',
+  '/projects/:projectId/chat/threads/:threadId/read',
+  chatController.markRead,
+);
+customerChatRoutes.post(
+  '/projects/:projectId/chat/messages',
   validateBody(sendChatMessageSchema),
   chatController.sendAsCustomer,
 );
-
-/**
- * The customer portal's unread badge — mounted at /api/v1/customer/orgs/:orgId/chat/unread-count,
- * a SIBLING of the project-scoped mount above, not nested under it. See the class comment on
- * `customerChatRoutes` for why it has to stand apart.
- */
-export const customerChatUnreadRoutes = Router({ mergeParams: true });
-customerChatUnreadRoutes.use(authenticate, loadMembership);
-customerChatUnreadRoutes.get('/unread-count', chatController.unreadCount);
+customerChatRoutes.get('/chat/unread-count', chatController.unreadCount);
