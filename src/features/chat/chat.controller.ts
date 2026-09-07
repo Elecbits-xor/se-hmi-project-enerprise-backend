@@ -9,10 +9,11 @@ import { createRfqService } from '../rfq/rfq.service.js';
 import { createChatRepository } from './chat.repository.js';
 import type { ChatListQuery, SendChatMessageInput } from './chat.schema.js';
 import { createChatService } from './chat.service.js';
+import type { ChatSide } from './chat.types.js';
 
 /** Composition root: wire the chat service with its request-scoped repositories — the documents
- *  repo (proving an attachment belongs to its sender), the projects repo (platform's "do I own
- *  this project" check), and the RFQ gate (the vendor-involving access checks). */
+ *  repo (proving an attachment belongs to its sender), the projects repo (ownership checks), the
+ *  identity repo (validating a claimed platform org), and the RFQ gate (vendor-involving checks). */
 const service = (req: Request) =>
   createChatService({
     repo: createChatRepository(req.db),
@@ -23,113 +24,91 @@ const service = (req: Request) =>
   });
 
 /** The project id from the path, validated — a non-uuid would reach Postgres as a cast error
- *  rather than a clean 400. */
+ *  rather than a clean 400. Every chat route is project-scoped, so every handler needs this. */
 const projectIdOf = (req: Request): string => {
   const { projectId } = req.params;
   if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
   return projectId;
 };
 
-/** The vendor id from the path — customer tree only, where it names WHICH invited vendor's
- *  thread is being addressed. On the vendor tree the caller's own org fills that role. */
-const vendorOrgIdOf = (req: Request): string => {
-  const { vendorOrgId } = req.params;
-  if (!isUuid(vendorOrgId)) throw createError(400, 'Invalid vendor organization id');
-  return vendorOrgId;
-};
-
-/** The platform org id from the path — customer tree only, where the caller has no platform
- *  membership to infer it from and so must name it. The service still verifies the org actually
- *  holds platform access; this only rejects a malformed id before any query runs. */
-const platformOrgIdOf = (req: Request): string => {
-  const { platformOrgId } = req.params;
-  if (!isUuid(platformOrgId)) throw createError(400, 'Invalid platform organization id');
-  return platformOrgId;
+/** The thread id from the path — the `:threadId`-addressed endpoints (message history,
+ *  mark-read). Format only; whether the caller actually belongs to this thread is the service's
+ *  job (`assertThreadAccessible`), not this helper's. */
+const threadIdOf = (req: Request): string => {
+  const { threadId } = req.params;
+  if (!isUuid(threadId)) throw createError(400, 'Invalid thread id');
+  return threadId;
 };
 
 /**
- * HTTP layer for project chat. The chain has authenticated the caller and loaded their
- * membership (customer-face on the customer tree, vendor-face on the vendor tree); handlers read
- * the resolved context and delegate. Whether the caller may actually see or write this
- * particular thread is decided in the service, not here — membership alone proves only that
- * they belong to the org in the path.
+ * This request's `ChatSide` — "my own org, on this face" — derived the same way on all three
+ * portals: the caller's own membership org, under the label matching the tree they're on.
+ * `portal` comes from `req.portalType` (see middleware/portal.ts), stamped by whichever tree's
+ * composition root mounted the route, never from anything the client sends.
+ */
+const sideOf = (req: Request): ChatSide => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  if (!req.portalType || req.portalType === 'platform') {
+    // Platform is reached only via the platform-specific handlers below, which build their own
+    // ChatSide from the resolved platform org rather than calling this helper — a route wired
+    // wrong enough to hit this is a server bug, not a client one.
+    throw createError(500, 'Route is not bound to a customer or vendor portal');
+  }
+  return { kind: req.portalType, orgId: req.membership.orgId };
+};
+
+/**
+ * HTTP layer for project chat. The same four project-scoped handlers below serve all three
+ * portal routers unchanged (`chat.routes.ts` / `chat.vendor.routes.ts` / `chat.platform.routes.ts`
+ * each mount the identical set) — the shape of the request is what differs per portal, not the
+ * handler. Only sending genuinely branches per portal, because inferring which relation a NEW
+ * message belongs to is inherently different per tree (see chat.service.ts).
  */
 export const chatController = {
-  // --- Customer ---
-  listForCustomer: async (req: Request, res: Response): Promise<void> => {
+  listThreads: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const side = sideOf(req);
+    res.json(
+      await service(req).listThreads(side, projectIdOf(req), req.membership.membershipId),
+    );
+  },
+
+  getMessages: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const query: ChatListQuery = res.locals.query;
-    res.json(
-      await service(req).listForCustomer(
-        req.membership.orgId,
-        projectIdOf(req),
-        vendorOrgIdOf(req),
-        query,
-      ),
+    res.json(await service(req).getMessages(sideOf(req), threadIdOf(req), query));
+  },
+
+  markRead: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    await service(req).markRead(
+      sideOf(req),
+      threadIdOf(req),
+      req.membership.membershipId,
     );
+    res.status(204).end();
+  },
+
+  unreadCount: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    res.json(await service(req).unreadBadge(sideOf(req), req.membership.membershipId));
   },
 
   sendAsCustomer: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const projectId = projectIdOf(req);
-    const vendorOrgId = vendorOrgIdOf(req);
     const data: SendChatMessageInput = req.body;
     const message = await service(req).sendAsCustomer(
       { customerOrgId: req.membership.orgId, membershipId: req.membership.membershipId },
       projectId,
-      vendorOrgId,
       data,
     );
     // No body logged — a message is user content. The ids are enough to trace the exchange.
     req.log.info(
-      { orgId: req.membership.orgId, projectId, vendorOrgId, messageId: message.id },
+      { orgId: req.membership.orgId, projectId, type: data.type, messageId: message.id },
       'chat message sent',
     );
     res.status(201).json(message);
-  },
-
-  // --- Customer -> platform ---
-  // The same thread staff read from their own tree; the platform org is named in the path because
-  // a customer has no platform membership to infer it from.
-
-  listCustomerWithPlatform: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    const query: ChatListQuery = res.locals.query;
-    res.json(
-      await service(req).listCustomerWithPlatform(
-        req.membership.orgId,
-        projectIdOf(req),
-        platformOrgIdOf(req),
-        query,
-      ),
-    );
-  },
-
-  sendCustomerToPlatform: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    const projectId = projectIdOf(req);
-    const platformOrgId = platformOrgIdOf(req);
-    const data: SendChatMessageInput = req.body;
-    const message = await service(req).sendCustomerToPlatform(
-      { customerOrgId: req.membership.orgId, membershipId: req.membership.membershipId },
-      projectId,
-      platformOrgId,
-      data,
-    );
-    req.log.info(
-      { orgId: req.membership.orgId, projectId, platformOrgId, messageId: message.id },
-      'chat message sent',
-    );
-    res.status(201).json(message);
-  },
-
-  // --- Vendor ---
-  listForVendor: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    const query: ChatListQuery = res.locals.query;
-    res.json(
-      await service(req).listForVendor(req.membership.orgId, projectIdOf(req), query),
-    );
   },
 
   sendAsVendor: async (req: Request, res: Response): Promise<void> => {
@@ -142,63 +121,51 @@ export const chatController = {
       data,
     );
     req.log.info(
-      { orgId: req.membership.orgId, projectId, messageId: message.id },
-      'chat message sent',
-    );
-    res.status(201).json(message);
-  },
-
-  // --- Vendor -> platform ---
-  // The vendor's end of the thread staff opened with them about someone else's project.
-
-  listVendorWithPlatform: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    const query: ChatListQuery = res.locals.query;
-    res.json(
-      await service(req).listVendorWithPlatform(
-        req.membership.orgId,
-        projectIdOf(req),
-        platformOrgIdOf(req),
-        query,
-      ),
-    );
-  },
-
-  sendVendorToPlatform: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    const projectId = projectIdOf(req);
-    const platformOrgId = platformOrgIdOf(req);
-    const data: SendChatMessageInput = req.body;
-    const message = await service(req).sendVendorToPlatform(
-      { vendorOrgId: req.membership.orgId, membershipId: req.membership.membershipId },
-      projectId,
-      platformOrgId,
-      data,
-    );
-    req.log.info(
-      { orgId: req.membership.orgId, projectId, platformOrgId, messageId: message.id },
+      { orgId: req.membership.orgId, projectId, type: data.type, messageId: message.id },
       'chat message sent',
     );
     res.status(201).json(message);
   },
 
   // --- Platform (god-mode) ---
-  // The target org comes from the PATH (the project's owner or one of its invited vendors — the
-  // service tells the two apart) and the platform's own org from the acting staff member's
-  // membership. That split is the same one uploadForOrg uses: org from context, actor from the
-  // platform membership.
+  // Every platform handler builds its own ChatSide from the acting staff member's OWN org
+  // (`req.membership.orgId`, from their platform membership) rather than calling `sideOf` —
+  // that helper derives a side from `req.portalType`, which is 'platform' here and deliberately
+  // unusable for that purpose (see its comment). `:orgId` in the path is the project's owner,
+  // proven by `loadTargetOrg` upstream; it is context for authorization and for inferring
+  // type: 'customer' sends, never the side itself.
 
-  listForPlatform: async (req: Request, res: Response): Promise<void> => {
+  listThreadsAsPlatform: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No platform membership');
-    const query: ChatListQuery = res.locals.query;
+    const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
     res.json(
-      await service(req).listForPlatform(
-        req.params.orgId,
+      await service(req).listThreads(
+        side,
         projectIdOf(req),
-        req.membership.orgId,
-        query,
+        req.membership.membershipId,
+        req.params.orgId,
       ),
     );
+  },
+
+  getMessagesAsPlatform: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+    const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
+    const query: ChatListQuery = res.locals.query;
+    res.json(await service(req).getMessages(side, threadIdOf(req), query));
+  },
+
+  markReadAsPlatform: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+    const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
+    await service(req).markRead(side, threadIdOf(req), req.membership.membershipId);
+    res.status(204).end();
+  },
+
+  unreadCountAsPlatform: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+    const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
+    res.json(await service(req).unreadBadge(side, req.membership.membershipId));
   },
 
   sendAsPlatform: async (req: Request, res: Response): Promise<void> => {
@@ -219,7 +186,7 @@ export const chatController = {
         targetOrgId: req.params.orgId,
         platformOrgId: req.membership.orgId,
         projectId,
-        membershipId: req.membership.membershipId,
+        type: data.type,
         messageId: message.id,
       },
       'platform chat message sent',

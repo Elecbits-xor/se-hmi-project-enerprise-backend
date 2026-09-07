@@ -1,26 +1,45 @@
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   chatMessages,
+  chatThreadReads,
   chatThreads,
   documents,
   memberships,
   organizations,
   users,
 } from '../../db/schema/index.js';
-import type { ChatThreadKey } from './chat.types.js';
+import type { ChatSide, ChatThreadKey } from './chat.types.js';
 
 /**
- * Data access for project chat — the only place `chat_threads` / `chat_messages` are touched.
+ * Data access for project chat — the only place `chat_threads` / `chat_messages` /
+ * `chat_thread_reads` are touched.
  *
- * Scoping here is by THREAD, not by org, which is the one thing to understand before reading on.
- * A thread is inherently two-sided: whichever pair `key.kind` names both belong in it. So these
- * queries take a `ChatThreadKey` (or, once resolved, a thread id) and do not re-filter by the
- * caller's org — entitlement is settled ABOVE, in the service, by the RFQ share, the live
- * relationship, and — for platform — project ownership. Handing a key to this repository is
- * itself the assertion that the check already passed.
+ * Two different things are scoped here, and it matters which:
+ *  - A `ChatThreadKey` names ONE thread, by the columns that kind actually uses. Entitlement to
+ *    that specific thread is settled ABOVE, in the service — handing a key to this repository is
+ *    itself the assertion that the check already passed.
+ *  - A `ChatSide` names "my own org, on this face" — used only by the listing/badge queries, which
+ *    are inherently plural (every thread that column matches) rather than about one thread.
  */
+
+const customerOrgAlias = alias(organizations, 'chat_customer_org');
+const vendorOrgAlias = alias(organizations, 'chat_vendor_org');
+const platformOrgAlias = alias(organizations, 'chat_platform_org');
+
+/** The column a `ChatSide` filters by — which org column names the caller on a `chat_threads` row. */
+const sideColumn = (side: ChatSide): PgColumn => {
+  switch (side.kind) {
+    case 'customer':
+      return chatThreads.customerOrgId;
+    case 'vendor':
+      return chatThreads.vendorOrgId;
+    case 'platform':
+      return chatThreads.platformOrgId;
+  }
+};
 
 /**
  * A message joined to everything the response needs: who said it (member + org names) and, when
@@ -43,7 +62,7 @@ export type ChatMessageDetailRow = {
   createdAt: Date;
 };
 
-// Shared projection for both reads. The `documents` join is deliberately NOT predicated on
+// Shared projection for message reads. The `documents` join is deliberately NOT predicated on
 // org or face, unlike every query in documents.repository.ts: an attachment is owned by the
 // side that sent it, so scoping it to the reader would blank out exactly the half of the
 // conversation the reader did not write. What makes that safe is that the row is unreachable
@@ -65,34 +84,36 @@ const messageSelection = {
   createdAt: chatMessages.createdAt,
 };
 
-/**
- * The WHERE that finds a thread by its key. One arm per kind, matching the column(s) that kind
- * actually uses (see chat.types.ts) plus `thread_kind` itself — the kind is part of the identity,
- * not just a label, since e.g. a `platform_vendor` row and a `customer_vendor` row can share the
- * same `(project_id, vendor_org_id)` pair and must never be confused for one thread.
- */
-const threadWhere = (key: ChatThreadKey): SQL | undefined => {
-  switch (key.kind) {
-    case 'customer_vendor':
-      return and(
-        eq(chatThreads.projectId, key.projectId),
-        eq(chatThreads.threadKind, 'customer_vendor'),
-        eq(chatThreads.vendorOrgId, key.vendorOrgId),
-      );
-    case 'platform_customer':
-      return and(
-        eq(chatThreads.projectId, key.projectId),
-        eq(chatThreads.threadKind, 'platform_customer'),
-        eq(chatThreads.platformOrgId, key.platformOrgId),
-      );
-    case 'platform_vendor':
-      return and(
-        eq(chatThreads.projectId, key.projectId),
-        eq(chatThreads.threadKind, 'platform_vendor'),
-        eq(chatThreads.vendorOrgId, key.vendorOrgId),
-        eq(chatThreads.platformOrgId, key.platformOrgId),
-      );
-  }
+/** A full `chat_threads` row plus every counterparty's name — never narrowed by kind, since the
+ *  service is what knows which columns matter for a given row's `thread_kind`. */
+export type ChatThreadRow = {
+  id: string;
+  projectId: string;
+  threadKind: 'customer_vendor' | 'platform_customer' | 'platform_vendor';
+  customerOrgId: string | null;
+  customerOrgName: string | null;
+  vendorOrgId: string | null;
+  vendorOrgName: string | null;
+  platformOrgId: string | null;
+  platformOrgName: string | null;
+  initiatedOrgId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const threadSelection = {
+  id: chatThreads.id,
+  projectId: chatThreads.projectId,
+  threadKind: chatThreads.threadKind,
+  customerOrgId: chatThreads.customerOrgId,
+  customerOrgName: customerOrgAlias.name,
+  vendorOrgId: chatThreads.vendorOrgId,
+  vendorOrgName: vendorOrgAlias.name,
+  platformOrgId: chatThreads.platformOrgId,
+  platformOrgName: platformOrgAlias.name,
+  initiatedOrgId: chatThreads.initiatedOrgId,
+  createdAt: chatThreads.createdAt,
+  updatedAt: chatThreads.updatedAt,
 };
 
 /**
@@ -130,17 +151,89 @@ const conflictTargetFor = (
 
 export const createChatRepository = (db: DbClient) => ({
   /**
-   * The thread for a key, or undefined when nobody has written yet. A read uses this rather than
-   * `appendMessage`'s upsert on purpose: opening a chat box must not create a conversation, so an
-   * empty thread stays absent from the table until someone speaks.
+   * One thread by id, with its counterparty names — the authorization anchor for the
+   * `:threadId`-addressed endpoints (message history, mark-read). The service checks the
+   * returned row's org columns against the caller's own before allowing anything; this method
+   * itself proves nothing.
    */
-  findThread: async (key: ChatThreadKey): Promise<{ id: string } | undefined> => {
+  findById: async (threadId: string): Promise<ChatThreadRow | undefined> => {
     const rows = await db.orm
-      .select({ id: chatThreads.id })
+      .select(threadSelection)
       .from(chatThreads)
-      .where(threadWhere(key))
+      .leftJoin(customerOrgAlias, eq(customerOrgAlias.id, chatThreads.customerOrgId))
+      .leftJoin(vendorOrgAlias, eq(vendorOrgAlias.id, chatThreads.vendorOrgId))
+      .leftJoin(platformOrgAlias, eq(platformOrgAlias.id, chatThreads.platformOrgId))
+      .where(eq(chatThreads.id, threadId))
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * Every thread on a project where `side`'s column names the caller — i.e. every conversation
+   * they're actually part of, both sides of it, `customer_vendor` and `platform_customer` alike
+   * for a customer, `customer_vendor` and `platform_vendor` for a vendor, and so on. Includes
+   * threads with nothing unread (unlike the cross-project badge below); unread counts are merged
+   * in from a second query rather than a join, since a thread with zero unread messages must
+   * still appear here with `unreadCount: 0` — starting the aggregate FROM chat_messages would
+   * silently drop it.
+   */
+  listThreads: async (
+    projectId: string,
+    side: ChatSide,
+    membershipId: string,
+  ): Promise<Array<ChatThreadRow & { unreadCount: number }>> => {
+    const threads = await db.orm
+      .select(threadSelection)
+      .from(chatThreads)
+      .leftJoin(customerOrgAlias, eq(customerOrgAlias.id, chatThreads.customerOrgId))
+      .leftJoin(vendorOrgAlias, eq(vendorOrgAlias.id, chatThreads.vendorOrgId))
+      .leftJoin(platformOrgAlias, eq(platformOrgAlias.id, chatThreads.platformOrgId))
+      .where(and(eq(chatThreads.projectId, projectId), eq(sideColumn(side), side.orgId)))
+      .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id));
+
+    if (threads.length === 0) return [];
+    const counts = await unreadCountsFor(
+      db,
+      threads.map((t) => t.id),
+      membershipId,
+    );
+    return threads.map((t) => ({ ...t, unreadCount: counts.get(t.id) ?? 0 }));
+  },
+
+  /**
+   * Every thread, on ANY project, where `side` names the caller AND something is unread — the
+   * cross-project badge. Deliberately starts the aggregate FROM chat_messages rather than
+   * chat_threads: a thread with nothing unread then simply never appears, for free, with no
+   * separate HAVING clause and no risk of it drifting out of sync with `listThreads`'s counting
+   * rule (both call the same `unreadCountsFor`).
+   */
+  listUnreadThreads: async (
+    side: ChatSide,
+    membershipId: string,
+  ): Promise<Array<ChatThreadRow & { unreadCount: number }>> => {
+    const candidateIds = await db.orm
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(eq(sideColumn(side), side.orgId));
+    if (candidateIds.length === 0) return [];
+
+    const counts = await unreadCountsFor(
+      db,
+      candidateIds.map((t) => t.id),
+      membershipId,
+    );
+    const unreadIds = [...counts.keys()];
+    if (unreadIds.length === 0) return [];
+
+    const threads = await db.orm
+      .select(threadSelection)
+      .from(chatThreads)
+      .leftJoin(customerOrgAlias, eq(customerOrgAlias.id, chatThreads.customerOrgId))
+      .leftJoin(vendorOrgAlias, eq(vendorOrgAlias.id, chatThreads.vendorOrgId))
+      .leftJoin(platformOrgAlias, eq(platformOrgAlias.id, chatThreads.platformOrgId))
+      .where(inArray(chatThreads.id, unreadIds))
+      .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id));
+    return threads.map((t) => ({ ...t, unreadCount: counts.get(t.id) ?? 0 }));
   },
 
   /**
@@ -151,17 +244,20 @@ export const createChatRepository = (db: DbClient) => ({
    *  - Atomicity. The pair is logically one act. Split across two calls, a failed insert leaves
    *    an empty thread behind.
    *  - `updated_at` stays honest. The upsert's conflict arm IS the activity bump, so it only
-   *    means "last message" for as long as every send goes through it. Folding the two together
-   *    removes the chance of a later caller "optimising" to create-only-when-missing and
-   *    silently turning the column back into a copy of `created_at`.
+   *    means "last message" for as long as every send goes through it.
    *
    * The upsert (rather than select-then-insert) is what makes a simultaneous first message from
    * both sides safe: the loser of that race joins the winner's thread instead of failing on the
    * partial unique index its kind targets.
+   *
+   * `initiated_org_id` is set ONLY in `values` (the insert arm), never in the conflict's `set` —
+   * that asymmetry is what makes it "whoever spoke first", permanently, rather than something a
+   * later reply could overwrite. In the same transaction, the sender's own `chat_thread_reads`
+   * row is upserted to "now": a sender must never see their own message as unread.
    */
   appendMessage: async (input: {
     key: ChatThreadKey;
-    customerOrgId: string;
+    customerOrgId: string | null;
     senderMembershipId: string;
     senderOrgId: string;
     body: string | null;
@@ -175,6 +271,7 @@ export const createChatRepository = (db: DbClient) => ({
         .values({
           projectId: key.projectId,
           customerOrgId: input.customerOrgId,
+          initiatedOrgId: input.senderOrgId,
           threadKind: key.kind,
           vendorOrgId: 'vendorOrgId' in key ? key.vendorOrgId : null,
           platformOrgId: 'platformOrgId' in key ? key.platformOrgId : null,
@@ -192,6 +289,20 @@ export const createChatRepository = (db: DbClient) => ({
           attachmentDocumentId: input.attachmentDocumentId,
         })
         .returning({ id: chatMessages.id });
+
+      const now = new Date();
+      await tx.orm
+        .insert(chatThreadReads)
+        .values({
+          threadId: thread.id,
+          membershipId: input.senderMembershipId,
+          lastReadMessageId: inserted.id,
+          lastReadAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [chatThreadReads.threadId, chatThreadReads.membershipId],
+          set: { lastReadMessageId: inserted.id, lastReadAt: now },
+        });
 
       const rows = await tx.orm
         .select(messageSelection)
@@ -235,6 +346,77 @@ export const createChatRepository = (db: DbClient) => ({
     ]);
     return { rows, total };
   },
+
+  /**
+   * Advance ONE person's read cursor on a thread to its newest message right now. An upsert
+   * (`ON CONFLICT` on the composite PK), so reading twice just moves it forward — there is no
+   * "unread" state to restore, this is a cursor, not a log. A thread with no messages yet (can it
+   * even be reached without one existing? no — but defensively) sets a null message id and
+   * `last_read_at = now()` anyway, which is harmless: nothing can be older than "now" with no
+   * messages to compare against.
+   */
+  markRead: async (threadId: string, membershipId: string): Promise<void> => {
+    const [latest] = await db.orm
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, threadId))
+      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
+      .limit(1);
+    const now = new Date();
+    await db.orm
+      .insert(chatThreadReads)
+      .values({
+        threadId,
+        membershipId,
+        lastReadMessageId: latest?.id ?? null,
+        lastReadAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [chatThreadReads.threadId, chatThreadReads.membershipId],
+        set: { lastReadMessageId: latest?.id ?? null, lastReadAt: now },
+      });
+  },
 });
+
+/**
+ * Unread message counts for a set of threads, for ONE person — the shared counting rule behind
+ * both `listThreads` and `listUnreadThreads`, kept in exactly one place so the two can never
+ * disagree about what "unread" means. A `LEFT JOIN` to that person's own `chat_thread_reads` row
+ * (not a correlated subquery — nothing else in this codebase uses one, and a join + GROUP BY says
+ * the same thing) treats a thread they've never opened as `last_read_at IS NULL`, which the
+ * `COALESCE` below turns into "everything counts". Own messages never count as unread to their
+ * sender (`IS DISTINCT FROM`, which — unlike `<>` — treats NULL correctly if a departed member's
+ * `sender_membership_id` has gone NULL: still not equal to a real membership id).
+ *
+ * Threads with nothing unread are absent from the returned map entirely (an empty GROUP BY
+ * produces no row) — callers merge in `0` for any id not present, or, for the badge, treat
+ * absence as "leave this thread out".
+ */
+const unreadCountsFor = async (
+  db: DbClient,
+  threadIds: string[],
+  membershipId: string,
+): Promise<Map<string, number>> => {
+  if (threadIds.length === 0) return new Map();
+  const rows = await db.orm
+    .select({ threadId: chatMessages.threadId, unreadCount: sql<number>`count(*)::int` })
+    .from(chatMessages)
+    .leftJoin(
+      chatThreadReads,
+      and(
+        eq(chatThreadReads.threadId, chatMessages.threadId),
+        eq(chatThreadReads.membershipId, membershipId),
+      ),
+    )
+    .where(
+      and(
+        inArray(chatMessages.threadId, threadIds),
+        sql`${chatMessages.senderMembershipId} IS DISTINCT FROM ${membershipId}`,
+        sql`${chatMessages.createdAt} > COALESCE(${chatThreadReads.lastReadAt}, '-infinity'::timestamptz)`,
+      ),
+    )
+    .groupBy(chatMessages.threadId);
+  return new Map(rows.map((r) => [r.threadId, r.unreadCount]));
+};
 
 export type ChatRepository = ReturnType<typeof createChatRepository>;

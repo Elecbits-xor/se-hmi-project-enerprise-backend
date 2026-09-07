@@ -15,12 +15,19 @@ import { z } from '../../shared/zod.js';
 export const MAX_BODY_LENGTH = 4000;
 
 /**
- * Send a message: text, an attachment, or both — but not neither. The attachment is named by the
- * S3 key returned from the upload, which the service resolves back to a `documents` row owned by
- * the SENDER before it will accept it.
+ * Send a message: text, an attachment, or both — but not neither. `type` names which relation
+ * this message belongs to; `counterpartyOrgId` names the specific org on the other end, when
+ * there's more than one it could be (a project can have several invited vendors) — the service
+ * rejects it as missing, or ignores it, per (portal, type) pair; see chat.service.ts's
+ * `resolveSendTarget` functions for exactly which combinations require it.
+ *
+ * The attachment is named by the S3 key returned from the upload, which the service resolves
+ * back to a `documents` row owned by the SENDER before it will accept it.
  */
 export const sendChatMessageSchema = z
   .object({
+    type: z.enum(['customer', 'vendor', 'platform']),
+    counterpartyOrgId: z.string().uuid().optional(),
     body: z.string().trim().min(1).max(MAX_BODY_LENGTH).optional(),
     attachmentKey: z.string().trim().min(1).optional(),
   })
@@ -80,9 +87,10 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
 /**
  * A page of a thread's history.
  *
- * `writable` is the whole read/write split in one field: it is false once the customer<->vendor
- * relationship has been severed, at which point history stays readable but sending 403s. The
- * client disables its composer on this rather than discovering the block by posting.
+ * `writable` is the whole read/write split in one field: false once the underlying relation is
+ * no longer live (relationship severed, or — customer<->vendor only — the vendor hasn't
+ * submitted a quote yet). History stays readable regardless; the client disables its composer on
+ * this rather than discovering the block by posting.
  */
 export const chatMessageListSchema = z
   .object({
@@ -96,3 +104,50 @@ export const chatMessageListSchema = z
   })
   .openapi('ChatMessageList');
 export type ChatMessageList = z.infer<typeof chatMessageListSchema>;
+
+/** Who's on the other end of a thread, from the caller's own point of view — never the caller's
+ *  own org, always resolved dynamically from whichever of the thread's org columns isn't theirs. */
+const chatCounterpartySchema = z.object({
+  orgId: z.string().uuid(),
+  orgName: z.string().nullable(),
+});
+
+/** One row in a project's thread list. Deliberately thin — no message preview, no last-message
+ *  text — a client wanting more opens the thread via its `threadId`. */
+export const chatThreadSummarySchema = z
+  .object({
+    threadId: z.string().uuid(),
+    threadKind: z.enum(['customer_vendor', 'platform_customer', 'platform_vendor']),
+    counterparty: chatCounterpartySchema,
+    writable: z.boolean(),
+    unreadCount: z.number().int(),
+    updatedAt: z.string(),
+  })
+  .openapi('ChatThreadSummary');
+export type ChatThreadSummary = z.infer<typeof chatThreadSummarySchema>;
+
+export const chatThreadListSchema = z
+  .object({ threads: z.array(chatThreadSummarySchema) })
+  .openapi('ChatThreadList');
+export type ChatThreadList = z.infer<typeof chatThreadListSchema>;
+
+/**
+ * The cross-project unread badge. `unreadCount` at the top level counts CONVERSATIONS with
+ * something unread, not messages — five unread messages in one thread still reads `1`, since the
+ * badge answers "how many people are waiting on you", not "how much is there to read". Only
+ * threads with at least one unread message appear in `threads` at all.
+ */
+export const chatUnreadBadgeSchema = z
+  .object({
+    unreadCount: z.number().int(),
+    threads: z.array(
+      z.object({
+        threadId: z.string().uuid(),
+        projectId: z.string().uuid(),
+        counterparty: chatCounterpartySchema,
+        unreadCount: z.number().int(),
+      }),
+    ),
+  })
+  .openapi('ChatUnreadBadge');
+export type ChatUnreadBadge = z.infer<typeof chatUnreadBadgeSchema>;

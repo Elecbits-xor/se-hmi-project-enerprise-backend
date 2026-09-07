@@ -16,3 +16,18 @@ export type ChatThreadKey =
       vendorOrgId: string;
       platformOrgId: string;
     };
+
+/**
+ * Which portal a caller is asking FROM, for the endpoints that don't already know (listing
+ * threads, the unread badge). This is a coarser thing than `ChatThreadKey`: a key names one
+ * specific thread, a `ChatSide` names "my own org, on this face" — the column that must match
+ * for a `chat_threads` row to belong to the caller at all. `orgId` is:
+ *
+ *   customer   the caller's own org (they own the project)
+ *   vendor     the caller's own org (an invited vendor)
+ *   platform   the resolved platform org (never a caller-supplied id — see chat.service.ts)
+ */
+export type ChatSide =
+  | { kind: 'customer'; orgId: string }
+  | { kind: 'vendor'; orgId: string }
+  | { kind: 'platform'; orgId: string };

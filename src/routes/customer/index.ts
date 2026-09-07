@@ -5,7 +5,7 @@ import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import {
   customerChatRoutes,
-  customerPlatformChatRoutes,
+  customerChatUnreadRoutes,
 } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
@@ -71,22 +71,20 @@ customerRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });
-// Per-project chat with ONE invited vendor — hence the vendor in the path: a project shared with
-// several vendors has a separate, private thread with each.
+// Project chat: threads, history, read-tracking, sending — one router per portal sharing the
+// same handlers (see chat.controller.ts), the counterparty named in the SEND body now
+// (`{ type, counterpartyOrgId }`) rather than in the URL.
 //
 // Mounted BEFORE `/projects` deliberately. `use('/projects', …)` matches on PREFIX, so with the
 // other order a chat request would enter projectsRoutes first, run its router-level
 // `authenticate` + `loadMembership`, fail to match any route there, fall through, and then run
 // both again here — two membership lookups per message. Matching the specific path first avoids
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
-// The customer's end of its thread with the PLATFORM. A sibling of the vendor route below, not a
-// nesting: two path segments after /chat/ versus one, so the two patterns can't collide.
-orgScoped.use(
-  '/projects/:projectId/chat/platform/:platformOrgId',
-  customerPlatformChatRoutes,
-);
-orgScoped.use('/projects/:projectId/chat/:vendorOrgId', customerChatRoutes);
+orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
 orgScoped.use('/projects', projectsRoutes);
+// The unread badge — deliberately NOT nested under /projects/:projectId: it has to answer
+// "anything waiting on me, anywhere" before a project is even open. See chat.routes.ts.
+orgScoped.use('/chat', customerChatUnreadRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);

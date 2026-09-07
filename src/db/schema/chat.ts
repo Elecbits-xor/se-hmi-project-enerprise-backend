@@ -4,6 +4,7 @@ import {
   foreignKey,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -27,12 +28,15 @@ import { projects } from './projects.js';
  * per vendor staff has engaged) — each private to its pair; a vendor never learns another vendor,
  * or platform's conversation with them, exists.
  *
- * `customer_org_id` is present on EVERY kind, including `platform_vendor` where the customer isn't
- * a party at all — its job there is purely to anchor the tenant-safety FK below ("which project,
- * which tenant"), not to name a participant. `vendor_org_id` / `platform_org_id` are the columns
- * that actually vary by kind: each is set only for the kinds that involve that side (see the table
- * above), and left null otherwise — never both null, never both set together with customer_org_id
- * forming a fourth combination that isn't one of the three kinds above.
+ * `customer_org_id` is set for `customer_vendor` and `platform_customer`, where the customer really
+ * is a party — and NULL for `platform_vendor`, where it isn't. It used to be NOT NULL on every row
+ * (kept "for FK anchoring" even where the customer wasn't a participant); that's gone, because
+ * `project_id` now carries its OWN foreign key rather than depending on `customer_org_id` being
+ * present to pull one in via the composite below — see that constraint's comment. `vendor_org_id` /
+ * `platform_org_id` vary by kind the same way (set only for the kinds that involve that side), and
+ * `initiated_org_id` records whichever org sent the FIRST message, set once and never revised —
+ * never both null, never both set together with customer_org_id forming a fourth combination that
+ * isn't one of the three kinds above.
  *
  * The row is created LAZILY, by the first message. Nothing creates it on RFQ share, and a read
  * does not create one either — a thread nobody has written to simply has no row, and the service
@@ -49,8 +53,14 @@ export const chatThreads = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
 
-    projectId: uuid('project_id').notNull(), // the shared projects.id (the subject)
-    customerOrgId: uuid('customer_org_id').notNull(), // the CUSTOMER org (owner), denormalized
+    // Carries its OWN foreign key now (see the composite below for why that changed), so a
+    // thread's project must exist regardless of which columns this row's kind happens to null out.
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    // Set for customer_vendor / platform_customer; NULL for platform_vendor, where the customer
+    // isn't a party. See the class comment for why this is no longer NOT NULL.
+    customerOrgId: uuid('customer_org_id'),
 
     // Set for customer_vendor / platform_vendor; null for platform_customer (no vendor involved).
     vendorOrgId: uuid('vendor_org_id').references(() => organizations.id, {
@@ -62,6 +72,14 @@ export const chatThreads = pgTable(
       onDelete: 'cascade',
     }),
 
+    // Whichever org sent the first message on this thread. Set once, at creation, from
+    // ON CONFLICT DO NOTHING's insert values in appendMessage — never revised afterward even
+    // though either side may go on to speak first in practice. Purely informational (who opened
+    // this conversation), not an access-control input.
+    initiatedOrgId: uuid('initiated_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+
     threadKind: chatThreadKind('thread_kind').notNull().default('customer_vendor'),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -71,9 +89,13 @@ export const chatThreads = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // Tenant unfalsifiable + can only hang off a project the customer owns. The customer column
-    // maps to projects.org_id (names differ across the FK — legal). Mirrors po_pi_agreements.
-    // Holds for every kind, per the class comment above.
+    // The TENANT-PAIRING half, on top of the plain project_id FK above: when customer_org_id is
+    // present, it must be paired with the right project. This alone used to be the ONLY thing
+    // enforcing project_id's existence too — but Postgres MATCH SIMPLE (the default) skips a
+    // composite FK entirely once any of its columns is NULL, and customer_org_id is NULL for
+    // platform_vendor rows. A platform_vendor thread would then have had no constraint on
+    // project_id at all. The standalone FK on the column itself is what closes that gap; this
+    // composite now only ever adds the extra tenant check, never carries project existence alone.
     foreignKey({
       columns: [t.projectId, t.customerOrgId],
       foreignColumns: [projects.id, projects.orgId],
@@ -158,5 +180,49 @@ export const chatMessages = pgTable(
   ],
 );
 
+/**
+ * chat_thread_reads — how far ONE PERSON has read into ONE thread. Per membership, not per org:
+ * two members of the same vendor team can be at different points in the same conversation (Alice
+ * read it, Bob hasn't), which a single flag on the org — or on the thread itself — cannot
+ * represent. There is deliberately no `chat_threads.read` column of any kind for this reason.
+ *
+ * The row is an upsert, not append-only: reading again just moves `last_read_at` forward. It's
+ * written in two places — explicitly, via the mark-read endpoint, and implicitly, on send (a
+ * sender's own messages must never show as unread to themselves).
+ *
+ * `last_read_message_id` is redundant with `last_read_at` (whichever message was current when the
+ * mark-read happened) but kept anyway: `created_at` comparisons are correct only until two
+ * messages can share a timestamp at read precision, and a message id is unambiguous. Reads use
+ * whichever comparison is cheaper to index; nothing depends on both being populated identically.
+ */
+export const chatThreadReads = pgTable(
+  'chat_thread_reads',
+  {
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: 'cascade' }),
+    membershipId: uuid('membership_id')
+      .notNull()
+      .references(() => memberships.id, { onDelete: 'cascade' }),
+    // SET NULL, not cascade: the message being gone (deleted content, cleared attachment host,
+    // whatever) shouldn't erase that this person had read up to it — last_read_at still holds.
+    lastReadMessageId: uuid('last_read_message_id').references(() => chatMessages.id, {
+      onDelete: 'set null',
+    }),
+    lastReadAt: timestamp('last_read_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // One row per (thread, person) — the upsert target, and what makes it a real read CURSOR
+    // rather than a read LOG. A second read just advances this row.
+    primaryKey({ columns: [t.threadId, t.membershipId] }),
+    // "Everything I've read across every thread" — not used by a query yet, but every other
+    // read/write path in this table is keyed by (thread, membership), so a person-first lookup
+    // needs its own index rather than relying on the primary key's leading column being thread.
+    index('idx_chat_thread_reads_membership').on(t.membershipId),
+  ],
+);
+
 export type ChatThreadRow = typeof chatThreads.$inferSelect;
 export type ChatMessageRow = typeof chatMessages.$inferSelect;
+export type ChatThreadReadRow = typeof chatThreadReads.$inferSelect;
