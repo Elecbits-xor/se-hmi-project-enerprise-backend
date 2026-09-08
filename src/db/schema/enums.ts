@@ -1,6 +1,7 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ADDRESS_TYPES,
+  CHAT_THREAD_KINDS,
   ENRICHMENT_STATUSES,
   HSN_CODE_REASONS,
   INSTALLMENT_KINDS,
@@ -43,6 +44,7 @@ export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
 export const rfqRecipientStatus = pgEnum('rfq_recipient_status', RFQ_RECIPIENT_STATUSES);
+export const chatThreadKind = pgEnum('chat_thread_kind', CHAT_THREAD_KINDS);
 export const poPiStatus = pgEnum('po_pi_status', PO_PI_STATUSES);
 export const orgInviteRole = pgEnum('org_invite_role', ORG_INVITE_ROLES);
 export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);

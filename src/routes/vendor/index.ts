@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
+import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import {
@@ -77,6 +78,10 @@ orgScoped.use('/component-sourcing', vendorComponentSourcingRoutes);
 orgScoped.use('/rfq', vendorRfqRoutes);
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
+// Project chat — the vendor's end, plus its per-project unread badge, both on one router (see
+// chat.vendor.routes.ts). Same handlers as the customer tree (chat.controller.ts); the service
+// gates on the RFQ share, so only a project actually given to this vendor is reachable.
+orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 orgScoped.use('/members', membersRoutes);
