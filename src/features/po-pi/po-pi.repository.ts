@@ -129,6 +129,48 @@ export const createPoPiRepository = (db: DbClient) => ({
 
   /** The NON-TERMINAL agreement for a project, if any — the single-active guard (a new PO is
    *  refused while one exists) and the un-select lock (§4.2). At most one by construction. */
+  /**
+   * The vendors holding a LIVE agreement on this project.
+   *
+   * Their baskets are committed, so no line may move into or out of them — while every other
+   * vendor's lines stay editable. The project-wide version of this question froze a whole project
+   * because one vendor had a PO, which is exactly what mixed sourcing must not do
+   * (docs/23 §10).
+   */
+  findActiveVendorOrgIds: async (projectId: string): Promise<string[]> => {
+    const rows = await db.orm
+      .selectDistinct({ vendorOrgId: poPiAgreements.vendorOrgId })
+      .from(poPiAgreements)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          notInArray(poPiAgreements.status, [...TERMINAL]),
+        ),
+      );
+    return rows.map((r) => r.vendorOrgId);
+  },
+
+  /** The live agreement for one (project, vendor) — what checkout gates on. `findActiveByProject`
+   *  answers "does this project have any", which stops being the right question once a project can
+   *  carry one per vendor. */
+  findActiveByProjectVendor: async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<PoPiAgreementRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(poPiAgreements)
+      .where(
+        and(
+          eq(poPiAgreements.projectId, projectId),
+          eq(poPiAgreements.vendorOrgId, vendorOrgId),
+          notInArray(poPiAgreements.status, [...TERMINAL]),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
   findActiveByProject: async (
     projectId: string,
   ): Promise<PoPiAgreementRow | undefined> => {
@@ -166,23 +208,25 @@ export const createPoPiRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** The project's most-recent agreement (any status), with both org names + actor names — the
-   *  customer's per-project view. Scoped by the customer org. */
-  findLatestRenderableByProject: async (
+  /** EVERY agreement on a project (any status), with both org names + actor names — the
+   *  customer's per-project view. Newest first, scoped by the customer org.
+   *
+   *  A list because a component-sourcing project is bought from several vendors at once and each
+   *  gets its own agreement. It previously took the most recently updated one, which returned an
+   *  arbitrary one of N with no sign the others existed. Fabrication and assembly have at most
+   *  one, so they are unaffected in substance. */
+  findRenderableByProject: async (
     customerOrgId: string,
     projectId: string,
-  ): Promise<PoPiAgreementDetailRow | undefined> => {
-    const rows = await selectDetail(db)
+  ): Promise<PoPiAgreementDetailRow[]> =>
+    selectDetail(db)
       .where(
         and(
           eq(poPiAgreements.projectId, projectId),
           eq(poPiAgreements.customerOrgId, customerOrgId),
         ),
       )
-      .orderBy(desc(poPiAgreements.updatedAt), desc(poPiAgreements.id))
-      .limit(1);
-    return rows[0];
-  },
+      .orderBy(desc(poPiAgreements.updatedAt), desc(poPiAgreements.id)),
 
   /**
    * Issue a PO: insert `po_issued`, or RESET an existing terminal row for the pair (a prior

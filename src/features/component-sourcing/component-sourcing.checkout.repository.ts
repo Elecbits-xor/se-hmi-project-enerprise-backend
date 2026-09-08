@@ -27,7 +27,11 @@ export interface CheckoutOfferRow {
 
 export const createCsCheckoutRepository = (db: DbClient) => ({
   /** The chosen offers by id, scoped to the org, with component identity joined in. */
-  findOffers: async (orgId: string, offerIds: string[]): Promise<CheckoutOfferRow[]> => {
+  findOffers: async (
+    orgId: string,
+    vendorOrgId: string,
+    offerIds: string[],
+  ): Promise<CheckoutOfferRow[]> => {
     if (offerIds.length === 0) return [];
     return db.orm
       .select({
@@ -47,7 +51,17 @@ export const createCsCheckoutRepository = (db: DbClient) => ({
       })
       .from(bomQuoteOffers)
       .leftJoin(components, eq(components.id, bomQuoteOffers.componentId))
-      .where(and(eq(bomQuoteOffers.orgId, orgId), inArray(bomQuoteOffers.id, offerIds)));
+      .where(
+        and(
+          eq(bomQuoteOffers.orgId, orgId),
+          // Scoped to the vendor being paid: an order carries ONE seller_org_id, so billing
+          // another vendor's offer under it would produce lines that contradict the order's own
+          // seller. An offer belonging to a different vendor simply isn't found, and the
+          // contributor 404s it (docs/23 §17).
+          eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          inArray(bomQuoteOffers.id, offerIds),
+        ),
+      );
   },
 });
 

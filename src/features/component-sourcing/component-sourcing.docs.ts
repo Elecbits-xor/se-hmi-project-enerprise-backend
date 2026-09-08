@@ -2,11 +2,21 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  addCsQuotesResultSchema,
+  addCsQuotesSchema,
+  csQuoteListSchema,
+  csQuoteOfferSchema,
+  setCsForwardedOffersResultSchema,
+  setCsForwardedOffersSchema,
+  updateCsQuoteSchema,
+} from './component-sourcing.vendor-quotes.schema.js';
+import {
   createProjectSchema,
   projectSchema,
   quotationsResponseSchema,
-  selectedOfferSchema,
-  selectOfferSchema,
+  selectionsResultSchema,
+  setSelectionsSchema,
+  vendorTotalsSchema,
 } from './component-sourcing.schema.js';
 
 /** OpenAPI registration for the component-sourcing routes. */
@@ -92,21 +102,136 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
 
   registry.registerPath({
     method: 'patch',
-    path: '/customer/orgs/{orgId}/component-sourcing/lines/{lineId}/selected-offer',
+    path: '/customer/orgs/{orgId}/component-sourcing/projects/{projectId}/selections',
     tags: ['Component Sourcing'],
-    summary: "Manually select (or clear) a line's chosen offer",
+    summary: "Accept (or clear) vendors' forwarded quotes across a project's lines",
     security: [{ bearerAuth: [] }],
     request: {
-      params: z.object({ orgId: z.string().uuid(), lineId: z.string().uuid() }),
-      body: jsonBody(selectOfferSchema),
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+      body: jsonBody(setSelectionsSchema),
     },
     responses: {
-      200: jsonResponse('Updated selection', selectedOfferSchema),
+      200: jsonResponse(
+        'Applied selections, with any skipped lines',
+        selectionsResultSchema,
+      ),
       400: errorResponse('Invalid id or request body'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of the org'),
-      404: errorResponse('Quote line or offer not found'),
-      409: errorResponse('Offer is not priced (out of stock / not found / errored)'),
+      404: errorResponse('Project not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/component-sourcing/projects/{projectId}/vendor-totals',
+    tags: ['Component Sourcing'],
+    summary: "What each vendor's accepted lines come to — one row per PO to raise",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('Accepted totals per vendor', vendorTotalsSchema),
+      400: errorResponse('Invalid organization or project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Project not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // --- Vendor portal: quoting a customer's BOM ------------------------------------------------
+  // Every path is gated by the RFQ share (`resolveInvitedVendor`), so a 404 covers both "no such
+  // project" and "not shared with you" — a vendor cannot probe for project ids.
+
+  const vendorParams = z.object({
+    orgId: z.string().uuid(),
+    projectId: z.string().uuid(),
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes',
+    tags: ['Component Sourcing'],
+    summary: "The vendor's quoting grid for a project — its own offers only",
+    security: [{ bearerAuth: [] }],
+    request: { params: vendorParams },
+    responses: {
+      200: jsonResponse(
+        'Quotable lines, with the offers this org has entered',
+        csQuoteListSchema,
+      ),
+      400: errorResponse('Invalid organization or project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a vendor member of the org'),
+      404: errorResponse('Project not found or not shared with this vendor'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes',
+    tags: ['Component Sourcing'],
+    summary: "Bulk add or revise the caller's prices across BOM lines",
+    security: [{ bearerAuth: [] }],
+    request: { params: vendorParams, body: jsonBody(addCsQuotesSchema) },
+    responses: {
+      201: jsonResponse(
+        'Offers written, with any skipped lines',
+        addCsQuotesResultSchema,
+      ),
+      400: errorResponse(
+        'Invalid id or body, or the quotes mix currencies (QUOTE_CURRENCY_MIXED)',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a vendor member of the org'),
+      404: errorResponse('Project not found or not shared with this vendor'),
+      409: errorResponse(
+        "The currency differs from this vendor's other quotes on the project (VENDOR_CURRENCY_MISMATCH)",
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: '/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes/selection',
+    tags: ['Component Sourcing'],
+    summary: 'Bulk forward or withdraw offers to the customer — org owner only',
+    security: [{ bearerAuth: [] }],
+    request: { params: vendorParams, body: jsonBody(setCsForwardedOffersSchema) },
+    responses: {
+      200: jsonResponse('Forwards applied', setCsForwardedOffersResultSchema),
+      400: errorResponse('Invalid id or request body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not an owner of the vendor org'),
+      404: errorResponse('Project not found or not shared with this vendor'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: '/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes/{offerId}',
+    tags: ['Component Sourcing'],
+    summary: 'Modify one offer — its author, or an org owner',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: vendorParams.extend({ offerId: z.string().uuid() }),
+      body: jsonBody(updateCsQuoteSchema),
+    },
+    responses: {
+      200: jsonResponse('The updated offer', csQuoteOfferSchema),
+      400: errorResponse('Invalid id or request body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the offer author, and not an org owner'),
+      404: errorResponse('Project or offer not found'),
+      409: errorResponse(
+        'The customer has accepted this quote (OFFER_ACCEPTED), or the currency differs from this ' +
+          "vendor's other quotes on the project (VENDOR_CURRENCY_MISMATCH)",
+      ),
       default: errorResponse('Unexpected error'),
     },
   });

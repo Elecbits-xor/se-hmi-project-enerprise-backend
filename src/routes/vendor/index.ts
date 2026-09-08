@@ -3,6 +3,7 @@ import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
+import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import {
   invitationOwnerRoutes,
@@ -68,6 +69,10 @@ orgScoped.use('/assembly', vendorAssemblyRoutes);
 // Fab quoting is vendor-specific, same as assembly: the vendor prices a customer's fab project
 // it was given the id for.
 orgScoped.use('/fab', vendorFabRoutes);
+// Component-sourcing quoting, the same shape as fab and assembly: the vendor prices a
+// customer's BOM it was given the id for. Per LINE rather than per project, so the writes are
+// bulk — see the router header.
+orgScoped.use('/component-sourcing', vendorComponentSourcingRoutes);
 // The vendor's RFQ inbox — projects customers have shared with this vendor org. Portal-specific
 // (scoped by the vendor's own rfq_recipients rows), so no customer-face leak.
 orgScoped.use('/rfq', vendorRfqRoutes);

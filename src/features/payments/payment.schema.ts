@@ -17,6 +17,10 @@ export const checkoutSchema = z
   .object({
     // Every order belongs to a project — required.
     projectId: z.string().uuid(),
+    // WHICH vendor's basket is being paid for. Required: a project can carry a live order per
+    // vendor, so "check out this project" is ambiguous once it is sourced from several
+    // (docs/23 §17). For fabrication and assembly this is the single accepted vendor.
+    vendorOrgId: z.string().uuid(),
     // No billing/shipping ids: the buyer + seller identity is inherited from the project's
     // pi_accepted PO/PI agreement (frozen at PO/PI issue). A project without one can't check out.
     // Client-supplied idempotency key: a stable id the frontend reuses across retries of
@@ -144,44 +148,60 @@ export type ReceiptListItemDto = z.infer<typeof receiptListItemSchema>;
  * `order` is null when the project has no live order (never checked out, or its only order
  * was cancelled/expired) — receipts can still be present from a past paid order.
  */
+/** One vendor's live order on a project, with its own installments and payments. A project
+ *  sourced from several vendors has one of these each — they are separate commercial documents
+ *  with separate totals and separate payment schedules (docs/23 §17). */
+const vendorOrderSummarySchema = z.object({
+  vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+  order: z.object({
+    id: z.string().uuid(),
+    orderNumber: z.string(),
+    status: z.enum(ORDER_STATUSES),
+    currency: z.string(),
+    totalAmount: z.number().int(), // minor units
+    amountPaid: z.number().int(),
+    amountDue: z.number().int(), // max(total - paid, 0)
+    isFullyPaid: z.boolean(),
+    expiresAt: z.string().nullable(),
+    createdAt: z.string(),
+  }),
+  installments: z.array(
+    z.object({
+      id: z.string().uuid(),
+      sequence: z.number().int(),
+      label: z.string().nullable(),
+      amount: z.number().int(),
+      status: z.enum(INSTALLMENT_STATUSES),
+      dueDate: z.string().nullable(),
+    }),
+  ),
+  payments: z.array(
+    z.object({
+      id: z.string().uuid(),
+      installmentId: z.string().uuid(),
+      status: z.enum(PAYMENT_STATUSES),
+      amount: z.number().int(),
+      method: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+});
+
+/**
+ * A project's payment state, grouped by vendor.
+ *
+ * `orders` was a single order + a `hasOrder` flag, which returned an arbitrary one of N once a
+ * project could be bought from several vendors. Each vendor's order is its own commercial
+ * document, so they are listed rather than collapsed; "has this project got an order" is now
+ * `orders.length > 0`.
+ *
+ * `receipts` stays project-wide: they span the whole history, including orders from vendors with
+ * nothing live now.
+ */
 export const projectPaymentSummarySchema = z
   .object({
     projectId: z.string().uuid(),
-    hasOrder: z.boolean(),
-    order: z
-      .object({
-        id: z.string().uuid(),
-        orderNumber: z.string(),
-        status: z.enum(ORDER_STATUSES),
-        currency: z.string(),
-        totalAmount: z.number().int(), // minor units
-        amountPaid: z.number().int(),
-        amountDue: z.number().int(), // max(total - paid, 0)
-        isFullyPaid: z.boolean(),
-        expiresAt: z.string().nullable(),
-        createdAt: z.string(),
-      })
-      .nullable(),
-    installments: z.array(
-      z.object({
-        id: z.string().uuid(),
-        sequence: z.number().int(),
-        label: z.string().nullable(),
-        amount: z.number().int(),
-        status: z.enum(INSTALLMENT_STATUSES),
-        dueDate: z.string().nullable(),
-      }),
-    ),
-    payments: z.array(
-      z.object({
-        id: z.string().uuid(),
-        installmentId: z.string().uuid(),
-        status: z.enum(PAYMENT_STATUSES),
-        amount: z.number().int(),
-        method: z.string().nullable(),
-        createdAt: z.string(),
-      }),
-    ),
+    orders: z.array(vendorOrderSummarySchema),
     receipts: z.array(receiptListItemSchema), // every receipt raised on the project, newest first
   })
   .openapi('ProjectPaymentSummary');

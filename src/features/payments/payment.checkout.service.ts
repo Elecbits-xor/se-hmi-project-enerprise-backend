@@ -91,7 +91,7 @@ const toCheckoutResponse = (payment: PaymentRow): CheckoutResponse => ({
 export const createCheckoutService = (deps: {
   provider: PaymentProvider;
   getContributor: (type: ServiceType) => CheckoutContributor;
-  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  poPi: Pick<PoPiRepository, 'findActiveByProjectVendor'>;
   projects: ProjectsRepository;
   orderRepo: OrderRepository;
   paymentRepo: PaymentRepository;
@@ -121,15 +121,23 @@ export const createCheckoutService = (deps: {
       throw createError(404, 'Project not found');
     }
 
-    // A project can have only one LIVE order — reject a duplicate checkout with a clean
-    // 409 that carries the existing order's actual status (awaiting_payment / partially_paid
-    // / paid / …) so the client can act on it. The DB's uq_active_order_per_project index is
-    // the backstop against the race.
-    const activeOrder = await orderRepo.findActiveByProject(ctx.orgId, input.projectId);
+    // Reject a duplicate checkout for THIS VENDOR with a clean 409 that carries the existing
+    // order's actual status (awaiting_payment / partially_paid / paid / …) so the client can act
+    // on it. Scoped to the seller so it mirrors `uq_active_order_per_project_seller` exactly —
+    // it refuses what the database would refuse, and permits a second vendor on the same project,
+    // which is the whole point of sourcing per line (docs/23 §17).
+    const activeOrder = await orderRepo.findActiveByProjectSeller(
+      ctx.orgId,
+      input.projectId,
+      input.vendorOrgId,
+    );
     if (activeOrder) {
+      // Names the VENDOR, because the guard is per (project, seller): another vendor on the same
+      // project can still check out. The code stays `PROJECT_ALREADY_ORDERED` — clients may branch
+      // on it, and renaming it buys nothing the message does not already say.
       throw createError(
         409,
-        `This project already has an order (${activeOrder.status})`,
+        `This vendor already has an order on this project (${activeOrder.status})`,
         {
           code: 'PROJECT_ALREADY_ORDERED',
         },
@@ -143,6 +151,7 @@ export const createCheckoutService = (deps: {
       const built = await contributor.buildItems({
         orgId: ctx.orgId,
         projectId: input.projectId,
+        vendorOrgId: input.vendorOrgId,
         payload: seg.payload,
       });
       items.push(...built);
@@ -183,7 +192,10 @@ export const createCheckoutService = (deps: {
     //    carries no billing/shipping ids: the buyer snapshot (frozen at PO-issue) and seller tax id
     //    (frozen at PI-issue) are inherited from the agreement and re-frozen onto the order. The
     //    error names the pending step (PO awaiting acceptance, PI not issued, …).
-    const agreement = await poPi.findActiveByProject(input.projectId);
+    const agreement = await poPi.findActiveByProjectVendor(
+      input.projectId,
+      input.vendorOrgId,
+    );
     if (!agreement || agreement.status !== 'pi_accepted') {
       throw createError(409, poPiCheckoutBlockedReason(agreement?.status ?? null), {
         code: 'CHECKOUT_PI_NOT_ACCEPTED',
@@ -199,7 +211,11 @@ export const createCheckoutService = (deps: {
       items,
       order: {
         orgId: ctx.orgId,
-        projectId: input.projectId ?? null,
+        projectId: input.projectId,
+        // The seller is the vendor on the agreement the gate above just required — the org
+        // behind the `sellerTaxId` copied a few lines down. Always present: no agreement, no
+        // checkout.
+        sellerOrgId: agreement.vendorOrgId,
         status: 'awaiting_payment',
         currency: DEFAULT_PAYMENT_CURRENCY,
         subtotalAmount: subtotal,

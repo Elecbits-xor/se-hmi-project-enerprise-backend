@@ -20,6 +20,11 @@ import { z } from '../../shared/zod.js';
  *  of supply + buyer tax id are derived from the chosen billing profile, not passed in. */
 export const issuePoSchema = z
   .object({
+    // WHICH vendor this PO is raised to. Required, and validated against the project's accepted
+    // quotes — never inferred from "whoever is accepted right now". Inferring it means a customer
+    // whose acceptance changed since the page loaded gets a formal PO to a vendor they did not
+    // choose, silently. Naming it turns that into a 409 (docs/23 §14).
+    vendorOrgId: z.string().uuid(),
     billingProfileId: z.string().uuid(),
     shippingAddressId: z.string().uuid(),
   })
@@ -37,21 +42,38 @@ export const issuePiSchema = z
 export type IssuePiInput = z.infer<typeof issuePiSchema>;
 
 /** Respond to a PO (vendor) / PI (customer): accept or reject. `rejectionNote` is REQUIRED when
- *  rejecting, forbidden when accepting. */
-const responseSchema = z
-  .object({
-    action: z.enum(['accept', 'reject']),
-    rejectionNote: z.string().trim().min(1).max(2000).optional(),
-  })
-  .strict()
-  .refine((v) => (v.action === 'reject' ? !!v.rejectionNote : !v.rejectionNote), {
-    message: 'Rejection Note is required when rejecting',
-    path: ['rejectionNote'],
-  });
+ *  rejecting, forbidden when accepting.
+ *
+ *  Kept as a plain object so each side can extend it before the refinement is applied — refining
+ *  first produces a ZodEffects, which cannot be extended. */
+const responseShape = {
+  action: z.enum(['accept', 'reject']),
+  rejectionNote: z.string().trim().min(1).max(2000).optional(),
+};
 
-export const poResponseSchema = responseSchema.openapi('PoResponse');
+const rejectionNoteRule = (v: { action: string; rejectionNote?: string }) =>
+  v.action === 'reject' ? !!v.rejectionNote : !v.rejectionNote;
+const rejectionNoteError = {
+  message: 'Rejection Note is required when rejecting',
+  path: ['rejectionNote'],
+};
+
+/** The VENDOR answers a PO, so there is no vendor to name — it is the caller. */
+export const poResponseSchema = z
+  .object(responseShape)
+  .strict()
+  .refine(rejectionNoteRule, rejectionNoteError)
+  .openapi('PoResponse');
 export type PoResponseInput = z.infer<typeof poResponseSchema>;
-export const piResponseSchema = responseSchema.openapi('PiResponse');
+
+/** The CUSTOMER answers a PI, and a project can carry one agreement per vendor — so the response
+ *  must name whose PI is being answered. Accepting sets `pi_accepted`, which unlocks payment, so
+ *  picking one of several on the customer's behalf is the worst option available (docs/23 §17). */
+export const piResponseSchema = z
+  .object({ ...responseShape, vendorOrgId: z.string().uuid() })
+  .strict()
+  .refine(rejectionNoteRule, rejectionNoteError)
+  .openapi('PiResponse');
 export type PiResponseInput = z.infer<typeof piResponseSchema>;
 
 /** List query for either side's paginated PO/PI list. */
@@ -71,7 +93,11 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
  *  passed through untyped. */
 export const acceptedQuoteViewSchema = z
   .object({
-    offerId: z.string().uuid(),
+    // The single offer behind this quote — NULL when the quote is not one offer. Fabrication
+    // and assembly accept one offer per project, so it is always set for them; component
+    // sourcing accepts per BOM line, so a vendor's quote is N accepted lines summed and there
+    // is no one id to name (docs/23 §14).
+    offerId: z.string().uuid().nullable(),
     vendorOrgId: z.string().uuid(),
     currency: z.string(),
     subtotalAmount: z.number(), // major units, the offer's currency (before GST)
@@ -129,6 +155,13 @@ export const poPiAgreementSchema = z
   })
   .openapi('PoPiAgreement');
 export type PoPiAgreement = z.infer<typeof poPiAgreementSchema>;
+
+/** Every agreement on one project, each carrying its own vendor's live quote. Empty when none has
+ *  been raised — a project with no agreements is an ordinary state, not a missing resource. */
+export const poPiAgreementListSchema = z
+  .object({ agreements: z.array(poPiAgreementSchema) })
+  .openapi('PoPiAgreementList');
+export type PoPiAgreementList = z.infer<typeof poPiAgreementListSchema>;
 
 /** One agreement as a LIST row: the handshake state + the project summary + both orgs. */
 export const poPiListItemSchema = z

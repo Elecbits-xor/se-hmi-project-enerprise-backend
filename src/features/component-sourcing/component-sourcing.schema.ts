@@ -100,6 +100,10 @@ const priceBreakSchema = z.object({
 const quoteOfferSchema = z
   .object({
     id: z.string().uuid(), // this frozen offer's id — the handle for manual selection
+    // WHOSE price this is. Distinct from `source`: a DigiKey price is sourced from DigiKey but
+    // quoted BY the default vendor. Without it two vendors' cells on the same line are
+    // indistinguishable, so the comparison grid has no columns.
+    quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     source: z.string(),
     reason: z.enum(OFFER_REASONS).nullable(), // null = priced
     currency: z.string().nullable(),
@@ -174,24 +178,80 @@ export const quotationsResponseSchema = z
   })
   .openapi('Quotations');
 
-// --- Offer selection -------------------------------------------------------
+// --- Quote acceptance ------------------------------------------------------
 
 /**
- * Body for selecting (or clearing) a line's manually-chosen offer. `offerId: null`
- * deselects — the line falls back to the client's active filter (best price / best
- * lead time, both derived on the frontend). Only a priced offer is selectable; the
- * service rejects one whose `reason` is set.
+ * Accept (or clear, with `offerId: null`) vendors' forwarded quotes across BOM lines.
+ *
+ * Project-scoped and bulk, because the customer's action is "source these lines from this
+ * vendor" — one button over a whole column of the grid. Sending it as N per-line calls would be
+ * N transactions, and a failure partway leaves the project accepted across two vendors, which v1
+ * has no PO, order or checkout for. One line is simply an array of one.
  */
-export const selectOfferSchema = z.object({
-  offerId: z.string().uuid().nullable(),
-});
-
-/** The line's selection state after a select / deselect. */
-export const selectedOfferSchema = z
+export const setSelectionsSchema = z
   .object({
-    lineId: z.string().uuid(), // the bom_line_item id the selection is for
-    selectedOfferId: z.string().uuid().nullable(),
+    selections: z
+      .array(
+        z
+          .object({
+            lineId: z.string().uuid(),
+            offerId: z.string().uuid().nullable(), // null un-accepts that line
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
   })
-  .openapi('SelectedOffer');
+  .strict()
+  .openapi('SetSelections');
 
-export type SelectOfferInput = z.infer<typeof selectOfferSchema>;
+/** A line the accept could not apply, and why — reported rather than thrown, so one bad line
+ *  does not reject a whole column. */
+const skippedSelectionSchema = z
+  .object({
+    lineId: z.string().uuid(),
+    // The offer was never forwarded by the org that owns it, or the line has no quote at all.
+    reason: z.enum(['OFFER_NOT_FORWARDED', 'LINE_NOT_QUOTED', 'LINE_LOCKED']),
+  })
+  .openapi('SkippedSelection');
+
+export const selectionsResultSchema = z
+  .object({
+    applied: z.array(
+      z.object({
+        lineId: z.string().uuid(),
+        // The forwarded selection now accepted for the line; null once un-accepted.
+        selectionId: z.string().uuid().nullable(),
+      }),
+    ),
+    skipped: z.array(skippedSelectionSchema),
+  })
+  .openapi('SelectionsResult');
+
+export type SetSelectionsInput = z.infer<typeof setSelectionsSchema>;
+
+/**
+ * What each vendor's accepted lines come to — the roll-up read before raising any PO, and the
+ * figure each PO and checkout will carry.
+ *
+ * `totals` is a LIST per vendor, one entry per currency. A vendor is held to a single currency on
+ * a project, so it normally has exactly one entry; more than one means that rule was broken before
+ * it was enforced, and the read says so rather than summing across currencies.
+ */
+export const vendorTotalsSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    vendors: z.array(
+      z.object({
+        vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+        lineCount: z.number().int(),
+        totals: z.array(
+          z.object({
+            currency: z.string(),
+            total: z.string(), // decimal string — no float rounding in transit
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi('VendorTotals');

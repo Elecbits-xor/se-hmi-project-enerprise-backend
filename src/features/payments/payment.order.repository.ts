@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   orderInstallments,
   orderItems,
+  organizations,
   orders,
   type OrderInstallmentRow,
   type OrderItemRow,
@@ -133,11 +134,14 @@ export const createOrderRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** A LIVE order for a project (status not cancelled/expired), if any — the checkout
-   *  guard against ordering the same project twice (mirrors uq_active_order_per_project). */
-  findActiveByProject: async (
+  /** A LIVE order for one (project, SELLER), if any — the checkout guard against ordering the
+   *  same vendor's basket twice. Mirrors `uq_active_order_per_project_seller` exactly, so the
+   *  service 409s on the case the database would also refuse, and permits the one it allows: a
+   *  second vendor on the same project. */
+  findActiveByProjectSeller: async (
     orgId: string,
     projectId: string,
+    sellerOrgId: string,
   ): Promise<OrderRow | undefined> => {
     const rows = await db.orm
       .select()
@@ -146,11 +150,37 @@ export const createOrderRepository = (db: DbClient) => ({
         and(
           eq(orders.orgId, orgId),
           eq(orders.projectId, projectId),
+          eq(orders.sellerOrgId, sellerOrgId),
           notInArray(orders.status, ['cancelled', 'expired']),
         ),
       )
       .limit(1);
     return rows[0];
+  },
+
+  /** EVERY live order on a project, with the seller's name — one per vendor the customer has
+   *  checked out with. The payments summary used to read a single one, which returned an
+   *  arbitrary vendor's order once a project could be bought from several (docs/23 §17). */
+  listActiveByProject: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<{ order: OrderRow; vendorOrg: { id: string; name: string } }[]> => {
+    const rows = await db.orm
+      .select({ order: orders, vendorName: organizations.name })
+      .from(orders)
+      .innerJoin(organizations, eq(organizations.id, orders.sellerOrgId))
+      .where(
+        and(
+          eq(orders.orgId, orgId),
+          eq(orders.projectId, projectId),
+          notInArray(orders.status, ['cancelled', 'expired']),
+        ),
+      )
+      .orderBy(asc(orders.createdAt));
+    return rows.map((r) => ({
+      order: r.order,
+      vendorOrg: { id: r.order.sellerOrgId, name: r.vendorName },
+    }));
   },
 
   /**

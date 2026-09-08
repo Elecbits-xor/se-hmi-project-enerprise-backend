@@ -1,6 +1,6 @@
 {
-  "id": "5f0047bb-3d52-48b6-b9b4-4e7d0c46f552",
-  "prevId": "11a21e58-5a14-4c51-a6cd-00ba7bf21158",
+  "id": "e2e533d1-3f1f-4f9e-9577-dd427291e573",
+  "prevId": "b9059970-2a82-4614-b064-0c0cda600edb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1005,375 +1005,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.chat_messages": {
-      "name": "chat_messages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sender_membership_id": {
-          "name": "sender_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sender_org_id": {
-          "name": "sender_org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attachment_document_id": {
-          "name": "attachment_document_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_chat_messages_thread_created": {
-          "name": "idx_chat_messages_thread_created",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_messages_thread_id_chat_threads_id_fk": {
-          "name": "chat_messages_thread_id_chat_threads_id_fk",
-          "tableFrom": "chat_messages",
-          "tableTo": "chat_threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_messages_sender_membership_id_memberships_id_fk": {
-          "name": "chat_messages_sender_membership_id_memberships_id_fk",
-          "tableFrom": "chat_messages",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "sender_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "chat_messages_sender_org_id_organizations_id_fk": {
-          "name": "chat_messages_sender_org_id_organizations_id_fk",
-          "tableFrom": "chat_messages",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "sender_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_messages_attachment_document_id_documents_id_fk": {
-          "name": "chat_messages_attachment_document_id_documents_id_fk",
-          "tableFrom": "chat_messages",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "attachment_document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_messages_not_empty": {
-          "name": "chat_messages_not_empty",
-          "value": "\"chat_messages\".\"body\" IS NOT NULL OR \"chat_messages\".\"attachment_document_id\" IS NOT NULL"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.chat_threads": {
-      "name": "chat_threads",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_org_id": {
-          "name": "customer_org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vendor_org_id": {
-          "name": "vendor_org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "platform_org_id": {
-          "name": "platform_org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "thread_kind": {
-          "name": "thread_kind",
-          "type": "chat_thread_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'customer_vendor'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "uq_chat_threads_customer_vendor": {
-          "name": "uq_chat_threads_customer_vendor",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "vendor_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"chat_threads\".\"thread_kind\" = 'customer_vendor'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_chat_threads_platform_customer": {
-          "name": "uq_chat_threads_platform_customer",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "platform_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"chat_threads\".\"thread_kind\" = 'platform_customer'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_chat_threads_platform_vendor": {
-          "name": "uq_chat_threads_platform_vendor",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "vendor_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "platform_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"chat_threads\".\"thread_kind\" = 'platform_vendor'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_chat_threads_vendor": {
-          "name": "idx_chat_threads_vendor",
-          "columns": [
-            {
-              "expression": "vendor_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_chat_threads_platform": {
-          "name": "idx_chat_threads_platform",
-          "columns": [
-            {
-              "expression": "platform_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_chat_threads_project": {
-          "name": "idx_chat_threads_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_threads_vendor_org_id_organizations_id_fk": {
-          "name": "chat_threads_vendor_org_id_organizations_id_fk",
-          "tableFrom": "chat_threads",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "vendor_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_threads_platform_org_id_organizations_id_fk": {
-          "name": "chat_threads_platform_org_id_organizations_id_fk",
-          "tableFrom": "chat_threads",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "platform_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_threads_project_fk": {
-          "name": "chat_threads_project_fk",
-          "tableFrom": "chat_threads",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id",
-            "customer_org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -3888,7 +3519,13 @@
           "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
+        },
+        "seller_org_id": {
+          "name": "seller_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         },
         "order_number": {
           "name": "order_number",
@@ -4062,11 +3699,17 @@
           "method": "btree",
           "with": {}
         },
-        "uq_active_order_per_project": {
-          "name": "uq_active_order_per_project",
+        "uq_active_order_per_project_seller": {
+          "name": "uq_active_order_per_project_seller",
           "columns": [
             {
               "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seller_org_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4103,7 +3746,20 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "orders_seller_org_id_organizations_id_fk": {
+          "name": "orders_seller_org_id_organizations_id_fk",
+          "tableFrom": "orders",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "seller_org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "orders_created_by_membership_id_memberships_id_fk": {
@@ -6139,8 +5795,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "selected_offer_id": {
-          "name": "selected_offer_id",
+        "accepted_org_selection_id": {
+          "name": "accepted_org_selection_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -6204,12 +5860,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "bom_quote_lines_selected_offer_id_bom_quote_offers_id_fk": {
-          "name": "bom_quote_lines_selected_offer_id_bom_quote_offers_id_fk",
+        "bom_quote_lines_accepted_org_selection_id_bom_quote_org_selections_id_fk": {
+          "name": "bom_quote_lines_accepted_org_selection_id_bom_quote_org_selections_id_fk",
           "tableFrom": "bom_quote_lines",
-          "tableTo": "bom_quote_offers",
+          "tableTo": "bom_quote_org_selections",
           "columnsFrom": [
-            "selected_offer_id"
+            "accepted_org_selection_id"
           ],
           "columnsTo": [
             "id"
@@ -6267,6 +5923,18 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
+        },
+        "quoted_by_org_id": {
+          "name": "quoted_by_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quoted_by_membership_id": {
+          "name": "quoted_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "source_ref_id": {
           "name": "source_ref_id",
@@ -6424,6 +6092,77 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_bom_quote_offers_quoted_by": {
+          "name": "idx_bom_quote_offers_quoted_by",
+          "columns": [
+            {
+              "expression": "quote_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_bom_quote_offers_member": {
+          "name": "uq_bom_quote_offers_member",
+          "columns": [
+            {
+              "expression": "quote_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_membership_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"bom_quote_offers\".\"quoted_by_membership_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_bom_quote_offers_api_source": {
+          "name": "uq_bom_quote_offers_api_source",
+          "columns": [
+            {
+              "expression": "quote_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"bom_quote_offers\".\"quoted_by_membership_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -6465,10 +6204,220 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "bom_quote_offers_quoted_by_org_id_organizations_id_fk": {
+          "name": "bom_quote_offers_quoted_by_org_id_organizations_id_fk",
+          "tableFrom": "bom_quote_offers",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "quoted_by_org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "bom_quote_offers_quoted_by_membership_id_memberships_id_fk": {
+          "name": "bom_quote_offers_quoted_by_membership_id_memberships_id_fk",
+          "tableFrom": "bom_quote_offers",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "quoted_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.bom_quote_org_selections": {
+      "name": "bom_quote_org_selections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "bom_line_item_id": {
+          "name": "bom_line_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quoted_by_org_id": {
+          "name": "quoted_by_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "selected_by_membership_id": {
+          "name": "selected_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "selected_offer_id": {
+          "name": "selected_offer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_bom_quote_org_selections_line": {
+          "name": "idx_bom_quote_org_selections_line",
+          "columns": [
+            {
+              "expression": "bom_line_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_bom_quote_org_selections_project_org": {
+          "name": "idx_bom_quote_org_selections_project_org",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "bom_quote_org_selections_bom_line_item_id_bom_line_items_id_fk": {
+          "name": "bom_quote_org_selections_bom_line_item_id_bom_line_items_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "bom_line_items",
+          "columnsFrom": [
+            "bom_line_item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_quoted_by_org_id_organizations_id_fk": {
+          "name": "bom_quote_org_selections_quoted_by_org_id_organizations_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "quoted_by_org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_selected_by_membership_id_memberships_id_fk": {
+          "name": "bom_quote_org_selections_selected_by_membership_id_memberships_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "selected_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_selected_offer_id_bom_quote_offers_id_fk": {
+          "name": "bom_quote_org_selections_selected_offer_id_bom_quote_offers_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "bom_quote_offers",
+          "columnsFrom": [
+            "selected_offer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_project_fk": {
+          "name": "bom_quote_org_selections_project_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_bom_quote_org_selection": {
+          "name": "uq_bom_quote_org_selection",
+          "nullsNotDistinct": false,
+          "columns": [
+            "bom_line_item_id",
+            "quoted_by_org_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -7246,15 +7195,6 @@
         "shipping"
       ]
     },
-    "public.chat_thread_kind": {
-      "name": "chat_thread_kind",
-      "schema": "public",
-      "values": [
-        "customer_vendor",
-        "platform_customer",
-        "platform_vendor"
-      ]
-    },
     "public.enrichment_status": {
       "name": "enrichment_status",
       "schema": "public",
@@ -7348,7 +7288,8 @@
       "schema": "public",
       "values": [
         "digikey",
-        "mouser"
+        "mouser",
+        "vendor"
       ]
     },
     "public.order_status": {

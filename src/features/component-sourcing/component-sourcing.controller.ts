@@ -1,13 +1,14 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createQuotationRepository } from './component-sourcing.quotation.repository.js';
 import { createQuotationService } from './component-sourcing.quotation.service.js';
 import { createQuoteRepository } from './component-sourcing.quote.repository.js';
 import { createComponentSourcingRepository } from './component-sourcing.repository.js';
 import type {
   CreateProjectInput,
-  SelectOfferInput,
+  SetSelectionsInput,
 } from './component-sourcing.schema.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
 
@@ -16,6 +17,7 @@ const service = (req: Request) =>
   createComponentSourcingService({
     repo: createComponentSourcingRepository(req.db),
     quotes: createQuoteRepository(req.db),
+    poPi: createPoPiRepository(req.db),
   });
 
 /** Composition root for the read-side quotations service. */
@@ -79,15 +81,24 @@ export const componentSourcingController = {
     res.json(await quotationService(req).getQuotations(req.membership.orgId, bomFileId));
   },
 
-  selectOffer: async (req: Request, res: Response): Promise<void> => {
+  /** What each vendor's accepted lines come to — one row per PO the customer will raise. */
+  getVendorTotals: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
-    const { lineId } = req.params;
-    if (!isUuid(lineId)) throw createError(400, 'Invalid line id');
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    const { offerId }: SelectOfferInput = req.body;
-    const result = await service(req).selectOffer(req.membership.orgId, lineId, offerId);
+    res.json(await service(req).getVendorTotals(req.membership.orgId, projectId));
+  },
 
-    res.json(result);
+  /** Accept (or clear) forwarded quotes across a project's lines — bulk, one transaction. */
+  setSelections: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: SetSelectionsInput = req.body;
+    res.json(await service(req).setSelections(req.membership.orgId, projectId, data));
   },
 };

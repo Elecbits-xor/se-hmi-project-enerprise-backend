@@ -432,29 +432,50 @@
     {
       "idx": 61,
       "version": "7",
-      "when": 1788252367355,
-      "tag": "0061_add-chat-threads-and-messages",
+      "when": 1788331885493,
+      "tag": "0061_add-cs-vendor-quoting",
       "breakpoints": true
     },
     {
       "idx": 62,
       "version": "7",
-      "when": 1788330931403,
-      "tag": "0062_add-chat-thread-kind",
+      "when": 1788415411222,
+      "tag": "0062_add-order-seller-org",
       "breakpoints": true
     },
     {
       "idx": 63,
       "version": "7",
-      "when": 1788766761528,
-      "tag": "0063_add-chat-read-tracking",
+      "when": 1788703422732,
+      "tag": "0063_add-extracted-gerber-to-gerber-files",
       "breakpoints": true
     },
     {
       "idx": 64,
       "version": "7",
-      "when": 1788782140564,
-      "tag": "0064_chat-message-multiple-attachments",
+      "when": 1788703423732,
+      "tag": "0064_add-chat-threads-and-messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1788703424732,
+      "tag": "0065_add-chat-thread-kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1788703425732,
+      "tag": "0066_add-chat-read-tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1788703426732,
+      "tag": "0067_chat-message-multiple-attachments",
       "breakpoints": true
     }
   ]

@@ -49,13 +49,15 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
   const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
     const { offerIds } = csCheckoutPayloadSchema.parse(ctx.payload);
 
-    const offers = await repo.findOffers(ctx.orgId, offerIds);
+    const offers = await repo.findOffers(ctx.orgId, ctx.vendorOrgId, offerIds);
     const byId = new Map(offers.map((o) => [o.offerId, o]));
 
     return offerIds.map((offerId) => {
       const offer = byId.get(offerId);
       if (!offer) {
-        throw createError(404, `Offer ${offerId} not found`, {
+        // Also the answer when the offer exists but belongs to a DIFFERENT vendor than the one
+        // being paid — the lookup is vendor-scoped, so it simply is not found here.
+        throw createError(404, `Offer ${offerId} not found for this vendor`, {
           code: 'CHECKOUT_OFFER_NOT_FOUND',
         });
       }

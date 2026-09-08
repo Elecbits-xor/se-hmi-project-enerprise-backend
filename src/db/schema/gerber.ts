@@ -1,9 +1,25 @@
-import { foreignKey, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  foreignKey,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { documents } from './documents.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 
-/** Gerber archive metadata; files are stored in S3 and linked to projects later. */
+/**
+ * Gerber archive metadata; files are stored in S3 and linked to projects later.
+ *
+ * `extracted_gerber` holds the Gerber parser's output for the archive (the same role
+ * `bom_files.extracted_bom` plays): the board spec, stack-up, DFM report and preview
+ * links it derives, set once at upload. Stored as the parser returns it — the keys are
+ * its own, so a change on that side surfaces as new data rather than a silent mismatch
+ * with a shape we re-declared here.
+ */
 export const gerberFiles = pgTable(
   'gerber_files',
   {
@@ -26,6 +42,7 @@ export const gerberFiles = pgTable(
     filetype: text('filetype').notNull(), // MIME content type
     filelocation: text('filelocation').notNull(), // S3 URL
     filekey: text('filekey').notNull().unique(), // S3 object key
+    extractedGerber: jsonb('extracted_gerber'), // parser's board spec (set once, immutable)
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

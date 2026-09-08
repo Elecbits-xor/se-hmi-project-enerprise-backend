@@ -92,9 +92,9 @@ export const createPaymentService = (deps: {
 
   /**
    * The whole payment picture for a project: its live order (if any), paid/due split, and
-   * the installment + payment breakdown. Feeds the "proceed to checkout" gate (hasOrder /
-   * isFullyPaid) and a per-project payments view. `order` is null when the project has no
-   * live order — never checked out, or its only order was cancelled/expired.
+   * the installment + payment breakdown, GROUPED BY VENDOR. Feeds the "proceed to checkout" gate
+   * (`orders.length` / `isFullyPaid`) and a per-project payments view. `orders` is empty when the
+   * project has nothing live — never checked out, or every order was cancelled/expired.
    */
   const getProjectPaymentSummary = async (
     orgId: string,
@@ -108,17 +108,19 @@ export const createPaymentService = (deps: {
     // independently of the live order — a project with no live order can still have receipts
     // from an earlier fully-paid one.
     const receipts = await invoices.listReceiptsByProject(orgId, projectId);
-    const order = await orderRepo.findActiveByProject(orgId, projectId);
-    if (!order) return toProjectPaymentSummary(projectId, null, receipts);
-    const [installments, payments] = await Promise.all([
-      orderRepo.listInstallments(order.id),
-      repo.findByOrder(order.id),
-    ]);
-    return toProjectPaymentSummary(
-      projectId,
-      { order, installments, payments },
-      receipts,
+    const live = await orderRepo.listActiveByProject(orgId, projectId);
+    // One installment + payment read per order: they belong to different vendors, so they cannot
+    // share a query. Concurrent, and bounded by the number of vendors on the project.
+    const orders = await Promise.all(
+      live.map(async ({ order, vendorOrg }) => {
+        const [installments, payments] = await Promise.all([
+          orderRepo.listInstallments(order.id),
+          repo.findByOrder(order.id),
+        ]);
+        return { order, vendorOrg, installments, payments };
+      }),
     );
+    return toProjectPaymentSummary(projectId, orders, receipts);
   };
 
   /** One receipt (with its order + installment context), scoped to the caller's org. */

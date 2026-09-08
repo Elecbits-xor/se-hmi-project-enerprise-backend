@@ -17,6 +17,7 @@ export const toGerberFile = (row: GerberFileRow, presignedUrl: string): GerberFi
   filelocation: row.filelocation,
   filekey: row.filekey,
   presignedUrl,
+  extractedGerber: row.extractedGerber,
   createdAt: row.createdAt.toISOString(),
 });
 
