@@ -1,16 +1,23 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership } from '../../middleware/authorize.js';
+import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { documentsController } from './documents.controller.js';
-import { listDocumentsQuerySchema } from './documents.schema.js';
+import {
+  createDocumentSharesSchema,
+  listDocumentsQuerySchema,
+} from './documents.schema.js';
 
 /**
  * Document routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/documents.
  * The mirror of documents.routes.ts, driving the same controller:
  *
- *   GET /        a page of the org's vendor-side documents
- *   GET /:id     one document + a short-lived presigned download URL
+ *   GET    /                      the org's vendor-side library, or a project's file room
+ *   GET    /:id                   one document + a short-lived presigned download URL
+ *   POST   /:id/shares            put it on a project the vendor holds the RFQ for
+ *   GET    /:id/shares            who currently has it
+ *   DELETE /:id/shares/:shareId   withdraw one grant
  *
  * Its own file rather than the customer router mounted twice, matching how org-invites and
  * relationships split per tree: the tree a router is mounted under is what decides the face
@@ -31,3 +38,15 @@ vendorDocumentsRoutes.get(
   documentsController.listDocuments,
 );
 vendorDocumentsRoutes.get('/:id', documentsController.getDocument);
+
+// The audience of a file, not the file itself. Open to any member, like the reads and the
+// uploads above it: the vendors reachable here are the ones already on the project's RFQ, so
+// sharing introduces no counterparty the org has not already chosen, and requiring an owner
+// per file would stall ordinary work. The service still refuses anything else (docs/26 §6.2).
+vendorDocumentsRoutes.post(
+  '/:id/shares',
+  validateBody(createDocumentSharesSchema),
+  documentsController.shareDocument,
+);
+vendorDocumentsRoutes.get('/:id/shares', documentsController.listDocumentShares);
+vendorDocumentsRoutes.delete('/:id/shares/:shareId', documentsController.revokeShare);

@@ -13,7 +13,7 @@ import { MAX_KIND_LENGTH } from './upload.controller.js';
 /** OpenAPI registration for the generic upload route. */
 export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
   // The multipart body: the files themselves plus two optional TEXT parts. Both are only
-  // read for `fileType=document` — a BOM, Gerber or Pick & Place file is attached to its
+  // read for `fileType=document` — a BOM, Gerber or Pick & Place file is placed on its
   // project when a project claims it, and is labelled with its own type.
   const filesForm = z.object({
     files: z.array(z.string().openapi({ format: 'binary' })),
@@ -23,9 +23,15 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
       .optional()
       .openapi({
         description:
-          'The project these documents belong to. Must be a project of this org — the ' +
-          'database enforces that pairing. Omit for org-level papers (e.g. KYC). Ignored ' +
-          'for the typed file types.',
+          'Place the uploaded documents on this project. Must be a project you can reach: ' +
+          'the org that owns it, or a vendor holding its RFQ. Checked before anything is ' +
+          'written, so an upload naming a project you cannot reach fails rather than ' +
+          'leaving a stray file.\n\n' +
+          "It places the file for YOU only — it appears in that project's file room for " +
+          'your org, and for nobody else. Putting it in front of a counterparty is the ' +
+          'separate, deliberate act of POST /documents/{id}/shares.\n\n' +
+          'Omit for org-level papers (e.g. KYC), which belong to no project. Ignored for ' +
+          'the typed file types.',
       }),
     kind: z
       .string()

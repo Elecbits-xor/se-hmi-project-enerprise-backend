@@ -1,11 +1,15 @@
-import { and, desc, eq, ilike, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import {
   assemblyProjects,
   csProjects,
+  documentShares,
   documents,
   memberships,
+  organizations,
+  projects,
+  rfqRecipients,
   users,
 } from '../../db/schema/index.js';
 
@@ -25,24 +29,21 @@ import {
 export type DocumentInsertRow = typeof documents.$inferSelect;
 
 /**
- * A document row enriched for the response: the project's name (resolved from whichever
- * detail table owns it — the `projects` supertype has no name) and the uploader's name, so
- * the DTO can nest `{ id, name }` without a second query. Names are null when the project /
- * membership is absent. This is what the read paths (`list`, `findById`) return.
+ * A document row enriched for the response: the uploader's name, so the DTO can nest
+ * `{ id, name }` without a second query. Null when the membership is gone.
+ *
+ * No project here. A library row has no project of its own — the file may sit on several,
+ * or none — so anything project-shaped comes back through `SharedDocumentRow` instead.
  */
 export type DocumentRow = DocumentInsertRow & {
-  projectName: string | null;
   uploaderName: string | null;
 };
 
-// Shared projection: every documents column plus the two resolved names. Project name is
-// coalesced across the detail tables because that's where the name lives, not on `projects`;
-// a new project kind adds a coalesce arm here.
+// The library projection: every documents column plus the uploader's name.
 const documentSelection = {
   id: documents.id,
   orgId: documents.orgId,
   portalType: documents.portalType,
-  projectId: documents.projectId,
   uploadedByMembershipId: documents.uploadedByMembershipId,
   filename: documents.filename,
   filetype: documents.filetype,
@@ -52,8 +53,64 @@ const documentSelection = {
   kind: documents.kind,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
+  uploaderName: users.fullName,
+};
+
+/**
+ * A share row joined to the document it grants — what every project-scoped read returns.
+ *
+ * `projectId` comes from the SHARE, not the document: a document has no project of its own
+ * any more, and the same file may sit on more than one project through more than one row.
+ * `source` is deliberately absent — whether a row is the viewer's own or someone else's is
+ * `sharedByOrgId === viewerOrgId`, which the DTO derives; storing it here would mean the
+ * repository had to know who is asking in order to shape a row.
+ */
+export type SharedDocumentRow = DocumentInsertRow & {
+  projectId: string;
+  projectName: string | null;
+  uploaderName: string | null;
+  shareId: string;
+  sharedByOrgId: string;
+  sharedByOrgName: string | null;
+  note: string | null;
+  sharedAt: Date;
+};
+
+/** One share as the owner sees it when asking "who currently has this file". */
+export type ShareRow = {
+  id: string;
+  projectId: string;
+  projectName: string | null;
+  sharedWithOrgId: string;
+  sharedWithOrgName: string | null;
+  sharedWithPortal: PortalType;
+  note: string | null;
+  createdAt: Date;
+};
+
+// The share-driven projection. Same document columns as `documentSelection`, minus the
+// project (which now comes from the share) and plus who put it there.
+const sharedDocumentSelection = {
+  id: documents.id,
+  orgId: documents.orgId,
+  portalType: documents.portalType,
+  uploadedByMembershipId: documents.uploadedByMembershipId,
+  filename: documents.filename,
+  filetype: documents.filetype,
+  filelocation: documents.filelocation,
+  filekey: documents.filekey,
+  filesize: documents.filesize,
+  kind: documents.kind,
+  createdAt: documents.createdAt,
+  updatedAt: documents.updatedAt,
+  projectId: documentShares.projectId,
   projectName: sql<string | null>`coalesce(${csProjects.name}, ${assemblyProjects.name})`,
   uploaderName: users.fullName,
+  shareId: documentShares.id,
+  sharedByOrgId: documentShares.sharedByOrgId,
+  sharedByOrgName: organizations.name,
+  note: documentShares.note,
+  sharedAt: documentShares.createdAt,
 };
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
@@ -68,15 +125,19 @@ export const createDocumentsRepository = (db: DbClient) => ({
   },
 
   /**
-   * A page of the org's documents plus the total matching the filter, so the caller can
-   * build the page envelope without a second round of its own. Ordered newest-first, with
-   * id as the unique tiebreaker so offset paging can't skip or duplicate rows when two
-   * documents share a created_at.
+   * A page of the org's OWN documents — its library — plus the total matching the filter, so
+   * the caller can build the page envelope without a second round of its own. Ordered
+   * newest-first, with id as the unique tiebreaker so offset paging can't skip or duplicate
+   * rows when two documents share a created_at.
+   *
+   * No project filter any more. A project's file room is a read of `document_shares`
+   * (`listShares`), because the rows on it may belong to a vendor or to platform and would
+   * never match `org_id = me`. What is left here is what it always really was: everything
+   * this org uploaded on this face, KYC and certificates included.
    */
   list: async (opts: {
     orgId: string;
     portalType: PortalType;
-    projectId?: string;
     kind?: string;
     search?: string;
     limit: number;
@@ -85,7 +146,6 @@ export const createDocumentsRepository = (db: DbClient) => ({
     const scope = and(
       eq(documents.orgId, opts.orgId),
       eq(documents.portalType, opts.portalType),
-      opts.projectId ? eq(documents.projectId, opts.projectId) : undefined,
       opts.kind ? eq(documents.kind, opts.kind) : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
     );
@@ -93,8 +153,6 @@ export const createDocumentsRepository = (db: DbClient) => ({
       db.orm
         .select(documentSelection)
         .from(documents)
-        .leftJoin(csProjects, eq(csProjects.id, documents.projectId))
-        .leftJoin(assemblyProjects, eq(assemblyProjects.id, documents.projectId))
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
@@ -109,9 +167,11 @@ export const createDocumentsRepository = (db: DbClient) => ({
     return { rows, total };
   },
 
-  /** One document scoped to its org AND face, enriched with project + uploader names for
-   *  the response. A document belonging to the org's other face reads as absent, so the
-   *  caller 404s rather than learning it exists. */
+  /** One document the org OWNS, scoped to its face, with the uploader's name for the
+   *  response. A document belonging to the org's other face reads as absent, so the caller
+   *  404s rather than learning it exists. Ownership only: a document shared IN by another
+   *  org is not reachable here, because it is not this org's — the audience path reads
+   *  `document_shares` instead. */
   findById: async (
     orgId: string,
     portalType: PortalType,
@@ -120,8 +180,6 @@ export const createDocumentsRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select(documentSelection)
       .from(documents)
-      .leftJoin(csProjects, eq(csProjects.id, documents.projectId))
-      .leftJoin(assemblyProjects, eq(assemblyProjects.id, documents.projectId))
       .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
       .where(
@@ -171,29 +229,268 @@ export const createDocumentsRepository = (db: DbClient) => ({
   },
 
   /**
-   * Point the given documents at a project.
+   * One document this org has been GRANTED, by any share on any project, with the same
+   * enrichment the project list returns.
    *
-   * Called when a project creation claims BOM / Gerber / PnP files, from inside that same
-   * transaction: those uploads land unattached and are claimed later, and each typed table
-   * keeps its own `project_id`, so without this the document rows would stay unattached and
-   * "every document for project X" would quietly omit them. The ids ARE the typed rows'
-   * ids — the typed tables are subtypes of this one — so no lookup is needed.
+   * A separate read rather than a looser `findById`, because ownership and audience are
+   * different questions and one of them is a security check: `findById` is what
+   * `requireDocumentOwner` uses before a share or a revoke, so if it began returning files
+   * shared IN, an org could re-share a file it does not own. Keeping them apart keeps that
+   * impossible by construction.
    *
-   * No face predicate here, unlike the reads: the ids come from typed files just claimed by
-   * a project, and those tables are mounted on the customer tree only, so the rows are
-   * customer-side by construction. Requiring one would push knowledge of portals into the
-   * project repositories for nothing.
+   * No project in the signature. The share row IS the grant, so which project it arrived
+   * through does not change whether this org may read the bytes. `limit(1)` because the same
+   * file may be shared to the same org on several projects and any one of them answers the
+   * question.
    */
-  attachToProject: async (
-    orgId: string,
-    projectId: string,
-    ids: string[],
-  ): Promise<void> => {
-    if (ids.length === 0) return;
-    await db.orm
-      .update(documents)
-      .set({ projectId, updatedAt: new Date() })
-      .where(and(eq(documents.orgId, orgId), inArray(documents.id, ids)));
+  findSharedById: async (
+    audienceOrgId: string,
+    audiencePortal: PortalType,
+    documentId: string,
+  ): Promise<SharedDocumentRow | undefined> => {
+    const rows = await db.orm
+      .select(sharedDocumentSelection)
+      .from(documentShares)
+      .innerJoin(documents, eq(documents.id, documentShares.documentId))
+      .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
+      .leftJoin(organizations, eq(organizations.id, documentShares.sharedByOrgId))
+      .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
+      .leftJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(documentShares.documentId, documentId),
+          eq(documentShares.sharedWithOrgId, audienceOrgId),
+          eq(documentShares.sharedWithPortal, audiencePortal),
+        ),
+      )
+      .orderBy(desc(documentShares.createdAt))
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Grant one or more audiences sight of a document on a project.
+   *
+   * Upsert, not insert: re-sharing the same file to the same audience is the user repeating
+   * themselves, not an error, and `uq_document_shares_document_project_audience` is what
+   * turns that into one row. Only the note moves — the original `created_at` is kept so the
+   * project timeline does not reshuffle when someone re-shares.
+   *
+   * Takes many documents and many audiences and writes the cross product, because both
+   * shapes occur: one file shared with several vendors, and — when a project claims the
+   * BOM/Gerber/PnP it was created from — several files self-shared to one org.
+   *
+   * Takes an optional `tx` because those writes belong to a larger transaction: half of the
+   * pair is a file nothing can reach, or a grant to a file that does not exist.
+   */
+  createShares: async (
+    input: {
+      documentIds: readonly string[];
+      sharedByOrgId: string;
+      projectId: string;
+      sharedByMembershipId?: string | null;
+      note?: string | null;
+      audiences: readonly { orgId: string; portalType: PortalType }[];
+    },
+    tx: DbClient = db,
+  ): Promise<number> => {
+    if (input.documentIds.length === 0 || input.audiences.length === 0) return 0;
+    const rows = await tx.orm
+      .insert(documentShares)
+      .values(
+        input.documentIds.flatMap((documentId) =>
+          input.audiences.map((audience) => ({
+            documentId,
+            sharedByOrgId: input.sharedByOrgId,
+            projectId: input.projectId,
+            sharedWithOrgId: audience.orgId,
+            sharedWithPortal: audience.portalType,
+            sharedByMembershipId: input.sharedByMembershipId ?? null,
+            note: input.note ?? null,
+          })),
+        ),
+      )
+      .onConflictDoUpdate({
+        target: [
+          documentShares.documentId,
+          documentShares.projectId,
+          documentShares.sharedWithOrgId,
+          documentShares.sharedWithPortal,
+        ],
+        // `coalesce`, not `excluded.note`: a caller re-sharing to an audience that already
+        // has the file usually says nothing about the note, and taking that silence as
+        // "clear it" would destroy the old one. The schema has no way to send an explicit
+        // null either, so an overwrite here could only ever be accidental. A new note still
+        // replaces the old.
+        set: {
+          note: sql`coalesce(excluded.note, ${documentShares.note})`,
+          updatedAt: new Date(),
+        },
+      })
+      .returning({ id: documentShares.id });
+    return rows.length;
+  },
+
+  /** One share by id, scoped to the org that granted it — enough to find the document it
+   *  belongs to so the caller's FACE can be checked before anything is deleted. */
+  findShareById: async (
+    sharedByOrgId: string,
+    shareId: string,
+  ): Promise<{ documentId: string } | undefined> => {
+    const rows = await db.orm
+      .select({ documentId: documentShares.documentId })
+      .from(documentShares)
+      .where(
+        and(
+          eq(documentShares.id, shareId),
+          eq(documentShares.sharedByOrgId, sharedByOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Revoke one share. Scoped to the org that GRANTED it, so a recipient cannot delete its
+   * own access away and no org can revoke another's grant. The document itself is untouched
+   * — it stays in its owner's library, which is the whole point of the share row existing
+   * separately from the file.
+   */
+  deleteShare: async (sharedByOrgId: string, shareId: string): Promise<boolean> => {
+    const rows = await db.orm
+      .delete(documentShares)
+      .where(
+        and(
+          eq(documentShares.id, shareId),
+          eq(documentShares.sharedByOrgId, sharedByOrgId),
+        ),
+      )
+      .returning({ id: documentShares.id });
+    return rows.length > 0;
+  },
+
+  /** Who currently has this file, for its owner. Scoped by the granting org for the same
+   *  reason `deleteShare` is: only the sharer may see the audience it built. */
+  listSharesForDocument: async (
+    sharedByOrgId: string,
+    documentId: string,
+  ): Promise<ShareRow[]> => {
+    return db.orm
+      .select({
+        id: documentShares.id,
+        projectId: documentShares.projectId,
+        projectName: sql<
+          string | null
+        >`coalesce(${csProjects.name}, ${assemblyProjects.name})`,
+        sharedWithOrgId: documentShares.sharedWithOrgId,
+        sharedWithOrgName: organizations.name,
+        sharedWithPortal: documentShares.sharedWithPortal,
+        note: documentShares.note,
+        createdAt: documentShares.createdAt,
+      })
+      .from(documentShares)
+      .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
+      .leftJoin(organizations, eq(organizations.id, documentShares.sharedWithOrgId))
+      .where(
+        and(
+          eq(documentShares.documentId, documentId),
+          eq(documentShares.sharedByOrgId, sharedByOrgId),
+        ),
+      )
+      .orderBy(desc(documentShares.createdAt), desc(documentShares.id));
+  },
+
+  /**
+   * The share-driven read behind both project modes of §4.1. One function rather than a
+   * project one and a received one: the joins, the filters and the paging are identical and
+   * only the predicate differs, so splitting them would be two copies to keep in step.
+   *
+   *   `projectId` given    — one project's file room.
+   *   `projectId` omitted  — everything shared with this org, across every project.
+   *
+   * `source` narrows by who granted it: `mine` is the viewer's own shares (including the
+   * self-share that puts its own upload on the project), `received` is everyone else's.
+   * Always bounded by the AUDIENCE columns, never by the document's own org — an inbound
+   * file belongs to the org that shared it, so scoping by `documents.org_id` here would
+   * return nothing.
+   */
+  listShares: async (opts: {
+    audienceOrgId: string;
+    audiencePortal: PortalType;
+    projectId?: string;
+    source?: 'mine' | 'received';
+    kind?: string;
+    search?: string;
+    limit: number;
+    offset: number;
+  }): Promise<{ rows: SharedDocumentRow[]; total: number }> => {
+    const scope = and(
+      eq(documentShares.sharedWithOrgId, opts.audienceOrgId),
+      eq(documentShares.sharedWithPortal, opts.audiencePortal),
+      opts.projectId ? eq(documentShares.projectId, opts.projectId) : undefined,
+      opts.source === 'mine'
+        ? eq(documentShares.sharedByOrgId, opts.audienceOrgId)
+        : opts.source === 'received'
+          ? ne(documentShares.sharedByOrgId, opts.audienceOrgId)
+          : undefined,
+      opts.kind ? eq(documents.kind, opts.kind) : undefined,
+      opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select(sharedDocumentSelection)
+        .from(documentShares)
+        .innerJoin(documents, eq(documents.id, documentShares.documentId))
+        .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
+        .leftJoin(organizations, eq(organizations.id, documentShares.sharedByOrgId))
+        .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
+        .where(scope)
+        .orderBy(desc(documentShares.createdAt), desc(documentShares.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(documentShares)
+        .innerJoin(documents, eq(documents.id, documentShares.documentId))
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
+   * The project's owning org, or undefined if there is no such project. Reads the `projects`
+   * supertype rather than a detail table so the answer is the same whichever kind it is.
+   * Feeds the share gate (`documents.access.ts`), which needs the owner both to authorise a
+   * customer and to bound a vendor's audience.
+   */
+  findProjectOwnerOrgId: async (projectId: string): Promise<string | undefined> => {
+    const rows = await db.orm
+      .select({ orgId: projects.orgId })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return rows[0]?.orgId;
+  },
+
+  /**
+   * Every vendor org currently holding this project's RFQ.
+   *
+   * Deliberately the same rows that grant a vendor its read of the project and its right to
+   * quote, so file access can never outlive RFQ access — there is no second list to revoke.
+   * Returned as a set and in one query rather than answered per org: the share gate asks
+   * about the caller and about each requested audience, which would otherwise be one round
+   * trip per vendor on a project that may have five.
+   */
+  findRfqRecipientOrgIds: async (projectId: string): Promise<ReadonlySet<string>> => {
+    const rows = await db.orm
+      .select({ vendorOrgId: rfqRecipients.vendorOrgId })
+      .from(rfqRecipients)
+      .where(eq(rfqRecipients.projectId, projectId));
+    return new Set(rows.map((row) => row.vendorOrgId));
   },
 });
 

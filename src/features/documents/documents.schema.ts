@@ -1,4 +1,5 @@
 import { z } from '../../shared/zod.js';
+import { PORTAL_TYPES } from '../../shared/constants/constants.js';
 import { MAX_KIND_LENGTH } from '../uploads/upload.controller.js';
 
 /**
@@ -19,13 +20,22 @@ const paginationShape = {
 };
 
 /**
- * Query for the document list. `projectId` narrows to one project's paperwork, `kind` to one
- * label, `search` is a case-insensitive substring over the original filename. `limit`/
- * `offset` arrive as strings, so they're coerced and bounded — a caller can't ask for
- * everything at once.
+ * Query for the document list. `kind` narrows to one label, `search` is a case-insensitive
+ * substring over the original filename. `limit`/`offset` arrive as strings, so they're
+ * coerced and bounded — a caller can't ask for everything at once.
+ *
+ * `projectId` does not narrow the same list; it picks a different one. Without it the answer
+ * is the org's own library (its uploads on this face, KYC included); with it, the project's
+ * file room, read from `document_shares` — which cannot be a filter on the library, because
+ * the rows a vendor or platform put there belong to THEIR org (docs/26 §4.1).
+ *
+ * `source` says whose shares to count. Omitted means both, which in project mode is already
+ * everything — so there is no 'all' (docs/26 D8). Without `projectId` it is what reaches the
+ * inbound files at all: they belong to the sharing org, so the library query never sees them.
  */
 export const listDocumentsQuerySchema = z.object({
   projectId: z.string().uuid().optional(),
+  source: z.enum(['mine', 'received']).optional(),
   kind: z.string().trim().min(1).max(MAX_KIND_LENGTH).optional(),
   search: z.string().trim().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -50,6 +60,13 @@ const documentShape = {
   uploadedByMembership: z
     .object({ id: z.string().uuid(), name: z.string().nullable() })
     .nullable(),
+  // Who put this file on the project. Null on a library row, which has no share behind it.
+  sharedByOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  // Per row, not merely a filter: a project's file room with no `source` is deliberately
+  // mixed — the org's own uploads next to what a vendor or platform shared in — so each row
+  // has to say which it is for the client to label it. 'mine' covers the self-share behind
+  // one's own upload.
+  source: z.enum(['mine', 'received']),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 };
@@ -74,3 +91,41 @@ export const documentListSchema = z
   .openapi('DocumentList');
 
 export type DocumentList = z.infer<typeof documentListSchema>;
+
+/**
+ * Body for placing an already-uploaded file on a project (endpoint 8).
+ *
+ * Audiences are named by ORG only — the face is derived, never supplied, because on a given
+ * project an org is either the customer who owns it or a vendor holding its RFQ and cannot
+ * be both (docs/26 D5). Bounded on both ends: at least one audience, or the request means
+ * nothing, and at most fifty, which is far past any real RFQ.
+ */
+export const createDocumentSharesSchema = z.object({
+  projectId: z.string().uuid(),
+  audienceOrgIds: z.array(z.string().uuid()).min(1).max(50),
+  note: z.string().trim().max(500).optional(),
+});
+
+export type CreateDocumentSharesInput = z.infer<typeof createDocumentSharesSchema>;
+
+/** One grant, as the file's owner sees it when asking who currently has it. */
+export const documentShareSchema = z
+  .object({
+    id: z.string().uuid(),
+    project: z.object({ id: z.string().uuid(), name: z.string() }),
+    sharedWithOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    sharedWithPortal: z.enum(PORTAL_TYPES),
+    note: z.string().nullable(),
+    createdAt: z.string().datetime(),
+  })
+  .openapi('DocumentShare');
+
+export type DocumentShare = z.infer<typeof documentShareSchema>;
+
+/** The envelope both the create and the list return, so a client can render the new state
+ *  without a second call. No paging: a file's audience is a handful of orgs, not a page. */
+export const documentShareListSchema = z
+  .object({ shares: z.array(documentShareSchema) })
+  .openapi('DocumentShareList');
+
+export type DocumentShareList = z.infer<typeof documentShareListSchema>;

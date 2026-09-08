@@ -66,15 +66,22 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
         );
       }
 
-      // `documents` keeps its own project link, so the same claim has to move it —
-      // otherwise "all the paperwork for this project" would omit the BOM the project was
-      // created FROM. A bom_files id IS its document's id (subtype of `documents`), so the
+      // A document has no project link of its own any more, so the claim is mirrored as a
+      // self-share — otherwise "all the paperwork for this project" would omit the BOM the
+      // project was created FROM. Audience is the creating org on its customer face: this
+      // path is mounted on the customer tree only, so the files are customer-side by
+      // construction. A bom_files id IS its document's id (subtype of `documents`), so the
       // claimed ids can be reused directly. Inside this transaction, so it lands or rolls
       // back with the claim.
-      await createDocumentsRepository(tx).attachToProject(
-        values.orgId,
-        project.id,
-        linked.map((b) => b.id),
+      await createDocumentsRepository(tx).createShares(
+        {
+          documentIds: linked.map((b) => b.id),
+          sharedByOrgId: values.orgId,
+          projectId: project.id,
+          sharedByMembershipId: values.createdByMembershipId,
+          audiences: [{ orgId: values.orgId, portalType: 'customer' }],
+        },
+        tx,
       );
 
       // Materialize the enrichment queue in the SAME transaction: one pending

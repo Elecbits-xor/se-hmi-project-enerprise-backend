@@ -1,24 +1,35 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership } from '../../middleware/authorize.js';
+import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { documentsController } from './documents.controller.js';
-import { listDocumentsQuerySchema } from './documents.schema.js';
+import {
+  createDocumentSharesSchema,
+  listDocumentsQuerySchema,
+} from './documents.schema.js';
 
 /**
  * Document routes (mounted at /api/v1/customer/orgs/:orgId/documents). Any member of the org
  * curates its files:
  *
- *   GET /        a page of the org's documents (project / kind / search filters)
- *   GET /:id     one document + a short-lived presigned download URL
+ *   GET    /                      the org's library, or a project's file room with ?projectId
+ *   GET    /:id                   one document + a short-lived presigned download URL
+ *   POST   /:id/shares            put it on a project for one or more orgs
+ *   GET    /:id/shares            who currently has it
+ *   DELETE /:id/shares/:shareId   withdraw one grant
  *
- * Read-only, deliberately. Uploading goes through the shared pipeline at
- * POST /uploads/document, which stores the bytes and writes the row in one step — and that
- * is also where a document's project and kind are set, so there is no PATCH. Deleting is
- * DELETE /uploads/:fileType with the file's `filekey`: one door for every type, and it runs
- * the owning feature's cleanup, which a delete from here would bypass.
+ * The bytes are still read-only here. Uploading goes through the shared pipeline at
+ * POST /uploads/document, which stores the object and writes the row in one step — and sets
+ * the kind — so there is no PATCH. Deleting is DELETE /uploads/:fileType with the file's
+ * `filekey`: one door for every type, and it runs the owning feature's cleanup, which a
+ * delete from here would bypass.
  *
- * Reading is open to any member, matching the generic upload routes.
+ * What IS writable is the file's audience. A document no longer carries a project of its
+ * own; a `document_shares` row does, one per org that may see it, which is what lets a
+ * vendor or platform put files on a customer's project at all (docs/26).
+ *
+ * Open to any member, matching the generic upload routes.
  */
 export const documentsRoutes = Router({ mergeParams: true });
 
@@ -30,3 +41,15 @@ documentsRoutes.get(
   documentsController.listDocuments,
 );
 documentsRoutes.get('/:id', documentsController.getDocument);
+
+// The audience of a file, not the file itself. Open to any member, like the reads and the
+// uploads above it: the vendors reachable here are the ones already on the project's RFQ, so
+// sharing introduces no counterparty the org has not already chosen, and requiring an owner
+// per file would stall ordinary work. The service still refuses anything else (docs/26 §6.2).
+documentsRoutes.post(
+  '/:id/shares',
+  validateBody(createDocumentSharesSchema),
+  documentsController.shareDocument,
+);
+documentsRoutes.get('/:id/shares', documentsController.listDocumentShares);
+documentsRoutes.delete('/:id/shares/:shareId', documentsController.revokeShare);
