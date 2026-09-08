@@ -20,10 +20,10 @@ export const toDocument = (r: DocumentRow): Document => ({
   uploadedByMembership: r.uploadedByMembershipId
     ? { id: r.uploadedByMembershipId, name: r.uploaderName }
     : null,
-  // No share behind a library row, and it is the caller's own file by definition — the
-  // query that produced it was bounded by `org_id = me`.
-  sharedByOrg: null,
-  source: 'mine',
+  // The owner, straight off the document. On a shared row that is also the sender, so this
+  // one line serves both tabs — `document_shares_document_fk` pairs a document with its
+  // owning org, which is what makes "shared by" and "owned by" the same answer.
+  ownerOrg: { id: r.orgId, name: r.ownerOrgName },
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
 });
@@ -37,17 +37,9 @@ export const toDocument = (r: DocumentRow): Document => ({
  * `projectName` is always set when a share exists (every project has a named detail row), so
  * `?? ''` never triggers in practice.
  */
-export const toSharedDocument = (
-  r: SharedDocumentRow,
-  viewerOrgId: string,
-): Document => ({
+export const toSharedDocument = (r: SharedDocumentRow): Document => ({
   ...toDocument(r),
   project: { id: r.projectId, name: r.projectName ?? '' },
-  sharedByOrg: { id: r.sharedByOrgId, name: r.sharedByOrgName ?? '' },
-  // Relative to who is asking, so the viewer is a parameter rather than something the
-  // mapper reaches for: the same row is 'mine' to the org that shared it and 'received' to
-  // the one it was shared with.
-  source: r.sharedByOrgId === viewerOrgId ? 'mine' : 'received',
 });
 
 /** The same document plus the download link the detail route mints. The URL is passed in
@@ -75,9 +67,8 @@ export const toShare = (r: ShareRow): DocumentShare => ({
  *  the sharer come from the share row. */
 export const toSharedDocumentDetail = (
   r: SharedDocumentRow,
-  viewerOrgId: string,
   downloadUrl: string,
 ): DocumentDetail => ({
-  ...toSharedDocument(r, viewerOrgId),
+  ...toSharedDocument(r),
   downloadUrl,
 });

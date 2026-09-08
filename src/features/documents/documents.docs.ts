@@ -56,12 +56,21 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
         'files a vendor or platform placed on the project, which belong to THEIR org and so ' +
         'never appear in the library, and it excludes org-level papers that sit on no ' +
         'project. Requires that you can reach the project — own it, or hold its RFQ.\n\n' +
-        '`source` says whose shares to count: `mine` for your own (including the share ' +
-        "behind your own upload), `received` for everyone else's. Omitted means both — " +
-        'which in project mode is already everything, so there is no `all`. Without ' +
-        '`projectId`, `received` is the only way to reach files shared TO you at all: they ' +
-        'belong to the sharing org, so the library never sees them. Each row carries ' +
-        '`source` and `sharedByOrg` so a mixed list can be labelled.\n\n' +
+        '`source` says whose shares to count. **Omitting it means `owned`** — a list is ' +
+        'never mixed. `owned` is your own (including the share behind your own upload); ' +
+        "`received` is everyone else's, and is the only way to reach files shared TO you " +
+        'at all, since they belong to the sharing org and the library never sees them.\n\n' +
+        'The four states a two-tab client needs:\n\n' +
+        '| Tab | Project filter | Call |\n' +
+        '| --- | --- | --- |\n' +
+        '| My drive | off | no params |\n' +
+        '| My drive | on | `?projectId=P` |\n' +
+        '| Shared with me | off | `?source=received` |\n' +
+        '| Shared with me | on | `?projectId=P&source=received` |\n\n' +
+        'The two tabs are disjoint — `received` excludes your own shares — so nothing ' +
+        'needs de-duplicating client-side. Every row carries `ownerOrg`, so the second tab ' +
+        'can label who sent each file without a further call. There is no per-row `source`: ' +
+        'a list is never mixed, so the tab that asked already knows.\n\n' +
         'Also filter by `kind` (`bom`, `gerber`, `pnp`, or whatever a document was uploaded ' +
         'as) or `search` over the original filename.\n\n' +
         'Scoped to the org AND to this face. One company can hold both, and its two sides ' +
@@ -90,9 +99,8 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
         'The link is minted per request and never stored — the signature is the ' +
         'authorization, so it is deliberately short-lived.\n\n' +
         'Resolves a file this org **owns**, or one **shared with it** on any project — a ' +
-        'vendor can download what the customer put in front of it, and the reverse. Your ' +
-        'own file always answers as yours (`source: mine`) even when you have also shared ' +
-        'it out.\n\n' +
+        'vendor can download what the customer put in front of it, and the reverse. ' +
+        '`ownerOrg` says whose file it is.\n\n' +
         'Revoking a share stops the NEXT request, not a link already handed out: a ' +
         'presigned URL lives until it expires and cannot be recalled.\n\n' +
         `A document belonging to the org's other face reads as **404**, not 403: from this ` +

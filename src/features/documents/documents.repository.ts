@@ -37,10 +37,11 @@ export type DocumentInsertRow = typeof documents.$inferSelect;
  * or none — so anything project-shaped comes back through `SharedDocumentRow` instead.
  */
 export type DocumentRow = DocumentInsertRow & {
+  ownerOrgName: string;
   uploaderName: string | null;
 };
 
-// The library projection: every documents column plus the uploader's name.
+// The library projection: every documents column plus the owning org and the uploader.
 const documentSelection = {
   id: documents.id,
   orgId: documents.orgId,
@@ -54,6 +55,7 @@ const documentSelection = {
   kind: documents.kind,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
+  ownerOrgName: organizations.name,
   uploaderName: users.fullName,
 };
 
@@ -62,17 +64,17 @@ const documentSelection = {
  *
  * `projectId` comes from the SHARE, not the document: a document has no project of its own
  * any more, and the same file may sit on more than one project through more than one row.
- * `source` is deliberately absent — whether a row is the viewer's own or someone else's is
- * `sharedByOrgId === viewerOrgId`, which the DTO derives; storing it here would mean the
- * repository had to know who is asking in order to shape a row.
+ *
+ * There is no "is this ours" flag. A list is never mixed (docs/26 D8), so the caller already
+ * knows; the row only has to say who OWNS the file, which is the same answer as who shared
+ * it and needs no knowledge of who is asking.
  */
 export type SharedDocumentRow = DocumentInsertRow & {
   projectId: string;
   projectName: string | null;
+  ownerOrgName: string;
   uploaderName: string | null;
   shareId: string;
-  sharedByOrgId: string;
-  sharedByOrgName: string | null;
   note: string | null;
   sharedAt: Date;
 };
@@ -114,10 +116,12 @@ const sharedDocumentSelection = {
   projectName: sql<
     string | null
   >`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
+  // The org that owns the bytes. On a share row that is also the org that shared it:
+  // `document_shares_document_fk` pairs the document with its owner, so `shared_by_org_id`
+  // cannot be anyone else. One field answers both questions, and it is never null.
+  ownerOrgName: organizations.name,
   uploaderName: users.fullName,
   shareId: documentShares.id,
-  sharedByOrgId: documentShares.sharedByOrgId,
-  sharedByOrgName: organizations.name,
   note: documentShares.note,
   sharedAt: documentShares.createdAt,
 };
@@ -162,6 +166,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       db.orm
         .select(documentSelection)
         .from(documents)
+        .innerJoin(organizations, eq(organizations.id, documents.orgId))
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
@@ -189,6 +194,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select(documentSelection)
       .from(documents)
+      .innerJoin(organizations, eq(organizations.id, documents.orgId))
       .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
       .where(
@@ -264,7 +270,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
-      .leftJoin(organizations, eq(organizations.id, documentShares.sharedByOrgId))
+      .innerJoin(organizations, eq(organizations.id, documents.orgId))
       .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
       .where(
@@ -421,7 +427,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
    *   `projectId` given    — one project's file room.
    *   `projectId` omitted  — everything shared with this org, across every project.
    *
-   * `source` narrows by who granted it: `mine` is the viewer's own shares (including the
+   * `source` narrows by who granted it: `owned` is the viewer's own shares (including the
    * self-share that puts its own upload on the project), `received` is everyone else's.
    * Always bounded by the AUDIENCE columns, never by the document's own org — an inbound
    * file belongs to the org that shared it, so scoping by `documents.org_id` here would
@@ -431,7 +437,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
     audienceOrgId: string;
     audiencePortal: PortalType;
     projectId?: string;
-    source?: 'mine' | 'received';
+    source?: 'owned' | 'received';
     kind?: string;
     search?: string;
     limit: number;
@@ -441,7 +447,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       eq(documentShares.sharedWithOrgId, opts.audienceOrgId),
       eq(documentShares.sharedWithPortal, opts.audiencePortal),
       opts.projectId ? eq(documentShares.projectId, opts.projectId) : undefined,
-      opts.source === 'mine'
+      opts.source === 'owned'
         ? eq(documentShares.sharedByOrgId, opts.audienceOrgId)
         : opts.source === 'received'
           ? ne(documentShares.sharedByOrgId, opts.audienceOrgId)
@@ -457,7 +463,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
         .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
-        .leftJoin(organizations, eq(organizations.id, documentShares.sharedByOrgId))
+        .innerJoin(organizations, eq(organizations.id, documents.orgId))
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)

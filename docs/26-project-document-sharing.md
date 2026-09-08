@@ -130,12 +130,26 @@ differ **only in the gate**:
 
 ### 4.1 The three read modes
 
-`projectId` and `source` together pick which table drives the query. The rule is short:
-**`projectId` present ⇒ always share-driven; `projectId` absent ⇒ `source` decides.**
+`projectId` and `source` together pick which table drives the query. Two short rules:
+**`projectId` present ⇒ always share-driven; `projectId` absent ⇒ `source` decides.** And
+**omitting `source` means `owned`, never a mix.**
+
+The client is two tabs — "my drive" and "shared with me" — each with its own project filter,
+so these are the four states, and no list ever holds both kinds:
+
+| Tab            | Project filter | Call                           | Self-shares                                              |
+| -------------- | -------------- | ------------------------------ | -------------------------------------------------------- |
+| My drive       | off            | no params                      | n/a — reads `documents`, not shares                       |
+| My drive       | on             | `?projectId=P`                 | **only** these — a self-share is how your file sits on P  |
+| Shared with me | off            | `?source=received`             | excluded (`shared_by_org_id ≠ you`)                       |
+| Shared with me | on             | `?projectId=P&source=received` | excluded                                                  |
+
+`source=owned` stays accepted as an explicit synonym for the default. The tabs are disjoint,
+so nothing needs de-duplicating client-side.
 
 | Mode                                  | Params              | Query                                                                            |
 | ------------------------------------- | ------------------- | -------------------------------------------------------------------------------- |
-| Files on one project                  | `?projectId=P`      | `shares where project_id = P and shared_with_org_id = me and shared_with_portal = X` — the caller's own self-shares **and** everything shared in to them. `source` narrows it to one or the other. |
+| Files on one project                  | `?projectId=P`      | `shares where project_id = P and shared_with_org_id = me and shared_with_portal = X` — plus `shared_by_org_id = me` unless `source=received` says otherwise. |
 | Everything shared **to** me, anywhere | `?source=received`  | the same share query without the project filter                                   |
 | My own library (today's behaviour)    | no params           | `documents where org_id = me and portal_type = X` — my uploads, KYC included      |
 
@@ -144,9 +158,9 @@ owned by the _sharing_ org, so it can never appear in the org-scoped library que
 a share-driven mode there is no way to answer "what has been shared with me" other than
 asking project by project.
 
-`source=all` unions the library with received shares, for a single "everything I can see"
-screen. Default when `projectId` is absent is `mine`, which keeps the current response
-byte-identical for callers that pass nothing.
+`owned` is the default in both modes, so a caller that passes nothing gets the library exactly
+as it is today, and a project list defaults to its own files rather than a mixed one. There is
+no `all` — see D8.
 
 Gates: the project mode needs the §4 gate for its portal. `source=received` needs **no**
 project check — the share row is already addressed to the caller's org, and the caller's
@@ -166,7 +180,7 @@ it sits next to one that moved and people ask.
 
 | Endpoint                                                                     | Status  | What changed for a client                                                                                            |
 | ---------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/customer/orgs/{orgId}/documents`                                | CHANGED | `projectId` now selects a different list, not a filter — it returns the project's file room, including files a vendor or platform put there. New `source=mine\|received`. Rows gain `sharedByOrg` and `source`. |
+| `GET /api/v1/customer/orgs/{orgId}/documents`                                | CHANGED | `projectId` now selects a different list, not a filter — it returns the project's file room, including files a vendor or platform put there. New `source=owned\|received`. Rows gain `ownerOrg`. |
 | `GET /api/v1/customer/orgs/{orgId}/documents/{id}`                           | CHANGED | Also resolves a file **shared in** by a vendor or platform, with its `downloadUrl`. Previously 404 for those.          |
 | `POST /api/v1/customer/orgs/{orgId}/documents/{id}/shares`                   | **NEW** | Put an owned file on a project for one or more audience orgs. Body `{ projectId, audienceOrgIds[], note? }`. 201.      |
 | `GET /api/v1/customer/orgs/{orgId}/documents/{id}/shares`                    | **NEW** | Who currently has this file, across all projects. Not paged.                                                          |
@@ -207,25 +221,26 @@ now works at all, where the database used to reject it.
 
 | #   | Endpoint                                                              | What changes                                                                                                                                                                                                                                              | Breaking?                    |
 | --- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| 1   | `GET /api/v1/customer/orgs/{orgId}/documents?projectId=`              | project mode reads `document_shares` instead of `documents.project_id`. Existing links are not backfilled, so a project's list starts empty and fills as files are uploaded or shared — now including vendor and platform files. Rows gain `sharedByOrg` and `source`.                                    | No (additive)                |
+| 1   | `GET /api/v1/customer/orgs/{orgId}/documents?projectId=`              | project mode reads `document_shares` instead of `documents.project_id`. Existing links are not backfilled, so a project's list starts empty and fills as files are uploaded or shared — now including vendor and platform files. Rows gain `ownerOrg`.                                    | No (additive)                |
 | 2   | `GET /api/v1/vendor/orgs/{orgId}/documents?projectId=`                | today this can only ever return an empty list — the FK made a vendor-owned row with a customer `project_id` impossible. It starts returning the RFQ file room.                                                                                              | No (purely new capability)   |
-| 3   | `GET /api/v1/{customer\|vendor}/orgs/{orgId}/documents` (no projectId) | default (`source=mine`) keeps today's library predicate exactly. `source=received` is a new mode — every inbound share across every project, otherwise unreachable. `source=all` unions both. Response gains the two new fields.                             | No (default unchanged)       |
+| 3   | `GET /api/v1/{customer\|vendor}/orgs/{orgId}/documents` (no projectId) | default (`source=owned`) keeps today's library predicate exactly. `source=received` is a new mode — every inbound share across every project, otherwise unreachable. Response gains the two new fields.                             | No (default unchanged)       |
 | 4   | `GET /api/v1/{customer\|vendor}/orgs/{orgId}/documents/{id}`          | download gate widens from "owned by my org" to "owned by my org **OR** shared with my org on a project I can reach"                                                                                                                                        | No                           |
 | 5   | `POST /api/v1/{customer\|vendor}/orgs/{orgId}/uploads/document`       | the optional `projectId` form field now writes a `documents` row **and** a share row in one transaction, behind the new access gate. Today the field is only uuid-checked (`upload.controller.ts:54`) and the database is the sole gate — see §6.2.          | No                           |
 | 6   | `POST /api/v1/platform/organizations/{orgId}/uploads/document`        | same, and `projectId` starts being usable at all                                                                                                                                                                                                          | No                           |
 | 7   | `DELETE /api/v1/{customer\|vendor\|platform}/.../uploads/document`    | unchanged; share rows disappear via `on delete cascade`                                                                                                                                                                                                   | No                           |
 
-New query param on 1–3: **`source=mine | received | all`**, per §4.1.
+New query param on 1–3: **`source=owned | received`**, per §4.1. **Omitting it means
+`owned`** — a caller that forgets the parameter sees only its own files, which is the safe
+direction to be wrong in.
 
-- With `projectId` — narrows a project's file room to the caller's own self-shares
-  (`mine`) or to what others put there (`received`). Omitted, the room returns both.
-- Without `projectId` — this is what selects the read mode at all. `mine` (the default)
-  is the library query as it exists today, so a caller that passes nothing sees no change;
-  `received` returns every inbound share across every project, which is otherwise
-  unreachable — those rows belong to the sharing org and never match the library's
-  `org_id = me`; `all` unions the two for a single "everything I can see" screen.
+- With `projectId` — `owned` (the default) is the caller's own files on that project;
+  `received` is what other orgs put there.
+- Without `projectId` — `owned` is the library exactly as it exists today, so a caller that
+  passes nothing sees no change at all. `received` returns every inbound share across
+  every project, otherwise unreachable: those rows belong to the sharing org and never
+  match the library's `org_id = me`.
 
-New response fields on 1–4: `sharedByOrg: { id, name } | null`, `source: 'mine' | 'received'`.
+New response fields on 1–4: `ownerOrg: { id, name }` (never null).
 `project: { id, name } | null` keeps its current shape and meaning.
 
 ### 5.2 New
@@ -473,24 +488,24 @@ endpoint to read one.** Nothing breaks, and no file is lost — the document bel
 org it was filed under and appears in that org's list immediately — but staff cannot verify
 their own upload landed except through the owning org's view. Accepted for v1.
 
-### D8 — `source` ships as `mine | received`. `all` is parked. **Settled.**
+### D8 — `source` ships as `owned | received`, defaulting to `owned`. `all` is parked. **Settled.**
 
-`all` was offered in §5.1 as an "everything I can see" convenience. It only ever meant
-something in one of the two modes, and no screen asks for that one:
+**No list is ever mixed.** Omitting `source` means `owned`, in both modes. The UI is two tabs —
+"my drive" and "shared with me" — each with its own project filter, so a list holding both
+kinds would belong to neither. It also means a caller that forgets the parameter sees only its
+own files, which is the safe direction to be wrong in.
 
-- **With `projectId`** the default already returns everything — the caller's own self-shares
-  and everything shared in. `source` only narrows it. `all` would be a no-op.
-- **Without `projectId`** the default is the org's library, which genuinely excludes inbound
-  files (they belong to the sharing org, so `org_id = me` never matches them). `all` there
-  would mean library ∪ received — mixing "my files" with "my inbox", two different things.
+That settles `all` too. It was offered in §5.1 as an "everything I can see" convenience, and
+building it means a real SQL `UNION` of two queries whose arms return different shapes, then
+paging the result as one — a lot of machinery for a screen nobody has asked for. With two
+disjoint tabs, nothing wants a mixed list at all.
 
-Building it means a real SQL `UNION` of two queries whose arms return different shapes, then
-paging the result as one. That is a lot of machinery for a screen nobody has asked for, so it
-is parked rather than built. `mine` and `received` stay single predicates and mean the same
-thing in both modes.
+Reopening it costs nothing structurally: one repository function and a schema value, no change
+to the tables.
 
-Reopening it costs nothing structurally — it is one repository function and a schema value,
-with no change to the tables.
+_(Superseded reasoning: this decision first argued `all` was unnecessary because omitting
+`source` already returned everything in project mode. That stopped being true once the default
+became `owned`. The conclusion is unchanged; the reason for it is not.)_
 
 ### D9 — Sharing is open to any member, not owner-gated. **Settled (step 16).**
 
@@ -631,8 +646,8 @@ type is a `z.infer<>` of them (CLAUDE.md §14). Real order from here: **13 → 1
 | 11a | Service: `recordUpload` writes the document **and** its self-share; `listDocuments` covers all three modes of §4.1 — library, project room, and the cross-project inbox — the project branch gated | `documents.service.ts`         | ☑   |
 | 11b | Service: `shareDocument` / `revokeShare` / `listDocumentShares`, all behind `assertOwnedDocument`. Share returns the file’s whole audience, not just the new rows | `documents.service.ts`         | ☑   |
 | 12a | DTO: `toDocument` (library, project always null) + new `toSharedDocument` (project from the share). Pure, no I/O — CLAUDE.md §3            | `documents.dto.ts`             | ☑   |
-| 12b | DTO: `sharedByOrg` + `source` on both mappers, plus `toShare`. `toSharedDocument` takes `viewerOrgId` — `source` is relative to who asks | `documents.dto.ts`             | ☑   |
-| 13  | Schemas: `source` enum (`mine \| received` only, D8) on the list query; `sharedByOrg`+`source` on the document; request + response for endpoints 8–10, `.openapi()`-tagged | `documents.schema.ts`          | ☑   |
+| 12b | DTO: `ownerOrg` + `source` on both mappers, plus `toShare`. `toSharedDocument` takes `viewerOrgId` — `source` is relative to who asks | `documents.dto.ts`             | ☑   |
+| 13  | Schemas: `source` enum (`owned \| received` only, D8) on the list query; `ownerOrg` on the document (no per-row `source`); request + response for endpoints 8–10, `.openapi()`-tagged | `documents.schema.ts`          | ☑   |
 | 14  | ~~Types in `documents.types.ts`~~ — **folded into 13**: this feature has no such file, its response types are already `z.infer<>` beside the schemas | `documents.schema.ts`          | ☑   |
 
 > **Step 8 notes.**
@@ -643,11 +658,11 @@ type is a `z.infer<>` of them (CLAUDE.md §14). Real order from here: **13 → 1
 > room, `projectId` omitted is everything shared with the org. Two copies would only be two
 > things to keep in step.
 >
-> _`source=all` is not implemented_ — and will not be. See **D8**: the default already
-> returns everything in project mode, so `all` only meant library ∪ inbox in the other mode,
-> which no screen asks for. `mine` and `received` stay single predicates.
+> _`source=all` is not implemented_ — and will not be. See **D8**: with two disjoint tabs
+> nothing wants a mixed list, and building it means a `UNION` of two differently-shaped
+> queries paged as one. `owned` and `received` stay single predicates.
 >
-> _`source` is not stored._ Whether a row is the viewer's own is `sharedByOrgId ===
+> _`source` is not stored._ Whether a row is the viewer's own is `ownerOrgId ===
 > viewerOrgId`, derived in the DTO — so the repository never has to know who is asking in
 > order to shape a row.
 
@@ -666,7 +681,7 @@ type is a `z.infer<>` of them (CLAUDE.md §14). Real order from here: **13 → 1
 > missing data, and it typechecked perfectly: an unused destructure is invisible to the
 > compiler. Fixed by branching on `projectId || source === 'received'`.
 >
-> `source=mine` without a project still falls to the library on purpose: the library holds
+> `source=owned` without a project still falls to the library on purpose: the library holds
 > the org-level papers (KYC, certificates), which sit on no project and so have no share row.
 > Answering “my files” from `document_shares` would silently drop them.
 

@@ -29,13 +29,15 @@ const paginationShape = {
  * file room, read from `document_shares` — which cannot be a filter on the library, because
  * the rows a vendor or platform put there belong to THEIR org (docs/26 §4.1).
  *
- * `source` says whose shares to count. Omitted means both, which in project mode is already
- * everything — so there is no 'all' (docs/26 D8). Without `projectId` it is what reaches the
- * inbound files at all: they belong to the sharing org, so the library query never sees them.
+ * `source` says whose shares to count, and **omitting it means `owned`** — never a mix. The
+ * client is two tabs, "my drive" and "shared with me", each with its own project filter, so a
+ * list holding both would belong to neither; there is no `all` for the same reason (docs/26
+ * D8). `received` is also the only thing that reaches inbound files at all: they belong to the
+ * sharing org, so the library query never sees them.
  */
 export const listDocumentsQuerySchema = z.object({
   projectId: z.string().uuid().optional(),
-  source: z.enum(['mine', 'received']).optional(),
+  source: z.enum(['owned', 'received']).optional(),
   kind: z.string().trim().min(1).max(MAX_KIND_LENGTH).optional(),
   search: z.string().trim().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -60,13 +62,14 @@ const documentShape = {
   uploadedByMembership: z
     .object({ id: z.string().uuid(), name: z.string().nullable() })
     .nullable(),
-  // Who put this file on the project. Null on a library row, which has no share behind it.
-  sharedByOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
-  // Per row, not merely a filter: a project's file room with no `source` is deliberately
-  // mixed — the org's own uploads next to what a vendor or platform shared in — so each row
-  // has to say which it is for the client to label it. 'mine' covers the self-share behind
-  // one's own upload.
-  source: z.enum(['mine', 'received']),
+  // The org that owns this file — you on your own tabs, the sender on "shared with me".
+  // Never null: `org_id` is a NOT NULL foreign key, and on a shared row the sharer IS the
+  // owner, since `document_shares_document_fk` pairs a document with its owning org.
+  //
+  // There is deliberately no `source` field beside it. A list is never mixed (D8), so the
+  // tab that made the request already knows which kind it asked for, and a per-row copy
+  // would only restate the query back to the caller.
+  ownerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 };

@@ -143,9 +143,14 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     // Both share-driven questions in one branch: one project's room, or — with no project
     // named — every file shared IN, across all of them. Only the project case is gated;
     // `source=received` needs no project check because each row is already addressed to this
-    // org. `source=mine` without a project is the library, so it falls through: the org's own
+    // org. `source=owned` without a project is the library, so it falls through: the org's own
     // files are the same set either way, and reading them from `documents` keeps the org-level
     // papers, which sit on no project and so have no share row.
+    //
+    // Omitting `source` means MINE, never a mix. The client is two tabs — "my drive" and
+    // "shared with me" — each with its own project filter, so a list holding both would
+    // belong to neither. It also means a caller that forgets the parameter sees only its own
+    // files, which is the safe direction to be wrong in.
     if (projectId || source === 'received') {
       if (projectId) {
         await access.assertCanAccessProject({ orgId, portalType }, projectId);
@@ -154,14 +159,14 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
         audienceOrgId: orgId,
         audiencePortal: portalType,
         projectId,
-        source,
+        source: source ?? 'owned',
         kind,
         search,
         limit,
         offset,
       });
       return {
-        documents: rows.map((row) => toSharedDocument(row, orgId)),
+        documents: rows.map(toSharedDocument),
         pagination: { total, limit, offset },
       };
     }
@@ -199,7 +204,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
 
     const shared = await repo.findSharedById(orgId, portalType, id);
     if (!shared) throw createError(404, 'Document not found');
-    return toSharedDocumentDetail(shared, orgId, await presignGetUrl(shared.filekey));
+    return toSharedDocumentDetail(shared, await presignGetUrl(shared.filekey));
   };
 
   /**
