@@ -733,6 +733,21 @@ leaves the old alone. The rendered statement was checked rather than assumed —
 The general lesson: an upsert's `SET` clause is a silent overwrite of every column it names,
 and "the caller did not mention it" is not the same as "the caller wants it cleared".
 
+**3. The project-name lookup had no fabrication arm.** `projectName` is coalesced across the
+detail tables because `projects`, the supertype, has no name — but the coalesce and its joins
+covered only `cs_projects` and `assembly_projects`. Copied straight from the old
+`documentSelection`, which had the same gap.
+
+It had never mattered: fab projects had no documents attached, so no fab row ever reached that
+query. **Fixing §6.7 is what exposed it** — Gerbers now land in the file room, and every one of
+them would have rendered with an empty project name. Fixed by adding `fab_projects` to both
+coalesce expressions and all three joins. Checked the rest of the codebase for the same
+pattern; there is none.
+
+The general lesson: a bug that is unreachable is still a bug, and fixing an unrelated gap can
+be what makes it reachable. The schema comment even said “a new project kind adds a coalesce
+arm here” — fabrication was not new, merely never exercised.
+
 **2. `revokeShare` was scoped by org but not by face.** Every other path here is bounded by
 `(org, portal)` — `findById`, `list`, `findSharedById`, `requireDocumentOwner`. `deleteShare`
 took only the org, so a two-faced company's vendor side could revoke, blind and by id, a grant

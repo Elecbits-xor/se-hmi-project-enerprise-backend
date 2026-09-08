@@ -4,6 +4,7 @@ import type { PortalType } from '../../shared/constants/constants.js';
 import {
   assemblyProjects,
   csProjects,
+  fabProjects,
   documentShares,
   documents,
   memberships,
@@ -90,6 +91,12 @@ export type ShareRow = {
 
 // The share-driven projection. Same document columns as `documentSelection`, minus the
 // project (which now comes from the share) and plus who put it there.
+//
+// The name is coalesced across all three detail tables because that is where a project's
+// name lives — `projects`, the supertype, has none. Exactly one arm can be non-null for a
+// given id. Fabrication belongs here as much as the other two: it was missing from the
+// original `documentSelection` and went unnoticed only because fab projects never had
+// documents attached until that claim was fixed (docs/26 §6.7).
 const sharedDocumentSelection = {
   id: documents.id,
   orgId: documents.orgId,
@@ -104,7 +111,9 @@ const sharedDocumentSelection = {
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   projectId: documentShares.projectId,
-  projectName: sql<string | null>`coalesce(${csProjects.name}, ${assemblyProjects.name})`,
+  projectName: sql<
+    string | null
+  >`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
   uploaderName: users.fullName,
   shareId: documentShares.id,
   sharedByOrgId: documentShares.sharedByOrgId,
@@ -254,6 +263,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .innerJoin(documents, eq(documents.id, documentShares.documentId))
       .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
+      .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
       .leftJoin(organizations, eq(organizations.id, documentShares.sharedByOrgId))
       .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
@@ -382,7 +392,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         projectId: documentShares.projectId,
         projectName: sql<
           string | null
-        >`coalesce(${csProjects.name}, ${assemblyProjects.name})`,
+        >`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
         sharedWithOrgId: documentShares.sharedWithOrgId,
         sharedWithOrgName: organizations.name,
         sharedWithPortal: documentShares.sharedWithPortal,
@@ -392,6 +402,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .from(documentShares)
       .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
+      .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
       .leftJoin(organizations, eq(organizations.id, documentShares.sharedWithOrgId))
       .where(
         and(
@@ -445,6 +456,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .innerJoin(documents, eq(documents.id, documentShares.documentId))
         .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
+        .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
         .leftJoin(organizations, eq(organizations.id, documentShares.sharedByOrgId))
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
