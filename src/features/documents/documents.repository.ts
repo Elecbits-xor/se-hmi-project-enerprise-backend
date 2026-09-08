@@ -386,8 +386,24 @@ export const createDocumentsRepository = (db: DbClient) => ({
     return rows.length > 0;
   },
 
-  /** Who currently has this file, for its owner. Scoped by the granting org for the same
-   *  reason `deleteShare` is: only the sharer may see the audience it built. */
+  /**
+   * Who ELSE currently has this file, for its owner.
+   *
+   * Scoped by the granting org for the same reason `deleteShare` is: only the sharer may see
+   * the audience it built, and a recipient must never be able to enumerate who else holds a
+   * file it was given.
+   *
+   * Self-shares are excluded. One is written whenever a file is placed on a project — it is
+   * how the file sits there at all — so without this predicate the answer to "who has this"
+   * would open with the caller's own org, once per project, above the orgs they actually
+   * care about. `shared_with_org_id <> shared_by_org_id` is the whole of it: a grant to
+   * yourself is not an audience.
+   *
+   * The cost is that this can no longer answer "which projects is this file on", since the
+   * self-share was the only row recording that. Nothing asks it — the document list answers
+   * the forward direction, "which files are on project P" — and if something ever does, it
+   * deserves its own answer rather than being read off a list of people that includes you.
+   */
   listSharesForDocument: async (
     sharedByOrgId: string,
     documentId: string,
@@ -414,6 +430,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         and(
           eq(documentShares.documentId, documentId),
           eq(documentShares.sharedByOrgId, sharedByOrgId),
+          ne(documentShares.sharedWithOrgId, sharedByOrgId),
         ),
       )
       .orderBy(desc(documentShares.createdAt), desc(documentShares.id));

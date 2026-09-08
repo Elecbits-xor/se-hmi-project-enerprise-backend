@@ -158,11 +158,14 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
       method: 'get',
       path: `${base}/{id}/shares`,
       tags: ['Documents'],
-      summary: 'Who currently has this document',
+      summary: 'Who else currently has this document',
       description:
-        'Every grant this org has made on this file, across all projects. Scoped to the ' +
-        'org that GRANTED them: a recipient cannot enumerate who else holds a file, and no ' +
-        "org can read another's grants.\n\n" +
+        'Every grant this org has made on this file to SOMEONE ELSE, across all projects. ' +
+        'Scoped to the org that granted them: a recipient cannot enumerate who else holds a ' +
+        "file, and no org can read another's grants.\n\n" +
+        'Your own shares are not listed. Placing a file on a project writes a share to ' +
+        'yourself — that is how it sits there — but you are not an audience for your own ' +
+        'file, so it would only be noise, once per project.\n\n' +
         'Not paged — an audience is a handful of orgs, not a page.',
       security: [{ bearerAuth: [] }],
       request: { params: idParam },
