@@ -8,6 +8,7 @@ import {
   chatThreadListSchema,
   chatUnreadBadgeSchema,
   sendChatMessageSchema,
+  sendCustomerChatMessageSchema,
 } from './chat.schema.js';
 
 const orgProjectParams = z.object({
@@ -41,9 +42,12 @@ const registerPortalChatDocs = (
     basePath: string; // e.g. '/customer/orgs/{orgId}' or '/platform/organizations/{orgId}'
     sendTypeNote: string;
     authNote: string;
+    // The send body schema for this portal — customer has its own (narrower `type`, required
+    // counterpartyOrgId); vendor/platform share the base schema.
+    sendBody: Parameters<typeof jsonBody>[0];
   },
 ): void => {
-  const { portal, basePath, sendTypeNote, authNote } = opts;
+  const { portal, basePath, sendTypeNote, authNote, sendBody } = opts;
 
   registry.registerPath({
     method: 'get',
@@ -111,7 +115,7 @@ const registerPortalChatDocs = (
     summary: `Send a message (${portal})`,
     description: `${SEND_NOTE} ${sendTypeNote}`,
     security: [{ bearerAuth: [] }],
-    request: { params: orgProjectParams, body: jsonBody(sendChatMessageSchema) },
+    request: { params: orgProjectParams, body: jsonBody(sendBody) },
     responses: {
       201: jsonResponse('The created message', chatMessageSchema),
       400: errorResponse(
@@ -159,6 +163,7 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
       "`type` is 'vendor' (counterpartyOrgId required) or 'platform' (counterpartyOrgId " +
       'required, validated as a real platform org).',
     authNote: 'Requires the caller to own the project.',
+    sendBody: sendCustomerChatMessageSchema,
   });
 
   registerPortalChatDocs(registry, {
@@ -168,6 +173,7 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
       "`type` is 'customer' (no counterpartyOrgId needed — a project has exactly one owner) or " +
       "'platform' (counterpartyOrgId required).",
     authNote: 'Requires the project to have been RFQ-shared with this vendor.',
+    sendBody: sendChatMessageSchema,
   });
 
   registerPortalChatDocs(registry, {
@@ -179,5 +185,6 @@ export const registerChatDocs = (registry: OpenAPIRegistry): void => {
       'this tree (400 CHAT_PLATFORM_ATTACHMENT_UNSUPPORTED) — see the TODO in chat.service.ts.',
     authNote:
       "`:orgId` is the project's owner, proven by loadTargetOrg, not a counterparty.",
+    sendBody: sendChatMessageSchema,
   });
 };

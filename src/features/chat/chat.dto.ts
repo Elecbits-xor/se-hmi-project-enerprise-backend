@@ -78,6 +78,7 @@ export const toChatThreadSummary = (
   counterparty: counterpartyOf(thread, side),
   writable,
   unreadCount: thread.unreadCount,
+  createdAt: thread.createdAt.toISOString(),
   updatedAt: thread.updatedAt.toISOString(),
 });
 

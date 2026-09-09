@@ -49,6 +49,31 @@ export const sendChatMessageSchema = z
 export type SendChatMessageInput = z.infer<typeof sendChatMessageSchema>;
 
 /**
+ * Customer-tree send. On this face the counterparty is always another org the customer must name
+ * — an invited `vendor` or `platform` — so `type` is narrowed to those two and `counterpartyOrgId`
+ * is REQUIRED (unlike the shared schema above, whose optionality serves the vendor/platform trees
+ * where the counterparty can be the single project owner). This makes "missing/other-portal target"
+ * a clean 400 at the boundary; the service still re-checks (its guards defend every portal).
+ */
+export const sendCustomerChatMessageSchema = z
+  .object({
+    type: z.enum(['vendor', 'platform']),
+    counterpartyOrgId: z.string().uuid(),
+    body: z.string().trim().min(1).max(MAX_BODY_LENGTH).optional(),
+    attachmentKeys: z
+      .array(z.string().trim().min(1))
+      .max(MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional(),
+  })
+  .strict()
+  .refine((v) => !!v.body || (v.attachmentKeys && v.attachmentKeys.length > 0), {
+    message: 'A message must have text or an attachment',
+    path: ['body'],
+  })
+  .openapi('SendCustomerChatMessage');
+export type SendCustomerChatMessageInput = z.infer<typeof sendCustomerChatMessageSchema>;
+
+/**
  * List query for a thread's history. Defaults to OLDEST-first, unlike the other list endpoints
  * in this codebase — a conversation reads downward, so `asc` is the natural page-one view.
  */
@@ -131,6 +156,7 @@ export const chatThreadSummarySchema = z
     counterparty: chatCounterpartySchema,
     writable: z.boolean(),
     unreadCount: z.number().int(),
+    createdAt: z.string(),
     updatedAt: z.string(),
   })
   .openapi('ChatThreadSummary');
