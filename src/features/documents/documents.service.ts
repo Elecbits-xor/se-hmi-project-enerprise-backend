@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { DbClient } from '../../db/client.js';
 import { presignGetUrl } from '../../shared/s3.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { createDocumentAccess } from './documents.access.js';
@@ -256,6 +257,57 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
   };
 
   /**
+   * Share one chat message's attachments onto the thread's project, inside the transaction that
+   * is writing the message itself.
+   *
+   * Chat is the only caller, and it arrives with a proof the share routes do not have: every id
+   * here came through `resolveAttachment`, which required the chat-attachment key prefix AND a
+   * `findByKey(senderOrg, senderFace, key)` hit. Ownership is therefore already established,
+   * which is why this skips the `requireDocumentOwner` that `shareDocument` runs. It stays safe
+   * even if a later caller forgets that precondition: `document_shares_document_fk` pairs
+   * (document_id, shared_by_org_id), so the database itself refuses a share of a file the sharer
+   * does not own.
+   *
+   * What it does NOT skip is `prepareShare`. The audience must still be legal for this project,
+   * and that check is the whole anti-leak guarantee — it is what stops a vendor's attachment
+   * reaching anyone but the customer. If it throws, the caller's transaction rolls back and the
+   * message is not sent either, which is the right outcome: a message whose attachment nobody
+   * can reach is worse than a failed send.
+   *
+   * `tx` is required rather than optional. The shares and the message they belong to land
+   * together or not at all — a file appearing in a file room with no message that sent it would
+   * be unexplainable from the UI.
+   */
+  const shareFromChat = async (
+    actor: ShareActor,
+    input: {
+      documentIds: readonly string[];
+      projectId: string;
+      audienceOrgIds: readonly string[];
+      note?: string | null;
+    },
+    tx: DbClient,
+  ): Promise<void> => {
+    if (input.documentIds.length === 0) return;
+    const { audiences } = await access.prepareShare(
+      actor,
+      input.projectId,
+      input.audienceOrgIds,
+    );
+    await repo.createShares(
+      {
+        documentIds: input.documentIds,
+        sharedByOrgId: actor.orgId,
+        projectId: input.projectId,
+        sharedByMembershipId: actor.membershipId,
+        note: input.note ?? null,
+        audiences,
+      },
+      tx,
+    );
+  };
+
+  /**
    * Withdraw one grant. Scoped to the org that GRANTED it, so a recipient cannot delete its
    * own access away and no org can revoke another's. The file is untouched — it stays in its
    * owner's library, which is why the share is a row of its own and not a column.
@@ -291,6 +343,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     listDocuments,
     getDocument,
     shareDocument,
+    shareFromChat,
     revokeShare,
     listDocumentShares,
   };

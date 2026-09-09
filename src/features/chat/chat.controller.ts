@@ -3,6 +3,7 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createIdentityRepository } from '../auth/identity.repository.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
+import { createDocumentsService } from '../documents/documents.service.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
@@ -12,16 +13,22 @@ import { createChatService } from './chat.service.js';
 import type { ChatSide } from './chat.types.js';
 
 /** Composition root: wire the chat service with its request-scoped repositories — the documents
- *  repo (proving an attachment belongs to its sender), the projects repo (ownership checks), the
- *  identity repo (validating a claimed platform org), and the RFQ gate (vendor-involving checks). */
-const service = (req: Request) =>
-  createChatService({
+ *  repo (proving an attachment belongs to its sender), the documents service (placing those
+ *  attachments on the project), the projects repo (ownership checks), the identity repo
+ *  (validating a claimed platform org), and the RFQ gate (vendor-involving checks). */
+const service = (req: Request) => {
+  // One repo instance, handed to both: the service's share gate reads the same rows the
+  // attachment lookup does, and two would only be two pools of the same thing.
+  const documents = createDocumentsRepository(req.db);
+  return createChatService({
     repo: createChatRepository(req.db),
-    documents: createDocumentsRepository(req.db),
+    documents,
+    documentSharing: createDocumentsService({ repo: documents }),
     projects: createProjectsRepository(req.db),
     identity: createIdentityRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
   });
+};
 
 /** The project id from the path, validated — a non-uuid would reach Postgres as a cast error
  *  rather than a clean 400. Every chat route is project-scoped, so every handler needs this. */
