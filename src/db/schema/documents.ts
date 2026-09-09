@@ -104,9 +104,9 @@ export const documents = pgTable(
  * the customer's project was rejected by the database. That was the right guarantee while a
  * project's files were the customer's alone. It stopped being right once an RFQ-shared
  * vendor and platform staff needed to put files on a project too. Chat hit the same wall
- * first and worked around it per-feature, storing attachments with `project_id = NULL` and
- * reaching them through `chat_messages.attachment_id`; this table is that workaround made
- * general, so the next feature does not invent a third answer.
+ * first and worked around it per-feature, leaving its attachments attached to no project at
+ * all and reaching them through `chat_messages.attachment_document_ids`; this table is that
+ * workaround made general, so the next feature does not invent a third answer.
  *
  * The audience is part of the KEY, not a flag on the file. One row grants one org one view.
  * That is what makes a competing vendor's attachment unreachable rather than merely
