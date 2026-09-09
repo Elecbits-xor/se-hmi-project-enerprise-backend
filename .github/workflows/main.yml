@@ -1,4 +1,4 @@
-name: Staging CI/CD
+name: Main Branch CI/CD
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
 # deployment is never cancelled: killing the job between "old container removed"
 # and "new container healthy" would strand staging half-deployed.
 concurrency:
-  group: staging-deploy
+  group: main-deploy
   cancel-in-progress: false
 
 permissions:
