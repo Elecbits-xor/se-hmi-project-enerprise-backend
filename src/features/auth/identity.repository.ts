@@ -59,6 +59,22 @@ export const createIdentityRepository = (db: DbClient) => ({
       .limit(1);
     return rows[0];
   },
+
+  /**
+   * Does THIS org hold a platform-portal membership? The counterpart of `findPlatformMembership`
+   * above: that resolves platform access FROM a caller's own membership; this validates an
+   * ARBITRARY org id a caller named (a customer, addressing a `platform_customer` chat thread by
+   * org id) before treating it as the platform side of anything. Index-backed by
+   * `idx_memberships_org_portal`.
+   */
+  hasPlatformMembership: async (orgId: string): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(and(eq(memberships.orgId, orgId), eq(memberships.portalType, 'platform')))
+      .limit(1);
+    return rows.length > 0;
+  },
 });
 
 export type IdentityRepository = ReturnType<typeof createIdentityRepository>;

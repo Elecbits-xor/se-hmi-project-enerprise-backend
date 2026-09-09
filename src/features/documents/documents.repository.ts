@@ -209,6 +209,38 @@ export const createDocumentsRepository = (db: DbClient) => ({
   },
 
   /**
+   * One document by its S3 KEY, scoped to org AND face — the read counterpart of
+   * `deleteByKeys` below, and the same predicate for the same reason.
+   *
+   * Exists because a caller that just uploaded a file holds its key, not its id (the upload
+   * response returns `{ filename, key, location }`), and something has to turn that key back
+   * into a row before it can be referenced elsewhere. Scoping by (org, face) is what makes it
+   * a proof of ownership rather than a lookup: a key naming another org's file — or the other
+   * face of the caller's own org — reads as absent, so the caller learns nothing about it.
+   *
+   * Unenriched on purpose: this answers "is this mine, and what is it?", not "show it to a
+   * user". The read paths above stay the way to fetch a document for display.
+   */
+  findByKey: async (
+    orgId: string,
+    portalType: PortalType,
+    filekey: string,
+  ): Promise<DocumentInsertRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(documents)
+      .where(
+        and(
+          eq(documents.filekey, filekey),
+          eq(documents.orgId, orgId),
+          eq(documents.portalType, portalType),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
    * Delete rows for the given S3 keys, scoped to the org. Mirrors the typed file tables'
    * `deleteByKeys`, and is what keeps this table in step when a BOM or Gerber is removed
    * through the generic upload route.
