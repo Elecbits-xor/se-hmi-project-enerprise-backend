@@ -98,11 +98,21 @@ export const createChatService = (deps: {
    *  reduce to the same vendor check either way. */
   const writabilityForThread = async (thread: ChatThreadRow): Promise<boolean> => {
     if (thread.threadKind === 'platform_customer') return true;
-    const { writable } = await rfq.resolveSharedVendorRead(
-      thread.projectId,
-      thread.vendorOrgId!,
-    );
-    return writable;
+    try {
+      const { writable } = await rfq.resolveSharedVendorRead(
+        thread.projectId,
+        thread.vendorOrgId!,
+      );
+      return writable;
+    } catch (err) {
+      // `resolveSharedVendorRead` 404s when the RFQ share is GONE (recipient row deleted), which is
+      // correct where it gates access — but here we only want the flag. A thread that outlived its
+      // share is simply not writable; swallow ONLY that 404 (rethrow everything else, so a real
+      // failure still surfaces as a 500 instead of a silently-disabled reply box) so one dead
+      // thread can't error the whole thread list.
+      if (createError.isHttpError(err) && err.status === 404) return false;
+      throw err;
+    }
   };
 
   /**
@@ -131,17 +141,22 @@ export const createChatService = (deps: {
 
   /**
    * The one place `:threadId`-addressed endpoints (message history, mark-read) prove the caller
-   * belongs to a thread. Fetches it, then checks the ONE org column `side` corresponds to against
-   * `side.orgId` — a mismatch (including a column that's null for this thread's kind, e.g. a
-   * customer probing a `platform_vendor` thread) 404s identically to a thread that doesn't exist,
-   * so this can't be used to enumerate other orgs' threads.
+   * belongs to a thread. Fetches it, then checks two things — both 404ing identically to a thread
+   * that doesn't exist, so neither can be used to enumerate anything:
+   *   - the thread hangs off the `projectId` in the path (the route is project-scoped, so a
+   *     thread reached under the wrong project's URL is treated as not found — a caller can't use
+   *     one of their projects' URLs to read a thread that belongs to another of their projects);
+   *   - the ONE org column `side` corresponds to matches `side.orgId` (including a column that's
+   *     null for this thread's kind, e.g. a customer probing a `platform_vendor` thread).
    */
   const assertThreadAccessible = async (
     side: ChatSide,
+    projectId: string,
     threadId: string,
   ): Promise<ChatThreadRow> => {
     const thread = await repo.findById(threadId);
     if (!thread) throw createError(404, 'Thread not found');
+    if (thread.projectId !== projectId) throw createError(404, 'Thread not found');
     const mine =
       side.kind === 'customer'
         ? thread.customerOrgId
@@ -210,15 +225,19 @@ export const createChatService = (deps: {
     return doc.id;
   };
 
-  /** Every claimed key, resolved in parallel — same per-key checks as `resolveAttachment`, just
-   *  looped. Order is preserved, matching send order through to `repo.appendMessage`. */
+  /** Every claimed key, deduped then resolved in parallel — same per-key checks as
+   *  `resolveAttachment`, just looped. Deduped first (a client repeating a key must not attach the
+   *  same file twice), keeping first-occurrence order, which the `Set` preserves; that order flows
+   *  through to `repo.appendMessage` as send order. */
   const resolveAttachments = (
     senderOrgId: string,
     senderPortalType: PortalType,
     attachmentKeys: string[],
   ): Promise<string[]> =>
     Promise.all(
-      attachmentKeys.map((key) => resolveAttachment(senderOrgId, senderPortalType, key)),
+      [...new Set(attachmentKeys)].map((key) =>
+        resolveAttachment(senderOrgId, senderPortalType, key),
+      ),
     );
 
   /** Mint a short-lived download URL for each of a message's attachments, in parallel. Signing is
@@ -286,10 +305,11 @@ export const createChatService = (deps: {
 
   const getMessages = async (
     side: ChatSide,
+    projectId: string,
     threadId: string,
     query: ChatListQuery,
   ): Promise<ChatMessageList> => {
-    const thread = await assertThreadAccessible(side, threadId);
+    const thread = await assertThreadAccessible(side, projectId, threadId);
     const [writable, { rows, total }] = await Promise.all([
       writabilityForThread(thread),
       repo.listMessages(threadId, query),
@@ -303,10 +323,11 @@ export const createChatService = (deps: {
 
   const markRead = async (
     side: ChatSide,
+    projectId: string,
     threadId: string,
     membershipId: string,
   ): Promise<void> => {
-    await assertThreadAccessible(side, threadId);
+    await assertThreadAccessible(side, projectId, threadId);
     await repo.markRead(threadId, membershipId);
   };
 

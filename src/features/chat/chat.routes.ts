@@ -4,7 +4,7 @@ import { loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { chatController } from './chat.controller.js';
-import { chatListQuerySchema, sendChatMessageSchema } from './chat.schema.js';
+import { chatListQuerySchema, sendCustomerChatMessageSchema } from './chat.schema.js';
 
 /**
  * Chat routes for the CUSTOMER portal — mounted at
@@ -46,7 +46,7 @@ customerChatRoutes.get(
 customerChatRoutes.post('/threads/:threadId/read', chatController.markRead);
 customerChatRoutes.post(
   '/messages',
-  validateBody(sendChatMessageSchema),
+  validateBody(sendCustomerChatMessageSchema),
   chatController.sendAsCustomer,
 );
 customerChatRoutes.get('/unread-count', chatController.unreadCount);
