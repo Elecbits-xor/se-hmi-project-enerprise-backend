@@ -4,7 +4,6 @@ import type { ProjectType } from "../../shared/constants/constants.js";
 import { createAssemblyRepository } from "../assembly/assembly.repository.js";
 import { createAssemblyService } from "../assembly/assembly.service.js";
 import { createBoxBuildRepository } from "../boxbuild/boxbuild.repository.js";
-import type { CreateBoxBuildProjectInput } from "../boxbuild/boxbuild.schema.js";
 import { createBoxBuildService } from "../boxbuild/boxbuild.service.js";
 import { createComponentSourcingRepository } from "../component-sourcing/component-sourcing.repository.js";
 import { createQuoteRepository } from "../component-sourcing/component-sourcing.quote.repository.js";
@@ -81,20 +80,13 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       const service = createBoxBuildService({
         repo: createBoxBuildRepository(db),
       });
-      return async (orgId, id) => {
-        const row = await service.getProject(orgId, id);
-        return {
-          type: "boxbuild" as const,
-          project: {
-            ...row,
-            production:
-              row.production as CreateBoxBuildProjectInput["production"],
-            createdAt: row.createdAt.toISOString(),
-            updatedAt: row.updatedAt.toISOString(),
-            ndaRequired: Boolean(row.ndaRequired),
-          },
-        };
-      };
+      // No row -> response mapping here any more: the service returns the DTO, built in
+      // boxbuild.dto.ts. This used to narrow the jsonb columns and stringify the dates
+      // inline, which meant the detail read and GET /boxbuild/projects/:id could drift.
+      return async (orgId, id) => ({
+        type: "boxbuild" as const,
+        project: await service.getProject(orgId, id),
+      });
     },
   };
 

@@ -1,1 +1,17 @@
-export { boxbuildRoutes } from "./boxbuild.routes.js";
+export { boxbuildRoutes } from './boxbuild.routes.js';
+export {
+  BOXBUILD_BOARD_SECTIONS,
+  BOXBUILD_PROJECT_SECTIONS,
+  BOXBUILD_SECTIONS,
+  sectionScope,
+} from './boxbuild-sections/index.js';
+export type {
+  BoxBuildSectionKey,
+  BoxBuildSectionScope,
+} from './boxbuild-sections/index.js';
+export type {
+  BoxBuildFirmwareBoards,
+  BoxBuildProject,
+  BoxBuildSection,
+  BoxBuildSectionList,
+} from './boxbuild.schema.js';

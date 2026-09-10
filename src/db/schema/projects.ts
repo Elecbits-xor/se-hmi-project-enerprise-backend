@@ -306,6 +306,25 @@ export const boxbuildProjects = pgTable(
     phone: text("phone"),
     email: text("email"),
     ndaRequired: jsonb("nda_required").notNull().default(false),
+    // Where the project sits in the requirement gathering flow. Only two states today
+    // (see BOX_BUILD_PHASES); text + Zod so a third costs no migration.
+    phase: text("phase").notNull().default("PROJECT_CREATED"),
+    requirementsSubmittedAt: timestamp("requirements_submitted_at", {
+      withTimezone: true,
+    }),
+    // The boards the customer opted into firmware for. A small ordered set of ints owned
+    // entirely by this row, with no attributes of its own, so a join table would be pure
+    // ceremony — the same trade chat_messages.attachment_document_ids makes.
+    //
+    // NOT NULL with an empty default: `[]` means "no board needs firmware", which is a real
+    // and valid answer for a product of passive boards. It differs from "not yet decided"
+    // only in ways `phase` already tells the UI, so a nullable column would buy a third
+    // state nobody can act on. Membership in 1..boards_count is a service rule — no CHECK
+    // can compare an array element against another column of the same row.
+    firmwareBoardIndexes: integer("firmware_board_indexes")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::integer[]`),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

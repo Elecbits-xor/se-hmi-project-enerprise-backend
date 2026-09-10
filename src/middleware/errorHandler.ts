@@ -16,6 +16,12 @@ import { logger } from '../config/logger.js';
  *
  * Response shape (stable contract for clients):
  *   { "error": { "message": string, "code": string }, "requestId": string }
+ *
+ * A 4xx built with a `details` property carries it through as `error.details`. Some
+ * rejections are lists, not sentences — "these six sections are still missing" — and a
+ * client that has to regex the message to act on one is a client that will get it wrong.
+ * Additive: an error without `details` produces exactly the body it always did, and 5xx
+ * never carries it, for the same reason its message is withheld.
  */
 
 const FALLBACK_STATUS = 500;
@@ -36,6 +42,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   const expose = http ? err.expose : false;
   const code = errorCode(err, http, statusCode);
   const message = expose && err instanceof Error ? err.message : statusText(statusCode);
+  const details = expose ? (err as { details?: unknown }).details : undefined;
 
   // One structured log line with the full error (stack included). 5xx is an
   // `error`; client mistakes (4xx) are `warn` so they don't page anyone.
@@ -45,7 +52,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   else log.warn(fields, 'request rejected');
 
   res.status(statusCode).json({
-    error: { message, code },
+    error: details === undefined ? { message, code } : { message, code, details },
     requestId: req.id,
   });
 };

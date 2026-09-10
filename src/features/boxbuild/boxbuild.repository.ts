@@ -1,13 +1,69 @@
-import { and, eq } from "drizzle-orm";
-import type { DbClient } from "../../db/client.js";
-import { boxbuildProjects, projects } from "../../db/schema/index.js";
+import { and, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import { boxbuildProjects, boxbuildSections, projects } from '../../db/schema/index.js';
+import { BOXBUILD_SECTIONS, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 
 export type BoxBuildProjectRow = typeof boxbuildProjects.$inferSelect;
 
 export type NewBoxBuildProject = Omit<
   typeof boxbuildProjects.$inferInsert,
-  "id"
+  'id' | 'phase' | 'requirementsSubmittedAt' | 'firmwareBoardIndexes'
 >;
+
+export type BoxBuildSectionRow = typeof boxbuildSections.$inferSelect;
+
+/** Everything one save needs to write. `boardIndex` is null for a project-scoped section. */
+export interface SaveSectionValues {
+  projectId: string;
+  orgId: string;
+  section: BoxBuildSectionKey;
+  boardIndex: number | null;
+  handledBy: string;
+  data: unknown;
+  membershipId: string;
+}
+
+/**
+ * Which of the two partial unique indexes an upsert must name.
+ *
+ * Postgres requires the inserting statement to repeat the SAME predicate as the partial
+ * index it targets. Get it wrong and the insert either matches no index and 23505s, or
+ * silently fails to upsert — the identical trap chat.repository.ts documents for its three
+ * per-kind thread indexes. Here the predicate is simply whether the row is about a board.
+ */
+const sectionConflictTarget = (boardIndex: number | null) =>
+  boardIndex === null
+    ? {
+        target: [boxbuildSections.projectId, boxbuildSections.section],
+        targetWhere: sql`${boxbuildSections.boardIndex} IS NULL`,
+      }
+    : {
+        target: [
+          boxbuildSections.projectId,
+          boxbuildSections.section,
+          boxbuildSections.boardIndex,
+        ],
+        targetWhere: sql`${boxbuildSections.boardIndex} IS NOT NULL`,
+      };
+
+/**
+ * The form's own order: the eight sections as the accordion presents them, then by board
+ * within a section, project-level rows first.
+ *
+ * Sorted here rather than in SQL because the canonical order is the TS tuple in
+ * boxbuild-sections/index.ts, and reproducing it as a SQL `CASE` or an `array_position`
+ * literal would be a second copy that drifts the day a section is added. The set is one
+ * project's worth — at most eight sections across four boards — so there is nothing to
+ * gain from making the database do it.
+ */
+const inFormOrder = (rows: BoxBuildSectionRow[]): BoxBuildSectionRow[] =>
+  [...rows].sort((a, b) => {
+    const bySection =
+      BOXBUILD_SECTIONS.indexOf(a.section as BoxBuildSectionKey) -
+      BOXBUILD_SECTIONS.indexOf(b.section as BoxBuildSectionKey);
+    if (bySection !== 0) return bySection;
+    return (a.boardIndex ?? 0) - (b.boardIndex ?? 0);
+  });
 
 export const createBoxBuildRepository = (db: DbClient) => ({
   create: async (values: NewBoxBuildProject): Promise<BoxBuildProjectRow> =>
@@ -16,7 +72,7 @@ export const createBoxBuildRepository = (db: DbClient) => ({
         .insert(projects)
         .values({
           orgId: values.orgId,
-          type: "boxbuild",
+          type: 'boxbuild',
           createdByMembershipId: values.createdByMembershipId,
         })
         .returning({ id: projects.id });
@@ -36,12 +92,186 @@ export const createBoxBuildRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select()
       .from(boxbuildProjects)
+      .where(and(eq(boxbuildProjects.id, id), eq(boxbuildProjects.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Every saved section of one project, both scopes, in the form's own order. */
+  listSections: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<BoxBuildSectionRow[]> => {
+    const rows = await db.orm
+      .select()
+      .from(boxbuildSections)
       .where(
-        and(eq(boxbuildProjects.id, id), eq(boxbuildProjects.orgId, orgId)),
+        and(eq(boxbuildSections.projectId, projectId), eq(boxbuildSections.orgId, orgId)),
+      );
+    return inFormOrder(rows);
+  },
+
+  findSection: async (
+    orgId: string,
+    projectId: string,
+    section: BoxBuildSectionKey,
+    boardIndex: number | null,
+  ): Promise<BoxBuildSectionRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(boxbuildSections)
+      .where(
+        and(
+          eq(boxbuildSections.projectId, projectId),
+          eq(boxbuildSections.orgId, orgId),
+          eq(boxbuildSections.section, section),
+          boardIndex === null
+            ? isNull(boxbuildSections.boardIndex)
+            : eq(boxbuildSections.boardIndex, boardIndex),
+        ),
       )
       .limit(1);
     return rows[0];
   },
+
+  /**
+   * Insert or overwrite one section. `version` is bumped from the stored value rather
+   * than from anything the caller sends, so two concurrent saves cannot both write
+   * version 2 — the second reads the first's committed row inside the same statement.
+   *
+   * `status` is deliberately left alone on conflict: a reviewer may have moved this
+   * section to `changes_requested`, and resetting it to `draft` because the customer
+   * re-saved would erase the very state that asked them to.
+   */
+  upsertSection: async (values: SaveSectionValues): Promise<BoxBuildSectionRow> => {
+    const { target, targetWhere } = sectionConflictTarget(values.boardIndex);
+    const [row] = await db.orm
+      .insert(boxbuildSections)
+      .values({
+        projectId: values.projectId,
+        orgId: values.orgId,
+        section: values.section,
+        boardIndex: values.boardIndex,
+        handledBy: values.handledBy,
+        data: values.data,
+        updatedByMembershipId: values.membershipId,
+      })
+      .onConflictDoUpdate({
+        target,
+        targetWhere,
+        set: {
+          handledBy: values.handledBy,
+          // Replaced, never merged: a section is one form, and merging would leave a
+          // field the customer just cleared standing at its old value.
+          data: values.data,
+          version: sql`${boxbuildSections.version} + 1`,
+          updatedByMembershipId: values.membershipId,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  },
+
+  /**
+   * Replace the firmware board selection, dropping the sections it orphans in the SAME
+   * transaction.
+   *
+   * Deleting is the deliberate half. A firmware section for a deselected board is a row
+   * submission neither requires nor accepts, that no endpoint can reach (saving it now
+   * 409s) and that no read would ever show as required — leaving it would strand the
+   * customer's work somewhere only a DBA could find it. Returning the indexes is what
+   * lets the UI say so out loud instead of the rows just vanishing.
+   */
+  replaceFirmwareSelection: async (
+    orgId: string,
+    projectId: string,
+    boardIndexes: number[],
+  ): Promise<{ project: BoxBuildProjectRow; deletedBoardIndexes: number[] }> =>
+    db.transaction(async (tx) => {
+      const deleted = await tx.orm
+        .delete(boxbuildSections)
+        .where(
+          and(
+            eq(boxbuildSections.projectId, projectId),
+            eq(boxbuildSections.orgId, orgId),
+            eq(boxbuildSections.section, 'firmware'),
+            isNotNull(boxbuildSections.boardIndex),
+            // An empty selection deselects every board, so there is nothing to exclude —
+            // and `notInArray` with an empty list would build a `NOT IN ()` that no
+            // Postgres will parse.
+            boardIndexes.length > 0
+              ? notInArray(boxbuildSections.boardIndex, boardIndexes)
+              : undefined,
+          ),
+        )
+        .returning({ boardIndex: boxbuildSections.boardIndex });
+
+      const [project] = await tx.orm
+        .update(boxbuildProjects)
+        .set({ firmwareBoardIndexes: boardIndexes, updatedAt: new Date() })
+        .where(and(eq(boxbuildProjects.id, projectId), eq(boxbuildProjects.orgId, orgId)))
+        .returning();
+
+      return {
+        project,
+        deletedBoardIndexes: deleted
+          .map((row) => row.boardIndex)
+          .filter((index): index is number => index !== null)
+          .sort((a, b) => a - b),
+      };
+    }),
+
+  /**
+   * Close the requirement gathering phase: stamp the project and hand every draft section
+   * over to review, in one transaction.
+   *
+   * The project update carries `phase = 'PROJECT_CREATED'` in its predicate, so a second
+   * submit racing the first updates no rows and comes back undefined — the caller turns
+   * that into the same 409 its own up-front check would have. Without it both requests
+   * would pass that check and both would write.
+   */
+  submitRequirements: async (
+    orgId: string,
+    projectId: string,
+    ndaRequired: boolean,
+  ): Promise<BoxBuildProjectRow | undefined> =>
+    db.transaction(async (tx) => {
+      const now = new Date();
+      const [project] = await tx.orm
+        .update(boxbuildProjects)
+        .set({
+          phase: 'REQUIREMENTS_SUBMITTED',
+          requirementsSubmittedAt: now,
+          ndaRequired,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(boxbuildProjects.id, projectId),
+            eq(boxbuildProjects.orgId, orgId),
+            eq(boxbuildProjects.phase, 'PROJECT_CREATED'),
+          ),
+        )
+        .returning();
+
+      if (!project) return undefined;
+
+      // Only the drafts: a section a reviewer already moved on keeps the state they put
+      // it in, rather than being dragged back to `submitted` by an unrelated event.
+      await tx.orm
+        .update(boxbuildSections)
+        .set({ status: 'submitted', updatedAt: now })
+        .where(
+          and(
+            eq(boxbuildSections.projectId, projectId),
+            eq(boxbuildSections.orgId, orgId),
+            eq(boxbuildSections.status, 'draft'),
+          ),
+        );
+
+      return project;
+    }),
 });
 
 export type BoxBuildRepository = ReturnType<typeof createBoxBuildRepository>;

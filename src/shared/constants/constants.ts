@@ -191,6 +191,47 @@ export const BOX_BUILD_INDUSTRIES = [
 ] as const;
 export type BoxBuildIndustry = (typeof BOX_BUILD_INDUSTRIES)[number];
 
+/**
+ * The hard ceiling on distinct PCBs in one box build product. Lives here because two
+ * layers must agree on it: `createBoxBuildProjectSchema` bounds `boardsCount` at the
+ * boundary, and `boxbuild_sections` carries it as a row-level CHECK on `board_index`.
+ * The real per-project bound is `<= boards_count`, which no CHECK can express — the
+ * service enforces that; this is only the backstop against an obviously bogus index.
+ */
+export const MAX_BOX_BUILD_BOARDS = 4;
+
+/**
+ * Where a box build project sits in its lifecycle. Only the two states the requirement
+ * gathering form needs today: everything after the quote is generated is out of scope,
+ * and lives past the point this column stops being written.
+ */
+export const BOX_BUILD_PHASES = ["PROJECT_CREATED", "REQUIREMENTS_SUBMITTED"] as const;
+export type BoxBuildPhase = (typeof BOX_BUILD_PHASES)[number];
+
+/**
+ * Review state of ONE saved requirement section. The customer owns the first two; the
+ * rest are set by the reviewer once box build grows a platform face. Text + Zod rather
+ * than a pgEnum for the reason `documents.kind` is: the set is still being discovered
+ * and a new value must not cost a migration.
+ */
+export const BOX_BUILD_SECTION_STATUSES = [
+  "draft",
+  "submitted",
+  "under_review",
+  "approved",
+  "changes_requested",
+] as const;
+export type BoxBuildSectionStatus = (typeof BOX_BUILD_SECTION_STATUSES)[number];
+
+/**
+ * Who executes a stage — the "By Elecbits / By Customer" toggle on every stage form.
+ * 'hybrid' is a third real state, not a rounding of the other two: Component Sourcing
+ * splits one BOM into an Elecbits-procured half and a customer-supplied half, and each
+ * half carries its own alternates policy. Only that stage offers it today.
+ */
+export const BOX_BUILD_HANDLED_BY = ["elecbits", "customer", "hybrid"] as const;
+export type BoxBuildHandledBy = (typeof BOX_BUILD_HANDLED_BY)[number];
+
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
 // on assembly_projects (or in a text column whose value set isn't settled yet), so

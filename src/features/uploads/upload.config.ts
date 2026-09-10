@@ -121,6 +121,60 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 10 * 1024 * 1024, // 10MB
     keyPrefix: 'chat-attachments',
   },
+
+  /**
+   * An attachment on a Box Build requirement gathering section — the Gerber archive, the
+   * BOM, the enclosure STEP file, the firmware binary, the test plan.
+   *
+   * Store-only, like the two above: deliberately NO handler in upload.registry.ts. The
+   * `documents` row every upload writes IS the record, and the section payload points at
+   * it by `documentId`. Nothing here opens the file; the Gerber analyser that reads one
+   * is a separate, optional autofill step in the frontend.
+   *
+   * Its own type rather than reusing `document`, for the reason `chat-attachment` is its
+   * own: only `document` reads a caller-supplied `projectId` (see upload.controller.ts),
+   * and a box build attachment is uploaded from a half-filled form BEFORE the section
+   * naming it is saved. Leaving it unattached is correct — the section payload is what
+   * ties it to the project, and it is written after. `kind` therefore reads
+   * 'boxbuild-attachment' on the row, which is also what the document list filters on.
+   *
+   * The extension list is the union of what the eight stages accept: engineering
+   * archives and drawings (.zip, .step/.stp, .stl, .dxf), spreadsheets (BOM, pick & place,
+   * impedance tables), documents and images (SOPs, artwork, reference photos), and
+   * firmware images (.hex, .bin). Wider than `document` because the CAD and firmware
+   * formats have no home there.
+   */
+  'boxbuild-attachment': {
+    extensions: [
+      '.zip',
+      '.pdf',
+      '.step',
+      '.stp',
+      '.stl',
+      '.dxf',
+      '.xlsx',
+      '.csv',
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.webp',
+      '.hex',
+      '.bin',
+      '.txt',
+      '.doc',
+      '.docx',
+    ],
+    // Left open for the reason the two neighbours above leave it open: CAD and firmware
+    // formats have no registered content type at all, so browsers send
+    // application/octet-stream for most of this list. The extensions narrow the type.
+    mimeTypes: [],
+    // Larger than a chat attachment and than the general document: a multi-layer Gerber
+    // package or a 3D assembly STEP file is routinely tens of megabytes. Matched to the
+    // `gerber` type's cap, since that is the biggest thing that arrives here. Nothing
+    // opens the file, so this only bounds what is held in memory on the way to S3.
+    maxBytes: 100 * 1024 * 1024,
+    keyPrefix: 'boxbuild-attachments',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;
