@@ -47,7 +47,10 @@ function dbCredentials(): Config["dbCredentials"] {
 
 export default defineConfig({
   schema: "./src/db/schema/index.ts",
-  out: "./drizzle",
+  // MUST match the folder src/scripts/migrate.ts applies from (`./migrations`).
+  // Pointing these at different directories silently breaks the pipeline: generate
+  // writes here, migrate reads there, and the new migration is never applied.
+  out: "./migrations",
   dialect: "postgresql",
   dbCredentials: dbCredentials(),
 });

@@ -477,6 +477,13 @@
       "when": 1788703426732,
       "tag": "0067_chat-message-multiple-attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1789040158284,
+      "tag": "0068_add-boxbuild-projects",
+      "breakpoints": true
     }
   ]
 }

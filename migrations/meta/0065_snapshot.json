@@ -172,12 +172,8 @@
           "name": "addresses_org_id_organizations_id_fk",
           "tableFrom": "addresses",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -343,12 +339,8 @@
           "name": "billing_profiles_org_id_organizations_id_fk",
           "tableFrom": "billing_profiles",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -488,12 +480,8 @@
           "name": "assembly_quote_offers_assembly_quote_id_assembly_quotes_id_fk",
           "tableFrom": "assembly_quote_offers",
           "tableTo": "assembly_quotes",
-          "columnsFrom": [
-            "assembly_quote_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["assembly_quote_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -501,12 +489,8 @@
           "name": "assembly_quote_offers_quoted_by_org_id_organizations_id_fk",
           "tableFrom": "assembly_quote_offers",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "quoted_by_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quoted_by_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -514,12 +498,8 @@
           "name": "assembly_quote_offers_quoted_by_membership_id_memberships_id_fk",
           "tableFrom": "assembly_quote_offers",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "quoted_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quoted_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -527,14 +507,8 @@
           "name": "assembly_quote_offers_project_fk",
           "tableFrom": "assembly_quote_offers",
           "tableTo": "assembly_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -544,10 +518,7 @@
         "uq_assembly_quote_offer_member": {
           "name": "uq_assembly_quote_offer_member",
           "nullsNotDistinct": false,
-          "columns": [
-            "assembly_quote_id",
-            "quoted_by_membership_id"
-          ]
+          "columns": ["assembly_quote_id", "quoted_by_membership_id"]
         }
       },
       "policies": {},
@@ -638,12 +609,8 @@
           "name": "assembly_quote_org_selections_assembly_quote_id_assembly_quotes_id_fk",
           "tableFrom": "assembly_quote_org_selections",
           "tableTo": "assembly_quotes",
-          "columnsFrom": [
-            "assembly_quote_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["assembly_quote_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -651,12 +618,8 @@
           "name": "assembly_quote_org_selections_quoted_by_org_id_organizations_id_fk",
           "tableFrom": "assembly_quote_org_selections",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "quoted_by_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quoted_by_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -664,12 +627,8 @@
           "name": "assembly_quote_org_selections_selected_by_membership_id_memberships_id_fk",
           "tableFrom": "assembly_quote_org_selections",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "selected_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["selected_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -677,12 +636,8 @@
           "name": "assembly_quote_org_selections_selected_offer_id_assembly_quote_offers_id_fk",
           "tableFrom": "assembly_quote_org_selections",
           "tableTo": "assembly_quote_offers",
-          "columnsFrom": [
-            "selected_offer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["selected_offer_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -690,14 +645,8 @@
           "name": "assembly_quote_org_selections_project_fk",
           "tableFrom": "assembly_quote_org_selections",
           "tableTo": "assembly_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -707,10 +656,7 @@
         "uq_assembly_quote_org_selection": {
           "name": "uq_assembly_quote_org_selection",
           "nullsNotDistinct": false,
-          "columns": [
-            "assembly_quote_id",
-            "quoted_by_org_id"
-          ]
+          "columns": ["assembly_quote_id", "quoted_by_org_id"]
         }
       },
       "policies": {},
@@ -783,12 +729,8 @@
           "name": "assembly_quotes_accepted_org_selection_id_assembly_quote_org_selections_id_fk",
           "tableFrom": "assembly_quotes",
           "tableTo": "assembly_quote_org_selections",
-          "columnsFrom": [
-            "accepted_org_selection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["accepted_org_selection_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -796,14 +738,8 @@
           "name": "assembly_quotes_project_fk",
           "tableFrom": "assembly_quotes",
           "tableTo": "assembly_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -813,9 +749,7 @@
         "uq_assembly_quotes_project": {
           "name": "uq_assembly_quotes_project",
           "nullsNotDistinct": false,
-          "columns": [
-            "project_id"
-          ]
+          "columns": ["project_id"]
         }
       },
       "policies": {},
@@ -944,12 +878,8 @@
           "name": "bom_files_org_id_organizations_id_fk",
           "tableFrom": "bom_files",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -957,12 +887,8 @@
           "name": "bom_files_project_id_projects_id_fk",
           "tableFrom": "bom_files",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -970,12 +896,8 @@
           "name": "bom_files_uploaded_by_membership_id_memberships_id_fk",
           "tableFrom": "bom_files",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "uploaded_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -983,14 +905,8 @@
           "name": "bom_files_document_fk",
           "tableFrom": "bom_files",
           "tableTo": "documents",
-          "columnsFrom": [
-            "id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1000,9 +916,7 @@
         "bom_files_filekey_unique": {
           "name": "bom_files_filekey_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "filekey"
-          ]
+          "columns": ["filekey"]
         }
       },
       "policies": {},
@@ -1092,12 +1006,8 @@
           "name": "chat_messages_thread_id_chat_threads_id_fk",
           "tableFrom": "chat_messages",
           "tableTo": "chat_threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["thread_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1105,12 +1015,8 @@
           "name": "chat_messages_sender_membership_id_memberships_id_fk",
           "tableFrom": "chat_messages",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "sender_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sender_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1118,12 +1024,8 @@
           "name": "chat_messages_sender_org_id_organizations_id_fk",
           "tableFrom": "chat_messages",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "sender_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sender_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1131,12 +1033,8 @@
           "name": "chat_messages_attachment_document_id_documents_id_fk",
           "tableFrom": "chat_messages",
           "tableTo": "documents",
-          "columnsFrom": [
-            "attachment_document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["attachment_document_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1334,12 +1232,8 @@
           "name": "chat_threads_vendor_org_id_organizations_id_fk",
           "tableFrom": "chat_threads",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "vendor_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["vendor_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1347,12 +1241,8 @@
           "name": "chat_threads_platform_org_id_organizations_id_fk",
           "tableFrom": "chat_threads",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "platform_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["platform_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1360,14 +1250,8 @@
           "name": "chat_threads_project_fk",
           "tableFrom": "chat_threads",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id",
-            "customer_org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "customer_org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1567,9 +1451,7 @@
         "components_mpn_key_unique": {
           "name": "components_mpn_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "mpn_key"
-          ]
+          "columns": ["mpn_key"]
         }
       },
       "policies": {},
@@ -1695,12 +1577,8 @@
           "name": "supplier_offers_component_id_components_id_fk",
           "tableFrom": "supplier_offers",
           "tableTo": "components",
-          "columnsFrom": [
-            "component_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["component_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1710,10 +1588,7 @@
         "uq_supplier_offers_component_source": {
           "name": "uq_supplier_offers_component_source",
           "nullsNotDistinct": false,
-          "columns": [
-            "component_id",
-            "source"
-          ]
+          "columns": ["component_id", "source"]
         }
       },
       "policies": {},
@@ -1865,12 +1740,8 @@
           "name": "documents_org_id_organizations_id_fk",
           "tableFrom": "documents",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1878,12 +1749,8 @@
           "name": "documents_uploaded_by_membership_id_memberships_id_fk",
           "tableFrom": "documents",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "uploaded_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1891,14 +1758,8 @@
           "name": "documents_project_fk",
           "tableFrom": "documents",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1908,17 +1769,12 @@
         "documents_filekey_unique": {
           "name": "documents_filekey_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "filekey"
-          ]
+          "columns": ["filekey"]
         },
         "uq_documents_id_org": {
           "name": "uq_documents_id_org",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
+          "columns": ["id", "org_id"]
         }
       },
       "policies": {},
@@ -2036,12 +1892,8 @@
           "name": "fab_quote_attempts_fab_quote_id_fab_quotes_id_fk",
           "tableFrom": "fab_quote_attempts",
           "tableTo": "fab_quotes",
-          "columnsFrom": [
-            "fab_quote_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["fab_quote_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2049,14 +1901,8 @@
           "name": "fab_quote_attempts_project_fk",
           "tableFrom": "fab_quote_attempts",
           "tableTo": "fab_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2236,12 +2082,8 @@
           "name": "fab_quote_offers_fab_quote_id_fab_quotes_id_fk",
           "tableFrom": "fab_quote_offers",
           "tableTo": "fab_quotes",
-          "columnsFrom": [
-            "fab_quote_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["fab_quote_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2249,12 +2091,8 @@
           "name": "fab_quote_offers_quoted_by_org_id_organizations_id_fk",
           "tableFrom": "fab_quote_offers",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "quoted_by_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quoted_by_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2262,12 +2100,8 @@
           "name": "fab_quote_offers_quoted_by_membership_id_memberships_id_fk",
           "tableFrom": "fab_quote_offers",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "quoted_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quoted_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2275,14 +2109,8 @@
           "name": "fab_quote_offers_project_fk",
           "tableFrom": "fab_quote_offers",
           "tableTo": "fab_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2292,10 +2120,7 @@
         "uq_fab_quote_offer_member": {
           "name": "uq_fab_quote_offer_member",
           "nullsNotDistinct": false,
-          "columns": [
-            "fab_quote_id",
-            "quoted_by_membership_id"
-          ]
+          "columns": ["fab_quote_id", "quoted_by_membership_id"]
         }
       },
       "policies": {},
@@ -2386,12 +2211,8 @@
           "name": "fab_quote_org_selections_fab_quote_id_fab_quotes_id_fk",
           "tableFrom": "fab_quote_org_selections",
           "tableTo": "fab_quotes",
-          "columnsFrom": [
-            "fab_quote_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["fab_quote_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2399,12 +2220,8 @@
           "name": "fab_quote_org_selections_quoted_by_org_id_organizations_id_fk",
           "tableFrom": "fab_quote_org_selections",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "quoted_by_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quoted_by_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2412,12 +2229,8 @@
           "name": "fab_quote_org_selections_selected_by_membership_id_memberships_id_fk",
           "tableFrom": "fab_quote_org_selections",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "selected_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["selected_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2425,12 +2238,8 @@
           "name": "fab_quote_org_selections_selected_offer_id_fab_quote_offers_id_fk",
           "tableFrom": "fab_quote_org_selections",
           "tableTo": "fab_quote_offers",
-          "columnsFrom": [
-            "selected_offer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["selected_offer_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2438,14 +2247,8 @@
           "name": "fab_quote_org_selections_project_fk",
           "tableFrom": "fab_quote_org_selections",
           "tableTo": "fab_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2455,10 +2258,7 @@
         "uq_fab_quote_org_selection": {
           "name": "uq_fab_quote_org_selection",
           "nullsNotDistinct": false,
-          "columns": [
-            "fab_quote_id",
-            "quoted_by_org_id"
-          ]
+          "columns": ["fab_quote_id", "quoted_by_org_id"]
         }
       },
       "policies": {},
@@ -2531,12 +2331,8 @@
           "name": "fab_quotes_accepted_org_selection_id_fab_quote_org_selections_id_fk",
           "tableFrom": "fab_quotes",
           "tableTo": "fab_quote_org_selections",
-          "columnsFrom": [
-            "accepted_org_selection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["accepted_org_selection_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2544,14 +2340,8 @@
           "name": "fab_quotes_project_fk",
           "tableFrom": "fab_quotes",
           "tableTo": "fab_projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2561,9 +2351,7 @@
         "uq_fab_quotes_project": {
           "name": "uq_fab_quotes_project",
           "nullsNotDistinct": false,
-          "columns": [
-            "project_id"
-          ]
+          "columns": ["project_id"]
         }
       },
       "policies": {},
@@ -2622,6 +2410,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "extracted_gerber": {
+          "name": "extracted_gerber",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2674,12 +2468,8 @@
           "name": "gerber_files_org_id_organizations_id_fk",
           "tableFrom": "gerber_files",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2687,12 +2477,8 @@
           "name": "gerber_files_project_id_projects_id_fk",
           "tableFrom": "gerber_files",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2700,12 +2486,8 @@
           "name": "gerber_files_uploaded_by_membership_id_memberships_id_fk",
           "tableFrom": "gerber_files",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "uploaded_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2713,14 +2495,8 @@
           "name": "gerber_files_document_fk",
           "tableFrom": "gerber_files",
           "tableTo": "documents",
-          "columnsFrom": [
-            "id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2730,9 +2506,7 @@
         "gerber_files_filekey_unique": {
           "name": "gerber_files_filekey_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "filekey"
-          ]
+          "columns": ["filekey"]
         }
       },
       "policies": {},
@@ -2952,12 +2726,8 @@
           "name": "memberships_user_id_users_id_fk",
           "tableFrom": "memberships",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2965,12 +2735,8 @@
           "name": "memberships_org_id_organizations_id_fk",
           "tableFrom": "memberships",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2980,11 +2746,7 @@
         "memberships_user_org_portal_uq": {
           "name": "memberships_user_org_portal_uq",
           "nullsNotDistinct": false,
-          "columns": [
-            "user_id",
-            "org_id",
-            "portal_type"
-          ]
+          "columns": ["user_id", "org_id", "portal_type"]
         }
       },
       "policies": {},
@@ -3097,9 +2859,7 @@
         "organizations_slug_unique": {
           "name": "organizations_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -3176,16 +2936,12 @@
         "users_email_unique": {
           "name": "users_email_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+          "columns": ["email"]
         },
         "users_cognito_sub_unique": {
           "name": "users_cognito_sub_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "cognito_sub"
-          ]
+          "columns": ["cognito_sub"]
         }
       },
       "policies": {},
@@ -3342,12 +3098,8 @@
           "name": "invitations_org_id_organizations_id_fk",
           "tableFrom": "invitations",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3355,12 +3107,8 @@
           "name": "invitations_invited_by_membership_id_memberships_id_fk",
           "tableFrom": "invitations",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "invited_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["invited_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3370,9 +3118,7 @@
         "invitations_token_hash_unique": {
           "name": "invitations_token_hash_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
+          "columns": ["token_hash"]
         }
       },
       "policies": {},
@@ -3494,12 +3240,8 @@
           "name": "receipts_org_id_organizations_id_fk",
           "tableFrom": "receipts",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3507,12 +3249,8 @@
           "name": "receipts_payment_id_payments_id_fk",
           "tableFrom": "receipts",
           "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["payment_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3520,12 +3258,8 @@
           "name": "receipts_order_id_orders_id_fk",
           "tableFrom": "receipts",
           "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3533,12 +3267,8 @@
           "name": "receipts_installment_id_order_installments_id_fk",
           "tableFrom": "receipts",
           "tableTo": "order_installments",
-          "columnsFrom": [
-            "installment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["installment_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3548,16 +3278,12 @@
         "receipts_payment_id_unique": {
           "name": "receipts_payment_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "payment_id"
-          ]
+          "columns": ["payment_id"]
         },
         "receipts_receipt_number_unique": {
           "name": "receipts_receipt_number_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "receipt_number"
-          ]
+          "columns": ["receipt_number"]
         }
       },
       "policies": {},
@@ -3647,12 +3373,8 @@
           "name": "order_installments_order_id_orders_id_fk",
           "tableFrom": "order_installments",
           "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3662,10 +3384,7 @@
         "uq_order_installments_seq": {
           "name": "uq_order_installments_seq",
           "nullsNotDistinct": false,
-          "columns": [
-            "order_id",
-            "sequence"
-          ]
+          "columns": ["order_id", "sequence"]
         }
       },
       "policies": {},
@@ -3838,12 +3557,8 @@
           "name": "order_items_order_id_orders_id_fk",
           "tableFrom": "order_items",
           "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -3851,12 +3566,8 @@
           "name": "order_items_installment_id_order_installments_id_fk",
           "tableFrom": "order_items",
           "tableTo": "order_installments",
-          "columnsFrom": [
-            "installment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["installment_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3888,7 +3599,13 @@
           "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
+        },
+        "seller_org_id": {
+          "name": "seller_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         },
         "order_number": {
           "name": "order_number",
@@ -4062,11 +3779,17 @@
           "method": "btree",
           "with": {}
         },
-        "uq_active_order_per_project": {
-          "name": "uq_active_order_per_project",
+        "uq_active_order_per_project_seller": {
+          "name": "uq_active_order_per_project_seller",
           "columns": [
             {
               "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seller_org_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4084,12 +3807,8 @@
           "name": "orders_org_id_organizations_id_fk",
           "tableFrom": "orders",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -4097,25 +3816,26 @@
           "name": "orders_project_id_projects_id_fk",
           "tableFrom": "orders",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "orders_seller_org_id_organizations_id_fk": {
+          "name": "orders_seller_org_id_organizations_id_fk",
+          "tableFrom": "orders",
+          "tableTo": "organizations",
+          "columnsFrom": ["seller_org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "orders_created_by_membership_id_memberships_id_fk": {
           "name": "orders_created_by_membership_id_memberships_id_fk",
           "tableFrom": "orders",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -4125,9 +3845,7 @@
         "orders_order_number_unique": {
           "name": "orders_order_number_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "order_number"
-          ]
+          "columns": ["order_number"]
         }
       },
       "policies": {},
@@ -4310,12 +4028,8 @@
           "name": "org_invites_inviter_org_id_organizations_id_fk",
           "tableFrom": "org_invites",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "inviter_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["inviter_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -4323,12 +4037,8 @@
           "name": "org_invites_invited_by_membership_id_memberships_id_fk",
           "tableFrom": "org_invites",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "invited_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["invited_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4336,12 +4046,8 @@
           "name": "org_invites_selected_org_id_organizations_id_fk",
           "tableFrom": "org_invites",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "selected_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["selected_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4349,12 +4055,8 @@
           "name": "org_invites_accepted_by_membership_id_memberships_id_fk",
           "tableFrom": "org_invites",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "accepted_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["accepted_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4362,12 +4064,8 @@
           "name": "org_invites_org_relationship_id_org_relationships_id_fk",
           "tableFrom": "org_invites",
           "tableTo": "org_relationships",
-          "columnsFrom": [
-            "org_relationship_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_relationship_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -4457,12 +4155,8 @@
           "name": "payment_events_payment_id_payments_id_fk",
           "tableFrom": "payment_events",
           "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["payment_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4472,9 +4166,7 @@
         "payment_events_dedupe_key_unique": {
           "name": "payment_events_dedupe_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "dedupe_key"
-          ]
+          "columns": ["dedupe_key"]
         }
       },
       "policies": {},
@@ -4645,12 +4337,8 @@
           "name": "payments_org_id_organizations_id_fk",
           "tableFrom": "payments",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -4658,12 +4346,8 @@
           "name": "payments_order_id_orders_id_fk",
           "tableFrom": "payments",
           "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -4671,12 +4355,8 @@
           "name": "payments_installment_id_order_installments_id_fk",
           "tableFrom": "payments",
           "tableTo": "order_installments",
-          "columnsFrom": [
-            "installment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["installment_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4686,23 +4366,17 @@
         "payments_provider_order_id_unique": {
           "name": "payments_provider_order_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "provider_order_id"
-          ]
+          "columns": ["provider_order_id"]
         },
         "payments_provider_payment_id_unique": {
           "name": "payments_provider_payment_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "provider_payment_id"
-          ]
+          "columns": ["provider_payment_id"]
         },
         "payments_idempotency_key_unique": {
           "name": "payments_idempotency_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "idempotency_key"
-          ]
+          "columns": ["idempotency_key"]
         }
       },
       "policies": {},
@@ -4825,12 +4499,8 @@
           "name": "pnp_files_org_id_organizations_id_fk",
           "tableFrom": "pnp_files",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -4838,12 +4508,8 @@
           "name": "pnp_files_project_id_projects_id_fk",
           "tableFrom": "pnp_files",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4851,12 +4517,8 @@
           "name": "pnp_files_uploaded_by_membership_id_memberships_id_fk",
           "tableFrom": "pnp_files",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "uploaded_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4864,14 +4526,8 @@
           "name": "pnp_files_document_fk",
           "tableFrom": "pnp_files",
           "tableTo": "documents",
-          "columnsFrom": [
-            "id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4881,9 +4537,7 @@
         "pnp_files_filekey_unique": {
           "name": "pnp_files_filekey_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "filekey"
-          ]
+          "columns": ["filekey"]
         }
       },
       "policies": {},
@@ -5093,12 +4747,8 @@
           "name": "po_pi_agreements_vendor_org_id_organizations_id_fk",
           "tableFrom": "po_pi_agreements",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "vendor_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["vendor_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -5106,12 +4756,8 @@
           "name": "po_pi_agreements_issued_by_membership_id_memberships_id_fk",
           "tableFrom": "po_pi_agreements",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "issued_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["issued_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5119,12 +4765,8 @@
           "name": "po_pi_agreements_po_responded_by_membership_id_memberships_id_fk",
           "tableFrom": "po_pi_agreements",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "po_responded_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["po_responded_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5132,12 +4774,8 @@
           "name": "po_pi_agreements_pi_issued_by_membership_id_memberships_id_fk",
           "tableFrom": "po_pi_agreements",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "pi_issued_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["pi_issued_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5145,12 +4783,8 @@
           "name": "po_pi_agreements_pi_responded_by_membership_id_memberships_id_fk",
           "tableFrom": "po_pi_agreements",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "pi_responded_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["pi_responded_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5158,14 +4792,8 @@
           "name": "po_pi_agreements_project_fk",
           "tableFrom": "po_pi_agreements",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id",
-            "customer_org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "customer_org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5175,10 +4803,7 @@
         "uq_po_pi_project_vendor": {
           "name": "uq_po_pi_project_vendor",
           "nullsNotDistinct": false,
-          "columns": [
-            "project_id",
-            "vendor_org_id"
-          ]
+          "columns": ["project_id", "vendor_org_id"]
         }
       },
       "policies": {},
@@ -5322,12 +4947,8 @@
           "name": "assembly_projects_created_by_membership_id_memberships_id_fk",
           "tableFrom": "assembly_projects",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5335,14 +4956,8 @@
           "name": "assembly_projects_project_fk",
           "tableFrom": "assembly_projects",
           "tableTo": "projects",
-          "columnsFrom": [
-            "id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5352,10 +4967,7 @@
         "uq_assembly_projects_id_org": {
           "name": "uq_assembly_projects_id_org",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
+          "columns": ["id", "org_id"]
         }
       },
       "policies": {},
@@ -5494,12 +5106,8 @@
           "name": "cs_projects_created_by_membership_id_memberships_id_fk",
           "tableFrom": "cs_projects",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5507,14 +5115,8 @@
           "name": "cs_projects_project_fk",
           "tableFrom": "cs_projects",
           "tableTo": "projects",
-          "columnsFrom": [
-            "id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5707,12 +5309,8 @@
           "name": "fab_projects_created_by_membership_id_memberships_id_fk",
           "tableFrom": "fab_projects",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5720,14 +5318,8 @@
           "name": "fab_projects_project_fk",
           "tableFrom": "fab_projects",
           "tableTo": "projects",
-          "columnsFrom": [
-            "id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5737,10 +5329,7 @@
         "uq_fab_projects_id_org": {
           "name": "uq_fab_projects_id_org",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
+          "columns": ["id", "org_id"]
         }
       },
       "policies": {},
@@ -5835,12 +5424,8 @@
           "name": "projects_org_id_organizations_id_fk",
           "tableFrom": "projects",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -5848,12 +5433,8 @@
           "name": "projects_created_by_membership_id_memberships_id_fk",
           "tableFrom": "projects",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -5863,10 +5444,7 @@
         "uq_projects_id_org": {
           "name": "uq_projects_id_org",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
+          "columns": ["id", "org_id"]
         }
       },
       "policies": {},
@@ -6061,12 +5639,8 @@
           "name": "bom_line_items_bom_file_id_bom_files_id_fk",
           "tableFrom": "bom_line_items",
           "tableTo": "bom_files",
-          "columnsFrom": [
-            "bom_file_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["bom_file_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6074,12 +5648,8 @@
           "name": "bom_line_items_org_id_organizations_id_fk",
           "tableFrom": "bom_line_items",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6087,12 +5657,8 @@
           "name": "bom_line_items_project_id_projects_id_fk",
           "tableFrom": "bom_line_items",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -6100,12 +5666,8 @@
           "name": "bom_line_items_component_id_components_id_fk",
           "tableFrom": "bom_line_items",
           "tableTo": "components",
-          "columnsFrom": [
-            "component_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["component_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -6139,8 +5701,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "selected_offer_id": {
-          "name": "selected_offer_id",
+        "accepted_org_selection_id": {
+          "name": "accepted_org_selection_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -6182,12 +5744,8 @@
           "name": "bom_quote_lines_bom_line_item_id_bom_line_items_id_fk",
           "tableFrom": "bom_quote_lines",
           "tableTo": "bom_line_items",
-          "columnsFrom": [
-            "bom_line_item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["bom_line_item_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6195,25 +5753,17 @@
           "name": "bom_quote_lines_org_id_organizations_id_fk",
           "tableFrom": "bom_quote_lines",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "bom_quote_lines_selected_offer_id_bom_quote_offers_id_fk": {
-          "name": "bom_quote_lines_selected_offer_id_bom_quote_offers_id_fk",
+        "bom_quote_lines_accepted_org_selection_id_bom_quote_org_selections_id_fk": {
+          "name": "bom_quote_lines_accepted_org_selection_id_bom_quote_org_selections_id_fk",
           "tableFrom": "bom_quote_lines",
-          "tableTo": "bom_quote_offers",
-          "columnsFrom": [
-            "selected_offer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "tableTo": "bom_quote_org_selections",
+          "columnsFrom": ["accepted_org_selection_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -6223,9 +5773,7 @@
         "uq_bom_quote_lines_line": {
           "name": "uq_bom_quote_lines_line",
           "nullsNotDistinct": false,
-          "columns": [
-            "bom_line_item_id"
-          ]
+          "columns": ["bom_line_item_id"]
         }
       },
       "policies": {},
@@ -6267,6 +5815,18 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
+        },
+        "quoted_by_org_id": {
+          "name": "quoted_by_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quoted_by_membership_id": {
+          "name": "quoted_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "source_ref_id": {
           "name": "source_ref_id",
@@ -6424,6 +5984,77 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_bom_quote_offers_quoted_by": {
+          "name": "idx_bom_quote_offers_quoted_by",
+          "columns": [
+            {
+              "expression": "quote_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_bom_quote_offers_member": {
+          "name": "uq_bom_quote_offers_member",
+          "columns": [
+            {
+              "expression": "quote_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_membership_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"bom_quote_offers\".\"quoted_by_membership_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_bom_quote_offers_api_source": {
+          "name": "uq_bom_quote_offers_api_source",
+          "columns": [
+            {
+              "expression": "quote_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"bom_quote_offers\".\"quoted_by_membership_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -6431,12 +6062,8 @@
           "name": "bom_quote_offers_quote_line_id_bom_quote_lines_id_fk",
           "tableFrom": "bom_quote_offers",
           "tableTo": "bom_quote_lines",
-          "columnsFrom": [
-            "quote_line_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quote_line_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6444,12 +6071,8 @@
           "name": "bom_quote_offers_org_id_organizations_id_fk",
           "tableFrom": "bom_quote_offers",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6457,12 +6080,26 @@
           "name": "bom_quote_offers_component_id_components_id_fk",
           "tableFrom": "bom_quote_offers",
           "tableTo": "components",
-          "columnsFrom": [
-            "component_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["component_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "bom_quote_offers_quoted_by_org_id_organizations_id_fk": {
+          "name": "bom_quote_offers_quoted_by_org_id_organizations_id_fk",
+          "tableFrom": "bom_quote_offers",
+          "tableTo": "organizations",
+          "columnsFrom": ["quoted_by_org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "bom_quote_offers_quoted_by_membership_id_memberships_id_fk": {
+          "name": "bom_quote_offers_quoted_by_membership_id_memberships_id_fk",
+          "tableFrom": "bom_quote_offers",
+          "tableTo": "memberships",
+          "columnsFrom": ["quoted_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -6563,12 +6200,8 @@
           "name": "org_relationships_customer_org_id_organizations_id_fk",
           "tableFrom": "org_relationships",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "customer_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6576,12 +6209,8 @@
           "name": "org_relationships_vendor_org_id_organizations_id_fk",
           "tableFrom": "org_relationships",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "vendor_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["vendor_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -6591,10 +6220,7 @@
         "org_relationships_customer_vendor_uq": {
           "name": "org_relationships_customer_vendor_uq",
           "nullsNotDistinct": false,
-          "columns": [
-            "customer_org_id",
-            "vendor_org_id"
-          ]
+          "columns": ["customer_org_id", "vendor_org_id"]
         }
       },
       "policies": {},
@@ -6701,12 +6327,8 @@
           "name": "rfq_recipients_vendor_org_id_organizations_id_fk",
           "tableFrom": "rfq_recipients",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "vendor_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["vendor_org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6714,12 +6336,8 @@
           "name": "rfq_recipients_invited_by_membership_id_memberships_id_fk",
           "tableFrom": "rfq_recipients",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "invited_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["invited_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -6727,14 +6345,8 @@
           "name": "rfq_recipients_project_fk",
           "tableFrom": "rfq_recipients",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -6744,10 +6356,7 @@
         "uq_rfq_recipients_project_vendor": {
           "name": "uq_rfq_recipients_project_vendor",
           "nullsNotDistinct": false,
-          "columns": [
-            "project_id",
-            "vendor_org_id"
-          ]
+          "columns": ["project_id", "vendor_org_id"]
         }
       },
       "policies": {},
@@ -6806,10 +6415,7 @@
         "uq_number_sequences": {
           "name": "uq_number_sequences",
           "nullsNotDistinct": false,
-          "columns": [
-            "kind",
-            "series"
-          ]
+          "columns": ["kind", "series"]
         }
       },
       "policies": {},
@@ -6930,12 +6536,8 @@
           "name": "submissions_org_id_organizations_id_fk",
           "tableFrom": "submissions",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6943,12 +6545,8 @@
           "name": "submissions_created_by_membership_id_memberships_id_fk",
           "tableFrom": "submissions",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -7087,12 +6685,8 @@
           "name": "vendor_profiles_org_id_organizations_id_fk",
           "tableFrom": "vendor_profiles",
           "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -7100,12 +6694,8 @@
           "name": "vendor_profiles_membership_id_memberships_id_fk",
           "tableFrom": "vendor_profiles",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -7113,12 +6703,8 @@
           "name": "vendor_profiles_verified_by_membership_id_memberships_id_fk",
           "tableFrom": "vendor_profiles",
           "tableTo": "memberships",
-          "columnsFrom": [
-            "verified_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["verified_by_membership_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -7128,9 +6714,7 @@
         "vendor_profiles_org_id_unique": {
           "name": "vendor_profiles_org_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "org_id"
-          ]
+          "columns": ["org_id"]
         }
       },
       "policies": {},
@@ -7211,12 +6795,8 @@
           "name": "vendor_service_offerings_vendor_profile_id_vendor_profiles_id_fk",
           "tableFrom": "vendor_service_offerings",
           "tableTo": "vendor_profiles",
-          "columnsFrom": [
-            "vendor_profile_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["vendor_profile_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -7226,10 +6806,166 @@
         "uq_vendor_offering_profile_category": {
           "name": "uq_vendor_offering_profile_category",
           "nullsNotDistinct": false,
+          "columns": ["vendor_profile_id", "service_category"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.bom_quote_org_selections": {
+      "name": "bom_quote_org_selections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "bom_line_item_id": {
+          "name": "bom_line_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quoted_by_org_id": {
+          "name": "quoted_by_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "selected_by_membership_id": {
+          "name": "selected_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "selected_offer_id": {
+          "name": "selected_offer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_bom_quote_org_selections_line": {
+          "name": "idx_bom_quote_org_selections_line",
           "columns": [
-            "vendor_profile_id",
-            "service_category"
-          ]
+            {
+              "expression": "bom_line_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_bom_quote_org_selections_project_org": {
+          "name": "idx_bom_quote_org_selections_project_org",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "bom_quote_org_selections_bom_line_item_id_bom_line_items_id_fk": {
+          "name": "bom_quote_org_selections_bom_line_item_id_bom_line_items_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "bom_line_items",
+          "columnsFrom": ["bom_line_item_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_quoted_by_org_id_organizations_id_fk": {
+          "name": "bom_quote_org_selections_quoted_by_org_id_organizations_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "organizations",
+          "columnsFrom": ["quoted_by_org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_selected_by_membership_id_memberships_id_fk": {
+          "name": "bom_quote_org_selections_selected_by_membership_id_memberships_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "memberships",
+          "columnsFrom": ["selected_by_membership_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_selected_offer_id_bom_quote_offers_id_fk": {
+          "name": "bom_quote_org_selections_selected_offer_id_bom_quote_offers_id_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "bom_quote_offers",
+          "columnsFrom": ["selected_offer_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "bom_quote_org_selections_project_fk": {
+          "name": "bom_quote_org_selections_project_fk",
+          "tableFrom": "bom_quote_org_selections",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_bom_quote_org_selection": {
+          "name": "uq_bom_quote_org_selection",
+          "nullsNotDistinct": false,
+          "columns": ["bom_line_item_id", "quoted_by_org_id"]
         }
       },
       "policies": {},
@@ -7241,93 +6977,52 @@
     "public.address_type": {
       "name": "address_type",
       "schema": "public",
-      "values": [
-        "registered",
-        "shipping"
-      ]
+      "values": ["registered", "shipping"]
     },
     "public.chat_thread_kind": {
       "name": "chat_thread_kind",
       "schema": "public",
-      "values": [
-        "customer_vendor",
-        "platform_customer",
-        "platform_vendor"
-      ]
+      "values": ["customer_vendor", "platform_customer", "platform_vendor"]
     },
     "public.enrichment_status": {
       "name": "enrichment_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "fetching",
-        "sourced",
-        "no_source",
-        "failed"
-      ]
+      "values": ["pending", "fetching", "sourced", "no_source", "failed"]
     },
     "public.hsn_code_reason": {
       "name": "hsn_code_reason",
       "schema": "public",
-      "values": [
-        "matched",
-        "default_no_match",
-        "default_error"
-      ]
+      "values": ["matched", "default_no_match", "default_error"]
     },
     "public.installment_kind": {
       "name": "installment_kind",
       "schema": "public",
-      "values": [
-        "financial",
-        "milestone"
-      ]
+      "values": ["financial", "milestone"]
     },
     "public.installment_status": {
       "name": "installment_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "awaiting_payment",
-        "paid",
-        "cancelled"
-      ]
+      "values": ["pending", "awaiting_payment", "paid", "cancelled"]
     },
     "public.invitation_status": {
       "name": "invitation_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "accepted",
-        "revoked"
-      ]
+      "values": ["pending", "accepted", "revoked"]
     },
     "public.line_type": {
       "name": "line_type",
       "schema": "public",
-      "values": [
-        "service",
-        "fee",
-        "shipping",
-        "discount",
-        "adjustment"
-      ]
+      "values": ["service", "fee", "shipping", "discount", "adjustment"]
     },
     "public.number_sequence_kind": {
       "name": "number_sequence_kind",
       "schema": "public",
-      "values": [
-        "order",
-        "receipt"
-      ]
+      "values": ["order", "receipt"]
     },
     "public.offer_flag": {
       "name": "offer_flag",
       "schema": "public",
-      "values": [
-        "qty_bumped_to_moq",
-        "insufficient_stock"
-      ]
+      "values": ["qty_bumped_to_moq", "insufficient_stock"]
     },
     "public.offer_reason": {
       "name": "offer_reason",
@@ -7346,10 +7041,7 @@
     "public.offer_source": {
       "name": "offer_source",
       "schema": "public",
-      "values": [
-        "digikey",
-        "mouser"
-      ]
+      "values": ["digikey", "mouser", "vendor"]
     },
     "public.order_status": {
       "name": "order_status",
@@ -7367,28 +7059,17 @@
     "public.org_invite_role": {
       "name": "org_invite_role",
       "schema": "public",
-      "values": [
-        "customer",
-        "vendor"
-      ]
+      "values": ["customer", "vendor"]
     },
     "public.org_invite_status": {
       "name": "org_invite_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "org_selected",
-        "accepted",
-        "rejected",
-        "revoked"
-      ]
+      "values": ["pending", "org_selected", "accepted", "rejected", "revoked"]
     },
     "public.payment_provider": {
       "name": "payment_provider",
       "schema": "public",
-      "values": [
-        "razorpay"
-      ]
+      "values": ["razorpay"]
     },
     "public.payment_status": {
       "name": "payment_status",
@@ -7420,78 +7101,47 @@
     "public.portal_type": {
       "name": "portal_type",
       "schema": "public",
-      "values": [
-        "customer",
-        "vendor",
-        "platform"
-      ]
+      "values": ["customer", "vendor", "platform"]
     },
     "public.project_type": {
       "name": "project_type",
       "schema": "public",
-      "values": [
-        "component_sourcing",
-        "pcb_assembly",
-        "pcb_fabrication"
-      ]
+      "values": ["component_sourcing", "pcb_assembly", "pcb_fabrication"]
     },
     "public.receipt_type": {
       "name": "receipt_type",
       "schema": "public",
-      "values": [
-        "payment_receipt"
-      ]
+      "values": ["payment_receipt"]
     },
     "public.relationship_status": {
       "name": "relationship_status",
       "schema": "public",
-      "values": [
-        "active",
-        "removed"
-      ]
+      "values": ["active", "removed"]
     },
     "public.rfq_recipient_status": {
       "name": "rfq_recipient_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "submitted",
-        "accepted"
-      ]
+      "values": ["pending", "submitted", "accepted"]
     },
     "public.role_type": {
       "name": "role_type",
       "schema": "public",
-      "values": [
-        "member",
-        "admin",
-        "owner"
-      ]
+      "values": ["member", "admin", "owner"]
     },
     "public.service_type": {
       "name": "service_type",
       "schema": "public",
-      "values": [
-        "component_sourcing",
-        "pcb_assembly",
-        "pcb_fabrication"
-      ]
+      "values": ["component_sourcing", "pcb_assembly", "pcb_fabrication"]
     },
     "public.submission_kind": {
       "name": "submission_kind",
       "schema": "public",
-      "values": [
-        "consult",
-        "feedback"
-      ]
+      "values": ["consult", "feedback"]
     },
     "public.submission_status": {
       "name": "submission_status",
       "schema": "public",
-      "values": [
-        "open",
-        "closed"
-      ]
+      "values": ["open", "closed"]
     }
   },
   "schemas": {},
