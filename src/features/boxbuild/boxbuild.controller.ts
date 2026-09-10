@@ -42,10 +42,4 @@ export const boxbuildController = {
 
     res.json(await service(req).getProject(req.membership.orgId, id));
   },
-
-  getProjects: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, "No organization membership");
-
-    res.json(await service(req).getProjects(req.membership.orgId));
-  },
 };

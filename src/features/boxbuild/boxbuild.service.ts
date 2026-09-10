@@ -36,11 +36,7 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     return row;
   };
 
-  const getProjects = async (orgId: string) => {
-    return repo.findAllByOrg(orgId);
-  };
-
-  return { createProject, getProject, getProjects };
+  return { createProject, getProject };
 };
 
 export type BoxBuildService = ReturnType<typeof createBoxBuildService>;

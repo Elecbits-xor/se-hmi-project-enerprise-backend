@@ -25,7 +25,10 @@ import { fabProjectSchema } from "../fab/fab.schema.js";
  * `search` (e.g. `?search=`) trims to '' and is treated as no filter.
  */
 export const listProjectsQuerySchema = z.object({
-  type: z.enum(PROJECT_TYPES).optional(),
+  type: z.enum(PROJECT_TYPES).optional().openapi({
+    description:
+      "Filter to one kind. Omit to list every kind in one page: component_sourcing, pcb_assembly, pcb_fabrication, boxbuild.",
+  }),
   search: z.string().trim().optional(),
   sort: z.enum(["asc", "desc"]).default("desc"),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -96,7 +99,10 @@ export const boxBuildSummarySchema = z
     ...projectSummaryBase,
     type: z.literal("boxbuild"),
   })
-  .openapi("BoxBuildProjectSummary");
+  .openapi("BoxBuildProjectSummary", {
+    description:
+      "Box Build row on GET /projects. `name` is boxbuild_projects.project_name.",
+  });
 
 /**
  * A project summary in the list. A discriminated union on `type` — one member per

@@ -42,14 +42,6 @@ export const createBoxBuildRepository = (db: DbClient) => ({
       .limit(1);
     return rows[0];
   },
-
-  findAllByOrg: async (orgId: string): Promise<BoxBuildProjectRow[]> => {
-    return db.orm
-      .select()
-      .from(boxbuildProjects)
-      .where(eq(boxbuildProjects.orgId, orgId))
-      .orderBy(boxbuildProjects.createdAt);
-  },
 });
 
 export type BoxBuildRepository = ReturnType<typeof createBoxBuildRepository>;

@@ -29,26 +29,6 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: "get",
-    path: "/customer/orgs/{orgId}/boxbuild/projects",
-    tags: ["Box Build"],
-    summary: "List all Box Build projects for an organization",
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ orgId: z.string().uuid() }),
-    },
-    responses: {
-      200: jsonResponse(
-        "List of Box Build projects",
-        z.array(boxbuildProjectSchema),
-      ),
-      401: errorResponse("Not authenticated"),
-      403: errorResponse("Not a member of the organization"),
-      default: errorResponse("Unexpected error"),
-    },
-  });
-
-  registry.registerPath({
-    method: "get",
     path: "/customer/orgs/{orgId}/boxbuild/projects/{id}",
     tags: ["Box Build"],
     summary: "Get a Box Build project by ID",

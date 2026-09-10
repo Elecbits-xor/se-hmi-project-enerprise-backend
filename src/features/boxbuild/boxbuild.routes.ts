@@ -15,6 +15,4 @@ boxbuildRoutes.post(
   boxbuildController.createProject,
 );
 
-boxbuildRoutes.get("/projects", boxbuildController.getProjects);
-
 boxbuildRoutes.get("/projects/:id", boxbuildController.getProject);
