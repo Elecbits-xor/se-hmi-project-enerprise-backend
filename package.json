@@ -20,7 +20,7 @@
     "db:seed-hsn": "tsx src/scripts/seed-hsn.ts",
     "db:seed-elecbits": "tsx src/scripts/seed-elecbits.ts",
     "db:trial": "tsx src/scripts/trial.ts",
-    "db:studio": "drizzle-kit studio",
+    "db:studio": "drizzle-kit studio --config=drizzle.config.ts",
     "prepare": "husky"
   },
   "lint-staged": {

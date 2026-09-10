@@ -1,33 +1,53 @@
-import { defineConfig } from 'drizzle-kit';
-import { env } from './src/config/env.js';
+import { readFileSync } from "node:fs";
+import { defineConfig, type Config } from "drizzle-kit";
+import "dotenv/config";
 
 /**
- * drizzle-kit config — drives migrations and Drizzle Studio:
- *   npm run db:generate   # generate a migration from the schema
- *   npm run db:migrate    # apply pending migrations
- *   npm run db:studio     # browse tables
- *
- * The schema in src/db/schema is the source of truth; drizzle-kit generates the
- * SQL in ./migrations from it. Connection comes from the app's centralised
- * config (src/config/env.ts), so every command uses the same database + TLS/CA
- * settings as the API.
- *
- * NOTE: drizzle-kit only applies a separate `ssl` option with the discrete
- * host/port/user/... form — it ignores `ssl` when given a single `url`. RDS
- * rejects unencrypted connections, so we split env.databaseUrl into parts here.
+ * drizzle-kit does not load `.env` or interpolate JSON placeholders.
+ * `drizzle.config.json` used `"url": "DATABASE_URL"` as a literal connection
+ * string, which pg tried to resolve as hostname `base`.
  */
-const url = new URL(env.databaseUrl);
+
+function ssl(): boolean | { rejectUnauthorized: boolean; ca?: string } {
+  const raw = process.env.PGSSL;
+  const enabled =
+    raw !== undefined && ["1", "true", "yes", "on"].includes(raw.toLowerCase());
+  if (!enabled) return false;
+  const caPath = process.env.PGSSL_CA;
+  if (caPath) {
+    return { rejectUnauthorized: true, ca: readFileSync(caPath, "utf8") };
+  }
+  return { rejectUnauthorized: false };
+}
+
+function dbCredentials(): Config["dbCredentials"] {
+  if (process.env.DATABASE_URL) {
+    return { url: process.env.DATABASE_URL, ssl: ssl() };
+  }
+
+  const host = process.env.PGHOST;
+  const database = process.env.PGDATABASE;
+  const user = process.env.PGUSER;
+  const password = process.env.PGPASSWORD;
+  if (!host || !database || !user || password === undefined) {
+    throw new Error(
+      "Set DATABASE_URL or PGHOST, PGPORT, PGDATABASE, PGUSER, and PGPASSWORD",
+    );
+  }
+
+  return {
+    host,
+    port: Number(process.env.PGPORT ?? 5432),
+    user,
+    password,
+    database,
+    ssl: ssl(),
+  };
+}
 
 export default defineConfig({
-  schema: './src/db/schema/index.ts',
-  out: './migrations',
-  dialect: 'postgresql',
-  dbCredentials: {
-    host: url.hostname,
-    port: Number(url.port || 5432),
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    database: decodeURIComponent(url.pathname.replace(/^\//, '')),
-    ssl: env.ssl,
-  },
+  schema: "./src/db/schema/index.ts",
+  out: "./drizzle",
+  dialect: "postgresql",
+  dbCredentials: dbCredentials(),
 });

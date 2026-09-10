@@ -1,12 +1,13 @@
-import type { z } from 'zod';
+import type { z } from "zod";
 import type {
+  boxBuildSummarySchema,
   componentSourcingSummarySchema,
   pcbAssemblySummarySchema,
   projectDetailSchema,
   pcbFabricationSummarySchema,
   projectListSchema,
   projectSummarySchema,
-} from './projects.schema.js';
+} from "./projects.schema.js";
 
 /**
  * Projects domain types — inferred from the Zod schemas so the type, runtime shape,
@@ -15,11 +16,15 @@ import type {
 /** The list item — a discriminated union over every project type's variant. */
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 /** The `component_sourcing` variant of the summary. */
-export type ComponentSourcingSummary = z.infer<typeof componentSourcingSummarySchema>;
+export type ComponentSourcingSummary = z.infer<
+  typeof componentSourcingSummarySchema
+>;
 /** The `pcb_assembly` variant of the summary. */
 export type PcbAssemblySummary = z.infer<typeof pcbAssemblySummarySchema>;
 /** The `pcb_fabrication` variant of the summary. */
 export type PcbFabricationSummary = z.infer<typeof pcbFabricationSummarySchema>;
+/** The `boxbuild` variant of the summary. */
+export type BoxBuildSummary = z.infer<typeof boxBuildSummarySchema>;
 export type ProjectList = z.infer<typeof projectListSchema>;
 /** One project's full, kind-tagged detail (the platform detail response). */
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;
@@ -29,7 +34,7 @@ export type ProjectDetail = z.infer<typeof projectDetailSchema>;
  *  `created_at` — the same direction every source uses, so a cross-type merge stays sorted. */
 export interface ProjectPageOpts {
   search?: string;
-  sort: 'asc' | 'desc';
+  sort: "asc" | "desc";
   limit: number;
   offset: number;
 }

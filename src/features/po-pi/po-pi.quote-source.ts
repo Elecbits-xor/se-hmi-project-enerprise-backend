@@ -1,9 +1,9 @@
-import type { DbClient } from '../../db/client.js';
-import type { ProjectType } from '../../shared/constants/constants.js';
-import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
-import { createQuoteRepository as createCsQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
-import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
-import type { AcceptedQuoteView } from './po-pi.schema.js';
+import type { DbClient } from "../../db/client.js";
+import type { ProjectType } from "../../shared/constants/constants.js";
+import { createAssemblyQuotesRepository } from "../assembly/assembly.quotes.repository.js";
+import { createQuoteRepository as createCsQuoteRepository } from "../component-sourcing/component-sourcing.quote.repository.js";
+import { createFabQuoteRepository } from "../fab/fab.quote.repository.js";
+import type { AcceptedQuoteView } from "./po-pi.schema.js";
 
 /**
  * Resolving a project's ACCEPTED offer is the one kind-specific thing the PO/PI flow needs, so it
@@ -79,7 +79,11 @@ const RESOLVER_FACTORIES: {
     const repo = createCsQuoteRepository(db);
     return {
       forVendor: async (orgId, projectId, vendorOrgId) => {
-        const rows = await repo.findAcceptedTotalForVendor(orgId, projectId, vendorOrgId);
+        const rows = await repo.findAcceptedTotalForVendor(
+          orgId,
+          projectId,
+          vendorOrgId,
+        );
 
         // Empty = nothing accepted. More than one row = a mixed-currency acceptance, refused
         // rather than converted: a PO is a signed commitment, so an absent total the customer
@@ -115,6 +119,7 @@ const RESOLVER_FACTORIES: {
     singleAcceptance((orgId, projectId) =>
       createFabQuoteRepository(db).findAcceptedOffer(orgId, projectId),
     ),
+  boxbuild: null,
 };
 
 /** Instantiate the per-kind accepted-offer resolvers with the request-scoped db. `null` marks a

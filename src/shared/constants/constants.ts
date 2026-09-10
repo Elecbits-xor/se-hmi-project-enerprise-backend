@@ -1,6 +1,6 @@
 // The three front doors. A membership is on exactly one — that's what lets one org
 // both buy and sell. Deliberately no default: a guessed portal is the wrong face.
-export const PORTAL_TYPES = ['customer', 'vendor', 'platform'] as const;
+export const PORTAL_TYPES = ["customer", "vendor", "platform"] as const;
 export type PortalType = (typeof PORTAL_TYPES)[number];
 
 /**
@@ -13,25 +13,28 @@ export type PortalType = (typeof PORTAL_TYPES)[number];
  * being a portal type fails to compile here. A NEW portal is deliberately not an org face
  * until someone says so.
  */
-export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly PortalType[];
+export const ORG_FACES = [
+  "customer",
+  "vendor",
+] as const satisfies readonly PortalType[];
 export type OrgFace = (typeof ORG_FACES)[number];
 
 // Membership roles
-export const ROLES = ['member', 'admin', 'owner'] as const;
+export const ROLES = ["member", "admin", "owner"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const DEFAULT_ROLE: Role = 'member';
+export const DEFAULT_ROLE: Role = "member";
 
 // Roles an owner may assign when inviting someone (never 'owner').
-export const INVITABLE_ROLES = ['member', 'admin'] as const;
+export const INVITABLE_ROLES = ["member", "admin"] as const;
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 // Lifecycle of a member-join invitation (the `invitations` table). Expiry is derived from
 // expiresAt, not a status.
-export const INVITATION_STATUSES = ['pending', 'accepted', 'revoked'] as const;
+export const INVITATION_STATUSES = ["pending", "accepted", "revoked"] as const;
 export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
 
-export const DEFAULT_INVITATION_STATUS: InvitationStatus = 'pending';
+export const DEFAULT_INVITATION_STATUS: InvitationStatus = "pending";
 
 // Lifecycle of a partner invite (the `org_invites` table) — its own enum, distinct from the
 // member-join one above, because it needs two extra states. 'org_selected' is the one two-step
@@ -40,15 +43,15 @@ export const DEFAULT_INVITATION_STATUS: InvitationStatus = 'pending';
 // directly goes 'pending' → 'accepted' with no intermediate step. 'revoked' is the inviter
 // cancelling; expiry is still derived from expiresAt, not a status.
 export const ORG_INVITE_STATUSES = [
-  'pending',
-  'org_selected',
-  'accepted',
-  'rejected',
-  'revoked',
+  "pending",
+  "org_selected",
+  "accepted",
+  "rejected",
+  "revoked",
 ] as const;
 export type OrgInviteStatus = (typeof ORG_INVITE_STATUSES)[number];
 
-export const DEFAULT_ORG_INVITE_STATUS: OrgInviteStatus = 'pending';
+export const DEFAULT_ORG_INVITE_STATUS: OrgInviteStatus = "pending";
 
 // Customer<->vendor relationship lifecycle — two states, because a link only ever exists in
 // one of two conditions: it is on, or it has been ended.
@@ -67,10 +70,10 @@ export const DEFAULT_ORG_INVITE_STATUS: OrgInviteStatus = 'pending';
 // The earlier 'pending' / 'pending_approval' / 'rejected' states are gone (dropped from the
 // pg enum in 0047). They modelled a platform gate that no longer exists; keeping them would
 // leave states nothing writes and nothing advances.
-export const RELATIONSHIP_STATUSES = ['active', 'removed'] as const;
+export const RELATIONSHIP_STATUSES = ["active", "removed"] as const;
 export type RelationshipStatus = (typeof RELATIONSHIP_STATUSES)[number];
 
-export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
+export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = "active";
 
 // The PO→PI commercial handshake between a customer and the accepted vendor (see
 // po_pi_agreements + docs/po-pi-approval-flow.md). Progression: po_issued → po_accepted →
@@ -78,13 +81,13 @@ export const DEFAULT_RELATIONSHIP_STATUS: RelationshipStatus = 'active';
 // back to the compare-list) and cancelled (the deferred cancel-PO escape hatch — kept in the enum
 // so it lands without a migration, but nothing writes it in this build).
 export const PO_PI_STATUSES = [
-  'po_issued',
-  'po_accepted',
-  'pi_issued',
-  'pi_accepted',
-  'po_rejected',
-  'pi_rejected',
-  'cancelled',
+  "po_issued",
+  "po_accepted",
+  "pi_issued",
+  "pi_accepted",
+  "po_rejected",
+  "pi_rejected",
+  "cancelled",
 ] as const;
 export type PoPiStatus = (typeof PO_PI_STATUSES)[number];
 
@@ -93,10 +96,14 @@ export type PoPiStatus = (typeof PO_PI_STATUSES)[number];
 // 'accepted' — the client accepted this vendor's quote. The row's existence is what grants the
 // vendor access; the status tracks quote progress. `accepted` mirrors the per-service quote
 // sheet's `accepted_org_selection_id` (the source of truth), kept in sync on accept/un-accept.
-export const RFQ_RECIPIENT_STATUSES = ['pending', 'submitted', 'accepted'] as const;
+export const RFQ_RECIPIENT_STATUSES = [
+  "pending",
+  "submitted",
+  "accepted",
+] as const;
 export type RfqRecipientStatus = (typeof RFQ_RECIPIENT_STATUSES)[number];
 
-export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
+export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = "pending";
 
 // Which relation a chat_threads row represents. A project can host up to three separate
 // conversations: the customer with an invited vendor (the original case), the customer with
@@ -105,9 +112,9 @@ export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
 // FK to the project regardless of who is actually talking), but `vendor_org_id` / `platform_org_id`
 // are populated only for the kinds that involve that side — see chat.ts for which.
 export const CHAT_THREAD_KINDS = [
-  'customer_vendor',
-  'platform_customer',
-  'platform_vendor',
+  "customer_vendor",
+  "platform_customer",
+  "platform_vendor",
 ] as const;
 export type ChatThreadKind = (typeof CHAT_THREAD_KINDS)[number];
 
@@ -123,34 +130,62 @@ export type OrgInviteRole = OrgFace;
 
 // The platform org every new org is auto-connected to (as their vendor).
 // Looked up by this slug; if absent, the auto-connection is skipped.
-export const ELECBITS_ORG_SLUG = 'elecbits';
+export const ELECBITS_ORG_SLUG = "elecbits";
 
 // Project kinds; each kind has its own detail table under the `projects` supertype.
 // Adding a value here fails to compile until that kind has a list source registered
 // in projects.source.ts — deliberately, so a kind can't be invisible on the dashboard.
 export const PROJECT_TYPES = [
-  'component_sourcing',
-  'pcb_assembly',
-  'pcb_fabrication',
+  "component_sourcing",
+  "pcb_assembly",
+  "pcb_fabrication",
+  "boxbuild",
 ] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
-export const DEFAULT_PROJECT_TYPE: ProjectType = 'component_sourcing';
+export const DEFAULT_PROJECT_TYPE: ProjectType = "component_sourcing";
 
 // Option sets for the project schema. Stored as jsonb (not DB enums), so these are
 // enforced by Zod at the boundary; promote to a pgEnum only if one becomes a column.
-export const CURRENCIES = ['INR', 'USD'] as const;
+export const CURRENCIES = ["INR", "USD"] as const;
 export type Currency = (typeof CURRENCIES)[number];
 
-export const PRODUCTION_STAGES = ['ongoing', 'new_project'] as const;
+export const PRODUCTION_STAGES = ["ongoing", "new_project"] as const;
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
 
-export const ALTERNATE_SUGGESTIONS = ['by_customer', 'by_elecbits'] as const;
+export const ALTERNATE_SUGGESTIONS = ["by_customer", "by_elecbits"] as const;
 export type AlternateSuggestion = (typeof ALTERNATE_SUGGESTIONS)[number];
 
 export const PAYMENT_TERMS = [50, 75, 100] as const;
 export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
+
+// --- Box Build -------------------------------------------------------------
+export const BOX_BUILD_PAYMENT_TERMS = [25, 50, 75, 100] as const;
+export type BoxBuildPaymentTerm = (typeof BOX_BUILD_PAYMENT_TERMS)[number];
+
+export const BOX_BUILD_PRODUCTION_STAGES = ["ongoing", "new_project"] as const;
+export type BoxBuildProductionStage =
+  (typeof BOX_BUILD_PRODUCTION_STAGES)[number];
+
+export const BOX_BUILD_TARGET_COST_CURRENCIES = ["INR", "USD"] as const;
+export type BoxBuildTargetCostCurrency =
+  (typeof BOX_BUILD_TARGET_COST_CURRENCIES)[number];
+
+export const BOX_BUILD_INDUSTRIES = [
+  "AEROSPACE",
+  "AUTOMOTIVE",
+  "DEFENCE",
+  "ELECTRONICS",
+  "ENERGY",
+  "HEALTHCARE",
+  "INDUSTRIAL",
+  "IOT",
+  "MEDICAL",
+  "TELECOM",
+  "OTHER",
+] as const;
+export type BoxBuildIndustry = (typeof BOX_BUILD_INDUSTRIES)[number];
 
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
@@ -162,38 +197,42 @@ export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
 // set here: both are free text end to end (text column, z.string()) until their
 // value sets are agreed — see docs/12 §12.1–2 for the candidates.
 
-export const ASSEMBLY_TYPES = ['smt_only', 'tht_only', 'mixed'] as const;
+export const ASSEMBLY_TYPES = ["smt_only", "tht_only", "mixed"] as const;
 export type AssemblyType = (typeof ASSEMBLY_TYPES)[number];
 
-export const ASSEMBLY_SIDES = ['top', 'bottom', 'both'] as const;
+export const ASSEMBLY_SIDES = ["top", "bottom", "both"] as const;
 export type AssemblySide = (typeof ASSEMBLY_SIDES)[number];
 
 // Conformal coating materials. 'custom' is one of the form's own options, not an
 // escape hatch with its own spec field — an unusual material is described in the
 // thickness field or the project notes.
 export const COATING_TYPES = [
-  'silicone',
-  'acrylic',
-  'urethane',
-  'epoxy',
-  'parylene',
-  'custom',
+  "silicone",
+  "acrylic",
+  "urethane",
+  "epoxy",
+  "parylene",
+  "custom",
 ] as const;
 export type CoatingType = (typeof COATING_TYPES)[number];
 
 // Who sources the components. 'customer' means they arrive with the parts, so
 // nothing is quoted; 'hybrid_procurement' splits the BOM between both sides.
 // Quoting isn't wired for any of these yet — the value is captured, not acted on.
-export const BOM_PROVIDERS = ['elecbits', 'customer', 'hybrid_procurement'] as const;
+export const BOM_PROVIDERS = [
+  "elecbits",
+  "customer",
+  "hybrid_procurement",
+] as const;
 export type BomProvider = (typeof BOM_PROVIDERS)[number];
 
 export const COMPLIANCE_STANDARDS = [
-  'rohs',
-  'reach',
-  'ul',
-  'ite',
-  'fcc',
-  'green_required',
+  "rohs",
+  "reach",
+  "ul",
+  "ite",
+  "fcc",
+  "green_required",
 ] as const;
 export type ComplianceStandard = (typeof COMPLIANCE_STANDARDS)[number];
 
@@ -201,68 +240,68 @@ export type ComplianceStandard = (typeof COMPLIANCE_STANDARDS)[number];
 // (100-300 vs 200-500) — see the open question in docs/12; they're stored verbatim
 // so fixing the UI list doesn't strand old rows. 'custom' carries an exact count.
 export const ASSEMBLY_COMPONENT_COUNT_BUCKETS = [
-  'none',
-  '<50',
-  '50-100',
-  '100-300',
-  '200-500',
-  '500+',
+  "none",
+  "<50",
+  "50-100",
+  "100-300",
+  "200-500",
+  "500+",
 ] as const;
 export type AssemblyComponentCountBucket =
   (typeof ASSEMBLY_COMPONENT_COUNT_BUCKETS)[number];
 
-export const SOLDER_PASTE_TYPES = ['leaded', 'lead_free'] as const;
+export const SOLDER_PASTE_TYPES = ["leaded", "lead_free"] as const;
 export type SolderPasteType = (typeof SOLDER_PASTE_TYPES)[number];
 
 // Automated optical inspection coverage: every board, a sample, or none.
-export const AOI_LEVELS = ['full', 'sample', 'none'] as const;
+export const AOI_LEVELS = ["full", "sample", "none"] as const;
 export type AoiLevel = (typeof AOI_LEVELS)[number];
 
 export const WORKMANSHIP_STANDARDS = [
-  'ipc_class_1',
-  'ipc_class_2',
-  'ipc_class_3',
-  'customer_spec',
+  "ipc_class_1",
+  "ipc_class_2",
+  "ipc_class_3",
+  "customer_spec",
 ] as const;
 export type WorkmanshipStandard = (typeof WORKMANSHIP_STANDARDS)[number];
 
 export const PACKAGING_TYPES = [
-  'anti_static_bag',
-  'foam_insert_box',
-  'blister_tray',
-  'custom',
+  "anti_static_bag",
+  "foam_insert_box",
+  "blister_tray",
+  "custom",
 ] as const;
 export type PackagingType = (typeof PACKAGING_TYPES)[number];
 
-export const SHIPPING_METHODS = ['standard', 'express'] as const;
+export const SHIPPING_METHODS = ["standard", "express"] as const;
 export type ShippingMethod = (typeof SHIPPING_METHODS)[number];
 
 // Enrichment lifecycle of a BOM line — also its work-queue state (a worker claims
 // 'pending' rows, moves them to 'fetching', then settles them). Fixed, small set,
 // so it's a real DB enum (unlike supplier_offers.source, which stays open TEXT).
 export const ENRICHMENT_STATUSES = [
-  'pending', // queued, not yet claimed
-  'fetching', // a worker owns it right now
-  'sourced', // confirmed + priced; component_id is set
-  'no_source', // no provider has this MPN (fake/typo) — don't retry
-  'failed', // transient error (API down/timeout) — safe to retry
+  "pending", // queued, not yet claimed
+  "fetching", // a worker owns it right now
+  "sourced", // confirmed + priced; component_id is set
+  "no_source", // no provider has this MPN (fake/typo) — don't retry
+  "failed", // transient error (API down/timeout) — safe to retry
 ] as const;
 export type EnrichmentStatus = (typeof ENRICHMENT_STATUSES)[number];
 
-export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = 'pending';
+export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = "pending";
 
 // Why a provider's offer isn't a real price (bom_quote_offers.reason). NULL means
 // priced. The UI renders each; the worker's retry logic keys on terminal vs
 // transient: out_of_stock/not_found are terminal (don't retry), the rest transient.
 export const OFFER_REASONS = [
-  'out_of_stock', // carries it but 0 available — terminal
-  'not_found', // provider doesn't carry this MPN — terminal
-  'no_price', // carries it but lists no orderable price (contact-for-pricing/obsolete) — terminal
-  'auth_error', // credentials rejected — transient
-  'token_error', // token fetch/refresh failed — transient
-  'rate_limited', // 429 — transient
-  'server_error', // provider 5xx — transient
-  'timeout', // no response in time — transient
+  "out_of_stock", // carries it but 0 available — terminal
+  "not_found", // provider doesn't carry this MPN — terminal
+  "no_price", // carries it but lists no orderable price (contact-for-pricing/obsolete) — terminal
+  "auth_error", // credentials rejected — transient
+  "token_error", // token fetch/refresh failed — transient
+  "rate_limited", // 429 — transient
+  "server_error", // provider 5xx — transient
+  "timeout", // no response in time — transient
 ] as const;
 export type OfferReason = (typeof OFFER_REASONS)[number];
 
@@ -273,7 +312,7 @@ export type OfferReason = (typeof OFFER_REASONS)[number];
 //                        quantity up to the MOQ and priced there (see adjusted_qty)
 //   insufficient_stock — available stock is less than the required quantity
 // Both can apply at once, so the column is an array.
-export const OFFER_FLAGS = ['qty_bumped_to_moq', 'insufficient_stock'] as const;
+export const OFFER_FLAGS = ["qty_bumped_to_moq", "insufficient_stock"] as const;
 export type OfferFlag = (typeof OFFER_FLAGS)[number];
 
 // The distributors we source offers from — supplier_offers.source,
@@ -284,7 +323,7 @@ export type OfferFlag = (typeof OFFER_FLAGS)[number];
 // platform vendor; 'vendor' is a price a partner org entered by hand. The source says HOW the
 // price was obtained; `bom_quote_offers.quoted_by_org_id` says WHOSE it is — a distributor
 // offer belongs to elecbits, so the two are independent.
-export const OFFER_SOURCES = ['digikey', 'mouser', 'vendor'] as const;
+export const OFFER_SOURCES = ["digikey", "mouser", "vendor"] as const;
 export type OfferSource = (typeof OFFER_SOURCES)[number];
 
 // How components.hsn_code was determined — the provenance of the stored tariff
@@ -296,11 +335,15 @@ export type OfferSource = (typeof OFFER_SOURCES)[number];
 //                      applied — FINAL (deterministic: re-running won't change it)
 //   default_error    — classification couldn't complete (embedding/DB error, or no
 //                      description); the default code was applied — REFETCH next pass
-export const HSN_CODE_REASONS = ['matched', 'default_no_match', 'default_error'] as const;
+export const HSN_CODE_REASONS = [
+  "matched",
+  "default_no_match",
+  "default_error",
+] as const;
 export type HsnCodeReason = (typeof HSN_CODE_REASONS)[number];
 
 // The two anchor columns a valid BOM must expose; used to locate the header row.
-export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
+export const BOM_HEADER_KEYS = ["mpn", "quantity"] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];
 
 /** Scan only the first N rows for the header — it's always near the top of a BOM. */
@@ -313,89 +356,95 @@ export const BOM_HEADER_SEARCH_LIMIT = 200;
 
 // A cell is the QUANTITY column if any of its tokens is one of these.
 export const BOM_QUANTITY_TOKENS = [
-  'qty',
-  'quantity',
-  'quantities',
-  'qnty',
-  'quantitiy', // common misspelling, kept intentionally
-  'count',
-  'units',
-  'nos',
-  'pcs',
-  'pieces',
+  "qty",
+  "quantity",
+  "quantities",
+  "qnty",
+  "quantitiy", // common misspelling, kept intentionally
+  "count",
+  "units",
+  "nos",
+  "pcs",
+  "pieces",
 ] as const;
 
 // A cell is the MPN column if it has one of these standalone tokens (each means
 // "part number" on its own), or a 'part' token together with a number token below.
-export const BOM_MPN_STANDALONE_TOKENS = ['mpn', 'pn'] as const;
+export const BOM_MPN_STANDALONE_TOKENS = ["mpn", "pn"] as const;
 
 // The "number" half of the MPN rule: a 'part' token next to any of these is an MPN
 // header ("part number", "mfr part no", "vendor part #" -> '#' folds to 'number').
-export const BOM_MPN_NUMBER_TOKENS = ['number', 'no', 'num', 'nbr', 'id'] as const;
+export const BOM_MPN_NUMBER_TOKENS = [
+  "number",
+  "no",
+  "num",
+  "nbr",
+  "id",
+] as const;
 
 // --- Payments & commerce ------------
 
 // The payment provider behind a payment — the swappable seam (like DbClient). Razorpay
 // today; a new provider is a migrated addition, not a loose string.
-export const PAYMENT_PROVIDERS = ['razorpay'] as const;
+export const PAYMENT_PROVIDERS = ["razorpay"] as const;
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
 
 // A payment's lifecycle (forward-only; the webhook is authoritative). Terminal:
 // captured (then refunds), failed, cancelled, refunded.
 export const PAYMENT_STATUSES = [
-  'created', // our record made; Razorpay order created
-  'pending', // payment attempt in progress
-  'authorized', // authorized, not yet captured
-  'captured', // money captured — the success state
-  'failed', // provider reported failure
-  'cancelled', // user/system cancelled
-  'refunded', // fully refunded
-  'partially_refunded', // some amount refunded
+  "created", // our record made; Razorpay order created
+  "pending", // payment attempt in progress
+  "authorized", // authorized, not yet captured
+  "captured", // money captured — the success state
+  "failed", // provider reported failure
+  "cancelled", // user/system cancelled
+  "refunded", // fully refunded
+  "partially_refunded", // some amount refunded
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 // An order's lifecycle. amount_paid drives partially_paid -> paid; fulfilment -> fulfilled.
 export const ORDER_STATUSES = [
-  'draft',
-  'awaiting_payment',
-  'partially_paid',
-  'paid',
-  'fulfilled',
-  'cancelled',
-  'expired',
+  "draft",
+  "awaiting_payment",
+  "partially_paid",
+  "paid",
+  "fulfilled",
+  "cancelled",
+  "expired",
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 // An installment (the payable portion) lifecycle.
 export const INSTALLMENT_STATUSES = [
-  'pending',
-  'awaiting_payment',
-  'paid',
-  'cancelled',
+  "pending",
+  "awaiting_payment",
+  "paid",
+  "cancelled",
 ] as const;
 export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
 
 // Whether an installment is a pure money split or a service-phase milestone.
-export const INSTALLMENT_KINDS = ['financial', 'milestone'] as const;
+export const INSTALLMENT_KINDS = ["financial", "milestone"] as const;
 export type InstallmentKind = (typeof INSTALLMENT_KINDS)[number];
 
 // The kind of an order/invoice line — not every line is a service (fees, shipping,
 // discounts coexist). A discount is a negative-amount line.
 export const LINE_TYPES = [
-  'service',
-  'fee',
-  'shipping',
-  'discount',
-  'adjustment',
+  "service",
+  "fee",
+  "shipping",
+  "discount",
+  "adjustment",
 ] as const;
 export type LineType = (typeof LINE_TYPES)[number];
 
 // The services a line/order can be for. A new service is a migrated addition AND must
 // register its checkout (+ fulfilment) handlers in checkout.registry.ts.
 export const SERVICE_TYPES = [
-  'component_sourcing',
-  'pcb_assembly',
-  'pcb_fabrication',
+  "component_sourcing",
+  "pcb_assembly",
+  "pcb_fabrication",
 ] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
@@ -404,24 +453,24 @@ export type ServiceType = (typeof SERVICE_TYPES)[number];
 // logistics without either ever being an orderable service. Closed on purpose: the key is
 // what the offering is filed under, so a typo would create a category nothing can find.
 export const VENDOR_SERVICE_CATEGORIES = [
-  'component_sourcing',
-  'pcb_fabrication',
-  'assembly_ems',
-  'mechanical_electromech',
-  'enclosure',
-  'consumables',
-  'equipments',
-  'battery',
-  'logistics',
-  'packaging',
-  'testing_aero_defence',
-  'other',
+  "component_sourcing",
+  "pcb_fabrication",
+  "assembly_ems",
+  "mechanical_electromech",
+  "enclosure",
+  "consumables",
+  "equipments",
+  "battery",
+  "logistics",
+  "packaging",
+  "testing_aero_defence",
+  "other",
 ] as const;
 export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
 
 // A receipt acknowledges money received — one per captured payment (each settled
 // installment). `payment_receipt` is the only kind today.
-export const RECEIPT_TYPES = ['payment_receipt'] as const;
+export const RECEIPT_TYPES = ["payment_receipt"] as const;
 export type ReceiptType = (typeof RECEIPT_TYPES)[number];
 
 // --- PAYMENTS PHASE 2 (invoices / refunds) — re-enable later ---
@@ -442,14 +491,14 @@ export type ReceiptType = (typeof RECEIPT_TYPES)[number];
 // (many). The registered BILLING address is separate — it lives on billing_profiles.
 // Type-specific extras live in the `details` jsonb; a new kind (e.g. 'vendor') is a
 // new value, no migration.
-export const ADDRESS_TYPES = ['registered', 'shipping'] as const;
+export const ADDRESS_TYPES = ["registered", "shipping"] as const;
 export type AddressType = (typeof ADDRESS_TYPES)[number];
 
 // Document number series — each an independent, gap-free counter in number_sequences.
 // PHASE 1 issues only order numbers; the invoice/receipt/credit-note series are PHASE 2.
 export const NUMBER_SEQUENCE_KINDS = [
-  'order',
-  'receipt', // one per captured payment (settled installment)
+  "order",
+  "receipt", // one per captured payment (settled installment)
   // --- PAYMENTS PHASE 2 (re-enable later) ---
   // 'proforma', // the PI
   // 'invoice', // the GST tax invoice
@@ -458,7 +507,7 @@ export const NUMBER_SEQUENCE_KINDS = [
 export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
 
 // Money is stored in integer minor units (paise); this is the default currency.
-export const DEFAULT_PAYMENT_CURRENCY = 'INR';
+export const DEFAULT_PAYMENT_CURRENCY = "INR";
 
 // FX rates INTO the settlement currency (INR): multiply a `from`-currency amount by its
 // rate to get INR. A TEMPORARY config stand-in — DigiKey/Mouser price in USD, so checkout
@@ -474,7 +523,7 @@ export const FX_RATES_TO_INR: Record<string, number> = {
 
 // The currency an offer's price is assumed to be in when the source didn't record one —
 // our distributors (DigiKey/Mouser) quote in USD by default.
-export const DEFAULT_OFFER_CURRENCY = 'USD';
+export const DEFAULT_OFFER_CURRENCY = "USD";
 
 // Smallest chargeable order/installment amount, in minor units. Below this the provider
 // rejects the charge (Razorpay's INR floor is 100 paise = ₹1). Currency-specific — revisit
@@ -489,11 +538,11 @@ export const MAX_CHECKOUT_LINES = 1000;
 // header row — a header is the first row that carries ALL of them. Matched on TOKENS, same
 // as the BOM, so the user can label them anything ("Center-X(mm)", "RefDes", "Rot", "Side").
 export const PNP_HEADER_KEYS = [
-  'designator',
-  'centerX',
-  'centerY',
-  'rotation',
-  'layer',
+  "designator",
+  "centerX",
+  "centerY",
+  "rotation",
+  "layer",
 ] as const;
 export type PnpHeaderKey = (typeof PNP_HEADER_KEYS)[number];
 
@@ -503,27 +552,27 @@ export const PNP_HEADER_SEARCH_LIMIT = 200;
 // A cell is the DESIGNATOR column if any of its tokens is one of these ("Designator",
 // "RefDes"/"REFDES", "Reference", "Ref", "Component").
 export const PNP_DESIGNATOR_TOKENS = [
-  'designator',
-  'refdes',
-  'reference',
-  'ref',
-  'des',
-  'component',
+  "designator",
+  "refdes",
+  "reference",
+  "ref",
+  "des",
+  "component",
 ] as const;
 
 // A cell is the ROTATION column if any of its tokens is one of these ("Rotation", "Rot",
 // "Angle", "Orientation").
 export const PNP_ROTATION_TOKENS = [
-  'rotation',
-  'rot',
-  'rotate',
-  'angle',
-  'orientation',
-  'orient',
+  "rotation",
+  "rot",
+  "rotate",
+  "angle",
+  "orientation",
+  "orient",
 ] as const;
 
 // A cell is the LAYER column if any of its tokens is one of these ("Layer", "Side").
-export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
+export const PNP_LAYER_TOKENS = ["layer", "side"] as const;
 
 // Center X / Center Y carry no token list: they're matched on an isolated axis token
 // ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
@@ -532,21 +581,21 @@ export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
 // --- Submissions (the "consult" section; feedback later) --------------------
 // A single polymorphic table; `kind` is the discriminator. Both are listed now so adding
 // feedback needs no `ALTER TYPE`.
-export const SUBMISSION_KINDS = ['consult', 'feedback'] as const;
+export const SUBMISSION_KINDS = ["consult", "feedback"] as const;
 export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
 
-export const SUBMISSION_STATUSES = ['open', 'closed'] as const;
+export const SUBMISSION_STATUSES = ["open", "closed"] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
-export const DEFAULT_SUBMISSION_STATUS: SubmissionStatus = 'open';
+export const DEFAULT_SUBMISSION_STATUS: SubmissionStatus = "open";
 
 // The categories a customer can consult about (the chips in the UI). Stored as slugs on
 // `submissions.category`; validated by Zod at the boundary, not a DB enum (feedback and future
 // kinds won't share this set).
 export const CONSULT_CATEGORIES = [
-  'procurement',
-  'research_and_development',
-  'finance',
-  'dfma',
-  'engineering',
+  "procurement",
+  "research_and_development",
+  "finance",
+  "dfma",
+  "engineering",
 ] as const;
 export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];

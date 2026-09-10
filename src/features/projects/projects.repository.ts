@@ -1,14 +1,15 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
-import type { DbClient } from '../../db/client.js';
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import type { DbClient } from "../../db/client.js";
 import {
   assemblyProjects,
+  boxbuildProjects,
   csProjects,
   fabProjects,
   memberships,
   projects,
   users,
-} from '../../db/schema/index.js';
-import type { ProjectType } from '../../shared/constants/constants.js';
+} from "../../db/schema/index.js";
+import type { ProjectType } from "../../shared/constants/constants.js";
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
  *  wildcards (`\` is Postgres's default ILIKE escape char). */
@@ -49,7 +50,10 @@ export interface AllProjectPage {
 export const createProjectsRepository = (db: DbClient) => ({
   /** Whether a project of any kind exists in the org — used to validate a foreign id
    *  (e.g. a checkout's projectId) belongs to the caller before it's referenced. */
-  findById: async (orgId: string, id: string): Promise<{ id: string } | undefined> => {
+  findById: async (
+    orgId: string,
+    id: string,
+  ): Promise<{ id: string } | undefined> => {
     const rows = await db.orm
       .select({ id: projects.id })
       .from(projects)
@@ -79,9 +83,14 @@ export const createProjectsRepository = (db: DbClient) => ({
    */
   listComponentSourcing: async (
     orgId: string,
-    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+    opts: {
+      search?: string;
+      sort: "asc" | "desc";
+      limit: number;
+      offset: number;
+    },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === 'asc' ? asc : desc;
+    const dir = opts.sort === "asc" ? asc : desc;
     // Org scope always; a non-empty search additionally matches name OR description
     // (case-insensitive). Applied to BOTH the page and the count so `total` reflects
     // the filter. `undefined` conditions are ignored by `and`/`or`.
@@ -108,7 +117,10 @@ export const createProjectsRepository = (db: DbClient) => ({
         })
         .from(csProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
-        .leftJoin(memberships, eq(memberships.id, csProjects.createdByMembershipId))
+        .leftJoin(
+          memberships,
+          eq(memberships.id, csProjects.createdByMembershipId),
+        )
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
@@ -132,9 +144,14 @@ export const createProjectsRepository = (db: DbClient) => ({
    */
   listPcbAssembly: async (
     orgId: string,
-    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+    opts: {
+      search?: string;
+      sort: "asc" | "desc";
+      limit: number;
+      offset: number;
+    },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === 'asc' ? asc : desc;
+    const dir = opts.sort === "asc" ? asc : desc;
     const scope = and(
       eq(assemblyProjects.orgId, orgId),
       opts.search
@@ -157,7 +174,10 @@ export const createProjectsRepository = (db: DbClient) => ({
           updatedAt: assemblyProjects.updatedAt,
         })
         .from(assemblyProjects)
-        .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
+        .leftJoin(
+          memberships,
+          eq(memberships.id, assemblyProjects.createdByMembershipId),
+        )
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         .orderBy(dir(assemblyProjects.createdAt), dir(assemblyProjects.id))
@@ -177,9 +197,14 @@ export const createProjectsRepository = (db: DbClient) => ({
    */
   listFabrication: async (
     orgId: string,
-    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+    opts: {
+      search?: string;
+      sort: "asc" | "desc";
+      limit: number;
+      offset: number;
+    },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === 'asc' ? asc : desc;
+    const dir = opts.sort === "asc" ? asc : desc;
     const scope = and(
       eq(fabProjects.orgId, orgId),
       opts.search
@@ -203,7 +228,10 @@ export const createProjectsRepository = (db: DbClient) => ({
         })
         .from(fabProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
-        .leftJoin(memberships, eq(memberships.id, fabProjects.createdByMembershipId))
+        .leftJoin(
+          memberships,
+          eq(memberships.id, fabProjects.createdByMembershipId),
+        )
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         .orderBy(dir(fabProjects.createdAt), dir(fabProjects.id))
@@ -218,6 +246,59 @@ export const createProjectsRepository = (db: DbClient) => ({
   },
 
   /**
+   * A page of Box Build projects for an org. Same contract as the other per-kind lists —
+   * the display name lives on `project_name`, mapped to the shared `name` summary field.
+   */
+  listBoxBuild: async (
+    orgId: string,
+    opts: {
+      search?: string;
+      sort: "asc" | "desc";
+      limit: number;
+      offset: number;
+    },
+  ): Promise<ProjectPage> => {
+    const dir = opts.sort === "asc" ? asc : desc;
+    const scope = and(
+      eq(boxbuildProjects.orgId, orgId),
+      opts.search
+        ? or(
+            ilike(boxbuildProjects.projectName, likePattern(opts.search)),
+            ilike(boxbuildProjects.description, likePattern(opts.search)),
+          )
+        : undefined,
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          id: boxbuildProjects.id,
+          orgId: boxbuildProjects.orgId,
+          name: boxbuildProjects.projectName,
+          description: boxbuildProjects.description,
+          createdByMembershipId: boxbuildProjects.createdByMembershipId,
+          createdByName: users.fullName,
+          createdAt: boxbuildProjects.createdAt,
+          updatedAt: boxbuildProjects.updatedAt,
+        })
+        .from(boxbuildProjects)
+        .leftJoin(
+          memberships,
+          eq(memberships.id, boxbuildProjects.createdByMembershipId),
+        )
+        .leftJoin(users, eq(users.id, memberships.userId))
+        .where(scope)
+        .orderBy(dir(boxbuildProjects.createdAt), dir(boxbuildProjects.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(boxbuildProjects)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
    * A page of the org's projects of EVERY kind, driven by the `projects` supertype so the
    * sort + pagination happen on one table that holds all kinds (correct at any depth). The
    * detail tables are joined only to surface the display fields — `name`/`description` live
@@ -226,18 +307,23 @@ export const createProjectsRepository = (db: DbClient) => ({
    */
   listAll: async (
     orgId: string,
-    opts: { search?: string; sort: 'asc' | 'desc'; limit: number; offset: number },
+    opts: {
+      search?: string;
+      sort: "asc" | "desc";
+      limit: number;
+      offset: number;
+    },
   ): Promise<AllProjectPage> => {
-    const dir = opts.sort === 'asc' ? asc : desc;
+    const dir = opts.sort === "asc" ? asc : desc;
     // One coalesce per display field, across every detail table: exactly one of them is
     // non-null for a given project, since a project has exactly one detail row.
-    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`;
+    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
     const description = sql<
       string | null
-    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description})`;
+    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
     const createdBy = sql<
       string | null
-    >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId}, ${fabProjects.createdByMembershipId})`;
+    >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId}, ${fabProjects.createdByMembershipId}, ${boxbuildProjects.createdByMembershipId})`;
 
     // org scope always; a search matches the coalesced name OR description of whichever
     // detail table this project lives in.
@@ -265,6 +351,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         // The creator lives on whichever detail table (coalesced above); resolve its name
         // through membership -> user. Joined after every detail table so `createdBy` is
         // defined.
@@ -281,6 +368,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(scope),
     ]);
     return { rows, total };
