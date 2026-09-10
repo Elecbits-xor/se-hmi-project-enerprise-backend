@@ -294,9 +294,12 @@ export const boxbuildProjects = pgTable(
     boardsCount: integer("boards_count").notNull(),
     totalUnits: integer("total_units").notNull(),
     production: jsonb("production").notNull(),
-    preferredPaymentTerms: smallint("preferred_payment_terms")
-      .notNull()
-      .default(DEFAULT_PAYMENT_TERM),
+    // No column default on purpose: the value is defaulted at the Zod boundary
+    // (boxbuild.schema.ts) from BOX_BUILD_PAYMENT_TERMS, whose 25% term is not in
+    // PAYMENT_TERMS. A column default here would be a second source of truth that
+    // silently drifts from it — as it already did, sitting at 30 in an existing
+    // database while the schema said 100. NOT NULL still holds; every write supplies it.
+    preferredPaymentTerms: smallint("preferred_payment_terms").notNull(),
     estimatedTimeline: text("estimated_timeline"),
     referenceLinks: text("reference_links"),
     contactPerson: text("contact_person"),

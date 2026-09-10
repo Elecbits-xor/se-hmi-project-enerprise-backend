@@ -161,8 +161,12 @@ export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
 
 // --- Box Build -------------------------------------------------------------
+// Box build accepts a 25% term the other services do not, so it carries its own set
+// and its own default rather than borrowing DEFAULT_PAYMENT_TERM.
 export const BOX_BUILD_PAYMENT_TERMS = [25, 50, 75, 100] as const;
 export type BoxBuildPaymentTerm = (typeof BOX_BUILD_PAYMENT_TERMS)[number];
+
+export const DEFAULT_BOX_BUILD_PAYMENT_TERM: BoxBuildPaymentTerm = 100;
 
 export const BOX_BUILD_PRODUCTION_STAGES = ["ongoing", "new_project"] as const;
 export type BoxBuildProductionStage =

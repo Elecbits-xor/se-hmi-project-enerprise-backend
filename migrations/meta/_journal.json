@@ -484,6 +484,13 @@
       "when": 1789040158284,
       "tag": "0068_add-boxbuild-projects",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1789041714741,
+      "tag": "0069_drop-boxbuild-payment-term-db-default",
+      "breakpoints": true
     }
   ]
 }

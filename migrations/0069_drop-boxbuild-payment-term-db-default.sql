@@ -1,0 +1,1 @@
+ALTER TABLE "boxbuild_projects" ALTER COLUMN "preferred_payment_terms" DROP DEFAULT;

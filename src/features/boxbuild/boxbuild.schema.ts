@@ -3,6 +3,7 @@ import {
   BOX_BUILD_PAYMENT_TERMS,
   BOX_BUILD_PRODUCTION_STAGES,
   BOX_BUILD_TARGET_COST_CURRENCIES,
+  DEFAULT_BOX_BUILD_PAYMENT_TERM,
 } from "../../shared/constants/constants.js";
 import { z } from "../../shared/zod.js";
 
@@ -39,12 +40,11 @@ export const createBoxBuildProjectSchema = z.object({
   description: z.string().trim().optional(),
   industry: z.enum(BOX_BUILD_INDUSTRIES),
   production: productionSchema,
+  // The default lives here, not on the column: the boundary is what every write
+  // passes through, so a fresh database and an old one cannot disagree about it.
   preferredPaymentTerms: z
-    .number()
-    .refine((val) => BOX_BUILD_PAYMENT_TERMS.includes(val as any), {
-      message: "Invalid payment term",
-    })
-    .default(100),
+    .literal(BOX_BUILD_PAYMENT_TERMS)
+    .default(DEFAULT_BOX_BUILD_PAYMENT_TERM),
   estimatedTimeline: z.string().trim().min(1),
   referenceLinks: z.string().url().optional(),
   contactPerson: z.string().trim().optional(),
