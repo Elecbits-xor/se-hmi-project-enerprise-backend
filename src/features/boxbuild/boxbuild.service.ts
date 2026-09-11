@@ -10,6 +10,7 @@ import {
   type BoxBuildSectionScope,
   type ComponentProcurementInput,
 } from './boxbuild-sections/index.js';
+import { referencedDocumentIds } from './boxbuild-sections/common.schema.js';
 import { toBoxBuildProject, toBoxBuildSection } from './boxbuild.dto.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type {
@@ -272,6 +273,21 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
     const data = parseSectionData(input.section, input.body);
 
+    // Every file the payload names must be this org's own document, filed under its
+    // customer face. The save places each one on the project with a self-share, and that
+    // share is what lets the vendors quoting the project open it — so a reference to a file
+    // the customer does not own is refused here rather than shared onward.
+    const documentIds = referencedDocumentIds(data);
+    const owned = await repo.findOwnedDocumentIds(input.orgId, documentIds);
+    const missing = documentIds.filter((id) => !owned.has(id));
+    if (missing.length > 0) {
+      throw createError(
+        400,
+        `${missing.length} attached file(s) are not among this organization's documents`,
+        { code: 'BOXBUILD_FILE_NOT_FOUND', details: { missing } },
+      );
+    }
+
     const row = await repo.upsertSection({
       projectId: project.id,
       orgId: input.orgId,
@@ -289,6 +305,7 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
         input.section === 'componentProcurement'
           ? ((data as ComponentProcurementInput).bomSets ?? [])
           : undefined,
+      documentIds,
     });
 
     return toBoxBuildSection(row);

@@ -1,6 +1,12 @@
-import { and, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { boxbuildProjects, boxbuildSections, projects } from '../../db/schema/index.js';
+import {
+  boxbuildProjects,
+  boxbuildSections,
+  documents,
+  projects,
+} from '../../db/schema/index.js';
+import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { BOXBUILD_SECTIONS, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 
 export type BoxBuildProjectRow = typeof boxbuildProjects.$inferSelect;
@@ -28,6 +34,11 @@ export interface SaveSectionValues {
    * return them without joining the section.
    */
   bomSets?: unknown;
+  /**
+   * Every document the payload names, already checked to be the org's own. Each is placed on
+   * the project with a customer self-share in the same transaction as the section.
+   */
+  documentIds: readonly string[];
 }
 
 /**
@@ -168,6 +179,29 @@ export const createBoxBuildRepository = (db: DbClient) => ({
   },
 
   /**
+   * Which of these documents the org owns under its CUSTOMER face — the check a section's
+   * file references must pass before the save shares them onto the project. An empty list
+   * short-circuits: an empty `IN ()` is not valid SQL, and there is nothing to check.
+   */
+  findOwnedDocumentIds: async (
+    orgId: string,
+    documentIds: readonly string[],
+  ): Promise<Set<string>> => {
+    if (documentIds.length === 0) return new Set();
+    const rows = await db.orm
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          inArray(documents.id, [...documentIds]),
+          eq(documents.orgId, orgId),
+          eq(documents.portalType, 'customer'),
+        ),
+      );
+    return new Set(rows.map((row) => row.id));
+  },
+
+  /**
    * Insert or overwrite one section. `version` is bumped from the stored value rather
    * than from anything the caller sends, so two concurrent saves cannot both write
    * version 2 — the second reads the first's committed row inside the same statement.
@@ -179,6 +213,13 @@ export const createBoxBuildRepository = (db: DbClient) => ({
    * When `bomSets` is present the project row is updated in the SAME transaction, so a
    * Component Sourcing save cannot land the section without the mirrored BOM pairs (or
    * the reverse). A caller that omits it leaves the project column alone.
+   *
+   * Every file the payload names is self-shared onto the project in that transaction too.
+   * A document carries no project of its own, so the share is the only thing that puts an
+   * attachment on the project — the file room lists it, and the vendor download serves it.
+   * Shares are only ever added: re-saving without a file leaves its share in place, the way
+   * an upload stays in the owner's library. The vendor download additionally requires a
+   * saved section to still name the file, so a file taken back out of the form is not served.
    */
   upsertSection: async (values: SaveSectionValues): Promise<BoxBuildSectionRow> => {
     const write = async (orm: DbClient['orm']) => {
@@ -211,19 +252,33 @@ export const createBoxBuildRepository = (db: DbClient) => ({
       return row;
     };
 
-    if (values.bomSets === undefined) return write(db.orm);
+    if (values.bomSets === undefined && values.documentIds.length === 0) {
+      return write(db.orm);
+    }
 
     return db.transaction(async (tx) => {
       const row = await write(tx.orm);
-      await tx.orm
-        .update(boxbuildProjects)
-        .set({ bomSets: values.bomSets, updatedAt: new Date() })
-        .where(
-          and(
-            eq(boxbuildProjects.id, values.projectId),
-            eq(boxbuildProjects.orgId, values.orgId),
-          ),
-        );
+      if (values.bomSets !== undefined) {
+        await tx.orm
+          .update(boxbuildProjects)
+          .set({ bomSets: values.bomSets, updatedAt: new Date() })
+          .where(
+            and(
+              eq(boxbuildProjects.id, values.projectId),
+              eq(boxbuildProjects.orgId, values.orgId),
+            ),
+          );
+      }
+      await createDocumentsRepository(tx).createShares(
+        {
+          documentIds: values.documentIds,
+          sharedByOrgId: values.orgId,
+          projectId: values.projectId,
+          sharedByMembershipId: values.membershipId,
+          audiences: [{ orgId: values.orgId, portalType: 'customer' }],
+        },
+        tx,
+      );
       return row;
     });
   },
