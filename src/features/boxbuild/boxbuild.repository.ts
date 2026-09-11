@@ -7,6 +7,7 @@ import {
   projects,
 } from '../../db/schema/index.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
+import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 import { BOXBUILD_SECTIONS, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 
 export type BoxBuildProjectRow = typeof boxbuildProjects.$inferSelect;
@@ -154,6 +155,34 @@ export const createBoxBuildRepository = (db: DbClient) => ({
         ),
       )
       .orderBy(boxbuildSections.boardIndex),
+
+  /**
+   * One section by its own id, still scoped to the project AND the owning org.
+   *
+   * The scoping is the point: this is the lookup the VENDOR review paths use, because a
+   * reviewer works from a list it just fetched and addresses rows by id rather than by
+   * `(section, boardIndex)`. Requiring the project and org to match as well means a section
+   * id lifted from another customer's project resolves to nothing, so the id alone is never
+   * a handle on someone else's requirements.
+   */
+  findSectionById: async (
+    orgId: string,
+    projectId: string,
+    sectionId: string,
+  ): Promise<BoxBuildSectionRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(boxbuildSections)
+      .where(
+        and(
+          eq(boxbuildSections.id, sectionId),
+          eq(boxbuildSections.projectId, projectId),
+          eq(boxbuildSections.orgId, orgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
 
   findSection: async (
     orgId: string,
@@ -340,11 +369,18 @@ export const createBoxBuildRepository = (db: DbClient) => ({
    * submit racing the first updates no rows and comes back undefined — the caller turns
    * that into the same 409 its own up-front check would have. Without it both requests
    * would pass that check and both would write.
+   *
+   * Submitting is also what OPENS the RFQ: elecbits (the platform default vendor) is added
+   * as a recipient here. Later than fab/assembly/CS, which seed it at project creation, and
+   * deliberately so — a box build project is a shell until its eight sections are filled, so
+   * an RFQ raised at creation would put an empty requirement set in the vendor's inbox.
+   * Inside this transaction, so the share commits with the phase move or not at all.
    */
   submitRequirements: async (
     orgId: string,
     projectId: string,
     ndaRequired: boolean,
+    membershipId: string,
   ): Promise<BoxBuildProjectRow | undefined> =>
     db.transaction(async (tx) => {
       const now = new Date();
@@ -379,6 +415,9 @@ export const createBoxBuildRepository = (db: DbClient) => ({
             eq(boxbuildSections.status, 'draft'),
           ),
         );
+
+      // Idempotent on (project, vendor), so a re-submit after an un-submit adds nothing.
+      await addElecbitsRecipient(tx, projectId, orgId, membershipId);
 
       return project;
     }),

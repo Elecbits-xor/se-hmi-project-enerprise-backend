@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   assemblyQuotes,
+  boxbuildProjects,
   boxbuildQuotes,
   csProjects,
   fabProjects,
@@ -395,12 +396,14 @@ export const createRfqRepository = (db: DbClient) => ({
     },
   ): Promise<{ rows: RfqInboxRow[]; total: number }> => {
     const dir = opts.sort === 'asc' ? asc : desc;
-    // One coalesce per display field across every detail table — a project has exactly one
-    // detail row, so exactly one side is non-null.
-    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`;
+    // One coalesce per display field across EVERY detail table — a project has exactly one
+    // detail row, so exactly one side is non-null. Every kind must appear here: a table left
+    // out does not hide its projects, it lists them with a null name, which is worse.
+    // Box build calls the column `project_name`; the coalesce is what normalises that away.
+    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
     const description = sql<
       string | null
-    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description})`;
+    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
 
     const scope = and(
       eq(rfqRecipients.vendorOrgId, vendorOrgId),
@@ -429,6 +432,7 @@ export const createRfqRepository = (db: DbClient) => ({
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         // The customer org that shared it (the project's owner).
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
         .where(scope)
@@ -444,6 +448,7 @@ export const createRfqRepository = (db: DbClient) => ({
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(scope),
     ]);
     return { rows: rows as RfqInboxRow[], total };

@@ -5,6 +5,7 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
+import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
 import {
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
@@ -67,6 +68,14 @@ boxbuildRoutes.post(
 boxbuildRoutes.get('/projects/:id', boxbuildController.getProject);
 
 boxbuildRoutes.get('/projects/:projectId/sections', boxbuildController.listSections);
+
+// What every vendor holding this project's RFQ says about the requirements, per vendor —
+// the read behind the "vendor X asked for these changes" editor. Registered before the two
+// `/sections/:section` paths only for readability; `reviews` collides with nothing.
+boxbuildRoutes.get(
+  '/projects/:projectId/reviews',
+  boxbuildReviewsController.listReviewsForCustomer,
+);
 
 // Before the two `/sections/:section` routes below: `firmware-boards` is a fixed
 // segment and is shadowed by nothing here today — but keeping the specific path

@@ -16,3 +16,9 @@ export type {
   BoxBuildSection,
   BoxBuildSectionList,
 } from './boxbuild.schema.js';
+export type {
+  BoxBuildChangeRequest,
+  BoxBuildProjectReviews,
+  BoxBuildSectionReview,
+  BoxBuildVendorReview,
+} from './boxbuild.reviews.schema.js';

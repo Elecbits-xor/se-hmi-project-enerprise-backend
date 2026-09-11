@@ -10,6 +10,11 @@ import {
   setBoxBuildForwardedOfferSchema,
   updateBoxBuildQuoteOfferSchema,
 } from './boxbuild.quotes.schema.js';
+import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
+import {
+  sectionReviewNoteSchema,
+  updateChangeRequestSchema,
+} from './boxbuild.reviews.schema.js';
 
 /**
  * Box build quote routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/boxbuild.
@@ -21,6 +26,23 @@ import {
  *   PUT   /projects/:projectId/quotes/selection                   forward / withdraw an offer (owner)
  *   PATCH /projects/:projectId/quotes/:offerId                    edit the offer header (author/owner)
  *   PUT   /projects/:projectId/quotes/:offerId/lines/:lineKind    save one category (author/owner)
+ *
+ * And the requirement REVIEW the quote is priced against — this vendor's own verdict on each of
+ * the customer's sections, which is what asks them for a change:
+ *
+ *   GET    /projects/:projectId/review                                    sections + my verdicts
+ *   POST   /projects/:projectId/review/approve-all                        approve every section
+ *   POST   /projects/:projectId/review/send-all-back                      send every section back
+ *   POST   /projects/:projectId/sections/:sectionId/approve
+ *   POST   /projects/:projectId/sections/:sectionId/reject                { note }
+ *   POST   /projects/:projectId/sections/:sectionId/request-changes       { note }
+ *   POST   /projects/:projectId/sections/:sectionId/reset                 back to under review
+ *   PATCH  /projects/:projectId/sections/:sectionId/change-requests/:requestId
+ *   DELETE /projects/:projectId/sections/:sectionId/change-requests/:requestId
+ *
+ * Sections are addressed by `:sectionId` here, not by `(section, boardIndex)` as on the
+ * customer's own form: the reviewer is acting on rows it just listed, and using the id keeps one
+ * path per action instead of a project-scoped and a per-board copy of each.
  *
  * `:orgId` is the vendor's OWN org — `loadMembership` (portal bound to 'vendor' by the tree)
  * confirms the caller is a member of it. `:projectId` is the customer's box build project,
@@ -70,4 +92,60 @@ vendorBoxbuildRoutes.put(
 vendorBoxbuildRoutes.get(
   '/projects/:projectId/files/:documentId',
   boxbuildFilesController.getRequirementFileAsVendor,
+);
+
+/**
+ * The requirement review. No `requireRole` on any of it: reviewing a spec is the working half
+ * of quoting it, the same as saving a quote line, and the gate that matters is the RFQ share.
+ * Forwarding the finished quote — the org's actual commitment — stays owner-only above.
+ *
+ * The two bulk paths sit under `/review/` and are registered before the `:sectionId` paths, so
+ * neither "approve-all" nor "send-all-back" can be matched as a section id.
+ */
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/review',
+  boxbuildReviewsController.getReviewAsVendor,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/review/approve-all',
+  boxbuildReviewsController.approveAllAsVendor,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/review/send-all-back',
+  boxbuildReviewsController.sendAllBackAsVendor,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/sections/:sectionId/approve',
+  boxbuildReviewsController.approveSectionAsVendor,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/sections/:sectionId/reject',
+  validateBody(sectionReviewNoteSchema),
+  boxbuildReviewsController.rejectSectionAsVendor,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/sections/:sectionId/request-changes',
+  validateBody(sectionReviewNoteSchema),
+  boxbuildReviewsController.requestChangesAsVendor,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/sections/:sectionId/reset',
+  boxbuildReviewsController.resetSectionAsVendor,
+);
+
+vendorBoxbuildRoutes.patch(
+  '/projects/:projectId/sections/:sectionId/change-requests/:requestId',
+  validateBody(updateChangeRequestSchema),
+  boxbuildReviewsController.updateChangeRequestAsVendor,
+);
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/sections/:sectionId/change-requests/:requestId',
+  boxbuildReviewsController.deleteChangeRequestAsVendor,
 );

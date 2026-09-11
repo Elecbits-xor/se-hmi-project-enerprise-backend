@@ -8,12 +8,18 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { MAX_BOX_BUILD_BOARDS } from '../../shared/constants/constants.js';
-import { memberships } from './identity.js';
+import {
+  DEFAULT_BOX_BUILD_CHANGE_REQUEST_STATUS,
+  DEFAULT_BOX_BUILD_SECTION_REVIEW_STATUS,
+  MAX_BOX_BUILD_BOARDS,
+} from '../../shared/constants/constants.js';
+import { memberships, organizations } from './identity.js';
 import { boxbuildProjects } from './projects.js';
+import { rfqRecipients } from './rfq.js';
 
 /**
  * Its own file rather than more of projects.ts: that file is the project supertype and
@@ -110,5 +116,122 @@ export const boxbuildSections = pgTable(
     // The two reads there are: every section of a project (the form's own GET), and one
     // section across its boards. Leading with `project_id` serves both.
     index('idx_boxbuild_sections_project_section').on(t.projectId, t.section),
+  ],
+);
+
+/**
+ * boxbuild_section_reviews — one VENDOR's verdict on one saved requirement section.
+ *
+ * A box build RFQ is shared with several vendors at once (Elecbits is seeded as one of them
+ * on submit), and each reviews the same requirement set independently: Elecbits may approve
+ * `enclosure` while another vendor asks for changes on it. So the verdict is a row PER
+ * (vendor, section), not a column on `boxbuild_sections` — that column could only ever hold
+ * one opinion, and whichever vendor wrote last would erase the others.
+ *
+ * The section PAYLOAD is deliberately not copied per vendor. There is one authoritative
+ * requirement set; a review row is a lens over it. Copying would let each vendor hold a
+ * divergent spec, and a customer edit made for vendor A would silently never reach vendor B
+ * — which is the opposite of what "the vendor asked me to change this" means.
+ */
+export const boxbuildSectionReviews = pgTable(
+  'boxbuild_section_reviews',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // The reviewed section. Cascades: a firmware section dropped when its board is
+    // deselected leaves no verdict behind to point at a row that is gone.
+    sectionId: uuid('section_id')
+      .notNull()
+      .references(() => boxbuildSections.id, { onDelete: 'cascade' }),
+
+    projectId: uuid('project_id').notNull(),
+    // The CUSTOMER org (the project's owner), denormalised so a customer-side read is
+    // scoped without joining the section; kept honest by the composite FK below.
+    orgId: uuid('org_id').notNull(),
+    // The reviewing VENDOR org. Same direction convention as `rfq_recipients`: which column
+    // an org sits in says whether it is the sender or the recipient.
+    vendorOrgId: uuid('vendor_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+
+    status: text('status').notNull().default(DEFAULT_BOX_BUILD_SECTION_REVIEW_STATUS),
+    // Why the section was REJECTED, in the reviewer's words. Separate from the change
+    // requests below because a rejection is terminal for the round — it is not a to-do the
+    // customer can tick off, so it does not belong in a list of them.
+    rejectionNote: text('rejection_note'),
+
+    reviewedByMembershipId: uuid('reviewed_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    // When the status last moved. Distinct from `updated_at`, which any write touches.
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Same composite trick the sections table uses: matching the project TOGETHER with its
+    // org is what makes the denormalised `org_id` unfalsifiable rather than merely checked.
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [boxbuildProjects.id, boxbuildProjects.orgId],
+      name: 'boxbuild_section_reviews_project_fk',
+    }).onDelete('cascade'),
+    // And the other half of the row's right to exist: this vendor must actually hold the
+    // project's RFQ. Enforcing it here rather than only in the service means a verdict can
+    // never outlive — or precede — the share that authorised it.
+    foreignKey({
+      columns: [t.projectId, t.vendorOrgId],
+      foreignColumns: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+      name: 'boxbuild_section_reviews_recipient_fk',
+    }).onDelete('cascade'),
+    // One verdict per vendor per section — the upsert's conflict target when a review is
+    // seeded lazily on first read.
+    unique('uq_boxbuild_section_reviews_vendor_section').on(t.vendorOrgId, t.sectionId),
+    // The vendor's review screen: every verdict this vendor holds on this project.
+    index('idx_boxbuild_section_reviews_project_vendor').on(t.projectId, t.vendorOrgId),
+    // The customer's per-vendor lens, and the "which vendors want changes here" read.
+    index('idx_boxbuild_section_reviews_section').on(t.sectionId),
+  ],
+);
+
+/**
+ * boxbuild_section_change_requests — the individual changes ONE vendor has asked for on one
+ * section.
+ *
+ * A list rather than a single note on the review row: a reviewer reading an enclosure spec
+ * typically has several separate asks, the customer addresses them one at a time, and the
+ * vendor closes each one as it is satisfied. A single text field could not carry that state,
+ * and "which asks are still open" is what gates approving the section.
+ */
+export const boxbuildSectionChangeRequests = pgTable(
+  'boxbuild_section_change_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    reviewId: uuid('review_id')
+      .notNull()
+      .references(() => boxbuildSectionReviews.id, { onDelete: 'cascade' }),
+
+    note: text('note').notNull(),
+    status: text('status').notNull().default(DEFAULT_BOX_BUILD_CHANGE_REQUEST_STATUS),
+
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Always read as "this review's requests, oldest first" — the order they were asked in
+    // is the order the customer works through them.
+    index('idx_boxbuild_section_change_requests_review').on(t.reviewId, t.createdAt),
   ],
 );

@@ -65,6 +65,14 @@ const FIRMWARE_OPT_IN_NOTE =
   `picker at GET ${BASE}/projects/{projectId}/firmware-boards, which names each board by ` +
   'the Gerber uploaded on its pcbFabrication form, and saved with the PUT beside it.';
 
+const SECTION_LOCK_NOTE =
+  'After submission a section is locked (409, BOXBUILD_SECTION_LOCKED) — with one exception: a ' +
+  'section that a vendor reviewing the RFQ has asked changes on, or rejected, is reopened for ' +
+  'exactly that section. Which those are is `reopenedSections` on GET ' +
+  '/customer/orgs/{orgId}/boxbuild/projects/{projectId}/reviews. A section that was never saved ' +
+  'still cannot be created after submission, however many vendors are asking: the required set ' +
+  'was fixed and checked at submit time.';
+
 const SECTION_SCOPE_NOTE =
   'Three of the eight sections describe a BOARD ' +
   `(${BOXBUILD_BOARD_SECTIONS.join(', ')}); the other five describe the finished ` +
@@ -210,7 +218,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'written whole: the body REPLACES the stored payload rather than merging into it, ' +
       'so a field left out is a field cleared. Each save bumps `version` and refreshes ' +
       'who last touched it. The body is the payload for the named section — see ' +
-      `BoxBuildSectionPayload for the eight shapes. ${BOM_SCOPE_NOTE}`,
+      `BoxBuildSectionPayload for the eight shapes. ${BOM_SCOPE_NOTE} ${SECTION_LOCK_NOTE}`,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -230,7 +238,10 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Unknown section, or project not found'),
-      409: errorResponse('Requirements have already been submitted'),
+      409: errorResponse(
+        'Requirements are submitted and no vendor has asked for changes on this section ' +
+          '(BOXBUILD_SECTION_LOCKED)',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -244,7 +255,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       `${SECTION_SCOPE_NOTE} As at the project-scoped path, the body REPLACES the stored ` +
       'payload rather than merging into it, so a field left out is a field cleared. ' +
       `${FIRMWARE_OPT_IN_NOTE} Saving firmware for a board outside that selection is a ` +
-      '409 rather than a 400: the board is real, it simply has not been opted in.',
+      `409 rather than a 400: the board is real, it simply has not been opted in. ` +
+      `${SECTION_LOCK_NOTE}`,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -266,7 +278,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Unknown section, or project not found'),
       409: errorResponse(
-        'Board not selected for firmware, or requirements already submitted',
+        'Board not selected for firmware, or requirements are submitted and no vendor has ' +
+          'asked for changes on this section (BOXBUILD_SECTION_LOCKED)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -343,7 +356,12 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       '`submitted` — all in one transaction. Refused with 400 unless every required ' +
       'section exists; the error carries `details.missing` in the same ' +
       '`{ section, boardIndex }` shape as `progress.missing`, so the client can show the ' +
-      'same list it could have shown before the button was pressed.',
+      'same list it could have shown before the button was pressed.\n\n' +
+      'This is also what OPENS the RFQ: elecbits (the platform default vendor) is added as a ' +
+      'recipient in the same transaction, so the project reaches its inbox with no further ' +
+      'call — later than the other services, which seed it at project creation, because a ' +
+      'box build project is a shell until its sections are filled. Sharing with additional ' +
+      "vendors is the customer's own POST /customer/orgs/{orgId}/rfq/projects/{projectId}/recipients.",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ ...orgParam, projectId: z.string().uuid() }),

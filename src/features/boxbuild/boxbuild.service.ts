@@ -13,6 +13,7 @@ import {
 import { referencedDocumentIds } from './boxbuild-sections/common.schema.js';
 import { toBoxBuildProject, toBoxBuildSection } from './boxbuild.dto.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
+import type { BoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
@@ -64,8 +65,11 @@ const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
   return required;
 };
 
-export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
-  const { repo } = deps;
+export const createBoxBuildService = (deps: {
+  repo: BoxBuildRepository;
+  reviews: BoxBuildReviewsRepository;
+}) => {
+  const { repo, reviews } = deps;
 
   /**
    * The project every handler below starts from, loaded ONCE per request and passed down.
@@ -85,7 +89,8 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     return project;
   };
 
-  /** Requirement gathering is closed once submitted; every write below goes through this. */
+  /** Requirement gathering is closed once submitted. The gate for the writes that change the
+   *  SHAPE of the form (the firmware selection, the submit itself). */
   const assertOpen = (project: BoxBuildProjectRow): void => {
     if (project.phase === 'REQUIREMENTS_SUBMITTED') {
       throw createError(
@@ -93,6 +98,45 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
         'Requirements have already been submitted for this project and can no longer be changed',
       );
     }
+  };
+
+  /**
+   * The gate for saving ONE section, which is looser than `assertOpen` above: a submitted
+   * project reopens a section — and only that section — once a vendor reviewing the RFQ has
+   * asked for changes on it or rejected it.
+   *
+   * This is the customer's half of the review loop. Without it the vendor's "please change the
+   * enclosure tolerance" would be an instruction the customer is forbidden from following, and
+   * the only way out would be to reopen the whole form — which would also let them quietly
+   * rewrite the twelve sections nobody asked about, under quotes already priced against them.
+   *
+   * Narrow on purpose in the other direction too: a section that was never saved cannot be
+   * created after submission, however many vendors are asking, because the required-section set
+   * was fixed and checked at submit time.
+   */
+  const assertSectionWritable = async (
+    project: BoxBuildProjectRow,
+    section: BoxBuildSectionKey,
+    boardIndex: number | null,
+  ): Promise<void> => {
+    if (project.phase !== 'REQUIREMENTS_SUBMITTED') return;
+
+    const existing = await repo.findSection(
+      project.orgId,
+      project.id,
+      section,
+      boardIndex,
+    );
+    if (existing) {
+      const askedBy = await reviews.findReopeningVendorIds(existing.id);
+      if (askedBy.length > 0) return;
+    }
+
+    throw createError(
+      409,
+      'Requirements have already been submitted. Only a section a vendor has asked you to change can still be edited',
+      { code: 'BOXBUILD_SECTION_LOCKED' },
+    );
   };
 
   /**
@@ -268,9 +312,11 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     membershipId: string;
   }): Promise<BoxBuildSection> => {
     const project = await loadProject(input.orgId, input.projectId);
-    assertOpen(project);
 
+    // Resolved before the lock check, because the check needs the board to find the row.
     const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
+    await assertSectionWritable(project, input.section, boardIndex);
+
     const data = parseSectionData(input.section, input.body);
 
     // Every file the payload names must be this org's own document, filed under its
@@ -398,6 +444,7 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     orgId: string,
     projectId: string,
     ndaRequired: boolean,
+    membershipId: string,
   ): Promise<BoxBuildProject> => {
     const project = await loadProject(orgId, projectId);
     assertOpen(project);
@@ -433,7 +480,14 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
       );
     }
 
-    const updated = await repo.submitRequirements(orgId, projectId, ndaRequired);
+    // Also opens the RFQ: elecbits becomes a recipient inside this same transaction, so the
+    // project reaches the default vendor's inbox the moment the phase moves.
+    const updated = await repo.submitRequirements(
+      orgId,
+      projectId,
+      ndaRequired,
+      membershipId,
+    );
     // Lost the race: another request submitted between the check above and the update, and
     // its `phase = 'PROJECT_CREATED'` predicate matched no rows for us.
     if (!updated) {

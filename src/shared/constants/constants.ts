@@ -216,6 +216,52 @@ export const BOX_BUILD_SECTION_STATUSES = [
 export type BoxBuildSectionStatus = (typeof BOX_BUILD_SECTION_STATUSES)[number];
 
 /**
+ * Where ONE vendor stands on ONE requirement section.
+ *
+ * Deliberately separate from `BOX_BUILD_SECTION_STATUSES` above, which is the section's own
+ * state as the CUSTOMER's form sees it. A box build RFQ goes to several vendors at once and
+ * each reviews the same section independently — Elecbits may approve `enclosure` while
+ * another vendor asks for changes on it — so a verdict cannot live on the section row. One
+ * row per (vendor, section) carries it instead.
+ *
+ * `pending_review` is the state a section is in before its vendor has opened it;
+ * `under_review` is the reviewer having started. Text + Zod rather than a pgEnum for the
+ * reason the section statuses are: the set is still settling.
+ */
+export const BOX_BUILD_SECTION_REVIEW_STATUSES = [
+  'pending_review',
+  'under_review',
+  'approved',
+  'rejected',
+  'changes_requested',
+] as const;
+export type BoxBuildSectionReviewStatus =
+  (typeof BOX_BUILD_SECTION_REVIEW_STATUSES)[number];
+
+export const DEFAULT_BOX_BUILD_SECTION_REVIEW_STATUS: BoxBuildSectionReviewStatus =
+  'pending_review';
+
+/**
+ * One change a vendor has asked the customer for, on one section. `open` is the ask still
+ * standing; the vendor moves it to `approved` once the customer's edit satisfies it, or
+ * `rejected` if the ask is dropped. Only an `open` request blocks approving the section.
+ */
+export const BOX_BUILD_CHANGE_REQUEST_STATUSES = [
+  'open',
+  'approved',
+  'rejected',
+] as const;
+export type BoxBuildChangeRequestStatus =
+  (typeof BOX_BUILD_CHANGE_REQUEST_STATUSES)[number];
+
+export const DEFAULT_BOX_BUILD_CHANGE_REQUEST_STATUS: BoxBuildChangeRequestStatus =
+  'open';
+
+/** How many change requests one vendor may have on one section — a bound on the list,
+ *  not a rule about review. Keeps an accidental loop from filling the table. */
+export const MAX_BOX_BUILD_CHANGE_REQUESTS_PER_SECTION = 50;
+
+/**
  * Who executes a stage — the "By Elecbits / By Customer" toggle on every stage form.
  * 'hybrid' is a third real state, not a rounding of the other two: Component Sourcing
  * splits one BOM into an Elecbits-procured half and a customer-supplied half, and each

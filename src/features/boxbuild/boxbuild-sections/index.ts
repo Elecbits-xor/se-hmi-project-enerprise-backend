@@ -1,5 +1,9 @@
 import type { ZodType } from 'zod';
-import { componentProcurementSchema, bomSetSchema, bomSetsSchema } from './component-procurement.schema.js';
+import {
+  componentProcurementSchema,
+  bomSetSchema,
+  bomSetsSchema,
+} from './component-procurement.schema.js';
 import { enclosureSchema } from './enclosure.schema.js';
 import { firmwareSchema } from './firmware.schema.js';
 import { packagingAndLogisticsSchema } from './packaging-and-logistics.schema.js';
@@ -133,7 +137,10 @@ export {
   productAssemblySchema,
   testingAndValidationSchema,
 };
-export type { BomSet, ComponentProcurementInput } from './component-procurement.schema.js';
+export type {
+  BomSet,
+  ComponentProcurementInput,
+} from './component-procurement.schema.js';
 export { fileRefList, fileRefSchema, handledByFrom } from './common.schema.js';
 export { gerberFilesFrom } from './pcb-fabrication.schema.js';
 export type { FileRef } from './common.schema.js';

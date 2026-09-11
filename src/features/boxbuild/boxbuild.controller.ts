@@ -3,6 +3,7 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
+import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
   CreateBoxBuildProjectInput,
   FirmwareBoardSelectionInput,
@@ -10,9 +11,12 @@ import type {
 } from './boxbuild.schema.js';
 import { createBoxBuildService } from './boxbuild.service.js';
 
+/** Composition root. The reviews repository comes along because a section save has to know
+ *  whether a vendor has reopened that section — the one write that outlives submission. */
 const service = (req: Request) =>
   createBoxBuildService({
     repo: createBoxBuildRepository(req.db),
+    reviews: createBoxBuildReviewsRepository(req.db),
   });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
@@ -153,8 +157,11 @@ export const boxbuildController = {
       req.membership.orgId,
       projectIdOf(req),
       ndaRequired,
+      req.membership.membershipId,
     );
 
+    // Worth saying out loud that this also opened the RFQ: an operator asking why elecbits has
+    // a project in its inbox that nobody shared with it has the answer on this line.
     req.log.info(
       {
         orgId: req.membership.orgId,
@@ -163,7 +170,7 @@ export const boxbuildController = {
         firmwareBoardIndexes: project.firmwareBoardIndexes,
         ndaRequired: project.ndaRequired,
       },
-      'boxbuild requirements submitted',
+      'boxbuild requirements submitted, rfq opened to elecbits',
     );
 
     res.json(project);
