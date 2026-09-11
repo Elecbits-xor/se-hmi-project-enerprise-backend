@@ -519,6 +519,13 @@
       "when": 1789110000000,
       "tag": "0073_move-boxbuild-component-sourcing-to-project",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1789114003360,
+      "tag": "0074_add-inventory",
+      "breakpoints": true
     }
   ]
 }

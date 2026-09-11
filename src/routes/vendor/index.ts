@@ -5,6 +5,7 @@ import { billingRoutes } from '../../features/billing/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
+import { inventoryRoutes } from '../../features/inventory/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -109,6 +110,11 @@ orgScoped.use('/profile', vendorProfileRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);
+// The org's own parts inventory — the SAME router the customer tree mounts. Org-scoped, not
+// portal-scoped: a vendor stocking parts to sell and a customer tracking parts it owns are one
+// company's stock either way, so this is shared data like billing below, not a face-specific
+// table. `inventory_items` carries no portal_type precisely because none is wanted here.
+orgScoped.use('/inventory', inventoryRoutes);
 // Billing profiles + shipping addresses (/billing-profiles, /addresses). Org-level, one legal
 // identity per company (one GSTIN), so it's the SAME shared data as the customer face — the
 // vendor needs it to supply its seller tax id on the PI. Mounted on both trees for that reason.

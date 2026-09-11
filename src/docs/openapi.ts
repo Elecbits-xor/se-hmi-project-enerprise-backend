@@ -12,6 +12,7 @@ import { registerComponentSourcingDocs } from "../features/component-sourcing/co
 import { registerDocumentsDocs } from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
+import { registerInventoryDocs } from "../features/inventory/index.js";
 import { registerInvitationsDocs } from "../features/invitations/invitations.docs.js";
 import { registerMeDocs } from "../features/me/me.docs.js";
 import { registerMembersDocs } from "../features/members/index.js";
@@ -63,6 +64,7 @@ export const buildOpenApiDocument = () => {
   registerAssemblyDocs(registry);
   registerFabDocs(registry);
   registerBoxBuildDocs(registry);
+  registerInventoryDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);

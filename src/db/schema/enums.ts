@@ -2,6 +2,7 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ADDRESS_TYPES,
   CHAT_THREAD_KINDS,
+  COMPONENT_PACKAGING_TYPES,
   ENRICHMENT_STATUSES,
   HSN_CODE_REASONS,
   INSTALLMENT_KINDS,
@@ -72,6 +73,15 @@ export const receiptType = pgEnum('receipt_type', RECEIPT_TYPES);
 // --- end PHASE 2 ---
 export const addressType = pgEnum('address_type', ADDRESS_TYPES);
 export const numberSequenceKind = pgEnum('number_sequence_kind', NUMBER_SEQUENCE_KINDS);
+
+// --- Inventory ---
+// The physical form a component is supplied in (cut tape, reel, tray…). Stock and price
+// hang off it, so it is a column — and a closed one, since an unrecognised form is a value
+// nothing can price or reorder from.
+export const componentPackaging = pgEnum(
+  'component_packaging',
+  COMPONENT_PACKAGING_TYPES,
+);
 
 // --- Submissions (consult / feedback) ---
 export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);

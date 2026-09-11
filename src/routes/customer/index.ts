@@ -1,38 +1,39 @@
-import { Router } from "express";
-import { assemblyRoutes } from "../../features/assembly/index.js";
-import { authRoutes } from "../../features/auth/index.js";
-import { boxbuildRoutes } from "../../features/boxbuild/index.js";
-import { billingRoutes } from "../../features/billing/index.js";
-import { bomRoutes } from "../../features/bom/index.js";
-import { customerChatRoutes } from "../../features/chat/index.js";
-import { componentSourcingRoutes } from "../../features/component-sourcing/index.js";
-import { documentsRoutes } from "../../features/documents/index.js";
-import { fabRoutes } from "../../features/fab/index.js";
-import { gerberRoutes } from "../../features/gerber/index.js";
+import { Router } from 'express';
+import { assemblyRoutes } from '../../features/assembly/index.js';
+import { authRoutes } from '../../features/auth/index.js';
+import { boxbuildRoutes } from '../../features/boxbuild/index.js';
+import { billingRoutes } from '../../features/billing/index.js';
+import { bomRoutes } from '../../features/bom/index.js';
+import { customerChatRoutes } from '../../features/chat/index.js';
+import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { documentsRoutes } from '../../features/documents/index.js';
+import { fabRoutes } from '../../features/fab/index.js';
+import { gerberRoutes } from '../../features/gerber/index.js';
+import { inventoryRoutes } from '../../features/inventory/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
-} from "../../features/invitations/index.js";
-import { meRoutes } from "../../features/me/index.js";
-import { membersRoutes } from "../../features/members/index.js";
+} from '../../features/invitations/index.js';
+import { meRoutes } from '../../features/me/index.js';
+import { membersRoutes } from '../../features/members/index.js';
 import {
   customerIncomingInviteRoutes,
   customerVendorInviteRoutes,
-} from "../../features/org-invites/index.js";
+} from '../../features/org-invites/index.js';
 import {
   enableVendorFaceRoutes,
   orgCreateRoutes,
   orgProfileRoutes,
-} from "../../features/organizations/index.js";
-import { paymentRoutes } from "../../features/payments/index.js";
-import { pnpRoutes } from "../../features/pnp/index.js";
-import { customerPoPiRoutes } from "../../features/po-pi/index.js";
-import { projectsRoutes } from "../../features/projects/index.js";
-import { customerVendorRoutes } from "../../features/relationships/index.js";
-import { customerRfqRoutes } from "../../features/rfq/index.js";
-import { submissionsRoutes } from "../../features/submissions/index.js";
-import { uploadRoutes } from "../../features/uploads/index.js";
-import { withPortal } from "../../middleware/portal.js";
+} from '../../features/organizations/index.js';
+import { paymentRoutes } from '../../features/payments/index.js';
+import { pnpRoutes } from '../../features/pnp/index.js';
+import { customerPoPiRoutes } from '../../features/po-pi/index.js';
+import { projectsRoutes } from '../../features/projects/index.js';
+import { customerVendorRoutes } from '../../features/relationships/index.js';
+import { customerRfqRoutes } from '../../features/rfq/index.js';
+import { submissionsRoutes } from '../../features/submissions/index.js';
+import { uploadRoutes } from '../../features/uploads/index.js';
+import { withPortal } from '../../middleware/portal.js';
 
 /**
  * Composition root for the **customer portal** — the complete API under
@@ -55,17 +56,17 @@ import { withPortal } from "../../middleware/portal.js";
  */
 export const customerRoutes = Router();
 
-customerRoutes.use(withPortal("customer"));
+customerRoutes.use(withPortal('customer'));
 
 // --- Account-level: no org in context yet -----------------------------------
-customerRoutes.use("/auth", authRoutes);
+customerRoutes.use('/auth', authRoutes);
 // Public, token-based invitation acceptance (the invitee has no membership yet).
-customerRoutes.use("/invitations", invitationPublicRoutes);
+customerRoutes.use('/invitations', invitationPublicRoutes);
 
-customerRoutes.use("/me", meRoutes);
+customerRoutes.use('/me', meRoutes);
 // Create a new org (account-level: POST /orgs, no :orgId). Shares the /orgs prefix with the
 // org-scoped tree below; its per-route auth means it doesn't interfere with /orgs/:orgId.
-customerRoutes.use("/orgs", orgCreateRoutes);
+customerRoutes.use('/orgs', orgCreateRoutes);
 
 // --- Org-scoped features. mergeParams so nested routers see `:orgId`. --------
 const orgScoped = Router({ mergeParams: true });
@@ -78,41 +79,45 @@ const orgScoped = Router({ mergeParams: true });
 // `authenticate` + `loadMembership`, fail to match any route there, fall through, and then run
 // both again here — two membership lookups per message. Matching the specific path first avoids
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
-orgScoped.use("/projects/:projectId/chat", customerChatRoutes);
-orgScoped.use("/projects", projectsRoutes);
-orgScoped.use("/component-sourcing", componentSourcingRoutes);
-orgScoped.use("/assembly", assemblyRoutes);
-orgScoped.use("/fab", fabRoutes);
-orgScoped.use("/boxbuild", boxbuildRoutes);
+orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
+orgScoped.use('/projects', projectsRoutes);
+orgScoped.use('/component-sourcing', componentSourcingRoutes);
+orgScoped.use('/assembly', assemblyRoutes);
+orgScoped.use('/fab', fabRoutes);
+orgScoped.use('/boxbuild', boxbuildRoutes);
 // Cross-org RFQ sharing: which vendors a project is shared with. Customer tree only — the
 // vendor-facing inbox/view mounts on the vendor tree.
-orgScoped.use("/rfq", customerRfqRoutes);
+orgScoped.use('/rfq', customerRfqRoutes);
 // The PO→PI commercial handshake (customer side): issue PO, respond to PI, list.
-orgScoped.use("/po", customerPoPiRoutes);
-orgScoped.use("/invitations", invitationOwnerRoutes);
-orgScoped.use("/members", membersRoutes);
+orgScoped.use('/po', customerPoPiRoutes);
+orgScoped.use('/invitations', invitationOwnerRoutes);
+orgScoped.use('/members', membersRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).
 orgScoped.use(enableVendorFaceRoutes);
 // The live vendor links (list + remove). Adding one isn't here — see /vendor-invites.
-orgScoped.use("/vendors", customerVendorRoutes);
+orgScoped.use('/vendors', customerVendorRoutes);
 // Partner invites this org sends. The portal bound above is what makes this side invite a
 // VENDOR; the vendor tree's mirror lives in org-invites.vendor.routes.ts.
-orgScoped.use("/vendor-invites", customerVendorInviteRoutes);
+orgScoped.use('/vendor-invites', customerVendorInviteRoutes);
 // Invites a member routed to THIS org, awaiting an owner. Here the face is not inverted: our
 // org was invited as a customer, so the counterparty is the vendor we'd gain.
-orgScoped.use("/incoming-invites", customerIncomingInviteRoutes);
-orgScoped.use("/uploads", uploadRoutes);
-orgScoped.use("/bom-files", bomRoutes);
-orgScoped.use("/gerber-files", gerberRoutes);
-orgScoped.use("/pnp-files", pnpRoutes);
+orgScoped.use('/incoming-invites', customerIncomingInviteRoutes);
+orgScoped.use('/uploads', uploadRoutes);
+orgScoped.use('/bom-files', bomRoutes);
+orgScoped.use('/gerber-files', gerberRoutes);
+orgScoped.use('/pnp-files', pnpRoutes);
 // Every uploaded file the org has, whatever its type — the general store, plus a mirrored
 // row for each BOM / Gerber / PnP so one query answers "all the paperwork for this project".
 // Customer tree only, for the same reason as its neighbours above: the table is scoped by
 // org_id alone, so mounting it on the vendor tree would expose the customer face's files to
 // a vendor-face member of a two-faced org (docs/14 D6).
-orgScoped.use("/documents", documentsRoutes);
-orgScoped.use("/payments", paymentRoutes);
-orgScoped.use("/submissions", submissionsRoutes);
+orgScoped.use('/documents', documentsRoutes);
+// The org's own parts inventory. Genuinely shared rather than portal-specific — one
+// company's stock is one fact whichever face is looking at it — so the same router mounts
+// on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
+orgScoped.use('/inventory', inventoryRoutes);
+orgScoped.use('/payments', paymentRoutes);
+orgScoped.use('/submissions', submissionsRoutes);
 // The org profile itself (Company tab) IS the org resource, so it answers at the org
 // root: GET/PATCH /orgs/:orgId. Mounted BEFORE billing (the other root-mounted router)
 // and using per-route auth so the org-root request matches here without first falling
@@ -122,4 +127,4 @@ orgScoped.use(orgProfileRoutes);
 // /addresses), so mount at the org root.
 orgScoped.use(billingRoutes);
 
-customerRoutes.use("/orgs/:orgId", orgScoped);
+customerRoutes.use('/orgs/:orgId', orgScoped);
