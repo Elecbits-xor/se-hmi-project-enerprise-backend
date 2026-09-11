@@ -4,6 +4,7 @@ import { loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import {
+  boxbuildBomsSchema,
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
   submitRequirementsSchema,
@@ -18,8 +19,27 @@ import {
  * belongs in the path, and the split means a scope mistake is caught by the route table
  * instead of by a conditional inside a handler.
  *
- *   PUT  /projects/:projectId/sections/:section                     project-scoped
- *   PUT  /projects/:projectId/boards/:boardIndex/sections/:section  per-board
+ *   PATCH  /projects/:projectId/sections/:section                     project-scoped
+ *   PATCH  /projects/:projectId/boards/:boardIndex/sections/:section  per-board
+ *
+ * PATCH rather than PUT on both: the resource the caller is building is the project's
+ * requirement set, and one save fills in a named part of it. The part itself is still
+ * written whole — a section's payload replaces the stored one rather than merging into
+ * it, because the form posts the whole section on "Mark as Complete" — but no single
+ * request ever carries a complete representation of what sits at the project, so PUT
+ * would promise a wholesale replace this endpoint does not do.
+ *
+ * The BOMs are the one thing Component Sourcing collects that is NOT per board — one
+ * electronics BOM and one electro-mechanical BOM cover the product however many PCBs it
+ * has — so they live on the project row and get their own path rather than being
+ * duplicated into `boardsCount` copies of the same section payload:
+ *
+ *   PATCH  /projects/:projectId/boms
+ *
+ * `firmware` is the one opt-in section, and the boards it is opted in for are chosen
+ * from a picker the server assembles: GET /projects/:projectId/firmware-boards names
+ * each board by the Gerber its fabrication form carries, because "Board 1..4" alone is
+ * not something a customer can answer. The PUT beside it saves what they picked.
  *
  * `validateBody` appears only where the body shape is fixed. A section's schema is chosen
  * by `:section`, which no middleware built at mount time can know, so that parse happens
@@ -43,20 +63,30 @@ boxbuildRoutes.get('/projects/:id', boxbuildController.getProject);
 
 boxbuildRoutes.get('/projects/:projectId/sections', boxbuildController.listSections);
 
-// Before the two `/sections/:section` routes below: `firmware-boards` is a fixed segment
-// and would otherwise be shadowed by nothing here — but keeping the specific path first
-// is what stops a later `/projects/:projectId/:something` from swallowing it.
+// Before the two `/sections/:section` routes below: `firmware-boards` and `boms` are
+// fixed segments and are shadowed by nothing here today — but keeping the specific paths
+// first is what stops a later `/projects/:projectId/:something` from swallowing them.
+boxbuildRoutes.get(
+  '/projects/:projectId/firmware-boards',
+  boxbuildController.listFirmwareBoards,
+);
 boxbuildRoutes.put(
   '/projects/:projectId/firmware-boards',
   validateBody(firmwareBoardSelectionSchema),
   boxbuildController.replaceFirmwareBoards,
 );
 
+boxbuildRoutes.patch(
+  '/projects/:projectId/boms',
+  validateBody(boxbuildBomsSchema),
+  boxbuildController.updateBoms,
+);
+
 boxbuildRoutes.get(
   '/projects/:projectId/sections/:section',
   boxbuildController.getSection,
 );
-boxbuildRoutes.put(
+boxbuildRoutes.patch(
   '/projects/:projectId/sections/:section',
   boxbuildController.saveSection,
 );
@@ -65,7 +95,7 @@ boxbuildRoutes.get(
   '/projects/:projectId/boards/:boardIndex/sections/:section',
   boxbuildController.getBoardSection,
 );
-boxbuildRoutes.put(
+boxbuildRoutes.patch(
   '/projects/:projectId/boards/:boardIndex/sections/:section',
   boxbuildController.saveBoardSection,
 );

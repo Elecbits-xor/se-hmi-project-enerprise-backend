@@ -498,6 +498,20 @@
       "when": 1789045994476,
       "tag": "0070_add-boxbuild-requirement-sections",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1789102929213,
+      "tag": "0071_add-boxbuild-project-level-boms",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1789103001242,
+      "tag": "0072_backfill-boxbuild-project-level-boms",
+      "breakpoints": true
     }
   ]
 }

@@ -32,6 +32,14 @@ const documentsService = (db: DbClient) =>
   createDocumentsService({ repo: createDocumentsRepository(db) });
 
 export interface UploadOutcome {
+  /**
+   * The `documents` row written for this file. Returned because for a store-only type
+   * that row IS the record — there is no handler `result` to carry it — and a caller
+   * that cannot name it cannot reference the file afterwards. Box Build section payloads
+   * are the case in point: `fileRefSchema` requires a `documentId`, so without this the
+   * only way to save an attachment would be to guess one.
+   */
+  documentId: string;
   filename: string;
   key: string;
   location: string;
@@ -107,7 +115,7 @@ export const runUploads = async (
         // resolve can't be reused — it is bound to the pool, so its writes would land
         // outside this BEGIN/COMMIT.
         const txHandler = resolveHandler(fileType, tx);
-        return txHandler?.persist
+        const handlerResult = txHandler?.persist
           ? await txHandler.persist({
               file,
               ctx,
@@ -117,8 +125,17 @@ export const runUploads = async (
               data: processed[i],
             })
           : undefined;
+        // Both, not just the handler's value: `documentId` is minted inside this closure
+        // and a store-only type has no handler to carry it out.
+        return { documentId, handlerResult };
       });
-      outcomes.push({ filename: file.originalName, key, location, result });
+      outcomes.push({
+        documentId: result.documentId,
+        filename: file.originalName,
+        key,
+        location,
+        result: result.handlerResult,
+      });
     } catch (err) {
       // The database work failed after the object was stored — remove the orphan, then
       // rethrow. The transaction has already rolled back, so nothing points at it.

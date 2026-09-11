@@ -325,6 +325,36 @@ export const boxbuildProjects = pgTable(
       .array()
       .notNull()
       .default(sql`ARRAY[]::integer[]`),
+    /**
+     * The product's bills of materials, held here rather than inside each board's
+     * `componentProcurement` section.
+     *
+     * One BOM covers the whole product, not one board: the customer uploads a single
+     * electronics BOM and a single electro-mechanical BOM however many PCBs the box
+     * contains. Keeping a copy in every per-board section row would make `boardsCount`
+     * copies of one document and leave nothing to say which is authoritative when they
+     * disagree. Everything else that stage collects — grade, priority, safety stock,
+     * the alternates policy — genuinely does differ per board and stays there.
+     *
+     * `customer_electronic_bom_files` is the half of the electronics BOM the customer
+     * supplies under HYBRID sourcing. It travels with `electronic_bom_files` because the
+     * two are halves of the SAME document; splitting them across scopes would leave one
+     * half product-wide and the other per board.
+     *
+     * Arrays of the `{ documentId, filename, key, location }` reference that
+     * common.schema.ts defines, as jsonb for the reason the section payloads are jsonb:
+     * a dropzone's contents are a list of references, not columns. NOT NULL with an
+     * empty default, so "no BOM uploaded yet" reads back as `[]` and never as null.
+     */
+    electronicBomFiles: jsonb("electronic_bom_files")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    electroMechanicalBomFile: jsonb("electro_mechanical_bom_file")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    customerElectronicBomFiles: jsonb("customer_electronic_bom_files")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

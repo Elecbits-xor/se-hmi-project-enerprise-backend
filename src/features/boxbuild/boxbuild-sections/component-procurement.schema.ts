@@ -9,8 +9,13 @@ import {
 /**
  * Component Sourcing — what to buy for one board, and who buys it.
  *
- * PER BOARD: each PCB in the product has its own BOM, its own grade and its own
+ * PER BOARD: each PCB in the product has its own grade, its own quantities and its own
  * alternates policy, so this is filled once for every board in 1..boardsCount.
+ *
+ * The BOMs themselves are NOT here. One electronics BOM and one electro-mechanical BOM
+ * cover the whole product however many boards it has, so they live on the project row
+ * and are saved once at PATCH /projects/:projectId/boms — see boxbuild.schema.ts. What
+ * remains below is the part that genuinely varies board to board.
  */
 
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
@@ -30,11 +35,6 @@ const COMPONENT_GRADES = [
  * differ only in how alternates are described — one BOM's worth, or two.
  */
 const baseShape = {
-  // The Elecbits-procured electronics BOM under BY_ELECBITS and HYBRID; under
-  // BY_CUSTOMER it is the list the customer is supplying. Same field either way,
-  // because it is the same board's BOM — only the payer changes.
-  electronicBomFiles: fileRefList(),
-  electroMechanicalBomFile: fileRefList(),
   totalUnits: z.number().int().min(0),
   priority: z.enum(PRIORITIES),
   componentGrade: z.enum(COMPONENT_GRADES),
@@ -66,16 +66,21 @@ const alternatesShape = {
 } as const;
 
 /**
- * HYBRID splits the board's BOM in two — Elecbits buys some lines, the customer supplies
- * the rest — and each half carries its OWN alternates policy. That is why this is a
- * discriminated union rather than a `handledBy` flag beside a shared field set: under
- * HYBRID the single `alternateAcceptance` family is meaningless (which half would it
- * describe?), and under the other two the `*ForElecbitsBom` / `*ForCustomerBom` families
- * are. A flag would let a caller send both and leave the reviewer to guess.
+ * HYBRID splits the BOM in two — Elecbits buys some lines, the customer supplies the rest
+ * — and each half carries its OWN alternates policy. That is why this is a discriminated
+ * union rather than a `handledBy` flag beside a shared field set: under HYBRID the single
+ * `alternateAcceptance` family is meaningless (which half would it describe?), and under
+ * the other two the `*ForElecbitsBom` / `*ForCustomerBom` families are. A flag would let a
+ * caller send both and leave the reviewer to guess.
+ *
+ * The split itself — which lines Elecbits buys and which the customer supplies — is drawn
+ * once for the product, in the project-level BOM pair. What each arm decides here is the
+ * alternates POLICY for this board against those halves, which is why a board may be
+ * HYBRID while its neighbour is BY_ELECBITS.
  *
  * BY_ELECBITS and BY_CUSTOMER share an arm because they genuinely share a shape: there is
- * one BOM either way, and only the payer differs. Splitting them would be two identical
- * arms kept in step by hand.
+ * one undivided BOM either way, and only the payer differs. Splitting them would be two
+ * identical arms kept in step by hand.
  */
 export const componentProcurementSchema = z.discriminatedUnion('stageHandledBy', [
   z.strictObject({
@@ -91,8 +96,6 @@ export const componentProcurementSchema = z.discriminatedUnion('stageHandledBy',
   z.strictObject({
     stageHandledBy: z.literal('HYBRID'),
     ...baseShape,
-    // The half the customer supplies; `electronicBomFiles` above is the half Elecbits buys.
-    customerElectronicBomFiles: fileRefList().optional(),
     alternateAcceptanceForElecbitsBom: z.boolean().optional(),
     alternateSuggestionPreferenceForElecbitsBom: alternatePreferenceSchema.optional(),
     preferredVendorNameForElecbitsBom: freeText().optional(),

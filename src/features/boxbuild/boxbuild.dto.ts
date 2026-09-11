@@ -1,5 +1,10 @@
+import type { FileRef } from './boxbuild-sections/index.js';
 import type { BoxBuildProjectRow, BoxBuildSectionRow } from './boxbuild.repository.js';
-import type { BoxBuildProject, BoxBuildSection } from './boxbuild.schema.js';
+import type {
+  BoxBuildProject,
+  BoxBuildProjectBoms,
+  BoxBuildSection,
+} from './boxbuild.schema.js';
 
 /**
  * Row -> response DTO mappers for box build. Pure functions, no I/O — the one place a
@@ -12,6 +17,20 @@ import type { BoxBuildProject, BoxBuildSection } from './boxbuild.schema.js';
  * narrowing assembly.dto.ts does, and for the same reason: the value sets are enforced at
  * the boundary rather than by a pg enum, so a new one costs no migration.
  */
+
+/**
+ * The three BOM columns, asserted back to the shape Zod validated on write.
+ *
+ * Shared by the two mappers below rather than written twice: the BOM save returns only
+ * these fields and the project returns them among everything else, so one of the two
+ * would otherwise drift the day a fourth BOM column appears.
+ */
+const bomsOf = (row: BoxBuildProjectRow) => ({
+  electronicBomFiles: row.electronicBomFiles as FileRef[],
+  electroMechanicalBomFile: row.electroMechanicalBomFile as FileRef[],
+  customerElectronicBomFiles: row.customerElectronicBomFiles as FileRef[],
+});
+
 export const toBoxBuildProject = (row: BoxBuildProjectRow): BoxBuildProject => ({
   id: row.id,
   orgId: row.orgId,
@@ -35,8 +54,14 @@ export const toBoxBuildProject = (row: BoxBuildProjectRow): BoxBuildProject => (
   phase: row.phase as BoxBuildProject['phase'],
   requirementsSubmittedAt: row.requirementsSubmittedAt?.toISOString() ?? null,
   firmwareBoardIndexes: row.firmwareBoardIndexes,
+  ...bomsOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+});
+
+export const toBoxBuildProjectBoms = (row: BoxBuildProjectRow): BoxBuildProjectBoms => ({
+  projectId: row.id,
+  ...bomsOf(row),
 });
 
 export const toBoxBuildSection = (row: BoxBuildSectionRow): BoxBuildSection => ({

@@ -28,6 +28,9 @@ export const uploadResponseSchema = z
     fileType: z.string(),
     files: z.array(
       z.object({
+        // The `documents` row this upload wrote. Quote it back as `documentId` in any
+        // payload that references the file — Box Build section attachments require it.
+        documentId: z.string().uuid(),
         filename: z.string(),
         key: z.string(),
         location: z.string(),

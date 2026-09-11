@@ -5,6 +5,7 @@ import {
   freeText,
   labelList,
   stageHandledBySchema,
+  type FileRef,
 } from './common.schema.js';
 
 /**
@@ -94,3 +95,35 @@ export const pcbFabricationSchema = z.strictObject({
 });
 
 export type PcbFabricationInput = z.infer<typeof pcbFabricationSchema>;
+
+/**
+ * Just enough of a saved payload to find its Gerber, and nothing else.
+ *
+ * Loose, and not `pcbFabricationSchema` itself, on purpose: this runs against rows that
+ * were written months ago, and a row that no longer satisfies the full schema should
+ * still be able to say which board it is. Narrowing the parse to the two fields that
+ * matter means an unrelated drift elsewhere in the payload cannot blank out the answer.
+ */
+const gerberCarrierSchema = z.looseObject({
+  files: z.looseObject({ gerberFiles: z.array(fileRefSchema).optional() }).optional(),
+  fileData: fileRefSchema.optional(),
+});
+
+/**
+ * The Gerber package a saved pcbFabrication row carries, wherever that row put it.
+ *
+ * The two shapes described above name it differently — the normalised one lists it under
+ * `files.gerberFiles`, while what the stage posts today is the single `fileData` archive
+ * the analyser read — so anyone asking "which board is this?" would otherwise have to
+ * know both. The fork is resolved here, beside the two fields, rather than in each
+ * caller. Empty when the board's fab form has no Gerber yet, which is a real state: the
+ * board exists and can still be chosen, it just has no filename to show beside it.
+ */
+export const gerberFilesFrom = (data: unknown): FileRef[] => {
+  const parsed = gerberCarrierSchema.safeParse(data);
+  if (!parsed.success) return [];
+
+  const { files, fileData } = parsed.data;
+  if (files?.gerberFiles && files.gerberFiles.length > 0) return files.gerberFiles;
+  return fileData ? [fileData] : [];
+};

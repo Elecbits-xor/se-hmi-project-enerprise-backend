@@ -127,5 +127,6 @@ export {
   productAssemblySchema,
   testingAndValidationSchema,
 };
-export { fileRefSchema, handledByFrom } from './common.schema.js';
+export { fileRefList, fileRefSchema, handledByFrom } from './common.schema.js';
+export { gerberFilesFrom } from './pcb-fabrication.schema.js';
 export type { FileRef } from './common.schema.js';

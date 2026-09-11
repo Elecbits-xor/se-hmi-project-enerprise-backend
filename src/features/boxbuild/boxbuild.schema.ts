@@ -14,6 +14,8 @@ import {
   BOXBUILD_SECTIONS,
   componentProcurementSchema,
   enclosureSchema,
+  fileRefList,
+  fileRefSchema,
   firmwareSchema,
   packagingAndLogisticsSchema,
   pcbAssemblySchema,
@@ -91,6 +93,28 @@ export const firmwareBoardSelectionSchema = z.object({
 export type FirmwareBoardSelectionInput = z.infer<typeof firmwareBoardSelectionSchema>;
 
 /**
+ * The product's BOMs. Filled ONCE for the whole project, not once per board: a box with
+ * four PCBs still has one electronics BOM and one electro-mechanical BOM, so these sit on
+ * the project row rather than inside each board's `componentProcurement` payload.
+ *
+ * `customerElectronicBomFiles` is the half of the electronics BOM the customer supplies
+ * under HYBRID sourcing, and belongs here rather than with the per-board alternates
+ * policy because it is a half of THIS document — the split is drawn once for the product.
+ *
+ * Every field defaults to `[]`, which makes the write a replace and not a merge: sending
+ * only `electronicBomFiles` clears the other two. That is the same contract the section
+ * saves keep, and the alternative — merging — would leave a dropzone the customer just
+ * emptied still holding its old files.
+ */
+export const boxbuildBomsSchema = z.object({
+  electronicBomFiles: fileRefList(),
+  electroMechanicalBomFile: fileRefList(),
+  customerElectronicBomFiles: fileRefList(),
+});
+
+export type BoxBuildBomsInput = z.infer<typeof boxbuildBomsSchema>;
+
+/**
  * Final submission. `ndaRequired` is answered here rather than at project creation
  * because it is the checkbox beside the submit button — the customer decides it having
  * seen everything they just described.
@@ -122,6 +146,9 @@ export const boxbuildProjectSchema = z
     phase: z.enum(BOX_BUILD_PHASES),
     requirementsSubmittedAt: z.string().datetime().nullable(),
     firmwareBoardIndexes: z.array(z.number().int()),
+    electronicBomFiles: z.array(fileRefSchema),
+    electroMechanicalBomFile: z.array(fileRefSchema),
+    customerElectronicBomFiles: z.array(fileRefSchema),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -206,6 +233,65 @@ export const boxbuildFirmwareBoardsSchema = z
   .openapi('BoxBuildFirmwareBoards');
 
 export type BoxBuildFirmwareBoards = z.infer<typeof boxbuildFirmwareBoardsSchema>;
+
+/**
+ * One row of the firmware board picker: a board, whether it is currently opted in, and
+ * the Gerber it was fabricated from.
+ *
+ * The Gerber is the point of it. "Board 1, Board 2, Board 3, Board 4" is unanswerable —
+ * the customer described those boards one screen earlier and has no way to tell them
+ * apart by index — so each choice carries the file they uploaded for it on the
+ * pcbFabrication form, and the UI labels the checkbox with its `filename`.
+ *
+ * `gerberFiles` is empty when that board has no Gerber yet, which is NOT a reason to
+ * hide the board: firmware may be chosen before fabrication is filled in, and the two
+ * forms are independent. `pcbFabricationSaved` separates "fab form untouched" from "fab
+ * form filled, no Gerber attached", which look identical from an empty list alone.
+ */
+export const boxbuildFirmwareBoardChoiceSchema = z
+  .object({
+    boardIndex: z.number().int(),
+    selected: z.boolean(),
+    pcbFabricationSaved: z.boolean(),
+    gerberFiles: z.array(fileRefSchema),
+  })
+  .openapi('BoxBuildFirmwareBoardChoice');
+
+/**
+ * The whole picker: every board 1..boardsCount, whatever has been filled in so far.
+ *
+ * Built from `boardsCount` rather than from the saved fabrication rows, so a board whose
+ * fab form is untouched still appears — the alternative would silently make firmware
+ * unselectable for it, with nothing on screen to explain why.
+ */
+export const boxbuildFirmwareBoardChoicesSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    boardsCount: z.number().int(),
+    firmwareBoardIndexes: z.array(z.number().int()),
+    boards: z.array(boxbuildFirmwareBoardChoiceSchema),
+  })
+  .openapi('BoxBuildFirmwareBoardChoices');
+
+export type BoxBuildFirmwareBoardChoices = z.infer<
+  typeof boxbuildFirmwareBoardChoicesSchema
+>;
+
+/**
+ * What the BOM save returns: the stored lists, echoed back so the UI renders the refs the
+ * server actually kept rather than the ones it hoped it sent. Narrower than the whole
+ * project because nothing else about the project moved.
+ */
+export const boxbuildProjectBomsSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    electronicBomFiles: z.array(fileRefSchema),
+    electroMechanicalBomFile: z.array(fileRefSchema),
+    customerElectronicBomFiles: z.array(fileRefSchema),
+  })
+  .openapi('BoxBuildProjectBoms');
+
+export type BoxBuildProjectBoms = z.infer<typeof boxbuildProjectBomsSchema>;
 
 /**
  * The body of a section save, for the docs: one of the eight payloads, chosen by the

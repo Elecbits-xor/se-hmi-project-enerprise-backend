@@ -111,6 +111,32 @@ export const createBoxBuildRepository = (db: DbClient) => ({
     return inFormOrder(rows);
   },
 
+  /**
+   * Every saved row of ONE section, ordered by board.
+   *
+   * Narrower than `listSections` on purpose: the firmware picker needs the fabrication
+   * rows and nothing else, and reading all eight sections of every board to use one of
+   * them would be the sort of thing that only shows up as a cost once a project has four
+   * boards' worth of payloads in it.
+   */
+  listBoardSections: async (
+    orgId: string,
+    projectId: string,
+    section: BoxBuildSectionKey,
+  ): Promise<BoxBuildSectionRow[]> =>
+    db.orm
+      .select()
+      .from(boxbuildSections)
+      .where(
+        and(
+          eq(boxbuildSections.projectId, projectId),
+          eq(boxbuildSections.orgId, orgId),
+          eq(boxbuildSections.section, section),
+          isNotNull(boxbuildSections.boardIndex),
+        ),
+      )
+      .orderBy(boxbuildSections.boardIndex),
+
   findSection: async (
     orgId: string,
     projectId: string,
@@ -171,6 +197,31 @@ export const createBoxBuildRepository = (db: DbClient) => ({
       })
       .returning();
     return row;
+  },
+
+  /**
+   * Replace the project's three BOM lists.
+   *
+   * A plain update, with none of `replaceFirmwareSelection`'s cascade: narrowing a BOM
+   * orphans nothing, because no row anywhere is keyed by which files it held. The
+   * `org_id` in the predicate is what makes a wrong-tenant call return undefined rather
+   * than writing — the same scoping every read here uses.
+   */
+  updateBoms: async (
+    orgId: string,
+    projectId: string,
+    boms: {
+      electronicBomFiles: unknown;
+      electroMechanicalBomFile: unknown;
+      customerElectronicBomFiles: unknown;
+    },
+  ): Promise<BoxBuildProjectRow | undefined> => {
+    const [project] = await db.orm
+      .update(boxbuildProjects)
+      .set({ ...boms, updatedAt: new Date() })
+      .where(and(eq(boxbuildProjects.id, projectId), eq(boxbuildProjects.orgId, orgId)))
+      .returning();
+    return project;
   },
 
   /**

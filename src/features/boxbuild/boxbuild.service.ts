@@ -1,6 +1,7 @@
 import createError from 'http-errors';
 import {
   BOXBUILD_SECTIONS,
+  gerberFilesFrom,
   handledByFrom,
   sectionSchemaFor,
   sectionScope,
@@ -8,11 +9,18 @@ import {
   type BoxBuildSectionPayload,
   type BoxBuildSectionScope,
 } from './boxbuild-sections/index.js';
-import { toBoxBuildProject, toBoxBuildSection } from './boxbuild.dto.js';
+import {
+  toBoxBuildProject,
+  toBoxBuildProjectBoms,
+  toBoxBuildSection,
+} from './boxbuild.dto.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type {
+  BoxBuildBomsInput,
+  BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
   BoxBuildProject,
+  BoxBuildProjectBoms,
   BoxBuildSection,
   BoxBuildSectionList,
   CreateBoxBuildProjectInput,
@@ -27,8 +35,8 @@ interface SectionAddress {
 /** The path a section of this scope is actually saved at, quoted back in the 400. */
 const pathFor = (scope: BoxBuildSectionScope, section: string): string =>
   scope === 'board'
-    ? `PUT /projects/:projectId/boards/:boardIndex/sections/${section}`
-    : `PUT /projects/:projectId/sections/${section}`;
+    ? `PATCH /projects/:projectId/boards/:boardIndex/sections/${section}`
+    : `PATCH /projects/:projectId/sections/${section}`;
 
 const addressKey = (address: SectionAddress): string =>
   `${address.section}#${address.boardIndex ?? 'project'}`;
@@ -287,6 +295,78 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
   };
 
   /**
+   * Replace the project's BOMs — one electronics BOM and one electro-mechanical BOM for
+   * the whole product, however many boards it has.
+   *
+   * Project state, not section state, so it goes through `assertOpen` like every other
+   * write here but touches no `boxbuild_sections` row. Nothing gates submission on it:
+   * `fileRefList()` has always defaulted to `[]`, so an empty dropzone was a valid save
+   * when these lists lived inside `componentProcurement`, and moving them must not
+   * quietly turn a BOM upload into a new precondition for submitting.
+   */
+  const updateBoms = async (
+    orgId: string,
+    projectId: string,
+    boms: BoxBuildBomsInput,
+  ): Promise<BoxBuildProjectBoms> => {
+    const project = await loadProject(orgId, projectId);
+    assertOpen(project);
+
+    const updated = await repo.updateBoms(orgId, projectId, boms);
+    // `loadProject` just proved the row exists and this org owns it, so an update that
+    // matched nothing means the project was deleted between the two statements.
+    if (!updated) throw createError(404, 'Project not found');
+
+    return toBoxBuildProjectBoms(updated);
+  };
+
+  /**
+   * The firmware board picker: every board, its current opt-in state, and the Gerber the
+   * customer uploaded for it on the pcbFabrication form.
+   *
+   * Assembled here rather than left to the client, even though `GET .../sections` already
+   * returns the fabrication rows, because answering it from there means knowing which of
+   * two payload shapes a row uses and where each hides its Gerber. That is exactly the
+   * knowledge `gerberFilesFrom` exists to keep in one place; re-deriving it in the UI
+   * would put a second copy in a codebase that cannot see the schema.
+   *
+   * Every board 1..boardsCount appears, selected or not, fab form filled or not. The
+   * picker is how firmware gets chosen, so a board missing from it is a board the
+   * customer cannot opt in — and "you did not fill the fabrication form yet" is a thing
+   * to show beside a checkbox, not a reason to withhold one.
+   */
+  const listFirmwareBoards = async (
+    orgId: string,
+    projectId: string,
+  ): Promise<BoxBuildFirmwareBoardChoices> => {
+    const project = await loadProject(orgId, projectId);
+    const rows = await repo.listBoardSections(orgId, projectId, 'pcbFabrication');
+
+    const fabByBoard = new Map(
+      rows
+        .filter((row) => row.boardIndex !== null)
+        .map((row) => [row.boardIndex as number, row]),
+    );
+    const selected = new Set(project.firmwareBoardIndexes);
+
+    return {
+      projectId: project.id,
+      boardsCount: project.boardsCount,
+      firmwareBoardIndexes: project.firmwareBoardIndexes,
+      boards: Array.from({ length: project.boardsCount }, (_, i) => {
+        const boardIndex = i + 1;
+        const fabrication = fabByBoard.get(boardIndex);
+        return {
+          boardIndex,
+          selected: selected.has(boardIndex),
+          pcbFabricationSaved: fabrication !== undefined,
+          gerberFiles: fabrication ? gerberFilesFrom(fabrication.data) : [],
+        };
+      }),
+    };
+  };
+
+  /**
    * Replace the set of boards that carry firmware. Wholesale, not a patch — it is the
    * multi-select the customer is looking at, and there is no "add one board" gesture in
    * the UI to model.
@@ -377,6 +457,8 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     listSections,
     getSection,
     saveSection,
+    updateBoms,
+    listFirmwareBoards,
     replaceFirmwareBoards,
     submitRequirements,
   };
