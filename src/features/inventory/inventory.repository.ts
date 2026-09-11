@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
-import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
+import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import type { ComponentPackagingType } from '../../shared/constants/constants.js';
 import {
   components,
@@ -76,36 +76,39 @@ export type NewPackaging = Omit<
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
+/** Which of the feature's uniqueness rules a write collided on. */
+export type InventoryConflict = 'mpn' | 'internalPartNumber' | 'packaging';
+
 /**
- * Translate a unique-constraint violation into the 409 that names WHICH identity
- * collided. Both keys are per-org, and a caller who sent a duplicate internal part number
- * needs a different message from one who already stocks that MPN — so the constraint name
- * is read rather than collapsing both into one opaque conflict.
+ * Name WHICH identity a unique violation collided on, or undefined for any other error.
+ *
+ * The keys are per-org and mean different things to a caller — one who sent a duplicate
+ * internal part number needs a different answer from one who already stocks that MPN — so
+ * the constraint name is read rather than collapsing them into one opaque conflict.
+ * Reading it belongs here, with the rest of the schema knowledge; deciding what the
+ * caller is told about it is the service's job (see `withConflict` there).
+ *
+ * The error is unwrapped through `pgErrorOf` rather than read directly: what a failed
+ * write throws is Drizzle's wrapper, whose own shape carries neither field.
  */
-const asConflict = (err: unknown): never => {
-  const { code, constraint } = err as { code?: string; constraint?: string };
-  if (code === '23505') {
-    if (constraint === 'uq_inventory_items_org_mpn') {
-      throw createError(409, 'This part is already in your inventory', {
-        code: 'INVENTORY_MPN_EXISTS',
-      });
-    }
+export const inventoryConflictOf = (err: unknown): InventoryConflict | undefined => {
+  const pgError = pgErrorOf(err);
+  if (pgError?.code !== UNIQUE_VIOLATION) return undefined;
+
+  switch (pgError.constraint) {
+    case 'uq_inventory_items_org_mpn':
+      return 'mpn';
     // Unreachable in normal operation — internal part numbers are server-allocated from a
     // counter that only moves forward, and no endpoint accepts one. Kept as the backstop
     // for the case that WOULD produce a collision: a counter rolled back with a restore,
     // handing out a number an existing part already holds. Better a named 409 than a 500.
-    if (constraint === 'uq_inventory_items_org_internal_pn') {
-      throw createError(409, 'That internal part number is already in use', {
-        code: 'INVENTORY_INTERNAL_PN_EXISTS',
-      });
-    }
-    if (constraint === 'uq_inventory_packagings_item_packaging') {
-      throw createError(409, 'That packaging form already exists for this part', {
-        code: 'INVENTORY_PACKAGING_EXISTS',
-      });
-    }
+    case 'uq_inventory_items_org_internal_pn':
+      return 'internalPartNumber';
+    case 'uq_inventory_packagings_item_packaging':
+      return 'packaging';
+    default:
+      return undefined;
   }
-  throw err;
 };
 
 /**
@@ -229,52 +232,50 @@ export const createInventoryRepository = (db: DbClient) => ({
     packagings: NewPackaging[],
     membershipId: string,
   ): Promise<{ item: InventoryItemRow; packagings: InventoryPackagingRow[] }> =>
-    db
-      .transaction(async (tx) => {
-        const internalPartNumber = await allocateInternalPartNumber(tx, values.orgId);
+    db.transaction(async (tx) => {
+      const internalPartNumber = await allocateInternalPartNumber(tx, values.orgId);
 
-        const [item] = await tx.orm
-          .insert(inventoryItems)
-          .values({
-            ...values,
-            internalPartNumber,
-            // Generated numbers are already normalized, but the key is derived the same
-            // way a renamed one will be — so the two paths can't disagree about what the
-            // uniqueness is computed from.
-            internalPartNumberKey: internalPartNumber.trim().toLowerCase(),
-          })
-          .returning();
+      const [item] = await tx.orm
+        .insert(inventoryItems)
+        .values({
+          ...values,
+          internalPartNumber,
+          // Generated numbers are already normalized, but the key is derived the same
+          // way a renamed one will be — so the two paths can't disagree about what the
+          // uniqueness is computed from.
+          internalPartNumberKey: internalPartNumber.trim().toLowerCase(),
+        })
+        .returning();
 
-        const created = packagings.length
-          ? await tx.orm
-              .insert(inventoryItemPackagings)
-              .values(
-                packagings.map((p) => ({
-                  ...p,
-                  inventoryItemId: item.id,
-                  orgId: item.orgId,
-                })),
-              )
-              .returning()
-          : [];
+      const created = packagings.length
+        ? await tx.orm
+            .insert(inventoryItemPackagings)
+            .values(
+              packagings.map((p) => ({
+                ...p,
+                inventoryItemId: item.id,
+                orgId: item.orgId,
+              })),
+            )
+            .returning()
+        : [];
 
-        await recordEvent(tx, {
-          inventoryItemId: item.id,
-          orgId: item.orgId,
-          eventType: 'item_created',
-          createdByMembershipId: membershipId,
-          details: {
-            mpn: item.mpn,
-            internalPartNumber: item.internalPartNumber,
-            // Full terms per form: this is where those forms first appeared, so it is the
-            // only record of the price they were entered at.
-            packagings: created.map(packagingTerms),
-          },
-        });
+      await recordEvent(tx, {
+        inventoryItemId: item.id,
+        orgId: item.orgId,
+        eventType: 'item_created',
+        createdByMembershipId: membershipId,
+        details: {
+          mpn: item.mpn,
+          internalPartNumber: item.internalPartNumber,
+          // Full terms per form: this is where those forms first appeared, so it is the
+          // only record of the price they were entered at.
+          packagings: created.map(packagingTerms),
+        },
+      });
 
-        return { item, packagings: created };
-      })
-      .catch(asConflict),
+      return { item, packagings: created };
+    }),
 
   /** One part, scoped to its org (tenant isolation on read), with its creator's name. */
   findById: async (
@@ -446,48 +447,46 @@ export const createInventoryRepository = (db: DbClient) => ({
     values: InventoryItemEdit,
     membershipId: string,
   ): Promise<InventoryItemRow | undefined> =>
-    db
-      .transaction(async (tx) => {
-        // FOR UPDATE for the same reason updatePackaging takes it: two concurrent edits
-        // would otherwise both read the same `before` and each record a "from" that
-        // disagrees with what the other actually replaced.
-        const [before] = await tx.orm
-          .select()
-          .from(inventoryItems)
-          .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
-          .limit(1)
-          .for('update');
-        if (!before) return undefined;
+    db.transaction(async (tx) => {
+      // FOR UPDATE for the same reason updatePackaging takes it: two concurrent edits
+      // would otherwise both read the same `before` and each record a "from" that
+      // disagrees with what the other actually replaced.
+      const [before] = await tx.orm
+        .select()
+        .from(inventoryItems)
+        .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
+        .limit(1)
+        .for('update');
+      if (!before) return undefined;
 
-        const [item] = await tx.orm
-          .update(inventoryItems)
-          .set({ ...values, updatedAt: new Date() })
-          .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
-          .returning();
+      const [item] = await tx.orm
+        .update(inventoryItems)
+        .set({ ...values, updatedAt: new Date() })
+        .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
+        .returning();
 
-        await recordEvent(tx, {
-          inventoryItemId: id,
-          orgId,
-          eventType: 'item_updated',
-          createdByMembershipId: membershipId,
-          // Only what actually moved, with its previous value — the history is meant to
-          // answer "what changed", which a full row snapshot buries.
-          details: {
-            changed: Object.fromEntries(
-              Object.keys(values).map((k) => [
-                k,
-                {
-                  from: before[k as keyof InventoryItemRow] ?? null,
-                  to: item[k as keyof InventoryItemRow] ?? null,
-                },
-              ]),
-            ),
-          },
-        });
+      await recordEvent(tx, {
+        inventoryItemId: id,
+        orgId,
+        eventType: 'item_updated',
+        createdByMembershipId: membershipId,
+        // Only what actually moved, with its previous value — the history is meant to
+        // answer "what changed", which a full row snapshot buries.
+        details: {
+          changed: Object.fromEntries(
+            Object.keys(values).map((k) => [
+              k,
+              {
+                from: before[k as keyof InventoryItemRow] ?? null,
+                to: item[k as keyof InventoryItemRow] ?? null,
+              },
+            ]),
+          ),
+        },
+      });
 
-        return item;
-      })
-      .catch(asConflict),
+      return item;
+    }),
 
   /** Add a packaging form to a part, with its event. */
   addPackaging: async (
@@ -496,24 +495,22 @@ export const createInventoryRepository = (db: DbClient) => ({
     values: NewPackaging,
     membershipId: string,
   ): Promise<InventoryPackagingRow> =>
-    db
-      .transaction(async (tx) => {
-        const [packaging] = await tx.orm
-          .insert(inventoryItemPackagings)
-          .values({ ...values, inventoryItemId: itemId, orgId })
-          .returning();
+    db.transaction(async (tx) => {
+      const [packaging] = await tx.orm
+        .insert(inventoryItemPackagings)
+        .values({ ...values, inventoryItemId: itemId, orgId })
+        .returning();
 
-        await recordEvent(tx, {
-          inventoryItemId: itemId,
-          orgId,
-          eventType: 'packaging_added',
-          createdByMembershipId: membershipId,
-          details: packagingTerms(packaging),
-        });
+      await recordEvent(tx, {
+        inventoryItemId: itemId,
+        orgId,
+        eventType: 'packaging_added',
+        createdByMembershipId: membershipId,
+        details: packagingTerms(packaging),
+      });
 
-        return packaging;
-      })
-      .catch(asConflict),
+      return packaging;
+    }),
 
   /**
    * Update a form's stock and/or pricing, recording the before/after.
@@ -530,59 +527,57 @@ export const createInventoryRepository = (db: DbClient) => ({
     values: Partial<NewPackaging>,
     membershipId: string,
   ): Promise<InventoryPackagingRow | undefined> =>
-    db
-      .transaction(async (tx) => {
-        const [before] = await tx.orm
-          .select()
-          .from(inventoryItemPackagings)
-          .where(
-            and(
-              eq(inventoryItemPackagings.id, packagingId),
-              eq(inventoryItemPackagings.inventoryItemId, itemId),
-              eq(inventoryItemPackagings.orgId, orgId),
-            ),
-          )
-          .limit(1)
-          .for('update');
-        if (!before) return undefined;
+    db.transaction(async (tx) => {
+      const [before] = await tx.orm
+        .select()
+        .from(inventoryItemPackagings)
+        .where(
+          and(
+            eq(inventoryItemPackagings.id, packagingId),
+            eq(inventoryItemPackagings.inventoryItemId, itemId),
+            eq(inventoryItemPackagings.orgId, orgId),
+          ),
+        )
+        .limit(1)
+        .for('update');
+      if (!before) return undefined;
 
-        const [packaging] = await tx.orm
-          .update(inventoryItemPackagings)
-          .set({ ...values, updatedAt: new Date() })
-          // Re-stated rather than relying on the locked read above having proved ownership:
-          // every write in this feature carries its own tenant predicate, so none of them
-          // depends on a reader three lines up to stay correct.
-          .where(
-            and(
-              eq(inventoryItemPackagings.id, packagingId),
-              eq(inventoryItemPackagings.inventoryItemId, itemId),
-              eq(inventoryItemPackagings.orgId, orgId),
-            ),
-          )
-          .returning();
+      const [packaging] = await tx.orm
+        .update(inventoryItemPackagings)
+        .set({ ...values, updatedAt: new Date() })
+        // Re-stated rather than relying on the locked read above having proved ownership:
+        // every write in this feature carries its own tenant predicate, so none of them
+        // depends on a reader three lines up to stay correct.
+        .where(
+          and(
+            eq(inventoryItemPackagings.id, packagingId),
+            eq(inventoryItemPackagings.inventoryItemId, itemId),
+            eq(inventoryItemPackagings.orgId, orgId),
+          ),
+        )
+        .returning();
 
-        await recordEvent(tx, {
-          inventoryItemId: itemId,
-          orgId,
-          eventType: 'packaging_updated',
-          createdByMembershipId: membershipId,
-          details: {
-            // Which pile this was about, named as it was BEFORE the edit — when the form
-            // itself was reassigned, `changed.packaging` carries the move.
-            packaging: before.packaging,
-            changed: {
-              ...changedTerms(before, packaging, values),
-              // Always present, even when the request didn't touch it: the stock figure is
-              // the thing the history exists to explain, so every entry states where it
-              // stood.
-              stock: { from: before.stock, to: packaging.stock },
-            },
+      await recordEvent(tx, {
+        inventoryItemId: itemId,
+        orgId,
+        eventType: 'packaging_updated',
+        createdByMembershipId: membershipId,
+        details: {
+          // Which pile this was about, named as it was BEFORE the edit — when the form
+          // itself was reassigned, `changed.packaging` carries the move.
+          packaging: before.packaging,
+          changed: {
+            ...changedTerms(before, packaging, values),
+            // Always present, even when the request didn't touch it: the stock figure is
+            // the thing the history exists to explain, so every entry states where it
+            // stood.
+            stock: { from: before.stock, to: packaging.stock },
           },
-        });
+        },
+      });
 
-        return packaging;
-      })
-      .catch(asConflict),
+      return packaging;
+    }),
 
   /** Remove a packaging form, recording what it held when it went. */
   removePackaging: async (

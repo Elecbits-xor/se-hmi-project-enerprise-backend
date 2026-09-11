@@ -6,7 +6,12 @@ import {
   toInventoryItemSummary,
   toInventoryPackaging,
 } from './inventory.dto.js';
-import type { InventoryRepository, NewPackaging } from './inventory.repository.js';
+import { inventoryConflictOf } from './inventory.repository.js';
+import type {
+  InventoryConflict,
+  InventoryRepository,
+  NewPackaging,
+} from './inventory.repository.js';
 import type {
   CreateInventoryItemInput,
   CreatePackagingInput,
@@ -62,19 +67,21 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     const mpnKey = normalizeMpn(input.mpn);
     const componentId = (await repo.findComponentIdByMpnKey(mpnKey)) ?? null;
 
-    const { item } = await repo.create(
-      {
-        orgId: ctx.orgId,
-        componentId,
-        mpnKey,
-        mpn: input.mpn,
-        manufacturer: input.manufacturer,
-        description: input.description,
-        location: input.location,
-        createdByMembershipId: ctx.membershipId,
-      },
-      input.packagings.map(toPackagingValues),
-      ctx.membershipId,
+    const { item } = await withConflict(() =>
+      repo.create(
+        {
+          orgId: ctx.orgId,
+          componentId,
+          mpnKey,
+          mpn: input.mpn,
+          manufacturer: input.manufacturer,
+          description: input.description,
+          location: input.location,
+          createdByMembershipId: ctx.membershipId,
+        },
+        input.packagings.map(toPackagingValues),
+        ctx.membershipId,
+      ),
     );
 
     // Re-read rather than shaping the INSERT's own rows: the response reports the creator
@@ -117,7 +124,7 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
   ): Promise<InventoryItem> => {
     // No key derivation here: the schema accepts descriptive fields only, so neither
     // identifier — and therefore neither normalized key — can move.
-    const row = await repo.update(orgId, id, input, membershipId);
+    const row = await withConflict(() => repo.update(orgId, id, input, membershipId));
     if (!row) throw createError(404, 'Inventory item not found');
 
     // Re-read for the joined creator name — same reason as createItem above.
@@ -136,11 +143,8 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     const item = await repo.findById(orgId, itemId);
     if (!item) throw createError(404, 'Inventory item not found');
 
-    const row = await repo.addPackaging(
-      orgId,
-      itemId,
-      toPackagingValues(input),
-      membershipId,
+    const row = await withConflict(() =>
+      repo.addPackaging(orgId, itemId, toPackagingValues(input), membershipId),
     );
     return toInventoryPackaging(row);
   };
@@ -153,12 +157,8 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     input: UpdatePackagingInput,
     membershipId: string,
   ): Promise<InventoryPackaging> => {
-    const row = await repo.updatePackaging(
-      orgId,
-      itemId,
-      packagingId,
-      input,
-      membershipId,
+    const row = await withConflict(() =>
+      repo.updatePackaging(orgId, itemId, packagingId, input, membershipId),
     );
     if (!row) throw createError(404, 'Packaging not found');
 
@@ -205,6 +205,45 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     removePackaging,
     listEvents,
   };
+};
+
+/** What the caller is told for each uniqueness rule the DB can reject a write on. */
+const CONFLICT_RESPONSES: Record<InventoryConflict, { message: string; code: string }> = {
+  mpn: {
+    message: 'This part is already in your inventory',
+    code: 'INVENTORY_MPN_EXISTS',
+  },
+  internalPartNumber: {
+    message: 'That internal part number is already in use',
+    code: 'INVENTORY_INTERNAL_PN_EXISTS',
+  },
+  packaging: {
+    message: 'That packaging form already exists for this part',
+    code: 'INVENTORY_PACKAGING_EXISTS',
+  },
+};
+
+/**
+ * Run a repository write, turning a uniqueness collision into the 409 that names WHICH
+ * identity collided. A caller who already stocks that MPN needs a different answer from
+ * one whose packaging form is a duplicate, so each rule gets its own message and code
+ * rather than collapsing into one opaque conflict.
+ *
+ * The check lives here rather than in the repository because choosing the status a client
+ * sees is a business decision; the repository only says which rule the database rejected.
+ * Anything that isn't one of those rules is re-thrown untouched — a genuine failure must
+ * not be dressed up as a 409.
+ */
+const withConflict = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (err) {
+    const conflict = inventoryConflictOf(err);
+    if (!conflict) throw err;
+
+    const { message, code } = CONFLICT_RESPONSES[conflict];
+    throw createError(409, message, { code });
+  }
 };
 
 /** Validated packaging input -> the column values. Kept out of the service body because
