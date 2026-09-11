@@ -218,8 +218,9 @@ export const boxbuildQuoteOffers = pgTable(
  * services split `tax_code` records), so the day that happens per-line tax comes back here —
  * `tax_code` staying on the row keeps it a migration and not a redesign.
  *
- * ALL EIGHT ROWS ARE WRITTEN, including the zeros: a stored zero means "priced at nothing", an
- * absent row means "not considered", and the customer's sheet shows the difference. Checkout
+ * A LINE ROW IS WRITTEN WHEN ITS CATEGORY IS SAVED — one category at a time — and an offer can
+ * only be forwarded once all eight exist. So a stored zero means "priced at nothing" while an
+ * absent row means "not priced yet", and the customer's sheet shows the difference. Checkout
  * skips the zero rows.
  *
  * THERE IS NO `board_index`. Three `pcbFabrication` requirement sections still produce ONE
