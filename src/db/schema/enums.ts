@@ -1,6 +1,7 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ADDRESS_TYPES,
+  BOX_BUILD_LINE_KINDS,
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
   ENRICHMENT_STATUSES,
@@ -54,6 +55,11 @@ export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
 export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);
 export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);
+// The eight categories a box build quote is priced by. A real enum, unlike
+// `boxbuild_sections.section` beside it, because this set is what the platform bills for:
+// every member becomes an order_items row, and a ninth is a commercial decision rather
+// than a form gaining a tab. See BOX_BUILD_LINE_KINDS for the full argument.
+export const boxBuildLineKind = pgEnum('box_build_line_kind', BOX_BUILD_LINE_KINDS);
 // Roll-up state of a fab quote run. A real enum (unlike the fab option sets, which are
 // Zod-only): this is a state machine the code branches on, not a product-managed list.
 
