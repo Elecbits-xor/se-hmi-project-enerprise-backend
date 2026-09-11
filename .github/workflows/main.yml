@@ -1,15 +1,15 @@
-name: Staging CI/CD
+name: Main Branch CI/CD
 
 on:
   push:
-    branches: [staging]
+    branches: [main]
   workflow_dispatch:
 
 # A newer run supersedes an older one that is still queued. An in-flight
 # deployment is never cancelled: killing the job between "old container removed"
 # and "new container healthy" would strand staging half-deployed.
 concurrency:
-  group: staging-deploy
+  group: main-deploy
   cancel-in-progress: false
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
   build:
     name: Validate, build, and publish image
     # workflow_dispatch can target another ref; staging publishing cannot.
-    if: github.ref == 'refs/heads/staging'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: Staging
     timeout-minutes: 30
@@ -125,7 +125,7 @@ jobs:
     needs: build # A failed validation, build, or push can never deploy.
     # Redundant with `needs` today, but it keeps the ref rule stated on the job
     # that actually touches the server rather than inherited from another job.
-    if: github.ref == 'refs/heads/staging'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: Staging
     timeout-minutes: 25

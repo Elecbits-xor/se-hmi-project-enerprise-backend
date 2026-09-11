@@ -10,7 +10,14 @@ import { z } from '../shared/zod.js';
 /** The standard error envelope returned by the central error handler. */
 export const apiErrorSchema = z
   .object({
-    error: z.object({ message: z.string(), code: z.string() }),
+    error: z.object({
+      message: z.string(),
+      code: z.string(),
+      // Present only on the rejections whose answer is a list rather than a sentence
+      // (e.g. the sections a Box Build submit is still missing). Shape varies by
+      // endpoint; the endpoint that sets it documents it.
+      details: z.unknown().optional(),
+    }),
     requestId: z.string(),
   })
   .openapi('ErrorResponse');

@@ -1,30 +1,36 @@
-import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
-import { registerAssemblyDocs } from '../features/assembly/assembly.docs.js';
-import { registerAuthDocs } from '../features/auth/auth.docs.js';
-import { registerBillingDocs } from '../features/billing/billing.docs.js';
-import { registerBomDocs } from '../features/bom/bom.docs.js';
-import { registerChatDocs } from '../features/chat/index.js';
-import { registerComponentSourcingDocs } from '../features/component-sourcing/component-sourcing.docs.js';
-import { registerDocumentsDocs } from '../features/documents/index.js';
-import { registerFabDocs } from '../features/fab/fab.docs.js';
-import { registerGerberDocs } from '../features/gerber/gerber.docs.js';
-import { registerInvitationsDocs } from '../features/invitations/invitations.docs.js';
-import { registerMeDocs } from '../features/me/me.docs.js';
-import { registerMembersDocs } from '../features/members/index.js';
-import { registerMfaDocs } from '../features/mfa/index.js';
-import { registerMpnDocs } from '../features/mpn/mpn.docs.js';
-import { registerOrgInvitesDocs } from '../features/org-invites/index.js';
-import { registerOrganizationsDocs } from '../features/organizations/index.js';
-import { registerPaymentDocs } from '../features/payments/payment.docs.js';
-import { registerPnpDocs } from '../features/pnp/pnp.docs.js';
-import { registerProjectsDocs } from '../features/projects/projects.docs.js';
-import { registerPoPiDocs } from '../features/po-pi/index.js';
-import { registerRelationshipsDocs } from '../features/relationships/index.js';
-import { registerRfqDocs } from '../features/rfq/index.js';
-import { registerSubmissionsDocs } from '../features/submissions/index.js';
-import { registerUploadDocs } from '../features/uploads/upload.docs.js';
-import { registerVendorProfileDocs } from '../features/vendor-profile/index.js';
-import { apiErrorSchema } from './helpers.js';
+import {
+  OpenAPIRegistry,
+  OpenApiGeneratorV3,
+} from "@asteasolutions/zod-to-openapi";
+import { registerAssemblyDocs } from "../features/assembly/assembly.docs.js";
+import { registerAuthDocs } from "../features/auth/auth.docs.js";
+import { registerBillingDocs } from "../features/billing/billing.docs.js";
+import { registerBomDocs } from "../features/bom/bom.docs.js";
+import { registerBoxBuildDocs } from "../features/boxbuild/boxbuild.docs.js";
+import { registerBoxBuildQuotesDocs } from "../features/boxbuild/boxbuild.quotes.docs.js";
+import { registerChatDocs } from "../features/chat/index.js";
+import { registerComponentSourcingDocs } from "../features/component-sourcing/component-sourcing.docs.js";
+import { registerDocumentsDocs } from "../features/documents/index.js";
+import { registerFabDocs } from "../features/fab/fab.docs.js";
+import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
+import { registerInventoryDocs } from "../features/inventory/index.js";
+import { registerInvitationsDocs } from "../features/invitations/invitations.docs.js";
+import { registerMeDocs } from "../features/me/me.docs.js";
+import { registerMembersDocs } from "../features/members/index.js";
+import { registerMfaDocs } from "../features/mfa/index.js";
+import { registerMpnDocs } from "../features/mpn/mpn.docs.js";
+import { registerOrgInvitesDocs } from "../features/org-invites/index.js";
+import { registerOrganizationsDocs } from "../features/organizations/index.js";
+import { registerPaymentDocs } from "../features/payments/payment.docs.js";
+import { registerPnpDocs } from "../features/pnp/pnp.docs.js";
+import { registerProjectsDocs } from "../features/projects/projects.docs.js";
+import { registerPoPiDocs } from "../features/po-pi/index.js";
+import { registerRelationshipsDocs } from "../features/relationships/index.js";
+import { registerRfqDocs } from "../features/rfq/index.js";
+import { registerSubmissionsDocs } from "../features/submissions/index.js";
+import { registerUploadDocs } from "../features/uploads/upload.docs.js";
+import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
+import { apiErrorSchema } from "./helpers.js";
 
 // The `.openapi()` extension is applied via src/shared/zod.js, which the schema
 // modules imported above all depend on — so it's active before we register here.
@@ -40,12 +46,12 @@ export const buildOpenApiDocument = () => {
 
   // Shared error envelope, referenced by every feature (registered here so the
   // component exists even though features reference it via `.openapi()` metadata).
-  registry.register('ErrorResponse', apiErrorSchema);
-  registry.registerComponent('securitySchemes', 'bearerAuth', {
-    type: 'http',
-    scheme: 'bearer',
-    bearerFormat: 'JWT',
-    description: 'Cognito access token',
+  registry.register("ErrorResponse", apiErrorSchema);
+  registry.registerComponent("securitySchemes", "bearerAuth", {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "JWT",
+    description: "Cognito access token",
   });
 
   // Each feature registers its own paths (feature-based ownership).
@@ -58,6 +64,9 @@ export const buildOpenApiDocument = () => {
   registerComponentSourcingDocs(registry);
   registerAssemblyDocs(registry);
   registerFabDocs(registry);
+  registerBoxBuildDocs(registry);
+  registerBoxBuildQuotesDocs(registry);
+  registerInventoryDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);
@@ -76,18 +85,18 @@ export const buildOpenApiDocument = () => {
   registerOrgInvitesDocs(registry);
 
   return new OpenApiGeneratorV3(registry.definitions).generateDocument({
-    openapi: '3.0.3',
+    openapi: "3.0.3",
     info: {
-      title: 'XOR for Enterprise — API',
-      version: '0.1.0',
+      title: "XOR for Enterprise — API",
+      version: "0.1.0",
       description:
-        'Multi-tenant B2B backend for the electronics manufacturing lifecycle.',
+        "Multi-tenant B2B backend for the electronics manufacturing lifecycle.",
     },
-    servers: [{ url: '/api/v1', description: 'API v1' }],
+    servers: [{ url: "/api/v1", description: "API v1" }],
   });
 };
 
-export type PortalDocKey = 'platform' | 'customer' | 'vendor' | 'neutral';
+export type PortalDocKey = "platform" | "customer" | "vendor" | "neutral";
 
 /**
  * The portal views of the API, for the Swagger UI switcher (its dropdown acts as Platform /
@@ -99,7 +108,7 @@ export type PortalDocKey = 'platform' | 'customer' | 'vendor' | 'neutral';
 export const buildPortalDocuments = (
   full = buildOpenApiDocument(),
 ): Record<PortalDocKey, ReturnType<typeof buildOpenApiDocument>> => {
-  const PORTAL_PREFIXES = ['/customer/', '/vendor/', '/platform/'];
+  const PORTAL_PREFIXES = ["/customer/", "/vendor/", "/platform/"];
   const isPortalScoped = (path: string): boolean =>
     PORTAL_PREFIXES.some((prefix) => path.startsWith(prefix));
   const view = (
@@ -114,18 +123,21 @@ export const buildPortalDocuments = (
   });
   return {
     platform: view(
-      (p) => p.startsWith('/platform/'),
-      'XOR for Enterprise — Platform (admin) API',
+      (p) => p.startsWith("/platform/"),
+      "XOR for Enterprise — Platform (admin) API",
     ),
     customer: view(
-      (p) => p.startsWith('/customer/'),
-      'XOR for Enterprise — Customer API',
+      (p) => p.startsWith("/customer/"),
+      "XOR for Enterprise — Customer API",
     ),
-    vendor: view((p) => p.startsWith('/vendor/'), 'XOR for Enterprise — Vendor API'),
+    vendor: view(
+      (p) => p.startsWith("/vendor/"),
+      "XOR for Enterprise — Vendor API",
+    ),
     // Everything that belongs to no single portal — the pre-login questions and the webhook.
     neutral: view(
       (p) => !isPortalScoped(p),
-      'XOR for Enterprise — Neutral (pre-login) API',
+      "XOR for Enterprise — Neutral (pre-login) API",
     ),
   };
 };

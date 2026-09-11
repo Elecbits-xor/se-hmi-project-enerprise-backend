@@ -8,7 +8,11 @@ import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createChatRepository } from './chat.repository.js';
-import type { ChatListQuery, SendChatMessageInput } from './chat.schema.js';
+import type {
+  ChatListQuery,
+  SendChatMessageInput,
+  SendCustomerChatMessageInput,
+} from './chat.schema.js';
 import { createChatService } from './chat.service.js';
 import type { ChatSide } from './chat.types.js';
 
@@ -83,13 +87,21 @@ export const chatController = {
   getMessages: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const query: ChatListQuery = res.locals.query;
-    res.json(await service(req).getMessages(sideOf(req), threadIdOf(req), query));
+    res.json(
+      await service(req).getMessages(
+        sideOf(req),
+        projectIdOf(req),
+        threadIdOf(req),
+        query,
+      ),
+    );
   },
 
   markRead: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     await service(req).markRead(
       sideOf(req),
+      projectIdOf(req),
       threadIdOf(req),
       req.membership.membershipId,
     );
@@ -110,7 +122,7 @@ export const chatController = {
   sendAsCustomer: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const projectId = projectIdOf(req);
-    const data: SendChatMessageInput = req.body;
+    const data: SendCustomerChatMessageInput = req.body;
     const message = await service(req).sendAsCustomer(
       { customerOrgId: req.membership.orgId, membershipId: req.membership.membershipId },
       projectId,
@@ -165,13 +177,20 @@ export const chatController = {
     if (!req.membership) throw createError(403, 'No platform membership');
     const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
     const query: ChatListQuery = res.locals.query;
-    res.json(await service(req).getMessages(side, threadIdOf(req), query));
+    res.json(
+      await service(req).getMessages(side, projectIdOf(req), threadIdOf(req), query),
+    );
   },
 
   markReadAsPlatform: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No platform membership');
     const side: ChatSide = { kind: 'platform', orgId: req.membership.orgId };
-    await service(req).markRead(side, threadIdOf(req), req.membership.membershipId);
+    await service(req).markRead(
+      side,
+      projectIdOf(req),
+      threadIdOf(req),
+      req.membership.membershipId,
+    );
     res.status(204).end();
   },
 

@@ -132,6 +132,7 @@ export const PROJECT_TYPES = [
   'component_sourcing',
   'pcb_assembly',
   'pcb_fabrication',
+  'boxbuild',
 ] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 export const DEFAULT_PROJECT_TYPE: ProjectType = 'component_sourcing';
@@ -151,6 +152,99 @@ export const PAYMENT_TERMS = [50, 75, 100] as const;
 export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
 
 export const DEFAULT_PAYMENT_TERM: PaymentTerm = 100;
+
+// --- Box Build -------------------------------------------------------------
+// Box build accepts a 25% term the other services do not, so it carries its own set
+// and its own default rather than borrowing DEFAULT_PAYMENT_TERM.
+export const BOX_BUILD_PAYMENT_TERMS = [25, 50, 75, 100] as const;
+export type BoxBuildPaymentTerm = (typeof BOX_BUILD_PAYMENT_TERMS)[number];
+
+export const DEFAULT_BOX_BUILD_PAYMENT_TERM: BoxBuildPaymentTerm = 100;
+
+export const BOX_BUILD_PRODUCTION_STAGES = ['ongoing', 'new_project'] as const;
+export type BoxBuildProductionStage = (typeof BOX_BUILD_PRODUCTION_STAGES)[number];
+
+export const BOX_BUILD_TARGET_COST_CURRENCIES = ['INR', 'USD'] as const;
+export type BoxBuildTargetCostCurrency =
+  (typeof BOX_BUILD_TARGET_COST_CURRENCIES)[number];
+
+export const BOX_BUILD_INDUSTRIES = [
+  'AEROSPACE',
+  'AUTOMOTIVE',
+  'DEFENCE',
+  'ELECTRONICS',
+  'ENERGY',
+  'HEALTHCARE',
+  'INDUSTRIAL',
+  'IOT',
+  'MEDICAL',
+  'TELECOM',
+  'OTHER',
+] as const;
+export type BoxBuildIndustry = (typeof BOX_BUILD_INDUSTRIES)[number];
+
+/**
+ * The hard ceiling on distinct PCBs in one box build product. Lives here because two
+ * layers must agree on it: `createBoxBuildProjectSchema` bounds `boardsCount` at the
+ * boundary, and `boxbuild_sections` carries it as a row-level CHECK on `board_index`.
+ * The real per-project bound is `<= boards_count`, which no CHECK can express — the
+ * service enforces that; this is only the backstop against an obviously bogus index.
+ */
+export const MAX_BOX_BUILD_BOARDS = 4;
+
+/**
+ * Where a box build project sits in its lifecycle. Only the two states the requirement
+ * gathering form needs today: everything after the quote is generated is out of scope,
+ * and lives past the point this column stops being written.
+ */
+export const BOX_BUILD_PHASES = ['PROJECT_CREATED', 'REQUIREMENTS_SUBMITTED'] as const;
+export type BoxBuildPhase = (typeof BOX_BUILD_PHASES)[number];
+
+/**
+ * Review state of ONE saved requirement section. The customer owns the first two; the
+ * rest are set by the reviewer once box build grows a platform face. Text + Zod rather
+ * than a pgEnum for the reason `documents.kind` is: the set is still being discovered
+ * and a new value must not cost a migration.
+ */
+export const BOX_BUILD_SECTION_STATUSES = [
+  'draft',
+  'submitted',
+  'under_review',
+  'approved',
+  'changes_requested',
+] as const;
+export type BoxBuildSectionStatus = (typeof BOX_BUILD_SECTION_STATUSES)[number];
+
+/**
+ * Who executes a stage — the "By Elecbits / By Customer" toggle on every stage form.
+ * 'hybrid' is a third real state, not a rounding of the other two: Component Sourcing
+ * splits one BOM into an Elecbits-procured half and a customer-supplied half, and each
+ * half carries its own alternates policy. Only that stage offers it today.
+ */
+export const BOX_BUILD_HANDLED_BY = ['elecbits', 'customer', 'hybrid'] as const;
+export type BoxBuildHandledBy = (typeof BOX_BUILD_HANDLED_BY)[number];
+
+/**
+ * Price lines for a box-build quote: always all eight, in display order.
+ *
+ * Each requirement section maps to one billable service (for example,
+ * `firmware` → `firmware_programming`). This is an explicit lookup, not a
+ * name conversion.
+ *
+ * This is a pg enum because adding a billable category changes the platform's
+ * offerings and invoice vocabulary. Lines belong to one quote, not projects.
+ */
+export const BOX_BUILD_LINE_KINDS = [
+  'component_procurement',
+  'pcb_fabrication',
+  'pcb_assembly',
+  'firmware_programming',
+  'enclosure_manufacturing',
+  'product_assembly',
+  'testing_validation',
+  'packaging_logistics',
+] as const;
+export type BoxBuildLineKind = (typeof BOX_BUILD_LINE_KINDS)[number];
 
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
@@ -236,6 +330,29 @@ export type PackagingType = (typeof PACKAGING_TYPES)[number];
 
 export const SHIPPING_METHODS = ['standard', 'express'] as const;
 export type ShippingMethod = (typeof SHIPPING_METHODS)[number];
+
+// The physical form a COMPONENT is supplied in — what an inventory row's stock and price
+// hang off (inventory_item_packagings.packaging). A separate set from PACKAGING_TYPES
+// above, which is how a finished ASSEMBLY is boxed for shipping; the two are different
+// questions about different objects and must not be merged.
+//
+// A real pg enum, so the database itself rejects a spelling the app never agreed to.
+// Closed with no catch-all: every value names a real, orderable form, so a form that isn't
+// listed is added here with a migration rather than being hidden behind a bucket nothing
+// can price or reorder from. When the automatic dispatch path lands it must map the
+// distributor's own string ("Digi-Reel®", "Tape & Reel (TR)") onto these at the boundary
+// rather than storing it raw.
+export const COMPONENT_PACKAGING_TYPES = [
+  'cut_tape',
+  'tape_and_reel',
+  'partial_reel',
+  'tray',
+  'tube',
+  'bulk',
+  'bag',
+  'box',
+] as const;
+export type ComponentPackagingType = (typeof COMPONENT_PACKAGING_TYPES)[number];
 
 // Enrichment lifecycle of a BOM line — also its work-queue state (a worker claims
 // 'pending' rows, moves them to 'fetching', then settles them). Fixed, small set,

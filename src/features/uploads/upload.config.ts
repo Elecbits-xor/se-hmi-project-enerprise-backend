@@ -126,6 +126,78 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 10 * 1024 * 1024, // 10MB
     keyPrefix: 'chat-attachments',
   },
+
+  /**
+   * An attachment on a Box Build requirement gathering section — the Gerber archive, the
+   * BOM, the enclosure STEP file, the firmware binary, the test plan.
+   *
+   * Store-only, like the two above: deliberately NO handler in upload.registry.ts. The
+   * `documents` row every upload writes IS the record, and the section payload points at
+   * it by `documentId`. Nothing here opens the file; the Gerber analyser that reads one
+   * is a separate, optional autofill step in the frontend.
+   *
+   * Its own type rather than reusing `document`, for the reason `chat-attachment` is its
+   * own: only `document` reads a caller-supplied `projectId` (see upload.controller.ts),
+   * and a box build attachment is uploaded from a half-filled form BEFORE the section
+   * naming it is saved. Leaving it unattached is correct — the section payload is what
+   * ties it to the project, and it is written after. `kind` therefore reads
+   * 'boxbuild-attachment' on the row, which is also what the document list filters on.
+   *
+   * The extension list is the union of what the eight stages accept: PCB data and
+   * archives (.gbr, .zip), documents (SOPs, datasheets, stack-ups), CAD and 2D drawings
+   * (.step/.stp, .iges, .dxf/.dwg), tabular data (BOM, pick & place, impedance tables),
+   * images and print artwork (.ai, .svg, .psd), and firmware images plus test harnesses
+   * (.hex, .bin, .elf, .s19, .py, .sh). Wider than `document` because none of the CAD,
+   * firmware or artwork formats have a home there.
+   *
+   * It has to *stay* the union: an extension a stage's dropzone advertises but this list
+   * omits is a file the customer is invited to pick and then told is invalid, on a form
+   * they cannot save without it — the Gerber package on PCB Fabrication being the case
+   * that made this concrete.
+   */
+  'boxbuild-attachment': {
+    extensions: [
+      '.gbr',
+      '.zip',
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.txt',
+      '.step',
+      '.stp',
+      '.stl',
+      '.iges',
+      '.dxf',
+      '.dwg',
+      '.xlsx',
+      '.xls',
+      '.csv',
+      '.pos',
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.webp',
+      '.ai',
+      '.svg',
+      '.psd',
+      '.hex',
+      '.bin',
+      '.elf',
+      '.s19',
+      '.py',
+      '.sh',
+    ],
+    // Left open for the reason the two neighbours above leave it open: CAD and firmware
+    // formats have no registered content type at all, so browsers send
+    // application/octet-stream for most of this list. The extensions narrow the type.
+    mimeTypes: [],
+    // Larger than a chat attachment and than the general document: a multi-layer Gerber
+    // package or a 3D assembly STEP file is routinely tens of megabytes. Matched to the
+    // `gerber` type's cap, since that is the biggest thing that arrives here. Nothing
+    // opens the file, so this only bounds what is held in memory on the way to S3.
+    maxBytes: 100 * 1024 * 1024,
+    keyPrefix: 'boxbuild-attachments',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;

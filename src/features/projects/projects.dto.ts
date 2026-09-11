@@ -1,10 +1,14 @@
-import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js';
 import type {
+  AllProjectRow,
+  ProjectSummaryRow,
+} from "./projects.repository.js";
+import type {
+  BoxBuildSummary,
   ComponentSourcingSummary,
   PcbAssemblySummary,
   PcbFabricationSummary,
   ProjectSummary,
-} from './projects.types.js';
+} from "./projects.types.js";
 
 /**
  * Row -> summary mappers for the projects list. Pure, no I/O. One per project type,
@@ -23,7 +27,7 @@ export const toComponentSourcingSummary = (
 ): ComponentSourcingSummary => ({
   id: row.id,
   orgId: row.orgId,
-  type: 'component_sourcing',
+  type: "component_sourcing",
   name: row.name,
   description: row.description,
   createdByMembership: createdByOf(row),
@@ -31,10 +35,12 @@ export const toComponentSourcingSummary = (
   updatedAt: row.updatedAt.toISOString(),
 });
 
-export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
+export const toPcbAssemblySummary = (
+  row: ProjectSummaryRow,
+): PcbAssemblySummary => ({
   id: row.id,
   orgId: row.orgId,
-  type: 'pcb_assembly',
+  type: "pcb_assembly",
   name: row.name,
   description: row.description,
   createdByMembership: createdByOf(row),
@@ -47,7 +53,18 @@ export const toPcbFabricationSummary = (
 ): PcbFabricationSummary => ({
   id: row.id,
   orgId: row.orgId,
-  type: 'pcb_fabrication',
+  type: "pcb_fabrication",
+  name: row.name,
+  description: row.description,
+  createdByMembership: createdByOf(row),
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+export const toBoxBuildSummary = (row: ProjectSummaryRow): BoxBuildSummary => ({
+  id: row.id,
+  orgId: row.orgId,
+  type: "boxbuild",
   name: row.name,
   description: row.description,
   createdByMembership: createdByOf(row),
@@ -62,11 +79,13 @@ export const toPcbFabricationSummary = (
  */
 export const toProjectSummary = (row: AllProjectRow): ProjectSummary => {
   switch (row.type) {
-    case 'component_sourcing':
+    case "component_sourcing":
       return toComponentSourcingSummary(row);
-    case 'pcb_assembly':
+    case "pcb_assembly":
       return toPcbAssemblySummary(row);
-    case 'pcb_fabrication':
+    case "pcb_fabrication":
       return toPcbFabricationSummary(row);
+    case "boxbuild":
+      return toBoxBuildSummary(row);
   }
 };

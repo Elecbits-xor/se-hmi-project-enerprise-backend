@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { assemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
+import { boxbuildRoutes } from '../../features/boxbuild/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { customerChatRoutes } from '../../features/chat/index.js';
@@ -8,6 +9,7 @@ import { componentSourcingRoutes } from '../../features/component-sourcing/index
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
+import { inventoryRoutes } from '../../features/inventory/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -82,6 +84,7 @@ orgScoped.use('/projects', projectsRoutes);
 orgScoped.use('/component-sourcing', componentSourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);
+orgScoped.use('/boxbuild', boxbuildRoutes);
 // Cross-org RFQ sharing: which vendors a project is shared with. Customer tree only — the
 // vendor-facing inbox/view mounts on the vendor tree.
 orgScoped.use('/rfq', customerRfqRoutes);
@@ -109,6 +112,10 @@ orgScoped.use('/pnp-files', pnpRoutes);
 // org_id alone, so mounting it on the vendor tree would expose the customer face's files to
 // a vendor-face member of a two-faced org (docs/14 D6).
 orgScoped.use('/documents', documentsRoutes);
+// The org's own parts inventory. Genuinely shared rather than portal-specific — one
+// company's stock is one fact whichever face is looking at it — so the same router mounts
+// on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
+orgScoped.use('/inventory', inventoryRoutes);
 orgScoped.use('/payments', paymentRoutes);
 orgScoped.use('/submissions', submissionsRoutes);
 // The org profile itself (Company tab) IS the org resource, so it answers at the org

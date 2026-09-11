@@ -268,29 +268,31 @@ export const createChatRepository = (db: DbClient) => ({
     side: ChatSide,
     membershipId: string,
   ): Promise<Array<ChatThreadRow & { unreadCount: number }>> => {
-    const candidateIds = await db.orm
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(and(eq(chatThreads.projectId, projectId), eq(sideColumn(side), side.orgId)));
-    if (candidateIds.length === 0) return [];
-
-    const counts = await unreadCountsFor(
-      db,
-      candidateIds.map((t) => t.id),
-      membershipId,
-    );
-    const unreadIds = [...counts.keys()];
-    if (unreadIds.length === 0) return [];
-
-    const threads = await db.orm
+    // Fetch the caller's candidate threads (with counterparty names) ONCE, then keep only the
+    // ones the shared counter reports unread. The candidate set is bounded (a project's invited
+    // vendors + the one platform thread), so pulling a few zero-unread rows here is cheaper than
+    // a second trip to chat_threads to re-fetch the unread subset.
+    const candidates = await db.orm
       .select(threadSelection)
       .from(chatThreads)
       .leftJoin(customerOrgAlias, eq(customerOrgAlias.id, chatThreads.customerOrgId))
       .leftJoin(vendorOrgAlias, eq(vendorOrgAlias.id, chatThreads.vendorOrgId))
       .leftJoin(platformOrgAlias, eq(platformOrgAlias.id, chatThreads.platformOrgId))
-      .where(inArray(chatThreads.id, unreadIds))
+      .where(and(eq(chatThreads.projectId, projectId), eq(sideColumn(side), side.orgId)))
       .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id));
-    return threads.map((t) => ({ ...t, unreadCount: counts.get(t.id) ?? 0 }));
+    if (candidates.length === 0) return [];
+
+    const counts = await unreadCountsFor(
+      db,
+      candidates.map((t) => t.id),
+      membershipId,
+    );
+    if (counts.size === 0) return [];
+
+    // .filter keeps the query's order, so the unread badge stays newest-first.
+    return candidates
+      .filter((t) => counts.has(t.id))
+      .map((t) => ({ ...t, unreadCount: counts.get(t.id)! }));
   },
 
   /**

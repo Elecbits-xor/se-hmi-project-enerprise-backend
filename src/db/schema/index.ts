@@ -5,6 +5,8 @@
 export * from './addresses.js';
 export * from './assembly-quotes.js';
 export * from './bom.js';
+export * from './boxbuild.js';
+export * from './boxbuild-quotes.js';
 export * from './chat.js';
 export * from './components.js';
 export * from './documents.js';
@@ -13,6 +15,7 @@ export * from './fab-quotes.js';
 export * from './gerber.js';
 export * from './hsn.js';
 export * from './identity.js';
+export * from './inventory.js';
 export * from './invitations.js';
 export * from './invoices.js';
 export * from './orders.js';
