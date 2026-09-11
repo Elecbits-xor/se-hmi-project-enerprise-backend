@@ -138,31 +138,49 @@ export const UPLOAD_CONFIGS = {
    * ties it to the project, and it is written after. `kind` therefore reads
    * 'boxbuild-attachment' on the row, which is also what the document list filters on.
    *
-   * The extension list is the union of what the eight stages accept: engineering
-   * archives and drawings (.zip, .step/.stp, .stl, .dxf), spreadsheets (BOM, pick & place,
-   * impedance tables), documents and images (SOPs, artwork, reference photos), and
-   * firmware images (.hex, .bin). Wider than `document` because the CAD and firmware
-   * formats have no home there.
+   * The extension list is the union of what the eight stages accept: PCB data and
+   * archives (.gbr, .zip), documents (SOPs, datasheets, stack-ups), CAD and 2D drawings
+   * (.step/.stp, .iges, .dxf/.dwg), tabular data (BOM, pick & place, impedance tables),
+   * images and print artwork (.ai, .svg, .psd), and firmware images plus test harnesses
+   * (.hex, .bin, .elf, .s19, .py, .sh). Wider than `document` because none of the CAD,
+   * firmware or artwork formats have a home there.
+   *
+   * It has to *stay* the union: an extension a stage's dropzone advertises but this list
+   * omits is a file the customer is invited to pick and then told is invalid, on a form
+   * they cannot save without it — the Gerber package on PCB Fabrication being the case
+   * that made this concrete.
    */
   'boxbuild-attachment': {
     extensions: [
+      '.gbr',
       '.zip',
       '.pdf',
+      '.doc',
+      '.docx',
+      '.txt',
       '.step',
       '.stp',
       '.stl',
+      '.iges',
       '.dxf',
+      '.dwg',
       '.xlsx',
+      '.xls',
       '.csv',
+      '.pos',
       '.png',
       '.jpg',
       '.jpeg',
       '.webp',
+      '.ai',
+      '.svg',
+      '.psd',
       '.hex',
       '.bin',
-      '.txt',
-      '.doc',
-      '.docx',
+      '.elf',
+      '.s19',
+      '.py',
+      '.sh',
     ],
     // Left open for the reason the two neighbours above leave it open: CAD and firmware
     // formats have no registered content type at all, so browsers send
