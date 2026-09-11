@@ -185,8 +185,9 @@ export const boxbuildQuoteOffers = pgTable(
       'boxbuild_quote_offers_basis_positive',
       sql`${t.totalUnits} > 0 AND ${t.boardsCount} > 0`,
     ),
-    // Basis points, so 1800 is 18%. The ceiling exists for one mistake: a rate entered in percent
-    // (18), which is off by a hundredfold in the customer's favour and otherwise silent.
+    // Basis points, so 1800 is 18%. The bounds keep the rate a real percentage (0–100%). They do
+    // NOT catch a rate sent in percent — 18 is a valid 0.18% — so the API contract, not this
+    // CHECK, is what keeps clients sending basis points.
     check(
       'boxbuild_quote_offers_tax_rate_bps_range',
       sql`${t.taxRateBps} BETWEEN 0 AND 10000`,

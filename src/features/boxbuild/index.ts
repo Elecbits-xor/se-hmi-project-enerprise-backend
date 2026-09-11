@@ -1,4 +1,5 @@
 export { boxbuildRoutes } from './boxbuild.routes.js';
+export { vendorBoxbuildRoutes } from './boxbuild.vendor.routes.js';
 export {
   BOXBUILD_BOARD_SECTIONS,
   BOXBUILD_PROJECT_SECTIONS,

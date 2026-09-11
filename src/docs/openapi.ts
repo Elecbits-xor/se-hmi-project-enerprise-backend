@@ -7,6 +7,7 @@ import { registerAuthDocs } from "../features/auth/auth.docs.js";
 import { registerBillingDocs } from "../features/billing/billing.docs.js";
 import { registerBomDocs } from "../features/bom/bom.docs.js";
 import { registerBoxBuildDocs } from "../features/boxbuild/boxbuild.docs.js";
+import { registerBoxBuildQuotesDocs } from "../features/boxbuild/boxbuild.quotes.docs.js";
 import { registerChatDocs } from "../features/chat/index.js";
 import { registerComponentSourcingDocs } from "../features/component-sourcing/component-sourcing.docs.js";
 import { registerDocumentsDocs } from "../features/documents/index.js";
@@ -64,6 +65,7 @@ export const buildOpenApiDocument = () => {
   registerAssemblyDocs(registry);
   registerFabDocs(registry);
   registerBoxBuildDocs(registry);
+  registerBoxBuildQuotesDocs(registry);
   registerInventoryDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
