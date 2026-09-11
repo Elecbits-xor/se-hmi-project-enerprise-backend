@@ -24,7 +24,14 @@ const SEND_NOTE =
   "sender's own organization; anything else is rejected. A message needs text, at least one " +
   'attachment, or both. `type` names which relation this message belongs to; ' +
   '`counterpartyOrgId` is required whenever more than one candidate exists (e.g. a project can ' +
-  'have several invited vendors) and ignored/unneeded otherwise.';
+  'have several invited vendors) and ignored/unneeded otherwise.\n\n' +
+  'An attachment sent on a customer<->vendor thread is ALSO placed on the project, so the ' +
+  "recipient finds it in that project's file room (GET /documents?projectId=...) and not only " +
+  'in the conversation. It is shared with the two parties to this thread and nobody else: on a ' +
+  'project quoted by several vendors, one vendor never sees what another sent. Platform ' +
+  'messages carry no attachments at all, so nothing is placed for them. The file stays in the ' +
+  "sender's library either way, and the sender may revoke the share at any time — doing so " +
+  'removes it from the file room, not from the conversation it was sent in.';
 
 const THREAD_LIST_NOTE =
   'Every conversation this caller is party to on the project, each with its own `writable` and ' +

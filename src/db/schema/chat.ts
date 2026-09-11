@@ -127,11 +127,17 @@ export const chatThreads = pgTable(
  * has both; a message deliberately does not, because nothing can change it).
  *
  * Attachments are NOT stored here. Each is an ordinary `documents` row, owned by the sender's
- * own org and uploaded through the shared pipeline as the `chat-attachment` type — so it lands
- * with `project_id = NULL`, which is what lets EITHER side attach a file: `documents_project_fk`
- * pairs (project_id, org_id), so a vendor naming the customer's project would be rejected by the
- * database. `attachment_document_ids` below is the list that ties zero or more files to the
- * message instead, and reaching them is gated by the thread, not by any document's own org.
+ * own org and uploaded through the shared pipeline as the `chat-attachment` type. EITHER side
+ * can attach one, and no longer for a subtle reason: `documents` carries no project link at all
+ * since docs/26 — a file's project is a `document_shares` row — and a chat attachment writes
+ * none of its own. `attachment_document_ids` below is what ties it to this conversation, and
+ * reaching it THROUGH CHAT is gated by the thread rather than by a share or by the document's
+ * own org — which is why the read path resolves these ids with no org predicate.
+ *
+ * Sending it does also place it on the thread's project, as a `document_shares` row written in
+ * the same transaction as the message (see chat.service.ts `attachmentAudience`), so the
+ * counterparty finds it in the file room too. That share is addressed to the thread's two
+ * parties and to nobody else; the conversation, not the project, decides who sees it.
  */
 export const chatMessages = pgTable(
   'chat_messages',

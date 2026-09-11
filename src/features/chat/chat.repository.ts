@@ -314,14 +314,17 @@ export const createChatRepository = (db: DbClient) => ({
    * later reply could overwrite. In the same transaction, the sender's own `chat_thread_reads`
    * row is upserted to "now": a sender must never see their own message as unread.
    */
-  appendMessage: async (input: {
-    key: ChatThreadKey;
-    customerOrgId: string | null;
-    senderMembershipId: string;
-    senderOrgId: string;
-    body: string | null;
-    attachmentDocumentIds: string[];
-  }): Promise<ChatMessageDetailRow> =>
+  appendMessage: async (
+    input: {
+      key: ChatThreadKey;
+      customerOrgId: string | null;
+      senderMembershipId: string;
+      senderOrgId: string;
+      body: string | null;
+      attachmentDocumentIds: string[];
+    },
+    alsoInTransaction?: (tx: DbClient) => Promise<void>,
+  ): Promise<ChatMessageDetailRow> =>
     db.transaction(async (tx) => {
       const { key } = input;
       const { target, targetWhere } = conflictTargetFor(key.kind);
@@ -362,6 +365,14 @@ export const createChatRepository = (db: DbClient) => ({
           target: [chatThreadReads.threadId, chatThreadReads.membershipId],
           set: { lastReadMessageId: inserted.id, lastReadAt: now },
         });
+
+      // Anything that must commit WITH the message — today, sharing its attachments onto the
+      // project (see chat.service.ts `send`). It runs here, after the message exists and
+      // before the read-back,
+      // so a failure rolls the message back too rather than leaving a half-sent state. The
+      // repository deliberately does not know what the callback does: the caller owns that
+      // decision, this owns only the transaction boundary.
+      if (alsoInTransaction) await alsoInTransaction(tx);
 
       const rows = await tx.orm
         .select(messageSelection)

@@ -40,6 +40,34 @@ export type FileRef = z.infer<typeof fileRefSchema>;
 export const fileRefList = () => z.array(fileRefSchema).default([]);
 
 /**
+ * Every `documentId` a payload names, wherever its schema nests the file references — a
+ * stage's own dropzones or Component Sourcing's `bomSets`.
+ *
+ * Walked rather than listed per section, so a dropzone added to a stage later cannot be
+ * forgotten here. Only objects shaped exactly like `fileRefSchema` count, so a stray
+ * `documentId` string anywhere else in a payload is never mistaken for an attachment.
+ * Deduplicated: the same file in two dropzones is one file on the project.
+ */
+export const referencedDocumentIds = (payload: unknown): string[] => {
+  const ids = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (node === null || typeof node !== 'object') return;
+    const ref = fileRefSchema.safeParse(node);
+    if (ref.success) {
+      ids.add(ref.data.documentId);
+      return;
+    }
+    Object.values(node).forEach(walk);
+  };
+  walk(payload);
+  return [...ids];
+};
+
+/**
  * The "By Elecbits / By Customer" toggle, in the SCREAMING form the existing frontend
  * sends. The field is `stageHandledBy`, not `handledBy`, because the frontend is already
  * the client of this API and every stage component posts that name (see

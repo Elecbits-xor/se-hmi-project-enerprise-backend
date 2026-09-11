@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { boxbuildFilesController } from './boxbuild.files.controller.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import {
   createBoxBuildQuoteOfferSchema,
@@ -62,4 +63,11 @@ vendorBoxbuildRoutes.put(
   '/projects/:projectId/quotes/:offerId/lines/:lineKind',
   validateBody(saveBoxBuildQuoteLineSchema),
   boxbuildQuotesController.saveLineAsVendor,
+);
+
+// A file the customer attached to the requirements, with a presigned download link. Any
+// vendor member of the org: the gate is the RFQ share, not a role.
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/files/:documentId',
+  boxbuildFilesController.getRequirementFileAsVendor,
 );

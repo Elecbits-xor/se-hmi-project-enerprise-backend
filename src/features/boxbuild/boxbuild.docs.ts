@@ -206,7 +206,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     summary: 'Save one project-level requirement section (upsert)',
     description:
       `${SECTION_SCOPE_NOTE} PATCH because one call fills in a named part of the ` +
-      'project\'s requirement set, never the whole of it — but the part itself is ' +
+      "project's requirement set, never the whole of it — but the part itself is " +
       'written whole: the body REPLACES the stored payload rather than merging into it, ' +
       'so a field left out is a field cleared. Each save bumps `version` and refreshes ' +
       'who last touched it. The body is the payload for the named section — see ' +
@@ -223,7 +223,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('The saved section', boxbuildSectionSchema),
       400: errorResponse(
-        'Payload failed the section schema, or a per-board section sent to this path',
+        'Payload failed the section schema, a per-board section sent to this path, or a ' +
+          "file reference names a document that is not this organization's " +
+          '(BOXBUILD_FILE_NOT_FOUND, with details.missing)',
       ),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
@@ -256,8 +258,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('The saved section', boxbuildSectionSchema),
       400: errorResponse(
-        'Payload failed the section schema, boardIndex out of range, or a project-level ' +
-          'section sent here',
+        'Payload failed the section schema, boardIndex out of range, a project-level ' +
+          'section sent here, or a file reference names a document that is not this ' +
+          "organization's (BOXBUILD_FILE_NOT_FOUND, with details.missing)",
       ),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),

@@ -533,6 +533,27 @@
       "when": 1789120162453,
       "tag": "0075_add-boxbuild-quote-tables",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1789138766575,
+      "tag": "0076_add-document-shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1789138902896,
+      "tag": "0077_backfill-document-shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1789138910183,
+      "tag": "0078_drop-documents-project-id",
+      "breakpoints": true
     }
   ]
 }

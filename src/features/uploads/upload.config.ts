@@ -96,10 +96,15 @@ export const UPLOAD_CONFIGS = {
    *
    * Its own type rather than reusing `document`, for two reasons. The limits differ — this is
    * something dropped into a conversation, not the archive the general store has to allow. And
-   * only `document` reads a caller-supplied `projectId` (see upload.controller.ts), so a chat
-   * attachment always lands unattached, which is precisely what lets EITHER side upload one:
-   * `documents_project_fk` pairs (project_id, org_id), so a vendor naming the customer's
-   * project would be rejected by the database. The project link lives on the chat thread.
+   * the key prefix is load-bearing: `resolveAttachment` (chat.service.ts) refuses any key that
+   * does not sit under it, so a sender cannot quote one of their OTHER files — a KYC paper, a
+   * BOM — and have chat hand it to the counterparty. Reusing `document` would erase that line.
+   *
+   * Only `document` reads a caller-supplied `projectId` (see upload.controller.ts), which is
+   * what writes the `document_shares` row placing a file on a project. An upload of this type
+   * therefore lands unattached, on purpose: at upload time there is no thread yet, so there is
+   * nothing to say who the file is for. The share is written later, when the message is sent
+   * and the counterparty is known — see chat.service.ts `attachmentAudience`.
    */
   'chat-attachment': {
     extensions: [

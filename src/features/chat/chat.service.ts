@@ -3,6 +3,7 @@ import type { PortalType } from '../../shared/constants/constants.js';
 import { presignGetUrl } from '../../shared/s3.js';
 import type { IdentityRepository } from '../auth/identity.repository.js';
 import type { DocumentsRepository } from '../documents/documents.repository.js';
+import type { DocumentsService } from '../documents/documents.service.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { UPLOAD_CONFIGS } from '../uploads/upload.config.js';
@@ -58,14 +59,49 @@ import type { ChatSide, ChatThreadKey } from './chat.types.js';
  *  the config rather than written out, so a change to the prefix can't leave this behind. */
 const ATTACHMENT_PREFIX = `${UPLOAD_CONFIGS['chat-attachment'].keyPrefix}/`;
 
+/** What a chat-borne share is labelled with in the file room, so a file that arrived through a
+ *  conversation is distinguishable from one somebody placed on the project deliberately. */
+const CHAT_SHARE_NOTE = 'Shared in chat';
+
+/**
+ * Who a message's attachments are shared with: the thread's two parties, and nobody else.
+ *
+ * This is the anti-leak rule, and it is a rule about the AUDIENCE, not the project.
+ * A `customer_vendor` thread is unique per (project, vendor org), so deriving the audience from
+ * the thread key means a file sent to one vendor can never surface in another vendor's file
+ * room — whereas "share it with the project" would hand every vendor on the RFQ a copy. The
+ * project is where the file lands; the counterparty is who may see it.
+ *
+ * The sender is in the list too, so the file also appears in their OWN room: with no
+ * `documents.project_id` left, a self-share is the only thing that puts a file on a project at
+ * all (docs/26 §2.2), and without it the uploader could not see what they just sent.
+ *
+ * `undefined` for the platform kinds — platform is never an audience (docs/26 D6), and staff
+ * cannot attach a file in the first place (see `sendAsPlatform`).
+ */
+const attachmentAudience = (ctx: {
+  key: ChatThreadKey;
+  customerOrgId: string | null;
+  senderOrgId: string;
+}): string[] | undefined => {
+  // `customerOrgId` is always set for this kind; the guard is for the type, not for a real case.
+  if (ctx.key.kind !== 'customer_vendor' || !ctx.customerOrgId) return undefined;
+  const counterparty =
+    ctx.senderOrgId === ctx.customerOrgId ? ctx.key.vendorOrgId : ctx.customerOrgId;
+  return [ctx.senderOrgId, counterparty];
+};
+
 export const createChatService = (deps: {
   repo: ChatRepository;
   documents: Pick<DocumentsRepository, 'findByKey'>;
+  // Only `shareFromChat`, and only for attachments: chat never reads the document store,
+  // never lists it, and never revokes. Narrowing it here is what keeps that true.
+  documentSharing: Pick<DocumentsService, 'shareFromChat'>;
   projects: Pick<ProjectsRepository, 'findByIdWithType'>;
   identity: Pick<IdentityRepository, 'hasPlatformMembership'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead'>;
 }) => {
-  const { repo, documents, projects, identity, rfq } = deps;
+  const { repo, documents, documentSharing, projects, identity, rfq } = deps;
 
   // --- shared building blocks, reused by every relation and every endpoint family ------------
 
@@ -266,14 +302,41 @@ export const createChatService = (deps: {
       input.attachmentKeys ?? [],
     );
 
-    const row = await repo.appendMessage({
-      key: ctx.key,
-      customerOrgId: ctx.customerOrgId,
-      senderMembershipId: ctx.membershipId,
-      senderOrgId: ctx.senderOrgId,
-      body: input.body ?? null,
-      attachmentDocumentIds,
-    });
+    // Only when something was actually attached: a plain text message must not touch the
+    // document store at all, let alone pay for the audience lookup.
+    const audienceOrgIds =
+      attachmentDocumentIds.length > 0 ? attachmentAudience(ctx) : undefined;
+
+    const row = await repo.appendMessage(
+      {
+        key: ctx.key,
+        customerOrgId: ctx.customerOrgId,
+        senderMembershipId: ctx.membershipId,
+        senderOrgId: ctx.senderOrgId,
+        body: input.body ?? null,
+        attachmentDocumentIds,
+      },
+      // Placing the attachments on the project, in the same transaction as the message, so the
+      // counterparty finds them in the project's file room and not only in the conversation.
+      // The audience came from the thread, never from the request — see `attachmentAudience`.
+      audienceOrgIds
+        ? (tx) =>
+            documentSharing.shareFromChat(
+              {
+                orgId: ctx.senderOrgId,
+                portalType: ctx.senderPortalType,
+                membershipId: ctx.membershipId,
+              },
+              {
+                documentIds: attachmentDocumentIds,
+                projectId: ctx.key.projectId,
+                audienceOrgIds,
+                note: CHAT_SHARE_NOTE,
+              },
+              tx,
+            )
+        : undefined,
+    );
     return withAttachmentUrls(row);
   };
 

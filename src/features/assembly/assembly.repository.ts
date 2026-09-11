@@ -135,16 +135,27 @@ export const createAssemblyRepository = (db: DbClient) => ({
         'PNP_NOT_LINKABLE',
       );
 
-      // `documents` keeps its own project link, so the same claim has to move it —
-      // otherwise "all the paperwork for this project" would omit the very files the
-      // project was created from. A typed file's id IS its document's id (they are subtypes
-      // of `documents`), so the claimed ids can be reused directly. Inside this
-      // transaction, so it lands or rolls back with the claim itself.
-      await createDocumentsRepository(tx).attachToProject(orgId, parent.id, [
-        ...claimedBoms.map((b) => b.id),
-        ...claimedGerberIds,
-        ...claimedPnps.map((p) => p.id),
-      ]);
+      // A document has no project link of its own any more, so the claim is mirrored as a
+      // self-share — otherwise "all the paperwork for this project" would omit the very
+      // files the project was created from. Audience is the creating org on its customer
+      // face: this path is mounted on the customer tree only, so the files are customer-side
+      // by construction. A typed file's id IS its document's id (they are subtypes of
+      // `documents`), so the claimed ids can be reused directly. Inside this transaction, so
+      // it lands or rolls back with the claim itself.
+      await createDocumentsRepository(tx).createShares(
+        {
+          documentIds: [
+            ...claimedBoms.map((b) => b.id),
+            ...claimedGerberIds,
+            ...claimedPnps.map((p) => p.id),
+          ],
+          sharedByOrgId: orgId,
+          projectId: parent.id,
+          sharedByMembershipId: membershipId,
+          audiences: [{ orgId, portalType: 'customer' }],
+        },
+        tx,
+      );
 
       // Elecbits (the default vendor) is an RFQ recipient of every project from the start.
       await addElecbitsRecipient(tx, parent.id, orgId, membershipId);

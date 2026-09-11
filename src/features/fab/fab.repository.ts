@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { fabProjects, gerberFiles, projects } from '../../db/schema/index.js';
+import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 
 /** Fabrication project data access — the only place this feature touches fab_projects. */
@@ -69,6 +70,24 @@ export const createFabRepository = (db: DbClient) => ({
           { code: 'GERBER_NOT_LINKABLE' },
         );
       }
+
+      // Mirror the claim onto `documents` as a self-share, the way assembly and CS do.
+      // Fabrication did NOT do this before: it claimed `gerber_files.project_id` and stopped
+      // there, so a fab project's Gerbers were missing from the customer's own document list
+      // filtered by project while an assembly project's were present — the same screen giving
+      // a different answer per service type. A gerber_files id IS its document's id (subtype
+      // of `documents`), so the claimed ids are reused directly. Audience is the creating org
+      // on its customer face: this path is mounted on the customer tree only.
+      await createDocumentsRepository(tx).createShares(
+        {
+          documentIds: claimed.map((g) => g.id),
+          sharedByOrgId: orgId,
+          projectId: parent.id,
+          sharedByMembershipId: membershipId,
+          audiences: [{ orgId, portalType: 'customer' }],
+        },
+        tx,
+      );
 
       // Elecbits (the default vendor) is an RFQ recipient of every project from the start, so it
       // appears in the vendor inbox and can forward its API quotes without a manual share.

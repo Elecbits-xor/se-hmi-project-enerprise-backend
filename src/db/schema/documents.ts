@@ -28,6 +28,12 @@ import { projects } from './projects.js';
  * whichever table you reach it through, and a typed row cannot exist without the document
  * it details.
  *
+ * A document does NOT name a project. It used to, through a composite FK that pinned the
+ * row to a project its own org owned — which made the customer the only party who could
+ * ever attach a file. That link now lives in `document_shares` below, one row per
+ * audience, so a vendor or platform staff can put a file on a project without the file
+ * changing hands (docs/26).
+ *
  * As with those tables only the metadata lives here; the bytes are in S3 and `filekey`
  * is the object key. Documents are org-private AND face-private: every read is scoped by
  * (`org_id`, `portal_type`), so neither a counterparty org nor the org's OTHER face can
@@ -38,16 +44,12 @@ export const documents = pgTable(
   'documents',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    // Carries its own FK rather than relying on the composite one below: `project_id`
-    // is nullable, and Postgres skips a composite FK entirely once any of its columns
-    // is NULL — so an unattached document would have nothing tying it to a real org.
+    // The org that owns the bytes — the uploader's own org, never the counterparty's.
+    // A file belongs to exactly one org for its whole life; being shared onto someone
+    // else's project does not move it (see `document_shares` below).
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    // The project this document belongs to. Most have one; null covers the org-level
-    // papers (KYC) and anything uploaded before the project it will hang off exists.
-    // Points at the supertype, so every project kind attaches documents the same way.
-    projectId: uuid('project_id'),
     uploadedByMembershipId: uuid('uploaded_by_membership_id').references(
       () => memberships.id,
       { onDelete: 'set null' },
@@ -72,16 +74,6 @@ export const documents = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // Composite against `uq_projects_id_org`, the same trick `cs_projects` uses:
-    // matching the project together with the org that owns it is what makes attaching
-    // a document to ANOTHER org's project impossible in the database, rather than
-    // merely checked in a service. Cascades, so deleting a project takes its document
-    // rows with it — the S3 objects are swept separately.
-    foreignKey({
-      columns: [t.projectId, t.orgId],
-      foreignColumns: [projects.id, projects.orgId],
-      name: 'documents_project_fk',
-    }).onDelete('cascade'),
     // Redundant as a key — `id` is already unique on its own — and that is exactly the
     // point: each typed file table keeps its own copy of org_id and points a COMPOSITE FK
     // at this pair, so Postgres rejects any typed row claiming an owner its document
@@ -90,12 +82,114 @@ export const documents = pgTable(
     unique('uq_documents_id_org').on(t.id, t.orgId),
     // (org_id, portal_type) is every read's predicate now, not org_id alone.
     index('idx_documents_org_portal').on(t.orgId, t.portalType),
-    index('idx_documents_project').on(t.projectId),
     // Trigram GIN index for the document-list substring search (filename ILIKE '%q%').
     // A leading wildcard can't use a btree, so trigram is what makes that search
-    // index-backed. One column, unlike the org and project lists, because a file is
+    // index-backed. One column, unlike the org list, because a file is
     // searched by the name its uploader saw and nothing else. Requires the pg_trgm
     // extension (enabled in 0023).
     index('idx_documents_filename_trgm').using('gin', sql`${t.filename} gin_trgm_ops`),
+  ],
+);
+
+/**
+ * document_shares — the only link between a file and a project.
+ *
+ * The table above is a pure library: it says who owns the bytes and nothing about who else
+ * may see them. This one says "that document is placed on this project, for this audience".
+ * A project's file room is therefore a read of THIS table, never of a column on `documents`
+ * — `project_id` and its composite FK are gone (docs/26).
+ *
+ * They are gone because they made the customer the only org that could ever attach a file:
+ * the pair `(project_id, org_id)` had to match `projects(id, org_id)`, so a vendor naming
+ * the customer's project was rejected by the database. That was the right guarantee while a
+ * project's files were the customer's alone. It stopped being right once an RFQ-shared
+ * vendor and platform staff needed to put files on a project too. Chat hit the same wall
+ * first and worked around it per-feature, leaving its attachments attached to no project at
+ * all and reaching them through `chat_messages.attachment_document_ids`; this table is that
+ * workaround made general, so the next feature does not invent a third answer.
+ *
+ * The audience is part of the KEY, not a flag on the file. One row grants one org one view.
+ * That is what makes a competing vendor's attachment unreachable rather than merely
+ * unlisted: a project with three vendors quoting the same BOM is now the normal case, and a
+ * share keyed on `(document, project)` alone would show each of them the others' files.
+ * Fanning out to five vendors costs five rows, which is nothing.
+ *
+ * Deleting a row revokes access and leaves the file in its owner's library — the thing the
+ * old column could not express, since detaching there destroyed the only link.
+ */
+export const documentShares = pgTable(
+  'document_shares',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // The shared file and the org that owns it. Neither carries an FK of its own: they are
+    // both NOT NULL, so the composite below always applies — the opposite of the situation
+    // in `documents`, where a nullable `project_id` let Postgres skip the composite FK
+    // entirely and a separate `org_id` FK had to carry the row. A second FK here would only
+    // be a duplicate constraint on the same delete path.
+    documentId: uuid('document_id').notNull(),
+    sharedByOrgId: uuid('shared_by_org_id').notNull(),
+
+    // The project the file is placed on. NOT NULL on purpose: a row means exactly one
+    // thing. Org-level papers — KYC, certificates — have no project and therefore no row
+    // here at all; they are reached through the owner's library, as they always were.
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+
+    // Who may see it, and through which face. The portal is the audience's, NOT the
+    // document's: `documents.portal_type` records the OWNER's face, so a vendor's file is
+    // 'vendor', and a customer reading it under its own 'customer' predicate would filter
+    // the row straight out. Cross-org reads therefore scope on this column instead.
+    sharedWithOrgId: uuid('shared_with_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    sharedWithPortal: portalType('shared_with_portal').notNull(),
+
+    // Why it was shared, in the sharer's words. Optional and free-form; the file's own
+    // `kind` still says what it IS.
+    note: text('note'),
+
+    sharedByMembershipId: uuid('shared_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // You can only share a file you own. Pairing the document with its owner against
+    // `uq_documents_id_org` is what makes `shared_by_org_id` unfalsifiable — the same trick
+    // `bom_files` and `rfq_recipients` use, and the half of the old guarantee worth keeping.
+    // The other half (that the SHARER may touch this project at all) cannot be an FK: the
+    // vendor branch would point at `uq_rfq_recipients_project_vendor` and the customer
+    // branch at `projects(id, org_id)`, and one column pair cannot reference both. It lives
+    // in the service gate instead (docs/26 §6.2).
+    foreignKey({
+      columns: [t.documentId, t.sharedByOrgId],
+      foreignColumns: [documents.id, documents.orgId],
+      name: 'document_shares_document_fk',
+    }).onDelete('cascade'),
+    // Re-sharing the same file to the same audience is an upsert, not a duplicate.
+    unique('uq_document_shares_document_project_audience').on(
+      t.documentId,
+      t.projectId,
+      t.sharedWithOrgId,
+      t.sharedWithPortal,
+    ),
+    // The project file room: "what has been shared with me on this project". Leading with
+    // `project_id` serves the room; dropping it serves "everything shared with me", which
+    // the same index answers only if the audience columns lead — hence the second one.
+    index('idx_document_shares_project_audience').on(
+      t.projectId,
+      t.sharedWithOrgId,
+      t.sharedWithPortal,
+    ),
+    index('idx_document_shares_audience').on(t.sharedWithOrgId, t.sharedWithPortal),
+    // The owner's side: "who currently has this file".
+    index('idx_document_shares_document').on(t.documentId),
   ],
 );
