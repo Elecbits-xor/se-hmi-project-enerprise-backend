@@ -21,6 +21,13 @@ export interface SaveSectionValues {
   handledBy: string;
   data: unknown;
   membershipId: string;
+  /**
+   * When set, written onto `boxbuild_projects.bom_sets` in the same transaction as the
+   * section upsert. Only Component Sourcing sends it — that form is the one that owns
+   * the BOM pairs, and mirroring them onto the project row is what lets GET project
+   * return them without joining the section.
+   */
+  bomSets?: unknown;
 }
 
 /**
@@ -168,60 +175,57 @@ export const createBoxBuildRepository = (db: DbClient) => ({
    * `status` is deliberately left alone on conflict: a reviewer may have moved this
    * section to `changes_requested`, and resetting it to `draft` because the customer
    * re-saved would erase the very state that asked them to.
+   *
+   * When `bomSets` is present the project row is updated in the SAME transaction, so a
+   * Component Sourcing save cannot land the section without the mirrored BOM pairs (or
+   * the reverse). A caller that omits it leaves the project column alone.
    */
   upsertSection: async (values: SaveSectionValues): Promise<BoxBuildSectionRow> => {
-    const { target, targetWhere } = sectionConflictTarget(values.boardIndex);
-    const [row] = await db.orm
-      .insert(boxbuildSections)
-      .values({
-        projectId: values.projectId,
-        orgId: values.orgId,
-        section: values.section,
-        boardIndex: values.boardIndex,
-        handledBy: values.handledBy,
-        data: values.data,
-        updatedByMembershipId: values.membershipId,
-      })
-      .onConflictDoUpdate({
-        target,
-        targetWhere,
-        set: {
+    const write = async (orm: DbClient['orm']) => {
+      const { target, targetWhere } = sectionConflictTarget(values.boardIndex);
+      const [row] = await orm
+        .insert(boxbuildSections)
+        .values({
+          projectId: values.projectId,
+          orgId: values.orgId,
+          section: values.section,
+          boardIndex: values.boardIndex,
           handledBy: values.handledBy,
-          // Replaced, never merged: a section is one form, and merging would leave a
-          // field the customer just cleared standing at its old value.
           data: values.data,
-          version: sql`${boxbuildSections.version} + 1`,
           updatedByMembershipId: values.membershipId,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
-    return row;
-  },
+        })
+        .onConflictDoUpdate({
+          target,
+          targetWhere,
+          set: {
+            handledBy: values.handledBy,
+            // Replaced, never merged: a section is one form, and merging would leave a
+            // field the customer just cleared standing at its old value.
+            data: values.data,
+            version: sql`${boxbuildSections.version} + 1`,
+            updatedByMembershipId: values.membershipId,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      return row;
+    };
 
-  /**
-   * Replace the project's three BOM lists.
-   *
-   * A plain update, with none of `replaceFirmwareSelection`'s cascade: narrowing a BOM
-   * orphans nothing, because no row anywhere is keyed by which files it held. The
-   * `org_id` in the predicate is what makes a wrong-tenant call return undefined rather
-   * than writing — the same scoping every read here uses.
-   */
-  updateBoms: async (
-    orgId: string,
-    projectId: string,
-    boms: {
-      electronicBomFiles: unknown;
-      electroMechanicalBomFile: unknown;
-      customerElectronicBomFiles: unknown;
-    },
-  ): Promise<BoxBuildProjectRow | undefined> => {
-    const [project] = await db.orm
-      .update(boxbuildProjects)
-      .set({ ...boms, updatedAt: new Date() })
-      .where(and(eq(boxbuildProjects.id, projectId), eq(boxbuildProjects.orgId, orgId)))
-      .returning();
-    return project;
+    if (values.bomSets === undefined) return write(db.orm);
+
+    return db.transaction(async (tx) => {
+      const row = await write(tx.orm);
+      await tx.orm
+        .update(boxbuildProjects)
+        .set({ bomSets: values.bomSets, updatedAt: new Date() })
+        .where(
+          and(
+            eq(boxbuildProjects.id, values.projectId),
+            eq(boxbuildProjects.orgId, values.orgId),
+          ),
+        );
+      return row;
+    });
   },
 
   /**

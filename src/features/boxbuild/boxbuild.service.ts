@@ -8,19 +8,14 @@ import {
   type BoxBuildSectionKey,
   type BoxBuildSectionPayload,
   type BoxBuildSectionScope,
+  type ComponentProcurementInput,
 } from './boxbuild-sections/index.js';
-import {
-  toBoxBuildProject,
-  toBoxBuildProjectBoms,
-  toBoxBuildSection,
-} from './boxbuild.dto.js';
+import { toBoxBuildProject, toBoxBuildSection } from './boxbuild.dto.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type {
-  BoxBuildBomsInput,
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
   BoxBuildProject,
-  BoxBuildProjectBoms,
   BoxBuildSection,
   BoxBuildSectionList,
   CreateBoxBuildProjectInput,
@@ -44,11 +39,11 @@ const addressKey = (address: SectionAddress): string =>
 /**
  * Every section this project owes before it can be submitted, in the form's own order.
  *
- * The arithmetic is `3 × boardsCount + firmwareBoardIndexes.length + 4`, and it is derived
- * here rather than written down anywhere: three of the four board sections are owed for
- * EVERY board, firmware only for the boards the customer opted in, and the remaining four
- * once each. Both inputs are server state, which is why the count is computed here and not
- * by the client.
+ * The arithmetic is `2 × boardsCount + firmwareBoardIndexes.length + 5`, and it is derived
+ * here rather than written down anywhere: two of the three board sections are owed for
+ * EVERY board, firmware only for the boards the customer opted in, and the remaining five
+ * (component sourcing included) once each. Both inputs are server state, which is why the
+ * count is computed here and not by the client.
  */
 const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
   const required: SectionAddress[] = [];
@@ -207,7 +202,6 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
       contactPerson: input.contactPerson,
       phone: input.phone,
       email: input.email,
-      ndaRequired: input.ndaRequired,
     });
 
     return toBoxBuildProject(row);
@@ -289,35 +283,15 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
       handledBy: handledByFrom(data.stageHandledBy),
       data,
       membershipId: input.membershipId,
+      // Component Sourcing owns the BOM pairs. Mirroring them onto the project row in
+      // the same write is what lets GET project return them without joining the section.
+      bomSets:
+        input.section === 'componentProcurement'
+          ? ((data as ComponentProcurementInput).bomSets ?? [])
+          : undefined,
     });
 
     return toBoxBuildSection(row);
-  };
-
-  /**
-   * Replace the project's BOMs — one electronics BOM and one electro-mechanical BOM for
-   * the whole product, however many boards it has.
-   *
-   * Project state, not section state, so it goes through `assertOpen` like every other
-   * write here but touches no `boxbuild_sections` row. Nothing gates submission on it:
-   * `fileRefList()` has always defaulted to `[]`, so an empty dropzone was a valid save
-   * when these lists lived inside `componentProcurement`, and moving them must not
-   * quietly turn a BOM upload into a new precondition for submitting.
-   */
-  const updateBoms = async (
-    orgId: string,
-    projectId: string,
-    boms: BoxBuildBomsInput,
-  ): Promise<BoxBuildProjectBoms> => {
-    const project = await loadProject(orgId, projectId);
-    assertOpen(project);
-
-    const updated = await repo.updateBoms(orgId, projectId, boms);
-    // `loadProject` just proved the row exists and this org owns it, so an update that
-    // matched nothing means the project was deleted between the two statements.
-    if (!updated) throw createError(404, 'Project not found');
-
-    return toBoxBuildProjectBoms(updated);
   };
 
   /**
@@ -457,7 +431,6 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     listSections,
     getSection,
     saveSection,
-    updateBoms,
     listFirmwareBoards,
     replaceFirmwareBoards,
     submitRequirements,

@@ -28,7 +28,7 @@ import { boxbuildProjects } from './projects.js';
  * A child table rather than eight more jsonb columns on `boxbuild_projects` — the shape
  * the fab and assembly wizards use — because these sections behave nothing like a wizard's
  * groups. They are saved independently, reviewed independently, and each needs its own
- * status, version and timestamps. Decisively: four of the eight repeat PER BOARD, so the
+ * status, version and timestamps. Decisively: three of the eight repeat PER BOARD, so the
  * number of rows a project needs is not known at schema-design time. Columns cannot model
  * a count that only `boards_count` knows.
  */

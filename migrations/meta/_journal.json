@@ -512,6 +512,13 @@
       "when": 1789103001242,
       "tag": "0072_backfill-boxbuild-project-level-boms",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1789110000000,
+      "tag": "0073_move-boxbuild-component-sourcing-to-project",
+      "breakpoints": true
     }
   ]
 }

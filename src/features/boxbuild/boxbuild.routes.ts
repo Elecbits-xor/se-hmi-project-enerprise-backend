@@ -4,7 +4,6 @@ import { loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import {
-  boxbuildBomsSchema,
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
   submitRequirementsSchema,
@@ -13,7 +12,7 @@ import {
 /**
  * Box Build routes (mounted at /api/v1/customer/orgs/:orgId/boxbuild).
  *
- * The requirement gathering form saves each of its eight sections independently, and four
+ * The requirement gathering form saves each of its eight sections independently, and three
  * of the eight are filled once PER BOARD. That gives two save paths rather than one path
  * with an optional `?boardIndex=`: the board is part of the resource's identity, so it
  * belongs in the path, and the split means a scope mistake is caught by the route table
@@ -29,12 +28,11 @@ import {
  * request ever carries a complete representation of what sits at the project, so PUT
  * would promise a wholesale replace this endpoint does not do.
  *
- * The BOMs are the one thing Component Sourcing collects that is NOT per board — one
- * electronics BOM and one electro-mechanical BOM cover the product however many PCBs it
- * has — so they live on the project row and get their own path rather than being
- * duplicated into `boardsCount` copies of the same section payload:
- *
- *   PATCH  /projects/:projectId/boms
+ * Component Sourcing is project-scoped: one form covers every board, and the BOM files
+ * travel in that payload as `bomSets` (one electronics + electro-mechanical pair, with a
+ * plus-button adding another pair when a board has its own). There is no separate BOM
+ * path — saving that section writes the pairs onto the project row in the same
+ * transaction.
  *
  * `firmware` is the one opt-in section, and the boards it is opted in for are chosen
  * from a picker the server assembles: GET /projects/:projectId/firmware-boards names
@@ -63,9 +61,9 @@ boxbuildRoutes.get('/projects/:id', boxbuildController.getProject);
 
 boxbuildRoutes.get('/projects/:projectId/sections', boxbuildController.listSections);
 
-// Before the two `/sections/:section` routes below: `firmware-boards` and `boms` are
-// fixed segments and are shadowed by nothing here today — but keeping the specific paths
-// first is what stops a later `/projects/:projectId/:something` from swallowing them.
+// Before the two `/sections/:section` routes below: `firmware-boards` is a fixed
+// segment and is shadowed by nothing here today — but keeping the specific path
+// first is what stops a later `/projects/:projectId/:something` from swallowing it.
 boxbuildRoutes.get(
   '/projects/:projectId/firmware-boards',
   boxbuildController.listFirmwareBoards,
@@ -74,12 +72,6 @@ boxbuildRoutes.put(
   '/projects/:projectId/firmware-boards',
   validateBody(firmwareBoardSelectionSchema),
   boxbuildController.replaceFirmwareBoards,
-);
-
-boxbuildRoutes.patch(
-  '/projects/:projectId/boms',
-  validateBody(boxbuildBomsSchema),
-  boxbuildController.updateBoms,
 );
 
 boxbuildRoutes.get(

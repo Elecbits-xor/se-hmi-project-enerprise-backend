@@ -6,6 +6,13 @@ Covers the requirement gathering vertical slice: `boxbuild_sections` (migration 
 per-section save/read endpoints in both scopes, the firmware board multi-select, final
 submission, and the `boxbuild-attachment` upload type.
 
+**Stale relative to current API (2026-09-11):** `componentProcurement` is now **project-scoped**
+(one form, `PATCH …/sections/componentProcurement`, with `bomSets` inside the payload).
+`PATCH …/boms` is gone. Required count is `2 × boardsCount + firmware.length + 5` (was
+`3 × boardsCount + firmware.length + 4`). `ndaRequired` is no longer on create; it is only
+on submit. The tables below record the run against the previous per-board sourcing shape
+and have not been re-executed.
+
 **Status key:** ⬜ not run · ✅ pass · ❌ fail · ⚠️ pass with a caveat · ⛔ blocked/skipped
 
 ---

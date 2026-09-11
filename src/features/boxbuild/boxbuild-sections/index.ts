@@ -1,5 +1,5 @@
 import type { ZodType } from 'zod';
-import { componentProcurementSchema } from './component-procurement.schema.js';
+import { componentProcurementSchema, bomSetSchema, bomSetsSchema } from './component-procurement.schema.js';
 import { enclosureSchema } from './enclosure.schema.js';
 import { firmwareSchema } from './firmware.schema.js';
 import { packagingAndLogisticsSchema } from './packaging-and-logistics.schema.js';
@@ -37,22 +37,26 @@ export const BOXBUILD_SECTIONS = [
 export type BoxBuildSectionKey = (typeof BOXBUILD_SECTIONS)[number];
 
 /**
- * The four sections that describe a BOARD. Each is filled once per board, so a project
+ * The three sections that describe a BOARD. Each is filled once per board, so a project
  * with `boardsCount = 4` has four `pcbFabrication` rows, one per index.
  *
  * `firmware` is in this list but is the one opt-in member: the customer names which
  * boards carry firmware, and only those get a row. The list says where a section may
  * live; the firmware selection says whether it must.
+ *
+ * `componentProcurement` used to sit here. It does not: sourcing answers (and the BOM
+ * files that go with them) apply to the whole product, so that section is project-scoped
+ * and filled once.
  */
 export const BOXBUILD_BOARD_SECTIONS = [
-  'componentProcurement',
   'pcbFabrication',
   'pcbAssembly',
   'firmware',
 ] as const;
 
-/** The four that describe the finished product, filled once whatever `boardsCount` is. */
+/** The five that describe the finished product, filled once whatever `boardsCount` is. */
 export const BOXBUILD_PROJECT_SECTIONS = [
+  'componentProcurement',
   'enclosure',
   'productAssembly',
   'testingAndValidation',
@@ -62,7 +66,7 @@ export const BOXBUILD_PROJECT_SECTIONS = [
 export type BoxBuildSectionScope = 'board' | 'project';
 
 const SECTION_SCOPES: Record<BoxBuildSectionKey, BoxBuildSectionScope> = {
-  componentProcurement: 'board',
+  componentProcurement: 'project',
   pcbFabrication: 'board',
   pcbAssembly: 'board',
   firmware: 'board',
@@ -118,6 +122,8 @@ export const isBoxBuildSection = (value: string): value is BoxBuildSectionKey =>
   value in SECTION_SCHEMAS;
 
 export {
+  bomSetSchema,
+  bomSetsSchema,
   componentProcurementSchema,
   enclosureSchema,
   firmwareSchema,
@@ -127,6 +133,7 @@ export {
   productAssemblySchema,
   testingAndValidationSchema,
 };
+export type { BomSet, ComponentProcurementInput } from './component-procurement.schema.js';
 export { fileRefList, fileRefSchema, handledByFrom } from './common.schema.js';
 export { gerberFilesFrom } from './pcb-fabrication.schema.js';
 export type { FileRef } from './common.schema.js';

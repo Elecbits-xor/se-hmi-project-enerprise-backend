@@ -8,10 +8,8 @@ import {
   BOXBUILD_SECTIONS,
 } from './boxbuild-sections/index.js';
 import {
-  boxbuildBomsSchema,
   boxbuildFirmwareBoardChoicesSchema,
   boxbuildFirmwareBoardsSchema,
-  boxbuildProjectBomsSchema,
   boxbuildProjectSchema,
   boxbuildSectionListSchema,
   boxbuildSectionPayloadSchema,
@@ -55,10 +53,11 @@ const boardIndexParam = z.coerce
   });
 
 const BOM_SCOPE_NOTE =
-  'Component Sourcing does NOT carry the BOMs. One electronics BOM and one ' +
-  'electro-mechanical BOM cover the whole product however many boards it has, so they ' +
-  `are saved once at PATCH ${BASE}/projects/{projectId}/boms; what stays per board is ` +
-  'the rest of that stage — grade, priority, safety stock, the alternates policy.';
+  'Component Sourcing is project-scoped and carries the BOM files. `bomSets` is an ' +
+  'array of electronics + electro-mechanical pairs (plus the HYBRID customer half): ' +
+  'one set covers every board; the customer adds another set when a board has its ' +
+  'own. Saving that section writes the pairs onto the project row in the same ' +
+  'transaction, which is why GET project also returns `bomSets`.';
 
 const FIRMWARE_OPT_IN_NOTE =
   '`firmware` is the one OPT-IN board section: it is owed only for the boards in the ' +
@@ -67,8 +66,8 @@ const FIRMWARE_OPT_IN_NOTE =
   'the Gerber uploaded on its pcbFabrication form, and saved with the PUT beside it.';
 
 const SECTION_SCOPE_NOTE =
-  'Four of the eight sections describe a BOARD ' +
-  `(${BOXBUILD_BOARD_SECTIONS.join(', ')}); the other four describe the finished ` +
+  'Three of the eight sections describe a BOARD ' +
+  `(${BOXBUILD_BOARD_SECTIONS.join(', ')}); the other five describe the finished ` +
   `product and are filled once (${BOXBUILD_PROJECT_SECTIONS.join(', ')}). All the board ` +
   'sections but `firmware` are owed for EVERY board; firmware only for the boards opted ' +
   'in. The scope is resolved from the section key, so a section sent to the wrong path ' +
@@ -84,7 +83,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'Creates a new box build project with production details. `boardsCount` (1-' +
       `${MAX_BOX_BUILD_BOARDS}) is fixed here and decides how many times each per-board ` +
       'section must be filled — except `firmware`, which is owed only for the boards ' +
-      'later opted in.',
+      'later opted in. `ndaRequired` is not asked here; it is the checkbox on ' +
+      'submit-requirements and defaults to false until then.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object(orgParam),
@@ -106,9 +106,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     summary: 'Get a Box Build project by ID',
     description:
       'The project row, including the requirement state that lives on it rather than in ' +
-      'any section: `firmwareBoardIndexes` (which boards carry firmware) and the three ' +
-      'product-wide BOM lists. Neither is reachable through the section paths, so a ' +
-      'client rebuilding the form reads them from here.',
+      'any section: `firmwareBoardIndexes` (which boards carry firmware) and `bomSets` ' +
+      '(the BOM pairs mirrored from the Component Sourcing save). Neither is reachable ' +
+      'through a path of its own, so a client rebuilding the form reads them from here.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ ...orgParam, id: z.string().uuid() }),
@@ -132,7 +132,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'Returns all saved sections of the project — both scopes — in the order the form ' +
       'presents them, each carrying its own `boardIndex` (null for a project-level ' +
       'section). `progress` states how many sections this project owes ' +
-      `(3 x boardsCount + the firmware selection + ${BOXBUILD_PROJECT_SECTIONS.length}) ` +
+      `(2 x boardsCount + the firmware selection + ${BOXBUILD_PROJECT_SECTIONS.length}) ` +
       'and names the ones still missing, in the same shape the submit 400 returns.',
     security: [{ bearerAuth: [] }],
     request: {
@@ -206,11 +206,11 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     summary: 'Save one project-level requirement section (upsert)',
     description:
       `${SECTION_SCOPE_NOTE} PATCH because one call fills in a named part of the ` +
-      "project's requirement set, never the whole of it — but the part itself is " +
+      'project\'s requirement set, never the whole of it — but the part itself is ' +
       'written whole: the body REPLACES the stored payload rather than merging into it, ' +
       'so a field left out is a field cleared. Each save bumps `version` and refreshes ' +
       'who last touched it. The body is the payload for the named section — see ' +
-      'BoxBuildSectionPayload for the eight shapes.',
+      `BoxBuildSectionPayload for the eight shapes. ${BOM_SCOPE_NOTE}`,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -242,8 +242,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       `${SECTION_SCOPE_NOTE} As at the project-scoped path, the body REPLACES the stored ` +
       'payload rather than merging into it, so a field left out is a field cleared. ' +
       `${FIRMWARE_OPT_IN_NOTE} Saving firmware for a board outside that selection is a ` +
-      '409 rather than a 400: the board is real, it simply has not been opted in. ' +
-      `${BOM_SCOPE_NOTE}`,
+      '409 rather than a 400: the board is real, it simply has not been opted in.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -266,41 +265,6 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       409: errorResponse(
         'Board not selected for firmware, or requirements already submitted',
       ),
-      default: errorResponse('Unexpected error'),
-    },
-  });
-
-  registry.registerPath({
-    method: 'patch',
-    path: `${BASE}/projects/{projectId}/boms`,
-    tags: ['Box Build'],
-    summary: "Save the product's BOMs (once for all boards)",
-    description:
-      'The electronics BOM and the electro-mechanical BOM, filled ONCE for the whole ' +
-      'project rather than once per board: a box with four PCBs still has one of each. ' +
-      "They used to sit inside every board's `componentProcurement` payload, which made " +
-      '`boardsCount` copies of one document with nothing to say which was authoritative. ' +
-      'Everything else that stage collects — grade, priority, safety stock, the ' +
-      'alternates policy — does vary per board and stays at the section paths. ' +
-      '`customerElectronicBomFiles` is the half of the electronics BOM the customer ' +
-      'supplies under HYBRID sourcing; it lives here because it is a half of THIS ' +
-      'document, and the split is drawn once for the product. Each field is a list of ' +
-      'references to files already uploaded through POST ' +
-      '/orgs/{orgId}/uploads/boxbuild-attachment — the bytes never travel in this body. ' +
-      'All three default to `[]`, so this REPLACES rather than merges: sending only ' +
-      '`electronicBomFiles` clears the other two.',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ ...orgParam, projectId: z.string().uuid() }),
-      body: jsonBody(boxbuildBomsSchema),
-    },
-    responses: {
-      200: jsonResponse('The stored BOMs', boxbuildProjectBomsSchema),
-      400: errorResponse('Invalid project id, or a file reference failed validation'),
-      401: errorResponse('Not authenticated'),
-      403: errorResponse('Not a member of the organization'),
-      404: errorResponse('Box Build project not found'),
-      409: errorResponse('Requirements have already been submitted'),
       default: errorResponse('Unexpected error'),
     },
   });

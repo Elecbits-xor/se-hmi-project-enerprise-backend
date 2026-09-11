@@ -12,9 +12,9 @@ import {
 import { z } from '../../shared/zod.js';
 import {
   BOXBUILD_SECTIONS,
+  bomSetSchema,
   componentProcurementSchema,
   enclosureSchema,
-  fileRefList,
   fileRefSchema,
   firmwareSchema,
   packagingAndLogisticsSchema,
@@ -68,7 +68,6 @@ export const createBoxBuildProjectSchema = z.object({
     })
     .optional(),
   email: z.string().email('Invalid email address').optional(),
-  ndaRequired: z.boolean().default(false),
 });
 
 export type CreateBoxBuildProjectInput = z.infer<typeof createBoxBuildProjectSchema>;
@@ -93,31 +92,10 @@ export const firmwareBoardSelectionSchema = z.object({
 export type FirmwareBoardSelectionInput = z.infer<typeof firmwareBoardSelectionSchema>;
 
 /**
- * The product's BOMs. Filled ONCE for the whole project, not once per board: a box with
- * four PCBs still has one electronics BOM and one electro-mechanical BOM, so these sit on
- * the project row rather than inside each board's `componentProcurement` payload.
- *
- * `customerElectronicBomFiles` is the half of the electronics BOM the customer supplies
- * under HYBRID sourcing, and belongs here rather than with the per-board alternates
- * policy because it is a half of THIS document — the split is drawn once for the product.
- *
- * Every field defaults to `[]`, which makes the write a replace and not a merge: sending
- * only `electronicBomFiles` clears the other two. That is the same contract the section
- * saves keep, and the alternative — merging — would leave a dropzone the customer just
- * emptied still holding its old files.
- */
-export const boxbuildBomsSchema = z.object({
-  electronicBomFiles: fileRefList(),
-  electroMechanicalBomFile: fileRefList(),
-  customerElectronicBomFiles: fileRefList(),
-});
-
-export type BoxBuildBomsInput = z.infer<typeof boxbuildBomsSchema>;
-
-/**
  * Final submission. `ndaRequired` is answered here rather than at project creation
  * because it is the checkbox beside the submit button — the customer decides it having
- * seen everything they just described.
+ * seen everything they just described. The create body does not carry it; the column
+ * defaults to false until this call.
  */
 export const submitRequirementsSchema = z.object({
   ndaRequired: z.boolean(),
@@ -146,9 +124,12 @@ export const boxbuildProjectSchema = z
     phase: z.enum(BOX_BUILD_PHASES),
     requirementsSubmittedAt: z.string().datetime().nullable(),
     firmwareBoardIndexes: z.array(z.number().int()),
-    electronicBomFiles: z.array(fileRefSchema),
-    electroMechanicalBomFile: z.array(fileRefSchema),
-    customerElectronicBomFiles: z.array(fileRefSchema),
+    /**
+     * The BOM pairs from the (project-scoped) Component Sourcing form, mirrored here so a
+     * client that only has the project can still render them. Written by that section's
+     * save, not by a path of their own.
+     */
+    bomSets: z.array(bomSetSchema),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -193,7 +174,10 @@ export const boxbuildMissingSectionSchema = z
 /**
  * How much of the form is done. Computed server-side, not by the client: the totals
  * depend on `boardsCount` and on the firmware selection, both of which are server state,
- * and the single-board frontend's client-side "n/8" counter has no way to see either.
+ * and a client-side "n/8" counter has no way to see either. The arithmetic is
+ * `2 × boardsCount + firmwareBoardIndexes.length + 5` — fabrication and assembly once
+ * per board, firmware only for the opted-in boards, and the five product-level sections
+ * (component sourcing included) once.
  *
  * `missing` is the point of it — it is what makes a 400 from submit predictable, since the
  * customer can see exactly the same list before pressing the button.
@@ -276,22 +260,6 @@ export const boxbuildFirmwareBoardChoicesSchema = z
 export type BoxBuildFirmwareBoardChoices = z.infer<
   typeof boxbuildFirmwareBoardChoicesSchema
 >;
-
-/**
- * What the BOM save returns: the stored lists, echoed back so the UI renders the refs the
- * server actually kept rather than the ones it hoped it sent. Narrower than the whole
- * project because nothing else about the project moved.
- */
-export const boxbuildProjectBomsSchema = z
-  .object({
-    projectId: z.string().uuid(),
-    electronicBomFiles: z.array(fileRefSchema),
-    electroMechanicalBomFile: z.array(fileRefSchema),
-    customerElectronicBomFiles: z.array(fileRefSchema),
-  })
-  .openapi('BoxBuildProjectBoms');
-
-export type BoxBuildProjectBoms = z.infer<typeof boxbuildProjectBomsSchema>;
 
 /**
  * The body of a section save, for the docs: one of the eight payloads, chosen by the

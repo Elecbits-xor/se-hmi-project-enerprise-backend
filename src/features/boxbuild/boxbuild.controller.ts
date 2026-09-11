@@ -4,7 +4,6 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import type {
-  BoxBuildBomsInput,
   CreateBoxBuildProjectInput,
   FirmwareBoardSelectionInput,
   SubmitRequirementsInput,
@@ -114,32 +113,6 @@ export const boxbuildController = {
 
   saveBoardSection: async (req: Request, res: Response): Promise<void> => {
     await saveSectionRequest(req, res, boardIndexOf(req));
-  },
-
-  updateBoms: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-
-    const boms: BoxBuildBomsInput = req.body;
-    const result = await service(req).updateBoms(
-      req.membership.orgId,
-      projectIdOf(req),
-      boms,
-    );
-
-    // Counts, not the refs themselves: a filename is customer content and a `key` is a
-    // storage coordinate, neither of which belongs in an operational log.
-    req.log.info(
-      {
-        orgId: req.membership.orgId,
-        projectId: result.projectId,
-        electronicBomFileCount: result.electronicBomFiles.length,
-        electroMechanicalBomFileCount: result.electroMechanicalBomFile.length,
-        customerElectronicBomFileCount: result.customerElectronicBomFiles.length,
-      },
-      'boxbuild project boms saved',
-    );
-
-    res.json(result);
   },
 
   listFirmwareBoards: async (req: Request, res: Response): Promise<void> => {
