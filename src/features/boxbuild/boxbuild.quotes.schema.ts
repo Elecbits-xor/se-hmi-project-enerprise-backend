@@ -201,3 +201,41 @@ export const setBoxBuildForwardedOfferSchema = z
 export type SetBoxBuildForwardedOfferInput = z.infer<
   typeof setBoxBuildForwardedOfferSchema
 >;
+
+/**
+ * A forwarded offer as the CUSTOMER compares it: the quoting org, the priced sheet and every
+ * category, plus `selectionId` — the vendor org's forward, which is what the customer accepts.
+ * The vendor's internal author and quote-sheet id are left out, and so is `missingLineKinds`:
+ * only a complete offer can be forwarded.
+ *
+ * Every category is shown as the vendor priced it, margin and pre-margin working included, as
+ * assembly shows its offers. That discloses the vendor's markup, so expect this shape to narrow.
+ */
+export const boxbuildCustomerQuoteSchema = boxbuildQuoteOfferSchema
+  .omit({ boxbuildQuoteId: true, quotedByMembership: true, missingLineKinds: true })
+  .extend({ selectionId: z.string().uuid() })
+  .openapi('BoxBuildCustomerQuote');
+
+export type BoxBuildCustomerQuote = z.infer<typeof boxbuildCustomerQuoteSchema>;
+
+/** The customer's compare list: every vendor org's forwarded offer, cheapest total first, and
+ *  which forward the customer has accepted (`acceptedSelectionId`, null if none). */
+export const boxbuildCustomerQuoteListSchema = z
+  .object({
+    quotes: z.array(boxbuildCustomerQuoteSchema),
+    acceptedSelectionId: z.string().uuid().nullable(),
+  })
+  .openapi('BoxBuildCustomerQuoteList');
+
+export type BoxBuildCustomerQuoteList = z.infer<typeof boxbuildCustomerQuoteListSchema>;
+
+/** Accept one vendor org's forwarded quote — its `selectionId` from the compare list — or clear
+ *  the choice with `null`. Required either way, as the vendor's forward body is. */
+export const setBoxBuildAcceptedQuoteSchema = z
+  .object({ selectionId: z.string().uuid().nullable() })
+  .strict()
+  .openapi('SetBoxBuildAcceptedQuote');
+
+export type SetBoxBuildAcceptedQuoteInput = z.infer<
+  typeof setBoxBuildAcceptedQuoteSchema
+>;

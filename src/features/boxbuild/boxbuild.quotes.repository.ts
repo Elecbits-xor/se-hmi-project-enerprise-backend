@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   boxbuildProjects,
@@ -116,6 +116,19 @@ export interface LockedForwardState {
 export interface ForwardRules {
   assertChangeable: (state: LockedForwardState) => void;
   assertForwardable: (savedLineKinds: BoxBuildLineKind[]) => void;
+}
+
+/** A forwarded offer as the customer's compare list reads it: the offer, the vendor org's
+ *  selection that forwards it, and the quoting org's name. */
+export type BoxBuildCustomerQuoteRow = BoxBuildQuoteOfferRow & {
+  selectionId: string;
+  orgName: string;
+};
+
+/** The service's rule for an accept, applied under the sheet's row lock. It may throw, which
+ *  rolls the accept back. */
+export interface AcceptRules {
+  assertAcceptable: (selection: { selectedOfferId: string | null }) => void;
 }
 
 /** Offers joined to the quoting org's name and the author's name — the shape both the list and
@@ -574,6 +587,119 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
         values.recipientStatus,
       );
       return { previousOfferId };
+    }),
+
+  /**
+   * Every vendor org's FORWARDED offer on the project — the customer's compare list, one per org.
+   * The inner join to the offer drops a selection whose vendor has withdrawn
+   * (`selected_offer_id` null). Scoped by the CUSTOMER org; cheapest total first, id as the
+   * tiebreaker so the order is stable.
+   */
+  listForwardedOffers: async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<BoxBuildCustomerQuoteRow[]> =>
+    db.orm
+      .select({
+        ...getTableColumns(boxbuildQuoteOffers),
+        selectionId: boxbuildQuoteOrgSelections.id,
+        orgName: organizations.name,
+      })
+      .from(boxbuildQuoteOrgSelections)
+      .innerJoin(
+        boxbuildQuoteOffers,
+        eq(boxbuildQuoteOffers.id, boxbuildQuoteOrgSelections.selectedOfferId),
+      )
+      .innerJoin(
+        organizations,
+        eq(organizations.id, boxbuildQuoteOrgSelections.quotedByOrgId),
+      )
+      .where(
+        and(
+          eq(boxbuildQuoteOrgSelections.projectId, projectId),
+          eq(boxbuildQuoteOrgSelections.orgId, customerOrgId),
+        ),
+      )
+      .orderBy(asc(boxbuildQuoteOffers.totalAmount), asc(boxbuildQuoteOffers.id)),
+
+  /** The project's quote sheet, customer-scoped — where the accepted forward is recorded.
+   *  Undefined until the first vendor offer creates it. */
+  findSheet: async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<{ id: string; acceptedOrgSelectionId: string | null } | undefined> => {
+    const rows = await db.orm
+      .select({
+        id: boxbuildQuotes.id,
+        acceptedOrgSelectionId: boxbuildQuotes.acceptedOrgSelectionId,
+      })
+      .from(boxbuildQuotes)
+      .where(
+        and(
+          eq(boxbuildQuotes.projectId, projectId),
+          eq(boxbuildQuotes.orgId, customerOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Accept one vendor org's forward — point the sheet's `accepted_org_selection_id` at it — or
+   * clear the accept with null.
+   *
+   * Locks the quote SHEET, the same lock a vendor's forward or withdraw takes first. A vendor
+   * therefore cannot withdraw between the check that the selection still carries an offer and
+   * the accept landing, and once the accept lands the vendor's own check sees it and refuses.
+   * The RFQ status is left alone: a vendor becomes `accepted` only when the PO→PI handshake
+   * completes, not when the customer picks its quote.
+   *
+   * Returns the previously accepted selection (null if none), or undefined when `selectionId` is
+   * not a forward on this project for this customer. Clearing a project with no sheet is a no-op.
+   */
+  setAcceptedSelection: async (
+    values: { projectId: string; customerOrgId: string; selectionId: string | null },
+    rules: AcceptRules,
+  ): Promise<{ previousSelectionId: string | null } | undefined> =>
+    db.transaction(async (tx) => {
+      const [sheet] = await tx.orm
+        .select({
+          id: boxbuildQuotes.id,
+          acceptedOrgSelectionId: boxbuildQuotes.acceptedOrgSelectionId,
+        })
+        .from(boxbuildQuotes)
+        .where(
+          and(
+            eq(boxbuildQuotes.projectId, values.projectId),
+            eq(boxbuildQuotes.orgId, values.customerOrgId),
+          ),
+        )
+        .for('update');
+      if (!sheet) {
+        return values.selectionId === null ? { previousSelectionId: null } : undefined;
+      }
+
+      if (values.selectionId !== null) {
+        const [selection] = await tx.orm
+          .select({ selectedOfferId: boxbuildQuoteOrgSelections.selectedOfferId })
+          .from(boxbuildQuoteOrgSelections)
+          .where(
+            and(
+              eq(boxbuildQuoteOrgSelections.id, values.selectionId),
+              eq(boxbuildQuoteOrgSelections.boxbuildQuoteId, sheet.id),
+              eq(boxbuildQuoteOrgSelections.orgId, values.customerOrgId),
+            ),
+          )
+          .limit(1);
+        if (!selection) return undefined;
+        rules.assertAcceptable(selection);
+      }
+
+      await tx.orm
+        .update(boxbuildQuotes)
+        .set({ acceptedOrgSelectionId: values.selectionId, updatedAt: new Date() })
+        .where(eq(boxbuildQuotes.id, sheet.id));
+      return { previousSelectionId: sheet.acceptedOrgSelectionId };
     }),
 });
 

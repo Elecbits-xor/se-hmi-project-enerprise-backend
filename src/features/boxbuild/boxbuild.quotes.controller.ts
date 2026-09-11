@@ -5,23 +5,26 @@ import {
   type BoxBuildLineKind,
 } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import type {
   CreateBoxBuildQuoteOfferInput,
   SaveBoxBuildQuoteLineInput,
+  SetBoxBuildAcceptedQuoteInput,
   SetBoxBuildForwardedOfferInput,
   UpdateBoxBuildQuoteOfferInput,
 } from './boxbuild.quotes.schema.js';
 import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
 
 /** Composition root: the quotes service with a request-scoped repository, the RFQ service that
- *  gates vendor access, and the request logger. */
+ *  gates vendor access, the PO/PI lookup that freezes an accept, and the request logger. */
 const service = (req: Request) =>
   createBoxBuildQuotesService({
     repo: createBoxBuildQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    poPi: createPoPiRepository(req.db),
     log: req.log,
   });
 
@@ -29,9 +32,11 @@ const isLineKind = (value: string): value is BoxBuildLineKind =>
   (BOX_BUILD_LINE_KINDS as readonly string[]).includes(value);
 
 /**
- * HTTP layer for box build quotes, vendor side — mounted at /vendor/orgs/:orgId/boxbuild. The
- * vendor org is the caller's own (loadMembership resolved it from the path); the customer org is
- * derived from the project through the RFQ share, never taken from the request.
+ * HTTP layer for box build quotes: the vendor side, mounted at /vendor/orgs/:orgId/boxbuild, and
+ * the customer's compare and accept, mounted at /customer/orgs/:orgId/boxbuild. On the vendor side
+ * the org is the caller's own vendor org and the customer org is derived from the project through
+ * the RFQ share, never taken from the request. On the customer side the org is the project owner.
+ * loadMembership resolved the org from the path on both.
  */
 export const boxbuildQuotesController = {
   /** Create the caller's offer header. Any vendor member of the org may quote. */
@@ -137,6 +142,39 @@ export const boxbuildQuotesController = {
         vendorOrgId: req.membership.orgId,
         projectId,
       }),
+    );
+  },
+
+  /** Customer: every vendor org's forwarded quote on the caller's project, and the accepted one.
+   *  Any member of the customer org may read. */
+  listForwardedQuotesForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(
+      await service(req).listForwardedQuotesForCustomer({
+        customerOrgId: req.membership.orgId,
+        projectId,
+      }),
+    );
+  },
+
+  /** Customer: accept one forwarded quote, or clear the choice (`selectionId: null`). Owners
+   *  only — enforced on the route. */
+  setAcceptedQuoteForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: SetBoxBuildAcceptedQuoteInput = req.body;
+    res.json(
+      await service(req).setAcceptedQuoteForCustomer(
+        { customerOrgId: req.membership.orgId, projectId },
+        data,
+      ),
     );
   },
 };

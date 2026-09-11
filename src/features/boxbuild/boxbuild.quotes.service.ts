@@ -6,18 +6,25 @@ import {
   type BoxBuildLineKind,
   type Role,
 } from '../../shared/constants/constants.js';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
-import { missingLineKinds, toBoxBuildQuoteOffer } from './boxbuild.quotes.dto.js';
+import {
+  missingLineKinds,
+  toBoxBuildCustomerQuote,
+  toBoxBuildQuoteOffer,
+} from './boxbuild.quotes.dto.js';
 import { priceLine, priceSheet } from './boxbuild.quotes.pricing.js';
 import type {
   BoxBuildQuotesRepository,
   OfferEditRules,
 } from './boxbuild.quotes.repository.js';
 import type {
+  BoxBuildCustomerQuoteList,
   BoxBuildQuoteList,
   BoxBuildQuoteOffer,
   CreateBoxBuildQuoteOfferInput,
   SaveBoxBuildQuoteLineInput,
+  SetBoxBuildAcceptedQuoteInput,
   SetBoxBuildForwardedOfferInput,
   UpdateBoxBuildQuoteOfferInput,
 } from './boxbuild.quotes.schema.js';
@@ -31,29 +38,52 @@ interface OfferEditContext {
   role: Role;
 }
 
+/** Saved lines bucketed by offer, so several offers map from one lines query. */
+const groupLinesByOffer = (
+  lines: BoxBuildQuoteLineRow[],
+): Map<string, BoxBuildQuoteLineRow[]> => {
+  const byOffer = new Map<string, BoxBuildQuoteLineRow[]>();
+  for (const line of lines) {
+    const bucket = byOffer.get(line.offerId);
+    if (bucket) bucket.push(line);
+    else byOffer.set(line.offerId, [line]);
+  }
+  return byOffer;
+};
+
 /**
- * Box build quoting, vendor side. Functions + DI.
+ * Box build quoting. Functions + DI.
  *
  * A vendor saves each category of its offer separately but forwards the offer whole: a box
  * build is accepted from one vendor as one sheet — one order, one seller — unlike component
- * sourcing, where a customer accepts line by line across vendors.
+ * sourcing, where a customer accepts line by line across vendors. The customer compares the
+ * forwarded sheets and accepts one.
  *
- * Every entry point goes through `rfq.resolveInvitedVendor`: a project never shared with the
- * vendor is a 404, and a revoked relationship a 403. The requirements behind a box build quote
+ * Every vendor entry point goes through `rfq.resolveInvitedVendor`: a project never shared with
+ * the vendor is a 404, and a revoked relationship a 403. The requirements behind a box build quote
  * are the customer's confidential IP, so a severed relationship ends access rather than leaving
- * it read-only the way chat history is.
+ * it read-only the way chat history is. Customer entry points are scoped by the org in the path,
+ * which owns the project.
  */
 export const createBoxBuildQuotesService = (deps: {
   repo: BoxBuildQuotesRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
   log: Logger;
 }) => {
-  const { repo, rfq, log } = deps;
+  const { repo, rfq, poPi, log } = deps;
 
   /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
    *  a project of any other kind is a 404 here, since the share alone does not make it one. */
   const resolveVendorProject = async (projectId: string, vendorOrgId: string) => {
     const customerOrgId = await rfq.resolveInvitedVendor(projectId, vendorOrgId);
+    const project = await repo.findProject(customerOrgId, projectId);
+    if (!project) throw createError(404, 'Box build project not found');
+    return project;
+  };
+
+  /** The customer's own box build project — 404 for another org's project or another kind. */
+  const resolveCustomerProject = async (customerOrgId: string, projectId: string) => {
     const project = await repo.findProject(customerOrgId, projectId);
     if (!project) throw createError(404, 'Box build project not found');
     return project;
@@ -141,20 +171,38 @@ export const createBoxBuildQuotesService = (deps: {
       repo.findOrgSelectionByOrg(projectId, vendorOrgId),
     ]);
     // Scoped by the offers just read, which are already this (project, vendor org)'s own.
-    const lines = await repo.listLinesByOfferIds(offers.map((offer) => offer.id));
-
-    const linesByOffer = new Map<string, BoxBuildQuoteLineRow[]>();
-    for (const line of lines) {
-      const bucket = linesByOffer.get(line.offerId);
-      if (bucket) bucket.push(line);
-      else linesByOffer.set(line.offerId, [line]);
-    }
+    const linesByOffer = groupLinesByOffer(
+      await repo.listLinesByOfferIds(offers.map((offer) => offer.id)),
+    );
 
     return {
       offers: offers.map((offer) =>
         toBoxBuildQuoteOffer(offer, linesByOffer.get(offer.id) ?? []),
       ),
       forwardedOfferId: selection?.selectedOfferId ?? null,
+    };
+  };
+
+  /** The customer's compare list with every forwarded sheet's lines, and the accepted forward —
+   *  what the list and an accept return. Ungated: callers have already resolved the project. */
+  const loadCustomerQuoteList = async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<BoxBuildCustomerQuoteList> => {
+    const [rows, sheet] = await Promise.all([
+      repo.listForwardedOffers(customerOrgId, projectId),
+      repo.findSheet(customerOrgId, projectId),
+    ]);
+    // Scoped by the forwarded offers just read, which are already this customer project's.
+    const linesByOffer = groupLinesByOffer(
+      await repo.listLinesByOfferIds(rows.map((row) => row.id)),
+    );
+
+    return {
+      quotes: rows.map((row) =>
+        toBoxBuildCustomerQuote(row, linesByOffer.get(row.id) ?? []),
+      ),
+      acceptedSelectionId: sheet?.acceptedOrgSelectionId ?? null,
     };
   };
 
@@ -382,12 +430,93 @@ export const createBoxBuildQuotesService = (deps: {
     return loadOfferList(ctx.projectId, ctx.vendorOrgId);
   };
 
+  /**
+   * The customer's compare list: every vendor org's forwarded sheet on their project, cheapest
+   * first, with all eight categories, and which one they have accepted. A vendor that has
+   * withdrawn drops out. Any member of the customer org may read it.
+   */
+  const listForwardedQuotesForCustomer = async (ctx: {
+    customerOrgId: string;
+    projectId: string;
+  }): Promise<BoxBuildCustomerQuoteList> => {
+    await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);
+    return loadCustomerQuoteList(ctx.customerOrgId, ctx.projectId);
+  };
+
+  /**
+   * Accept one vendor org's forwarded quote — its `selectionId` from the compare list — or clear
+   * the choice (`selectionId: null`). Accepting another forward moves the accept to it. An
+   * owner's decision — the route admits owners only.
+   *
+   * A forward its vendor has since withdrawn has nothing to accept (400). Once accepted, the
+   * vendor can neither edit, switch nor withdraw that quote. A PO/PI in progress freezes the
+   * accept, clearing and switching alike (409), since the agreement was raised against it.
+   *
+   * Returns the compare list, as GET does.
+   */
+  const setAcceptedQuoteForCustomer = async (
+    ctx: { customerOrgId: string; projectId: string },
+    input: SetBoxBuildAcceptedQuoteInput,
+  ): Promise<BoxBuildCustomerQuoteList> => {
+    const project = await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);
+
+    // Checked before the accept's transaction, as assembly and fab do. A box build PO/PI cannot
+    // be raised yet, so today there is nothing for this check to race.
+    if (await poPi.findActiveByProject(project.id)) {
+      throw createError(
+        409,
+        'A PO/PI is in progress for this project; the accepted quote is locked',
+        { code: 'PO_PI_ACTIVE' },
+      );
+    }
+
+    const result = await repo.setAcceptedSelection(
+      {
+        projectId: project.id,
+        customerOrgId: ctx.customerOrgId,
+        selectionId: input.selectionId,
+      },
+      {
+        assertAcceptable: ({ selectedOfferId }) => {
+          if (!selectedOfferId) {
+            throw createError(
+              400,
+              'This vendor has withdrawn its quote; there is nothing to accept',
+              { code: 'BOXBUILD_SELECTION_EMPTY' },
+            );
+          }
+        },
+      },
+    );
+    if (!result) {
+      throw createError(404, 'Quote not found for this project', {
+        code: 'BOXBUILD_SELECTION_NOT_FOUND',
+      });
+    }
+
+    log.info(
+      {
+        projectId: project.id,
+        customerOrgId: ctx.customerOrgId,
+        selectionId: input.selectionId,
+        previousSelectionId: result.previousSelectionId,
+      },
+      input.selectionId === null
+        ? 'box build quote acceptance cleared'
+        : 'box build quote accepted',
+    );
+
+    return loadCustomerQuoteList(ctx.customerOrgId, project.id);
+  };
+
   return {
     createOfferAsVendor,
     updateOfferAsVendor,
     saveLineAsVendor,
     setForwardedOfferAsVendor,
     listOffersAsVendor,
+    listForwardedQuotesForCustomer,
+    setAcceptedQuoteForCustomer,
   };
 };
 

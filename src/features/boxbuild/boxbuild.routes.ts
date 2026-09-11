@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { loadMembership, requireRole } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
+import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
+import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import {
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
@@ -11,6 +13,11 @@ import {
 
 /**
  * Box Build routes (mounted at /api/v1/customer/orgs/:orgId/boxbuild).
+ *
+ * Quotes, once vendors have forwarded them:
+ *
+ *   GET  /projects/:projectId/quotes            every vendor org's forwarded quote (any member)
+ *   PUT  /projects/:projectId/quotes/selection  accept one forwarded quote / clear it (owner)
  *
  * The requirement gathering form saves each of its eight sections independently, and three
  * of the eight are filled once PER BOARD. That gives two save paths rather than one path
@@ -96,4 +103,18 @@ boxbuildRoutes.post(
   '/projects/:projectId/submit-requirements',
   validateBody(submitRequirementsSchema),
   boxbuildController.submitRequirements,
+);
+
+boxbuildRoutes.get(
+  '/projects/:projectId/quotes',
+  boxbuildQuotesController.listForwardedQuotesForCustomer,
+);
+
+// Accepting a quote is what a PO is raised against, so it is an owner's decision.
+// `selectionId: null` clears it.
+boxbuildRoutes.put(
+  '/projects/:projectId/quotes/selection',
+  requireRole('owner'),
+  validateBody(setBoxBuildAcceptedQuoteSchema),
+  boxbuildQuotesController.setAcceptedQuoteForCustomer,
 );
