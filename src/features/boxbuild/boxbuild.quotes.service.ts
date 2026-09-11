@@ -1,13 +1,16 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
+import type { BoxBuildLineKind, Role } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toBoxBuildQuoteOffer } from './boxbuild.quotes.dto.js';
+import { priceLine, priceSheet } from './boxbuild.quotes.pricing.js';
 import type { BoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import type {
   BoxBuildQuoteList,
   BoxBuildQuoteOffer,
   CreateBoxBuildQuoteOfferInput,
+  SaveBoxBuildQuoteLineInput,
 } from './boxbuild.quotes.schema.js';
 
 /**
@@ -36,6 +39,18 @@ export const createBoxBuildQuotesService = (deps: {
     const project = await repo.findProject(customerOrgId, projectId);
     if (!project) throw createError(404, 'Box build project not found');
     return project;
+  };
+
+  /** One offer in the list's shape, with its saved lines — what create and save return. */
+  const loadOffer = async (offerId: string): Promise<BoxBuildQuoteOffer> => {
+    const [offer, lines] = await Promise.all([
+      repo.findOfferWithMember(offerId),
+      repo.listLinesByOfferIds([offerId]),
+    ]);
+    if (!offer) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+    return toBoxBuildQuoteOffer(offer, lines);
   };
 
   /**
@@ -87,10 +102,115 @@ export const createBoxBuildQuotesService = (deps: {
       'box build offer created',
     );
 
-    // Re-read with the org and author names so the response matches the list exactly.
-    const offer = await repo.findOfferWithMember(created.id);
-    if (!offer) throw createError(404, 'Offer not found');
-    return toBoxBuildQuoteOffer(offer, []);
+    return loadOffer(created.id);
+  };
+
+  /**
+   * Save one category of an offer, replacing whatever that category held, and re-derive the
+   * offer's totals.
+   *
+   * Only the offer's author or an org owner may edit it. A forwarded offer is locked — the
+   * customer could otherwise accept a sheet that is half-way through a revision — so the vendor
+   * withdraws, edits, and forwards again. An accepted offer is locked outright. Both checks run
+   * under the offer's row lock, so a forward cannot land between the check and the write.
+   *
+   * Amounts are derived, never accepted: the line from its working and margin, the sheet from
+   * every saved line and its one tax rate. A figure too large for its column is a 400 here
+   * rather than a numeric overflow from the database.
+   */
+  const saveLineAsVendor = async (
+    ctx: {
+      vendorOrgId: string;
+      projectId: string;
+      offerId: string;
+      lineKind: BoxBuildLineKind;
+      membershipId: string;
+      role: Role;
+    },
+    input: SaveBoxBuildQuoteLineInput,
+  ): Promise<BoxBuildQuoteOffer> => {
+    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    const offer = await repo.findOwnOffer(ctx.offerId, ctx.projectId, ctx.vendorOrgId);
+    if (!offer) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+    const isAuthor = offer.quotedByMembershipId === ctx.membershipId;
+    if (!isAuthor && ctx.role !== 'owner') {
+      throw createError(403, 'Only the offer author or an org owner can modify it', {
+        code: 'BOXBUILD_QUOTE_NOT_AUTHOR',
+      });
+    }
+
+    const priced = priceLine({
+      costBreakdown: input.costBreakdown,
+      marginBps: input.marginBps,
+    });
+    if (!priced.fits) {
+      throw createError(400, "This category's total is larger than a quote can hold", {
+        code: 'BOXBUILD_QUOTE_AMOUNT_TOO_LARGE',
+      });
+    }
+
+    const saved = await repo.saveLine(
+      {
+        offerId: offer.id,
+        lineKind: ctx.lineKind,
+        costAmount: priced.costAmount,
+        marginBps: input.marginBps,
+        marginAmount: priced.marginAmount,
+        totalAmount: priced.totalAmount,
+        taxCode: input.taxCode,
+        costBreakdown: priced.costBreakdown,
+        note: input.note,
+      },
+      {
+        assertEditable: ({ forwarded, accepted }) => {
+          if (accepted) {
+            throw createError(
+              409,
+              'The customer has accepted this quote; it cannot be edited',
+              { code: 'BOXBUILD_QUOTE_ACCEPTED_LOCKED' },
+            );
+          }
+          if (forwarded) {
+            throw createError(
+              409,
+              'This quote has been forwarded to the customer; withdraw it before editing',
+              { code: 'BOXBUILD_QUOTE_FORWARDED' },
+            );
+          }
+        },
+        priceSheet: (lineTotals, taxRateBps) => {
+          const totals = priceSheet(lineTotals, taxRateBps);
+          if (!totals.fits) {
+            throw createError(400, 'The quote total is larger than a quote can hold', {
+              code: 'BOXBUILD_QUOTE_AMOUNT_TOO_LARGE',
+            });
+          }
+          return {
+            subtotalAmount: totals.subtotalAmount,
+            taxAmount: totals.taxAmount,
+            totalAmount: totals.totalAmount,
+          };
+        },
+      },
+    );
+    if (!saved) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+
+    log.info(
+      {
+        offerId: offer.id,
+        projectId: ctx.projectId,
+        lineKind: ctx.lineKind,
+        created: saved.created,
+      },
+      'box build quote line saved',
+    );
+
+    return loadOffer(offer.id);
   };
 
   /**
@@ -127,7 +247,7 @@ export const createBoxBuildQuotesService = (deps: {
     };
   };
 
-  return { createOfferAsVendor, listOffersAsVendor };
+  return { createOfferAsVendor, saveLineAsVendor, listOffersAsVendor };
 };
 
 export type BoxBuildQuotesService = ReturnType<typeof createBoxBuildQuotesService>;

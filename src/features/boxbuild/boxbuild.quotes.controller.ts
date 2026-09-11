@@ -1,10 +1,17 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import {
+  BOX_BUILD_LINE_KINDS,
+  type BoxBuildLineKind,
+} from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
-import type { CreateBoxBuildQuoteOfferInput } from './boxbuild.quotes.schema.js';
+import type {
+  CreateBoxBuildQuoteOfferInput,
+  SaveBoxBuildQuoteLineInput,
+} from './boxbuild.quotes.schema.js';
 import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
 
 /** Composition root: the quotes service with a request-scoped repository, the RFQ service that
@@ -15,6 +22,9 @@ const service = (req: Request) =>
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     log: req.log,
   });
+
+const isLineKind = (value: string): value is BoxBuildLineKind =>
+  (BOX_BUILD_LINE_KINDS as readonly string[]).includes(value);
 
 /**
  * HTTP layer for box build quotes, vendor side — mounted at /vendor/orgs/:orgId/boxbuild. The
@@ -40,6 +50,32 @@ export const boxbuildQuotesController = {
     );
 
     res.status(201).json(offer);
+  },
+
+  /** Save one category of an offer. The service allows only the offer's author or an org
+   *  owner. An unknown line kind is a 404 — it names a resource that does not exist. */
+  saveLineAsVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No vendor membership');
+
+    const { projectId, offerId, lineKind } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+    if (!isUuid(offerId)) throw createError(400, 'Invalid offer id');
+    if (!isLineKind(lineKind)) throw createError(404, `Unknown line kind "${lineKind}"`);
+
+    const data: SaveBoxBuildQuoteLineInput = req.body;
+    res.json(
+      await service(req).saveLineAsVendor(
+        {
+          vendorOrgId: req.membership.orgId,
+          projectId,
+          offerId,
+          lineKind,
+          membershipId: req.membership.membershipId,
+          role: req.membership.role,
+        },
+        data,
+      ),
+    );
   },
 
   /** The vendor org's offers on a project (team's + own), each with its saved categories and the

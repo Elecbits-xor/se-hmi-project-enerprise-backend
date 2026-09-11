@@ -12,7 +12,9 @@ import {
   type BoxBuildQuoteLineRow,
   type BoxBuildQuoteOfferRow,
   type BoxBuildQuoteOrgSelectionRow,
+  type QuoteCostLine,
 } from '../../db/schema/index.js';
+import type { BoxBuildLineKind } from '../../shared/constants/constants.js';
 
 /** An offer row with the quoting org's name and the author's name (via membership -> user).
  *  `memberName` is null when the author's membership is gone or their name is unset. */
@@ -41,6 +43,33 @@ export interface NewBoxBuildQuoteOffer {
   note: string | null;
   totalUnits: number;
   boardsCount: number;
+}
+
+/** One priced category, ready to write. Every amount is already derived by the pricing module. */
+export interface SaveBoxBuildQuoteLineValues {
+  offerId: string;
+  lineKind: BoxBuildLineKind;
+  costAmount: string;
+  marginBps: number;
+  marginAmount: string;
+  totalAmount: string;
+  taxCode: string | null;
+  costBreakdown: QuoteCostLine[] | null;
+  note: string | null;
+}
+
+/** Where a locked offer stands, for the service to decide whether it may still be edited. */
+export interface LockedOfferState {
+  offer: BoxBuildQuoteOfferRow;
+  forwarded: boolean;
+  accepted: boolean;
+}
+
+/** The offer's derived totals. */
+export interface SheetTotals {
+  subtotalAmount: string;
+  taxAmount: string;
+  totalAmount: string;
 }
 
 /** Offers joined to the quoting org's name and the author's name — the shape both the list and
@@ -153,7 +182,130 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
       return offer;
     }),
 
-  /** One offer with the org and author names — what the create path returns. */
+  /** An offer IF it is on this project and authored by this quoting org — undefined for any
+   *  other org's offer, so a vendor cannot even learn that it exists. */
+  findOwnOffer: async (
+    offerId: string,
+    projectId: string,
+    quotedByOrgId: string,
+  ): Promise<BoxBuildQuoteOfferRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(boxbuildQuoteOffers)
+      .where(
+        and(
+          eq(boxbuildQuoteOffers.id, offerId),
+          eq(boxbuildQuoteOffers.projectId, projectId),
+          eq(boxbuildQuoteOffers.quotedByOrgId, quotedByOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Save one category and re-derive the offer's totals, in one transaction with the offer row
+   * locked.
+   *
+   * The lock is what makes the arithmetic safe: two saves on different categories of the same
+   * offer would otherwise each total the lines they can see and the later write would drop the
+   * other's line from the subtotal. It also serialises a save with a forward of the same offer,
+   * which is why `assertEditable` runs here, after the lock, rather than before the transaction.
+   *
+   * The rules stay in the service: `assertEditable` decides whether a forwarded or accepted
+   * offer may change, and `priceSheet` derives the totals from the saved line totals. Both may
+   * throw, which rolls everything back. Returns undefined if the offer disappeared under the lock.
+   */
+  saveLine: async (
+    values: SaveBoxBuildQuoteLineValues,
+    rules: {
+      assertEditable: (state: LockedOfferState) => void;
+      priceSheet: (lineTotals: string[], taxRateBps: number) => SheetTotals;
+    },
+  ): Promise<{ created: boolean } | undefined> =>
+    db.transaction(async (tx) => {
+      const [offer] = await tx.orm
+        .select()
+        .from(boxbuildQuoteOffers)
+        .where(eq(boxbuildQuoteOffers.id, values.offerId))
+        .for('update');
+      if (!offer) return undefined;
+
+      // Forwarded = this org's pick on the sheet is this offer. Accepted = the customer's accept
+      // points at that same pick.
+      const [selection] = await tx.orm
+        .select({
+          id: boxbuildQuoteOrgSelections.id,
+          selectedOfferId: boxbuildQuoteOrgSelections.selectedOfferId,
+        })
+        .from(boxbuildQuoteOrgSelections)
+        .where(
+          and(
+            eq(boxbuildQuoteOrgSelections.boxbuildQuoteId, offer.boxbuildQuoteId),
+            eq(boxbuildQuoteOrgSelections.quotedByOrgId, offer.quotedByOrgId),
+          ),
+        )
+        .limit(1);
+      const forwarded = selection?.selectedOfferId === offer.id;
+      let accepted = false;
+      if (forwarded && selection) {
+        const [sheet] = await tx.orm
+          .select({ acceptedOrgSelectionId: boxbuildQuotes.acceptedOrgSelectionId })
+          .from(boxbuildQuotes)
+          .where(eq(boxbuildQuotes.id, offer.boxbuildQuoteId))
+          .limit(1);
+        accepted = sheet?.acceptedOrgSelectionId === selection.id;
+      }
+      rules.assertEditable({ offer, forwarded, accepted });
+
+      const existing = await tx.orm
+        .select({ id: boxbuildQuoteLines.id })
+        .from(boxbuildQuoteLines)
+        .where(
+          and(
+            eq(boxbuildQuoteLines.offerId, values.offerId),
+            eq(boxbuildQuoteLines.lineKind, values.lineKind),
+          ),
+        )
+        .limit(1);
+
+      const line = {
+        costAmount: values.costAmount,
+        marginBps: values.marginBps,
+        marginAmount: values.marginAmount,
+        totalAmount: values.totalAmount,
+        taxCode: values.taxCode,
+        costBreakdown: values.costBreakdown,
+        note: values.note,
+      };
+      // A category is written whole: a re-save replaces every field, so a sub-line the vendor
+      // removed does not survive in the stored working.
+      await tx.orm
+        .insert(boxbuildQuoteLines)
+        .values({ offerId: values.offerId, lineKind: values.lineKind, ...line })
+        .onConflictDoUpdate({
+          target: [boxbuildQuoteLines.offerId, boxbuildQuoteLines.lineKind],
+          set: { ...line, updatedAt: new Date() },
+        });
+
+      const saved = await tx.orm
+        .select({ totalAmount: boxbuildQuoteLines.totalAmount })
+        .from(boxbuildQuoteLines)
+        .where(eq(boxbuildQuoteLines.offerId, values.offerId));
+      const totals = rules.priceSheet(
+        saved.map((row) => row.totalAmount),
+        offer.taxRateBps,
+      );
+
+      await tx.orm
+        .update(boxbuildQuoteOffers)
+        .set({ ...totals, updatedAt: new Date() })
+        .where(eq(boxbuildQuoteOffers.id, values.offerId));
+
+      return { created: existing.length === 0 };
+    }),
+
+  /** One offer with the org and author names — what the create and save paths return. */
   findOfferWithMember: async (
     offerId: string,
   ): Promise<BoxBuildQuoteOfferWithMemberRow | undefined> => {

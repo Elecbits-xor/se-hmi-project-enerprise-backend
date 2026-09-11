@@ -13,6 +13,16 @@ import { z } from '../../shared/zod.js';
 /** A rupee amount to two places, as a string. */
 const moneySchema = z.string().openapi({ example: '35757.00' });
 
+/** A money amount a client sends: non-negative, at most 12 whole digits and 2 decimals — what a
+ *  numeric(14,2) column can hold. "107", "107.5" and "107.50" are all accepted. */
+const moneyInputSchema = z
+  .string()
+  .regex(
+    /^\d{1,12}(\.\d{1,2})?$/,
+    'must be a non-negative amount with at most 2 decimal places',
+  )
+  .openapi({ example: '107.50' });
+
 /**
  * Create the caller's offer HEADER. Categories are saved one at a time afterwards, so the body
  * carries no lines and no amounts. `totalUnits` / `boardsCount` are not accepted either: they
@@ -35,7 +45,50 @@ export type CreateBoxBuildQuoteOfferInput = z.infer<
   typeof createBoxBuildQuoteOfferSchema
 >;
 
-/** One sub-line of a category's cost. Keys match assembly's cost lines. */
+/** One sub-line of a category's cost, as a client sends it. Keys match assembly's cost lines. */
+export const boxbuildQuoteCostLineInputSchema = z
+  .object({
+    unitType: z.string().trim().min(1).max(64), // e.g. "assembly_smt", "tooling"
+    label: z.string().trim().min(1).max(200),
+    quantity: z.number().int().positive().max(1_000_000_000),
+    unitCost: moneyInputSchema,
+    // A one-time cost (tooling, setup, a fixture) rather than a per-unit one. Informational: it
+    // does not change the sum.
+    amortization: z.boolean().default(false),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .openapi('BoxBuildQuoteCostLineInput');
+
+export type BoxBuildQuoteCostLineInput = z.infer<typeof boxbuildQuoteCostLineInputSchema>;
+
+/**
+ * Save ONE category of an offer — the whole category, replacing what was there. The line kind
+ * comes from the path. No amount is accepted: the cost is derived from `costBreakdown`, the
+ * margin from `marginBps`, and the offer's totals from every saved line.
+ */
+export const saveBoxBuildQuoteLineSchema = z
+  .object({
+    // Null or omitted: the category is priced at nothing, with no working to show.
+    costBreakdown: z
+      .array(boxbuildQuoteCostLineInputSchema)
+      .min(1)
+      .max(100)
+      .nullable()
+      .default(null),
+    // Markup on cost in basis points (1000 = 10%). Above 10000 is ordinary for a markup; the
+    // ceiling only keeps the value inside an integer column.
+    marginBps: z.number().int().min(0).max(1_000_000).default(0),
+    // HSN (goods) or SAC (services) — what the category supplies.
+    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    note: z.string().trim().max(2000).nullable().default(null),
+  })
+  .strict()
+  .openapi('SaveBoxBuildQuoteLine');
+
+export type SaveBoxBuildQuoteLineInput = z.infer<typeof saveBoxBuildQuoteLineSchema>;
+
+/** One sub-line of a category's cost, as returned. Keys match assembly's cost lines. */
 export const boxbuildQuoteCostLineSchema = z
   .object({
     unitType: z.string(),

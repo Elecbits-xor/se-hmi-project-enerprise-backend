@@ -1,10 +1,12 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { BOX_BUILD_LINE_KINDS } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   boxbuildQuoteListSchema,
   boxbuildQuoteOfferSchema,
   createBoxBuildQuoteOfferSchema,
+  saveBoxBuildQuoteLineSchema,
 } from './boxbuild.quotes.schema.js';
 
 const VENDOR_BASE = '/vendor/orgs/{orgId}/boxbuild';
@@ -81,6 +83,49 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       ),
       409: errorResponse(
         'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), or the caller already has an offer on this project (BOXBUILD_QUOTE_EXISTS)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/projects/{projectId}/quotes/{offerId}/lines/{lineKind}`,
+    tags: ['Box Build'],
+    summary: 'Save one category of a box build offer (vendor, author or org owner)',
+    description:
+      'Creates or replaces one category of the offer. The server derives `costAmount` as ' +
+      'Σ quantity × unitCost over `costBreakdown` (none = priced at nothing), `marginAmount` as ' +
+      'cost × marginBps / 10000 rounded half-up, and re-derives the offer subtotal, tax and ' +
+      'total from every saved line. Returns the whole updated offer. Only the offer author or an ' +
+      'org owner may save; a forwarded or accepted offer cannot be edited.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: vendorProjectParams.extend({
+        offerId: z.string().uuid(),
+        lineKind: z.enum(BOX_BUILD_LINE_KINDS).openapi({
+          description: 'The category being saved. Any other value is a 404.',
+        }),
+      }),
+      body: jsonBody(saveBoxBuildQuoteLineSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'The updated offer, with every saved line and the new totals',
+        boxbuildQuoteOfferSchema,
+      ),
+      400: errorResponse(
+        'Invalid id, the body failed validation, or an amount is too large for a quote (BOXBUILD_QUOTE_AMOUNT_TOO_LARGE)',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a vendor member of this org, the project is no longer shared with it (RFQ_ACCESS_REVOKED), or the caller is neither the author nor an org owner (BOXBUILD_QUOTE_NOT_AUTHOR)',
+      ),
+      404: errorResponse(
+        'Project not shared or not a box build, offer not found on this project for this org (BOXBUILD_QUOTE_NOT_FOUND), or unknown line kind',
+      ),
+      409: errorResponse(
+        'The offer is forwarded to the customer (BOXBUILD_QUOTE_FORWARDED) or accepted (BOXBUILD_QUOTE_ACCEPTED_LOCKED)',
       ),
       default: errorResponse('Unexpected error'),
     },
