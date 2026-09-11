@@ -533,6 +533,13 @@
       "when": 1789120162453,
       "tag": "0075_add-boxbuild-quote-tables",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1789137839949,
+      "tag": "0076_add-document-shares",
+      "breakpoints": true
     }
   ]
 }
