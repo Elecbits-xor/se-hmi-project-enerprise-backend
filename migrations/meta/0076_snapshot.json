@@ -1,5 +1,5 @@
 {
-  "id": "9ebcbbf6-f2c8-4906-a4a0-262ce68ed020",
+  "id": "ffe50e11-de02-4be1-a05e-e4904d86f515",
   "prevId": "01d987e1-9065-4bd6-abf9-c7d24b79bb3b",
   "version": "7",
   "dialect": "postgresql",
@@ -2905,6 +2905,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "uploaded_by_membership_id": {
           "name": "uploaded_by_membership_id",
           "type": "uuid",
@@ -2970,6 +2976,21 @@
         }
       },
       "indexes": {
+        "idx_documents_project": {
+          "name": "idx_documents_project",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_documents_org_portal": {
           "name": "idx_documents_org_portal",
           "columns": [
@@ -3032,6 +3053,21 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "documents_project_fk": {
+          "name": "documents_project_fk",
+          "tableFrom": "documents",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
