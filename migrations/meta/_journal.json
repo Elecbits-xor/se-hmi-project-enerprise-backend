@@ -526,6 +526,13 @@
       "when": 1789114003360,
       "tag": "0074_add-inventory",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1789120162453,
+      "tag": "0075_add-boxbuild-quote-tables",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
+import { vendorBoxbuildRoutes } from '../../features/boxbuild/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
@@ -70,6 +71,9 @@ orgScoped.use('/assembly', vendorAssemblyRoutes);
 // Fab quoting is vendor-specific, same as assembly: the vendor prices a customer's fab project
 // it was given the id for.
 orgScoped.use('/fab', vendorFabRoutes);
+// Box build quoting, the same gate as assembly and fab: the vendor prices a customer's box
+// build it was shared. Each category is saved separately; the offer is forwarded whole.
+orgScoped.use('/boxbuild', vendorBoxbuildRoutes);
 // Component-sourcing quoting, the same shape as fab and assembly: the vendor prices a
 // customer's BOM it was given the id for. Per LINE rather than per project, so the writes are
 // bulk — see the router header.

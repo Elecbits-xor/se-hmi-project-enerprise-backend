@@ -1,0 +1,394 @@
+import createError from 'http-errors';
+import type { Logger } from 'pino';
+import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
+import {
+  BOX_BUILD_LINE_KINDS,
+  type BoxBuildLineKind,
+  type Role,
+} from '../../shared/constants/constants.js';
+import type { RfqService } from '../rfq/rfq.service.js';
+import { missingLineKinds, toBoxBuildQuoteOffer } from './boxbuild.quotes.dto.js';
+import { priceLine, priceSheet } from './boxbuild.quotes.pricing.js';
+import type {
+  BoxBuildQuotesRepository,
+  OfferEditRules,
+} from './boxbuild.quotes.repository.js';
+import type {
+  BoxBuildQuoteList,
+  BoxBuildQuoteOffer,
+  CreateBoxBuildQuoteOfferInput,
+  SaveBoxBuildQuoteLineInput,
+  SetBoxBuildForwardedOfferInput,
+  UpdateBoxBuildQuoteOfferInput,
+} from './boxbuild.quotes.schema.js';
+
+/** Who is editing which offer — what every edit of an existing offer needs. */
+interface OfferEditContext {
+  vendorOrgId: string;
+  projectId: string;
+  offerId: string;
+  membershipId: string;
+  role: Role;
+}
+
+/**
+ * Box build quoting, vendor side. Functions + DI.
+ *
+ * A vendor saves each category of its offer separately but forwards the offer whole: a box
+ * build is accepted from one vendor as one sheet — one order, one seller — unlike component
+ * sourcing, where a customer accepts line by line across vendors.
+ *
+ * Every entry point goes through `rfq.resolveInvitedVendor`: a project never shared with the
+ * vendor is a 404, and a revoked relationship a 403. The requirements behind a box build quote
+ * are the customer's confidential IP, so a severed relationship ends access rather than leaving
+ * it read-only the way chat history is.
+ */
+export const createBoxBuildQuotesService = (deps: {
+  repo: BoxBuildQuotesRepository;
+  rfq: Pick<RfqService, 'resolveInvitedVendor'>;
+  log: Logger;
+}) => {
+  const { repo, rfq, log } = deps;
+
+  /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
+   *  a project of any other kind is a 404 here, since the share alone does not make it one. */
+  const resolveVendorProject = async (projectId: string, vendorOrgId: string) => {
+    const customerOrgId = await rfq.resolveInvitedVendor(projectId, vendorOrgId);
+    const project = await repo.findProject(customerOrgId, projectId);
+    if (!project) throw createError(404, 'Box build project not found');
+    return project;
+  };
+
+  /** The offer being edited, IF the caller may edit it: 404 unless it is this vendor org's offer
+   *  on this project, 403 unless the caller authored it or owns the org. */
+  const resolveEditableOffer = async (ctx: OfferEditContext) => {
+    const offer = await repo.findOwnOffer(ctx.offerId, ctx.projectId, ctx.vendorOrgId);
+    if (!offer) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+    const isAuthor = offer.quotedByMembershipId === ctx.membershipId;
+    if (!isAuthor && ctx.role !== 'owner') {
+      throw createError(403, 'Only the offer author or an org owner can modify it', {
+        code: 'BOXBUILD_QUOTE_NOT_AUTHOR',
+      });
+    }
+    return offer;
+  };
+
+  /**
+   * The rules every edit of an offer runs under the offer's row lock, so a forward cannot land
+   * between the check and the write.
+   *
+   * A forwarded offer is locked — the customer could otherwise accept a sheet that is half-way
+   * through a revision — so the vendor withdraws, edits, and forwards again. An accepted offer
+   * is locked outright. A sheet total too large for its column is a 400 here rather than a
+   * numeric overflow from the database.
+   */
+  const editRules: OfferEditRules = {
+    assertEditable: ({ forwarded, accepted }) => {
+      if (accepted) {
+        throw createError(
+          409,
+          'The customer has accepted this quote; it cannot be edited',
+          {
+            code: 'BOXBUILD_QUOTE_ACCEPTED_LOCKED',
+          },
+        );
+      }
+      if (forwarded) {
+        throw createError(
+          409,
+          'This quote has been forwarded to the customer; withdraw it before editing',
+          { code: 'BOXBUILD_QUOTE_FORWARDED' },
+        );
+      }
+    },
+    priceSheet: (lineTotals, taxRateBps) => {
+      const totals = priceSheet(lineTotals, taxRateBps);
+      if (!totals.fits) {
+        throw createError(400, 'The quote total is larger than a quote can hold', {
+          code: 'BOXBUILD_QUOTE_AMOUNT_TOO_LARGE',
+        });
+      }
+      return {
+        subtotalAmount: totals.subtotalAmount,
+        taxAmount: totals.taxAmount,
+        totalAmount: totals.totalAmount,
+      };
+    },
+  };
+
+  /** One offer in the list's shape, with its saved lines — what create and every edit return. */
+  const loadOffer = async (offerId: string): Promise<BoxBuildQuoteOffer> => {
+    const [offer, lines] = await Promise.all([
+      repo.findOfferWithMember(offerId),
+      repo.listLinesByOfferIds([offerId]),
+    ]);
+    if (!offer) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+    return toBoxBuildQuoteOffer(offer, lines);
+  };
+
+  /** The org's offers on a project with their lines, and its forwarded pick — what the list and
+   *  a forward return. Ungated: callers have already passed the RFQ gate. */
+  const loadOfferList = async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<BoxBuildQuoteList> => {
+    const [offers, selection] = await Promise.all([
+      repo.listOffersByOrg(projectId, vendorOrgId),
+      repo.findOrgSelectionByOrg(projectId, vendorOrgId),
+    ]);
+    // Scoped by the offers just read, which are already this (project, vendor org)'s own.
+    const lines = await repo.listLinesByOfferIds(offers.map((offer) => offer.id));
+
+    const linesByOffer = new Map<string, BoxBuildQuoteLineRow[]>();
+    for (const line of lines) {
+      const bucket = linesByOffer.get(line.offerId);
+      if (bucket) bucket.push(line);
+      else linesByOffer.set(line.offerId, [line]);
+    }
+
+    return {
+      offers: offers.map((offer) =>
+        toBoxBuildQuoteOffer(offer, linesByOffer.get(offer.id) ?? []),
+      ),
+      forwardedOfferId: selection?.selectedOfferId ?? null,
+    };
+  };
+
+  /**
+   * Create the caller's offer header on a customer's box build.
+   *
+   * Refused until the customer has submitted their requirements: a quote against a form that is
+   * still being edited prices a spec the vendor cannot rely on. The basis (`totalUnits`,
+   * `boardsCount`) is copied from the project, so a later change to the project reads as a
+   * different basis rather than silently revaluing the offer. One offer per member — a second is
+   * a 409, and the member edits the one they have.
+   */
+  const createOfferAsVendor = async (
+    ctx: { vendorOrgId: string; projectId: string; membershipId: string },
+    input: CreateBoxBuildQuoteOfferInput,
+  ): Promise<BoxBuildQuoteOffer> => {
+    const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    if (project.phase !== 'REQUIREMENTS_SUBMITTED') {
+      throw createError(
+        409,
+        'The customer has not submitted the requirements for this project yet',
+        { code: 'BOXBUILD_REQUIREMENTS_NOT_SUBMITTED' },
+      );
+    }
+
+    const created = await repo.createOffer({
+      customerOrgId: project.orgId,
+      projectId: project.id,
+      quotedByOrgId: ctx.vendorOrgId,
+      membershipId: ctx.membershipId,
+      currency: input.currency,
+      taxRateBps: input.taxRateBps,
+      note: input.note ?? null,
+      totalUnits: project.totalUnits,
+      boardsCount: project.boardsCount,
+    });
+    if (!created) {
+      throw createError(
+        409,
+        'You already have a quote for this project; edit it instead',
+        {
+          code: 'BOXBUILD_QUOTE_EXISTS',
+        },
+      );
+    }
+
+    log.info(
+      { offerId: created.id, projectId: project.id, vendorOrgId: ctx.vendorOrgId },
+      'box build offer created',
+    );
+
+    return loadOffer(created.id);
+  };
+
+  /**
+   * Edit the offer header — currency, tax rate, note — and re-derive the tax and total from the
+   * categories already saved. Only the fields sent change. Same author-or-owner rule and the
+   * same forwarded / accepted lock as saving a category.
+   *
+   * The basis (`totalUnits`, `boardsCount`) is not editable: it is the project's, copied at
+   * create, not the vendor's to assert.
+   */
+  const updateOfferAsVendor = async (
+    ctx: OfferEditContext,
+    input: UpdateBoxBuildQuoteOfferInput,
+  ): Promise<BoxBuildQuoteOffer> => {
+    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    const offer = await resolveEditableOffer(ctx);
+
+    const updated = await repo.updateOffer(
+      offer.id,
+      { currency: input.currency, taxRateBps: input.taxRateBps, note: input.note },
+      editRules,
+    );
+    if (!updated) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+
+    log.info(
+      { offerId: offer.id, projectId: ctx.projectId, fields: Object.keys(input) },
+      'box build offer updated',
+    );
+
+    return loadOffer(offer.id);
+  };
+
+  /**
+   * Save one category of an offer, replacing whatever that category held, and re-derive the
+   * offer's totals. Only the offer's author or an org owner may edit it, and not while it is
+   * forwarded or accepted (see `editRules`).
+   *
+   * Amounts are derived, never accepted: the line from its working and margin, the sheet from
+   * every saved line and its one tax rate. A figure too large for its column is a 400 here
+   * rather than a numeric overflow from the database.
+   */
+  const saveLineAsVendor = async (
+    ctx: OfferEditContext & { lineKind: BoxBuildLineKind },
+    input: SaveBoxBuildQuoteLineInput,
+  ): Promise<BoxBuildQuoteOffer> => {
+    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    const offer = await resolveEditableOffer(ctx);
+
+    const priced = priceLine({
+      costBreakdown: input.costBreakdown,
+      marginBps: input.marginBps,
+    });
+    if (!priced.fits) {
+      throw createError(400, "This category's total is larger than a quote can hold", {
+        code: 'BOXBUILD_QUOTE_AMOUNT_TOO_LARGE',
+      });
+    }
+
+    const saved = await repo.saveLine(
+      {
+        offerId: offer.id,
+        lineKind: ctx.lineKind,
+        costAmount: priced.costAmount,
+        marginBps: input.marginBps,
+        marginAmount: priced.marginAmount,
+        totalAmount: priced.totalAmount,
+        taxCode: input.taxCode,
+        costBreakdown: priced.costBreakdown,
+        note: input.note,
+      },
+      editRules,
+    );
+    if (!saved) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+
+    log.info(
+      {
+        offerId: offer.id,
+        projectId: ctx.projectId,
+        lineKind: ctx.lineKind,
+        created: saved.created,
+      },
+      'box build quote line saved',
+    );
+
+    return loadOffer(offer.id);
+  };
+
+  /**
+   * Forward one of the org's offers to the customer, switch the forward to another, or withdraw
+   * it (`offerId: null`). An owner's decision — the route admits owners only.
+   *
+   * A box build is accepted as one sheet from one vendor, so only a complete offer can go: all
+   * eight categories saved, a category saved at nothing counting as saved. Forwarding is the org
+   * submitting its quote, so its RFQ status moves to `submitted` and the offer locks against
+   * edits; withdrawing moves the status back to `pending` and unlocks it. Once the customer has
+   * accepted the org's forward, it can be neither switched nor withdrawn.
+   *
+   * Returns the org's quote list, as GET does: a forward changes which offer the whole list
+   * shows as forwarded, not one offer.
+   */
+  const setForwardedOfferAsVendor = async (
+    ctx: { vendorOrgId: string; projectId: string; membershipId: string },
+    input: SetBoxBuildForwardedOfferInput,
+  ): Promise<BoxBuildQuoteList> => {
+    const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    const result = await repo.setForwardedOffer(
+      {
+        projectId: project.id,
+        customerOrgId: project.orgId,
+        quotedByOrgId: ctx.vendorOrgId,
+        membershipId: ctx.membershipId,
+        offerId: input.offerId,
+        recipientStatus: input.offerId === null ? 'pending' : 'submitted',
+      },
+      {
+        assertChangeable: ({ accepted }) => {
+          if (accepted) {
+            throw createError(
+              409,
+              'The customer has accepted this quote; it cannot be switched or withdrawn',
+              { code: 'BOXBUILD_QUOTE_ACCEPTED_LOCKED' },
+            );
+          }
+        },
+        assertForwardable: (savedLineKinds) => {
+          const missing = missingLineKinds(savedLineKinds);
+          if (missing.length > 0) {
+            // `details.missing` rides on the http-error, as submit-requirements does, so the
+            // client can point at the rows without parsing the sentence.
+            throw createError(
+              400,
+              `Cannot forward — ${missing.length} of ${BOX_BUILD_LINE_KINDS.length} categories not priced yet: ${missing.join(', ')}`,
+              { code: 'BOXBUILD_QUOTE_INCOMPLETE', details: { missing } },
+            );
+          }
+        },
+      },
+    );
+    if (!result) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+
+    log.info(
+      {
+        projectId: project.id,
+        vendorOrgId: ctx.vendorOrgId,
+        offerId: input.offerId,
+        previousOfferId: result.previousOfferId,
+      },
+      input.offerId === null ? 'box build offer withdrawn' : 'box build offer forwarded',
+    );
+
+    return loadOfferList(project.id, ctx.vendorOrgId);
+  };
+
+  /**
+   * The vendor org's own offers on a project — every team member's plus the owner's, never
+   * another org's — each with its saved categories and the ones still missing, and which offer
+   * is currently forwarded. Any vendor member of the org may read it; the owner uses it to pick
+   * what to forward.
+   */
+  const listOffersAsVendor = async (ctx: {
+    vendorOrgId: string;
+    projectId: string;
+  }): Promise<BoxBuildQuoteList> => {
+    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    return loadOfferList(ctx.projectId, ctx.vendorOrgId);
+  };
+
+  return {
+    createOfferAsVendor,
+    updateOfferAsVendor,
+    saveLineAsVendor,
+    setForwardedOfferAsVendor,
+    listOffersAsVendor,
+  };
+};
+
+export type BoxBuildQuotesService = ReturnType<typeof createBoxBuildQuotesService>;

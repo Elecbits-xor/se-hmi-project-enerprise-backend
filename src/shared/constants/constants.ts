@@ -224,6 +224,28 @@ export type BoxBuildSectionStatus = (typeof BOX_BUILD_SECTION_STATUSES)[number];
 export const BOX_BUILD_HANDLED_BY = ['elecbits', 'customer', 'hybrid'] as const;
 export type BoxBuildHandledBy = (typeof BOX_BUILD_HANDLED_BY)[number];
 
+/**
+ * Price lines for a box-build quote: always all eight, in display order.
+ *
+ * Each requirement section maps to one billable service (for example,
+ * `firmware` → `firmware_programming`). This is an explicit lookup, not a
+ * name conversion.
+ *
+ * This is a pg enum because adding a billable category changes the platform's
+ * offerings and invoice vocabulary. Lines belong to one quote, not projects.
+ */
+export const BOX_BUILD_LINE_KINDS = [
+  'component_procurement',
+  'pcb_fabrication',
+  'pcb_assembly',
+  'firmware_programming',
+  'enclosure_manufacturing',
+  'product_assembly',
+  'testing_validation',
+  'packaging_logistics',
+] as const;
+export type BoxBuildLineKind = (typeof BOX_BUILD_LINE_KINDS)[number];
+
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
 // on assembly_projects (or in a text column whose value set isn't settled yet), so
