@@ -45,6 +45,13 @@ export interface NewBoxBuildQuoteOffer {
   boardsCount: number;
 }
 
+/** A partial edit of the offer header. An absent field is left as it is; `note: null` clears it. */
+export interface UpdateBoxBuildQuoteOfferValues {
+  currency?: string;
+  taxRateBps?: number;
+  note?: string | null;
+}
+
 /** One priced category, ready to write. Every amount is already derived by the pricing module. */
 export interface SaveBoxBuildQuoteLineValues {
   offerId: string;
@@ -72,6 +79,17 @@ export interface SheetTotals {
   totalAmount: string;
 }
 
+/**
+ * The service's rules for an edit, applied inside the edit's transaction once the offer row is
+ * locked: `assertEditable` decides whether a forwarded or accepted offer may change, and
+ * `priceSheet` derives the totals from the saved line totals. Either may throw, which rolls the
+ * whole edit back.
+ */
+export interface OfferEditRules {
+  assertEditable: (state: LockedOfferState) => void;
+  priceSheet: (lineTotals: string[], taxRateBps: number) => SheetTotals;
+}
+
 /** Offers joined to the quoting org's name and the author's name — the shape both the list and
  *  the single-offer read return, so the two cannot drift. */
 const selectOffersWithMember = (db: DbClient) =>
@@ -85,6 +103,63 @@ const selectOffersWithMember = (db: DbClient) =>
     .innerJoin(organizations, eq(organizations.id, boxbuildQuoteOffers.quotedByOrgId))
     .leftJoin(memberships, eq(memberships.id, boxbuildQuoteOffers.quotedByMembershipId))
     .leftJoin(users, eq(users.id, memberships.userId));
+
+/**
+ * Lock an offer row for an edit and work out where it stands. Undefined if the offer is gone.
+ *
+ * Every edit of an offer — a category or the header — takes this lock first. Two edits of the
+ * same offer would otherwise each total the lines they can see, and the later write would drop
+ * the other's change from the totals. It also serialises an edit with a forward of the same
+ * offer, which is why the forwarded / accepted state is read here, after the lock, rather than
+ * before the transaction. Must run inside a transaction, or the lock is released as it is taken.
+ */
+const lockOffer = async (
+  tx: DbClient,
+  offerId: string,
+): Promise<LockedOfferState | undefined> => {
+  const [offer] = await tx.orm
+    .select()
+    .from(boxbuildQuoteOffers)
+    .where(eq(boxbuildQuoteOffers.id, offerId))
+    .for('update');
+  if (!offer) return undefined;
+
+  // Forwarded = this org's pick on the sheet is this offer. Accepted = the customer's accept
+  // points at that same pick.
+  const [selection] = await tx.orm
+    .select({
+      id: boxbuildQuoteOrgSelections.id,
+      selectedOfferId: boxbuildQuoteOrgSelections.selectedOfferId,
+    })
+    .from(boxbuildQuoteOrgSelections)
+    .where(
+      and(
+        eq(boxbuildQuoteOrgSelections.boxbuildQuoteId, offer.boxbuildQuoteId),
+        eq(boxbuildQuoteOrgSelections.quotedByOrgId, offer.quotedByOrgId),
+      ),
+    )
+    .limit(1);
+  const forwarded = selection?.selectedOfferId === offer.id;
+  let accepted = false;
+  if (forwarded && selection) {
+    const [sheet] = await tx.orm
+      .select({ acceptedOrgSelectionId: boxbuildQuotes.acceptedOrgSelectionId })
+      .from(boxbuildQuotes)
+      .where(eq(boxbuildQuotes.id, offer.boxbuildQuoteId))
+      .limit(1);
+    accepted = sheet?.acceptedOrgSelectionId === selection.id;
+  }
+  return { offer, forwarded, accepted };
+};
+
+/** The total of every category saved on an offer — what its sheet totals derive from. */
+const savedLineTotals = async (tx: DbClient, offerId: string): Promise<string[]> => {
+  const rows = await tx.orm
+    .select({ totalAmount: boxbuildQuoteLines.totalAmount })
+    .from(boxbuildQuoteLines)
+    .where(eq(boxbuildQuoteLines.offerId, offerId));
+  return rows.map((row) => row.totalAmount);
+};
 
 /**
  * Box build quote data access — the only place the quote tables are touched. Project reads are
@@ -204,59 +279,49 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
   },
 
   /**
+   * Edit the offer header and re-derive its totals, in one transaction with the offer row locked
+   * (see `lockOffer`).
+   *
+   * The totals are re-derived on every header edit, not only when the tax rate is in the body:
+   * the write is then one shape whatever was sent, and a sheet can never be left carrying a tax
+   * worked out at a rate it no longer has. Returns undefined if the offer disappeared under the
+   * lock.
+   */
+  updateOffer: async (
+    offerId: string,
+    values: UpdateBoxBuildQuoteOfferValues,
+    rules: OfferEditRules,
+  ): Promise<BoxBuildQuoteOfferRow | undefined> =>
+    db.transaction(async (tx) => {
+      const state = await lockOffer(tx, offerId);
+      if (!state) return undefined;
+      rules.assertEditable(state);
+
+      const totals = rules.priceSheet(
+        await savedLineTotals(tx, offerId),
+        values.taxRateBps ?? state.offer.taxRateBps,
+      );
+
+      const [updated] = await tx.orm
+        .update(boxbuildQuoteOffers)
+        .set({ ...values, ...totals, updatedAt: new Date() })
+        .where(eq(boxbuildQuoteOffers.id, offerId))
+        .returning();
+      return updated;
+    }),
+
+  /**
    * Save one category and re-derive the offer's totals, in one transaction with the offer row
-   * locked.
-   *
-   * The lock is what makes the arithmetic safe: two saves on different categories of the same
-   * offer would otherwise each total the lines they can see and the later write would drop the
-   * other's line from the subtotal. It also serialises a save with a forward of the same offer,
-   * which is why `assertEditable` runs here, after the lock, rather than before the transaction.
-   *
-   * The rules stay in the service: `assertEditable` decides whether a forwarded or accepted
-   * offer may change, and `priceSheet` derives the totals from the saved line totals. Both may
-   * throw, which rolls everything back. Returns undefined if the offer disappeared under the lock.
+   * locked (see `lockOffer`). Returns undefined if the offer disappeared under the lock.
    */
   saveLine: async (
     values: SaveBoxBuildQuoteLineValues,
-    rules: {
-      assertEditable: (state: LockedOfferState) => void;
-      priceSheet: (lineTotals: string[], taxRateBps: number) => SheetTotals;
-    },
+    rules: OfferEditRules,
   ): Promise<{ created: boolean } | undefined> =>
     db.transaction(async (tx) => {
-      const [offer] = await tx.orm
-        .select()
-        .from(boxbuildQuoteOffers)
-        .where(eq(boxbuildQuoteOffers.id, values.offerId))
-        .for('update');
-      if (!offer) return undefined;
-
-      // Forwarded = this org's pick on the sheet is this offer. Accepted = the customer's accept
-      // points at that same pick.
-      const [selection] = await tx.orm
-        .select({
-          id: boxbuildQuoteOrgSelections.id,
-          selectedOfferId: boxbuildQuoteOrgSelections.selectedOfferId,
-        })
-        .from(boxbuildQuoteOrgSelections)
-        .where(
-          and(
-            eq(boxbuildQuoteOrgSelections.boxbuildQuoteId, offer.boxbuildQuoteId),
-            eq(boxbuildQuoteOrgSelections.quotedByOrgId, offer.quotedByOrgId),
-          ),
-        )
-        .limit(1);
-      const forwarded = selection?.selectedOfferId === offer.id;
-      let accepted = false;
-      if (forwarded && selection) {
-        const [sheet] = await tx.orm
-          .select({ acceptedOrgSelectionId: boxbuildQuotes.acceptedOrgSelectionId })
-          .from(boxbuildQuotes)
-          .where(eq(boxbuildQuotes.id, offer.boxbuildQuoteId))
-          .limit(1);
-        accepted = sheet?.acceptedOrgSelectionId === selection.id;
-      }
-      rules.assertEditable({ offer, forwarded, accepted });
+      const state = await lockOffer(tx, values.offerId);
+      if (!state) return undefined;
+      rules.assertEditable(state);
 
       const existing = await tx.orm
         .select({ id: boxbuildQuoteLines.id })
@@ -288,13 +353,9 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
           set: { ...line, updatedAt: new Date() },
         });
 
-      const saved = await tx.orm
-        .select({ totalAmount: boxbuildQuoteLines.totalAmount })
-        .from(boxbuildQuoteLines)
-        .where(eq(boxbuildQuoteLines.offerId, values.offerId));
       const totals = rules.priceSheet(
-        saved.map((row) => row.totalAmount),
-        offer.taxRateBps,
+        await savedLineTotals(tx, values.offerId),
+        state.offer.taxRateBps,
       );
 
       await tx.orm
@@ -305,7 +366,7 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
       return { created: existing.length === 0 };
     }),
 
-  /** One offer with the org and author names — what the create and save paths return. */
+  /** One offer with the org and author names — what the create and edit paths return. */
   findOfferWithMember: async (
     offerId: string,
   ): Promise<BoxBuildQuoteOfferWithMemberRow | undefined> => {

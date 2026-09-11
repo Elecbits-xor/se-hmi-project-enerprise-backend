@@ -7,6 +7,7 @@ import {
   boxbuildQuoteOfferSchema,
   createBoxBuildQuoteOfferSchema,
   saveBoxBuildQuoteLineSchema,
+  updateBoxBuildQuoteOfferSchema,
 } from './boxbuild.quotes.schema.js';
 
 const VENDOR_BASE = '/vendor/orgs/{orgId}/boxbuild';
@@ -83,6 +84,44 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       ),
       409: errorResponse(
         'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), or the caller already has an offer on this project (BOXBUILD_QUOTE_EXISTS)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: `${VENDOR_BASE}/projects/{projectId}/quotes/{offerId}`,
+    tags: ['Box Build'],
+    summary: 'Edit a box build offer header (vendor, author or org owner)',
+    description:
+      'Changes the offer header — `currency`, `taxRateBps`, `note`. Only the fields sent change; ' +
+      'at least one is required, and `note: null` clears the note. The tax and total are ' +
+      're-derived from the categories already saved, so a new tax rate reprices the sheet. ' +
+      'Returns the whole updated offer. Only the offer author or an org owner may edit; a ' +
+      'forwarded or accepted offer cannot be edited.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: vendorProjectParams.extend({ offerId: z.string().uuid() }),
+      body: jsonBody(updateBoxBuildQuoteOfferSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'The updated offer, with every saved line and the re-derived totals',
+        boxbuildQuoteOfferSchema,
+      ),
+      400: errorResponse(
+        'Invalid id, the body failed validation or was empty, or the total is too large for a quote (BOXBUILD_QUOTE_AMOUNT_TOO_LARGE)',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a vendor member of this org, the project is no longer shared with it (RFQ_ACCESS_REVOKED), or the caller is neither the author nor an org owner (BOXBUILD_QUOTE_NOT_AUTHOR)',
+      ),
+      404: errorResponse(
+        'Project not shared or not a box build, or offer not found on this project for this org (BOXBUILD_QUOTE_NOT_FOUND)',
+      ),
+      409: errorResponse(
+        'The offer is forwarded to the customer (BOXBUILD_QUOTE_FORWARDED) or accepted (BOXBUILD_QUOTE_ACCEPTED_LOCKED)',
       ),
       default: errorResponse('Unexpected error'),
     },

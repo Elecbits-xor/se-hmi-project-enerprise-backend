@@ -23,6 +23,11 @@ const moneyInputSchema = z
   )
   .openapi({ example: '107.50' });
 
+/** One tax rate for the whole sheet, in basis points (1800 = 18%). The bounds only keep it a real
+ *  percentage (0–100%); they cannot tell 18 bps from a mistyped 18%, so a client must always
+ *  send basis points. */
+const taxRateBpsSchema = z.number().int().min(0).max(10000);
+
 /**
  * Create the caller's offer HEADER. Categories are saved one at a time afterwards, so the body
  * carries no lines and no amounts. `totalUnits` / `boardsCount` are not accepted either: they
@@ -32,10 +37,7 @@ const moneyInputSchema = z
 export const createBoxBuildQuoteOfferSchema = z
   .object({
     currency: z.enum(CURRENCIES),
-    // One rate for the whole sheet, in basis points (1800 = 18%). The bounds only keep it a real
-    // percentage (0–100%); they cannot tell 18 bps from a mistyped 18%, so a client must always
-    // send basis points.
-    taxRateBps: z.number().int().min(0).max(10000).default(0),
+    taxRateBps: taxRateBpsSchema.default(0),
     note: z.string().trim().max(2000).optional(),
   })
   .strict()
@@ -43,6 +45,28 @@ export const createBoxBuildQuoteOfferSchema = z
 
 export type CreateBoxBuildQuoteOfferInput = z.infer<
   typeof createBoxBuildQuoteOfferSchema
+>;
+
+/**
+ * Edit the offer HEADER. Every field is optional, but at least one must be present, so an empty
+ * body is a 400 rather than a write that changes nothing. An absent field is left as it is;
+ * `note: null` clears the note. No amounts: a changed tax rate re-derives the tax and total from
+ * the categories already saved.
+ */
+export const updateBoxBuildQuoteOfferSchema = z
+  .object({
+    currency: z.enum(CURRENCIES).optional(),
+    taxRateBps: taxRateBpsSchema.optional(),
+    note: z.string().trim().max(2000).nullable().optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, {
+    message: 'At least one field must be provided',
+  })
+  .openapi('UpdateBoxBuildQuoteOffer');
+
+export type UpdateBoxBuildQuoteOfferInput = z.infer<
+  typeof updateBoxBuildQuoteOfferSchema
 >;
 
 /** One sub-line of a category's cost, as a client sends it. Keys match assembly's cost lines. */

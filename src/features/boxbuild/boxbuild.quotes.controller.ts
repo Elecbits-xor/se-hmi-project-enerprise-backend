@@ -11,6 +11,7 @@ import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js'
 import type {
   CreateBoxBuildQuoteOfferInput,
   SaveBoxBuildQuoteLineInput,
+  UpdateBoxBuildQuoteOfferInput,
 } from './boxbuild.quotes.schema.js';
 import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
 
@@ -50,6 +51,29 @@ export const boxbuildQuotesController = {
     );
 
     res.status(201).json(offer);
+  },
+
+  /** Edit an offer's header. The service allows only the offer's author or an org owner. */
+  updateOfferAsVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No vendor membership');
+
+    const { projectId, offerId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+    if (!isUuid(offerId)) throw createError(400, 'Invalid offer id');
+
+    const data: UpdateBoxBuildQuoteOfferInput = req.body;
+    res.json(
+      await service(req).updateOfferAsVendor(
+        {
+          vendorOrgId: req.membership.orgId,
+          projectId,
+          offerId,
+          membershipId: req.membership.membershipId,
+          role: req.membership.role,
+        },
+        data,
+      ),
+    );
   },
 
   /** Save one category of an offer. The service allows only the offer's author or an org

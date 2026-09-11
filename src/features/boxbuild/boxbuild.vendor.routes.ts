@@ -6,6 +6,7 @@ import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import {
   createBoxBuildQuoteOfferSchema,
   saveBoxBuildQuoteLineSchema,
+  updateBoxBuildQuoteOfferSchema,
 } from './boxbuild.quotes.schema.js';
 
 /**
@@ -15,6 +16,7 @@ import {
  *                                                                  categories, missing categories
  *                                                                  and forwarded pick
  *   POST  /projects/:projectId/quotes                             create the caller's offer header
+ *   PATCH /projects/:projectId/quotes/:offerId                    edit the offer header (author/owner)
  *   PUT   /projects/:projectId/quotes/:offerId/lines/:lineKind    save one category (author/owner)
  *
  * `:orgId` is the vendor's OWN org — `loadMembership` (portal bound to 'vendor' by the tree)
@@ -37,8 +39,14 @@ vendorBoxbuildRoutes.post(
   boxbuildQuotesController.createOfferAsVendor,
 );
 
-// No requireRole: the service allows the offer's author or an org owner, which a route-level
-// role check cannot express.
+// No requireRole on the edits: the service allows the offer's author or an org owner, which a
+// route-level role check cannot express.
+vendorBoxbuildRoutes.patch(
+  '/projects/:projectId/quotes/:offerId',
+  validateBody(updateBoxBuildQuoteOfferSchema),
+  boxbuildQuotesController.updateOfferAsVendor,
+);
+
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/quotes/:offerId/lines/:lineKind',
   validateBody(saveBoxBuildQuoteLineSchema),
