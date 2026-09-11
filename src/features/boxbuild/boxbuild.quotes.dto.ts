@@ -3,8 +3,15 @@ import {
   BOX_BUILD_LINE_KINDS,
   type BoxBuildLineKind,
 } from '../../shared/constants/constants.js';
-import type { BoxBuildQuoteOfferWithMemberRow } from './boxbuild.quotes.repository.js';
-import type { BoxBuildQuoteLine, BoxBuildQuoteOffer } from './boxbuild.quotes.schema.js';
+import type {
+  BoxBuildCustomerQuoteRow,
+  BoxBuildQuoteOfferWithMemberRow,
+} from './boxbuild.quotes.repository.js';
+import type {
+  BoxBuildCustomerQuote,
+  BoxBuildQuoteLine,
+  BoxBuildQuoteOffer,
+} from './boxbuild.quotes.schema.js';
 
 /**
  * Pure row -> response mappers for box build quotes. The return types are the `z.infer<>` DTOs,
@@ -43,34 +50,59 @@ export const toBoxBuildQuoteLine = (l: BoxBuildQuoteLineRow): BoxBuildQuoteLine 
   updatedAt: l.updatedAt.toISOString(),
 });
 
+/** Saved lines as the sheet shows them, in BOX_BUILD_LINE_KINDS order. */
+const toSheetLines = (lines: BoxBuildQuoteLineRow[]): BoxBuildQuoteLine[] =>
+  [...lines]
+    .sort(
+      (a, b) => (SHEET_ORDER.get(a.lineKind) ?? 0) - (SHEET_ORDER.get(b.lineKind) ?? 0),
+    )
+    .map(toBoxBuildQuoteLine);
+
 /** An offer with its saved lines in sheet order, and the categories it still has to price. */
 export const toBoxBuildQuoteOffer = (
   o: BoxBuildQuoteOfferWithMemberRow,
   lines: BoxBuildQuoteLineRow[],
-): BoxBuildQuoteOffer => {
-  const inSheetOrder = [...lines].sort(
-    (a, b) => (SHEET_ORDER.get(a.lineKind) ?? 0) - (SHEET_ORDER.get(b.lineKind) ?? 0),
-  );
+): BoxBuildQuoteOffer => ({
+  id: o.id,
+  boxbuildQuoteId: o.boxbuildQuoteId,
+  projectId: o.projectId,
+  quotedByOrg: { id: o.quotedByOrgId, name: o.orgName },
+  quotedByMembership: o.quotedByMembershipId
+    ? { id: o.quotedByMembershipId, name: o.memberName }
+    : null,
+  currency: o.currency,
+  totalUnits: o.totalUnits,
+  boardsCount: o.boardsCount,
+  subtotalAmount: o.subtotalAmount,
+  taxRateBps: o.taxRateBps,
+  taxAmount: o.taxAmount,
+  totalAmount: o.totalAmount,
+  note: o.note,
+  lines: toSheetLines(lines),
+  missingLineKinds: missingLineKinds(lines.map((line) => line.lineKind)),
+  createdAt: o.createdAt.toISOString(),
+  updatedAt: o.updatedAt.toISOString(),
+});
 
-  return {
-    id: o.id,
-    boxbuildQuoteId: o.boxbuildQuoteId,
-    projectId: o.projectId,
-    quotedByOrg: { id: o.quotedByOrgId, name: o.orgName },
-    quotedByMembership: o.quotedByMembershipId
-      ? { id: o.quotedByMembershipId, name: o.memberName }
-      : null,
-    currency: o.currency,
-    totalUnits: o.totalUnits,
-    boardsCount: o.boardsCount,
-    subtotalAmount: o.subtotalAmount,
-    taxRateBps: o.taxRateBps,
-    taxAmount: o.taxAmount,
-    totalAmount: o.totalAmount,
-    note: o.note,
-    lines: inSheetOrder.map(toBoxBuildQuoteLine),
-    missingLineKinds: missingLineKinds(lines.map((line) => line.lineKind)),
-    createdAt: o.createdAt.toISOString(),
-    updatedAt: o.updatedAt.toISOString(),
-  };
-};
+/** A forwarded offer for the customer's compare list: the quoting org and the whole sheet, with
+ *  the selection that forwards it, and none of the vendor's internal ids. */
+export const toBoxBuildCustomerQuote = (
+  o: BoxBuildCustomerQuoteRow,
+  lines: BoxBuildQuoteLineRow[],
+): BoxBuildCustomerQuote => ({
+  id: o.id,
+  selectionId: o.selectionId,
+  projectId: o.projectId,
+  quotedByOrg: { id: o.quotedByOrgId, name: o.orgName },
+  currency: o.currency,
+  totalUnits: o.totalUnits,
+  boardsCount: o.boardsCount,
+  subtotalAmount: o.subtotalAmount,
+  taxRateBps: o.taxRateBps,
+  taxAmount: o.taxAmount,
+  totalAmount: o.totalAmount,
+  note: o.note,
+  lines: toSheetLines(lines),
+  createdAt: o.createdAt.toISOString(),
+  updatedAt: o.updatedAt.toISOString(),
+});

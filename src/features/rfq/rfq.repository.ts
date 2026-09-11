@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   assemblyQuotes,
+  boxbuildQuotes,
   csProjects,
   fabProjects,
   fabQuotes,
@@ -203,6 +204,19 @@ export const createRfqRepository = (db: DbClient) => ({
           and(
             eq(assemblyQuotes.projectId, projectId),
             isNotNull(assemblyQuotes.acceptedOrgSelectionId),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
+    if (type === 'boxbuild') {
+      const rows = await db.orm
+        .select({ id: boxbuildQuotes.id })
+        .from(boxbuildQuotes)
+        .where(
+          and(
+            eq(boxbuildQuotes.projectId, projectId),
+            isNotNull(boxbuildQuotes.acceptedOrgSelectionId),
           ),
         )
         .limit(1);

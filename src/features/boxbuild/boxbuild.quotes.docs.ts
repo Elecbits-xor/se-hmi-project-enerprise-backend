@@ -3,15 +3,18 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { BOX_BUILD_LINE_KINDS } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
+  boxbuildCustomerQuoteListSchema,
   boxbuildQuoteListSchema,
   boxbuildQuoteOfferSchema,
   createBoxBuildQuoteOfferSchema,
   saveBoxBuildQuoteLineSchema,
+  setBoxBuildAcceptedQuoteSchema,
   setBoxBuildForwardedOfferSchema,
   updateBoxBuildQuoteOfferSchema,
 } from './boxbuild.quotes.schema.js';
 
 const VENDOR_BASE = '/vendor/orgs/{orgId}/boxbuild';
+const CUSTOMER_BASE = '/customer/orgs/{orgId}/boxbuild';
 
 const vendorProjectParams = z.object({
   orgId: z.string().uuid(),
@@ -19,9 +22,9 @@ const vendorProjectParams = z.object({
 });
 
 /**
- * Swagger for the vendor's box build quote endpoints. Kept apart from boxbuild.docs.ts, which
- * documents the customer's requirement-gathering routes, so the two faces of the feature can
- * change independently.
+ * Swagger for box build quotes — the vendor's quoting endpoints and the customer's compare and
+ * accept. Kept apart from boxbuild.docs.ts, which documents the customer's requirement-gathering
+ * routes, so quoting and requirement gathering can change independently.
  */
 export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
@@ -206,6 +209,68 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       ),
       409: errorResponse(
         'The offer is forwarded to the customer (BOXBUILD_QUOTE_FORWARDED) or accepted (BOXBUILD_QUOTE_ACCEPTED_LOCKED)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: `${CUSTOMER_BASE}/projects/{projectId}/quotes`,
+    tags: ['Box Build'],
+    summary: "List each vendor org's forwarded box build quote (customer compare list)",
+    description:
+      'One entry per vendor org that has forwarded a quote, cheapest total first: the quoting org, ' +
+      'the sheet totals and all eight categories, and `selectionId` — what the accept call takes. ' +
+      'A vendor that has withdrawn is not listed. `acceptedSelectionId` is the forward the ' +
+      'customer has accepted, or null. Any member of the customer org may read it.',
+    security: [{ bearerAuth: [] }],
+    request: { params: vendorProjectParams },
+    responses: {
+      200: jsonResponse(
+        'Forwarded quotes and acceptedSelectionId',
+        boxbuildCustomerQuoteListSchema,
+      ),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Box build project not found for this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${CUSTOMER_BASE}/projects/{projectId}/quotes/selection`,
+    tags: ['Box Build'],
+    summary:
+      'Accept one forwarded box build quote, or clear the choice (customer, owner)',
+    description:
+      "`selectionId` (from the compare list) accepts that vendor org's forwarded quote, moving the " +
+      'accept to it if another was accepted; `null` clears. Once accepted, the vendor can neither ' +
+      'edit, switch nor withdraw that quote. The vendor RFQ status is not changed — it becomes ' +
+      '`accepted` only when the PO/PI handshake completes. Locked while a PO/PI is in progress. ' +
+      'Returns the compare list, as GET does.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: vendorProjectParams,
+      body: jsonBody(setBoxBuildAcceptedQuoteSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'The compare list after the change',
+        boxbuildCustomerQuoteListSchema,
+      ),
+      400: errorResponse(
+        'Invalid project id, the body failed validation, or that vendor has withdrawn its quote (BOXBUILD_SELECTION_EMPTY)',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not an owner of this organization'),
+      404: errorResponse(
+        'Box build project not found for this organization, or no such quote on it (BOXBUILD_SELECTION_NOT_FOUND)',
+      ),
+      409: errorResponse(
+        'A PO/PI is in progress for this project; the accepted quote is locked (PO_PI_ACTIVE)',
       ),
       default: errorResponse('Unexpected error'),
     },
