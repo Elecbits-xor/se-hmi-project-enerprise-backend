@@ -7,6 +7,7 @@ import {
   boxbuildQuoteOfferSchema,
   createBoxBuildQuoteOfferSchema,
   saveBoxBuildQuoteLineSchema,
+  setBoxBuildForwardedOfferSchema,
   updateBoxBuildQuoteOfferSchema,
 } from './boxbuild.quotes.schema.js';
 
@@ -84,6 +85,46 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       ),
       409: errorResponse(
         'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), or the caller already has an offer on this project (BOXBUILD_QUOTE_EXISTS)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/projects/{projectId}/quotes/selection`,
+    tags: ['Box Build'],
+    summary:
+      "Forward one of the org's box build offers to the customer, or withdraw it (vendor, owner)",
+    description:
+      "`offerId` forwards that offer — or switches the org's forward to it; `null` withdraws. " +
+      'Only a complete offer can be forwarded: all eight categories saved (one saved at "0.00" ' +
+      "counts), otherwise 400 with `details.missing`. Forwarding sets the org's RFQ status to " +
+      '`submitted` and locks the offer against edits; withdrawing sets it back to `pending` and ' +
+      'unlocks it. Once the customer has accepted the forward it can be neither switched nor ' +
+      "withdrawn. Returns the org's quote list, as GET does.",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: vendorProjectParams,
+      body: jsonBody(setBoxBuildForwardedOfferSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        "The org's offers and its forwarded pick after the change",
+        boxbuildQuoteListSchema,
+      ),
+      400: errorResponse(
+        'Invalid project id, the body failed validation, or the offer has categories not priced yet (BOXBUILD_QUOTE_INCOMPLETE, with details.missing)',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not an owner of this vendor org, or the project is no longer shared with it (RFQ_ACCESS_REVOKED)',
+      ),
+      404: errorResponse(
+        'Project not shared or not a box build, or offer not found on this project for this org (BOXBUILD_QUOTE_NOT_FOUND)',
+      ),
+      409: errorResponse(
+        "The customer has accepted the org's forward (BOXBUILD_QUOTE_ACCEPTED_LOCKED)",
       ),
       default: errorResponse('Unexpected error'),
     },

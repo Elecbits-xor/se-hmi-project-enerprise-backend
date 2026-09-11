@@ -1,9 +1,13 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
-import type { BoxBuildLineKind, Role } from '../../shared/constants/constants.js';
+import {
+  BOX_BUILD_LINE_KINDS,
+  type BoxBuildLineKind,
+  type Role,
+} from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
-import { toBoxBuildQuoteOffer } from './boxbuild.quotes.dto.js';
+import { missingLineKinds, toBoxBuildQuoteOffer } from './boxbuild.quotes.dto.js';
 import { priceLine, priceSheet } from './boxbuild.quotes.pricing.js';
 import type {
   BoxBuildQuotesRepository,
@@ -14,6 +18,7 @@ import type {
   BoxBuildQuoteOffer,
   CreateBoxBuildQuoteOfferInput,
   SaveBoxBuildQuoteLineInput,
+  SetBoxBuildForwardedOfferInput,
   UpdateBoxBuildQuoteOfferInput,
 } from './boxbuild.quotes.schema.js';
 
@@ -123,6 +128,34 @@ export const createBoxBuildQuotesService = (deps: {
       throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
     }
     return toBoxBuildQuoteOffer(offer, lines);
+  };
+
+  /** The org's offers on a project with their lines, and its forwarded pick — what the list and
+   *  a forward return. Ungated: callers have already passed the RFQ gate. */
+  const loadOfferList = async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<BoxBuildQuoteList> => {
+    const [offers, selection] = await Promise.all([
+      repo.listOffersByOrg(projectId, vendorOrgId),
+      repo.findOrgSelectionByOrg(projectId, vendorOrgId),
+    ]);
+    // Scoped by the offers just read, which are already this (project, vendor org)'s own.
+    const lines = await repo.listLinesByOfferIds(offers.map((offer) => offer.id));
+
+    const linesByOffer = new Map<string, BoxBuildQuoteLineRow[]>();
+    for (const line of lines) {
+      const bucket = linesByOffer.get(line.offerId);
+      if (bucket) bucket.push(line);
+      else linesByOffer.set(line.offerId, [line]);
+    }
+
+    return {
+      offers: offers.map((offer) =>
+        toBoxBuildQuoteOffer(offer, linesByOffer.get(offer.id) ?? []),
+      ),
+      forwardedOfferId: selection?.selectedOfferId ?? null,
+    };
   };
 
   /**
@@ -267,6 +300,75 @@ export const createBoxBuildQuotesService = (deps: {
   };
 
   /**
+   * Forward one of the org's offers to the customer, switch the forward to another, or withdraw
+   * it (`offerId: null`). An owner's decision — the route admits owners only.
+   *
+   * A box build is accepted as one sheet from one vendor, so only a complete offer can go: all
+   * eight categories saved, a category saved at nothing counting as saved. Forwarding is the org
+   * submitting its quote, so its RFQ status moves to `submitted` and the offer locks against
+   * edits; withdrawing moves the status back to `pending` and unlocks it. Once the customer has
+   * accepted the org's forward, it can be neither switched nor withdrawn.
+   *
+   * Returns the org's quote list, as GET does: a forward changes which offer the whole list
+   * shows as forwarded, not one offer.
+   */
+  const setForwardedOfferAsVendor = async (
+    ctx: { vendorOrgId: string; projectId: string; membershipId: string },
+    input: SetBoxBuildForwardedOfferInput,
+  ): Promise<BoxBuildQuoteList> => {
+    const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    const result = await repo.setForwardedOffer(
+      {
+        projectId: project.id,
+        customerOrgId: project.orgId,
+        quotedByOrgId: ctx.vendorOrgId,
+        membershipId: ctx.membershipId,
+        offerId: input.offerId,
+        recipientStatus: input.offerId === null ? 'pending' : 'submitted',
+      },
+      {
+        assertChangeable: ({ accepted }) => {
+          if (accepted) {
+            throw createError(
+              409,
+              'The customer has accepted this quote; it cannot be switched or withdrawn',
+              { code: 'BOXBUILD_QUOTE_ACCEPTED_LOCKED' },
+            );
+          }
+        },
+        assertForwardable: (savedLineKinds) => {
+          const missing = missingLineKinds(savedLineKinds);
+          if (missing.length > 0) {
+            // `details.missing` rides on the http-error, as submit-requirements does, so the
+            // client can point at the rows without parsing the sentence.
+            throw createError(
+              400,
+              `Cannot forward — ${missing.length} of ${BOX_BUILD_LINE_KINDS.length} categories not priced yet: ${missing.join(', ')}`,
+              { code: 'BOXBUILD_QUOTE_INCOMPLETE', details: { missing } },
+            );
+          }
+        },
+      },
+    );
+    if (!result) {
+      throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
+    }
+
+    log.info(
+      {
+        projectId: project.id,
+        vendorOrgId: ctx.vendorOrgId,
+        offerId: input.offerId,
+        previousOfferId: result.previousOfferId,
+      },
+      input.offerId === null ? 'box build offer withdrawn' : 'box build offer forwarded',
+    );
+
+    return loadOfferList(project.id, ctx.vendorOrgId);
+  };
+
+  /**
    * The vendor org's own offers on a project — every team member's plus the owner's, never
    * another org's — each with its saved categories and the ones still missing, and which offer
    * is currently forwarded. Any vendor member of the org may read it; the owner uses it to pick
@@ -277,33 +379,14 @@ export const createBoxBuildQuotesService = (deps: {
     projectId: string;
   }): Promise<BoxBuildQuoteList> => {
     await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
-
-    const [offers, selection] = await Promise.all([
-      repo.listOffersByOrg(ctx.projectId, ctx.vendorOrgId),
-      repo.findOrgSelectionByOrg(ctx.projectId, ctx.vendorOrgId),
-    ]);
-    // Scoped by the offers just read, which are already this (project, vendor org)'s own.
-    const lines = await repo.listLinesByOfferIds(offers.map((offer) => offer.id));
-
-    const linesByOffer = new Map<string, BoxBuildQuoteLineRow[]>();
-    for (const line of lines) {
-      const bucket = linesByOffer.get(line.offerId);
-      if (bucket) bucket.push(line);
-      else linesByOffer.set(line.offerId, [line]);
-    }
-
-    return {
-      offers: offers.map((offer) =>
-        toBoxBuildQuoteOffer(offer, linesByOffer.get(offer.id) ?? []),
-      ),
-      forwardedOfferId: selection?.selectedOfferId ?? null,
-    };
+    return loadOfferList(ctx.projectId, ctx.vendorOrgId);
   };
 
   return {
     createOfferAsVendor,
     updateOfferAsVendor,
     saveLineAsVendor,
+    setForwardedOfferAsVendor,
     listOffersAsVendor,
   };
 };

@@ -11,6 +11,7 @@ import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js'
 import type {
   CreateBoxBuildQuoteOfferInput,
   SaveBoxBuildQuoteLineInput,
+  SetBoxBuildForwardedOfferInput,
   UpdateBoxBuildQuoteOfferInput,
 } from './boxbuild.quotes.schema.js';
 import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
@@ -51,6 +52,27 @@ export const boxbuildQuotesController = {
     );
 
     res.status(201).json(offer);
+  },
+
+  /** Forward one of the org's offers to the customer, or withdraw it (`offerId: null`). Owners
+   *  only — enforced on the route. */
+  setForwardedOfferAsVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No vendor membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: SetBoxBuildForwardedOfferInput = req.body;
+    res.json(
+      await service(req).setForwardedOfferAsVendor(
+        {
+          vendorOrgId: req.membership.orgId,
+          projectId,
+          membershipId: req.membership.membershipId,
+        },
+        data,
+      ),
+    );
   },
 
   /** Edit an offer's header. The service allows only the offer's author or an org owner. */

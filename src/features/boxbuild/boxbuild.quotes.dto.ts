@@ -20,6 +20,15 @@ const SHEET_ORDER = new Map(
   BOX_BUILD_LINE_KINDS.map((kind, index) => [kind, index] as const),
 );
 
+/** The categories not saved yet, in sheet order. One definition for what the offer shows as
+ *  missing and what forwarding refuses on, so the two can never disagree. */
+export const missingLineKinds = (
+  savedKinds: Iterable<BoxBuildLineKind>,
+): BoxBuildLineKind[] => {
+  const saved = new Set(savedKinds);
+  return BOX_BUILD_LINE_KINDS.filter((kind) => !saved.has(kind));
+};
+
 export const toBoxBuildQuoteLine = (l: BoxBuildQuoteLineRow): BoxBuildQuoteLine => ({
   id: l.id,
   lineKind: l.lineKind,
@@ -39,7 +48,6 @@ export const toBoxBuildQuoteOffer = (
   o: BoxBuildQuoteOfferWithMemberRow,
   lines: BoxBuildQuoteLineRow[],
 ): BoxBuildQuoteOffer => {
-  const saved = new Set<BoxBuildLineKind>(lines.map((line) => line.lineKind));
   const inSheetOrder = [...lines].sort(
     (a, b) => (SHEET_ORDER.get(a.lineKind) ?? 0) - (SHEET_ORDER.get(b.lineKind) ?? 0),
   );
@@ -61,7 +69,7 @@ export const toBoxBuildQuoteOffer = (
     totalAmount: o.totalAmount,
     note: o.note,
     lines: inSheetOrder.map(toBoxBuildQuoteLine),
-    missingLineKinds: BOX_BUILD_LINE_KINDS.filter((kind) => !saved.has(kind)),
+    missingLineKinds: missingLineKinds(lines.map((line) => line.lineKind)),
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
   };

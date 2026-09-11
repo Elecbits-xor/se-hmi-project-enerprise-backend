@@ -186,3 +186,18 @@ export const boxbuildQuoteListSchema = z
   .openapi('BoxBuildQuoteList');
 
 export type BoxBuildQuoteList = z.infer<typeof boxbuildQuoteListSchema>;
+
+/**
+ * Forward one of the org's offers to the customer, or withdraw it. A uuid forwards that offer —
+ * or switches the org's forward to it — and needs all eight categories saved; `null` withdraws
+ * whatever is forwarded. Required either way, so a withdraw is always said out loud rather than
+ * inferred from a missing field.
+ */
+export const setBoxBuildForwardedOfferSchema = z
+  .object({ offerId: z.string().uuid().nullable() })
+  .strict()
+  .openapi('SetBoxBuildForwardedOffer');
+
+export type SetBoxBuildForwardedOfferInput = z.infer<
+  typeof setBoxBuildForwardedOfferSchema
+>;

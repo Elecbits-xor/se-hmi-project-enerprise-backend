@@ -15,6 +15,7 @@ import {
   type QuoteCostLine,
 } from '../../db/schema/index.js';
 import type { BoxBuildLineKind } from '../../shared/constants/constants.js';
+import { setRecipientStatusTx } from '../rfq/rfq.repository.js';
 
 /** An offer row with the quoting org's name and the author's name (via membership -> user).
  *  `memberName` is null when the author's membership is gone or their name is unset. */
@@ -88,6 +89,33 @@ export interface SheetTotals {
 export interface OfferEditRules {
   assertEditable: (state: LockedOfferState) => void;
   priceSheet: (lineTotals: string[], taxRateBps: number) => SheetTotals;
+}
+
+/** A forward (`offerId` set) or a withdraw (`offerId` null) of the org's pick on a project, with
+ *  the RFQ status the service decided it means. */
+export interface BoxBuildForwardValues {
+  projectId: string;
+  customerOrgId: string;
+  quotedByOrgId: string;
+  membershipId: string;
+  offerId: string | null;
+  recipientStatus: 'submitted' | 'pending';
+}
+
+/** Where the org's forward stands once the sheet is locked. */
+export interface LockedForwardState {
+  forwardedOfferId: string | null;
+  accepted: boolean;
+}
+
+/**
+ * The service's rules for a forward or withdraw, applied under the sheet's row lock:
+ * `assertChangeable` decides whether the org's pick may move at all, and `assertForwardable`
+ * whether the offer being forwarded is complete. Either may throw, which rolls the change back.
+ */
+export interface ForwardRules {
+  assertChangeable: (state: LockedForwardState) => void;
+  assertForwardable: (savedLineKinds: BoxBuildLineKind[]) => void;
 }
 
 /** Offers joined to the quoting org's name and the author's name — the shape both the list and
@@ -423,6 +451,130 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
       .limit(1);
     return rows[0];
   },
+
+  /**
+   * Point the org's forward at `offerId`, or clear it with null, and move the org's RFQ status to
+   * match — one transaction, so a forward never lands with the recipient still reading pending,
+   * or the reverse.
+   *
+   * Locks the quote SHEET first, then, when forwarding, the OFFER. The sheet lock serialises two
+   * owners forwarding at once and, once the customer can accept, a forward with an accept. The
+   * offer lock is the one every edit takes (`lockOffer`): an edit in flight finishes before the
+   * forward reads the saved categories, and an edit arriving after it sees the offer forwarded
+   * and is refused. Always sheet then offer, and no edit locks the sheet, so the two paths cannot
+   * deadlock.
+   *
+   * Returns the offer forwarded before (null if none), or undefined when `offerId` is not this
+   * org's offer on this project. A withdraw with nothing forwarded writes no selection row but
+   * still sets the RFQ status back, which keeps the call idempotent.
+   */
+  setForwardedOffer: async (
+    values: BoxBuildForwardValues,
+    rules: ForwardRules,
+  ): Promise<{ previousOfferId: string | null } | undefined> =>
+    db.transaction(async (tx) => {
+      const [sheet] = await tx.orm
+        .select({
+          id: boxbuildQuotes.id,
+          acceptedOrgSelectionId: boxbuildQuotes.acceptedOrgSelectionId,
+        })
+        .from(boxbuildQuotes)
+        .where(
+          and(
+            eq(boxbuildQuotes.projectId, values.projectId),
+            eq(boxbuildQuotes.orgId, values.customerOrgId),
+          ),
+        )
+        .for('update');
+
+      // No sheet: nobody has ever created an offer here, so there is nothing to forward and
+      // nothing to withdraw.
+      if (!sheet) {
+        if (values.offerId !== null) return undefined;
+        await setRecipientStatusTx(
+          tx,
+          values.projectId,
+          values.quotedByOrgId,
+          values.recipientStatus,
+        );
+        return { previousOfferId: null };
+      }
+
+      const [selection] = await tx.orm
+        .select({
+          id: boxbuildQuoteOrgSelections.id,
+          selectedOfferId: boxbuildQuoteOrgSelections.selectedOfferId,
+        })
+        .from(boxbuildQuoteOrgSelections)
+        .where(
+          and(
+            eq(boxbuildQuoteOrgSelections.boxbuildQuoteId, sheet.id),
+            eq(boxbuildQuoteOrgSelections.quotedByOrgId, values.quotedByOrgId),
+          ),
+        )
+        .limit(1);
+      const previousOfferId = selection?.selectedOfferId ?? null;
+      rules.assertChangeable({
+        forwardedOfferId: previousOfferId,
+        accepted:
+          selection !== undefined && sheet.acceptedOrgSelectionId === selection.id,
+      });
+
+      if (values.offerId !== null) {
+        const [offer] = await tx.orm
+          .select({ id: boxbuildQuoteOffers.id })
+          .from(boxbuildQuoteOffers)
+          .where(
+            and(
+              eq(boxbuildQuoteOffers.id, values.offerId),
+              eq(boxbuildQuoteOffers.boxbuildQuoteId, sheet.id),
+              eq(boxbuildQuoteOffers.quotedByOrgId, values.quotedByOrgId),
+            ),
+          )
+          .for('update');
+        if (!offer) return undefined;
+
+        const saved = await tx.orm
+          .select({ lineKind: boxbuildQuoteLines.lineKind })
+          .from(boxbuildQuoteLines)
+          .where(eq(boxbuildQuoteLines.offerId, offer.id));
+        rules.assertForwardable(saved.map((row) => row.lineKind));
+      }
+
+      // `uq_boxbuild_quote_org_selection` keeps one pick per org, so switching the forward
+      // repoints that row rather than adding a second.
+      if (values.offerId !== null || selection) {
+        await tx.orm
+          .insert(boxbuildQuoteOrgSelections)
+          .values({
+            boxbuildQuoteId: sheet.id,
+            projectId: values.projectId,
+            orgId: values.customerOrgId,
+            quotedByOrgId: values.quotedByOrgId,
+            selectedByMembershipId: values.membershipId,
+            selectedOfferId: values.offerId,
+          })
+          .onConflictDoUpdate({
+            target: [
+              boxbuildQuoteOrgSelections.boxbuildQuoteId,
+              boxbuildQuoteOrgSelections.quotedByOrgId,
+            ],
+            set: {
+              selectedOfferId: values.offerId,
+              selectedByMembershipId: values.membershipId,
+              updatedAt: new Date(),
+            },
+          });
+      }
+
+      await setRecipientStatusTx(
+        tx,
+        values.projectId,
+        values.quotedByOrgId,
+        values.recipientStatus,
+      );
+      return { previousOfferId };
+    }),
 });
 
 export type BoxBuildQuotesRepository = ReturnType<typeof createBoxBuildQuotesRepository>;
