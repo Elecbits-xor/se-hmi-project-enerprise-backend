@@ -797,6 +797,64 @@ own. **No `audit_log` row is written, and none should be.** Creating a table som
 dropped, in order to satisfy a rule that outlived it, would be the wrong direction — CLAUDE.md's
 wording is the thing that is out of date, and correcting it is the maintainer's call.
 
+### D22 — Gaps carried forward from the pre-push review. **Open — none block the vendor side.**
+
+An independent review of the twelve-commit branch before it was pushed. It confirmed the two things
+that carried the most risk — the §5.7 allocation ceiling is correct and the three writers share one
+lock order with no cycle — and found four peripheral defects, which were fixed in the same branch:
+`shipTo: {}` wrote an all-null address (every field was optional, and `toStoredAddress({})` returned
+a *truthy* object of ten nulls, beating V3's fallback and clearing what V6 refuses to clear);
+`PACKAGES_REQUIRED` was defeated by `{}` for the same truthiness reason; `INVALID_SHIPMENT_TRANSITION`
+shipped without its documented `details: { from, to }`; and the transition patch was typed
+`Record<string, unknown>`, which silently disabled Drizzle's column checking in the one file that
+writes seven status and timestamp columns.
+
+**What was NOT fixed, and why.** Each of these needs a decision rather than an edit.
+
+**1. `coverageShortfall` is not the gate's shortfall for the consignment you are looking at.**
+`getShipment` derives it from `dispatchedQty` — consignments already `dispatched`/`delivered`/
+`received` — while the §7.1 gate compares against *already dispatched **plus this one***. So under
+`before_dispatch` a `ready_to_dispatch` consignment can report `coverageShortfall: 0` and offer
+`dispatch` in `allowedActions`, and the server then refuses it with `SHIPMENT_NOT_COVERED`. That is
+the exact failure the server-sent action list exists to prevent, and `shipmentDetailSchema` claims
+this field is "the GATE's shortfall, not raw arithmetic". **Inert today** — D3 makes `on_delivery`
+the default and nothing sets `before_dispatch` — which is why it was recorded rather than rushed.
+The fix is for the read and the gate to call one shared function, the same argument that produced
+`LIVE_ALLOCATION_FILTER`. It should land with, or before, the first `before_dispatch` order.
+
+**2. The published `dispatchedValue` includes replacements; the gate excludes them.** Deliberate on
+the gate's side (D9 — a replacement is not a second sale), but it means the two figures diverge the
+moment anything is re-shipped. Inert until T12b writes the first `replacement_of_shipment_item_id`.
+
+**3. The customer action list advertises `receive` and `report_issue` before C7 and C8 exist.**
+`vendorActions` is rigorous about never naming an unbuilt action; `customerActions` is not. Either
+gate them the way the vendor list is gated, or accept that the customer column is a forward
+declaration — but the two sides should not follow different rules. Resolves itself when C7/C8 land,
+which is the next work.
+
+**4. The coverage gate compares tax-exclusive goods against tax-inclusive money.** It sums
+`quantity × unit_amount` (frozen, pre-discount, pre-tax) and compares to `amount_paid`, which is
+money received against a tax-inclusive `total_amount`. §7.1.3 defines the figure exactly that way,
+so the code follows the contract — but §7.1.4's stated intent, "pay 25%, ship 25%", is not what the
+formula delivers: at 18% GST, paying 30% releases roughly 35% of the goods by taxable value, and the
+vendor carries the gap. `order_items.taxable_amount` / `line_total` are available if the other basis
+is wanted. **This is a commercial decision, not a bug** — worth settling with finance alongside D6.
+
+**5. Smaller, all defensive rather than live.** The dispatch gates read `order?.heldAt` and
+`order?.releaseRule`, so a missing order row would fail *open* — unreachable behind a RESTRICT FK
+and a prior inner join, but the wrong default for a gate (`createShipment` fails closed on the same
+input). The transition path never re-checks the order's lifecycle, so a consignment on a `cancelled`
+order could still be dispatched — no endpoint cancels an order yet. `occurredAt` is caller-supplied
+and unbounded, so a future-dated dispatch pins that consignment's `lastEvent` until the date passes;
+backdating is the documented purpose, so only the future direction is suspect. And shipment-number
+allocation holds one platform-global `number_sequences` row per financial year to COMMIT, which
+serializes concurrent creates across every org — correct and gap-free, but a throughput ceiling.
+
+**Also worth knowing:** nothing writes `shipments.status = 'received'` until C7, so the `received`
+and `partially_received` rungs of D20, the `received` count on C1/V1, and every `acceptedQty` /
+`rejectedQty` aggregate are permanently zero for now. That is expected, not a fault — but a
+dashboard built today will show zeros in those columns.
+
 ### D17 — A shipment may go to another state; order tax stays frozen. **Decided, with a known risk.**
 
 `ship_to` may name any address, including one in a different state from the order's

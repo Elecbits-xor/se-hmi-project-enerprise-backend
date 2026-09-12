@@ -19,6 +19,7 @@ import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
   canTransition,
   isShipmentEditable,
+  SHIPMENT_TRANSITION_TARGET,
   type ShipmentTransitionAction,
 } from './orders.schema.js';
 import { financialYear } from './orders.util.js';
@@ -373,7 +374,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
 
       // Only the keys the caller actually sent. Spreading the whole input would write `undefined`
       // over columns nobody mentioned, turning "leave it alone" into "clear it".
-      const patch: Record<string, unknown> = { updatedAt: new Date() };
+      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: new Date() };
       if (input.shipToSnapshot !== undefined) patch.shipToSnapshot = input.shipToSnapshot;
       if (input.shipFromSnapshot !== undefined)
         patch.shipFromSnapshot = input.shipFromSnapshot;
@@ -447,13 +448,24 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       if (!canTransition(input.action, shipment.status)) {
         throw createError(
           409,
-          `A ${shipment.status} consignment cannot be ${TRANSITION_PAST[input.action]}`,
-          { code: 'INVALID_SHIPMENT_TRANSITION' },
+          `A ${shipment.status} consignment cannot accept the '${input.action}' action`,
+          {
+            code: 'INVALID_SHIPMENT_TRANSITION',
+            details: {
+              from: shipment.status,
+              to: SHIPMENT_TRANSITION_TARGET[input.action],
+            },
+          },
         );
       }
 
       const at = input.occurredAt ? new Date(input.occurredAt) : new Date();
-      const patch: Record<string, unknown> = { updatedAt: new Date() };
+      // Typed against the TABLE, not `Record<string, unknown>`. A bare index signature has no
+      // properties in common with Drizzle's update source, so it type-checks against nothing —
+      // a mistyped column name or a stale enum value would compile and then fail at runtime. This
+      // is the one place that writes seven status and timestamp columns across five actions, so it
+      // is the last place to give that up. Same shape `payment.order.repository` uses.
+      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: new Date() };
 
       switch (input.action) {
         case 'ready': {
@@ -461,13 +473,15 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           // result, not on the body. A consignment marked ready with no packing list is one the
           // carrier cannot be handed.
           const packages = input.packages ?? shipment.packages;
-          if (!packages) {
+          // Tests for CONTENT, not presence. Every field of the packing list is optional, so `{}`
+          // and `{"boxes":[]}` both validate and are both truthy — a bare `if (!packages)` would
+          // wave through a packing list that says nothing, which is exactly the state this check
+          // exists to prevent: one the carrier cannot be handed.
+          if (!describesPackaging(packages)) {
             throw createError(
               400,
-              'A packing list is required before a consignment is ready',
-              {
-                code: 'PACKAGES_REQUIRED',
-              },
+              'A packing list with a box count or at least one box is required before a consignment is ready',
+              { code: 'PACKAGES_REQUIRED' },
             );
           }
           patch.status = 'ready_to_dispatch';
@@ -604,6 +618,20 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       await recomputeFulfilment(tx, input.orderId);
     }),
 });
+
+/**
+ * Does this packing list actually say anything? A box count, or at least one box.
+ *
+ * `shipmentPackagesInputSchema` makes every field optional — deliberately, so an edit can set the
+ * weight before the dimensions are known — which means presence and content are different
+ * questions, and `ready` cares about the second one.
+ */
+const describesPackaging = (packages: unknown): boolean => {
+  if (!packages || typeof packages !== 'object' || Array.isArray(packages)) return false;
+  const p = packages as { count?: unknown; boxes?: unknown };
+  if (typeof p.count === 'number' && p.count > 0) return true;
+  return Array.isArray(p.boxes) && p.boxes.length > 0;
+};
 
 /** The event code and past participle for each action — one map, so the timeline's vocabulary and
  *  the error messages cannot drift apart. */

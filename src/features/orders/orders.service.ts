@@ -15,6 +15,7 @@ import {
   canTransition,
   isShipmentEditable,
   SHIPMENT_TRANSITION_ACTIONS,
+  SHIPMENT_TRANSITION_TARGET,
   type CreateShipmentInput,
   type ListOrdersQuery,
   type OrderFulfilmentDetail,
@@ -366,7 +367,13 @@ export const createOrdersService = (deps: {
       throw createError(
         409,
         `A ${existing.status} consignment cannot accept the '${input.action}' action`,
-        { code: 'INVALID_SHIPMENT_TRANSITION' },
+        {
+          code: 'INVALID_SHIPMENT_TRANSITION',
+          details: {
+            from: existing.status,
+            to: SHIPMENT_TRANSITION_TARGET[input.action],
+          },
+        },
       );
     }
 

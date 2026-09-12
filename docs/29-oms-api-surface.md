@@ -1133,5 +1133,8 @@ every entry is one the server will accept.
 | 5 | ~~Does receive always post to inventory~~ — **Decided (docs/28 D18): always.** `addToInventory` dropped | — |
 | 6 | Notifications on dispatch / exception / delivery (email, in-app) | The `dispatch` transition, §12.6, C8 |
 | 7 | Tax invoice per shipment (D1, Phase 5) — attached by V14 or generated | V14 `tax_invoice`, C5 `documents` |
+| 8 | **`coverageShortfall` does not include the consignment you are reading** (docs/28 D22.1). It counts only what has already dispatched, while the gate counts that *plus this one* — so under `before_dispatch` a `ready_to_dispatch` consignment can show `0` and still be refused `SHIPMENT_NOT_COVERED`. Inert while `on_delivery` is the default | C5 / V5 `orderPayment`, and `dispatch` in `allowedActions` |
+| 9 | **The customer action list names `receive` and `report_issue` before C7 and C8 exist** (docs/28 D22.3). The vendor list never names an unbuilt action; the customer list does. Resolves when C7/C8 land | C5 `allowedActions`, §12.7 |
+| 10 | **The coverage gate compares pre-tax goods value against tax-inclusive money** (docs/28 D22.4). §7.1.3 defines it this way, but "pay 25%, ship 25%" is not what it delivers at 18% GST. A commercial decision, to settle with D6 | The `dispatch` transition's `SHIPMENT_NOT_COVERED` |
 
 ---

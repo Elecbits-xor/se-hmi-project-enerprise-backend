@@ -432,7 +432,13 @@ export const shipmentAddressInputSchema = z
   .object({
     name: z.string().trim().min(1).max(200).nullish(),
     company: z.string().trim().min(1).max(200).nullish(),
-    line1: z.string().trim().min(1).max(300).nullish(),
+    // REQUIRED, alone among these, and it is what stops `{}` being a valid address. Every field
+    // being optional made `toStoredAddress({})` return ten nulls — a truthy object — which then
+    // (a) beat V3's `?? orders.shipping_snapshot` fallback, making `SHIP_TO_REQUIRED` unreachable,
+    // and (b) let a V6 PATCH clear an address the schema deliberately made unclearable. The source
+    // `addresses` row has exactly one NOT NULL column, and this is it: an address without a first
+    // line is not an address.
+    line1: z.string().trim().min(1).max(300),
     line2: z.string().trim().min(1).max(300).nullish(),
     city: z.string().trim().min(1).max(120).nullish(),
     state: z.string().trim().min(1).max(120).nullish(),
@@ -573,6 +579,16 @@ export const SHIPMENT_TRANSITION_ACTIONS = [
 ] as const;
 
 export type ShipmentTransitionAction = (typeof SHIPMENT_TRANSITION_ACTIONS)[number];
+
+/** The status each action moves a consignment TO — the `to` half of the `details` an
+ *  `INVALID_SHIPMENT_TRANSITION` carries, so a client can say what it tried to do. */
+export const SHIPMENT_TRANSITION_TARGET = {
+  ready: 'ready_to_dispatch',
+  dispatch: 'dispatched',
+  deliver: 'delivered',
+  return: 'returned',
+  cancel: 'cancelled',
+} as const;
 
 /** Which statuses each action may be applied FROM. `return` and `deliver` share `dispatched`:
  *  a consignment in transit either arrives or comes back. */
