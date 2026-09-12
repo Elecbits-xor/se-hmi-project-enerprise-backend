@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
-  boolean,
   char,
   date,
   index,
@@ -207,14 +206,10 @@ export const orderItems = pgTable(
     // ceiling beside the allocations (Σ allocated + cancelled ≤ quantity), which is what lets an
     // order close while Σ shipped < Σ ordered without the arithmetic looking wrong.
     cancelledQuantity: integer('cancelled_quantity').notNull().default(0),
-    // Whether this line is GOODS or money (docs/28 D12). Shipments allocate against shippable
-    // lines only, so box build's eight priced categories — firmware, testing, tooling — are
-    // billed and never leave the building, while its finished-unit line does.
-    //
-    // Defaults false so a new contributor has to say a line ships; component sourcing backfills
-    // true (T3). Preferred over a `goods` value on `line_type`, which would conflate what is
-    // billed with what moves.
-    shippable: boolean('shippable').notNull().default(false),
+    // No `shippable` flag here on purpose (docs/28 D16). Every line an order carries today is
+    // goods — one per service, N for component sourcing — so a goods/money boolean would be a
+    // column that is always true. It arrives with the first line that is billed but never
+    // dispatched (freight, tooling, a testing fee), not before.
     unit: text('unit'), // unit of measure — pcs, kg, hours…
     unitAmount: bigint('unit_amount', { mode: 'number' }).notNull(), // frozen
     grossAmount: bigint('gross_amount', { mode: 'number' }).notNull(), // qty × unit, pre-discount

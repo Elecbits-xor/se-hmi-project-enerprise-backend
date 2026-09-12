@@ -372,7 +372,7 @@ where the line's quantity is a countable physical thing. Today it is, for exactl
 | **Component sourcing** | **One line per MPN** (per accepted offer): `name` = MPN, `description` = the part description, `tax_code` = HSN, `quantity` = the ordered quantity, `unit` = `NoS`, `unit_amount` = per-unit price in paise (FX-converted), `ref_type` = `bom_quote_offer`, `ref_id` = the offer, `metadata` = source, packaging, original currency and price, FX rate | **Yes.** Ten MPNs are ten lines, each with a real count |
 | **PCB fabrication** | **One placeholder line**: `ref_type` = `fab_project`, `name` = the project, `quantity: 20` hardcoded, `unit_amount` = `DUMMY_FAB_AMOUNT` | Not until the line carries **boards** |
 | **PCB assembly** | The same placeholder shape, `ref_type` = `assembly_project` | Not until the line carries **assembled boards** |
-| **Box build** | **Nothing.** `boxbuild` is not in `SERVICE_TYPES`, and `CHECKOUT_CONTRIBUTORS` is total over that type, so no box build order can exist yet | Needs its checkout first (D12) |
+| **Box build** | **One line** (`boxbuild.checkout.ts`, since `main`): `ref_type` = `boxbuild_project`, `name` = the project, `quantity` = `total_units`, `unit_amount` = the accepted offer's total ÷ units, `metadata` = boards count, total units, accepted offer id | **Yes** — `quantity` is finished units, a countable physical thing |
 
 How many lines each contributor emits — and how many of them can ship — is D14.
 
@@ -619,13 +619,13 @@ can be allocated to a shipment; money-only lines (firmware programming, testing 
 tooling, freight) are billed and never leave the building. Shipments allocate against goods lines
 only, and §5.7's invariant sums only those.
 
-**Mechanism:** `order_items.shippable`, a boolean each checkout contributor sets — box build marks
-its finished-unit line true and its eight priced categories false (`BOX_BUILD_LINE_KINDS`:
-`component_procurement`, `pcb_fabrication`, `pcb_assembly`, `firmware_programming`,
-`enclosure_manufacturing`, `product_assembly`, `testing_validation`, `packaging_logistics` — none
-of them is the finished unit, so the goods line is a ninth: D14). Preferred over adding a `goods`
-value to `line_type`, which would conflate what is billed with what moves, and would need an enum
-migration for a fact the contributor already knows.
+**Mechanism: none yet, deliberately (D16).** The plan was `order_items.shippable`, a boolean each
+contributor sets on its goods lines — preferred over a `goods` value on `line_type`, which would
+conflate what is billed with what moves. It is not added, because box build turned out to emit ONE
+line rather than one per priced category (D14), so the eight `BOX_BUILD_LINE_KINDS` never become
+order lines at all. With every service emitting exactly one goods line, and component sourcing
+emitting N of them, **every order line in v1 is goods** — the flag would be a column that is always
+true. D16 has the full argument and the trigger for revisiting it.
 
 **Left open:** serial numbers for assembled boards and finished units. v1 records them in
 `lot_number`; a `serial_numbers` jsonb on `shipment_items` is the obvious home if per-unit
@@ -649,7 +649,7 @@ age in months, and shows the raw string when it cannot. If age limits ever need 
 the backend, that is a derived `manufactured_on` date alongside the raw code, never a
 replacement for it.
 
-### D14 — One shippable line per order, for every service except component sourcing. **Decided.**
+### D14 — One goods line per order, for every service except component sourcing. **Decided.**
 
 `CheckoutContributor.buildItems` returns `Promise<OrderItemDraft[]>` — a plural contract — but only
 component sourcing actually uses the plural. Today both placeholder contributors return an array of
@@ -665,25 +665,46 @@ contributor that one day bills a job plus its tooling should not need a signatur
 
 **So, per service:**
 
-| Service | Lines emitted | Shippable lines |
+| Service | Lines emitted | Goods lines |
 |---|---|---|
 | Component sourcing | One per accepted MPN offer — **N** | **N** — the only service where goods lines are plural |
 | Fabrication | **1** | 1 (bare boards) |
 | Assembly | **1** | 1 (assembled boards) |
-| Box build | **9** — the eight priced categories (D12) plus the finished-unit line | **1** (finished units) |
+| Box build | **1** — the accepted offer's total on a single finished-unit line, `quantity = totalUnits`; the eight priced categories live in the quote and reach the order only as `metadata` | **1** (finished units) |
 
-Box build is the apparent exception that proves the rule: many billing lines, still exactly one
-thing that moves. **What bounds dispatch is the shippable count, not the line count.** For every
-service but component sourcing a shipment's `shipment_items` therefore has exactly **one row** —
-80,000 of 1,000,000 units — never nine rows mirroring the quote categories.
+So the rule is simply: **one line, and it is the goods line** — for every service but component
+sourcing, whose lines are plural because its MPNs are. A shipment's `shipment_items` therefore has
+exactly **one row** for fab, assembly and box build — 80,000 of 1,000,000 units — and never one row
+per quote category.
 
-**Open, and it belongs to whoever builds the box build checkout:** what the finished-unit line is
-priced at. The eight categories already sum to the order total, so the ninth cannot carry a price
-without double-counting. Either (a) it is a zero-amount delivery line — clean commercially, but a
-₹0 row on the tax invoice, and the e-way bill then understates the consignment value; or (b) the
-eight categories collapse into the goods line's `unit_amount` on the invoice render while staying
-separate on the order. Not decided here because it is an invoice-shape question (D1, PHASE 2), not
-a dispatch one — but the shipment side works either way, since allocation only reads `quantity`.
+**Settled by the implementation, not by this doc.** `boxbuild.checkout.ts` (on `main`) takes the
+accepted offer's total, divides it by `total_units` for `unit_amount`, and carries the category
+breakdown in `metadata`. There is therefore no second line to price and no double-counting to
+avoid — the question of what a "ninth line" would cost never arises, because there is no ninth
+line. What the tax invoice shows per category is an invoice-shape question (D1, Phase 5); dispatch
+is unaffected, since allocation only reads `quantity`.
+
+### D16 — `order_items.shippable` is not added. **Decided: defer.**
+
+The column D12 proposed as the goods/money separator is dropped from this migration set, and no
+contributor sets it.
+
+**Why it stopped earning its place.** D12 assumed box build would emit nine lines — eight priced
+categories plus a finished-unit line — so something had to say which of them ships. Main's
+`boxbuild.checkout.ts` emits one line, with the categories folded into `metadata`. Every service
+now emits exactly one goods line (D14), and component sourcing emits N, all of them goods. **Every
+order line in v1 is therefore goods**, and the flag would be a column that is always true — a
+distinction the schema claims to track while tracking nothing.
+
+**What it would still have guarded:** the fab and assembly placeholder lines (`quantity: 20`, a
+dummy amount), which a shipment should never allocate against. That risk is real but not yet
+reachable — neither service can ship in parts until §13.0 H gives it a real line, and dispatch is
+not opened for them before that.
+
+**When to revisit.** The first order line that is billed but never dispatched — freight, tooling, a
+testing fee — or fab/assembly going live while still on placeholders. It is then a `NOT NULL
+DEFAULT false` boolean plus a backfill: a small migration, and a much smaller cost than a column
+nothing reads teaching everyone to ignore it.
 
 ### D15 — `shipment_documents` is deferred to the next phase. **Decided.**
 
@@ -817,7 +838,7 @@ ordered task list. Verified against the schema on `main` at `4612818`.
 | E | `ship_to` in another state changes the place of supply, but order tax is frozen at checkout. v1: refuse a different state, or re-tax per shipment | T5, T10 |
 | F | ~~Does a `closed` order free the slot~~ — **Decided (D10): no.** One live order per vendor per project, as PO/PI; the index predicate is untouched | — |
 | G | Who may receive (C7) — any member or a role — and whether receiving always posts to inventory | T12 |
-| H | Assembly and fab emit one placeholder line (`quantity: 20`, `unit: 'NoS'`), and box build has no checkout at all — it is not in `SERVICE_TYPES`. Each needs a real goods line (boards, or `totalUnits` for box build, D12) before its orders can ship in parts. The array stays length one for fab and assembly — only the quantity and amount become real (D14) | after v1 |
+| H | **Narrowed to fab and assembly.** Both still emit a placeholder line (`quantity: 20`, `unit: 'NoS'`, a dummy amount), so neither can ship in parts until the line carries real boards. With no `shippable` flag (D16), nothing in the schema stops a shipment being allocated against that placeholder — dispatch simply is not opened for those two services until their lines are real. **Box build is done** — its checkout landed on `main` with `quantity = total_units` and a real amount (D12, D14). The array stays length one in every case | after v1 |
 | I | ~~Closing on inspection or delivery~~ — **Decided: inspection.** The fulfilment axis gains `partially_received` and `received` | — |
 | J | ~~`closed_reason` and hold columns~~ — **Decided: add both** — `closed_reason` (`completed · short_closed · superseded`), `held_at`, `hold_reason` | — |
 
@@ -865,7 +886,7 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 |---|---|---|
 | T1 | Settle §13.0 A–G (H can wait) | Recorded in this doc as decisions |
 | T2 | Migration: new enums + `orders` split columns + §3.1 backfill + index swap | Generated SQL reviewed; backfill verified on a rolled-back copy; **not applied** |
-| T3 | Migration: `order_items.cancelled_quantity` + `shippable` (D12) + `unique (id, order_id)`; `number_sequences` kind `shipment` | Same, in the same migration set as T2. `order_installments` is untouched (D11); component sourcing backfills `shippable = true` |
+| T3 | Migration: `order_items.cancelled_quantity` + `unique (id, order_id)`; `number_sequences` kind `shipment` | Same, in the same migration set as T2. `order_installments` is untouched (D11); no `shippable` column and so no backfill for it (D16) |
 | T4 | Migration: `shipments`, `shipment_items`, `shipment_events` | Same; the three tables reviewed against §13.2. `shipment_documents` is deliberately not here (D15) |
 | T5 | Read paths: vendor orders (V1, V2) and customer orders (C1, C2) with the derived per-line quantities | Endpoints + docs; quantities match a hand-checked order |
 | T6 | Create a shipment with allocation under the §5.7 lock (V3) | Over-allocation refused; two concurrent creates cannot over-allocate |
