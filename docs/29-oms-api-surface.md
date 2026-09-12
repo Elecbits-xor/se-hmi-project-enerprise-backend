@@ -1,0 +1,729 @@
+# 29 — OMS API surface
+
+**Split out of** `docs/28-oms-dispatch-plan.md`, which holds the plan, the schema and the
+decisions (D1–D14). This file holds only the wire contracts: the endpoints, their request and
+response shapes, and the worked examples that go with them.
+
+**Why the sections start at 12.** The numbering is inherited from `docs/28` on purpose. Every
+`§12.x` reference in that document — and in the schema comments — keeps pointing at the same
+thing it always did, and the examples below stay verifiable against the same anchors. Renumbering
+to §1–§8 would have bought tidiness at the cost of rotting a dozen live references.
+
+Section 13 (the build checklist) stays in `docs/28`.
+
+---
+
+## 12. API surface — the flow before implementation
+
+**Status:** design only. Nothing below exists. Shapes may change during Phase 1 schema work;
+this section is what the frontend and backend agree on first.
+
+### 12.1 Conventions
+
+| Topic | Rule |
+|---|---|
+| Base paths | Vendor `/api/v1/vendor/orgs/{orgId}` — `{orgId}` is the **seller** (`orders.seller_org_id`). Customer `/api/v1/customer/orgs/{orgId}` — `{orgId}` is the **buyer** (`orders.org_id`). A shipment is reachable only by those two orgs. |
+| Order reads are new | Today the only order view is `GET /customer/orgs/{orgId}/payments/project/{projectId}` (per-vendor order summaries + receipts). Vendors have no order read at all. |
+| Transitions | One `POST` action path per transition (`/ready`, `/dispatch`, `/deliver`, …), as PO/PI does (`/po-response`, `/pi`). Each has its own body and gate, locks the shipment row, and writes its `shipment_events` row and the recomputed `orders.fulfilment_status` in the same transaction. A wrong-state call is `409 INVALID_SHIPMENT_TRANSITION` with `details: { from, to }`. |
+| Two statuses | `status` is the **lifecycle** (docs/28 §6) — who may act next. `trackingStatus` is the **latest carrier milestone** (§12.3) — where the box is. A `dispatched` shipment moves through `picked_up → in_transit → out_for_delivery` without its lifecycle changing. |
+| Money | Integer **paise**, as on `orders` and `order_items`. `currency` alongside. |
+| Quantities | Integers, in the order line's `unit`. |
+| Time | ISO 8601 UTC strings. |
+| Lists | `{ <things>: [...], pagination: { total, limit, offset } }`, `limit` ≤ 100. |
+| Errors | The shared envelope `{ error: { message, code, details? }, requestId }`. |
+| Allowed actions | Every shipment and order response carries `allowedActions` for the **caller's** side, so the UI renders buttons from the server rather than re-deriving the state machine. |
+| Files | **Next phase (docs/28 D15).** The design: uploaded through the existing upload route, then attached (V14), and downloaded through the existing documents detail route, which the attach shares to the buyer (`document_shares`). In v1 there is no `shipment_documents` table, so `documents` comes back empty and files reach the customer as ordinary project document shares. |
+| Payments | Unchanged (D11). The customer pays their own schedule through the existing `POST /customer/orgs/{orgId}/payments/installments/{installmentId}/pay` + `/verify`; a shipment never creates an installment. Under `before_dispatch`, dispatch is gated by paid value covering dispatched value (docs/28 §7.1). |
+
+### 12.2 End-to-end flow
+
+| # | Who | Call | What it leaves behind |
+|---|---|---|---|
+| 1 | Vendor | `GET /orders?fulfilmentStatus=unfulfilled` (V1) | The orders still owing goods |
+| 2 | Vendor | `GET /orders/{orderId}` (V2) | `remainingQty` per line — what may still be allocated |
+| 3 | Vendor | `POST /orders/{orderId}/shipments` (V3) | Shipment `draft`, quantity allocated under the docs/28 §5.7 lock. No installment is created (D11) |
+| 4 | Vendor | ~~`POST /shipments/{id}/documents` (V14)~~ | Packing list and CoC attached, shared to the buyer — **next phase (docs/28 D15)**; v1 shares them on the project instead |
+| 5 | Vendor | `POST /shipments/{id}/ready` (V7) | `ready_to_dispatch`, packages recorded |
+| 6 | Customer | `POST /payments/installments/{id}/pay` + `/verify` (existing) | **Only under `before_dispatch`, and only while paid value is behind what is about to go out** — the customer pays the next row of their own schedule |
+| 7 | Vendor | `POST /shipments/{id}/dispatch` (V8) | `dispatched`, `trackingStatus: picked_up`, carrier + AWB + e-way bill recorded |
+| 8 | Carrier | `POST /webhooks/carriers/{provider}` (§12.6) | Scans arrive as `shipment_events`, `trackingStatus` follows the newest |
+| 8b | Vendor | `POST /shipments/{id}/events` (V10) | The same, by hand, when the carrier has no feed |
+| 9 | Customer | `GET /shipments/{id}/events` (C6) | The timeline, cheap to poll |
+| 10 | Carrier or vendor | `delivered` scan, or `POST /shipments/{id}/deliver` (V11) | `delivered`, proof of delivery attached |
+| 11 | Customer | `POST /shipments/{id}/receive` (C7) | `received`, accepted / rejected quantity per line, accepted stock posted to inventory |
+| 12 | Customer | `POST /payments/installments/{id}/pay` + `/verify` | The schedule continues on its own dates until the order is fully paid |
+| 13 | — | every transition above | `orders.fulfilment_status` recomputed in the same transaction; the order closes once fully paid and delivered |
+
+Back to step 3 while any line still has `remainingQty`; each pass is one more shipment.
+
+### 12.3 Shared response types
+
+```ts
+type Money = number; // integer paise
+
+type OrderLifecycle = 'draft' | 'open' | 'closed' | 'cancelled' | 'expired';
+type PaymentStatus = 'unpaid' | 'partially_paid' | 'paid';
+type FulfilmentStatus =
+  | 'unfulfilled' | 'partially_dispatched' | 'dispatched'
+  | 'partially_delivered' | 'delivered' | 'partially_received' | 'received';
+
+type ReleaseRule = 'on_delivery' | 'before_dispatch'; // docs/28 §7.1, frozen on the order at checkout
+
+type ShipmentStatus = // lifecycle, docs/28 §6
+  | 'draft' | 'ready_to_dispatch' | 'dispatched' | 'delivered' | 'received' | 'returned' | 'cancelled';
+
+type TrackingStatus = // latest carrier milestone — what every provider status is normalised onto
+  | 'not_dispatched' | 'picked_up' | 'in_transit' | 'out_for_delivery'
+  | 'delivery_attempted' | 'delayed' | 'exception' | 'delivered' | 'returned_to_origin';
+
+type ShipmentEventCode =
+  | TrackingStatus
+  | 'created' | 'updated' | 'ready' | 'dispatched' | 'tracking_updated'
+  | 'received' | 'returned' | 'cancelled' | 'issue_reported' | 'note';
+
+type ShipmentDocumentKind =
+  | 'packing_list' | 'e_way_bill' | 'tax_invoice' | 'certificate_of_conformance'
+  | 'test_report' | 'proof_of_delivery' | 'other';
+
+interface OrgRef { id: string; name: string }
+interface ActorRef { membershipId: string; name: string | null }
+
+interface Address { // the same shape as orders.shipping_snapshot
+  name: string; company: string | null; line1: string; line2: string | null;
+  city: string; state: string; stateCode: string; pincode: string; country: string; phone: string | null;
+}
+
+interface OrderSummary {
+  id: string; orderNumber: string; projectId: string; projectName: string;
+  buyerOrg: OrgRef; sellerOrg: OrgRef;
+  status: OrderLifecycle; paymentStatus: PaymentStatus; fulfilmentStatus: FulfilmentStatus;
+  currency: string; totalAmount: Money; amountPaid: Money;
+  lineCount: number;
+  shipments: { total: number; inTransit: number; delivered: number; received: number };
+  createdAt: string;
+}
+
+interface OrderLineFulfilment { // every *Qty except orderedQty is derived from shipment_items
+  orderItemId: string; name: string; description: string | null; unit: string | null;
+  unitAmount: Money;
+  orderedQty: number; cancelledQty: number;
+  allocatedQty: number;  // on shipments not cancelled/returned, drafts included
+  dispatchedQty: number; deliveredQty: number; acceptedQty: number; rejectedQty: number;
+  remainingQty: number;  // orderedQty − cancelledQty − allocatedQty
+}
+
+interface OrderInstallmentView { // the customer's own schedule — shipments never touch it (D11)
+  id: string; sequence: number; label: string | null; amount: Money;
+  status: 'pending' | 'awaiting_payment' | 'paid' | 'cancelled';
+  dueDate: string | null;
+}
+
+interface OrderValueSummary { // derived from shipment_items × the line's unitAmount
+  dispatched: Money; delivered: Money; accepted: Money; rejected: Money;
+}
+
+interface OrderPaymentView { // where money stands against goods — what the gate reads (docs/28 §7.1)
+  releaseRule: ReleaseRule;
+  amountPaid: Money;
+  dispatchedValue: Money;
+  coverageShortfall: Money; // > 0 blocks the next dispatch under `before_dispatch`
+}
+
+interface OrderFulfilmentDetail extends OrderSummary {
+  shipTo: Address;                 // the order's default; a shipment may override
+  releaseRule: ReleaseRule;
+  value: OrderValueSummary;        // goods, in money
+  lines: OrderLineFulfilment[];
+  shipmentList: ShipmentSummary[];
+  installments: OrderInstallmentView[]; // as chosen at checkout, unchanged since
+  allowedActions: ('create_shipment')[];
+}
+
+interface ShipmentEvent {
+  id: string; code: ShipmentEventCode; source: 'vendor' | 'carrier' | 'customer' | 'platform';
+  description: string; location: string | null;
+  occurredAt: string;  // when it happened (the carrier's scan time)
+  recordedAt: string;  // when we learned of it
+  actor: ActorRef | null; // null for carrier and system events
+}
+
+interface ShipmentSummary {
+  id: string; shipmentNumber: string; orderId: string; orderNumber: string; projectId: string;
+  buyerOrg: OrgRef; sellerOrg: OrgRef;
+  status: ShipmentStatus; trackingStatus: TrackingStatus;
+  carrier: string | null; trackingNumber: string | null; trackingUrl: string | null;
+  itemCount: number; totalQty: number; value: Money; currency: string;
+  expectedDeliveryAt: string | null; dispatchedAt: string | null;
+  deliveredAt: string | null; receivedAt: string | null;
+  lastEvent: Pick<ShipmentEvent, 'code' | 'description' | 'location' | 'occurredAt'> | null;
+  createdAt: string; updatedAt: string;
+}
+
+interface ShipmentItem {
+  id: string; orderItemId: string; name: string; unit: string | null;
+  quantity: number; unitAmount: Money; value: Money;
+  shippedMpn: string | null; manufacturer: string | null;   // what actually shipped
+  dateCode: string | null; lotNumber: string | null;
+  countryOfOrigin: string | null; packaging: string | null;
+  receivedQty: number | null; acceptedQty: number | null;   // null until received (C7)
+  rejectedQty: number | null; rejectionReason: string | null;
+}
+
+interface ShipmentDetail extends ShipmentSummary {
+  shipFrom: Address; shipTo: Address;
+  eWayBill: { number: string; validUntil: string } | null;
+  packages: { count: number; totalWeightKg: number;
+              boxes: { lengthCm: number; widthCm: number; heightCm: number; weightKg: number }[] } | null;
+  readyAt: string | null; lastTrackedAt: string | null;
+  items: ShipmentItem[];
+  events: ShipmentEvent[];                                   // newest first
+  documents: { documentId: string; kind: ShipmentDocumentKind; filename: string; attachedAt: string }[];
+                                                               // always [] in v1 — docs/28 D15;
+                                                               // ShipmentDocumentKind lands with it
+  orderPayment: OrderPaymentView;                            // order-level money vs goods (D11)
+  allowedActions: string[];                                  // for the caller's side, §12.1
+}
+```
+
+### 12.4 Vendor side
+
+Base `/api/v1/vendor/orgs/{orgId}` — the vendor org is the order's seller. Any vendor member reads;
+writes are open to any vendor member in v1, each recorded with its actor (docs/28 §5.2).
+
+| # | Method | Path | Purpose | Phase |
+|---|---|---|---|---|
+| V1 | GET | `/orders` | Sales orders to fulfil, with payment and fulfilment status | 2 |
+| V2 | GET | `/orders/{orderId}` | One order: per-line remaining quantity, shipments, installments | 2 |
+| V3 | POST | `/orders/{orderId}/shipments` | Create a draft shipment and allocate quantity | 2 (#6) |
+| V4 | GET | `/shipments` | Dispatch inbox across every order | 2 |
+| V5 | GET | `/shipments/{shipmentId}` | One shipment with items, timeline, documents, installment | 2 |
+| V6 | PATCH | `/shipments/{shipmentId}` | Edit a draft or ready shipment — items, addresses, packages | 2 |
+| V7 | POST | `/shipments/{shipmentId}/ready` | `draft → ready_to_dispatch` | 2 (#7) |
+| V8 | POST | `/shipments/{shipmentId}/dispatch` | `ready_to_dispatch → dispatched` — carrier, AWB, e-way bill | 2 (#7) |
+| V9 | PATCH | `/shipments/{shipmentId}/tracking` | Correct carrier / AWB / ETA after dispatch | 3b |
+| V10 | POST | `/shipments/{shipmentId}/events` | Record a tracking scan by hand | 3b |
+| V11 | POST | `/shipments/{shipmentId}/deliver` | `dispatched → delivered`, optional proof of delivery | 2 (#7) |
+| V12 | POST | `/shipments/{shipmentId}/return` | `dispatched → returned` — undeliverable, allocation released | 2 |
+| V13 | POST | `/shipments/{shipmentId}/cancel` | `draft / ready_to_dispatch → cancelled`, allocation released | 2 (#7) |
+| V14 | POST | `/shipments/{shipmentId}/documents` | Attach an uploaded file; shares it to the buyer | **next phase (D15)** |
+| V15 | DELETE | `/shipments/{shipmentId}/documents/{documentId}` | Detach before receipt; revokes the buyer's share | **next phase (D15)** |
+| V16 | POST | `/shipments/{shipmentId}/tracking/refresh` | Pull the latest scans from the carrier now | 3b (#11d) |
+
+#### V1 `GET /orders`
+
+Query: `status`, `paymentStatus`, `fulfilmentStatus`, `projectId`, `search` (order number), `limit`, `offset`.
+
+```json
+{
+  "orders": [
+    {
+      "id": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+      "orderNumber": "ORD-2026-000123",
+      "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+      "projectName": "Sensor node v2 — pilot run",
+      "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+      "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+      "status": "open",
+      "paymentStatus": "partially_paid",
+      "fulfilmentStatus": "partially_dispatched",
+      "currency": "INR",
+      "totalAmount": 22940000,
+      "amountPaid": 6882000,
+      "lineCount": 3,
+      "shipments": { "total": 1, "inTransit": 1, "delivered": 0, "received": 0 },
+      "createdAt": "2026-09-08T11:20:00.000Z"
+    }
+  ],
+  "pagination": { "total": 1, "limit": 20, "offset": 0 }
+}
+```
+
+#### V2 `GET /orders/{orderId}` → `OrderFulfilmentDetail`
+
+The screen a vendor plans shipments from: `remainingQty` is what V3 may still allocate.
+
+```json
+{
+  "id": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+  "orderNumber": "ORD-2026-000123",
+  "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+  "projectName": "Sensor node v2 — pilot run",
+  "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+  "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+  "status": "open",
+  "paymentStatus": "partially_paid",
+  "fulfilmentStatus": "partially_dispatched",
+  "currency": "INR",
+  "totalAmount": 22940000,
+  "amountPaid": 6882000,
+  "lineCount": 3,
+  "shipments": { "total": 1, "inTransit": 1, "delivered": 0, "received": 0 },
+  "createdAt": "2026-09-08T11:20:00.000Z",
+  "shipTo": {
+    "name": "Stores — Receiving", "company": "adg", "line1": "Plot 42, Sector 5, IMT Manesar",
+    "line2": null, "city": "Gurugram", "state": "Haryana", "stateCode": "06",
+    "pincode": "122052", "country": "IN", "phone": "+91-9810000000"
+  },
+  "lines": [
+    {
+      "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a51", "name": "STM32F103C8T6",
+      "description": "STMicroelectronics · ARM Cortex-M3 MCU, LQFP-48", "unit": "pcs",
+      "unitAmount": 18500, "orderedQty": 1000, "cancelledQty": 0, "allocatedQty": 600,
+      "dispatchedQty": 600, "deliveredQty": 0, "acceptedQty": 0, "rejectedQty": 0, "remainingQty": 400
+    },
+    {
+      "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a52", "name": "GRM188R71H104KA93D",
+      "description": "Murata · 100nF 50V X7R 0603", "unit": "pcs",
+      "unitAmount": 42, "orderedQty": 20000, "cancelledQty": 0, "allocatedQty": 20000,
+      "dispatchedQty": 20000, "deliveredQty": 0, "acceptedQty": 0, "rejectedQty": 0, "remainingQty": 0
+    },
+    {
+      "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a53", "name": "LM1117IMPX-3.3/NOPB",
+      "description": "Texas Instruments · 3.3V LDO, SOT-223", "unit": "pcs",
+      "unitAmount": 1800, "orderedQty": 2000, "cancelledQty": 0, "allocatedQty": 0,
+      "dispatchedQty": 0, "deliveredQty": 0, "acceptedQty": 0, "rejectedQty": 0, "remainingQty": 2000
+    }
+  ],
+  "shipmentList": [
+    {
+      "id": "7b1e4c93-5d2a-4f6b-9c8e-1a3d5f7b9e02", "shipmentNumber": "SHP-2026-000045",
+      "orderId": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90", "orderNumber": "ORD-2026-000123",
+      "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+      "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+      "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+      "status": "dispatched", "trackingStatus": "in_transit",
+      "carrier": "Delhivery", "trackingNumber": "1234567890123",
+      "trackingUrl": "https://www.delhivery.com/track/package/1234567890123",
+      "itemCount": 2, "totalQty": 20600, "value": 11940000, "currency": "INR",
+      "expectedDeliveryAt": "2026-09-15T12:30:00.000Z", "dispatchedAt": "2026-09-12T10:30:00.000Z",
+      "deliveredAt": null, "receivedAt": null,
+      "lastEvent": { "code": "in_transit", "description": "Arrived at hub", "location": "Bhiwandi Hub, MH", "occurredAt": "2026-09-13T02:14:00.000Z" },
+      "createdAt": "2026-09-11T16:40:00.000Z", "updatedAt": "2026-09-13T02:20:11.000Z"
+    }
+  ],
+  "releaseRule": "on_delivery",
+  "value": { "dispatched": 11940000, "delivered": 0, "accepted": 0, "rejected": 0 },
+  "installments": [
+    { "id": "5d0e9a1b-2c3d-4e5f-9a6b-7c8d9e0f1a21", "sequence": 1, "label": "30% on order", "amount": 6882000, "status": "paid", "dueDate": null },
+    { "id": "5d0e9a1b-2c3d-4e5f-9a6b-7c8d9e0f1a22", "sequence": 2, "label": "70% balance", "amount": 16058000, "status": "pending", "dueDate": null }
+  ],
+  "allowedActions": ["create_shipment"]
+}
+```
+
+The two schedules read separately (docs/28 §7.1). **Money:** the customer chose 30/70, so the schedule is
+two rows summing to the order total — 6882000 + 16058000 = 22940000 — of which the first is paid.
+**Goods:** shipment 1 carries 600 × 18500 + 20000 × 42 = 11940000 of value, which is what
+`value.dispatched` reports. Nothing was carved, and no installment mentions a shipment. Had the
+release rule been `before_dispatch`, that dispatch would have needed `amountPaid ≥ 11940000` —
+6882000 was not enough, and the vendor would have waited for installment 2.
+
+#### V3 `POST /orders/{orderId}/shipments`
+
+```json
+{
+  "items": [
+    { "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a51", "quantity": 600,
+      "shippedMpn": "STM32F103C8T6", "manufacturer": "STMicroelectronics",
+      "dateCode": "2531", "lotNumber": "GQ2Z8 93", "countryOfOrigin": "CN", "packaging": "tray" },
+    { "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a52", "quantity": 20000,
+      "shippedMpn": "GRM188R71H104KA93D", "manufacturer": "Murata",
+      "dateCode": "2544", "lotNumber": null, "countryOfOrigin": "JP", "packaging": "tape_and_reel" }
+  ],
+  "shipTo": null,
+  "shipFrom": null,
+  "note": "Balance of the STM32s ships when the second lot clears QC."
+}
+```
+
+- `shipTo: null` copies `orders.shipping_snapshot`; `shipFrom: null` copies the vendor's dispatch address.
+- Locks the order lines, checks docs/28 §5.7, writes a `created` event. No installment is created (D11).
+- `201` → `ShipmentDetail` with `status: "draft"`, `trackingStatus: "not_dispatched"`, `allowedActions: ["edit", "ready", "cancel", "attach_document"]`.
+
+| Status | `error.code` | When |
+|---|---|---|
+| 400 | `Bad Request` | Body invalid — empty `items`, `quantity` ≤ 0, a line twice |
+| 404 | `ORDER_NOT_FOUND` | Not an order this vendor sells |
+| 404 | `ORDER_ITEM_NOT_FOUND` | An `orderItemId` not on this order |
+| 409 | `ORDER_NOT_OPEN` | Order is draft, closed, cancelled or expired |
+| 409 | `SHIPMENT_OVER_ALLOCATED` | A line would exceed what is left — `details.lines` |
+
+```json
+{
+  "error": {
+    "message": "Allocation exceeds what is left to ship on 1 line",
+    "code": "SHIPMENT_OVER_ALLOCATED",
+    "details": { "lines": [ { "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a51", "requested": 500, "remaining": 400 } ] }
+  },
+  "requestId": "3f6a9c1e-2b4d-4e8f-a0c2-5d7e9f1b3a64"
+}
+```
+
+#### V4 `GET /shipments`
+
+Query: `status`, `trackingStatus`, `orderId`, `projectId`, `search` (shipment number / AWB), `limit`, `offset`.
+→ `{ "shipments": ShipmentSummary[], "pagination": {…} }`, newest first — the same item shape as
+`shipmentList` in V2.
+
+#### V5 `GET /shipments/{shipmentId}` → `ShipmentDetail`
+
+The same document the customer sees (C5), with the vendor's `allowedActions`. Full example under C5.
+
+#### V6 `PATCH /shipments/{shipmentId}`
+
+Body — every field optional: `items` (whole replacement, same shape as V3), `shipTo`, `shipFrom`,
+`packages`, `note`. Allowed in `draft` and `ready_to_dispatch`; the allocation is re-derived under
+the docs/28 §5.7 lock. `200` → `ShipmentDetail`, event `updated`.
+`409 SHIPMENT_NOT_EDITABLE` once dispatched; `409 SHIPMENT_OVER_ALLOCATED` as V3.
+
+#### V7 `POST /shipments/{shipmentId}/ready`
+
+```json
+{ "packages": { "count": 2, "totalWeightKg": 14.5, "boxes": [
+  { "lengthCm": 40, "widthCm": 30, "heightCm": 25, "weightKg": 8.0 },
+  { "lengthCm": 35, "widthCm": 30, "heightCm": 20, "weightKg": 6.5 } ] } }
+```
+
+`packages` is required unless already set by V6. `200` → `ShipmentDetail`, `status:
+"ready_to_dispatch"`, `readyAt` set, event `ready`.
+
+#### V8 `POST /shipments/{shipmentId}/dispatch`
+
+```json
+{
+  "carrier": "Delhivery",
+  "trackingNumber": "1234567890123",
+  "trackingUrl": "https://www.delhivery.com/track/package/1234567890123",
+  "eWayBill": { "number": "321012345678", "validUntil": "2026-09-16T18:29:59.000Z" },
+  "dispatchedAt": "2026-09-12T10:30:00.000Z",
+  "expectedDeliveryAt": "2026-09-15T12:30:00.000Z"
+}
+```
+
+`200` → `ShipmentDetail`, `status: "dispatched"`, `trackingStatus: "picked_up"`, events
+`dispatched` (vendor). Registers the AWB for carrier sync when D8 is live.
+
+| Status | `error.code` | When |
+|---|---|---|
+| 400 | `E_WAY_BILL_REQUIRED` | Shipment `value` at or above the configured e-way bill threshold and no `eWayBill` |
+| 409 | `SHIPMENT_NOT_COVERED` | Release rule `before_dispatch` and paid value does not cover what would be dispatched — `details: { amountPaid, dispatchedValue, shortfall, nextInstallmentId }` |
+| 409 | `INVALID_SHIPMENT_TRANSITION` | Not `ready_to_dispatch` |
+
+#### V9 `PATCH /shipments/{shipmentId}/tracking`
+
+Body: any of `carrier`, `trackingNumber`, `trackingUrl`, `eWayBill`, `expectedDeliveryAt`. Only while
+`dispatched`. `200` → `ShipmentDetail`, event `tracking_updated` recording old → new in its payload.
+
+#### V10 `POST /shipments/{shipmentId}/events`
+
+For vendors whose carrier has no feed, or to add a note the carrier will not.
+
+```json
+{ "code": "out_for_delivery", "description": "With delivery associate, ETA before 6 pm", "location": "Manesar DC, HR", "occurredAt": "2026-09-15T04:05:00.000Z" }
+```
+
+`code` ∈ `picked_up · in_transit · out_for_delivery · delivery_attempted · delayed · exception · note`
+(`delivered` goes through V11, so delivery always carries its own rules). Only while `dispatched`.
+
+```json
+{
+  "event": {
+    "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b45", "code": "out_for_delivery", "source": "vendor",
+    "description": "With delivery associate, ETA before 6 pm", "location": "Manesar DC, HR",
+    "occurredAt": "2026-09-15T04:05:00.000Z", "recordedAt": "2026-09-15T04:07:31.000Z",
+    "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" }
+  },
+  "trackingStatus": "out_for_delivery"
+}
+```
+
+`trackingStatus` follows the newest `occurredAt`, so a late-arriving older scan does not move it back.
+
+#### V11 `POST /shipments/{shipmentId}/deliver`
+
+```json
+{ "deliveredAt": "2026-09-15T09:42:00.000Z", "receivedByName": "S. Yadav (stores)", "proofOfDeliveryDocumentId": "b3d5f7a9-1c2e-4f6b-8d0a-2c4e6f8a0b17" }
+```
+
+`200` → `ShipmentDetail`, `status: "delivered"`, `trackingStatus: "delivered"`. The POD document, if
+given, is attached as `proof_of_delivery` and shared to the buyer. A carrier `delivered` scan (§12.6)
+does the same without this call, and records no actor: the stored `delivered_by_membership_id`
+stays null and the event's `source` is `carrier`, whereas this endpoint writes the vendor member
+who clicked it. The customer's schedule is unaffected — it runs on its own dates.
+
+#### V12 `POST /shipments/{shipmentId}/return`
+
+`{ "reason": "Consignee premises closed — 3 attempts", "returnedAt": "2026-09-18T07:00:00.000Z" }` →
+`status: "returned"`, `trackingStatus: "returned_to_origin"`. Its quantity returns to `remainingQty`
+so it can ship again, and `value.dispatched` drops by that shipment's value.
+
+#### V13 `POST /shipments/{shipmentId}/cancel`
+
+`{ "reason": "Lot failed incoming QC" }` → `status: "cancelled"`. Only before dispatch. Allocation
+released; the installment schedule is untouched (D11).
+
+> **V14 and V15 are deferred to the next phase (docs/28 D15).** `shipment_documents` is not in the
+> first migration, so neither endpoint is built in v1. The contracts below stand for when it lands.
+
+#### V14 `POST /shipments/{shipmentId}/documents`
+
+```json
+{ "documentId": "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f23", "kind": "certificate_of_conformance" }
+```
+
+The document must be the vendor's own (uploaded first). Writes `shipment_documents` and a
+`document_shares` row to the buyer. `201` →
+`{ "documentId": "…", "kind": "certificate_of_conformance", "filename": "CoC-STM32-lot-GQ2Z8.pdf", "attachedAt": "2026-09-12T09:02:11.000Z" }`.
+`404 DOCUMENT_NOT_FOUND`; `409 SHIPMENT_DOCUMENT_EXISTS`.
+
+#### V15 `DELETE /shipments/{shipmentId}/documents/{documentId}`
+
+`204`. Before the shipment is `received`; revokes the buyer's share. The file stays in the vendor's
+library.
+
+#### V16 `POST /shipments/{shipmentId}/tracking/refresh`
+
+Pulls from the provider synchronously (D8). `200` →
+`{ "trackingStatus": "in_transit", "newEvents": 2, "lastTrackedAt": "2026-09-13T06:00:04.000Z" }`.
+`409 TRACKING_NOT_AVAILABLE` when the carrier has no integration; rate-limited per shipment.
+
+### 12.5 Customer side
+
+Base `/api/v1/customer/orgs/{orgId}` — the customer org is the buyer. Any member reads; receiving
+(C7) and reporting an issue (C8) are open to any member in v1, each recorded with its actor.
+
+| # | Method | Path | Purpose | Phase |
+|---|---|---|---|---|
+| C1 | GET | `/orders` | Purchase orders, with payment and fulfilment status | 3 (#10) |
+| C2 | GET | `/orders/{orderId}` | One order: per-line delivered / accepted quantity, shipments, installments | 3 (#10) |
+| C3 | GET | `/projects/{projectId}/shipments` | Every shipment on a project, across all its vendors | 3 (#10) |
+| C4 | GET | `/shipments` | Inbound tracking board across projects | 3 (#10) |
+| C5 | GET | `/shipments/{shipmentId}` | One shipment with items, timeline, documents, and where the order's money stands | 3 (#10) |
+| C6 | GET | `/shipments/{shipmentId}/events` | The tracking timeline alone — cheap to poll | 3b (#11b) |
+| C7 | POST | `/shipments/{shipmentId}/receive` | `delivered → received` with accepted / rejected quantity | 3 (#11) |
+| C8 | POST | `/shipments/{shipmentId}/issues` | Report a problem — not received, damaged, wrong items | 3 |
+| — | POST | `/payments/installments/{installmentId}/pay` + `/verify` | Pay the next row of the order's own schedule | existing |
+| — | GET | `/documents/{documentId}` | Download a shipment document shared by the vendor | existing |
+
+#### C1 `GET /orders`
+
+Query: `status`, `paymentStatus`, `fulfilmentStatus`, `projectId`, `sellerOrgId`, `search`, `limit`, `offset`.
+→ `{ "orders": OrderSummary[], "pagination": {…} }` — the same item shape as V1.
+
+#### C2 `GET /orders/{orderId}` → `OrderFulfilmentDetail`
+
+The same document as V2, with `allowedActions: []` (a customer does not create shipments). A
+multi-vendor component sourcing project has one order per vendor, so the project screen reads C3 and
+drills into C2 per vendor.
+
+#### C3 `GET /projects/{projectId}/shipments`
+
+```json
+{
+  "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+  "summary": { "orders": 2, "shipments": 3, "inTransit": 1, "delivered": 1, "received": 1, "exceptions": 0 },
+  "shipments": [ "ShipmentSummary, newest first — the same shape as V2's shipmentList" ]
+}
+```
+
+#### C4 `GET /shipments`
+
+Query: `trackingStatus`, `status`, `projectId`, `sellerOrgId`, `expectedBefore`, `search`, `limit`, `offset`.
+→ `{ "shipments": ShipmentSummary[], "pagination": {…} }`. `trackingStatus=exception,delayed` is the
+"needs attention" filter.
+
+#### C5 `GET /shipments/{shipmentId}` → `ShipmentDetail`
+
+Shipment 1 of the V2 order, in transit, as the customer sees it:
+
+```json
+{
+  "id": "7b1e4c93-5d2a-4f6b-9c8e-1a3d5f7b9e02",
+  "shipmentNumber": "SHP-2026-000045",
+  "orderId": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+  "orderNumber": "ORD-2026-000123",
+  "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+  "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+  "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+  "status": "dispatched",
+  "trackingStatus": "in_transit",
+  "carrier": "Delhivery",
+  "trackingNumber": "1234567890123",
+  "trackingUrl": "https://www.delhivery.com/track/package/1234567890123",
+  "itemCount": 2,
+  "totalQty": 20600,
+  "value": 11940000,
+  "currency": "INR",
+  "expectedDeliveryAt": "2026-09-15T12:30:00.000Z",
+  "dispatchedAt": "2026-09-12T10:30:00.000Z",
+  "deliveredAt": null,
+  "receivedAt": null,
+  "lastEvent": { "code": "in_transit", "description": "Arrived at hub", "location": "Bhiwandi Hub, MH", "occurredAt": "2026-09-13T02:14:00.000Z" },
+  "createdAt": "2026-09-11T16:40:00.000Z",
+  "updatedAt": "2026-09-13T02:20:11.000Z",
+  "shipFrom": {
+    "name": "Dispatch — Bay 3", "company": "Arrow Components India", "line1": "Unit 7, Logistics Park",
+    "line2": "Bhiwandi–Nashik Highway", "city": "Bhiwandi", "state": "Maharashtra", "stateCode": "27",
+    "pincode": "421302", "country": "IN", "phone": "+91-2226000000"
+  },
+  "shipTo": {
+    "name": "Stores — Receiving", "company": "adg", "line1": "Plot 42, Sector 5, IMT Manesar",
+    "line2": null, "city": "Gurugram", "state": "Haryana", "stateCode": "06",
+    "pincode": "122052", "country": "IN", "phone": "+91-9810000000"
+  },
+  "eWayBill": { "number": "321012345678", "validUntil": "2026-09-16T18:29:59.000Z" },
+  "packages": { "count": 2, "totalWeightKg": 14.5, "boxes": [
+    { "lengthCm": 40, "widthCm": 30, "heightCm": 25, "weightKg": 8.0 },
+    { "lengthCm": 35, "widthCm": 30, "heightCm": 20, "weightKg": 6.5 } ] },
+  "readyAt": "2026-09-12T09:10:00.000Z",
+  "lastTrackedAt": "2026-09-13T02:20:11.000Z",
+  "items": [
+    {
+      "id": "f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b51", "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a51",
+      "name": "STM32F103C8T6", "unit": "pcs", "quantity": 600, "unitAmount": 18500, "value": 11100000,
+      "shippedMpn": "STM32F103C8T6", "manufacturer": "STMicroelectronics",
+      "dateCode": "2531", "lotNumber": "GQ2Z8 93", "countryOfOrigin": "CN", "packaging": "tray",
+      "receivedQty": null, "acceptedQty": null, "rejectedQty": null, "rejectionReason": null
+    },
+    {
+      "id": "f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b52", "orderItemId": "a1f0c6e2-3b4d-4e5f-8a9b-0c1d2e3f4a52",
+      "name": "GRM188R71H104KA93D", "unit": "pcs", "quantity": 20000, "unitAmount": 42, "value": 840000,
+      "shippedMpn": "GRM188R71H104KA93D", "manufacturer": "Murata",
+      "dateCode": "2544", "lotNumber": null, "countryOfOrigin": "JP", "packaging": "tape_and_reel",
+      "receivedQty": null, "acceptedQty": null, "rejectedQty": null, "rejectionReason": null
+    }
+  ],
+  "events": [
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b44", "code": "in_transit", "source": "carrier", "description": "Arrived at hub", "location": "Bhiwandi Hub, MH", "occurredAt": "2026-09-13T02:14:00.000Z", "recordedAt": "2026-09-13T02:20:11.000Z", "actor": null },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b43", "code": "picked_up", "source": "carrier", "description": "Shipment picked up", "location": "Bhiwandi, MH", "occurredAt": "2026-09-12T14:05:00.000Z", "recordedAt": "2026-09-12T14:30:02.000Z", "actor": null },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b42", "code": "dispatched", "source": "vendor", "description": "Handed to Delhivery, AWB 1234567890123", "location": null, "occurredAt": "2026-09-12T10:30:00.000Z", "recordedAt": "2026-09-12T10:31:40.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b41", "code": "ready", "source": "vendor", "description": "Packed — 2 boxes, 14.5 kg", "location": null, "occurredAt": "2026-09-12T09:10:00.000Z", "recordedAt": "2026-09-12T09:10:00.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b40", "code": "created", "source": "vendor", "description": "Shipment created — 2 lines, 20,600 pcs", "location": null, "occurredAt": "2026-09-11T16:40:00.000Z", "recordedAt": "2026-09-11T16:40:00.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } }
+  ],
+  "documents": [
+    { "documentId": "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f21", "kind": "packing_list", "filename": "PL-SHP-2026-000045.pdf", "attachedAt": "2026-09-12T09:01:40.000Z" },
+    { "documentId": "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f23", "kind": "certificate_of_conformance", "filename": "CoC-STM32-lot-GQ2Z8.pdf", "attachedAt": "2026-09-12T09:02:11.000Z" },
+    { "documentId": "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f24", "kind": "e_way_bill", "filename": "EWB-321012345678.pdf", "attachedAt": "2026-09-12T10:29:05.000Z" }
+  ],
+  "orderPayment": { "releaseRule": "on_delivery", "amountPaid": 6882000, "dispatchedValue": 11940000, "coverageShortfall": 0 },
+  "allowedActions": ["report_issue"]
+}
+```
+
+The vendor's V5 returns the same document with `allowedActions: ["update_tracking", "add_event",
+"deliver", "return", "attach_document"]`.
+
+#### C6 `GET /shipments/{shipmentId}/events`
+
+Query: `since` (ISO time — only events recorded after it, for polling).
+
+```json
+{
+  "shipmentId": "7b1e4c93-5d2a-4f6b-9c8e-1a3d5f7b9e02",
+  "status": "dispatched",
+  "trackingStatus": "out_for_delivery",
+  "expectedDeliveryAt": "2026-09-15T12:30:00.000Z",
+  "lastTrackedAt": "2026-09-15T04:07:31.000Z",
+  "events": [
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b45", "code": "out_for_delivery", "source": "carrier", "description": "Out for delivery", "location": "Manesar DC, HR", "occurredAt": "2026-09-15T04:05:00.000Z", "recordedAt": "2026-09-15T04:07:31.000Z", "actor": null }
+  ]
+}
+```
+
+#### C7 `POST /shipments/{shipmentId}/receive`
+
+```json
+{
+  "receivedAt": "2026-09-15T11:15:00.000Z",
+  "items": [
+    { "shipmentItemId": "f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b51", "receivedQty": 600, "acceptedQty": 590, "rejectedQty": 10, "rejectionReason": "Bent pins on 10 units (tray corner crushed)" },
+    { "shipmentItemId": "f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b52", "receivedQty": 20000, "acceptedQty": 20000, "rejectedQty": 0, "rejectionReason": null }
+  ],
+  "note": "Reel labels match PO. 10 STM32 quarantined.",
+  "addToInventory": true
+}
+```
+
+- Every shipment item must be listed; `acceptedQty + rejectedQty = receivedQty`; `receivedQty` ≤ `quantity`.
+- `addToInventory: true` posts a `stock_received` `inventory_item_events` row per accepted MPN into
+  the buyer's inventory (`docs/26`), with `{ shipmentId, shipmentItemId, orderId }` in `details` —
+  the automatic arrival path the inventory schema already reserves.
+- `200` → `ShipmentDetail` with `status: "received"`, the item quantities filled, event `received`,
+  plus the order's recomputed `fulfilmentStatus`:
+
+```json
+{
+  "shipment": { "…": "ShipmentDetail — status received, items with received / accepted / rejected quantities" },
+  "order": { "id": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90", "status": "open", "paymentStatus": "partially_paid", "fulfilmentStatus": "partially_delivered" },
+  "inventory": { "itemsUpdated": 2, "quantityAdded": 20590 }
+}
+```
+
+| Status | `error.code` | When |
+|---|---|---|
+| 400 | `RECEIPT_QTY_MISMATCH` | A line's accepted + rejected ≠ received, received > shipped, or a line missing — `details.lines` |
+| 409 | `INVALID_SHIPMENT_TRANSITION` | Not `delivered` |
+
+#### C8 `POST /shipments/{shipmentId}/issues`
+
+```json
+{ "type": "damaged_in_transit", "description": "Outer box crushed on one corner, tray visible", "documentIds": ["c2d4e6f8-0a1b-4c2d-8e3f-4a5b6c7d8e91"] }
+```
+
+`type` ∈ `not_received · damaged_in_transit · wrong_items · short_quantity · other`. Allowed from
+`dispatched` onward. `201` → the `ShipmentEvent` (`code: "issue_reported"`, `source: "customer"`).
+Photos are the customer's own uploaded documents, shared to the vendor. Resolution (return,
+replacement, credit) is outside v1 (docs/28 §10).
+
+### 12.6 Tracking ingestion — neither portal (D8)
+
+| Path | What |
+|---|---|
+| Vendor-entered | V10 and V11 — works for every carrier, from day one. |
+| Webhook | `POST /api/v1/webhooks/carriers/{provider}` — mounted beside the Razorpay webhook with the raw body, HMAC-verified. Matches the shipment by `(carrier, trackingNumber)`; an unknown AWB is logged and answered `202` so the provider stops retrying. |
+| Polling | A worker on the existing queue-worker (`workers/queueWorker.ts`) refreshes `dispatched` shipments whose provider has no webhook, every few hours until `delivered` or `returned`, backing off on errors. V16 is the same pull on demand. |
+
+Every provider status is normalised to one `TrackingStatus` before it is stored, so the frontend knows
+one vocabulary however many carriers are added:
+
+| Provider says (examples) | `TrackingStatus` | Also does |
+|---|---|---|
+| Manifested · Pickup scheduled · Picked up | `picked_up` | — |
+| In transit · Reached hub · Departed facility | `in_transit` | — |
+| Out for delivery · Dispatched from DC | `out_for_delivery` | — |
+| Delivery attempted · Consignee unavailable | `delivery_attempted` | — |
+| Delayed · Misrouted · Weather | `delayed` | — |
+| Damaged · Lost · Held at customs | `exception` | Notifies both sides |
+| Delivered | `delivered` | Moves `status → delivered` (source `carrier`), same effects as V11 — but `delivered_by_membership_id` stays **null**, because no person acted |
+| RTO initiated · RTO delivered | `returned_to_origin` | Vendor confirms with V12 |
+
+Carrier events are **idempotent**: `shipment_events.external_event_id` with a unique
+`(shipment_id, source, external_event_id)` means a redelivered webhook or an overlapping poll inserts
+nothing twice. `shipments.tracking_status` and `last_tracked_at` are denormalised onto the shipment so
+the lists (V4, C4) filter without scanning events; they are rewritten only when an event is newer
+than the last one applied. These three columns are the schema delta over docs/28 §5 (Phase 3b, #11a).
+
+### 12.7 Who can do what, by status
+
+| `status` | Vendor `allowedActions` | Customer `allowedActions` |
+|---|---|---|
+| `draft` | `edit`, `ready`, `cancel`, `attach_document` | — |
+| `ready_to_dispatch` | `edit`, `dispatch`, `cancel`, `attach_document` | `pay_installment` while the schedule has an unpaid row — required under `before_dispatch` when `coverageShortfall > 0` |
+| `dispatched` | `update_tracking`, `add_event`, `deliver`, `return`, `attach_document` | `report_issue` |
+| `delivered` | `attach_document` | `receive`, `report_issue`, `pay_installment` while the schedule has an unpaid row |
+| `received` | — | `report_issue`, `pay_installment` while the schedule has an unpaid row |
+| `returned` · `cancelled` | — | — |
+
+### 12.8 Open points that change these contracts
+
+| # | Question | Affects |
+|---|---|---|
+| 1 | Release rule default and where it is set (D3) | V8 gate, `releaseRule` values, C5 `allowedActions` |
+| 2 | Tracking provider (D8) | V16, §12.6, whether V10 stays the main path |
+| 3 | Who may receive — any member, or a role | C7 |
+| 4 | E-way bill threshold: platform config or per vendor | V8 `E_WAY_BILL_REQUIRED` |
+| 5 | Does receive always post to inventory, or only on request | C7 `addToInventory` |
+| 6 | Notifications on dispatch / exception / delivery (email, in-app) | V8, §12.6, C8 |
+| 7 | Tax invoice per shipment (D1, Phase 5) — attached by V14 or generated | V14 `tax_invoice`, C5 `documents` |
+
+---
