@@ -5,12 +5,18 @@ import {
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
   orderListSchema,
+  shipmentDetailSchema,
 } from './orders.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
 const orderParam = z.object({
   orgId: z.string().uuid(),
   orderId: z.string().uuid(),
+});
+const shipmentParam = z.object({
+  orgId: z.string().uuid(),
+  orderId: z.string().uuid(),
+  shipmentId: z.string().uuid(),
 });
 
 /**
@@ -100,6 +106,50 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of this organization'),
       404: errorResponse('Order not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
+    tags: ['Orders'],
+    summary: 'One consignment: contents, timeline, and where the order stands',
+    description:
+      'A single shipment in full — what is in the box, everywhere it has been, and what you may ' +
+      'do with it next.\n\n' +
+      '**Nested under the order on purpose.** A consignment is always reached by opening the ' +
+      'order that owns it, so there is no flat `/shipments` list; `orderId` scopes the lookup, ' +
+      'and a shipment id belonging to a different order reads as **404**.\n\n' +
+      '**Two statuses, and they move independently.** `status` is the lifecycle — who may act ' +
+      'next. `trackingStatus` is where the box physically is: a `dispatched` consignment travels ' +
+      'through `picked_up → in_transit → out_for_delivery` without its lifecycle changing at ' +
+      'all.\n\n' +
+      '`items` carry what ACTUALLY shipped — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`lotNumber` — which can differ from what was ordered when an approved alternate is sent. ' +
+      'The inspection quantities (`receivedQty` / `acceptedQty` / `rejectedQty`) are **null until ' +
+      'you receive it**, and null is meaningful: it is "not yet inspected", not "nothing ' +
+      'accepted".\n\n' +
+      "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
+      'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
+      'carrier and system events, because nobody clicked anything.\n\n' +
+      "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +
+      "can explain a held dispatch without another call. `coverageShortfall` is the gate's " +
+      'shortfall: it is `0` under `on_delivery` however far the money is behind, because nothing ' +
+      'is being withheld.\n\n' +
+      '`documents` is **always empty** in this version — per-consignment paperwork is deferred; ' +
+      'vendor files reach you as ordinary project documents meanwhile.\n\n' +
+      '`allowedActions` is what YOU may do at this status: `receive` once delivered, ' +
+      '`report_issue` from dispatch onward, and `pay_installment` whenever the schedule still ' +
+      'has an unpaid row.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam },
+    responses: {
+      200: jsonResponse('The consignment in full', shipmentDetailSchema),
+      400: errorResponse('Invalid order or shipment id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Shipment not found on this order'),
       default: errorResponse('Unexpected error'),
     },
   });

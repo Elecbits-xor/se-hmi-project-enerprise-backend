@@ -13,10 +13,13 @@ export { registerOrdersDocs } from './orders.docs.js';
 // rather than declaring a second one under the same OpenAPI name.
 export { shipmentSummarySchema } from './orders.schema.js';
 export type {
+  AddressSnapshot,
   ListOrdersQuery,
   OrderFulfilmentDetail,
   OrderLineFulfilment,
   OrderList,
   OrderSummary,
+  ShipmentDetail,
+  ShipmentItem,
   ShipmentSummary,
 } from './orders.schema.js';

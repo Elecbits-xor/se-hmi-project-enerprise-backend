@@ -4,13 +4,20 @@ import type {
   OrderLineFulfilmentRow,
   OrderShipmentRow,
   OrderSummaryRow,
+  ShipmentDetailRow,
+  ShipmentEventDetailRow,
+  ShipmentItemDetailRow,
 } from './orders.repository.js';
 import type {
+  AddressSnapshot,
   OrderFulfilmentDetail,
   OrderInstallmentView,
   OrderLineFulfilment,
-  OrderShipTo,
+  OrderPaymentView,
   OrderSummary,
+  ShipmentDetail,
+  ShipmentEvent,
+  ShipmentItem,
   ShipmentSummary,
 } from './orders.schema.js';
 
@@ -49,17 +56,18 @@ export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
 });
 
 /**
- * The frozen shipping address, renamed onto the published shape.
+ * A frozen address snapshot, renamed onto the published shape. Used for the order's `shipTo` and
+ * for a consignment's `shipFrom` / `shipTo` — one shape, one mapper.
  *
- * What is stored is an `addresses` row copied verbatim at PO time, so its keys are the COLUMN
- * names — `contact_name`, `company_name`, `postal_code`, `contact_phone` — not the API's `name`,
+ * What is stored is an `addresses` row copied verbatim, so its keys are the COLUMN names —
+ * `contact_name`, `company_name`, `postal_code`, `contact_phone` — not the API's `name`,
  * `company`, `pincode`, `phone`. Renaming here rather than in SQL keeps the wire contract a
  * decision of the DTO layer.
  *
  * Lenient by design: anything unrecognised becomes null, and a snapshot that is not an object at
- * all becomes `null` entirely. One odd row must not fail the whole order read.
+ * all becomes `null` entirely. One odd row must not fail the whole read.
  */
-export const toOrderShipTo = (snapshot: unknown): OrderShipTo | null => {
+export const toAddressSnapshot = (snapshot: unknown): AddressSnapshot | null => {
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
 
   const raw = snapshot as Record<string, unknown>;
@@ -196,7 +204,7 @@ export const toOrderFulfilmentDetail = (parts: {
 
   return {
     ...summary,
-    shipTo: toOrderShipTo(header.shippingSnapshot),
+    shipTo: toAddressSnapshot(header.shippingSnapshot),
     releaseRule: header.releaseRule,
     value: {
       dispatched: valueOf((l) => l.dispatchedQty),
@@ -209,5 +217,134 @@ export const toOrderFulfilmentDetail = (parts: {
     installments: installments.map(toOrderInstallmentView),
     // A customer does not create shipments (docs/29 §12.5). V2 is where this is non-empty.
     allowedActions: [],
+  };
+};
+
+export const toShipmentItem = (row: ShipmentItemDetailRow): ShipmentItem => ({
+  id: row.id,
+  orderItemId: row.orderItemId,
+  name: row.name,
+  unit: row.unit,
+  quantity: row.quantity,
+  unitAmount: row.unitAmount,
+  value: row.quantity * row.unitAmount,
+  shippedMpn: row.shippedMpn,
+  manufacturer: row.manufacturer,
+  dateCode: row.dateCode,
+  lotNumber: row.lotNumber,
+  countryOfOrigin: row.countryOfOrigin,
+  packaging: row.packaging,
+  // Left null rather than zeroed: "not yet inspected" is not "nothing accepted" (C7).
+  receivedQty: row.receivedQty,
+  acceptedQty: row.acceptedQty,
+  rejectedQty: row.rejectedQty,
+  rejectionReason: row.rejectionReason,
+});
+
+export const toShipmentEvent = (row: ShipmentEventDetailRow): ShipmentEvent => ({
+  id: row.id,
+  code: row.code,
+  source: row.source,
+  description: row.description,
+  location: row.location,
+  occurredAt: row.occurredAt.toISOString(),
+  recordedAt: row.recordedAt.toISOString(),
+  // Null for carrier and system events — the absence of an actor is the fact, not missing data.
+  actor: row.actorMembershipId
+    ? { membershipId: row.actorMembershipId, name: row.actorName }
+    : null,
+});
+
+/**
+ * The packing list, as stored. jsonb with no `$type<>`, so nothing guarantees its shape — parsed
+ * leniently for the same reason the address is.
+ */
+const toPackages = (raw: unknown): ShipmentDetail['packages'] => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+  const boxes = Array.isArray(p.boxes) ? p.boxes : [];
+  return {
+    count: num(p.count) === null ? null : Math.trunc(num(p.count) as number),
+    totalWeightKg: num(p.totalWeightKg),
+    boxes: boxes.map((b) => {
+      const box = (b ?? {}) as Record<string, unknown>;
+      return {
+        lengthCm: num(box.lengthCm),
+        widthCm: num(box.widthCm),
+        heightCm: num(box.heightCm),
+        weightKg: num(box.weightKg),
+      };
+    }),
+  };
+};
+
+/**
+ * One consignment in full (docs/29 C5).
+ *
+ * `itemCount`, `totalQty` and `value` are counted from the items already fetched, and `lastEvent`
+ * is simply the newest event — the timeline is ordered, so it is `events[0]`. Neither needs its
+ * own query, and deriving them here means the summary a client adds up cannot disagree with the
+ * totals we send.
+ */
+export const toShipmentDetail = (parts: {
+  header: ShipmentDetailRow;
+  items: ShipmentItemDetailRow[];
+  events: ShipmentEventDetailRow[];
+  orderPayment: OrderPaymentView;
+  allowedActions: ShipmentDetail['allowedActions'];
+}): ShipmentDetail => {
+  const { header, items, events, orderPayment, allowedActions } = parts;
+  const newest = events[0];
+
+  return {
+    id: header.id,
+    shipmentNumber: header.shipmentNumber,
+    orderId: header.orderId,
+    orderNumber: header.orderNumber,
+    projectId: header.projectId,
+    buyerOrg: { id: header.buyerOrgId, name: header.buyerOrgName },
+    sellerOrg: { id: header.sellerOrgId, name: header.sellerOrgName },
+    status: header.status,
+    trackingStatus: header.trackingStatus,
+    carrier: header.carrier,
+    trackingNumber: header.trackingNumber,
+    trackingUrl: header.trackingUrl,
+    itemCount: items.length,
+    totalQty: items.reduce((total, item) => total + item.quantity, 0),
+    value: items.reduce((total, item) => total + item.quantity * item.unitAmount, 0),
+    currency: header.currency,
+    expectedDeliveryAt: header.expectedDeliveryAt?.toISOString() ?? null,
+    dispatchedAt: header.dispatchedAt?.toISOString() ?? null,
+    deliveredAt: header.deliveredAt?.toISOString() ?? null,
+    receivedAt: header.receivedAt?.toISOString() ?? null,
+    lastEvent: newest
+      ? {
+          code: newest.code,
+          description: newest.description,
+          location: newest.location,
+          occurredAt: newest.occurredAt.toISOString(),
+        }
+      : null,
+    createdAt: header.createdAt.toISOString(),
+    updatedAt: header.updatedAt.toISOString(),
+    shipFrom: toAddressSnapshot(header.shipFromSnapshot),
+    shipTo: toAddressSnapshot(header.shipToSnapshot),
+    // The number is what matters; the validity window may not be recorded for every consignment.
+    eWayBill: header.eWayBillNumber
+      ? {
+          number: header.eWayBillNumber,
+          validUntil: header.eWayBillValidUntil?.toISOString() ?? null,
+        }
+      : null,
+    packages: toPackages(header.packages),
+    readyAt: header.readyAt?.toISOString() ?? null,
+    lastTrackedAt: header.lastTrackedAt?.toISOString() ?? null,
+    items: items.map(toShipmentItem),
+    events: events.map(toShipmentEvent),
+    // Always empty: `shipment_documents` is deferred (docs/28 D15).
+    documents: [],
+    orderPayment,
+    allowedActions,
   };
 };

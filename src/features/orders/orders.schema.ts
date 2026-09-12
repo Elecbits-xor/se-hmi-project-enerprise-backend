@@ -4,6 +4,7 @@ import {
   ORDER_PAYMENT_STATUSES,
   ORDER_RELEASE_RULES,
   ORDER_STATUSES,
+  SHIPMENT_EVENT_SOURCES,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
 } from '../../shared/constants/constants.js';
@@ -103,17 +104,19 @@ export const orderListSchema = z
 export type OrderList = z.infer<typeof orderListSchema>;
 
 /**
- * The order's default delivery address, frozen onto the order at checkout.
+ * A frozen address snapshot — a copy of an `addresses` row as it stood when the order was placed
+ * or the consignment packed. Used for the order's default `shipTo` and for a shipment's
+ * `shipFrom` / `shipTo`, which are the same shape and may legitimately differ from it.
  *
  * NOT registered as `Address` — `billing.schema.ts` already owns that component name, and two
  * components with one name is a silently wrong OpenAPI document.
  *
- * Every field is nullable, and so is the whole object. What is stored is a frozen copy of an
- * `addresses` row, where only `line1` is NOT NULL, and `orders.shipping_snapshot` is itself a
- * nullable jsonb. Promising a complete address would be promising something the column cannot
- * guarantee — and a read endpoint must not 500 over one unusual snapshot.
+ * Every field is nullable, and so is the whole object. The source row has only `line1` NOT NULL,
+ * and the snapshot columns are themselves nullable jsonb (`ship_from` is empty until the vendor
+ * says which warehouse it leaves from). Promising a complete address would be promising something
+ * the column cannot guarantee — and a read endpoint must not 500 over one unusual snapshot.
  */
-export const orderShipToSchema = z
+export const addressSnapshotSchema = z
   .object({
     name: z.string().nullable(), // the addresses row's `contact_name`
     company: z.string().nullable(), // `company_name`
@@ -126,9 +129,9 @@ export const orderShipToSchema = z
     country: z.string().nullable(),
     phone: z.string().nullable(), // `contact_phone`
   })
-  .openapi('OrderShipTo');
+  .openapi('AddressSnapshot');
 
-export type OrderShipTo = z.infer<typeof orderShipToSchema>;
+export type AddressSnapshot = z.infer<typeof addressSnapshotSchema>;
 
 /**
  * One order line with what has actually happened to it. Every quantity except `orderedQty` and
@@ -240,7 +243,7 @@ export type ShipmentSummary = z.infer<typeof shipmentSummarySchema>;
  */
 export const orderFulfilmentDetailSchema = orderSummarySchema
   .extend({
-    shipTo: orderShipToSchema.nullable(),
+    shipTo: addressSnapshotSchema.nullable(),
     releaseRule: z.enum(ORDER_RELEASE_RULES),
     value: orderValueSummarySchema,
     lines: z.array(orderLineFulfilmentSchema),
@@ -254,3 +257,134 @@ export const orderFulfilmentDetailSchema = orderSummarySchema
   .openapi('OrderFulfilmentDetail');
 
 export type OrderFulfilmentDetail = z.infer<typeof orderFulfilmentDetailSchema>;
+
+/**
+ * One line of a consignment: how much of an order line is in this box, and what actually arrived.
+ *
+ * The traceability fields describe the REEL that shipped, not the line that was ordered — the same
+ * MPN turns up with a different date code next consignment (docs/28 §5.3). All null for anything
+ * that is not a part.
+ *
+ * The inspection quantities stay null until the customer receives it (C7), rather than defaulting
+ * to zero: "not yet inspected" and "inspected, nothing accepted" are different facts.
+ */
+export const shipmentItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    orderItemId: z.string().uuid(),
+    name: z.string(), // from the order line it draws down
+    unit: z.string().nullable(),
+    quantity: z.number().int(),
+    unitAmount: z.number().int(),
+    value: z.number().int(), // quantity × unitAmount
+    shippedMpn: z.string().nullable(),
+    manufacturer: z.string().nullable(),
+    dateCode: z.string().nullable(),
+    lotNumber: z.string().nullable(),
+    countryOfOrigin: z.string().nullable(),
+    packaging: z.string().nullable(),
+    receivedQty: z.number().int().nullable(),
+    acceptedQty: z.number().int().nullable(),
+    rejectedQty: z.number().int().nullable(),
+    rejectionReason: z.string().nullable(),
+  })
+  .openapi('ShipmentItem');
+
+export type ShipmentItem = z.infer<typeof shipmentItemSchema>;
+
+/**
+ * One entry in a consignment's timeline.
+ *
+ * Two timestamps, because they genuinely differ: `occurredAt` is when it happened by the carrier's
+ * clock, `recordedAt` when we learned of it — scans arrive late and out of order.
+ *
+ * `actor` is null for carrier and system events: nobody clicked anything (docs/28 §5.2).
+ */
+export const shipmentEventSchema = z
+  .object({
+    id: z.string().uuid(),
+    code: z.string(), // open vocabulary: carrier milestones plus our own lifecycle codes
+    source: z.enum(SHIPMENT_EVENT_SOURCES),
+    description: z.string(),
+    location: z.string().nullable(),
+    occurredAt: z.string().datetime(),
+    recordedAt: z.string().datetime(),
+    actor: z
+      .object({ membershipId: z.string().uuid(), name: z.string().nullable() })
+      .nullable(),
+  })
+  .openapi('ShipmentEvent');
+
+export type ShipmentEvent = z.infer<typeof shipmentEventSchema>;
+
+/**
+ * Where the ORDER's money stands against its goods — order-level, not this consignment's
+ * (docs/28 §7.1, D11). On the shipment so the screen can explain a blocked dispatch without a
+ * second call.
+ *
+ * `coverageShortfall` is the GATE's shortfall, not raw arithmetic: 0 under `on_delivery` however
+ * far the money is behind, because nothing is being withheld.
+ */
+export const orderPaymentViewSchema = z
+  .object({
+    releaseRule: z.enum(ORDER_RELEASE_RULES),
+    amountPaid: z.number().int(),
+    dispatchedValue: z.number().int(),
+    coverageShortfall: z.number().int(),
+  })
+  .openapi('OrderPaymentView');
+
+export type OrderPaymentView = z.infer<typeof orderPaymentViewSchema>;
+
+/** What the customer may do to a consignment next, by status (docs/29 §12.7). */
+export const SHIPMENT_CUSTOMER_ACTIONS = [
+  'receive',
+  'report_issue',
+  'pay_installment',
+] as const;
+
+/**
+ * One consignment in full (docs/29 C5) — the summary, plus what is in the box, where it has been,
+ * and where the order's money stands.
+ */
+export const shipmentDetailSchema = shipmentSummarySchema
+  .extend({
+    shipFrom: addressSnapshotSchema.nullable(),
+    shipTo: addressSnapshotSchema.nullable(),
+    eWayBill: z
+      .object({ number: z.string(), validUntil: z.string().datetime().nullable() })
+      .nullable(),
+    packages: z
+      .object({
+        count: z.number().int().nullable(),
+        totalWeightKg: z.number().nullable(),
+        boxes: z.array(
+          z.object({
+            lengthCm: z.number().nullable(),
+            widthCm: z.number().nullable(),
+            heightCm: z.number().nullable(),
+            weightKg: z.number().nullable(),
+          }),
+        ),
+      })
+      .nullable(),
+    readyAt: z.string().datetime().nullable(),
+    lastTrackedAt: z.string().datetime().nullable(),
+    items: z.array(shipmentItemSchema),
+    events: z.array(shipmentEventSchema), // newest first
+    // Always [] in v1: `shipment_documents` is deferred (docs/28 D15). Present so a client can be
+    // built against the final shape rather than gaining an array later.
+    documents: z.array(
+      z.object({
+        documentId: z.string().uuid(),
+        kind: z.string(),
+        filename: z.string(),
+        attachedAt: z.string().datetime(),
+      }),
+    ),
+    orderPayment: orderPaymentViewSchema,
+    allowedActions: z.array(z.enum(SHIPMENT_CUSTOMER_ACTIONS)),
+  })
+  .openapi('ShipmentDetail');
+
+export type ShipmentDetail = z.infer<typeof shipmentDetailSchema>;

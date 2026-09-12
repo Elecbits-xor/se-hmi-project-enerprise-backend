@@ -1,10 +1,15 @@
 import createError from 'http-errors';
-import { toOrderFulfilmentDetail, toOrderSummary } from './orders.dto.js';
+import {
+  toOrderFulfilmentDetail,
+  toOrderSummary,
+  toShipmentDetail,
+} from './orders.dto.js';
 import type { OrdersRepository } from './orders.repository.js';
 import type {
   ListOrdersQuery,
   OrderFulfilmentDetail,
   OrderList,
+  ShipmentDetail,
 } from './orders.schema.js';
 
 /**
@@ -68,7 +73,89 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
     return toOrderFulfilmentDetail({ header, lines, shipments, installments });
   };
 
-  return { listOrders, getOrder };
+  /**
+   * One consignment of one order (docs/29 C5).
+   *
+   * Nested under the order deliberately: the customer reaches a shipment by opening the order it
+   * belongs to, and passing `orderId` scopes the lookup instead of trusting a bare shipment id.
+   *
+   * `orderPayment` is ORDER-level, so `dispatchedValue` is re-derived from the order's lines using
+   * the same aggregation C2 exposes — one definition of "dispatched value", not a second one that
+   * would quietly disagree with the order screen the customer just came from.
+   */
+  const getShipment = async (
+    buyerOrgId: string,
+    orderId: string,
+    shipmentId: string,
+  ): Promise<ShipmentDetail> => {
+    const header = await repo.findShipmentDetail(buyerOrgId, orderId, shipmentId);
+    if (!header) throw createError(404, 'Shipment not found');
+
+    const [items, events, lines, installments] = await Promise.all([
+      repo.listShipmentItems(shipmentId),
+      repo.listShipmentEvents(shipmentId),
+      repo.listLineFulfilment(orderId),
+      repo.listInstallments(orderId),
+    ]);
+
+    const dispatchedValue = lines.reduce(
+      (total, line) => total + line.dispatchedQty * line.unitAmount,
+      0,
+    );
+    // The GATE's shortfall, not raw arithmetic: under `on_delivery` nothing is being withheld, so
+    // it is zero however far the money is behind (docs/28 §7.1).
+    const coverageShortfall =
+      header.releaseRule === 'before_dispatch'
+        ? Math.max(0, dispatchedValue - header.amountPaid)
+        : 0;
+
+    const hasUnpaidInstallment = installments.some(
+      (row) => row.status !== 'paid' && row.status !== 'cancelled',
+    );
+
+    return toShipmentDetail({
+      header,
+      items,
+      events,
+      orderPayment: {
+        releaseRule: header.releaseRule,
+        amountPaid: header.amountPaid,
+        dispatchedValue,
+        coverageShortfall,
+      },
+      allowedActions: customerActions(header.status, hasUnpaidInstallment),
+    });
+  };
+
+  return { listOrders, getOrder, getShipment };
+};
+
+/**
+ * The customer column of the action matrix (docs/29 §12.7), as a function so the screen never has
+ * to re-derive the state machine.
+ *
+ * `draft` and `ready_to_dispatch` are the vendor's to act on; `returned` and `cancelled` are over.
+ * `pay_installment` appears wherever the schedule still has an unpaid row — it is the one action
+ * that depends on the money rather than on the consignment.
+ */
+const customerActions = (
+  status: ShipmentDetail['status'],
+  hasUnpaidInstallment: boolean,
+): ShipmentDetail['allowedActions'] => {
+  const pay = hasUnpaidInstallment ? (['pay_installment'] as const) : [];
+  switch (status) {
+    case 'ready_to_dispatch':
+      return [...pay];
+    case 'dispatched':
+      return ['report_issue', ...pay];
+    case 'delivered':
+      return ['receive', 'report_issue', ...pay];
+    case 'received':
+      return ['report_issue', ...pay];
+    // draft — the vendor is still planning it; returned / cancelled — nothing left to do.
+    default:
+      return [];
+  }
 };
 
 export type OrdersService = ReturnType<typeof createOrdersService>;

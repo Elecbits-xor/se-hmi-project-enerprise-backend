@@ -35,4 +35,17 @@ export const ordersController = {
 
     res.json(await ordersService(req).getOrder(req.membership.orgId, orderId));
   },
+
+  /** One consignment of one order: what is in the box, where it has been, and what may be done. */
+  getShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    res.json(
+      await ordersService(req).getShipment(req.membership.orgId, orderId, shipmentId),
+    );
+  },
 };

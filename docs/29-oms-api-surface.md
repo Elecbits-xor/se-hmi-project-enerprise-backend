@@ -48,9 +48,9 @@ this section is what the frontend and backend agree on first.
 | 7 | Vendor | `POST /shipments/{id}/dispatch` (V8) | `dispatched`, `trackingStatus: picked_up`, carrier + AWB + e-way bill recorded |
 | 8 | Carrier | `POST /webhooks/carriers/{provider}` (§12.6) | Scans arrive as `shipment_events`, `trackingStatus` follows the newest |
 | 8b | Vendor | `POST /shipments/{id}/events` (V10) | The same, by hand, when the carrier has no feed |
-| 9 | Customer | `GET /shipments/{id}/events` (C6) | The timeline, cheap to poll |
+| 9 | Customer | `GET /orders/{orderId}/shipments/{id}/events` (C6) | The timeline, cheap to poll |
 | 10 | Carrier or vendor | `delivered` scan, or `POST /shipments/{id}/deliver` (V11) | `delivered`, proof of delivery attached |
-| 11 | Customer | `POST /shipments/{id}/receive` (C7) | `received`, accepted / rejected quantity per line, accepted stock posted to inventory |
+| 11 | Customer | `POST /orders/{orderId}/shipments/{id}/receive` (C7) | `received`, accepted / rejected quantity per line, accepted stock posted to inventory |
 | 12 | Customer | `POST /payments/installments/{id}/pay` + `/verify` | The schedule continues on its own dates until the order is fully paid |
 | 13 | — | every transition above | `orders.fulfilment_status` recomputed in the same transaction; the order closes once fully paid and delivered |
 
@@ -498,11 +498,10 @@ Base `/api/v1/customer/orgs/{orgId}` — the customer org is the buyer. Any memb
 |---|---|---|---|---|
 | C1 | GET | `/orders` | Purchase orders, with payment and fulfilment status | 3 (#10) |
 | C2 | GET | `/orders/{orderId}` | One order: per-line delivered / accepted quantity, shipments, installments | 3 (#10) |
-| C4 | GET | `/shipments` | Inbound tracking board across projects | 3 (#10) |
-| C5 | GET | `/shipments/{shipmentId}` | One shipment with items, timeline, documents, and where the order's money stands | 3 (#10) |
-| C6 | GET | `/shipments/{shipmentId}/events` | The tracking timeline alone — cheap to poll | 3b (#11b) |
-| C7 | POST | `/shipments/{shipmentId}/receive` | `delivered → received` with accepted / rejected quantity | 3 (#11) |
-| C8 | POST | `/shipments/{shipmentId}/issues` | Report a problem — not received, damaged, wrong items | 3 |
+| C5 | GET | `/orders/{orderId}/shipments/{shipmentId}` | One shipment with items, timeline, documents, and where the order's money stands | 3 (#10) |
+| C6 | GET | `/orders/{orderId}/shipments/{shipmentId}/events` | The tracking timeline alone — cheap to poll | 3b (#11b) |
+| C7 | POST | `/orders/{orderId}/shipments/{shipmentId}/receive` | `delivered → received` with accepted / rejected quantity | 3 (#11) |
+| C8 | POST | `/orders/{orderId}/shipments/{shipmentId}/issues` | Report a problem — not received, damaged, wrong items | 3 |
 | — | POST | `/payments/installments/{installmentId}/pay` + `/verify` | Pay the next row of the order's own schedule | existing |
 | — | GET | `/documents/{documentId}` | Download a shipment document shared by the vendor | existing |
 
@@ -527,7 +526,8 @@ fulfilment. Nothing is changed here yet; today both exist.
 
 The same document as V2, with `allowedActions: []` (a customer does not create shipments). A
 multi-vendor component sourcing project has one order per vendor, so the project screen reads C1
-filtered by `projectId` — and C4 for that project's shipments — then drills into C2 per vendor.
+filtered by `projectId`, then drills into C2 per vendor — whose `shipmentList` is that order's
+consignments, so no separate shipments call is needed at any step.
 
 **The derived quantities, by shipment status.** §12.3 defined `allocatedQty` and `remainingQty` but
 left the rest implicit; this is what the implementation does, and it is the definition V3's
@@ -553,30 +553,30 @@ Two consequences worth stating rather than discovering:
   replacement-excluding figure: a replacement is not a second sale, and charging for it would bill
   the customer twice for one unit.
 
-#### C4 `GET /shipments`
+#### ~~C4~~ — there is no flat shipment list
 
-Query: `trackingStatus`, `status`, `projectId`, `sellerOrgId`, `expectedBefore`, `search`, `limit`, `offset`.
-→ `{ "shipments": ShipmentSummary[], "pagination": {…}, "summary": {…} }`.
-`trackingStatus=exception,delayed` is the "needs attention" filter.
+**Dropped, along with C3 before it.** Both were list endpoints over `ShipmentSummary[]`: C3 was
+"this project's consignments", C4 "all of them, filtered". Neither survives, because the customer
+reaches a consignment one way — **orders → one order → its shipments → one shipment** — and the
+order detail (C2) already nests `shipmentList` for the middle step.
 
-`summary` is returned **only when `projectId` is given** — the counts the project screen shows above
-the list:
+What C4 uniquely offered was the cross-order board: "where is everything, and what is late"
+(`trackingStatus=exception,delayed`). That question is real, but nothing asks it in a drill-down
+UI, and a second list of the same rows is a second thing to keep in step with the first. It comes
+back as its own endpoint if and when a dashboard needs it.
 
-```json
-{
-  "summary": { "orders": 2, "shipments": 3, "inTransit": 1, "delivered": 1, "received": 1, "exceptions": 0 }
-}
-```
+The consequence is that **every consignment route is nested under its order** (C5, C6, C7, C8), so
+a shipment is never addressed without the order that owns it. C5–C8 keep their original numbers
+rather than shifting up, so existing references still resolve — the same reason §12 kept its
+numbering when it moved to this file.
 
-**There is no `GET /projects/{projectId}/shipments`.** It was C3, and it returned the same
-`ShipmentSummary[]` as this endpoint — which made it this endpoint with one filter pre-applied. Two
-list endpoints that must return identical rows will eventually disagree; one filtered list cannot.
-Its only unique contribution was the `summary` block, which moved here.
+#### C5 `GET /orders/{orderId}/shipments/{shipmentId}` → `ShipmentDetail`
 
-C4–C8 keep their original numbers rather than shifting up, so every existing reference still
-resolves — the same reason §12 kept its numbering when it moved to this file.
-
-#### C5 `GET /shipments/{shipmentId}` → `ShipmentDetail`
+**Nested under the order**, not flat. With C4 dropped, a consignment is only ever reached by
+opening the order that owns it — orders → one order → its shipments → one shipment — so there is
+no route that finds a shipment without its parent. `orderId` is not decoration: it bounds the
+lookup, so a shipment id belonging to a different order reads as 404 rather than being served
+under the wrong parent. The same nesting applies to C7 and C8.
 
 Shipment 1 of the V2 order, in transit, as the customer sees it:
 
@@ -657,7 +657,7 @@ Shipment 1 of the V2 order, in transit, as the customer sees it:
 The vendor's V5 returns the same document with `allowedActions: ["update_tracking", "add_event",
 "deliver", "return", "attach_document"]`.
 
-#### C6 `GET /shipments/{shipmentId}/events`
+#### C6 `GET /orders/{orderId}/shipments/{shipmentId}/events`
 
 Query: `since` (ISO time — only events recorded after it, for polling).
 
@@ -674,7 +674,7 @@ Query: `since` (ISO time — only events recorded after it, for polling).
 }
 ```
 
-#### C7 `POST /shipments/{shipmentId}/receive`
+#### C7 `POST /orders/{orderId}/shipments/{shipmentId}/receive`
 
 ```json
 {
@@ -713,7 +713,7 @@ Query: `since` (ISO time — only events recorded after it, for polling).
 | 400 | `RECEIPT_QTY_MISMATCH` | A line's accepted + rejected ≠ received, received > shipped, or a line missing — `details.lines` |
 | 409 | `INVALID_SHIPMENT_TRANSITION` | Not `delivered` |
 
-#### C8 `POST /shipments/{shipmentId}/issues`
+#### C8 `POST /orders/{orderId}/shipments/{shipmentId}/issues`
 
 ```json
 { "type": "damaged_in_transit", "description": "Outer box crushed on one corner, tray visible", "documentIds": ["c2d4e6f8-0a1b-4c2d-8e3f-4a5b6c7d8e91"] }

@@ -6,6 +6,7 @@ import {
   boxbuildProjects,
   csProjects,
   fabProjects,
+  memberships,
   orderInstallments,
   orderItems,
   orders,
@@ -13,6 +14,7 @@ import {
   shipmentEvents,
   shipmentItems,
   shipments,
+  users,
   type OrderInstallmentRow,
   type ShipmentRow,
 } from '../../db/schema/index.js';
@@ -115,6 +117,79 @@ export type ShipmentLastEvent = {
   description: string;
   location: string | null;
   occurredAt: Date;
+};
+
+/**
+ * One consignment in full, with the order-level facts the response needs beside it.
+ *
+ * The order is joined for four things a shipment cannot know alone: its number, the currency (a
+ * consignment is priced by the lines it carries, so `shipments` has no currency column), and the
+ * release rule + amount paid behind the `orderPayment` block.
+ */
+export type ShipmentDetailRow = {
+  id: string;
+  shipmentNumber: string;
+  orderId: string;
+  orderNumber: string;
+  projectId: string;
+  buyerOrgId: string;
+  buyerOrgName: string;
+  sellerOrgId: string;
+  sellerOrgName: string;
+  currency: string;
+  releaseRule: OrderReleaseRule;
+  amountPaid: number;
+  status: ShipmentRow['status'];
+  trackingStatus: ShipmentRow['trackingStatus'];
+  carrier: string | null;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  shipFromSnapshot: unknown;
+  shipToSnapshot: unknown;
+  eWayBillNumber: string | null;
+  eWayBillValidUntil: Date | null;
+  packages: unknown;
+  readyAt: Date | null;
+  expectedDeliveryAt: Date | null;
+  dispatchedAt: Date | null;
+  deliveredAt: Date | null;
+  receivedAt: Date | null;
+  lastTrackedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/** One line of a consignment, with the name and frozen price from the order line it draws down. */
+export type ShipmentItemDetailRow = {
+  id: string;
+  orderItemId: string;
+  name: string;
+  unit: string | null;
+  quantity: number;
+  unitAmount: number;
+  shippedMpn: string | null;
+  manufacturer: string | null;
+  dateCode: string | null;
+  lotNumber: string | null;
+  countryOfOrigin: string | null;
+  packaging: string | null;
+  receivedQty: number | null;
+  acceptedQty: number | null;
+  rejectedQty: number | null;
+  rejectionReason: string | null;
+};
+
+/** One timeline entry. `actorName` is null for carrier and system events — nobody clicked. */
+export type ShipmentEventDetailRow = {
+  id: string;
+  code: string;
+  source: 'vendor' | 'carrier' | 'customer' | 'platform';
+  description: string;
+  location: string | null;
+  occurredAt: Date;
+  recordedAt: Date;
+  actorMembershipId: string | null;
+  actorName: string | null;
 };
 
 /**
@@ -498,6 +573,134 @@ export const createOrdersRepository = (db: DbClient) => ({
       lastEvent: lastEvents.get(row.id) ?? null,
     }));
   },
+
+  /**
+   * One consignment of one order, scoped to the buyer (docs/29 C5).
+   *
+   * Keyed on the ORDER as well as the shipment, because the route is nested: `orderId` is not
+   * decoration, it bounds the lookup, so a shipment id from a different order reads as absent
+   * rather than being served under the wrong parent.
+   *
+   * The only org-scoped read of the detail — it proves the caller may see this consignment, so the
+   * two child reads below key on `shipment_id` alone.
+   */
+  findShipmentDetail: async (
+    buyerOrgId: string,
+    orderId: string,
+    shipmentId: string,
+  ): Promise<ShipmentDetailRow | undefined> => {
+    const rows = await db.orm
+      .select({
+        id: shipments.id,
+        shipmentNumber: shipments.shipmentNumber,
+        orderId: shipments.orderId,
+        orderNumber: orders.orderNumber,
+        projectId: shipments.projectId,
+        buyerOrgId: shipments.orgId,
+        buyerOrgName: buyerOrg.name,
+        sellerOrgId: shipments.sellerOrgId,
+        sellerOrgName: sellerOrg.name,
+        currency: orders.currency,
+        releaseRule: orders.releaseRule,
+        amountPaid: orders.amountPaid,
+        status: shipments.status,
+        trackingStatus: shipments.trackingStatus,
+        carrier: shipments.carrier,
+        trackingNumber: shipments.trackingNumber,
+        trackingUrl: shipments.trackingUrl,
+        shipFromSnapshot: shipments.shipFromSnapshot,
+        shipToSnapshot: shipments.shipToSnapshot,
+        eWayBillNumber: shipments.eWayBillNumber,
+        eWayBillValidUntil: shipments.eWayBillValidUntil,
+        packages: shipments.packages,
+        readyAt: shipments.readyAt,
+        expectedDeliveryAt: shipments.expectedDeliveryAt,
+        dispatchedAt: shipments.dispatchedAt,
+        deliveredAt: shipments.deliveredAt,
+        receivedAt: shipments.receivedAt,
+        lastTrackedAt: shipments.lastTrackedAt,
+        createdAt: shipments.createdAt,
+        updatedAt: shipments.updatedAt,
+      })
+      .from(shipments)
+      .innerJoin(orders, eq(orders.id, shipments.orderId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, shipments.orgId))
+      .innerJoin(sellerOrg, eq(sellerOrg.id, shipments.sellerOrgId))
+      .where(
+        and(
+          eq(shipments.id, shipmentId),
+          eq(shipments.orderId, orderId),
+          eq(shipments.orgId, buyerOrgId),
+        ),
+      )
+      .limit(1);
+
+    return rows[0];
+  },
+
+  /**
+   * What is in the box, joined to `order_items` for the name and frozen unit price — a consignment
+   * allocates against an order line, it does not restate it.
+   *
+   * No aggregate query for `itemCount` / `totalQty` / `value`: the caller holds these rows and
+   * counts them itself. A second query would be a second definition of the same number.
+   */
+  listShipmentItems: async (shipmentId: string): Promise<ShipmentItemDetailRow[]> =>
+    db.orm
+      .select({
+        id: shipmentItems.id,
+        orderItemId: shipmentItems.orderItemId,
+        name: orderItems.name,
+        unit: orderItems.unit,
+        quantity: shipmentItems.quantity,
+        unitAmount: orderItems.unitAmount,
+        shippedMpn: shipmentItems.shippedMpn,
+        manufacturer: shipmentItems.manufacturer,
+        dateCode: shipmentItems.dateCode,
+        lotNumber: shipmentItems.lotNumber,
+        countryOfOrigin: shipmentItems.countryOfOrigin,
+        packaging: shipmentItems.packaging,
+        receivedQty: shipmentItems.receivedQty,
+        acceptedQty: shipmentItems.acceptedQty,
+        rejectedQty: shipmentItems.rejectedQty,
+        rejectionReason: shipmentItems.rejectionReason,
+      })
+      .from(shipmentItems)
+      .innerJoin(orderItems, eq(orderItems.id, shipmentItems.orderItemId))
+      .where(eq(shipmentItems.shipmentId, shipmentId))
+      .orderBy(asc(orderItems.name), asc(shipmentItems.id)),
+
+  /**
+   * The whole timeline, newest first, with the actor's name resolved.
+   *
+   * Ordered by `occurred_at` — the carrier's clock — not `recorded_at`, because a timeline shows
+   * when things HAPPENED and scans arrive late and out of order. The other two columns break ties.
+   *
+   * Deliberately unbounded: a consignment's timeline is tens of rows, and fetching all of them is
+   * what lets the caller take `events[0]` as `lastEvent` instead of running a second query for it.
+   */
+  listShipmentEvents: async (shipmentId: string): Promise<ShipmentEventDetailRow[]> =>
+    db.orm
+      .select({
+        id: shipmentEvents.id,
+        code: shipmentEvents.code,
+        source: shipmentEvents.source,
+        description: shipmentEvents.description,
+        location: shipmentEvents.location,
+        occurredAt: shipmentEvents.occurredAt,
+        recordedAt: shipmentEvents.recordedAt,
+        actorMembershipId: shipmentEvents.actorMembershipId,
+        actorName: users.fullName,
+      })
+      .from(shipmentEvents)
+      .leftJoin(memberships, eq(memberships.id, shipmentEvents.actorMembershipId))
+      .leftJoin(users, eq(users.id, memberships.userId))
+      .where(eq(shipmentEvents.shipmentId, shipmentId))
+      .orderBy(
+        desc(shipmentEvents.occurredAt),
+        desc(shipmentEvents.recordedAt),
+        desc(shipmentEvents.id),
+      ),
 
   /** The customer's payment schedule, in the order they agreed to pay it.
    *
