@@ -1,6 +1,10 @@
 # 28 — Order management & dispatch (OMS)
 
-**Status:** plan, not implemented. No code written. For review before any schema work.
+**Status:** Phase 1 (schema) and Phase 2 (vendor dispatch) are **built and live** as of migration
+0081. The vendor side is complete: V1, V2, V3, V5, V6 and the one transition endpoint (D19), plus
+the customer reads C1, C2, C5. Not built: C7 (receive) and C8 (issues), Phase 3b (carrier tracking,
+D8) and Phase 5 (invoicing, D1/D5). Passages below written as "will" or "NEW" are kept as the
+design rationale that led here — §11 and §13.4 carry the authoritative done/not-done state.
 **Scope:** component sourcing first; the model is service-agnostic and applies unchanged to
 fabrication and assembly.
 **Supersedes:** decision #3 of `docs/12-razorpay-payments-plan.md` §13 ("one tax invoice per
@@ -20,13 +24,14 @@ order") — see D1.
 | 6   | PO → PI, per vendor                             | `po_pi_agreements`                                                      | built        |
 | 7   | Checkout, per vendor                            | `orders`, `order_items` (one per MPN), `order_installments`              | built        |
 | 8   | Pay installments                                | `payments`, `payment_events`, `receipts`                                | built        |
-| 9   | Fulfilment handler                              | `createCsFulfilmentHandler` — commented out as PHASE 2                  | stub         |
+| 9   | Fulfilment handler                              | `createCsFulfilmentHandler` — superseded by shipments (§8)              | replaced     |
 | 10  | Tax invoice, refunds, credit notes              | `invoices`, `invoice_items`, `credit_notes`, `refunds` — commented out  | stub         |
-| 11  | Dispatch, delivery, receiving                   | —                                                                       | **nothing**  |
+| 11  | Dispatch, delivery, receiving                   | `shipments`, `shipment_items`, `shipment_events`                        | dispatch and delivery **built**; receiving (C7) **not built** |
 
 ### 1.1 Three facts that shape this plan
 
-- **No order ever reaches `fulfilled`.** The value exists in `ORDER_STATUSES`, but the
+- **No order ever reached `fulfilled`.** The value existed in `ORDER_STATUSES` — migration 0081
+  rebuilt the type and removed it — but the
   settlement rules only ever emit `paid` or `partially_paid`
   (`payment.settlement.rules.ts`), and nothing else writes it.
 - **`order_items.installment_id` is always null.** `OrderItemDraft` omits it
@@ -90,9 +95,11 @@ represent either. Split it:
 | ------------------- | ---------------------------------------------------------------------------------------- | --------- |
 | `status`            | `draft` · `open` · `closed` · `cancelled` · `expired`                                    | lifecycle |
 | `payment_status`    | `unpaid` · `partially_paid` · `paid`                                                     | money     |
-| `fulfilment_status` | `unfulfilled` · `partially_dispatched` · `dispatched` · `partially_delivered` · `delivered` | goods     |
+| `fulfilment_status` | `unfulfilled` · `partially_dispatched` · `dispatched` · `partially_delivered` · `delivered` · `partially_received` · `received` | goods     |
 
-`closed` means paid **and** delivered, or short-closed (§5.5).
+`closed` means paid **and** fully *received*, or short-closed — closing depends on inspection, not
+delivery (§13.0 I). The two are a week apart on a real order, which is why the fulfilment axis
+carries `partially_received` and `received` above.
 
 **Backfill** is unambiguous, because no row ever held `fulfilled`:
 
@@ -189,7 +196,7 @@ The edge cases, and where each one lands:
 | # | Edge case | Answer |
 |---|---|---|
 | 1 | 40k units never ship — the MCU is on 52-week lead | Short-close: `order_items.cancelled_quantity`, then `closed`. Needs a `closed_reason` (`completed` vs `short_closed`), otherwise a short-closed order is indistinguishable from a complete one |
-| 2 | The customer pauses the programme for a design change | **A hold, not a lifecycle value.** A held order is still open and must resume. Recommended: `held_at` + `hold_reason` on `orders`, which the dispatch and payment gates check |
+| 2 | The customer pauses the programme for a design change | **A hold, not a lifecycle value.** A held order is still open and must resume. `held_at` + `hold_reason` are on `orders`; the dispatch gate refuses a held order (`ORDER_ON_HOLD`) while planning — create and edit — stays available |
 | 3 | 2% rejected at inspection — wrong date code, suspect parts | Recorded on `shipment_items` (`rejected_qty`), then **re-shipped** (D9): a replacement allocation outside the ordered-quantity ceiling, with a resolution state so the order can still close. Refunds and credit notes wait for Phase 5 |
 | 4 | A consignment is undeliverable and comes back | Shipment `returned`; its quantity returns to `remainingQty` and fulfilment recomputes. No order status changes |
 | 5 | Refund after a short-close | `payment_status` gains `refunded` / `partially_refunded` in Phase 5 |
@@ -265,7 +272,7 @@ project
 | `e_way_bill_number`, `e_way_bill_valid_until`                       | India, per consignment.                                                                      |
 | `packages`                                                          | jsonb: count, weight, dimensions.                                                            |
 | `ready_at`, `dispatched_at`, `expected_delivery_at`, `delivered_at`, `received_at` | One timestamp per transition.                                                 |
-| actor membership per transition                                     | Who RECORDED the transition, never who carried the goods (that is `carrier` + `tracking_number`). Same pattern as `po_pi_agreements`; `ON DELETE SET NULL`. **NULL is meaningful:** a carrier feed marked it — a Delhivery / Blue Dart webhook or poll — so no person acted and the matching `shipment_events` row carries `source = 'carrier'` with a null actor. A vendor marking delivery by hand (V11, carrier with no integration) writes their membership; the customer's inspector writes theirs at receive. Same idiom as `inventory_item_events`. |
+| actor membership per transition                                     | Who RECORDED the transition, never who carried the goods (that is `carrier` + `tracking_number`). Same pattern as `po_pi_agreements`; `ON DELETE SET NULL`. **NULL is meaningful:** a carrier feed marked it — a Delhivery / Blue Dart webhook or poll — so no person acted and the matching `shipment_events` row carries `source = 'carrier'` with a null actor. A vendor marking delivery by hand (the `deliver` action, carrier with no integration) writes their membership; the customer's inspector writes theirs at receive. Same idiom as `inventory_item_events`. |
 
 **`ship_to` is a snapshot per shipment**, defaulting from `orders.shipping_snapshot`. Large
 buyers split deliveries across sites, and for assembly the components go to the assembler,
@@ -351,13 +358,15 @@ as an ordinary project document share; it is simply not pinned to a shipment.
 ```
 
 **`returned` belongs in that exclusion, not just `cancelled`.** An earlier wording here said only
-"non-cancelled", which contradicted §12.3's `allocatedQty` and V12's rule that a returned
+"non-cancelled", which contradicted §12.3's `allocatedQty` and the `return` action's rule that a returned
 consignment's quantity "returns to `remainingQty`". If the ceiling counted a returned consignment
 while the screen showed its units as available, the two would disagree and the units could never be
 re-shipped.
 
 It spans rows, so it cannot be a `CHECK` constraint. Two members of the vendor org creating
-shipments at the same moment would both pass a read-then-write check and over-allocate. The
+shipments at the same moment would both pass a read-then-write check and over-allocate. **Built and
+proven** — two concurrent connections were verified to serialize, the second blocking on the first's
+lock rather than summing allocations it could not see. The
 shipment transaction must lock the affected `order_items` rows `FOR UPDATE` before summing.
 
 **Replacements are the one exception** (D9). Units re-shipped against a rejected quantity carry
@@ -415,12 +424,13 @@ stateDiagram-v2
 | ------------------------------ | -------------------- | ------------------------------------------------------------------------------------- |
 | create / allocate              | vendor               | Order is `open`; allocation within §5.7.                                              |
 | → `ready_to_dispatch`          | vendor               | —                                                                                     |
-| → `dispatched`                 | vendor               | Carrier and tracking present; under `before_dispatch`, `amount_paid` must cover the dispatched value including this shipment (§7.1). |
+| → `dispatched`                 | vendor               | Carrier and tracking present; under `before_dispatch`, `amount_paid` must cover the dispatched value including this shipment (§7.1). A **held** order is refused (§3.3). The e-way bill is recorded when sent but never demanded — its threshold is unsettled (D19). |
 | → `delivered`                  | vendor (later: carrier webhook) | —                                                                          |
-| → `received`                   | customer             | Every item has `accepted_qty + rejected_qty = received_qty`.                          |
+| → `received`                   | customer             | Every item has `accepted_qty + rejected_qty = received_qty`. **Not built in v1 (C7).** |
 | → `cancelled`                  | vendor               | Only before dispatch. Releases its allocation.                                        |
 
-`orders.fulfilment_status` is recomputed in the same transaction as every transition.
+`orders.fulfilment_status` is recomputed in the same transaction as every transition, using `≥`
+rather than `=` (D20). **Built and verified.**
 
 ---
 
@@ -477,10 +487,10 @@ tax invoice and payments reconcile to invoices by amount, the advance applied pr
 | `payment.order.repository.ts`            | **Done.** The expiry sweep matched `awaiting_payment`, which no longer exists as a live value: now `status = 'open' AND payment_status = 'unpaid'` — the same set of rows. The two live-order lookups (`notInArray(status, ['cancelled','expired'])`) are untouched: both values survive, and `closed` still holds the slot (D10). |
 | `payment.dto.ts`                         | **Done.** `status` passes straight through and the two new axes are added beside it. It briefly carried a `toOrderLifecycle` shim to tolerate the dead values; rebuilding the type (§13.3) removed the need for it, so the mapper is gone — a type that cannot hold a stale value needs no code to translate one. |
 | Order responses and filters              | **Done** for the payments summary: `status` narrows to the lifecycle enum and `paymentStatus` / `fulfilmentStatus` are added. **Frontend contract change** — a client switching on `awaiting_payment` / `partially_paid` / `paid` must move to `paymentStatus`. |
-| `uq_active_order_per_project_seller`     | Unaffected (§3.1).                                                                                        |
+| `uq_active_order_per_project_seller`     | **Done.** Same predicate and same behaviour — but it was dropped and recreated around the type rebuild (§3.1), not left untouched. |
 | Checkout payload `installments`          | Unchanged; the cap stays where it is.                                                                     |
 | `docs/12` §13 decision #3                | Superseded by D1.                                                                                          |
-| Fulfilment handler (PHASE 2 stub)        | Replaced by shipments. The "fulfil on payment" idea does not fit goods that ship over weeks.              |
+| Fulfilment handler (PHASE 2 stub)        | **Done.** Replaced by shipments. The "fulfil on payment" idea does not fit goods that ship over weeks.    |
 
 ---
 
@@ -492,7 +502,7 @@ For goods, the tax invoice follows removal of goods, so an order that ships twic
 twice. `docs/12` decided one tax invoice per order; that holds only for single-shipment orders
 and is superseded here.
 
-### D2 — Split `orders.status` into lifecycle, payment and fulfilment. **Recommended.**
+### D2 — Split `orders.status` into lifecycle, payment and fulfilment. **Decided — built (0081).**
 
 A single enum cannot represent a partially shipped, partially paid order (§3.1).
 
@@ -507,7 +517,7 @@ the vendor profile carries `paymentAdvancePct` and `paymentAfterDeliveryPct`, ne
 says "this consignment may not leave until it is paid for". Defaulting to a gate the terms cannot
 express would block dispatches on a rule no vendor agreed to.
 
-**The gate is built, but inert.** §7.1's coverage check ships with the dispatch endpoint (T9) and
+**The gate is built, but inert.** §7.1's coverage check shipped with the `dispatch` action (D19) and
 simply always passes under `on_delivery`. Because the rule is a per-order column rather than a
 platform setting, switching an order — or a future vendor tier — to `before_dispatch` is a value
 change, not a migration.
@@ -901,26 +911,26 @@ rather than unbuilt:
 
 | #   | Step                                                                                         | ☐   |
 | --- | -------------------------------------------------------------------------------------------- | --- |
-| 1   | `shipments`, `shipment_items`, `shipment_events` (`shipment_documents` is D15, next phase)   | ☐   |
-| 2   | `orders` status split, with the §3.1 backfill in the same migration                          | ☐   |
-| 3   | `order_items.cancelled_quantity`; `orders.release_rule`, `closed_reason`, hold columns        | ☐   |
-| 4   | `number_sequences` kind `shipment`                                                           | ☐   |
-| 5   | Review generated SQL; confirm the backfill before applying                                  | ☐   |
+| 1   | `shipments`, `shipment_items`, `shipment_events` (`shipment_documents` is D15, next phase)   | ☑   |
+| 2   | `orders` status split, with the §3.1 backfill in the same migration                          | ☑   |
+| 3   | `order_items.cancelled_quantity`; `orders.release_rule`, `closed_reason`, hold columns        | ☑   |
+| 4   | `number_sequences` kind `shipment`                                                           | ☑   |
+| 5   | Review generated SQL; confirm the backfill before applying — **applied as 0081**             | ☑   |
 
 ### Phase 2 — vendor dispatch
 
 | #   | Step                                                                                         | ☐   |
 | --- | -------------------------------------------------------------------------------------------- | --- |
-| 6   | Create a shipment and allocate quantity, under the §5.7 lock                                 | ☐   |
-| 7   | Transitions: ready → dispatched → delivered, cancel before dispatch                          | ☐   |
-| 8   | Recompute `fulfilment_status` in every transition's transaction                              | ☐   |
-| 9   | Shipment documents through `documents` + `document_shares`                                   | ☐   |
+| 6   | Create a shipment and allocate quantity, under the §5.7 lock (V3) — lock proven concurrent   | ☑   |
+| 7   | Transitions — ONE endpoint, `action` ∈ `ready`·`dispatch`·`deliver`·`return`·`cancel` (D19)   | ☑   |
+| 8   | Recompute `fulfilment_status` in every transition's transaction (D20, using `≥`)             | ☑   |
+| 9   | ~~Shipment documents through `documents` + `document_shares`~~ — **deferred (D15)**           | —   |
 
 ### Phase 3 — customer
 
 | #   | Step                                                                                         | ☐   |
 | --- | -------------------------------------------------------------------------------------------- | --- |
-| 10  | Shipment list and timeline per order and per project                                         | ☐   |
+| 10  | Shipment list and timeline, reached through the order (C1, C2, C5) — no flat per-project list, C3/C4/C6 dropped | ☑   |
 | 11  | Receive and inspect: accepted / rejected quantity                                            | ☐   |
 
 ### Phase 3b — full tracking (docs/29 §12.6, D8)
@@ -936,10 +946,10 @@ rather than unbuilt:
 
 | #   | Step                                                                                         | ☐   |
 | --- | -------------------------------------------------------------------------------------------- | --- |
-| 12  | Derived value figures per order: dispatched · delivered · accepted                           | ☐   |
-| 13  | Coverage gate on dispatch under `before_dispatch` (§7.1)                                     | ☐   |
+| 12  | Derived value figures per order: dispatched · delivered · accepted — published by C2/V2 and used by the coverage gate; `accepted` waits on C7 | ◐   |
+| 13  | Coverage gate on dispatch under `before_dispatch` (§7.1) — computes its own replacement-excluding value | ☑   |
 | 14  | ~~Relaxed sequencing~~ — not needed (D11); the schedule is untouched                         | ☑   |
-| 15  | Settlement writes `payment_status`; close the order when paid and received                   | ☐   |
+| 15  | Settlement writes `payment_status` ☑ (§8); closing the order when paid **and received** ☐     | ◐   |
 
 ### Phase 5 — invoicing and short-close (after D5, D6)
 
@@ -954,7 +964,7 @@ Every endpoint in phases 2–5 is registered in its feature's `*.docs.ts` in the
 
 ---
 
-## 12. API surface — the flow before implementation
+## 12. API surface — moved to docs/29
 
 **Moved to `docs/29-oms-api-surface.md`.** The endpoints, their request and response shapes and
 the worked examples — V1–V16 (vendor), C1–C8 (customer), tracking ingestion, the action matrix
@@ -964,14 +974,15 @@ and the open points — now live there.
 simply in the other file. Every reference in this document and in the schema comments still
 resolves.
 
-Kept here: the plan (§1–§11), the decisions (D1–D14) and the build checklist (§13).
+Kept here: the plan (§1–§11), the decisions (D1–D21) and the build checklist (§13).
 
 ## 13. Build checklist — what changes, task by task
 
 Expands §5.5 and §11 with what each existing table holds **today** versus what it gains, and an
-ordered task list. Verified against the schema on `main` at `4612818`.
+ordered task list. Originally verified against the schema on `main` at `4612818`; the schema has
+since moved to migration **0081**, which is what the "done" markers below reflect.
 
-### 13.0 Settle before any schema work
+### 13.0 Open questions (the schema work is complete)
 
 | # | Question | Blocks |
 |---|---|---|
@@ -986,7 +997,11 @@ ordered task list. Verified against the schema on `main` at `4612818`.
 | I | ~~Closing on inspection or delivery~~ — **Decided: inspection.** The fulfilment axis gains `partially_received` and `received` | — |
 | J | ~~`closed_reason` and hold columns~~ — **Decided: add both** — `closed_reason` (`completed · short_closed · superseded`), `held_at`, `hold_reason` | — |
 
-### 13.1 Existing tables — today → change
+### 13.1 Existing tables — before → change
+
+> The "today" column below describes the schema **before migration 0081**. Every change in the
+> "What changes" column has since been applied; the table is kept as the record of what moved and
+> why, not as a description of the current schema.
 
 `orders` **already carries the vendor**: `seller_org_id` (the seller of record, `RESTRICT`) beside
 `org_id` (the buyer, `CASCADE`). No new party column is needed anywhere.
@@ -999,7 +1014,7 @@ ordered task list. Verified against the schema on `main` at `4612818`.
 | `number_sequences` | Global `(kind, series)` counters with `prefix`, `next_value`; kinds `order`, `receipt` (invoice / proforma / credit_note commented). Numbers read `ORD/2026-27/0045` | **Add** enum value `shipment`; series = financial year, prefix `SHP/<series>/` | Shipment numbers allocated like order numbers, in the shipment's own transaction |
 | `documents`, `document_shares` | Library plus `(document, project, audience org)` shares — built and live since `0076`–`0078` | **No change.** Shipment files are ordinary documents, shared to the counterparty. The `shipment_documents` index that pins one to a consignment is next phase (D15) | One file store, already solved (docs/26) |
 | `inventory_items`, `inventory_item_events` | Per-org stock; events carry an open `event_type`, `details` jsonb, and a null member for system entries | **No change.** Receiving writes `stock_received` with `{ shipmentId, shipmentItemId, orderId }` in `details` | The automatic-arrival path the inventory schema explicitly reserved |
-| `payments`, `payment_events`, `receipts` | Live and unchanged by this plan | **No schema change.** Settlement writes `payment_status` instead of `status`; sequencing relaxes (§7.1) | The status split moves where a capture lands |
+| `payments`, `payment_events`, `receipts` | Live and unchanged by this plan | **No schema change.** Settlement writes `payment_status` instead of `status`. **Sequencing does NOT relax** — D11 keeps `INSTALLMENT_OUT_OF_ORDER` exactly as it was, because nothing is carved per shipment (§11 item 14) | The status split moves where a capture lands |
 | `invoices`, `invoice_items`, `credit_notes`, `refunds` | Commented out as PHASE 2 | **Phase 5 only:** re-enable with `shipment_id` and a partial unique "one live `tax_invoice` per shipment" | One tax invoice per shipment (D1) |
 | `po_pi_agreements`, `projects`, `rfq_recipients` | — | **No change.** A shipment hangs off the order, not the RFQ | Fulfilment must survive a revoked relationship |
 
@@ -1028,17 +1043,17 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 
 | # | Task | Done when |
 |---|---|---|
-| T1 | Settle §13.0 A–G (H can wait) | Recorded in this doc as decisions |
+| T1 | Settle §13.0 A–G (H can wait) | **Done** — A–G plus I and J are all recorded as decisions; B and H remain open |
 | T2 | Migration: new enums + `orders` split columns + §3.1 backfill + index swap | Generated SQL reviewed; backfill verified on a rolled-back copy; **not applied** |
 | T3 | Migration: `order_items.cancelled_quantity` + `unique (id, order_id)`; `number_sequences` kind `shipment` | Same, in the same migration set as T2. `order_installments` is untouched (D11); no `shippable` column and so no backfill for it (D16) |
 | T4 | Migration: `shipments`, `shipment_items`, `shipment_events` | Same; the three tables reviewed against §13.2. `shipment_documents` is deliberately not here (D15) |
 | T5 | Read paths, **customer side first**: C1, C2, C5 — then the vendor equivalents V1, V2, V4, V5. C3, C4 and C6 were dropped along the way (docs/29): the customer reaches a consignment only through its order, so the flat lists and the separate timeline poll had nothing left to do. The derived per-line quantities are one repository shared by both sides, so the vendor half is mostly a different org scope and a different `allowedActions` | **Done** for C1, C2, C5 — verified against the live database |
 | T6 | Create a shipment with allocation under the §5.7 lock (V3) | Over-allocation refused; two concurrent creates cannot over-allocate |
-| T7 | Edit, ready, cancel (V6, V7, V13) | Allocation released on cancel; docs/29 §12.7 matrix enforced |
+| T7 | **Done.** Edit (V6) plus the `ready` and `cancel` actions of the transition endpoint (D19) | Allocation released on cancel; docs/29 §12.7 matrix enforced — and now *derived* from the same state table |
 | T8 | Derived value figures (dispatched · delivered · accepted) and the coverage gate (§7.1) | Under `before_dispatch`, dispatch is refused while `amount_paid` does not cover the dispatched value; the installment schedule is never written to |
-| T9 | Dispatch (V8) with the coverage gate and e-way bill rule | `SHIPMENT_NOT_COVERED` when paid value is behind dispatched value under `before_dispatch`; carrier and AWB required |
+| T9 | **Done.** The `dispatch` action (D19) with the coverage gate | `SHIPMENT_NOT_COVERED` when paid value is behind dispatched value under `before_dispatch`; carrier and AWB required; a held order refused. **No e-way bill rule** — the threshold is unsettled (§13.0/#4), so the bill is recorded when sent, never demanded |
 | T10 | Deliver and return (V11, V12); recompute `fulfilment_status` in every transition | Order reaches `dispatched` / `partially_delivered` correctly |
-| T11 | Shipment documents (V14, V15) with the share to the counterparty | Customer can download; detach revokes |
+| T11 | ~~Shipment documents (V14, V15) with the share to the counterparty~~ — **deferred (D15)** | Not built in v1; vendor paperwork reaches the buyer as an ordinary project document meanwhile |
 | T12 | Receive and inspect (C7), including the inventory posting (T1-G) | Accepted stock appears in the buyer's inventory with the shipment in `details`; rejected quantity never does |
 | T12b | Replacement shipments (D9): `replacement_of_shipment_item_id`, excluded from the §5.7 ceiling, plus the resolution state on the rejected line | A rejected 2,000 units can be re-shipped and received; the order closes only once every rejection reads `replaced`, `written_off` or `pending_credit` |
 | T13 | Customer shipment read (C5, **done**) and issue reporting (C8) | A consignment is reached through its order — C2 nests the list, C5 opens one. There is no flat shipments endpoint and no separate timeline poll (C3, C4, C6 dropped) |
@@ -1048,6 +1063,9 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 | T17 | Short-close a line and cancel its unshipped balance (Phase 5, D5) | `cancelled_quantity` set; the unpaid installments covering it cancelled |
 | T18 | Invoices per shipment, refunds, credit notes (Phase 5, D1, D5, D6) | One live tax invoice per shipment |
 
-**Migration timing.** T2–T4 drop nothing, so they are safe to apply before their code ships — unlike
+**Migration timing — superseded.** This paragraph advised keeping the old column until every reader
+moved. That is not what happened: §13.3's type rebuild casts the column to `text` and back **in
+place**, so there is no old column to keep, and 0081 applied the whole change in one migration. Kept
+for the reasoning only. T2–T4 drop nothing, so they are safe to apply before their code ships — unlike
 `0078`. The one exception is the `orders.status` swap: keep the old column until every reader moves,
 then drop it in a later migration, applied at merge.
