@@ -1,0 +1,172 @@
+import type { Request, Response } from 'express';
+import createError from 'http-errors';
+import { isUuid } from '../../shared/helpers/helpers.js';
+import { createOrdersRepository, type OrderScope } from './orders.repository.js';
+import type {
+  CreateShipmentInput,
+  ListOrdersQuery,
+  TransitionShipmentInput,
+  UpdateShipmentInput,
+} from './orders.schema.js';
+import { createOrdersService } from './orders.service.js';
+import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
+
+/**
+ * HTTP layer for the order reads, on BOTH portals (org-scoped, authenticated). The route chain has
+ * authenticated the caller and loaded their membership; here we read the resolved context and
+ * delegate. This is the composition root: it wires the service with a repo bound to the request's
+ * db handle.
+ *
+ * One controller for two trees, as `documents` does — the tree decides which side of the order the
+ * caller is on, and the handlers never branch on it themselves.
+ */
+const ordersService = (req: Request) =>
+  createOrdersService({
+    repo: createOrdersRepository(req.db),
+    shipmentRepo: createOrdersShipmentRepository(req.db),
+  });
+
+/**
+ * Which side the caller is on, taken from the membership the auth chain resolved — NOT from which
+ * router happened to match.
+ *
+ * A membership belongs to one face of one org, so this is the caller's real identity rather than a
+ * property of the URL. Deriving it from the mount would mean a router mounted on the wrong tree
+ * silently scoped orders to the wrong party; deriving it here makes that impossible, and a
+ * platform membership reaching these routes is refused rather than guessed at.
+ */
+const scopeOf = (req: Request): OrderScope => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  const { portalType, orgId } = req.membership;
+  if (portalType === 'customer') return { side: 'buyer', orgId };
+  if (portalType === 'vendor') return { side: 'seller', orgId };
+  throw createError(403, 'Orders are read from the customer or vendor portal');
+};
+
+export const ordersController = {
+  /**
+   * A page of this org's orders — the ones it placed on the customer tree (C1), the ones it must
+   * fulfil on the vendor tree (V1). One handler: the same document, read from whichever end the
+   * caller's membership puts them on.
+   */
+  listOrders: async (req: Request, res: Response): Promise<void> => {
+    const scope = scopeOf(req);
+
+    // Parsed, coerced and defaulted by validateQuery — see the route.
+    const query: ListOrdersQuery = res.locals.query;
+
+    res.json(await ordersService(req).listOrders(scope, query));
+  },
+
+  /** One order: per-line delivered / accepted quantity, its shipments and its installments. */
+  getOrder: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    // A malformed id is a bad request, not a missing order — 400, not 404.
+    const { orderId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+
+    res.json(await ordersService(req).getOrder(scopeOf(req), orderId));
+  },
+
+  /** One consignment of one order: what is in the box, where it has been, and what may be done. */
+  getShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    res.json(await ordersService(req).getShipment(scopeOf(req), orderId, shipmentId));
+  },
+
+  /** Draft the next consignment against an order and allocate its quantity (docs/29 V3). */
+  createShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+
+    // Parsed and bounded by validateBody — see the route.
+    const data: CreateShipmentInput = req.body;
+
+    const shipment = await ordersService(req).createShipment(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId: shipment.id,
+        shipmentNumber: shipment.shipmentNumber,
+        lines: shipment.items.length,
+      },
+      'shipment drafted',
+    );
+    res.status(201).json(shipment);
+  },
+
+  /** Edit a consignment that has not left yet — contents, addresses, packing list (docs/29 V6). */
+  updateShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    const data: UpdateShipmentInput = req.body;
+
+    const shipment = await ordersService(req).updateShipment(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      shipmentId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId,
+        shipmentNumber: shipment.shipmentNumber,
+        reallocated: data.items !== undefined,
+      },
+      'shipment updated',
+    );
+    res.json(shipment);
+  },
+
+  /** Move a consignment along its lifecycle — ready, dispatch, deliver, return, cancel (D19). */
+  transitionShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    const data: TransitionShipmentInput = req.body;
+
+    const shipment = await ordersService(req).transitionShipment(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      shipmentId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId,
+        shipmentNumber: shipment.shipmentNumber,
+        action: data.action,
+        status: shipment.status,
+      },
+      'shipment transitioned',
+    );
+    res.json(shipment);
+  },
+};

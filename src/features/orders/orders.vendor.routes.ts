@@ -1,0 +1,77 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { loadMembership } from '../../middleware/authorize.js';
+import { validateBody } from '../../middleware/validateBody.js';
+import { validateQuery } from '../../middleware/validateQuery.js';
+import { ordersController } from './orders.controller.js';
+import {
+  createShipmentSchema,
+  listOrdersQuerySchema,
+  transitionShipmentSchema,
+  updateShipmentSchema,
+} from './orders.schema.js';
+
+/**
+ * Order routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/orders.
+ * The mirror of orders.routes.ts, driving the same controller:
+ *
+ *   GET /            the orders this org must fulfil, with payment and fulfilment status (V1)
+ *   GET /:orderId    one order: what is left to allocate per line, shipments, schedule  (V2)
+ *   GET /:orderId/shipments/:shipmentId   one consignment in full                       (V5)
+ *   POST /:orderId/shipments   draft the next consignment and allocate quantity          (V3)
+ *   PATCH /:orderId/shipments/:shipmentId   edit one that has not left yet               (V6)
+ *   POST /:orderId/shipments/:shipmentId/transition   ready/dispatch/deliver/return/cancel (D19)
+ *
+ * Its own file rather than the customer router mounted twice, matching documents and org-invites:
+ * the tree a router is mounted under is what decides the side it acts on, so the file that
+ * declares the mount is where that fact belongs.
+ *
+ * **Why mounting orders on the vendor tree is safe**, given docs/14 D6's warning that org-scoped
+ * tables must not be copied wholesale onto this tree: `orders` carries no `portal_type`, and does
+ * not need one. Every read is bounded by one of the order's two PARTIES — the customer tree scopes
+ * on `org_id` (the buyer), this tree on `seller_org_id`. A two-faced org therefore sees its
+ * purchases on one tree and its sales on the other, and the same row can never appear on both.
+ * That is a different mechanism from `documents`, which separates the faces with a column, and it
+ * is why this is a mount rather than a leak.
+ *
+ * The side is resolved from the caller's membership, not from this mount (see the controller), so
+ * mounting this file on the wrong tree would fail closed rather than silently scope to the wrong
+ * party.
+ */
+export const vendorOrdersRoutes = Router({ mergeParams: true });
+
+vendorOrdersRoutes.use(authenticate, loadMembership);
+
+vendorOrdersRoutes.get(
+  '/',
+  validateQuery(listOrdersQuerySchema),
+  ordersController.listOrders,
+);
+// The same document the customer reads, differing only in `allowedActions` — the screen a vendor
+// plans a consignment from, since `remainingQty` per line is what V3 may still allocate.
+vendorOrdersRoutes.get('/:orderId', ordersController.getOrder);
+// The same consignment document the customer reads (C5), with the vendor's own allowedActions.
+vendorOrdersRoutes.get('/:orderId/shipments/:shipmentId', ordersController.getShipment);
+// The first WRITE on this tree, and the only one the customer has no mirror of. Nested under the
+// order because a consignment exists only against one: `:orderId` is what the allocation is
+// checked against, not decoration.
+vendorOrdersRoutes.post(
+  '/:orderId/shipments',
+  validateBody(createShipmentSchema),
+  ordersController.createShipment,
+);
+// A draft is a working document, so it is edited rather than cancelled and recreated — which
+// would burn a shipment number and leave the customer looking at a cancelled consignment.
+vendorOrdersRoutes.patch(
+  '/:orderId/shipments/:shipmentId',
+  validateBody(updateShipmentSchema),
+  ordersController.updateShipment,
+);
+// ONE path for the five lifecycle moves (D19), not five. The response already names the actions in
+// `allowedActions`, so the client posts a name back rather than mapping names to URLs — which is
+// the state machine leaking out of the server.
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/transition',
+  validateBody(transitionShipmentSchema),
+  ordersController.transitionShipment,
+);

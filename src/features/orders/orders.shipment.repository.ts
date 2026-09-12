@@ -1,0 +1,731 @@
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import createError from 'http-errors';
+import type { DbClient } from '../../db/client.js';
+import {
+  orderInstallments,
+  orderItems,
+  orders,
+  shipmentEvents,
+  shipmentItems,
+  shipments,
+} from '../../db/schema/index.js';
+// The ONE allocator for `number_sequences`. Imported across the plane boundary that
+// `orders.util.ts` deliberately refuses to cross for `financialYear`, and for the opposite
+// reason: a five-line date helper is cheaper to duplicate than to couple, but a second writer to
+// a shared counter table would be a second source of document numbers. `shipments.ts` specifies
+// the shipment number comes from here "exactly as an order number is".
+import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
+import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
+import {
+  canTransition,
+  isShipmentEditable,
+  SHIPMENT_TRANSITION_TARGET,
+  type ShipmentTransitionAction,
+} from './orders.schema.js';
+import { financialYear } from './orders.util.js';
+
+/**
+ * The dispatch WRITES (docs/29 V3, and V6 / the transition endpoint as they land).
+ *
+ * A sibling of `orders.repository.ts` rather than a method on it: that file's header scopes it to
+ * reads and names the checkout write as living elsewhere, and the split mirrors how `payments/`
+ * separates `payment.order` / `payment.settlement` / `payment.numbering`.
+ *
+ * The transaction lives HERE, not in the service — the house rule stated in
+ * `payment.order.repository.ts`. The service computes a fully-formed draft; this turns it into
+ * rows, and owns the locking that makes the §5.7 invariant hold under concurrency.
+ *
+ * **There is no `audit_log` row**, because there is no such table: it was created in migration
+ * 0000 and dropped in 0002. What this codebase means by "audited" is a per-domain append-only
+ * event table written in the same transaction as the change, plus an actor stamp on the row —
+ * `inventory_item_events` is the reference, and `shipment_events` is this domain's equivalent.
+ */
+
+/** One allocation to write. The traceability fields describe the reel, and are null off the
+ *  component-sourcing path (docs/28 §5.8). */
+export type NewShipmentItem = {
+  orderItemId: string;
+  quantity: number;
+  shippedMpn: string | null;
+  manufacturer: string | null;
+  dateCode: string | null;
+  lotNumber: string | null;
+  countryOfOrigin: string | null;
+  packaging: string | null;
+};
+
+/**
+ * Everything needed to write one draft consignment. The caller supplies the order's denormalized
+ * columns because it has already read and scoped the order — re-reading them here would be a
+ * second, unscoped lookup of a row whose ownership was just proved.
+ *
+ * `shipmentNumber`, `status` and `trackingStatus` are absent on purpose: the number is allocated
+ * below, and the two statuses are column defaults. A caller cannot create an already-dispatched
+ * consignment.
+ */
+export type NewShipment = {
+  orderId: string;
+  projectId: string;
+  orgId: string;
+  sellerOrgId: string;
+  membershipId: string;
+  shipToSnapshot: Record<string, unknown>;
+  shipFromSnapshot: Record<string, unknown> | null;
+  note: string | null;
+  items: NewShipmentItem[];
+};
+
+export const createOrdersShipmentRepository = (db: DbClient) => ({
+  /**
+   * Create a draft consignment and allocate its quantity, in one transaction (docs/29 V3).
+   *
+   * The whole point of this method is the ORDER of its first three steps, which is what makes
+   * docs/28 §5.7 hold when two vendor members plan consignments at the same moment:
+   *
+   *   1. lock the ORDER row, and re-check it is still `open`;
+   *   2. lock the affected `order_items` rows, **by ascending id**;
+   *   3. only then sum what is already allocated, and compare.
+   *
+   * Locking before summing is the requirement §5.7 states outright — the invariant spans rows, so
+   * it cannot be a CHECK, and a read-then-write without the lock lets two transactions both see
+   * the same units as free. Ascending id matters for a subtler reason: two creates whose line sets
+   * overlap would deadlock if each locked them in its own order, so the order is fixed rather than
+   * incidental. Parent-before-child keeps that consistent with anything else that touches both.
+   *
+   * Re-checking the order status under the lock duplicates the service's check on purpose, the way
+   * `auth.repository.provisionSignup` re-checks the org slug: the service answers the caller
+   * quickly and in context, this closes the race between that answer and the insert.
+   *
+   * A rollback releases the shipment number with everything else, so the series stays gap-free.
+   */
+  createShipment: async (
+    input: NewShipment,
+  ): Promise<{ id: string; shipmentNumber: string }> =>
+    db.transaction(async (tx) => {
+      const lineIds = input.items.map((item) => item.orderItemId);
+
+      const [order] = await tx.orm
+        .select({ status: orders.status })
+        .from(orders)
+        .where(eq(orders.id, input.orderId))
+        .limit(1)
+        .for('update');
+      // Already proved to exist and to belong to this seller by the service's scoped read.
+      if (order?.status !== 'open') {
+        throw createError(
+          409,
+          `An order that is ${order?.status} takes no new consignment`,
+          {
+            code: 'ORDER_NOT_OPEN',
+          },
+        );
+      }
+
+      const lines = await tx.orm
+        .select({
+          id: orderItems.id,
+          quantity: orderItems.quantity,
+          cancelledQuantity: orderItems.cancelledQuantity,
+        })
+        .from(orderItems)
+        .where(
+          and(eq(orderItems.orderId, input.orderId), inArray(orderItems.id, lineIds)),
+        )
+        .orderBy(asc(orderItems.id))
+        .for('update');
+
+      // Scoped to this order, so a line id from someone else's order simply does not come back.
+      if (lines.length !== lineIds.length) {
+        throw createError(404, 'An order line in items is not on this order', {
+          code: 'ORDER_ITEM_NOT_FOUND',
+        });
+      }
+
+      // The §5.7 sum, using the SAME predicate the read publishes as `remainingQty`.
+      const allocations = await tx.orm
+        .select({
+          orderItemId: shipmentItems.orderItemId,
+          allocatedQty: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+            where ${LIVE_ALLOCATION_FILTER}), 0)::int`,
+        })
+        .from(shipmentItems)
+        .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+        .where(
+          and(
+            eq(shipmentItems.orderId, input.orderId),
+            inArray(shipmentItems.orderItemId, lineIds),
+          ),
+        )
+        .groupBy(shipmentItems.orderItemId);
+
+      const allocatedBy = new Map(
+        allocations.map((row) => [row.orderItemId, row.allocatedQty]),
+      );
+      const lineBy = new Map(lines.map((row) => [row.id, row]));
+
+      // Every offending line, not just the first: a vendor packing twenty MPNs should be told
+      // about all of them at once rather than discovering them one request at a time.
+      const over = input.items.flatMap((item) => {
+        const line = lineBy.get(item.orderItemId);
+        if (!line) return [];
+        const remaining =
+          line.quantity -
+          line.cancelledQuantity -
+          (allocatedBy.get(item.orderItemId) ?? 0);
+        return item.quantity > remaining
+          ? [{ orderItemId: item.orderItemId, requested: item.quantity, remaining }]
+          : [];
+      });
+      if (over.length > 0) {
+        throw createError(
+          409,
+          `Allocation exceeds what is left to ship on ${over.length} line${
+            over.length === 1 ? '' : 's'
+          }`,
+          { code: 'SHIPMENT_OVER_ALLOCATED', details: { lines: over } },
+        );
+      }
+
+      const series = financialYear(new Date());
+      const { number: shipmentNumber } = await createNumberingRepository(tx).allocate({
+        kind: 'shipment',
+        series,
+        prefix: `SHP/${series}/`,
+      });
+
+      const [shipment] = await tx.orm
+        .insert(shipments)
+        .values({
+          orderId: input.orderId,
+          projectId: input.projectId,
+          orgId: input.orgId,
+          sellerOrgId: input.sellerOrgId,
+          shipmentNumber,
+          shipToSnapshot: input.shipToSnapshot,
+          shipFromSnapshot: input.shipFromSnapshot,
+          note: input.note,
+          createdByMembershipId: input.membershipId,
+        })
+        .returning({ id: shipments.id, shipmentNumber: shipments.shipmentNumber });
+
+      await tx.orm.insert(shipmentItems).values(
+        input.items.map((item) => ({
+          shipmentId: shipment.id,
+          orderId: input.orderId,
+          orderItemId: item.orderItemId,
+          quantity: item.quantity,
+          shippedMpn: item.shippedMpn,
+          manufacturer: item.manufacturer,
+          dateCode: item.dateCode,
+          lotNumber: item.lotNumber,
+          countryOfOrigin: item.countryOfOrigin,
+          packaging: item.packaging,
+        })),
+      );
+
+      // The timeline's first entry. `occurredAt` is set explicitly rather than defaulted because
+      // the column records when the thing HAPPENED — for a vendor action that is now, but the
+      // distinction from `recordedAt` is the one carrier scans depend on, so it is never implicit.
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: shipment.id,
+        code: 'created',
+        source: 'vendor',
+        description: `Consignment drafted with ${input.items.length} line${
+          input.items.length === 1 ? '' : 's'
+        }`,
+        occurredAt: new Date(),
+        actorMembershipId: input.membershipId,
+      });
+
+      return shipment;
+    }),
+
+  /**
+   * Edit a consignment that has not left yet (docs/29 V6).
+   *
+   * **The self-exclusion is the whole difficulty.** When `items` is replaced, this consignment's
+   * OWN rows are already part of the live allocation, so the ceiling has to be re-derived with
+   * them left out — otherwise re-sending the same quantity would be read as asking for it twice
+   * and a no-op edit would be refused. That is one extra clause on the shared predicate rather
+   * than a second predicate: `LIVE_ALLOCATION_FILTER` still decides what "live" means, and this
+   * only says "but not me".
+   *
+   * Lock order differs from `createShipment` on purpose and safely. That one takes the ORDER row
+   * first; this takes the SHIPMENT row first, because the shipment's status is what it gates on.
+   * Neither then waits on the other's first lock, so there is no cycle — and both queue on
+   * `order_items` in ascending id, which is what keeps the ceiling honest when a create and an
+   * edit race for the same line.
+   */
+  updateShipment: async (input: {
+    shipmentId: string;
+    orderId: string;
+    membershipId: string;
+    items?: NewShipmentItem[];
+    shipToSnapshot?: Record<string, unknown>;
+    shipFromSnapshot?: Record<string, unknown> | null;
+    packages?: unknown;
+    note?: string | null;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      const [shipment] = await tx.orm
+        .select({ id: shipments.id, status: shipments.status })
+        .from(shipments)
+        .where(eq(shipments.id, input.shipmentId))
+        .limit(1)
+        .for('update');
+
+      // Existence and ownership were proved by the service's scoped read; this is the status
+      // under the lock, which is the part that can have changed since.
+      if (!shipment) throw createError(404, 'Shipment not found');
+      if (!isShipmentEditable(shipment.status)) {
+        throw createError(
+          409,
+          `A ${shipment.status} consignment can no longer be edited`,
+          { code: 'SHIPMENT_NOT_EDITABLE' },
+        );
+      }
+
+      if (input.items) {
+        const lineIds = input.items.map((item) => item.orderItemId);
+
+        const lines = await tx.orm
+          .select({
+            id: orderItems.id,
+            quantity: orderItems.quantity,
+            cancelledQuantity: orderItems.cancelledQuantity,
+          })
+          .from(orderItems)
+          .where(
+            and(eq(orderItems.orderId, input.orderId), inArray(orderItems.id, lineIds)),
+          )
+          .orderBy(asc(orderItems.id))
+          .for('update');
+
+        if (lines.length !== lineIds.length) {
+          throw createError(404, 'An order line in items is not on this order', {
+            code: 'ORDER_ITEM_NOT_FOUND',
+          });
+        }
+
+        const allocations = await tx.orm
+          .select({
+            orderItemId: shipmentItems.orderItemId,
+            allocatedQty: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+              where ${LIVE_ALLOCATION_FILTER}
+                and ${shipmentItems.shipmentId} <> ${input.shipmentId}), 0)::int`,
+          })
+          .from(shipmentItems)
+          .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+          .where(
+            and(
+              eq(shipmentItems.orderId, input.orderId),
+              inArray(shipmentItems.orderItemId, lineIds),
+            ),
+          )
+          .groupBy(shipmentItems.orderItemId);
+
+        const allocatedBy = new Map(
+          allocations.map((row) => [row.orderItemId, row.allocatedQty]),
+        );
+        const lineBy = new Map(lines.map((row) => [row.id, row]));
+
+        const over = input.items.flatMap((item) => {
+          const line = lineBy.get(item.orderItemId);
+          if (!line) return [];
+          const remaining =
+            line.quantity -
+            line.cancelledQuantity -
+            (allocatedBy.get(item.orderItemId) ?? 0);
+          return item.quantity > remaining
+            ? [{ orderItemId: item.orderItemId, requested: item.quantity, remaining }]
+            : [];
+        });
+        if (over.length > 0) {
+          throw createError(
+            409,
+            `Allocation exceeds what is left to ship on ${over.length} line${
+              over.length === 1 ? '' : 's'
+            }`,
+            { code: 'SHIPMENT_OVER_ALLOCATED', details: { lines: over } },
+          );
+        }
+
+        // Replace wholesale. Safe on a consignment that has not shipped: nothing can be pointing
+        // at these rows as a replacement target, because that pointer is only ever set against a
+        // REJECTED line, and rejection happens at inspection — three states further on.
+        await tx.orm
+          .delete(shipmentItems)
+          .where(eq(shipmentItems.shipmentId, input.shipmentId));
+        await tx.orm.insert(shipmentItems).values(
+          input.items.map((item) => ({
+            shipmentId: input.shipmentId,
+            orderId: input.orderId,
+            orderItemId: item.orderItemId,
+            quantity: item.quantity,
+            shippedMpn: item.shippedMpn,
+            manufacturer: item.manufacturer,
+            dateCode: item.dateCode,
+            lotNumber: item.lotNumber,
+            countryOfOrigin: item.countryOfOrigin,
+            packaging: item.packaging,
+          })),
+        );
+      }
+
+      // Only the keys the caller actually sent. Spreading the whole input would write `undefined`
+      // over columns nobody mentioned, turning "leave it alone" into "clear it".
+      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: new Date() };
+      if (input.shipToSnapshot !== undefined) patch.shipToSnapshot = input.shipToSnapshot;
+      if (input.shipFromSnapshot !== undefined)
+        patch.shipFromSnapshot = input.shipFromSnapshot;
+      if (input.packages !== undefined) patch.packages = input.packages;
+      if (input.note !== undefined) patch.note = input.note;
+
+      await tx.orm.update(shipments).set(patch).where(eq(shipments.id, input.shipmentId));
+
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: 'updated',
+        source: 'vendor',
+        description: input.items
+          ? `Consignment updated — ${input.items.length} line${
+              input.items.length === 1 ? '' : 's'
+            } allocated`
+          : 'Consignment details updated',
+        occurredAt: new Date(),
+        actorMembershipId: input.membershipId,
+      });
+    }),
+
+  /**
+   * Move a consignment along its lifecycle (docs/28 D19, §6).
+   *
+   * One method for five actions, because they share the whole shape of the work: lock, validate
+   * the transition, gate it, patch the row, write the event, and recompute the order's fulfilment.
+   * Only the middle two differ per action, and those are the `switch`es below.
+   *
+   * Two gates are real, and only on `dispatch`:
+   *
+   *   - a HELD order refuses dispatch but not planning (docs/28 §3.3) — the hold exists so a
+   *     programme can be paused without unwinding allocations or the installment schedule;
+   *   - the §7.1 COVERAGE gate under `before_dispatch`, which computes its own value rather than
+   *     reusing the published `dispatchedQty`. That figure deliberately includes replacements, and
+   *     a replacement is not a second sale (D9) — billing it would charge for one unit twice.
+   *
+   * `E_WAY_BILL_REQUIRED` is deliberately NOT enforced: the threshold it compares against is
+   * §12.8 open point #4 and does not exist yet. Inventing one would block real dispatches at a
+   * number nobody agreed, so the bill is recorded when sent and never demanded.
+   */
+  transitionShipment: async (input: {
+    shipmentId: string;
+    orderId: string;
+    membershipId: string;
+    action: ShipmentTransitionAction;
+    packages?: unknown;
+    carrier?: string;
+    trackingNumber?: string;
+    trackingUrl?: string | null;
+    eWayBill?: { number: string; validUntil?: string | null } | null;
+    occurredAt?: string;
+    expectedDeliveryAt?: string | null;
+    receivedByName?: string | null;
+    reason?: string;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      const [shipment] = await tx.orm
+        .select({
+          id: shipments.id,
+          status: shipments.status,
+          packages: shipments.packages,
+          shipmentNumber: shipments.shipmentNumber,
+        })
+        .from(shipments)
+        .where(eq(shipments.id, input.shipmentId))
+        .limit(1)
+        .for('update');
+
+      if (!shipment) throw createError(404, 'Shipment not found');
+      if (!canTransition(input.action, shipment.status)) {
+        throw createError(
+          409,
+          `A ${shipment.status} consignment cannot accept the '${input.action}' action`,
+          {
+            code: 'INVALID_SHIPMENT_TRANSITION',
+            details: {
+              from: shipment.status,
+              to: SHIPMENT_TRANSITION_TARGET[input.action],
+            },
+          },
+        );
+      }
+
+      const at = input.occurredAt ? new Date(input.occurredAt) : new Date();
+      // Typed against the TABLE, not `Record<string, unknown>`. A bare index signature has no
+      // properties in common with Drizzle's update source, so it type-checks against nothing —
+      // a mistyped column name or a stale enum value would compile and then fail at runtime. This
+      // is the one place that writes seven status and timestamp columns across five actions, so it
+      // is the last place to give that up. Same shape `payment.order.repository` uses.
+      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: new Date() };
+
+      switch (input.action) {
+        case 'ready': {
+          // Required, but satisfiable by V6 having set it earlier — so the check is on the merged
+          // result, not on the body. A consignment marked ready with no packing list is one the
+          // carrier cannot be handed.
+          const packages = input.packages ?? shipment.packages;
+          // Tests for CONTENT, not presence. Every field of the packing list is optional, so `{}`
+          // and `{"boxes":[]}` both validate and are both truthy — a bare `if (!packages)` would
+          // wave through a packing list that says nothing, which is exactly the state this check
+          // exists to prevent: one the carrier cannot be handed.
+          if (!describesPackaging(packages)) {
+            throw createError(
+              400,
+              'A packing list with a box count or at least one box is required before a consignment is ready',
+              { code: 'PACKAGES_REQUIRED' },
+            );
+          }
+          patch.status = 'ready_to_dispatch';
+          patch.readyAt = at;
+          patch.packages = packages;
+          break;
+        }
+
+        case 'dispatch': {
+          const [order] = await tx.orm
+            .select({
+              releaseRule: orders.releaseRule,
+              amountPaid: orders.amountPaid,
+              heldAt: orders.heldAt,
+              holdReason: orders.holdReason,
+            })
+            .from(orders)
+            .where(eq(orders.id, input.orderId))
+            .limit(1)
+            .for('update');
+
+          if (order?.heldAt) {
+            throw createError(
+              409,
+              `This order is on hold${order.holdReason ? `: ${order.holdReason}` : ''}`,
+              { code: 'ORDER_ON_HOLD' },
+            );
+          }
+
+          if (order?.releaseRule === 'before_dispatch') {
+            // Everything already gone, PLUS this consignment — and never a replacement row.
+            const [covered] = await tx.orm
+              .select({
+                value: sql<string>`coalesce(sum(${shipmentItems.quantity} * ${orderItems.unitAmount}), 0)`,
+              })
+              .from(shipmentItems)
+              .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+              .innerJoin(orderItems, eq(orderItems.id, shipmentItems.orderItemId))
+              .where(
+                and(
+                  eq(shipmentItems.orderId, input.orderId),
+                  sql`${shipmentItems.replacementOfShipmentItemId} is null`,
+                  sql`(${shipments.status} in ('dispatched', 'delivered', 'received')
+                       or ${shipments.id} = ${input.shipmentId})`,
+                ),
+              );
+
+            const dispatchedValue = Number(covered?.value ?? 0);
+            if (order.amountPaid < dispatchedValue) {
+              const [next] = await tx.orm
+                .select({ id: orderInstallments.id })
+                .from(orderInstallments)
+                .where(
+                  and(
+                    eq(orderInstallments.orderId, input.orderId),
+                    sql`${orderInstallments.status} not in ('paid', 'cancelled')`,
+                  ),
+                )
+                .orderBy(asc(orderInstallments.sequence))
+                .limit(1);
+
+              throw createError(
+                409,
+                'The paid amount does not cover the value of what would be dispatched',
+                {
+                  code: 'SHIPMENT_NOT_COVERED',
+                  details: {
+                    amountPaid: order.amountPaid,
+                    dispatchedValue,
+                    shortfall: dispatchedValue - order.amountPaid,
+                    nextInstallmentId: next?.id ?? null,
+                  },
+                },
+              );
+            }
+          }
+
+          patch.status = 'dispatched';
+          patch.dispatchedAt = at;
+          patch.dispatchedByMembershipId = input.membershipId;
+          patch.carrier = input.carrier;
+          patch.trackingNumber = input.trackingNumber;
+          patch.trackingUrl = input.trackingUrl ?? null;
+          patch.expectedDeliveryAt = input.expectedDeliveryAt
+            ? new Date(input.expectedDeliveryAt)
+            : null;
+          // The carrier has it; `status` now sits still at `dispatched` while THIS moves on its
+          // own through in_transit / out_for_delivery (docs/29 §12.6).
+          patch.trackingStatus = 'picked_up';
+          if (input.eWayBill) {
+            patch.eWayBillNumber = input.eWayBill.number;
+            patch.eWayBillGeneratedAt = new Date();
+            patch.eWayBillValidUntil = input.eWayBill.validUntil
+              ? new Date(input.eWayBill.validUntil)
+              : null;
+          }
+          break;
+        }
+
+        case 'deliver':
+          patch.status = 'delivered';
+          patch.deliveredAt = at;
+          patch.deliveredByMembershipId = input.membershipId;
+          patch.trackingStatus = 'delivered';
+          break;
+
+        case 'return':
+          patch.status = 'returned';
+          patch.returnedAt = at;
+          patch.returnReason = input.reason;
+          patch.trackingStatus = 'returned_to_origin';
+          // No `returned_by`: a return is REPORTED, not decided (see the column comments).
+          break;
+
+        case 'cancel':
+          patch.status = 'cancelled';
+          patch.cancelledAt = at;
+          patch.cancelledByMembershipId = input.membershipId;
+          patch.cancelReason = input.reason;
+          break;
+      }
+
+      await tx.orm.update(shipments).set(patch).where(eq(shipments.id, input.shipmentId));
+
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: TRANSITION_PAST[input.action],
+        source: 'vendor',
+        description: describeTransition(input),
+        occurredAt: at,
+        actorMembershipId: input.membershipId,
+      });
+
+      await recomputeFulfilment(tx, input.orderId);
+    }),
+});
+
+/**
+ * Does this packing list actually say anything? A box count, or at least one box.
+ *
+ * `shipmentPackagesInputSchema` makes every field optional — deliberately, so an edit can set the
+ * weight before the dimensions are known — which means presence and content are different
+ * questions, and `ready` cares about the second one.
+ */
+const describesPackaging = (packages: unknown): boolean => {
+  if (!packages || typeof packages !== 'object' || Array.isArray(packages)) return false;
+  const p = packages as { count?: unknown; boxes?: unknown };
+  if (typeof p.count === 'number' && p.count > 0) return true;
+  return Array.isArray(p.boxes) && p.boxes.length > 0;
+};
+
+/** The event code and past participle for each action — one map, so the timeline's vocabulary and
+ *  the error messages cannot drift apart. */
+const TRANSITION_PAST = {
+  ready: 'ready',
+  dispatch: 'dispatched',
+  deliver: 'delivered',
+  return: 'returned',
+  cancel: 'cancelled',
+} as const;
+
+const describeTransition = (input: {
+  action: ShipmentTransitionAction;
+  carrier?: string;
+  trackingNumber?: string;
+  receivedByName?: string | null;
+  reason?: string;
+}): string => {
+  switch (input.action) {
+    case 'ready':
+      return 'Packed and ready to dispatch';
+    case 'dispatch':
+      return `Dispatched via ${input.carrier} (${input.trackingNumber})`;
+    case 'deliver':
+      // The only home this name has — there is no column for it, and losing it would lose the
+      // one record of who physically took the goods at the far end.
+      return input.receivedByName
+        ? `Delivered — received by ${input.receivedByName}`
+        : 'Delivered';
+    case 'return':
+      return `Returned to origin — ${input.reason}`;
+    case 'cancel':
+      return `Cancelled — ${input.reason}`;
+  }
+};
+
+/**
+ * Recompute `orders.fulfilment_status` from the order's shipments (docs/28 D20).
+ *
+ * DERIVED, never set: the alternative was a vendor action marking an order fulfilled, which adds a
+ * second source of truth that can disagree with the quantities — and then C2 renders
+ * `remainingQty: 200` beside `fulfilmentStatus: received`, the exact contradiction splitting the
+ * status enum was meant to end.
+ *
+ * **`>=`, not `=`.** Once replacements exist, dispatched quantity can legitimately exceed the
+ * ordered total (D9), and an equality test would strand such an order one rung below forever.
+ *
+ * The `total > 0` guards matter for the opposite edge: an order whose quantity has all been
+ * short-closed has a total of zero, and `0 >= 0` would otherwise report it as fully received.
+ */
+const recomputeFulfilment = async (tx: DbClient, orderId: string): Promise<void> => {
+  const [ordered] = await tx.orm
+    .select({
+      total: sql<number>`coalesce(sum(${orderItems.quantity} - ${orderItems.cancelledQuantity}), 0)::int`,
+    })
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
+
+  // Same predicates the read publishes, so the order's axis and the per-line numbers agree.
+  const [moved] = await tx.orm
+    .select({
+      dispatched: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+        where ${shipments.status} in ('dispatched', 'delivered', 'received')), 0)::int`,
+      delivered: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+        where ${shipments.status} in ('delivered', 'received')), 0)::int`,
+      received: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+        where ${shipments.status} = 'received'), 0)::int`,
+    })
+    .from(shipmentItems)
+    .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+    .where(eq(shipmentItems.orderId, orderId));
+
+  const total = ordered?.total ?? 0;
+  const { dispatched = 0, delivered = 0, received = 0 } = moved ?? {};
+
+  const fulfilmentStatus =
+    total > 0 && received >= total
+      ? 'received'
+      : received > 0
+        ? 'partially_received'
+        : total > 0 && delivered >= total
+          ? 'delivered'
+          : delivered > 0
+            ? 'partially_delivered'
+            : total > 0 && dispatched >= total
+              ? 'dispatched'
+              : dispatched > 0
+                ? 'partially_dispatched'
+                : 'unfulfilled';
+
+  await tx.orm
+    .update(orders)
+    .set({ fulfilmentStatus, updatedAt: new Date() })
+    .where(eq(orders.id, orderId));
+};
+
+export type OrdersShipmentRepository = ReturnType<typeof createOrdersShipmentRepository>;

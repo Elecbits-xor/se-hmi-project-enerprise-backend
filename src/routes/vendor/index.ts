@@ -23,6 +23,7 @@ import {
   orgProfileRoutes,
 } from '../../features/organizations/index.js';
 import { vendorDocumentsRoutes } from '../../features/documents/index.js';
+import { vendorOrdersRoutes } from '../../features/orders/index.js';
 import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
@@ -83,6 +84,12 @@ orgScoped.use('/component-sourcing', vendorComponentSourcingRoutes);
 orgScoped.use('/rfq', vendorRfqRoutes);
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
+// The orders this vendor must fulfil — the same rows the customer tree reads as its purchases,
+// from the selling end. Safe on this tree WITHOUT a portal_type column, unlike the project tables
+// docs/14 D6 warns about: every read is bounded by a PARTY of the order, so this tree matches on
+// `seller_org_id` and the customer tree on `org_id`. A two-faced org sees its sales here and its
+// purchases there, never the same row twice.
+orgScoped.use('/orders', vendorOrdersRoutes);
 // Project chat — the vendor's end, plus its per-project unread badge, both on one router (see
 // chat.vendor.routes.ts). Same handlers as the customer tree (chat.controller.ts); the service
 // gates on the RFQ share, so only a project actually given to this vendor is reachable.

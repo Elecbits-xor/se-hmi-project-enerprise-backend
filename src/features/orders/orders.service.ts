@@ -1,0 +1,496 @@
+import createError from 'http-errors';
+import {
+  remainingQtyOf,
+  toOrderFulfilmentDetail,
+  toOrderSummary,
+  toShipmentDetail,
+} from './orders.dto.js';
+import type {
+  OrderDetailHeaderRow,
+  OrderLineFulfilmentRow,
+  OrderScope,
+  OrdersRepository,
+} from './orders.repository.js';
+import {
+  canTransition,
+  isShipmentEditable,
+  SHIPMENT_TRANSITION_ACTIONS,
+  SHIPMENT_TRANSITION_TARGET,
+  type CreateShipmentInput,
+  type ListOrdersQuery,
+  type OrderFulfilmentDetail,
+  type OrderList,
+  type ShipmentDetail,
+  type TransitionShipmentInput,
+  type UpdateShipmentInput,
+} from './orders.schema.js';
+import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
+import { asStoredAddress, toStoredAddress } from './orders.util.js';
+
+/**
+ * Who is acting, for the writes. The reads need only the scope — which side of the order the
+ * caller is on — but a write also has to record WHO made it: `shipments.created_by_membership_id`
+ * and the `shipment_events` actor. Carried as one value so a handler cannot pass a scope from one
+ * membership and an actor from another.
+ */
+export type OrderActor = { scope: OrderScope; membershipId: string };
+
+/**
+ * Business logic for the order plane, on BOTH portals (docs/29 C1, C2, C5 and V1, V2, V3, V5).
+ *
+ * Thin on the reads by design: "only your own" is expressed as the org scope handed to the
+ * repository rather than as a check here, and one set of mappers serves both sides, because a
+ * customer's purchase and a vendor's sale are the same document read from opposite ends — only
+ * `allowedActions` differs between them.
+ *
+ * The WRITES are where rules actually live, and they are split on one principle: checks that can
+ * be answered in context belong here, and checks that can RACE belong to the repository, under
+ * its lock. `createShipment` is the worked example.
+ */
+
+export const createOrdersService = (deps: {
+  repo: OrdersRepository;
+  shipmentRepo: OrdersShipmentRepository;
+}) => {
+  const { repo, shipmentRepo } = deps;
+
+  /**
+   * A page of the caller's orders, newest first.
+   *
+   * `buyerOrgId` is resolved from the caller's membership, never from the query — a customer
+   * asks about its own orders, and an org id in the filter would be a way to ask about someone
+   * else's. `sellerOrgId` IS a filter, because "orders from this vendor" is a question the buyer
+   * is entitled to ask about its own orders.
+   */
+  const listOrders = async (
+    scope: OrderScope,
+    query: ListOrdersQuery,
+  ): Promise<OrderList> => {
+    const { limit, offset } = query;
+    // `scope` goes in AFTER the spread, deliberately. The query carries `sellerOrgId` and
+    // `buyerOrgId` as counterparty filters, and one of those names the same column the scope
+    // pins; spreading last would let a query parameter overwrite the caller's own side.
+    const { rows, total } = await repo.list({ ...query, scope });
+    return {
+      orders: rows.map(toOrderSummary),
+      pagination: { total, limit, offset },
+    };
+  };
+
+  /**
+   * One order with its per-line fulfilment, its shipments and its payment schedule (docs/29 C2).
+   *
+   * Only the HEADER read is org-scoped, and that is deliberate: it is what proves the order belongs
+   * to the caller, so the three child reads key on `orderId` alone. A reviewer should flag an
+   * unscoped `where order_id = $1` — the answer is that it is unreachable until the line above has
+   * already returned a row for this buyer. Same shape `payment.order.repository.findDetail` uses.
+   *
+   * A cross-org id is a 404, not a 403 — the endpoint must not confirm that a row it won't return
+   * exists.
+   */
+  const getOrder = async (
+    scope: OrderScope,
+    orderId: string,
+  ): Promise<OrderFulfilmentDetail> => {
+    const header = await repo.findDetail(scope, orderId);
+    if (!header) throw createError(404, 'Order not found');
+
+    // Independent of each other, so fetched together. Not a snapshot — a shipment created between
+    // them would show in one and not the other. Accepted: this is a read-only, non-financial view,
+    // and the same is true of the payments detail read it mirrors.
+    const [lines, shipments, installments] = await Promise.all([
+      repo.listLineFulfilment(orderId),
+      repo.listShipments(orderId),
+      repo.listInstallments(orderId),
+    ]);
+
+    return toOrderFulfilmentDetail({
+      header,
+      lines,
+      shipments,
+      installments,
+      allowedActions: orderActions(scope, header, lines),
+    });
+  };
+
+  /**
+   * One consignment of one order (docs/29 C5).
+   *
+   * Nested under the order deliberately: the customer reaches a shipment by opening the order it
+   * belongs to, and passing `orderId` scopes the lookup instead of trusting a bare shipment id.
+   *
+   * `orderPayment` is ORDER-level, so `dispatchedValue` is re-derived from the order's lines using
+   * the same aggregation C2 exposes — one definition of "dispatched value", not a second one that
+   * would quietly disagree with the order screen the customer just came from.
+   */
+  const getShipment = async (
+    scope: OrderScope,
+    orderId: string,
+    shipmentId: string,
+  ): Promise<ShipmentDetail> => {
+    const header = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!header) throw createError(404, 'Shipment not found');
+
+    const [items, events, lines, installments] = await Promise.all([
+      repo.listShipmentItems(shipmentId),
+      repo.listShipmentEvents(shipmentId),
+      repo.listLineFulfilment(orderId),
+      repo.listInstallments(orderId),
+    ]);
+
+    const dispatchedValue = lines.reduce(
+      (total, line) => total + line.dispatchedQty * line.unitAmount,
+      0,
+    );
+    // The GATE's shortfall, not raw arithmetic: under `on_delivery` nothing is being withheld, so
+    // it is zero however far the money is behind (docs/28 §7.1).
+    const coverageShortfall =
+      header.releaseRule === 'before_dispatch'
+        ? Math.max(0, dispatchedValue - header.amountPaid)
+        : 0;
+
+    const hasUnpaidInstallment = installments.some(
+      (row) => row.status !== 'paid' && row.status !== 'cancelled',
+    );
+
+    return toShipmentDetail({
+      header,
+      items,
+      events,
+      orderPayment: {
+        releaseRule: header.releaseRule,
+        amountPaid: header.amountPaid,
+        dispatchedValue,
+        coverageShortfall,
+      },
+      allowedActions:
+        scope.side === 'seller'
+          ? vendorActions(header.status)
+          : customerActions(header.status, hasUnpaidInstallment),
+    });
+  };
+
+  /**
+   * Draft the next consignment against an order and allocate its quantity (docs/29 V3).
+   *
+   * The checks here are the ones that can be answered in context and in a sentence; the ones that
+   * can RACE are re-made by the repository under its lock. That division is deliberate: a vendor
+   * gets "this order is closed" immediately, and the invariant is still safe if the order closes
+   * between this check and the insert.
+   *
+   * Creating a draft moves nothing on the order. `fulfilment_status` is derived from what has
+   * shipped (D20) and a draft has shipped nothing, so the ladder belongs to the transition
+   * endpoint — the only thing a draft changes is how much is left to allocate.
+   */
+  const createShipment = async (
+    actor: OrderActor,
+    orderId: string,
+    input: CreateShipmentInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    // The route is mounted on the vendor tree, but the side comes from the caller's membership,
+    // so this is the check that actually holds — a customer reaching it fails closed.
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may create a consignment');
+    }
+
+    const header = await repo.findDetail(scope, orderId);
+    // A cross-org id is a 404: the endpoint does not confirm an order it will not act on exists.
+    if (!header) throw createError(404, 'Order not found', { code: 'ORDER_NOT_FOUND' });
+    if (header.status !== 'open') {
+      throw createError(
+        409,
+        `An order that is ${header.status} takes no new consignment`,
+        {
+          code: 'ORDER_NOT_OPEN',
+        },
+      );
+    }
+
+    // `shipment_items` is unique on (shipment_id, order_item_id), so a line sent twice would
+    // otherwise surface as a constraint violation instead of a sentence naming the problem.
+    const seen = new Set<string>();
+    for (const item of input.items) {
+      if (seen.has(item.orderItemId)) {
+        throw createError(400, 'An order line appears more than once in items');
+      }
+      seen.add(item.orderItemId);
+    }
+
+    // Defaults to the order's frozen address, copied verbatim rather than round-tripped, so the
+    // consignment's snapshot is the same shape as the order's. `shipFrom` has NO default: nothing
+    // in the schema records a vendor's dispatch origin, and the column is nullable precisely
+    // because a draft may exist before anyone has said which warehouse it leaves from.
+    const shipToSnapshot =
+      toStoredAddress(input.shipTo) ?? asStoredAddress(header.shippingSnapshot);
+    if (!shipToSnapshot) {
+      throw createError(
+        400,
+        'This order has no shipping address, so shipTo must be supplied',
+        {
+          code: 'SHIP_TO_REQUIRED',
+        },
+      );
+    }
+
+    const { id } = await shipmentRepo.createShipment({
+      orderId,
+      projectId: header.projectId,
+      orgId: header.buyerOrgId,
+      sellerOrgId: header.sellerOrgId,
+      membershipId,
+      shipToSnapshot,
+      shipFromSnapshot: toStoredAddress(input.shipFrom),
+      note: input.note ?? null,
+      items: input.items.map((item) => ({
+        orderItemId: item.orderItemId,
+        quantity: item.quantity,
+        shippedMpn: item.shippedMpn ?? null,
+        manufacturer: item.manufacturer ?? null,
+        dateCode: item.dateCode ?? null,
+        lotNumber: item.lotNumber ?? null,
+        countryOfOrigin: item.countryOfOrigin ?? null,
+        packaging: item.packaging ?? null,
+      })),
+    });
+
+    // Re-read rather than assemble. The 201 body is then identical to the GET that follows it
+    // (V5) because it IS that read — including `allowedActions`, which a hand-built response
+    // would have to restate and could get wrong. One definition of the document.
+    return getShipment(scope, orderId, id);
+  };
+
+  /**
+   * Edit a consignment that has not left yet (docs/29 V6).
+   *
+   * Why a draft needs an editing endpoint at all: it is a working document. Cancel-and-recreate
+   * looks equivalent and is not — it burns a shipment number and leaves a cancelled consignment
+   * the customer can see, for what was a typo in a date code.
+   *
+   * `items` is a whole replacement. The ceiling is re-derived under the lock with THIS
+   * consignment's own rows excluded, so re-sending the same quantity is not read as doubling it.
+   */
+  const updateShipment = async (
+    actor: OrderActor,
+    orderId: string,
+    shipmentId: string,
+    input: UpdateShipmentInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may edit a consignment');
+    }
+
+    // Proves the consignment exists AND belongs to this vendor on this order. The repository
+    // re-checks the status under its lock; this one answers the caller in context.
+    const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!existing) throw createError(404, 'Shipment not found');
+    if (!isShipmentEditable(existing.status)) {
+      throw createError(409, `A ${existing.status} consignment can no longer be edited`, {
+        code: 'SHIPMENT_NOT_EDITABLE',
+      });
+    }
+
+    // An empty body would write an `updated` event recording that nothing changed.
+    const touched =
+      input.items !== undefined ||
+      input.shipTo !== undefined ||
+      input.shipFrom !== undefined ||
+      input.packages !== undefined ||
+      input.note !== undefined;
+    if (!touched) throw createError(400, 'Send at least one field to update');
+
+    if (input.items) {
+      const seen = new Set<string>();
+      for (const item of input.items) {
+        if (seen.has(item.orderItemId)) {
+          throw createError(400, 'An order line appears more than once in items');
+        }
+        seen.add(item.orderItemId);
+      }
+    }
+
+    await shipmentRepo.updateShipment({
+      shipmentId,
+      orderId,
+      membershipId,
+      items: input.items?.map((item) => ({
+        orderItemId: item.orderItemId,
+        quantity: item.quantity,
+        shippedMpn: item.shippedMpn ?? null,
+        manufacturer: item.manufacturer ?? null,
+        dateCode: item.dateCode ?? null,
+        lotNumber: item.lotNumber ?? null,
+        countryOfOrigin: item.countryOfOrigin ?? null,
+        packaging: item.packaging ?? null,
+      })),
+      // `undefined` stays undefined so the repository can tell "not mentioned" from "cleared";
+      // `toStoredAddress` maps a sent address, and an explicit null clears the column.
+      shipToSnapshot:
+        input.shipTo === undefined
+          ? undefined
+          : (toStoredAddress(input.shipTo) ?? undefined),
+      shipFromSnapshot:
+        input.shipFrom === undefined ? undefined : toStoredAddress(input.shipFrom),
+      packages: input.packages === undefined ? undefined : (input.packages ?? null),
+      note: input.note === undefined ? undefined : (input.note ?? null),
+    });
+
+    return getShipment(scope, orderId, shipmentId);
+  };
+
+  /**
+   * Move a consignment along its lifecycle (docs/28 D19, §6).
+   *
+   * One endpoint for `ready` / `dispatch` / `deliver` / `return` / `cancel`, because the client
+   * posts back the action name the server just handed it in `allowedActions`. The per-action body
+   * is a discriminated union, so the shape and the action cannot disagree.
+   *
+   * Everything that can RACE is re-checked by the repository under its lock — the transition
+   * itself, the hold, and the §7.1 coverage gate. This check is the one that answers the caller in
+   * context, and it is derived from the same state table that decided what to advertise.
+   */
+  const transitionShipment = async (
+    actor: OrderActor,
+    orderId: string,
+    shipmentId: string,
+    input: TransitionShipmentInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may move a consignment');
+    }
+
+    const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!existing) throw createError(404, 'Shipment not found');
+    if (!canTransition(input.action, existing.status)) {
+      throw createError(
+        409,
+        `A ${existing.status} consignment cannot accept the '${input.action}' action`,
+        {
+          code: 'INVALID_SHIPMENT_TRANSITION',
+          details: {
+            from: existing.status,
+            to: SHIPMENT_TRANSITION_TARGET[input.action],
+          },
+        },
+      );
+    }
+
+    await shipmentRepo.transitionShipment({
+      shipmentId,
+      orderId,
+      membershipId,
+      action: input.action,
+      packages: input.action === 'ready' ? input.packages : undefined,
+      carrier: input.action === 'dispatch' ? input.carrier : undefined,
+      trackingNumber: input.action === 'dispatch' ? input.trackingNumber : undefined,
+      trackingUrl: input.action === 'dispatch' ? (input.trackingUrl ?? null) : undefined,
+      eWayBill: input.action === 'dispatch' ? (input.eWayBill ?? null) : undefined,
+      expectedDeliveryAt:
+        input.action === 'dispatch' ? (input.expectedDeliveryAt ?? null) : undefined,
+      receivedByName:
+        input.action === 'deliver' ? (input.receivedByName ?? null) : undefined,
+      reason:
+        input.action === 'return' || input.action === 'cancel' ? input.reason : undefined,
+      // Each action names its own timestamp; they all mean "when this happened", and these are
+      // routinely recorded after the fact.
+      occurredAt:
+        input.action === 'dispatch'
+          ? input.dispatchedAt
+          : input.action === 'deliver'
+            ? input.deliveredAt
+            : input.action === 'return'
+              ? input.returnedAt
+              : undefined,
+    });
+
+    return getShipment(scope, orderId, shipmentId);
+  };
+
+  return {
+    listOrders,
+    getOrder,
+    getShipment,
+    createShipment,
+    updateShipment,
+    transitionShipment,
+  };
+};
+
+/**
+ * What the caller may do to the ORDER itself. Only one action exists: the vendor creating the next
+ * consignment (V3).
+ *
+ * Gated on there being something to create, not merely on who is asking. The published example
+ * shows `["create_shipment"]` unconditionally, but an order with every unit already allocated —
+ * or one that is closed, cancelled or expired — would then advertise a button V3 refuses with
+ * `SHIPMENT_OVER_ALLOCATED` or `ORDER_NOT_OPEN`. The point of sending actions from the server is
+ * that the client does not re-derive the state machine, so offering an impossible one defeats it.
+ *
+ * `remainingQtyOf` is shared with the response field rather than restated here: the button and the
+ * number behind it must never disagree.
+ *
+ * A held order (`held_at`) still allows this — a hold refuses DISPATCH, not planning (docs/28 §3.3).
+ */
+const orderActions = (
+  scope: OrderScope,
+  header: OrderDetailHeaderRow,
+  lines: OrderLineFulfilmentRow[],
+): OrderFulfilmentDetail['allowedActions'] => {
+  // A customer never creates shipments (docs/29 §12.5).
+  if (scope.side !== 'seller') return [];
+  // draft is not yet payable; closed / cancelled / expired are over.
+  if (header.status !== 'open') return [];
+  return lines.some((line) => remainingQtyOf(line) > 0) ? ['create_shipment'] : [];
+};
+
+/**
+ * The VENDOR column of the action matrix (docs/29 §12.7) — the five `action` values the transition
+ * endpoint accepts at this status, plus `edit` while the consignment is still mutable.
+ *
+ * Deliberately omits `attach_document` (deferred, D15) and `update_tracking` / `add_event`
+ * (Phase 3b): an action list is only useful if every entry is one the server will accept.
+ *
+ * `delivered` is the vendor's last stop — what happens next is the customer's inspection (C7), and
+ * `received` / `returned` / `cancelled` are terminal for both sides.
+ */
+const vendorActions = (
+  status: ShipmentDetail['status'],
+): ShipmentDetail['allowedActions'] => [
+  // DERIVED from the state machine rather than restated as a switch. What is advertised and what
+  // the endpoints accept are now the same table, so the two cannot drift — which is the whole
+  // point of the server sending actions at all.
+  ...(isShipmentEditable(status) ? (['edit'] as const) : []),
+  ...SHIPMENT_TRANSITION_ACTIONS.filter((action) => canTransition(action, status)),
+];
+
+/**
+ * The customer column of the action matrix (docs/29 §12.7), as a function so the screen never has
+ * to re-derive the state machine.
+ *
+ * `draft` and `ready_to_dispatch` are the vendor's to act on; `returned` and `cancelled` are over.
+ * `pay_installment` appears wherever the schedule still has an unpaid row — it is the one action
+ * that depends on the money rather than on the consignment.
+ */
+const customerActions = (
+  status: ShipmentDetail['status'],
+  hasUnpaidInstallment: boolean,
+): ShipmentDetail['allowedActions'] => {
+  const pay = hasUnpaidInstallment ? (['pay_installment'] as const) : [];
+  switch (status) {
+    case 'ready_to_dispatch':
+      return [...pay];
+    case 'dispatched':
+      return ['report_issue', ...pay];
+    case 'delivered':
+      return ['receive', 'report_issue', ...pay];
+    case 'received':
+      return ['report_issue', ...pay];
+    // draft — the vendor is still planning it; returned / cancelled — nothing left to do.
+    default:
+      return [];
+  }
+};
+
+export type OrdersService = ReturnType<typeof createOrdersService>;

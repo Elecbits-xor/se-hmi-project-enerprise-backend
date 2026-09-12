@@ -1,0 +1,414 @@
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { z } from '../../shared/zod.js';
+import {
+  createShipmentSchema,
+  listOrdersQuerySchema,
+  orderFulfilmentDetailSchema,
+  orderListSchema,
+  shipmentDetailSchema,
+  transitionShipmentSchema,
+  updateShipmentSchema,
+} from './orders.schema.js';
+
+const orgParam = z.object({ orgId: z.string().uuid() });
+const orderParam = z.object({
+  orgId: z.string().uuid(),
+  orderId: z.string().uuid(),
+});
+const shipmentParam = z.object({
+  orgId: z.string().uuid(),
+  orderId: z.string().uuid(),
+  shipmentId: z.string().uuid(),
+});
+
+/**
+ * OpenAPI registration for the order reads, on both portals.
+ *
+ * The list is registered twice — once per tree — because it is one document read from opposite
+ * ends: the customer's purchases (C1) and the vendor's sales (V1). Registering it per tree rather
+ * than looping over faces (as `documents` does) keeps the two descriptions honest, since what the
+ * caller is looking at genuinely differs.
+ */
+export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/orders',
+    tags: ['Orders'],
+    summary: 'Orders this org must fulfil, with payment and fulfilment status (paged)',
+    description:
+      'The vendor side of the same list the customer reads — **its sales rather than its ' +
+      'purchases**. One order per project per customer, newest first.\n\n' +
+      'The work queue: `?fulfilmentStatus=unfulfilled` is everything still owing goods, which ' +
+      'is where planning a consignment starts. Drill into one order to see what quantity is ' +
+      'left to allocate per line.\n\n' +
+      'Filters match the customer list, with the counterparty reversed: **`?buyerOrgId=`** for ' +
+      'one customer, plus `status`, `paymentStatus`, `fulfilmentStatus`, `projectId` and ' +
+      '`search` over the order number.\n\n' +
+      "**Scope is the caller's own membership, never a query parameter.** This tree matches on " +
+      "the order's seller; a `buyerOrgId` filter narrows within your own sales and cannot reach " +
+      "another vendor's orders. An org holding both faces sees its sales here and its purchases " +
+      'on the customer tree — never the same order twice.\n\n' +
+      'Money is integer **paise**.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listOrdersQuerySchema },
+    responses: {
+      200: jsonResponse('A page of orders to fulfil', orderListSchema),
+      400: errorResponse('Invalid query parameters'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/orders',
+    tags: ['Orders'],
+    summary: "This org's orders, with payment and fulfilment status (filterable, paged)",
+    description:
+      'Every order this org has placed, newest first — one per vendor per project, since a ' +
+      'project sourced from several vendors is several commercial documents.\n\n' +
+      '**An order now answers three independent questions, and each filters separately:**\n\n' +
+      '| Filter | Axis | Values |\n' +
+      '| --- | --- | --- |\n' +
+      '| `status` | Is the agreement running? | `draft` · `open` · `closed` · `cancelled` · `expired` |\n' +
+      '| `paymentStatus` | How much money arrived? | `unpaid` · `partially_paid` · `paid` |\n' +
+      '| `fulfilmentStatus` | How far have the goods got? | `unfulfilled` → `received` |\n\n' +
+      'They are genuinely independent: "fully paid but nothing shipped" is ' +
+      '`?paymentStatus=paid&fulfilmentStatus=unfulfilled`, a state the single status enum this ' +
+      'replaced could not express at all.\n\n' +
+      '**There is no separate "orders on this project" endpoint** — that is `?projectId=`. ' +
+      'Likewise `?sellerOrgId=` for one vendor, and `?search=` over the order number.\n\n' +
+      "**Scope is the caller's own membership, never a query parameter.** This tree matches on " +
+      "the order's buyer; a `sellerOrgId` filter narrows within your own purchases and cannot " +
+      "reach another buyer's orders.\n\n" +
+      '`shipments` on each row are COUNTS, not rows: enough to render "3 shipments, 1 in ' +
+      'transit" without making a page of orders an unbounded read. Cancelled consignments are ' +
+      'excluded from the total — they released their allocation and are not in flight. The ' +
+      'shipments themselves are on the order detail and the shipment list.\n\n' +
+      'Money is integer **paise**, as everywhere else on this API.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listOrdersQuerySchema },
+    responses: {
+      200: jsonResponse('A page of orders', orderListSchema),
+      400: errorResponse('Invalid query parameters'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}',
+    tags: ['Orders'],
+    summary:
+      'One order to fulfil: what is left to allocate per line, shipments, schedule',
+    description:
+      'The screen a consignment is planned from. **The same document the customer reads** — the ' +
+      'per-line quantities, the consignments and the payment schedule are identical from both ' +
+      'ends — differing only in `allowedActions`.\n\n' +
+      '`remainingQty` per line is the number that matters here: `orderedQty − cancelledQty − ' +
+      'allocatedQty`, and exactly what a new consignment may draw down. **Drafts already count ' +
+      'against it**, so two people planning at the same time cannot both be told the same units ' +
+      'are free.\n\n' +
+      '**`allowedActions` is gated, not constant.** It contains `create_shipment` only while the ' +
+      'order is `open` AND at least one line still has `remainingQty > 0`. An order fully ' +
+      'allocated, closed, cancelled or expired returns `[]` — rather than advertising an action ' +
+      'that would be refused with `ORDER_NOT_OPEN` or `SHIPMENT_OVER_ALLOCATED`. A held order ' +
+      'still allows it: a hold refuses dispatch, not planning.\n\n' +
+      'An order sold by another vendor returns **404**, not 403 — this tree matches on the ' +
+      "order's seller, and the endpoint does not confirm that a row it will not return exists.",
+    security: [{ bearerAuth: [] }],
+    request: { params: orderParam },
+    responses: {
+      200: jsonResponse(
+        'The order with its fulfilment detail',
+        orderFulfilmentDetailSchema,
+      ),
+      400: errorResponse('Invalid order id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Order not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/orders/{orderId}',
+    tags: ['Orders'],
+    summary:
+      'One order: per-line delivered / accepted quantity, shipments, and the schedule',
+    description:
+      'The whole picture for a single order — what was bought, what has physically moved, and ' +
+      'what has been paid. The vendor returns this same document from its own tree; only ' +
+      '`allowedActions` differs.\n\n' +
+      '**Per-line quantities are derived** by aggregating the consignments, so they answer ' +
+      '"where are my goods" without a second call:\n\n' +
+      '| Field | Means |\n' +
+      '| --- | --- |\n' +
+      '| `orderedQty` | What was bought |\n' +
+      '| `cancelledQty` | Short-closed — agreed never to ship |\n' +
+      '| `allocatedQty` | Committed to a consignment, **including drafts** |\n' +
+      '| `dispatchedQty` | Has left the vendor (still counted once delivered or received) |\n' +
+      '| `deliveredQty` | Has arrived |\n' +
+      "| `acceptedQty` / `rejectedQty` | Outcome of the customer's inspection |\n" +
+      '| `remainingQty` | `orderedQty − cancelledQty − allocatedQty` |\n\n' +
+      '**Two things that look like bugs and are not.**\n\n' +
+      '1. **A draft shipment reduces `remainingQty`** even though nothing has left the building. ' +
+      'That is the point: the quantity is spoken for, and two people planning consignments at ' +
+      'the same time must not both be told it is free.\n' +
+      '2. **`shipmentList` can be longer than `shipments.total`.** The list is the history and ' +
+      'keeps cancelled and returned consignments; the counts describe what is in flight, and a ' +
+      'cancelled consignment released its quantity back to `remainingQty`.\n\n' +
+      "`value` is the same quantities in money, at each line's frozen unit price. `installments` " +
+      "is the customer's own payment schedule, exactly as chosen at checkout — a shipment never " +
+      'creates or reorders one, so money and goods are read side by side rather than joined.\n\n' +
+      '`allowedActions` is **always empty here**: a customer does not create shipments.\n\n' +
+      'A cross-org order id returns **404**, not 403 — the endpoint does not confirm that an ' +
+      'order it will not return exists.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orderParam },
+    responses: {
+      200: jsonResponse(
+        'The order with its fulfilment detail',
+        orderFulfilmentDetailSchema,
+      ),
+      400: errorResponse('Invalid order id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Order not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
+    tags: ['Orders'],
+    summary: 'One consignment you are shipping: contents, timeline, and what to do next',
+    description:
+      '**The same document the customer reads** — contents, timeline, addresses, e-way bill and ' +
+      "the order's money position are identical from both ends. Only `allowedActions` differs.\n\n" +
+      'Here it is the VENDOR vocabulary, by status:\n\n' +
+      '| Status | You may |\n' +
+      '| --- | --- |\n' +
+      '| `draft` | `edit`, `ready`, `cancel` |\n' +
+      '| `ready_to_dispatch` | `edit`, `dispatch`, `cancel` |\n' +
+      '| `dispatched` | `deliver`, `return` |\n' +
+      '| `delivered` · `received` · `returned` · `cancelled` | — |\n\n' +
+      'Every one of those is an `action` the transition endpoint accepts at that status, so the ' +
+      'client can post the name back without re-deriving the state machine. Actions that are not ' +
+      'built yet are deliberately absent: attaching documents is deferred, and correcting ' +
+      'tracking or adding a scan arrives with carrier integration.\n\n' +
+      "`delivered` is the vendor's last stop — what follows is the customer's inspection.\n\n" +
+      'A consignment on an order sold by another vendor returns **404**.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam },
+    responses: {
+      200: jsonResponse('The consignment in full', shipmentDetailSchema),
+      400: errorResponse('Invalid order or shipment id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Shipment not found on this order'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
+    tags: ['Orders'],
+    summary: 'One consignment: contents, timeline, and where the order stands',
+    description:
+      'A single shipment in full — what is in the box, everywhere it has been, and what you may ' +
+      'do with it next.\n\n' +
+      '**Nested under the order on purpose.** A consignment is always reached by opening the ' +
+      'order that owns it, so there is no flat `/shipments` list; `orderId` scopes the lookup, ' +
+      'and a shipment id belonging to a different order reads as **404**.\n\n' +
+      '**Two statuses, and they move independently.** `status` is the lifecycle — who may act ' +
+      'next. `trackingStatus` is where the box physically is: a `dispatched` consignment travels ' +
+      'through `picked_up → in_transit → out_for_delivery` without its lifecycle changing at ' +
+      'all.\n\n' +
+      '`items` carry what ACTUALLY shipped — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`lotNumber` — which can differ from what was ordered when an approved alternate is sent. ' +
+      'The inspection quantities (`receivedQty` / `acceptedQty` / `rejectedQty`) are **null until ' +
+      'you receive it**, and null is meaningful: it is "not yet inspected", not "nothing ' +
+      'accepted".\n\n' +
+      "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
+      'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
+      'carrier and system events, because nobody clicked anything.\n\n' +
+      "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +
+      "can explain a held dispatch without another call. `coverageShortfall` is the gate's " +
+      'shortfall: it is `0` under `on_delivery` however far the money is behind, because nothing ' +
+      'is being withheld.\n\n' +
+      '`documents` is **always empty** in this version — per-consignment paperwork is deferred; ' +
+      'vendor files reach you as ordinary project documents meanwhile.\n\n' +
+      '`allowedActions` is what YOU may do at this status: `receive` once delivered, ' +
+      '`report_issue` from dispatch onward, and `pay_installment` whenever the schedule still ' +
+      'has an unpaid row.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam },
+    responses: {
+      200: jsonResponse('The consignment in full', shipmentDetailSchema),
+      400: errorResponse('Invalid order or shipment id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Shipment not found on this order'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments',
+    tags: ['Orders'],
+    summary: 'Draft the next consignment against an order and allocate its quantity',
+    description:
+      'Creates a consignment in `draft` and reserves the quantity it carries. **Nothing ships ' +
+      'yet** — the draft is a working document, edited until it is packed, and moved through the ' +
+      'lifecycle by the transition endpoint.\n\n' +
+      '**The allocation ceiling is the thing to understand.** Each line may draw down at most ' +
+      '`remainingQty` — `orderedQty − cancelledQty − allocatedQty` from the order detail — and ' +
+      '**other drafts already count against it**. That is deliberate: two people planning ' +
+      'consignments at the same moment must not both be told the same units are free. The check ' +
+      'is made under a row lock, so the answer is authoritative rather than advisory, and a ' +
+      'request that exceeds it is refused with `SHIPMENT_OVER_ALLOCATED` **listing every ' +
+      'offending line** in `details.lines` as `{ orderItemId, requested, remaining }` — all of ' +
+      'them, so a twenty-line consignment is corrected in one pass.\n\n' +
+      '`items` carries what ACTUALLY ships — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`lotNumber` — which may differ from what was ordered when an approved alternate is sent. ' +
+      'All optional: only component sourcing has an MPN at all. `dateCode` is free text (YYWW is ' +
+      'the common case, not the only one), bounded at 16 characters.\n\n' +
+      '**Addresses.** `shipTo` omitted or null copies the order’s frozen shipping address; ' +
+      'send one to deliver this consignment elsewhere, which large buyers routinely do. ' +
+      '`shipFrom` has **no default** and stays empty until you say which warehouse it leaves ' +
+      'from — a draft may legitimately exist before that is decided.\n\n' +
+      'The order must be `open`; `draft`, `closed`, `cancelled` and `expired` are refused with ' +
+      '`ORDER_NOT_OPEN`. A held order is still fine — a hold refuses dispatch, not planning.\n\n' +
+      'Returns the full consignment, identical to reading it back, with ' +
+      '`allowedActions: ["edit", "ready", "cancel"]`. **No installment is created** and no money ' +
+      'moves: the payment schedule is the customer’s own and a consignment never touches it.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orderParam, body: jsonBody(createShipmentSchema) },
+    responses: {
+      201: jsonResponse('The consignment, as drafted', shipmentDetailSchema),
+      400: errorResponse(
+        'Body invalid, a line sent twice, or no shipping address to default to',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Order not found, or a line in items is not on it'),
+      409: errorResponse(
+        'Order is not open, or the allocation exceeds what is left to ship',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
+    tags: ['Orders'],
+    summary: 'Edit a consignment that has not left yet',
+    description:
+      'A draft is a working document — fix a date code, add the packing list, move a quantity ' +
+      'between consignments. Editing exists so none of that requires cancelling and recreating, ' +
+      'which would burn a shipment number and leave the customer looking at a cancelled ' +
+      'consignment.\n\n' +
+      'Allowed while the consignment is `draft` or `ready_to_dispatch`. Once it is `dispatched` ' +
+      'the goods have left and the record is history: `SHIPMENT_NOT_EDITABLE`.\n\n' +
+      '**Absent and null mean different things.** A field you leave out is untouched; a field you ' +
+      'send as `null` is cleared. `shipTo` is the one exception — it can be replaced but never ' +
+      'cleared, because a consignment must always have somewhere to go. An empty body is a `400`: ' +
+      'it would record an edit in which nothing changed.\n\n' +
+      '**`items` is a whole replacement, not a patch.** Send the full set of lines you want the ' +
+      'consignment to carry; anything you omit is removed from it. The allocation is then ' +
+      're-derived under the same lock V3 uses — but with **this** consignment’s own lines ' +
+      'excluded, so re-sending a quantity unchanged is a no-op rather than a request to allocate ' +
+      'it twice. You are measured against what every OTHER live consignment has taken.\n\n' +
+      'Returns the full consignment, identical to reading it back, and records an `updated` event ' +
+      'on its timeline.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(updateShipmentSchema),
+    },
+    responses: {
+      200: jsonResponse('The consignment, as edited', shipmentDetailSchema),
+      400: errorResponse('Body invalid, empty, or a line sent twice'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse(
+        'Shipment not found on this order, or a line is not on the order',
+      ),
+      409: errorResponse(
+        'Already dispatched, or the allocation exceeds what is left to ship',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/transition',
+    tags: ['Orders'],
+    summary: 'Move a consignment along its lifecycle',
+    description:
+      '**One endpoint for all five lifecycle moves**, chosen with `action`: `ready` · `dispatch` ' +
+      '· `deliver` · `return` · `cancel`. Post back the name the server handed you in ' +
+      '`allowedActions` — that list is derived from the same state table this endpoint validates ' +
+      'against, so anything advertised will be accepted, and anything absent would be refused.\n\n' +
+      '| `action` | From | To | Body |\n' +
+      '| --- | --- | --- | --- |\n' +
+      '| `ready` | `draft` | `ready_to_dispatch` | `packages`, unless already set by an edit |\n' +
+      '| `dispatch` | `ready_to_dispatch` | `dispatched` | `carrier`, `trackingNumber`, optional `trackingUrl` / `eWayBill` / `expectedDeliveryAt` |\n' +
+      '| `deliver` | `dispatched` | `delivered` | optional `deliveredAt`, `receivedByName` |\n' +
+      '| `return` | `dispatched` | `returned` | `reason` |\n' +
+      '| `cancel` | `draft` · `ready_to_dispatch` | `cancelled` | `reason` |\n\n' +
+      '**Two gates, both only on `dispatch`.** A held order refuses dispatch — `ORDER_ON_HOLD` — ' +
+      'but not planning, because a hold pauses a programme without unwinding allocations. And ' +
+      'under `before_dispatch`, goods may only leave within what has been paid: ' +
+      '`SHIPMENT_NOT_COVERED` carries `amountPaid`, `dispatchedValue`, `shortfall` and ' +
+      '`nextInstallmentId`, so the screen can say what to pay next. Under `on_delivery` nothing ' +
+      'gates dispatch at all.\n\n' +
+      '**`return` and `cancel` release their quantity** back to `remainingQty`, so it can ship on ' +
+      'another consignment. Neither touches the installment schedule — money and goods are ' +
+      'separate schedules that meet only through value.\n\n' +
+      '**`status` and `trackingStatus` are different things.** Dispatching sets the lifecycle to ' +
+      '`dispatched` and tracking to `picked_up`; tracking then moves on its own through ' +
+      '`in_transit` and `out_for_delivery` while the lifecycle sits still.\n\n' +
+      "The order's `fulfilmentStatus` is recomputed from its consignments in the same " +
+      'transaction — it is always derived, never set directly.\n\n' +
+      '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
+      'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
+      'number nobody has agreed would block real shipments.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(transitionShipmentSchema),
+    },
+    responses: {
+      200: jsonResponse('The consignment, after the transition', shipmentDetailSchema),
+      400: errorResponse(
+        'Body invalid for this action, or no packing list to become ready',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Shipment not found on this order'),
+      409: errorResponse(
+        'Not a legal transition from the current status, the order is on hold, or the ' +
+          'dispatched value is not covered by what has been paid',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+};
