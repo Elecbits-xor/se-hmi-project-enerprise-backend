@@ -508,7 +508,38 @@ Base `/api/v1/customer/orgs/{orgId}` — the customer org is the buyer. Any memb
 #### C1 `GET /orders`
 
 Query: `status`, `paymentStatus`, `fulfilmentStatus`, `projectId`, `sellerOrgId`, `search`, `limit`, `offset`.
-→ `{ "orders": OrderSummary[], "pagination": {…} }` — the same item shape as V1.
+
+> **Built.** The example below was captured from the implementation, not written by hand — every
+> field name, null and type is what the endpoint actually returns. Only the identifiers and names
+> are swapped for this document's running example, so C1, C2 and C5 describe one order.
+
+```json
+{
+  "orders": [
+    {
+      "id": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+      "orderNumber": "ORD/2026-27/0002",
+      "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+      "projectName": "Sensor node v2 — pilot run",
+      "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+      "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+      "status": "open",
+      "paymentStatus": "unpaid",
+      "fulfilmentStatus": "unfulfilled",
+      "currency": "INR",
+      "totalAmount": 18998000,
+      "amountPaid": 0,
+      "lineCount": 1,
+      "shipments": { "total": 2, "inTransit": 1, "delivered": 0, "received": 0 },
+      "createdAt": "2026-09-12T08:12:09.757Z"
+    }
+  ],
+  "pagination": { "total": 1, "limit": 20, "offset": 0 }
+}
+```
+
+`projectName` is **nullable**: the `projects` supertype has no name of its own, so it is coalesced
+across the four detail tables (box build stores it as `project_name`, not `name`).
 
 **There is no separate "orders on this project" endpoint**: that is `?projectId=`, for the same
 reason there is no per-project shipments endpoint (C4).
@@ -528,6 +559,130 @@ The same document as V2, with `allowedActions: []` (a customer does not create s
 multi-vendor component sourcing project has one order per vendor, so the project screen reads C1
 filtered by `projectId`, then drills into C2 per vendor — whose `shipmentList` is that order's
 consignments, so no separate shipments call is needed at any step.
+
+> **Built.** Captured from the implementation with two consignments against one 350-unit line — one
+> `dispatched`, one still `draft` — because an order with nothing shipped demonstrates none of the
+> derived quantities. Identifiers and names are this document's running example.
+
+```json
+{
+  "id": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+  "orderNumber": "ORD/2026-27/0002",
+  "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+  "projectName": "Sensor node v2 — pilot run",
+  "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+  "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+  "status": "open",
+  "paymentStatus": "unpaid",
+  "fulfilmentStatus": "unfulfilled",
+  "currency": "INR",
+  "totalAmount": 18998000,
+  "amountPaid": 0,
+  "lineCount": 1,
+  "shipments": { "total": 2, "inTransit": 1, "delivered": 0, "received": 0 },
+  "createdAt": "2026-09-12T08:12:09.757Z",
+  "shipTo": {
+    "name": "Stores — Receiving", "company": "adg", "line1": "Plot 42, Sector 5, IMT Manesar",
+    "line2": null, "city": "Gurugram", "state": "Haryana", "stateCode": "06",
+    "pincode": "122052", "country": "IN", "phone": "+91-9810000000"
+  },
+  "releaseRule": "on_delivery",
+  "value": { "dispatched": 5428000, "delivered": 0, "accepted": 0, "rejected": 0 },
+  "lines": [
+    {
+      "orderItemId": "169e79cb-db31-42db-b1b2-6199c37781f2",
+      "name": "Sensor node v2 — pilot run",
+      "description": "Dual-band gateway for equipment telemetry: Ethernet + cellular failover, DIN-rail enclosure.",
+      "unit": "NoS",
+      "unitAmount": 54280,
+      "orderedQty": 350,
+      "cancelledQty": 0,
+      "allocatedQty": 150,
+      "dispatchedQty": 100,
+      "deliveredQty": 0,
+      "acceptedQty": 0,
+      "rejectedQty": 0,
+      "remainingQty": 200
+    }
+  ],
+  "shipmentList": [
+    {
+      "id": "c2d1f479-88e6-46fd-8c40-d42b18f5c98d",
+      "shipmentNumber": "SHP/2026-27/0001",
+      "orderId": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+      "orderNumber": "ORD/2026-27/0002",
+      "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+      "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+      "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+      "status": "dispatched",
+      "trackingStatus": "in_transit",
+      "carrier": "Delhivery",
+      "trackingNumber": "1234567890123",
+      "trackingUrl": "https://www.delhivery.com/track/package/1234567890123",
+      "itemCount": 1,
+      "totalQty": 100,
+      "value": 5428000,
+      "currency": "INR",
+      "expectedDeliveryAt": "2026-09-14T13:22:48.964Z",
+      "dispatchedAt": "2026-09-11T13:22:48.964Z",
+      "deliveredAt": null,
+      "receivedAt": null,
+      "lastEvent": { "code": "in_transit", "description": "Arrived at hub", "location": "Bhiwandi Hub, MH", "occurredAt": "2026-09-12T07:22:48.386Z" },
+      "createdAt": "2026-09-12T13:22:48.386Z",
+      "updatedAt": "2026-09-12T13:22:48.386Z"
+    },
+    {
+      "id": "f668d4a0-9303-4a11-9008-c2ee8c1a632e",
+      "shipmentNumber": "SHP/2026-27/0002",
+      "orderId": "0c7d3a52-9e41-4b8f-a6c2-5d1e8f3b7a90",
+      "orderNumber": "ORD/2026-27/0002",
+      "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
+      "buyerOrg": { "id": "c0ae023c-98c6-4fae-8a9f-568dbdc9590d", "name": "adg" },
+      "sellerOrg": { "id": "4e2b9d71-6c3a-4f8e-b1d5-7a0c9e2f6b84", "name": "Arrow Components India" },
+      "status": "draft",
+      "trackingStatus": "not_dispatched",
+      "carrier": null,
+      "trackingNumber": null,
+      "trackingUrl": null,
+      "itemCount": 1,
+      "totalQty": 50,
+      "value": 2714000,
+      "currency": "INR",
+      "expectedDeliveryAt": null,
+      "dispatchedAt": null,
+      "deliveredAt": null,
+      "receivedAt": null,
+      "lastEvent": null,
+      "createdAt": "2026-09-12T13:22:48.386Z",
+      "updatedAt": "2026-09-12T13:22:48.386Z"
+    }
+  ],
+  "installments": [
+    {
+      "id": "8e14d882-1232-4667-9565-90e462c0562b",
+      "sequence": 1,
+      "label": "Full payment",
+      "amount": 18998000,
+      "status": "pending",
+      "dueDate": null
+    }
+  ],
+  "allowedActions": []
+}
+```
+
+**Read the numbers on that one line.** 350 ordered; 150 allocated across the two consignments —
+**the draft's 50 counts**, which is why `remainingQty` is 200 and not 250; 100 dispatched, because
+only one of them has left. `value.dispatched` is 100 × 54280 = 5,428,000 paise, and `shipments.total`
+is 2 because neither consignment is cancelled.
+
+Three things the example shows that are easy to get wrong:
+
+- **`lastEvent` is null on the draft** — nothing has happened to it yet — and carries only
+  `code` / `description` / `location` / `occurredAt` on the dispatched one.
+- **`dueDate` is `null` here, and is a plain `YYYY-MM-DD` when set** — it is a `date` column, never
+  an ISO datetime.
+- **`allowedActions` is `[]`**, always, for a customer.
 
 **The derived quantities, by shipment status.** §12.3 defined `allocatedQty` and `remainingQty` but
 left the rest implicit; this is what the implementation does, and it is the definition V3's

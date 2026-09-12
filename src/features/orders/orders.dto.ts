@@ -154,8 +154,18 @@ export const toOrderShipmentSummary = (
   dispatchedAt: row.dispatchedAt?.toISOString() ?? null,
   deliveredAt: row.deliveredAt?.toISOString() ?? null,
   receivedAt: row.receivedAt?.toISOString() ?? null,
+  // Named field by field rather than spread. The repository's row carries `shipmentId` as well —
+  // it is the key of the Map the events are grouped by — and spreading leaked that key into the
+  // response, which the contract does not have. TypeScript could not catch it: the row is
+  // structurally wider than the type it is annotated with, and response schemas are not validated
+  // at runtime. Only dumping the real JSON found it.
   lastEvent: row.lastEvent
-    ? { ...row.lastEvent, occurredAt: row.lastEvent.occurredAt.toISOString() }
+    ? {
+        code: row.lastEvent.code,
+        description: row.lastEvent.description,
+        location: row.lastEvent.location,
+        occurredAt: row.lastEvent.occurredAt.toISOString(),
+      }
     : null,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
