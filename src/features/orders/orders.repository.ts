@@ -58,6 +58,21 @@ export type OrderScope = { side: 'buyer' | 'seller'; orgId: string };
 const scopeColumn = (side: OrderScope['side']) =>
   side === 'buyer' ? orders.orgId : orders.sellerOrgId;
 
+/**
+ * What counts as a LIVE allocation against an order line (docs/28 §5.7).
+ *
+ * Exported and reused verbatim by the WRITE that enforces the ceiling (`orders.shipment.
+ * repository.ts`), rather than restated there. The read below turns this into the `remainingQty`
+ * a vendor plans against; the write refuses anything beyond it. Two copies of this predicate is
+ * precisely how a screen ends up offering units the write path rejects — the disagreement §5.7
+ * exists to prevent — so it is one SQL fragment with one definition.
+ *
+ * Both clauses matter: a `cancelled` or `returned` consignment released its quantity, and a
+ * replacement row re-ships quantity the rejected consignment already allocated (D9).
+ */
+export const LIVE_ALLOCATION_FILTER = sql`${shipments.status} not in ('cancelled', 'returned')
+  and ${shipmentItems.replacementOfShipmentItemId} is null`;
+
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
  *  (`\` is Postgres's default ILIKE escape char). Same helper the document/org lists use. */
 const likePattern = (term: string): string =>
@@ -487,10 +502,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .select({
         orderItemId: shipmentItems.orderItemId,
         allocatedQty: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
-            where ${shipments.status} not in ('cancelled', 'returned')
-              and ${shipmentItems.replacementOfShipmentItemId} is null), 0)::int`.as(
-          'allocated_qty',
-        ),
+            where ${LIVE_ALLOCATION_FILTER}), 0)::int`.as('allocated_qty'),
         dispatchedQty: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
             where ${shipments.status} in ('dispatched', 'delivered', 'received')), 0)::int`.as(
           'dispatched_qty',

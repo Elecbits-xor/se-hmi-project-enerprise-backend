@@ -1,7 +1,8 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonResponse } from '../../docs/helpers.js';
+import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  createShipmentSchema,
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
   orderListSchema,
@@ -254,6 +255,55 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of this organization'),
       404: errorResponse('Shipment not found on this order'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments',
+    tags: ['Orders'],
+    summary: 'Draft the next consignment against an order and allocate its quantity',
+    description:
+      'Creates a consignment in `draft` and reserves the quantity it carries. **Nothing ships ' +
+      'yet** — the draft is a working document, edited until it is packed, and moved through the ' +
+      'lifecycle by the transition endpoint.\n\n' +
+      '**The allocation ceiling is the thing to understand.** Each line may draw down at most ' +
+      '`remainingQty` — `orderedQty − cancelledQty − allocatedQty` from the order detail — and ' +
+      '**other drafts already count against it**. That is deliberate: two people planning ' +
+      'consignments at the same moment must not both be told the same units are free. The check ' +
+      'is made under a row lock, so the answer is authoritative rather than advisory, and a ' +
+      'request that exceeds it is refused with `SHIPMENT_OVER_ALLOCATED` **listing every ' +
+      'offending line** in `details.lines` as `{ orderItemId, requested, remaining }` — all of ' +
+      'them, so a twenty-line consignment is corrected in one pass.\n\n' +
+      '`items` carries what ACTUALLY ships — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`lotNumber` — which may differ from what was ordered when an approved alternate is sent. ' +
+      'All optional: only component sourcing has an MPN at all. `dateCode` is free text (YYWW is ' +
+      'the common case, not the only one), bounded at 16 characters.\n\n' +
+      '**Addresses.** `shipTo` omitted or null copies the order’s frozen shipping address; ' +
+      'send one to deliver this consignment elsewhere, which large buyers routinely do. ' +
+      '`shipFrom` has **no default** and stays empty until you say which warehouse it leaves ' +
+      'from — a draft may legitimately exist before that is decided.\n\n' +
+      'The order must be `open`; `draft`, `closed`, `cancelled` and `expired` are refused with ' +
+      '`ORDER_NOT_OPEN`. A held order is still fine — a hold refuses dispatch, not planning.\n\n' +
+      'Returns the full consignment, identical to reading it back, with ' +
+      '`allowedActions: ["edit", "ready", "cancel"]`. **No installment is created** and no money ' +
+      'moves: the payment schedule is the customer’s own and a consignment never touches it.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orderParam, body: jsonBody(createShipmentSchema) },
+    responses: {
+      201: jsonResponse('The consignment, as drafted', shipmentDetailSchema),
+      400: errorResponse(
+        'Body invalid, a line sent twice, or no shipping address to default to',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Order not found, or a line in items is not on it'),
+      409: errorResponse(
+        'Order is not open, or the allocation exceeds what is left to ship',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });

@@ -745,6 +745,25 @@ the rest will never ship, `order_items.cancelled_quantity` records the abandoned
 `orders.closed_reason = 'short_closed'` records why. `remainingQty` reaches zero because the
 quantity was given up, not because a status was overridden — and the order closes honestly.
 
+### D21 — `shipment_events` IS the audit trail. There is no `audit_log`. **Decided.**
+
+CLAUDE.md §4 and §13 require a consequential mutation to write an `audit_log` row in the same
+transaction. **That table does not exist.** It was created in `0000_safe_hobgoblin.sql` and dropped in
+`0002_minimal-identity-schema.sql`; nothing in `src/db/schema/` defines it, and the only surviving
+references are two prose comments. The rule outlived the table.
+
+What this codebase actually does — `inventory_item_events`, `payment_events`, and now
+`shipment_events` — is a **per-domain append-only event table written in the same transaction as the
+change**, plus actor-stamp columns on the row itself (`created_by_membership_id` and its four siblings
+on `shipments`). That is strictly better than a generic log here: the columns are typed rather than a
+`diff jsonb`, and the timeline is already what the customer reads on C5 — so the audit record is a
+thing someone looks at, not a write-only row nobody queries.
+
+So V3 writes a `created` event and stamps `created_by_membership_id`; each transition will write its
+own. **No `audit_log` row is written, and none should be.** Creating a table someone deliberately
+dropped, in order to satisfy a rule that outlived it, would be the wrong direction — CLAUDE.md's
+wording is the thing that is out of date, and correcting it is the maintainer's call.
+
 ### D17 — A shipment may go to another state; order tax stays frozen. **Decided, with a known risk.**
 
 `ship_to` may name any address, including one in a different state from the order's

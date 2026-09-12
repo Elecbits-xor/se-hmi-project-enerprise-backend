@@ -346,6 +346,8 @@ release rule been `before_dispatch`, that dispatch would have needed `amountPaid
 
 #### V3 `POST /orders/{orderId}/shipments`
 
+> **Built.** The lock was verified against two concurrent connections, not just by arithmetic.
+
 ```json
 {
   "items": [
@@ -362,9 +364,18 @@ release rule been `before_dispatch`, that dispatch would have needed `amountPaid
 }
 ```
 
-- `shipTo: null` copies `orders.shipping_snapshot`; `shipFrom: null` copies the vendor's dispatch address.
-- Locks the order lines, checks docs/28 §5.7, writes a `created` event. No installment is created (D11).
-- `201` → `ShipmentDetail` with `status: "draft"`, `trackingStatus: "not_dispatched"`, `allowedActions: ["edit", "ready", "cancel", "attach_document"]`.
+- `shipTo: null` copies `orders.shipping_snapshot`. **`shipFrom` has no default.** An earlier version of
+  this line said it copies "the vendor's dispatch address" — there is no such row to copy: `ADDRESS_TYPES`
+  is `registered` / `shipping` only, and nothing links an org to a dispatch origin. It stays null until
+  the vendor packs, which is exactly why `ship_from_snapshot` is nullable while `ship_to_snapshot` is not.
+- Locks the order row **and** its affected lines (the lines by ascending id, so two creates whose line
+  sets overlap cannot deadlock), re-checks the order is still `open` under that lock, sums docs/28 §5.7,
+  and only then writes the shipment, its allocations and a `created` event. The status re-check
+  duplicates the service's on purpose: one answers the caller in context, the other closes the race.
+  No installment is created (D11), and `fulfilment_status` does not move — a draft has shipped nothing.
+- `201` → `ShipmentDetail` with `status: "draft"`, `trackingStatus: "not_dispatched"`,
+  `allowedActions: ["edit", "ready", "cancel"]` — **not** `attach_document`, which is deferred (D15) and
+  which V5 already excludes. The body is byte-identical to a subsequent GET because it *is* that read.
 
 | Status | `error.code` | When |
 |---|---|---|
@@ -372,7 +383,9 @@ release rule been `before_dispatch`, that dispatch would have needed `amountPaid
 | 404 | `ORDER_NOT_FOUND` | Not an order this vendor sells |
 | 404 | `ORDER_ITEM_NOT_FOUND` | An `orderItemId` not on this order |
 | 409 | `ORDER_NOT_OPEN` | Order is draft, closed, cancelled or expired |
-| 409 | `SHIPMENT_OVER_ALLOCATED` | A line would exceed what is left — `details.lines` |
+| 400 | `SHIP_TO_REQUIRED` | No `shipTo` sent and the order has no shipping address to copy |
+| 403 | `Forbidden` | The caller's membership puts them on the buyer's side of this order |
+| 409 | `SHIPMENT_OVER_ALLOCATED` | A line would exceed what is left — `details.lines` lists **every** offending line, not just the first |
 
 ```json
 {

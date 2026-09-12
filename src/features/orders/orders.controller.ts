@@ -2,8 +2,9 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createOrdersRepository, type OrderScope } from './orders.repository.js';
-import type { ListOrdersQuery } from './orders.schema.js';
+import type { CreateShipmentInput, ListOrdersQuery } from './orders.schema.js';
 import { createOrdersService } from './orders.service.js';
+import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
 
 /**
  * HTTP layer for the order reads, on BOTH portals (org-scoped, authenticated). The route chain has
@@ -15,7 +16,10 @@ import { createOrdersService } from './orders.service.js';
  * caller is on, and the handlers never branch on it themselves.
  */
 const ordersService = (req: Request) =>
-  createOrdersService({ repo: createOrdersRepository(req.db) });
+  createOrdersService({
+    repo: createOrdersRepository(req.db),
+    shipmentRepo: createOrdersShipmentRepository(req.db),
+  });
 
 /**
  * Which side the caller is on, taken from the membership the auth chain resolved — NOT from which
@@ -69,5 +73,34 @@ export const ordersController = {
     if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
 
     res.json(await ordersService(req).getShipment(scopeOf(req), orderId, shipmentId));
+  },
+
+  /** Draft the next consignment against an order and allocate its quantity (docs/29 V3). */
+  createShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+
+    // Parsed and bounded by validateBody — see the route.
+    const data: CreateShipmentInput = req.body;
+
+    const shipment = await ordersService(req).createShipment(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId: shipment.id,
+        shipmentNumber: shipment.shipmentNumber,
+        lines: shipment.items.length,
+      },
+      'shipment drafted',
+    );
+    res.status(201).json(shipment);
   },
 };

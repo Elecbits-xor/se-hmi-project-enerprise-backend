@@ -12,22 +12,41 @@ import type {
   OrdersRepository,
 } from './orders.repository.js';
 import type {
+  CreateShipmentInput,
   ListOrdersQuery,
   OrderFulfilmentDetail,
   OrderList,
   ShipmentDetail,
 } from './orders.schema.js';
+import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
+import { asStoredAddress, toStoredAddress } from './orders.util.js';
 
 /**
- * Business logic for the customer's order reads (docs/29 C1).
- *
- * Thin by design: listing orders has no rule beyond "only your own", and that is expressed as
- * the org scope handed to the repository rather than as a check here. The service exists so the
- * controller never talks to a repository directly, and so the vendor side can reuse the same
- * mapping when V1 lands.
+ * Who is acting, for the writes. The reads need only the scope — which side of the order the
+ * caller is on — but a write also has to record WHO made it: `shipments.created_by_membership_id`
+ * and the `shipment_events` actor. Carried as one value so a handler cannot pass a scope from one
+ * membership and an actor from another.
  */
-export const createOrdersService = (deps: { repo: OrdersRepository }) => {
-  const { repo } = deps;
+export type OrderActor = { scope: OrderScope; membershipId: string };
+
+/**
+ * Business logic for the order plane, on BOTH portals (docs/29 C1, C2, C5 and V1, V2, V3, V5).
+ *
+ * Thin on the reads by design: "only your own" is expressed as the org scope handed to the
+ * repository rather than as a check here, and one set of mappers serves both sides, because a
+ * customer's purchase and a vendor's sale are the same document read from opposite ends — only
+ * `allowedActions` differs between them.
+ *
+ * The WRITES are where rules actually live, and they are split on one principle: checks that can
+ * be answered in context belong here, and checks that can RACE belong to the repository, under
+ * its lock. `createShipment` is the worked example.
+ */
+
+export const createOrdersService = (deps: {
+  repo: OrdersRepository;
+  shipmentRepo: OrdersShipmentRepository;
+}) => {
+  const { repo, shipmentRepo } = deps;
 
   /**
    * A page of the caller's orders, newest first.
@@ -145,7 +164,97 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
     });
   };
 
-  return { listOrders, getOrder, getShipment };
+  /**
+   * Draft the next consignment against an order and allocate its quantity (docs/29 V3).
+   *
+   * The checks here are the ones that can be answered in context and in a sentence; the ones that
+   * can RACE are re-made by the repository under its lock. That division is deliberate: a vendor
+   * gets "this order is closed" immediately, and the invariant is still safe if the order closes
+   * between this check and the insert.
+   *
+   * Creating a draft moves nothing on the order. `fulfilment_status` is derived from what has
+   * shipped (D20) and a draft has shipped nothing, so the ladder belongs to the transition
+   * endpoint — the only thing a draft changes is how much is left to allocate.
+   */
+  const createShipment = async (
+    actor: OrderActor,
+    orderId: string,
+    input: CreateShipmentInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    // The route is mounted on the vendor tree, but the side comes from the caller's membership,
+    // so this is the check that actually holds — a customer reaching it fails closed.
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may create a consignment');
+    }
+
+    const header = await repo.findDetail(scope, orderId);
+    // A cross-org id is a 404: the endpoint does not confirm an order it will not act on exists.
+    if (!header) throw createError(404, 'Order not found', { code: 'ORDER_NOT_FOUND' });
+    if (header.status !== 'open') {
+      throw createError(
+        409,
+        `An order that is ${header.status} takes no new consignment`,
+        {
+          code: 'ORDER_NOT_OPEN',
+        },
+      );
+    }
+
+    // `shipment_items` is unique on (shipment_id, order_item_id), so a line sent twice would
+    // otherwise surface as a constraint violation instead of a sentence naming the problem.
+    const seen = new Set<string>();
+    for (const item of input.items) {
+      if (seen.has(item.orderItemId)) {
+        throw createError(400, 'An order line appears more than once in items');
+      }
+      seen.add(item.orderItemId);
+    }
+
+    // Defaults to the order's frozen address, copied verbatim rather than round-tripped, so the
+    // consignment's snapshot is the same shape as the order's. `shipFrom` has NO default: nothing
+    // in the schema records a vendor's dispatch origin, and the column is nullable precisely
+    // because a draft may exist before anyone has said which warehouse it leaves from.
+    const shipToSnapshot =
+      toStoredAddress(input.shipTo) ?? asStoredAddress(header.shippingSnapshot);
+    if (!shipToSnapshot) {
+      throw createError(
+        400,
+        'This order has no shipping address, so shipTo must be supplied',
+        {
+          code: 'SHIP_TO_REQUIRED',
+        },
+      );
+    }
+
+    const { id } = await shipmentRepo.createShipment({
+      orderId,
+      projectId: header.projectId,
+      orgId: header.buyerOrgId,
+      sellerOrgId: header.sellerOrgId,
+      membershipId,
+      shipToSnapshot,
+      shipFromSnapshot: toStoredAddress(input.shipFrom),
+      note: input.note ?? null,
+      items: input.items.map((item) => ({
+        orderItemId: item.orderItemId,
+        quantity: item.quantity,
+        shippedMpn: item.shippedMpn ?? null,
+        manufacturer: item.manufacturer ?? null,
+        dateCode: item.dateCode ?? null,
+        lotNumber: item.lotNumber ?? null,
+        countryOfOrigin: item.countryOfOrigin ?? null,
+        packaging: item.packaging ?? null,
+      })),
+    });
+
+    // Re-read rather than assemble. The 201 body is then identical to the GET that follows it
+    // (V5) because it IS that read — including `allowedActions`, which a hand-built response
+    // would have to restate and could get wrong. One definition of the document.
+    return getShipment(scope, orderId, id);
+  };
+
+  return { listOrders, getOrder, getShipment, createShipment };
 };
 
 /**

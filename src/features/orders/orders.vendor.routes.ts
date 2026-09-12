@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership } from '../../middleware/authorize.js';
+import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { ordersController } from './orders.controller.js';
-import { listOrdersQuerySchema } from './orders.schema.js';
+import { createShipmentSchema, listOrdersQuerySchema } from './orders.schema.js';
 
 /**
  * Order routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/orders.
@@ -12,6 +13,7 @@ import { listOrdersQuerySchema } from './orders.schema.js';
  *   GET /            the orders this org must fulfil, with payment and fulfilment status (V1)
  *   GET /:orderId    one order: what is left to allocate per line, shipments, schedule  (V2)
  *   GET /:orderId/shipments/:shipmentId   one consignment in full                       (V5)
+ *   POST /:orderId/shipments   draft the next consignment and allocate quantity          (V3)
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
  * the tree a router is mounted under is what decides the side it acts on, so the file that
@@ -43,3 +45,11 @@ vendorOrdersRoutes.get(
 vendorOrdersRoutes.get('/:orderId', ordersController.getOrder);
 // The same consignment document the customer reads (C5), with the vendor's own allowedActions.
 vendorOrdersRoutes.get('/:orderId/shipments/:shipmentId', ordersController.getShipment);
+// The first WRITE on this tree, and the only one the customer has no mirror of. Nested under the
+// order because a consignment exists only against one: `:orderId` is what the allocation is
+// checked against, not decoration.
+vendorOrdersRoutes.post(
+  '/:orderId/shipments',
+  validateBody(createShipmentSchema),
+  ordersController.createShipment,
+);

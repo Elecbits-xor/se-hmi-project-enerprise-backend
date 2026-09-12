@@ -3,7 +3,9 @@
  * shipped, what is still owed in units (docs/28, docs/29 §12.5).
  *
  * Distinct from `features/payments`, which owns the same rows' MONEY view and, uniquely, their
- * creation: checkout is the only thing that writes an order. Nothing here writes at all.
+ * creation: checkout is still the only thing that writes an ORDER. This module writes the goods
+ * moved against one — consignments, their allocations and their timeline — and never the order
+ * itself, which is why the allocation ceiling (docs/28 §5.7) is the invariant it has to hold.
  *
  * Other code imports from here, not from the individual files.
  */
@@ -15,6 +17,7 @@ export { registerOrdersDocs } from './orders.docs.js';
 export { shipmentSummarySchema } from './orders.schema.js';
 export type {
   AddressSnapshot,
+  CreateShipmentInput,
   ListOrdersQuery,
   OrderFulfilmentDetail,
   OrderLineFulfilment,

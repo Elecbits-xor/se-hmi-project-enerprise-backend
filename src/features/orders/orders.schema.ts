@@ -418,3 +418,78 @@ export const shipmentDetailSchema = shipmentSummarySchema
   .openapi('ShipmentDetail');
 
 export type ShipmentDetail = z.infer<typeof shipmentDetailSchema>;
+
+/**
+ * An address supplied when creating or editing a consignment (docs/29 V3, V6).
+ *
+ * Deliberately NOT `addressSnapshotSchema`. That one describes what was READ from a frozen jsonb
+ * column, so every field is nullable-but-present and unbounded — it must accept whatever is
+ * already stored. This describes what a client may SEND, so every field is optional (send what you
+ * have) and bounded (nothing unbounded reaches a jsonb column). The two shapes are close enough to
+ * look redundant and differ in exactly the way input and output should.
+ */
+export const shipmentAddressInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).nullish(),
+    company: z.string().trim().min(1).max(200).nullish(),
+    line1: z.string().trim().min(1).max(300).nullish(),
+    line2: z.string().trim().min(1).max(300).nullish(),
+    city: z.string().trim().min(1).max(120).nullish(),
+    state: z.string().trim().min(1).max(120).nullish(),
+    stateCode: z.string().trim().min(1).max(10).nullish(),
+    pincode: z.string().trim().min(1).max(20).nullish(),
+    country: z.string().trim().min(1).max(2).nullish(), // ISO 3166-1 alpha-2
+    phone: z.string().trim().min(1).max(30).nullish(),
+  })
+  .openapi('ShipmentAddressInput');
+
+/**
+ * One line of a new consignment: how much of an order line goes in this box, and what actually
+ * ships (docs/29 V3).
+ *
+ * `quantity` is bounded by what is left to allocate on that line — a limit this schema cannot
+ * know, so it is enforced under the §5.7 lock and refused with `SHIPMENT_OVER_ALLOCATED`. All this
+ * can say is that it must be a positive whole number.
+ *
+ * The traceability fields describe the REEL that ships rather than the line that was ordered, so
+ * they are optional: only component sourcing has an MPN at all (docs/28 §5.8). `dateCode` is
+ * bounded but otherwise unconstrained — YYWW is the common case, not the only one, and a format
+ * check would refuse a legitimate reel (D13).
+ */
+export const createShipmentItemSchema = z
+  .object({
+    orderItemId: z.string().uuid(),
+    quantity: z.number().int().positive(),
+    shippedMpn: z.string().trim().min(1).max(120).nullish(),
+    manufacturer: z.string().trim().min(1).max(120).nullish(),
+    dateCode: z.string().trim().min(1).max(16).nullish(),
+    lotNumber: z.string().trim().min(1).max(64).nullish(),
+    countryOfOrigin: z.string().trim().min(1).max(64).nullish(),
+    packaging: z.string().trim().min(1).max(64).nullish(),
+  })
+  .openapi('CreateShipmentItem');
+
+/**
+ * Create a draft consignment against an order (docs/29 V3).
+ *
+ * `items` is capped so one request cannot become an unbounded write; a component-sourcing order
+ * of a few hundred MPNs is the realistic ceiling.
+ *
+ * A line appearing twice is rejected by the service rather than here — `shipment_items` has a
+ * unique `(shipment_id, order_item_id)`, so it would otherwise surface as a constraint violation
+ * instead of a sentence explaining the problem.
+ */
+export const createShipmentSchema = z
+  .object({
+    items: z.array(createShipmentItemSchema).min(1).max(200),
+    // Null or absent copies the order's frozen shipping address. `shipFrom` has no equivalent
+    // default — nothing in the schema records a vendor's dispatch origin — so it simply stays
+    // empty until the vendor packs.
+    shipTo: shipmentAddressInputSchema.nullish(),
+    shipFrom: shipmentAddressInputSchema.nullish(),
+    note: z.string().trim().min(1).max(2000).nullish(),
+  })
+  .openapi('CreateShipmentRequest');
+
+export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
+export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
