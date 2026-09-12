@@ -717,6 +717,29 @@ pushes the action vocabulary into the client.
 quantities, and it posts to inventory — it shares neither a caller nor a body shape with these five,
 so folding it in would be symmetry for its own sake.
 
+**Built**, at `POST /orders/{orderId}/shipments/{shipmentId}/transition`. Three things worth
+recording from the build:
+
+1. **The state machine became DATA, not a switch.** `SHIPMENT_TRANSITIONS` names which statuses each
+   action may be applied from, and both readers use it: the endpoint validates against it, and
+   `allowedActions` is *derived* from it. Previously the ladder was written out twice — once in the
+   action list, once in the endpoint — which is precisely how a response comes to advertise a button
+   the server refuses. The advertised vocabulary and the accepted vocabulary are now the same table
+   by construction, which is the whole reason for sending actions from the server at all.
+2. **`E_WAY_BILL_REQUIRED` is not enforced.** §12.8 open point #4 — threshold as platform config or
+   per vendor — is still open, and no config carries a threshold. The bill is recorded when sent and
+   never demanded; inventing a number would block real dispatches at a figure nobody agreed. It
+   returns when #4 is settled.
+3. **V11's `receivedByName` has no column**, and `proofOfDeliveryDocumentId` is deferred with D15.
+   `shipments.received_by_membership_id` is the CUSTOMER's inspector at C7 — a different person at a
+   different step — so the name is carried on the `delivered` event's description, where a timeline
+   actually shows it, rather than being dropped or forced into the wrong column.
+
+The two dispatch gates are the hold (§3.3 — refuses dispatch, never planning) and the §7.1 coverage
+rule, which computes its **own** replacement-excluding value rather than reusing the published
+`dispatchedQty`: that figure deliberately includes replacements, and a replacement is not a second
+sale (D9), so reusing it would charge a customer twice for one unit.
+
 ### D20 — `fulfilment_status` is derived, never set. **Decided.**
 
 Vendor actions drive it — but as a consequence, not a field anyone types. `dispatch`, `deliver`,

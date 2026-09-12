@@ -11,13 +11,17 @@ import type {
   OrderScope,
   OrdersRepository,
 } from './orders.repository.js';
-import type {
-  CreateShipmentInput,
-  ListOrdersQuery,
-  OrderFulfilmentDetail,
-  OrderList,
-  ShipmentDetail,
-  UpdateShipmentInput,
+import {
+  canTransition,
+  isShipmentEditable,
+  SHIPMENT_TRANSITION_ACTIONS,
+  type CreateShipmentInput,
+  type ListOrdersQuery,
+  type OrderFulfilmentDetail,
+  type OrderList,
+  type ShipmentDetail,
+  type TransitionShipmentInput,
+  type UpdateShipmentInput,
 } from './orders.schema.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
 import { asStoredAddress, toStoredAddress } from './orders.util.js';
@@ -280,7 +284,7 @@ export const createOrdersService = (deps: {
     // re-checks the status under its lock; this one answers the caller in context.
     const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
     if (!existing) throw createError(404, 'Shipment not found');
-    if (existing.status !== 'draft' && existing.status !== 'ready_to_dispatch') {
+    if (!isShipmentEditable(existing.status)) {
       throw createError(409, `A ${existing.status} consignment can no longer be edited`, {
         code: 'SHIPMENT_NOT_EDITABLE',
       });
@@ -334,7 +338,77 @@ export const createOrdersService = (deps: {
     return getShipment(scope, orderId, shipmentId);
   };
 
-  return { listOrders, getOrder, getShipment, createShipment, updateShipment };
+  /**
+   * Move a consignment along its lifecycle (docs/28 D19, §6).
+   *
+   * One endpoint for `ready` / `dispatch` / `deliver` / `return` / `cancel`, because the client
+   * posts back the action name the server just handed it in `allowedActions`. The per-action body
+   * is a discriminated union, so the shape and the action cannot disagree.
+   *
+   * Everything that can RACE is re-checked by the repository under its lock — the transition
+   * itself, the hold, and the §7.1 coverage gate. This check is the one that answers the caller in
+   * context, and it is derived from the same state table that decided what to advertise.
+   */
+  const transitionShipment = async (
+    actor: OrderActor,
+    orderId: string,
+    shipmentId: string,
+    input: TransitionShipmentInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may move a consignment');
+    }
+
+    const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!existing) throw createError(404, 'Shipment not found');
+    if (!canTransition(input.action, existing.status)) {
+      throw createError(
+        409,
+        `A ${existing.status} consignment cannot accept the '${input.action}' action`,
+        { code: 'INVALID_SHIPMENT_TRANSITION' },
+      );
+    }
+
+    await shipmentRepo.transitionShipment({
+      shipmentId,
+      orderId,
+      membershipId,
+      action: input.action,
+      packages: input.action === 'ready' ? input.packages : undefined,
+      carrier: input.action === 'dispatch' ? input.carrier : undefined,
+      trackingNumber: input.action === 'dispatch' ? input.trackingNumber : undefined,
+      trackingUrl: input.action === 'dispatch' ? (input.trackingUrl ?? null) : undefined,
+      eWayBill: input.action === 'dispatch' ? (input.eWayBill ?? null) : undefined,
+      expectedDeliveryAt:
+        input.action === 'dispatch' ? (input.expectedDeliveryAt ?? null) : undefined,
+      receivedByName:
+        input.action === 'deliver' ? (input.receivedByName ?? null) : undefined,
+      reason:
+        input.action === 'return' || input.action === 'cancel' ? input.reason : undefined,
+      // Each action names its own timestamp; they all mean "when this happened", and these are
+      // routinely recorded after the fact.
+      occurredAt:
+        input.action === 'dispatch'
+          ? input.dispatchedAt
+          : input.action === 'deliver'
+            ? input.deliveredAt
+            : input.action === 'return'
+              ? input.returnedAt
+              : undefined,
+    });
+
+    return getShipment(scope, orderId, shipmentId);
+  };
+
+  return {
+    listOrders,
+    getOrder,
+    getShipment,
+    createShipment,
+    updateShipment,
+    transitionShipment,
+  };
 };
 
 /**
@@ -376,18 +450,13 @@ const orderActions = (
  */
 const vendorActions = (
   status: ShipmentDetail['status'],
-): ShipmentDetail['allowedActions'] => {
-  switch (status) {
-    case 'draft':
-      return ['edit', 'ready', 'cancel'];
-    case 'ready_to_dispatch':
-      return ['edit', 'dispatch', 'cancel'];
-    case 'dispatched':
-      return ['deliver', 'return'];
-    default:
-      return [];
-  }
-};
+): ShipmentDetail['allowedActions'] => [
+  // DERIVED from the state machine rather than restated as a switch. What is advertised and what
+  // the endpoints accept are now the same table, so the two cannot drift — which is the whole
+  // point of the server sending actions at all.
+  ...(isShipmentEditable(status) ? (['edit'] as const) : []),
+  ...SHIPMENT_TRANSITION_ACTIONS.filter((action) => canTransition(action, status)),
+];
 
 /**
  * The customer column of the action matrix (docs/29 §12.7), as a function so the screen never has

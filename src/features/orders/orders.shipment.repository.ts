@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import {
+  orderInstallments,
   orderItems,
   orders,
   shipmentEvents,
@@ -15,6 +16,11 @@ import {
 // the shipment number comes from here "exactly as an order number is".
 import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
+import {
+  canTransition,
+  isShipmentEditable,
+  type ShipmentTransitionAction,
+} from './orders.schema.js';
 import { financialYear } from './orders.util.js';
 
 /**
@@ -270,13 +276,11 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       // Existence and ownership were proved by the service's scoped read; this is the status
       // under the lock, which is the part that can have changed since.
       if (!shipment) throw createError(404, 'Shipment not found');
-      if (shipment.status !== 'draft' && shipment.status !== 'ready_to_dispatch') {
+      if (!isShipmentEditable(shipment.status)) {
         throw createError(
           409,
           `A ${shipment.status} consignment can no longer be edited`,
-          {
-            code: 'SHIPMENT_NOT_EDITABLE',
-          },
+          { code: 'SHIPMENT_NOT_EDITABLE' },
         );
       }
 
@@ -391,6 +395,309 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         actorMembershipId: input.membershipId,
       });
     }),
+
+  /**
+   * Move a consignment along its lifecycle (docs/28 D19, §6).
+   *
+   * One method for five actions, because they share the whole shape of the work: lock, validate
+   * the transition, gate it, patch the row, write the event, and recompute the order's fulfilment.
+   * Only the middle two differ per action, and those are the `switch`es below.
+   *
+   * Two gates are real, and only on `dispatch`:
+   *
+   *   - a HELD order refuses dispatch but not planning (docs/28 §3.3) — the hold exists so a
+   *     programme can be paused without unwinding allocations or the installment schedule;
+   *   - the §7.1 COVERAGE gate under `before_dispatch`, which computes its own value rather than
+   *     reusing the published `dispatchedQty`. That figure deliberately includes replacements, and
+   *     a replacement is not a second sale (D9) — billing it would charge for one unit twice.
+   *
+   * `E_WAY_BILL_REQUIRED` is deliberately NOT enforced: the threshold it compares against is
+   * §12.8 open point #4 and does not exist yet. Inventing one would block real dispatches at a
+   * number nobody agreed, so the bill is recorded when sent and never demanded.
+   */
+  transitionShipment: async (input: {
+    shipmentId: string;
+    orderId: string;
+    membershipId: string;
+    action: ShipmentTransitionAction;
+    packages?: unknown;
+    carrier?: string;
+    trackingNumber?: string;
+    trackingUrl?: string | null;
+    eWayBill?: { number: string; validUntil?: string | null } | null;
+    occurredAt?: string;
+    expectedDeliveryAt?: string | null;
+    receivedByName?: string | null;
+    reason?: string;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      const [shipment] = await tx.orm
+        .select({
+          id: shipments.id,
+          status: shipments.status,
+          packages: shipments.packages,
+          shipmentNumber: shipments.shipmentNumber,
+        })
+        .from(shipments)
+        .where(eq(shipments.id, input.shipmentId))
+        .limit(1)
+        .for('update');
+
+      if (!shipment) throw createError(404, 'Shipment not found');
+      if (!canTransition(input.action, shipment.status)) {
+        throw createError(
+          409,
+          `A ${shipment.status} consignment cannot be ${TRANSITION_PAST[input.action]}`,
+          { code: 'INVALID_SHIPMENT_TRANSITION' },
+        );
+      }
+
+      const at = input.occurredAt ? new Date(input.occurredAt) : new Date();
+      const patch: Record<string, unknown> = { updatedAt: new Date() };
+
+      switch (input.action) {
+        case 'ready': {
+          // Required, but satisfiable by V6 having set it earlier — so the check is on the merged
+          // result, not on the body. A consignment marked ready with no packing list is one the
+          // carrier cannot be handed.
+          const packages = input.packages ?? shipment.packages;
+          if (!packages) {
+            throw createError(
+              400,
+              'A packing list is required before a consignment is ready',
+              {
+                code: 'PACKAGES_REQUIRED',
+              },
+            );
+          }
+          patch.status = 'ready_to_dispatch';
+          patch.readyAt = at;
+          patch.packages = packages;
+          break;
+        }
+
+        case 'dispatch': {
+          const [order] = await tx.orm
+            .select({
+              releaseRule: orders.releaseRule,
+              amountPaid: orders.amountPaid,
+              heldAt: orders.heldAt,
+              holdReason: orders.holdReason,
+            })
+            .from(orders)
+            .where(eq(orders.id, input.orderId))
+            .limit(1)
+            .for('update');
+
+          if (order?.heldAt) {
+            throw createError(
+              409,
+              `This order is on hold${order.holdReason ? `: ${order.holdReason}` : ''}`,
+              { code: 'ORDER_ON_HOLD' },
+            );
+          }
+
+          if (order?.releaseRule === 'before_dispatch') {
+            // Everything already gone, PLUS this consignment — and never a replacement row.
+            const [covered] = await tx.orm
+              .select({
+                value: sql<string>`coalesce(sum(${shipmentItems.quantity} * ${orderItems.unitAmount}), 0)`,
+              })
+              .from(shipmentItems)
+              .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+              .innerJoin(orderItems, eq(orderItems.id, shipmentItems.orderItemId))
+              .where(
+                and(
+                  eq(shipmentItems.orderId, input.orderId),
+                  sql`${shipmentItems.replacementOfShipmentItemId} is null`,
+                  sql`(${shipments.status} in ('dispatched', 'delivered', 'received')
+                       or ${shipments.id} = ${input.shipmentId})`,
+                ),
+              );
+
+            const dispatchedValue = Number(covered?.value ?? 0);
+            if (order.amountPaid < dispatchedValue) {
+              const [next] = await tx.orm
+                .select({ id: orderInstallments.id })
+                .from(orderInstallments)
+                .where(
+                  and(
+                    eq(orderInstallments.orderId, input.orderId),
+                    sql`${orderInstallments.status} not in ('paid', 'cancelled')`,
+                  ),
+                )
+                .orderBy(asc(orderInstallments.sequence))
+                .limit(1);
+
+              throw createError(
+                409,
+                'The paid amount does not cover the value of what would be dispatched',
+                {
+                  code: 'SHIPMENT_NOT_COVERED',
+                  details: {
+                    amountPaid: order.amountPaid,
+                    dispatchedValue,
+                    shortfall: dispatchedValue - order.amountPaid,
+                    nextInstallmentId: next?.id ?? null,
+                  },
+                },
+              );
+            }
+          }
+
+          patch.status = 'dispatched';
+          patch.dispatchedAt = at;
+          patch.dispatchedByMembershipId = input.membershipId;
+          patch.carrier = input.carrier;
+          patch.trackingNumber = input.trackingNumber;
+          patch.trackingUrl = input.trackingUrl ?? null;
+          patch.expectedDeliveryAt = input.expectedDeliveryAt
+            ? new Date(input.expectedDeliveryAt)
+            : null;
+          // The carrier has it; `status` now sits still at `dispatched` while THIS moves on its
+          // own through in_transit / out_for_delivery (docs/29 §12.6).
+          patch.trackingStatus = 'picked_up';
+          if (input.eWayBill) {
+            patch.eWayBillNumber = input.eWayBill.number;
+            patch.eWayBillGeneratedAt = new Date();
+            patch.eWayBillValidUntil = input.eWayBill.validUntil
+              ? new Date(input.eWayBill.validUntil)
+              : null;
+          }
+          break;
+        }
+
+        case 'deliver':
+          patch.status = 'delivered';
+          patch.deliveredAt = at;
+          patch.deliveredByMembershipId = input.membershipId;
+          patch.trackingStatus = 'delivered';
+          break;
+
+        case 'return':
+          patch.status = 'returned';
+          patch.returnedAt = at;
+          patch.returnReason = input.reason;
+          patch.trackingStatus = 'returned_to_origin';
+          // No `returned_by`: a return is REPORTED, not decided (see the column comments).
+          break;
+
+        case 'cancel':
+          patch.status = 'cancelled';
+          patch.cancelledAt = at;
+          patch.cancelledByMembershipId = input.membershipId;
+          patch.cancelReason = input.reason;
+          break;
+      }
+
+      await tx.orm.update(shipments).set(patch).where(eq(shipments.id, input.shipmentId));
+
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: TRANSITION_PAST[input.action],
+        source: 'vendor',
+        description: describeTransition(input),
+        occurredAt: at,
+        actorMembershipId: input.membershipId,
+      });
+
+      await recomputeFulfilment(tx, input.orderId);
+    }),
 });
+
+/** The event code and past participle for each action — one map, so the timeline's vocabulary and
+ *  the error messages cannot drift apart. */
+const TRANSITION_PAST = {
+  ready: 'ready',
+  dispatch: 'dispatched',
+  deliver: 'delivered',
+  return: 'returned',
+  cancel: 'cancelled',
+} as const;
+
+const describeTransition = (input: {
+  action: ShipmentTransitionAction;
+  carrier?: string;
+  trackingNumber?: string;
+  receivedByName?: string | null;
+  reason?: string;
+}): string => {
+  switch (input.action) {
+    case 'ready':
+      return 'Packed and ready to dispatch';
+    case 'dispatch':
+      return `Dispatched via ${input.carrier} (${input.trackingNumber})`;
+    case 'deliver':
+      // The only home this name has — there is no column for it, and losing it would lose the
+      // one record of who physically took the goods at the far end.
+      return input.receivedByName
+        ? `Delivered — received by ${input.receivedByName}`
+        : 'Delivered';
+    case 'return':
+      return `Returned to origin — ${input.reason}`;
+    case 'cancel':
+      return `Cancelled — ${input.reason}`;
+  }
+};
+
+/**
+ * Recompute `orders.fulfilment_status` from the order's shipments (docs/28 D20).
+ *
+ * DERIVED, never set: the alternative was a vendor action marking an order fulfilled, which adds a
+ * second source of truth that can disagree with the quantities — and then C2 renders
+ * `remainingQty: 200` beside `fulfilmentStatus: received`, the exact contradiction splitting the
+ * status enum was meant to end.
+ *
+ * **`>=`, not `=`.** Once replacements exist, dispatched quantity can legitimately exceed the
+ * ordered total (D9), and an equality test would strand such an order one rung below forever.
+ *
+ * The `total > 0` guards matter for the opposite edge: an order whose quantity has all been
+ * short-closed has a total of zero, and `0 >= 0` would otherwise report it as fully received.
+ */
+const recomputeFulfilment = async (tx: DbClient, orderId: string): Promise<void> => {
+  const [ordered] = await tx.orm
+    .select({
+      total: sql<number>`coalesce(sum(${orderItems.quantity} - ${orderItems.cancelledQuantity}), 0)::int`,
+    })
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
+
+  // Same predicates the read publishes, so the order's axis and the per-line numbers agree.
+  const [moved] = await tx.orm
+    .select({
+      dispatched: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+        where ${shipments.status} in ('dispatched', 'delivered', 'received')), 0)::int`,
+      delivered: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+        where ${shipments.status} in ('delivered', 'received')), 0)::int`,
+      received: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+        where ${shipments.status} = 'received'), 0)::int`,
+    })
+    .from(shipmentItems)
+    .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+    .where(eq(shipmentItems.orderId, orderId));
+
+  const total = ordered?.total ?? 0;
+  const { dispatched = 0, delivered = 0, received = 0 } = moved ?? {};
+
+  const fulfilmentStatus =
+    total > 0 && received >= total
+      ? 'received'
+      : received > 0
+        ? 'partially_received'
+        : total > 0 && delivered >= total
+          ? 'delivered'
+          : delivered > 0
+            ? 'partially_delivered'
+            : total > 0 && dispatched >= total
+              ? 'dispatched'
+              : dispatched > 0
+                ? 'partially_dispatched'
+                : 'unfulfilled';
+
+  await tx.orm
+    .update(orders)
+    .set({ fulfilmentStatus, updatedAt: new Date() })
+    .where(eq(orders.id, orderId));
+};
 
 export type OrdersShipmentRepository = ReturnType<typeof createOrdersShipmentRepository>;

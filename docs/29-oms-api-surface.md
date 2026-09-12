@@ -443,6 +443,26 @@ consignment's OWN rows excluded, so an edit is measured against what every OTHER
 has taken. Without that exclusion the most ordinary edit there is — fix a date code, leave the
 quantity alone — would be refused as over-allocation.
 
+> **Built as ONE endpoint (D19):** `POST /orders/{orderId}/shipments/{shipmentId}/transition`, with
+> `action` ∈ `ready` · `dispatch` · `deliver` · `return` · `cancel`. The five sections below remain
+> the per-action bodies and failure modes — only the path changed. The action vocabulary in
+> `allowedActions` is now **derived from the same state table** the endpoint validates against, so
+> an advertised action is always one the server accepts.
+>
+> Two corrections made while building, where the contract asked for something the schema cannot do:
+>
+> - **`E_WAY_BILL_REQUIRED` is not enforced.** It compares the consignment value against "the
+>   configured e-way bill threshold", which is §12.8 open point #4 and exists in no config. The bill
+>   is recorded when sent and never demanded — inventing a threshold would refuse real dispatches at
+>   a number nobody agreed. This returns when #4 is settled.
+> - **V11's `receivedByName` has no column,** and `proofOfDeliveryDocumentId` is deferred with D15.
+>   `shipments.received_by_membership_id` is the CUSTOMER's inspector at C7 — a different person, at
+>   a different step. The name is carried on the `delivered` event's description instead, which is
+>   where a timeline actually shows it.
+>
+> `orders.fulfilment_status` is recomputed from the order's consignments in the same transaction as
+> every transition (D20).
+
 #### V7 `POST /shipments/{shipmentId}/ready`
 
 ```json

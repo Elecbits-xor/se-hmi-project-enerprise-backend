@@ -553,3 +553,103 @@ export const updateShipmentSchema = z
   .openapi('UpdateShipmentRequest');
 
 export type UpdateShipmentInput = z.infer<typeof updateShipmentSchema>;
+
+/**
+ * The consignment state machine (docs/28 §6), as DATA rather than as a switch.
+ *
+ * One table, three readers: the transition endpoint validates against it, `vendorActions` derives
+ * what to advertise from it, and V6's editable window is the same idea. Before this existed the
+ * ladder was written out twice — once in the action list and once in the endpoint — which is
+ * exactly how a response comes to offer a button the server then refuses.
+ */
+export const SHIPMENT_EDITABLE_STATUSES = ['draft', 'ready_to_dispatch'] as const;
+
+export const SHIPMENT_TRANSITION_ACTIONS = [
+  'ready',
+  'dispatch',
+  'deliver',
+  'return',
+  'cancel',
+] as const;
+
+export type ShipmentTransitionAction = (typeof SHIPMENT_TRANSITION_ACTIONS)[number];
+
+/** Which statuses each action may be applied FROM. `return` and `deliver` share `dispatched`:
+ *  a consignment in transit either arrives or comes back. */
+export const SHIPMENT_TRANSITIONS = {
+  ready: ['draft'],
+  dispatch: ['ready_to_dispatch'],
+  deliver: ['dispatched'],
+  return: ['dispatched'],
+  cancel: ['draft', 'ready_to_dispatch'],
+} as const;
+
+export const isShipmentEditable = (status: string): boolean =>
+  (SHIPMENT_EDITABLE_STATUSES as readonly string[]).includes(status);
+
+export const canTransition = (
+  action: ShipmentTransitionAction,
+  status: string,
+): boolean => (SHIPMENT_TRANSITIONS[action] as readonly string[]).includes(status);
+
+/** The e-way bill as SENT. `validUntil` is the carrier's validity window, which the vendor reads
+ *  off the generated bill — we do not compute it from distance. */
+export const eWayBillInputSchema = z
+  .object({
+    number: z.string().trim().min(1).max(32),
+    validUntil: z.string().datetime().nullish(),
+  })
+  .openapi('EWayBillInput');
+
+/**
+ * Move a consignment along its lifecycle (docs/28 D19).
+ *
+ * ONE endpoint, five actions, discriminated on `action` — reversing §12.1's original one-path-per-
+ * transition. The reason only became clear once `allowedActions` existed: the server already names
+ * the actions, so the natural call is for the client to post the name back. Five bespoke paths make
+ * the client map names to URLs, which is the state machine leaking out of the server again.
+ *
+ * Each action keeps its own required body, which is what a discriminated union is for — `dispatch`
+ * cannot be sent without a carrier, and `cancel` cannot be sent without a reason, as a matter of
+ * type rather than of runtime checking.
+ *
+ * The accepted timestamps (`dispatchedAt`, `deliveredAt`, `returnedAt`) exist because these events
+ * are frequently recorded after the fact — a vendor enters Monday's dispatch on Tuesday. Omitted,
+ * they default to now.
+ */
+export const transitionShipmentSchema = z
+  .discriminatedUnion('action', [
+    z.object({
+      action: z.literal('ready'),
+      // Optional only because V6 may have set it already; the endpoint refuses if neither did.
+      packages: shipmentPackagesInputSchema.optional(),
+    }),
+    z.object({
+      action: z.literal('dispatch'),
+      carrier: z.string().trim().min(1).max(120),
+      trackingNumber: z.string().trim().min(1).max(64),
+      trackingUrl: z.string().url().max(500).nullish(),
+      eWayBill: eWayBillInputSchema.nullish(),
+      dispatchedAt: z.string().datetime().optional(),
+      expectedDeliveryAt: z.string().datetime().nullish(),
+    }),
+    z.object({
+      action: z.literal('deliver'),
+      deliveredAt: z.string().datetime().optional(),
+      // No column for this: it goes on the event, where it is actually readable. `shipments` has
+      // `received_by_membership_id` for the CUSTOMER's inspector, which is a different person.
+      receivedByName: z.string().trim().min(1).max(120).nullish(),
+    }),
+    z.object({
+      action: z.literal('return'),
+      reason: z.string().trim().min(1).max(500),
+      returnedAt: z.string().datetime().optional(),
+    }),
+    z.object({
+      action: z.literal('cancel'),
+      reason: z.string().trim().min(1).max(500),
+    }),
+  ])
+  .openapi('ShipmentTransitionRequest');
+
+export type TransitionShipmentInput = z.infer<typeof transitionShipmentSchema>;

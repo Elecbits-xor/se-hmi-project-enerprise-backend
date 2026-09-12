@@ -7,6 +7,7 @@ import {
   orderFulfilmentDetailSchema,
   orderListSchema,
   shipmentDetailSchema,
+  transitionShipmentSchema,
   updateShipmentSchema,
 } from './orders.schema.js';
 
@@ -349,6 +350,63 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       ),
       409: errorResponse(
         'Already dispatched, or the allocation exceeds what is left to ship',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/transition',
+    tags: ['Orders'],
+    summary: 'Move a consignment along its lifecycle',
+    description:
+      '**One endpoint for all five lifecycle moves**, chosen with `action`: `ready` · `dispatch` ' +
+      '· `deliver` · `return` · `cancel`. Post back the name the server handed you in ' +
+      '`allowedActions` — that list is derived from the same state table this endpoint validates ' +
+      'against, so anything advertised will be accepted, and anything absent would be refused.\n\n' +
+      '| `action` | From | To | Body |\n' +
+      '| --- | --- | --- | --- |\n' +
+      '| `ready` | `draft` | `ready_to_dispatch` | `packages`, unless already set by an edit |\n' +
+      '| `dispatch` | `ready_to_dispatch` | `dispatched` | `carrier`, `trackingNumber`, optional `trackingUrl` / `eWayBill` / `expectedDeliveryAt` |\n' +
+      '| `deliver` | `dispatched` | `delivered` | optional `deliveredAt`, `receivedByName` |\n' +
+      '| `return` | `dispatched` | `returned` | `reason` |\n' +
+      '| `cancel` | `draft` · `ready_to_dispatch` | `cancelled` | `reason` |\n\n' +
+      '**Two gates, both only on `dispatch`.** A held order refuses dispatch — `ORDER_ON_HOLD` — ' +
+      'but not planning, because a hold pauses a programme without unwinding allocations. And ' +
+      'under `before_dispatch`, goods may only leave within what has been paid: ' +
+      '`SHIPMENT_NOT_COVERED` carries `amountPaid`, `dispatchedValue`, `shortfall` and ' +
+      '`nextInstallmentId`, so the screen can say what to pay next. Under `on_delivery` nothing ' +
+      'gates dispatch at all.\n\n' +
+      '**`return` and `cancel` release their quantity** back to `remainingQty`, so it can ship on ' +
+      'another consignment. Neither touches the installment schedule — money and goods are ' +
+      'separate schedules that meet only through value.\n\n' +
+      '**`status` and `trackingStatus` are different things.** Dispatching sets the lifecycle to ' +
+      '`dispatched` and tracking to `picked_up`; tracking then moves on its own through ' +
+      '`in_transit` and `out_for_delivery` while the lifecycle sits still.\n\n' +
+      "The order's `fulfilmentStatus` is recomputed from its consignments in the same " +
+      'transaction — it is always derived, never set directly.\n\n' +
+      '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
+      'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
+      'number nobody has agreed would block real shipments.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(transitionShipmentSchema),
+    },
+    responses: {
+      200: jsonResponse('The consignment, after the transition', shipmentDetailSchema),
+      400: errorResponse(
+        'Body invalid for this action, or no packing list to become ready',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Shipment not found on this order'),
+      409: errorResponse(
+        'Not a legal transition from the current status, the order is on hold, or the ' +
+          'dispatched value is not covered by what has been paid',
       ),
       default: errorResponse('Unexpected error'),
     },

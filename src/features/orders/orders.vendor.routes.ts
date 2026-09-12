@@ -7,6 +7,7 @@ import { ordersController } from './orders.controller.js';
 import {
   createShipmentSchema,
   listOrdersQuerySchema,
+  transitionShipmentSchema,
   updateShipmentSchema,
 } from './orders.schema.js';
 
@@ -19,6 +20,7 @@ import {
  *   GET /:orderId/shipments/:shipmentId   one consignment in full                       (V5)
  *   POST /:orderId/shipments   draft the next consignment and allocate quantity          (V3)
  *   PATCH /:orderId/shipments/:shipmentId   edit one that has not left yet               (V6)
+ *   POST /:orderId/shipments/:shipmentId/transition   ready/dispatch/deliver/return/cancel (D19)
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
  * the tree a router is mounted under is what decides the side it acts on, so the file that
@@ -64,4 +66,12 @@ vendorOrdersRoutes.patch(
   '/:orderId/shipments/:shipmentId',
   validateBody(updateShipmentSchema),
   ordersController.updateShipment,
+);
+// ONE path for the five lifecycle moves (D19), not five. The response already names the actions in
+// `allowedActions`, so the client posts a name back rather than mapping names to URLs — which is
+// the state machine leaking out of the server.
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/transition',
+  validateBody(transitionShipmentSchema),
+  ordersController.transitionShipment,
 );

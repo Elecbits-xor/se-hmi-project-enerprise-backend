@@ -5,6 +5,7 @@ import { createOrdersRepository, type OrderScope } from './orders.repository.js'
 import type {
   CreateShipmentInput,
   ListOrdersQuery,
+  TransitionShipmentInput,
   UpdateShipmentInput,
 } from './orders.schema.js';
 import { createOrdersService } from './orders.service.js';
@@ -134,6 +135,37 @@ export const ordersController = {
         reallocated: data.items !== undefined,
       },
       'shipment updated',
+    );
+    res.json(shipment);
+  },
+
+  /** Move a consignment along its lifecycle — ready, dispatch, deliver, return, cancel (D19). */
+  transitionShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    const data: TransitionShipmentInput = req.body;
+
+    const shipment = await ordersService(req).transitionShipment(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      shipmentId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId,
+        shipmentNumber: shipment.shipmentNumber,
+        action: data.action,
+        status: shipment.status,
+      },
+      'shipment transitioned',
     );
     res.json(shipment);
   },
