@@ -48,7 +48,7 @@ this section is what the frontend and backend agree on first.
 | 7 | Vendor | `POST /shipments/{id}/dispatch` (V8) | `dispatched`, `trackingStatus: picked_up`, carrier + AWB + e-way bill recorded |
 | 8 | Carrier | `POST /webhooks/carriers/{provider}` (§12.6) | Scans arrive as `shipment_events`, `trackingStatus` follows the newest |
 | 8b | Vendor | `POST /shipments/{id}/events` (V10) | The same, by hand, when the carrier has no feed |
-| 9 | Customer | `GET /orders/{orderId}/shipments/{id}/events` (C6) | The timeline, cheap to poll |
+| 9 | Customer | `GET /orders/{orderId}/shipments/{id}` (C5) | The consignment, timeline included — re-read to refresh |
 | 10 | Carrier or vendor | `delivered` scan, or `POST /shipments/{id}/deliver` (V11) | `delivered`, proof of delivery attached |
 | 11 | Customer | `POST /orders/{orderId}/shipments/{id}/receive` (C7) | `received`, accepted / rejected quantity per line, accepted stock posted to inventory |
 | 12 | Customer | `POST /payments/installments/{id}/pay` + `/verify` | The schedule continues on its own dates until the order is fully paid |
@@ -499,7 +499,6 @@ Base `/api/v1/customer/orgs/{orgId}` — the customer org is the buyer. Any memb
 | C1 | GET | `/orders` | Purchase orders, with payment and fulfilment status | 3 (#10) |
 | C2 | GET | `/orders/{orderId}` | One order: per-line delivered / accepted quantity, shipments, installments | 3 (#10) |
 | C5 | GET | `/orders/{orderId}/shipments/{shipmentId}` | One shipment with items, timeline, documents, and where the order's money stands | 3 (#10) |
-| C6 | GET | `/orders/{orderId}/shipments/{shipmentId}/events` | The tracking timeline alone — cheap to poll | 3b (#11b) |
 | C7 | POST | `/orders/{orderId}/shipments/{shipmentId}/receive` | `delivered → received` with accepted / rejected quantity | 3 (#11) |
 | C8 | POST | `/orders/{orderId}/shipments/{shipmentId}/issues` | Report a problem — not received, damaged, wrong items | 3 |
 | — | POST | `/payments/installments/{installmentId}/pay` + `/verify` | Pay the next row of the order's own schedule | existing |
@@ -720,7 +719,7 @@ What C4 uniquely offered was the cross-order board: "where is everything, and wh
 UI, and a second list of the same rows is a second thing to keep in step with the first. It comes
 back as its own endpoint if and when a dashboard needs it.
 
-The consequence is that **every consignment route is nested under its order** (C5, C6, C7, C8), so
+The consequence is that **every consignment route is nested under its order** (C5, C7, C8), so
 a shipment is never addressed without the order that owns it. C5–C8 keep their original numbers
 rather than shifting up, so existing references still resolve — the same reason §12 kept its
 numbering when it moved to this file.
@@ -812,22 +811,20 @@ Shipment 1 of the V2 order, in transit, as the customer sees it:
 The vendor's V5 returns the same document with `allowedActions: ["update_tracking", "add_event",
 "deliver", "return", "attach_document"]`.
 
-#### C6 `GET /orders/{orderId}/shipments/{shipmentId}/events`
+#### ~~C6~~ — the timeline is already on C5
 
-Query: `since` (ISO time — only events recorded after it, for polling).
+**Dropped.** It was `GET …/events` with a `?since=` cursor, a narrow endpoint whose only purpose
+was to poll the timeline more cheaply than refetching the consignment.
 
-```json
-{
-  "shipmentId": "7b1e4c93-5d2a-4f6b-9c8e-1a3d5f7b9e02",
-  "status": "dispatched",
-  "trackingStatus": "out_for_delivery",
-  "expectedDeliveryAt": "2026-09-15T12:30:00.000Z",
-  "lastTrackedAt": "2026-09-15T04:07:31.000Z",
-  "events": [
-    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b45", "code": "out_for_delivery", "source": "carrier", "description": "Out for delivery", "location": "Manesar DC, HR", "occurredAt": "2026-09-15T04:05:00.000Z", "recordedAt": "2026-09-15T04:07:31.000Z", "actor": null }
-  ]
-}
-```
+It is redundant: **C5 already returns the full `events` array**, newest first. A screen that has
+opened a consignment has the timeline; one that wants it fresher re-reads C5. The saving was a few
+hundred bytes per poll, against a second endpoint returning a subset of another one's response —
+which is a second thing to keep in step for no behavioural gain.
+
+If polling ever becomes expensive enough to matter, the answer is a cursor on C5 rather than a
+parallel endpoint over the same rows. Nothing was built, so nothing is removed.
+
+C7 and C8 keep their numbers.
 
 #### C7 `POST /orders/{orderId}/shipments/{shipmentId}/receive`
 
@@ -904,7 +901,7 @@ one vocabulary however many carriers are added:
 Carrier events are **idempotent**: `shipment_events.external_event_id` with a unique
 `(shipment_id, source, external_event_id)` means a redelivered webhook or an overlapping poll inserts
 nothing twice. `shipments.tracking_status` and `last_tracked_at` are denormalised onto the shipment so
-the lists (V4, C4) filter without scanning events; they are rewritten only when an event is newer
+the vendor's list (V4) filters without scanning events; they are rewritten only when an event is newer
 than the last one applied. These three columns are the schema delta over docs/28 §5 (Phase 3b, #11a).
 
 ### 12.7 Who can do what, by status

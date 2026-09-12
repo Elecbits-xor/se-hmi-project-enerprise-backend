@@ -834,7 +834,7 @@ rather than unbuilt:
 | #   | Step                                                                                         | ☐   |
 | --- | -------------------------------------------------------------------------------------------- | --- |
 | 11a | `shipments.tracking_status`, `last_tracked_at`; `shipment_events.external_event_id` + unique | ☐   |
-| 11b | Vendor tracking events (V10) and tracking correction (V9); customer timeline (C6)            | ☐   |
+| 11b | Vendor tracking events (V10) and tracking correction (V9) — the customer reads the timeline from C5 | ☐   |
 | 11c | Carrier webhook with HMAC verification, status normaliser, idempotent event insert           | ☐   |
 | 11d | Polling worker for dispatched shipments on providers without webhooks; manual refresh (V16)  | ☐   |
 
@@ -938,7 +938,7 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 | T2 | Migration: new enums + `orders` split columns + §3.1 backfill + index swap | Generated SQL reviewed; backfill verified on a rolled-back copy; **not applied** |
 | T3 | Migration: `order_items.cancelled_quantity` + `unique (id, order_id)`; `number_sequences` kind `shipment` | Same, in the same migration set as T2. `order_installments` is untouched (D11); no `shippable` column and so no backfill for it (D16) |
 | T4 | Migration: `shipments`, `shipment_items`, `shipment_events` | Same; the three tables reviewed against §13.2. `shipment_documents` is deliberately not here (D15) |
-| T5 | Read paths, **customer side first**: C1, C2, C4, C5, C6 — then the vendor equivalents V1, V2, V4, V5. The derived per-line quantities are one repository shared by both sides, so the second half is mostly a different org scope and a different `allowedActions` | Endpoints + docs; quantities match a hand-checked order |
+| T5 | Read paths, **customer side first**: C1, C2, C5 — then the vendor equivalents V1, V2, V4, V5. C3, C4 and C6 were dropped along the way (docs/29): the customer reaches a consignment only through its order, so the flat lists and the separate timeline poll had nothing left to do. The derived per-line quantities are one repository shared by both sides, so the vendor half is mostly a different org scope and a different `allowedActions` | **Done** for C1, C2, C5 — verified against the live database |
 | T6 | Create a shipment with allocation under the §5.7 lock (V3) | Over-allocation refused; two concurrent creates cannot over-allocate |
 | T7 | Edit, ready, cancel (V6, V7, V13) | Allocation released on cancel; docs/29 §12.7 matrix enforced |
 | T8 | Derived value figures (dispatched · delivered · accepted) and the coverage gate (§7.1) | Under `before_dispatch`, dispatch is refused while `amount_paid` does not cover the dispatched value; the installment schedule is never written to |
@@ -947,8 +947,8 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 | T11 | Shipment documents (V14, V15) with the share to the counterparty | Customer can download; detach revokes |
 | T12 | Receive and inspect (C7), including the inventory posting (T1-G) | Accepted stock appears in the buyer's inventory with the shipment in `details`; rejected quantity never does |
 | T12b | Replacement shipments (D9): `replacement_of_shipment_item_id`, excluded from the §5.7 ceiling, plus the resolution state on the rejected line | A rejected 2,000 units can be re-shipped and received; the order closes only once every rejection reads `replaced`, `written_off` or `pending_credit` |
-| T13 | Customer shipment reads (C4, C5, C6) and issue reporting (C8) | Project and dashboard views list every vendor's shipments — the project view is C4 filtered by `projectId`, not its own endpoint |
-| T14 | Tracking events by hand (V10), tracking correction (V9), customer timeline (C6) | `tracking_status` follows the newest scan, never an older one |
+| T13 | Customer shipment read (C5, **done**) and issue reporting (C8) | A consignment is reached through its order — C2 nests the list, C5 opens one. There is no flat shipments endpoint and no separate timeline poll (C3, C4, C6 dropped) |
+| T14 | Tracking events by hand (V10) and tracking correction (V9) | `tracking_status` follows the newest scan, never an older one; the customer sees it through C5 |
 | T15 | Carrier ingestion (D8): webhook + normaliser + polling worker + refresh (V16) | A replayed webhook inserts nothing twice; a `delivered` scan closes the shipment |
 | T16 | Settlement writes `payment_status`; the order closes when paid and delivered | An order that is fully paid and fully received reads `closed` |
 | T17 | Short-close a line and cancel its unshipped balance (Phase 5, D5) | `cancelled_quantity` set; the unpaid installments covering it cancelled |
