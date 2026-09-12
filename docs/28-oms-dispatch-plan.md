@@ -169,7 +169,7 @@ rejection and a design change in the middle.
 
 | Moment | lifecycle · payment · fulfilment |
 |---|---|
-| Checkout, Advance + Balance raised | `open` · `unpaid` · `unfulfilled` |
+| Checkout, the customer's own installment schedule raised | `open` · `unpaid` · `unfulfilled` |
 | Advance paid | `open` · `partially_paid` · `unfulfilled` |
 | Shipment 1 of 12 dispatched (80k units) | `open` · `partially_paid` · `partially_dispatched` |
 | Shipment 1 delivered, 2% rejected on inspection | `open` · `partially_paid` · `partially_delivered` |
