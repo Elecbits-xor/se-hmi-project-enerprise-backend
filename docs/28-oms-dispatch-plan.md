@@ -270,7 +270,9 @@ project
 **`ship_to` is a snapshot per shipment**, defaulting from `orders.shipping_snapshot`. Large
 buyers split deliveries across sites, and for assembly the components go to the assembler,
 not the customer. A different state of delivery can also change the place of supply on that
-shipment's invoice.
+shipment's invoice — which **v1 knowingly does not recompute** (D17). Pinning the address to the
+consignment is what makes that correctable later: every shipment already records where it actually
+went, so re-taxing when invoices land (D1, Phase 5) needs no history to be reconstructed.
 
 ### 5.3 `shipment_items` — quantity allocation
 
@@ -343,9 +345,16 @@ as an ordinary project document share; it is simply not pinned to a shipment.
 ### 5.7 The invariant that must not race
 
 ```
-Σ shipment_items.quantity  (over non-cancelled shipments)  +  order_items.cancelled_quantity
+Σ shipment_items.quantity  (over shipments not cancelled AND not returned)
+  +  order_items.cancelled_quantity
   ≤  order_items.quantity
 ```
+
+**`returned` belongs in that exclusion, not just `cancelled`.** An earlier wording here said only
+"non-cancelled", which contradicted §12.3's `allocatedQty` and V12's rule that a returned
+consignment's quantity "returns to `remainingQty`". If the ceiling counted a returned consignment
+while the screen showed its units as available, the two would disagree and the units could never be
+re-shipped.
 
 It spans rows, so it cannot be a `CHECK` constraint. Two members of the vendor org creating
 shipments at the same moment would both pass a read-then-write check and over-allocate. The
@@ -684,6 +693,47 @@ avoid — the question of what a "ninth line" would cost never arises, because t
 line. What the tax invoice shows per category is an invoice-shape question (D1, Phase 5); dispatch
 is unaffected, since allocation only reads `quantity`.
 
+### D17 — A shipment may go to another state; order tax stays frozen. **Decided, with a known risk.**
+
+`ship_to` may name any address, including one in a different state from the order's
+`place_of_supply`. Tax is **not** recomputed per consignment in v1: the order's frozen tax stands,
+and dispatch is never refused on an address.
+
+**The risk, stated plainly.** Under GST the place of supply follows where the goods are delivered.
+An interstate consignment against an intrastate order should be IGST where the order froze
+CGST+SGST (and the reverse). v1 will therefore produce a tax treatment that does not match the
+movement, on any order whose shipments cross a state line. That is accepted deliberately for now —
+it is not an oversight, and it is not a rounding error: it is the wrong tax head on a real invoice.
+
+**Why it is survivable today.** Nothing issues a tax invoice yet — invoices are Phase 5 (D1), and
+until one exists the frozen tax is an internal number, not a filed document. The exposure begins
+the day invoices go live, not the day this ships.
+
+**The trigger for revisiting: before the first tax invoice is issued (D1, Phase 5).** At that point
+the choice returns, and it is the same one: refuse a cross-state `ship_to`, or re-tax per shipment.
+Re-taxing is the correct answer and needs `shipments.place_of_supply` plus per-consignment tax
+components on the invoice — which is why it belongs with the invoice work rather than ahead of it.
+
+**Not blocked by this:** the ship-to snapshot itself (§5.2) is already per shipment, so the address
+that determines the place of supply is recorded on every consignment from day one. Nothing has to
+be reconstructed later.
+
+### D18 — Any buyer member may receive, and accepted stock always posts to inventory. **Decided.**
+
+**Who:** any member of the customer org may call C7. No role gate — it matches every other action
+in the flow, and the platform has no precedent for restricting one. The membership is recorded on
+`received_by_membership_id`, so who did it is answerable without making it a permission question.
+
+**Inventory:** accepted quantity **always** writes a `stock_received` row to
+`inventory_item_events`. The proposed `addToInventory` flag is dropped from C7: a flag whose default
+is "yes" and whose only effect is to silently stop tracking stock is a way to lose inventory by
+omission. This is the automatic-arrival path `inventory_item_events` already reserves — a null
+member for system entries, an open `event_type`, and `{ shipmentId, shipmentItemId, orderId }` in
+`details` for provenance.
+
+**Accepted, not received.** What posts is `accepted_qty`, never `received_qty`: units that arrived
+but failed incoming QC are the vendor's problem (D9) and must not appear as usable stock.
+
 ### D16 — `order_items.shippable` is not added. **Decided: defer.**
 
 The column D12 proposed as the goods/money separator is dropped from this migration set, and no
@@ -835,9 +885,9 @@ ordered task list. Verified against the schema on `main` at `4612818`.
 | B | Tracking source (D8): vendor-entered only in v1, or an aggregator from the start | T14, T15 |
 | C | ~~When a shipment installment is carved~~ — **Decided (D11): never.** A shipment creates no installment | — |
 | D | ~~Checkout split~~ — **Decided: the customer's own split stands** (docs/12 #8 holds, D11) | — |
-| E | `ship_to` in another state changes the place of supply, but order tax is frozen at checkout. v1: refuse a different state, or re-tax per shipment | T5, T10 |
+| E | ~~`ship_to` in another state~~ — **Decided (D17): allow it, order tax stays frozen.** The place of supply is knowingly not recomputed in v1; the risk and the trigger for revisiting are in D17 | — |
 | F | ~~Does a `closed` order free the slot~~ — **Decided (D10): no.** One live order per vendor per project, as PO/PI; the index predicate is untouched | — |
-| G | Who may receive (C7) — any member or a role — and whether receiving always posts to inventory | T12 |
+| G | ~~Who may receive~~ — **Decided (D18): any member of the buyer org, and accepted quantity always posts to inventory** | — |
 | H | **Narrowed to fab and assembly.** Both still emit a placeholder line (`quantity: 20`, `unit: 'NoS'`, a dummy amount), so neither can ship in parts until the line carries real boards. With no `shippable` flag (D16), nothing in the schema stops a shipment being allocated against that placeholder — dispatch simply is not opened for those two services until their lines are real. **Box build is done** — its checkout landed on `main` with `quantity = total_units` and a real amount (D12, D14). The array stays length one in every case | after v1 |
 | I | ~~Closing on inspection or delivery~~ — **Decided: inspection.** The fulfilment axis gains `partially_received` and `received` | — |
 | J | ~~`closed_reason` and hold columns~~ — **Decided: add both** — `closed_reason` (`completed · short_closed · superseded`), `held_at`, `hold_reason` | — |
@@ -888,7 +938,7 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 | T2 | Migration: new enums + `orders` split columns + §3.1 backfill + index swap | Generated SQL reviewed; backfill verified on a rolled-back copy; **not applied** |
 | T3 | Migration: `order_items.cancelled_quantity` + `unique (id, order_id)`; `number_sequences` kind `shipment` | Same, in the same migration set as T2. `order_installments` is untouched (D11); no `shippable` column and so no backfill for it (D16) |
 | T4 | Migration: `shipments`, `shipment_items`, `shipment_events` | Same; the three tables reviewed against §13.2. `shipment_documents` is deliberately not here (D15) |
-| T5 | Read paths: vendor orders (V1, V2) and customer orders (C1, C2) with the derived per-line quantities | Endpoints + docs; quantities match a hand-checked order |
+| T5 | Read paths, **customer side first**: C1, C2, C4, C5, C6 — then the vendor equivalents V1, V2, V4, V5. The derived per-line quantities are one repository shared by both sides, so the second half is mostly a different org scope and a different `allowedActions` | Endpoints + docs; quantities match a hand-checked order |
 | T6 | Create a shipment with allocation under the §5.7 lock (V3) | Over-allocation refused; two concurrent creates cannot over-allocate |
 | T7 | Edit, ready, cancel (V6, V7, V13) | Allocation released on cancel; docs/29 §12.7 matrix enforced |
 | T8 | Derived value figures (dispatched · delivered · accepted) and the coverage gate (§7.1) | Under `before_dispatch`, dispatch is refused while `amount_paid` does not cover the dispatched value; the installment schedule is never written to |
@@ -897,7 +947,7 @@ One task at a time; each lands as its own commit with its Swagger entry (CLAUDE.
 | T11 | Shipment documents (V14, V15) with the share to the counterparty | Customer can download; detach revokes |
 | T12 | Receive and inspect (C7), including the inventory posting (T1-G) | Accepted stock appears in the buyer's inventory with the shipment in `details`; rejected quantity never does |
 | T12b | Replacement shipments (D9): `replacement_of_shipment_item_id`, excluded from the §5.7 ceiling, plus the resolution state on the rejected line | A rejected 2,000 units can be re-shipped and received; the order closes only once every rejection reads `replaced`, `written_off` or `pending_credit` |
-| T13 | Customer shipment reads (C3, C4, C5) and issue reporting (C8) | Project and dashboard views list every vendor's shipments |
+| T13 | Customer shipment reads (C4, C5, C6) and issue reporting (C8) | Project and dashboard views list every vendor's shipments — the project view is C4 filtered by `projectId`, not its own endpoint |
 | T14 | Tracking events by hand (V10), tracking correction (V9), customer timeline (C6) | `tracking_status` follows the newest scan, never an older one |
 | T15 | Carrier ingestion (D8): webhook + normaliser + polling worker + refresh (V16) | A replayed webhook inserts nothing twice; a `delivered` scan closes the shipment |
 | T16 | Settlement writes `payment_status`; the order closes when paid and delivered | An order that is fully paid and fully received reads `closed` |

@@ -94,7 +94,9 @@ interface Address { // the same shape as orders.shipping_snapshot
 }
 
 interface OrderSummary {
-  id: string; orderNumber: string; projectId: string; projectName: string;
+  id: string; orderNumber: string; projectId: string;
+  projectName: string | null;  // coalesced across the four project detail tables — the
+                               // `projects` supertype has no name of its own
   buyerOrg: OrgRef; sellerOrg: OrgRef;
   status: OrderLifecycle; paymentStatus: PaymentStatus; fulfilmentStatus: FulfilmentStatus;
   currency: string; totalAmount: Money; amountPaid: Money;
@@ -496,7 +498,6 @@ Base `/api/v1/customer/orgs/{orgId}` — the customer org is the buyer. Any memb
 |---|---|---|---|---|
 | C1 | GET | `/orders` | Purchase orders, with payment and fulfilment status | 3 (#10) |
 | C2 | GET | `/orders/{orderId}` | One order: per-line delivered / accepted quantity, shipments, installments | 3 (#10) |
-| C3 | GET | `/projects/{projectId}/shipments` | Every shipment on a project, across all its vendors | 3 (#10) |
 | C4 | GET | `/shipments` | Inbound tracking board across projects | 3 (#10) |
 | C5 | GET | `/shipments/{shipmentId}` | One shipment with items, timeline, documents, and where the order's money stands | 3 (#10) |
 | C6 | GET | `/shipments/{shipmentId}/events` | The tracking timeline alone — cheap to poll | 3b (#11b) |
@@ -510,27 +511,70 @@ Base `/api/v1/customer/orgs/{orgId}` — the customer org is the buyer. Any memb
 Query: `status`, `paymentStatus`, `fulfilmentStatus`, `projectId`, `sellerOrgId`, `search`, `limit`, `offset`.
 → `{ "orders": OrderSummary[], "pagination": {…} }` — the same item shape as V1.
 
+**There is no separate "orders on this project" endpoint**: that is `?projectId=`, for the same
+reason there is no per-project shipments endpoint (C4).
+
+**Open — overlap with the existing payments summary.** `GET /customer/orgs/{orgId}/payments/project/{projectId}`
+already returns this project's orders grouped by vendor, with each order's installments, payments and
+the project's receipts. C1 with `projectId` now answers the *listing* half of that question, and
+answers it with the fulfilment axes the payments endpoint has never carried. Two endpoints returning
+overlapping order data will drift. The likely split — to settle before the customer screens are
+built, not after — is that the payments endpoint keeps what is genuinely money (installments,
+payments, receipts) and stops being a way to list orders, while C1 and C2 own orders and their
+fulfilment. Nothing is changed here yet; today both exist.
+
 #### C2 `GET /orders/{orderId}` → `OrderFulfilmentDetail`
 
 The same document as V2, with `allowedActions: []` (a customer does not create shipments). A
-multi-vendor component sourcing project has one order per vendor, so the project screen reads C3 and
-drills into C2 per vendor.
+multi-vendor component sourcing project has one order per vendor, so the project screen reads C1
+filtered by `projectId` — and C4 for that project's shipments — then drills into C2 per vendor.
 
-#### C3 `GET /projects/{projectId}/shipments`
+**The derived quantities, by shipment status.** §12.3 defined `allocatedQty` and `remainingQty` but
+left the rest implicit; this is what the implementation does, and it is the definition V3's
+allocation gate must match.
 
-```json
-{
-  "projectId": "620f9396-2b7e-4c51-9d0a-3e8f1c6b4d27",
-  "summary": { "orders": 2, "shipments": 3, "inTransit": 1, "delivered": 1, "received": 1, "exceptions": 0 },
-  "shipments": [ "ShipmentSummary, newest first — the same shape as V2's shipmentList" ]
-}
-```
+| Field | Counts shipment_items on shipments where | Replacement rows |
+|---|---|---|
+| `allocatedQty` | status **not in** (`cancelled`, `returned`) — **drafts included** | **excluded** |
+| `dispatchedQty` | status in (`dispatched`, `delivered`, `received`) | included |
+| `deliveredQty` | status in (`delivered`, `received`) | included |
+| `acceptedQty` / `rejectedQty` | status = `received`, summing the inspection columns | included |
+
+Two consequences worth stating rather than discovering:
+
+- **The later states count toward the earlier ones.** The lifecycle is forward-only, so a delivered
+  consignment was dispatched. Counting only `status = 'dispatched'` would make `dispatchedQty`
+  *fall* when a box arrives, and break `dispatched ≥ delivered ≥ accepted`.
+- **Replacements are excluded from `allocatedQty` only** (D9). They were already allocated by the
+  consignment that was rejected — but the replacement units really did leave and really were
+  accepted, which is what lets `acceptedQty` reach `orderedQty` and the order close. So
+  `dispatchedQty` **can exceed** `orderedQty − cancelledQty`, and `value.dispatched` can exceed the
+  order total. The §7.1 `before_dispatch` coverage gate must therefore compute its own
+  replacement-excluding figure: a replacement is not a second sale, and charging for it would bill
+  the customer twice for one unit.
 
 #### C4 `GET /shipments`
 
 Query: `trackingStatus`, `status`, `projectId`, `sellerOrgId`, `expectedBefore`, `search`, `limit`, `offset`.
-→ `{ "shipments": ShipmentSummary[], "pagination": {…} }`. `trackingStatus=exception,delayed` is the
-"needs attention" filter.
+→ `{ "shipments": ShipmentSummary[], "pagination": {…}, "summary": {…} }`.
+`trackingStatus=exception,delayed` is the "needs attention" filter.
+
+`summary` is returned **only when `projectId` is given** — the counts the project screen shows above
+the list:
+
+```json
+{
+  "summary": { "orders": 2, "shipments": 3, "inTransit": 1, "delivered": 1, "received": 1, "exceptions": 0 }
+}
+```
+
+**There is no `GET /projects/{projectId}/shipments`.** It was C3, and it returned the same
+`ShipmentSummary[]` as this endpoint — which made it this endpoint with one filter pre-applied. Two
+list endpoints that must return identical rows will eventually disagree; one filtered list cannot.
+Its only unique contribution was the `summary` block, which moved here.
+
+C4–C8 keep their original numbers rather than shifting up, so every existing reference still
+resolves — the same reason §12 kept its numbering when it moved to this file.
 
 #### C5 `GET /shipments/{shipmentId}` → `ShipmentDetail`
 
@@ -639,15 +683,20 @@ Query: `since` (ISO time — only events recorded after it, for polling).
     { "shipmentItemId": "f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b51", "receivedQty": 600, "acceptedQty": 590, "rejectedQty": 10, "rejectionReason": "Bent pins on 10 units (tray corner crushed)" },
     { "shipmentItemId": "f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b52", "receivedQty": 20000, "acceptedQty": 20000, "rejectedQty": 0, "rejectionReason": null }
   ],
-  "note": "Reel labels match PO. 10 STM32 quarantined.",
-  "addToInventory": true
+  "note": "Reel labels match PO. 10 STM32 quarantined."
 }
 ```
 
+- **Any member of the buyer org may receive** (docs/28 D18). No role gate; their membership is
+  recorded on `received_by_membership_id`, so who did it stays answerable without making it a
+  permission question.
 - Every shipment item must be listed; `acceptedQty + rejectedQty = receivedQty`; `receivedQty` ≤ `quantity`.
-- `addToInventory: true` posts a `stock_received` `inventory_item_events` row per accepted MPN into
-  the buyer's inventory (`docs/26`), with `{ shipmentId, shipmentItemId, orderId }` in `details` —
-  the automatic arrival path the inventory schema already reserves.
+- **Accepted quantity always posts to inventory** (D18): a `stock_received` `inventory_item_events`
+  row per accepted MPN into the buyer's inventory, with `{ shipmentId, shipmentItemId, orderId }` in
+  `details` — the automatic arrival path the inventory schema already reserves. There is no
+  `addToInventory` flag: a switch that defaults to "yes" and whose only effect is to stop tracking
+  stock is a way to lose inventory by omission. What posts is `accepted_qty`, never `received_qty` —
+  units that arrived but failed QC are the vendor's problem (D9), not usable stock.
 - `200` → `ShipmentDetail` with `status: "received"`, the item quantities filled, event `received`,
   plus the order's recomputed `fulfilmentStatus`:
 
@@ -720,9 +769,9 @@ than the last one applied. These three columns are the schema delta over docs/28
 |---|---|---|
 | 1 | Release rule default and where it is set (D3) | V8 gate, `releaseRule` values, C5 `allowedActions` |
 | 2 | Tracking provider (D8) | V16, §12.6, whether V10 stays the main path |
-| 3 | Who may receive — any member, or a role | C7 |
+| 3 | ~~Who may receive~~ — **Decided (docs/28 D18): any member of the buyer org** | — |
 | 4 | E-way bill threshold: platform config or per vendor | V8 `E_WAY_BILL_REQUIRED` |
-| 5 | Does receive always post to inventory, or only on request | C7 `addToInventory` |
+| 5 | ~~Does receive always post to inventory~~ — **Decided (docs/28 D18): always.** `addToInventory` dropped | — |
 | 6 | Notifications on dispatch / exception / delivery (email, in-app) | V8, §12.6, C8 |
 | 7 | Tax invoice per shipment (D1, Phase 5) — attached by V14 or generated | V14 `tax_invoice`, C5 `documents` |
 
