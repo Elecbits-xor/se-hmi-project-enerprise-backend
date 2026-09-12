@@ -12,7 +12,9 @@ export type CaptureDecision =
   | {
       settle: true;
       amountPaid: number;
-      orderStatus: 'paid' | 'partially_paid';
+      // The MONEY axis only (docs/28 §3.1). A capture never moves the lifecycle: an order is
+      // closed by inspection of the goods, not by its last rupee (§13.0 I).
+      orderPaymentStatus: 'paid' | 'partially_paid';
       fullyPaid: boolean;
     };
 
@@ -20,8 +22,9 @@ export type CaptureDecision =
  * Decide the effect of a capture. Idempotent by construction: an already-captured payment
  * settles to nothing. A capture whose amount doesn't match what we billed is refused
  * (`amount_mismatch`) rather than silently accepted — the caller alerts. Otherwise the
- * installment's amount is credited to the order, and the order becomes `paid` once the
- * running total reaches the order total, else `partially_paid`.
+ * installment's amount is credited to the order, whose PAYMENT status becomes `paid` once the
+ * running total reaches the order total, else `partially_paid`. The order's lifecycle is not
+ * this function's business.
  *
  * `capturedAmount` is what the provider reports it captured (minor units), or null when the
  * source doesn't carry an amount — in which case the check is skipped.
@@ -41,7 +44,7 @@ export const decideCapture = (
   return {
     settle: true,
     amountPaid,
-    orderStatus: fullyPaid ? 'paid' : 'partially_paid',
+    orderPaymentStatus: fullyPaid ? 'paid' : 'partially_paid',
     fullyPaid,
   };
 };

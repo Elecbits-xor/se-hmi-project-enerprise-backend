@@ -52,6 +52,8 @@ export const toProjectPaymentSummary = (
       id: order.id,
       orderNumber: order.orderNumber,
       status: order.status,
+      paymentStatus: order.paymentStatus,
+      fulfilmentStatus: order.fulfilmentStatus,
       currency: order.currency,
       totalAmount: order.totalAmount,
       amountPaid: order.amountPaid,

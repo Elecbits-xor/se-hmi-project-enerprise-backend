@@ -28,5 +28,6 @@ export * from './quotes.js';
 export * from './relationships.js';
 export * from './rfq.js';
 export * from './sequences.js';
+export * from './shipments.js';
 export * from './submissions.js';
 export * from './vendor.js';

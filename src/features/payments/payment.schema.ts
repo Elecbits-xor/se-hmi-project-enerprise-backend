@@ -1,5 +1,7 @@
 import {
   INSTALLMENT_STATUSES,
+  ORDER_FULFILMENT_STATUSES,
+  ORDER_PAYMENT_STATUSES,
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
@@ -156,7 +158,11 @@ const vendorOrderSummarySchema = z.object({
   order: z.object({
     id: z.string().uuid(),
     orderNumber: z.string(),
+    // Three axes (docs/28 §3.1): the agreement, the money, the goods. `status` carries only the
+    // five lifecycle values — the money values it used to hold were removed from the type itself.
     status: z.enum(ORDER_STATUSES),
+    paymentStatus: z.enum(ORDER_PAYMENT_STATUSES),
+    fulfilmentStatus: z.enum(ORDER_FULFILMENT_STATUSES),
     currency: z.string(),
     totalAmount: z.number().int(), // minor units
     amountPaid: z.number().int(),

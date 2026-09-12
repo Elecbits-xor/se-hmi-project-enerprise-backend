@@ -216,7 +216,12 @@ export const createCheckoutService = (deps: {
         // behind the `sellerTaxId` copied a few lines down. Always present: no agreement, no
         // checkout.
         sellerOrgId: agreement.vendorOrgId,
-        status: 'awaiting_payment',
+        // Lifecycle and money are separate axes now (docs/28 §3.1). An order is born LIVE and
+        // unpaid: `open` says the agreement is running, `payment_status` carries the money. The
+        // single `awaiting_payment` this replaces conflated the two, which is why an order that
+        // was fully paid but half shipped had nothing to say.
+        status: 'open',
+        paymentStatus: 'unpaid',
         currency: DEFAULT_PAYMENT_CURRENCY,
         subtotalAmount: subtotal,
         discountAmount: discount,
@@ -281,11 +286,15 @@ export const createCheckoutService = (deps: {
     const order = await orderRepo.findById(ctx.orgId, installment.orderId);
     if (!order) throw createError(404, 'Installment not found');
 
-    // The order must still be payable — not already fully paid, cancelled, or expired.
-    if (order.status !== 'awaiting_payment' && order.status !== 'partially_paid') {
-      throw createError(409, `This order is not payable (${order.status})`, {
-        code: 'ORDER_NOT_PAYABLE',
-      });
+    // The order must still be payable, which is now two questions (docs/28 §3.1): is the
+    // agreement live (`open` — not draft, cancelled, expired or closed), and is money still
+    // owed. `partially_paid` is payable; `paid` is not.
+    if (order.status !== 'open' || order.paymentStatus === 'paid') {
+      throw createError(
+        409,
+        `This order is not payable (${order.status}, ${order.paymentStatus})`,
+        { code: 'ORDER_NOT_PAYABLE' },
+      );
     }
     // …and the installment itself must not be settled or cancelled.
     if (installment.status === 'paid' || installment.status === 'cancelled') {
