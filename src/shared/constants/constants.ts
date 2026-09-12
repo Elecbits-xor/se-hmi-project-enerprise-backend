@@ -600,6 +600,7 @@ export const SERVICE_TYPES = [
   'component_sourcing',
   'pcb_assembly',
   'pcb_fabrication',
+  'boxbuild',
 ] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
