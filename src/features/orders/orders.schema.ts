@@ -348,6 +348,30 @@ export const SHIPMENT_CUSTOMER_ACTIONS = [
 ] as const;
 
 /**
+ * What the VENDOR may do next (docs/29 §12.7). Five of these are the `action` values the single
+ * transition endpoint accepts (D19); `edit` is V6.
+ *
+ * `attach_document` is absent because `shipment_documents` is deferred (D15), and
+ * `update_tracking` / `add_event` because carrier tracking is Phase 3b. Advertising an action
+ * nothing implements is the same mistake as offering `create_shipment` on a fully allocated order:
+ * the whole value of server-sent actions is that every one of them is real.
+ */
+export const SHIPMENT_VENDOR_ACTIONS = [
+  'edit',
+  'ready',
+  'dispatch',
+  'deliver',
+  'return',
+  'cancel',
+] as const;
+
+/** Either side's vocabulary — the response carries the caller's own (§12.1). */
+export const SHIPMENT_ACTIONS = [
+  ...SHIPMENT_CUSTOMER_ACTIONS,
+  ...SHIPMENT_VENDOR_ACTIONS,
+] as const;
+
+/**
  * One consignment in full (docs/29 C5) — the summary, plus what is in the box, where it has been,
  * and where the order's money stands.
  */
@@ -387,7 +411,9 @@ export const shipmentDetailSchema = shipmentSummarySchema
       }),
     ),
     orderPayment: orderPaymentViewSchema,
-    allowedActions: z.array(z.enum(SHIPMENT_CUSTOMER_ACTIONS)),
+    // The CALLER's actions: a customer sees receive / report_issue / pay_installment, a vendor
+    // sees ready / dispatch / deliver / return / cancel / edit. One field, whichever side asked.
+    allowedActions: z.array(z.enum(SHIPMENT_ACTIONS)),
   })
   .openapi('ShipmentDetail');
 

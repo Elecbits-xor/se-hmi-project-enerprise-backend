@@ -183,6 +183,39 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
+    tags: ['Orders'],
+    summary: 'One consignment you are shipping: contents, timeline, and what to do next',
+    description:
+      '**The same document the customer reads** — contents, timeline, addresses, e-way bill and ' +
+      "the order's money position are identical from both ends. Only `allowedActions` differs.\n\n" +
+      'Here it is the VENDOR vocabulary, by status:\n\n' +
+      '| Status | You may |\n' +
+      '| --- | --- |\n' +
+      '| `draft` | `edit`, `ready`, `cancel` |\n' +
+      '| `ready_to_dispatch` | `edit`, `dispatch`, `cancel` |\n' +
+      '| `dispatched` | `deliver`, `return` |\n' +
+      '| `delivered` · `received` · `returned` · `cancelled` | — |\n\n' +
+      'Every one of those is an `action` the transition endpoint accepts at that status, so the ' +
+      'client can post the name back without re-deriving the state machine. Actions that are not ' +
+      'built yet are deliberately absent: attaching documents is deferred, and correcting ' +
+      'tracking or adding a scan arrives with carrier integration.\n\n' +
+      "`delivered` is the vendor's last stop — what follows is the customer's inspection.\n\n" +
+      'A consignment on an order sold by another vendor returns **404**.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam },
+    responses: {
+      200: jsonResponse('The consignment in full', shipmentDetailSchema),
+      400: errorResponse('Invalid order or shipment id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Shipment not found on this order'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/customer/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
     tags: ['Orders'],
     summary: 'One consignment: contents, timeline, and where the order stands',

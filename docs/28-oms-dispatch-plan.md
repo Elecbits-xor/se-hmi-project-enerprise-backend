@@ -693,6 +693,58 @@ avoid — the question of what a "ninth line" would cost never arises, because t
 line. What the tax invoice shows per category is an invoice-shape question (D1, Phase 5); dispatch
 is unaffected, since allocation only reads `quantity`.
 
+### D19 — The five shipment transitions are ONE endpoint, not five. **Decided.**
+
+`POST /orders/{orderId}/shipments/{shipmentId}/transition` with a discriminated body:
+`action` ∈ `ready` · `dispatch` · `deliver` · `return` · `cancel`.
+
+§12.1 originally committed to one action path per transition, following PO/PI (`/po-response`,
+`/pi`). **That is reversed here**, for a reason that only became clear once `allowedActions`
+existed: the server already names the actions. When a response says `allowedActions: ["dispatch"]`,
+the natural call is for the client to echo that name back — five bespoke paths make the client map
+names to URLs, which is the state machine leaking out of the server again.
+
+**What it does not change.** Each action keeps its own required body (`ready` needs `packages`;
+`dispatch` needs carrier, AWB and the §7.1 coverage gate; `deliver` takes a proof of delivery;
+`return` and `cancel` take a reason) and its own failure modes. Those live in a Zod discriminated
+union rather than in five schemas — the same validation, in one place.
+
+**The cost, stated honestly:** the generated docs show one endpoint with a `oneOf` body instead of
+five self-describing ones. That is a real loss of readability, accepted because the alternative
+pushes the action vocabulary into the client.
+
+**C7 (receive) stays its own endpoint.** It is on the customer tree, its body is per-line inspection
+quantities, and it posts to inventory — it shares neither a caller nor a body shape with these five,
+so folding it in would be symmetry for its own sake.
+
+### D20 — `fulfilment_status` is derived, never set. **Decided.**
+
+Vendor actions drive it — but as a consequence, not a field anyone types. `dispatch`, `deliver`,
+`return` and `cancel` change the shipments; the order's status is then recomputed from them, over
+`total = Σ(ordered_quantity − cancelled_quantity)`:
+
+```
+received  ≥ total → received        received  > 0 → partially_received
+delivered ≥ total → delivered       delivered > 0 → partially_delivered
+dispatched ≥ total → dispatched     dispatched > 0 → partially_dispatched
+otherwise                          → unfulfilled
+```
+
+**`≥`, not `=`.** Once replacements exist, `dispatchedQty` can legitimately exceed the ordered total
+(D9) — an equality test would strand such an order one rung below forever.
+
+**Why not let the vendor set it.** The proposal was a vendor action marking the order fulfilled,
+"with some check first". That check IS the computation above: it has to be written either way, and
+the flag then adds a second source of truth that can disagree with it. When it does, C2 renders
+`remainingQty: 200` beside `fulfilmentStatus: received` — which is precisely the contradiction the
+single `status` enum had before §3.1 split it. Each axis is derived from its own source:
+`payment_status` from `amount_paid`, `fulfilment_status` from the shipments.
+
+**The real need behind the request is short-close**, and it already has an answer (§13.0 J): when
+the rest will never ship, `order_items.cancelled_quantity` records the abandoned quantity and
+`orders.closed_reason = 'short_closed'` records why. `remainingQty` reaches zero because the
+quantity was given up, not because a status was overridden — and the order closes honestly.
+
 ### D17 — A shipment may go to another state; order tax stays frozen. **Decided, with a known risk.**
 
 `ship_to` may name any address, including one in a different state from the order's

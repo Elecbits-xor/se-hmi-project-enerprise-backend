@@ -11,6 +11,7 @@ import { listOrdersQuerySchema } from './orders.schema.js';
  *
  *   GET /            the orders this org must fulfil, with payment and fulfilment status (V1)
  *   GET /:orderId    one order: what is left to allocate per line, shipments, schedule  (V2)
+ *   GET /:orderId/shipments/:shipmentId   one consignment in full                       (V5)
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
  * the tree a router is mounted under is what decides the side it acts on, so the file that
@@ -40,3 +41,5 @@ vendorOrdersRoutes.get(
 // The same document the customer reads, differing only in `allowedActions` — the screen a vendor
 // plans a consignment from, since `remainingQty` per line is what V3 may still allocate.
 vendorOrdersRoutes.get('/:orderId', ordersController.getOrder);
+// The same consignment document the customer reads (C5), with the vendor's own allowedActions.
+vendorOrdersRoutes.get('/:orderId/shipments/:shipmentId', ordersController.getShipment);

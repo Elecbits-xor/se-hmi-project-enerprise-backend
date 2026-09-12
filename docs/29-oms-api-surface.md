@@ -391,9 +391,26 @@ Query: `status`, `trackingStatus`, `orderId`, `projectId`, `search` (shipment nu
 → `{ "shipments": ShipmentSummary[], "pagination": {…} }`, newest first — the same item shape as
 `shipmentList` in V2.
 
-#### V5 `GET /shipments/{shipmentId}` → `ShipmentDetail`
+#### V5 `GET /orders/{orderId}/shipments/{shipmentId}` → `ShipmentDetail`
 
-The same document the customer sees (C5), with the vendor's `allowedActions`. Full example under C5.
+> **Built.** Nested under the order, mirroring C5 — dropping V4 removed the only reason for a flat
+> path. Full example under C5.
+
+The same document the customer sees, with the vendor's `allowedActions`:
+
+| Status | Vendor may |
+|---|---|
+| `draft` | `edit`, `ready`, `cancel` |
+| `ready_to_dispatch` | `edit`, `dispatch`, `cancel` |
+| `dispatched` | `deliver`, `return` |
+| `delivered` · `received` · `returned` · `cancelled` | — |
+
+Each is an `action` the transition endpoint (D19) accepts at that status, so the client posts the
+name back rather than mapping names to URLs.
+
+**`attach_document` is absent** (deferred, D15), and so are `update_tracking` / `add_event`
+(Phase 3b). An action list earns its keep only if every entry is one the server will accept — the
+same reason `create_shipment` is gated on V2.
 
 #### V6 `PATCH /shipments/{shipmentId}`
 

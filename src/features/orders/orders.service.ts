@@ -138,7 +138,10 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
         dispatchedValue,
         coverageShortfall,
       },
-      allowedActions: customerActions(header.status, hasUnpaidInstallment),
+      allowedActions:
+        scope.side === 'seller'
+          ? vendorActions(header.status)
+          : customerActions(header.status, hasUnpaidInstallment),
     });
   };
 
@@ -170,6 +173,31 @@ const orderActions = (
   // draft is not yet payable; closed / cancelled / expired are over.
   if (header.status !== 'open') return [];
   return lines.some((line) => remainingQtyOf(line) > 0) ? ['create_shipment'] : [];
+};
+
+/**
+ * The VENDOR column of the action matrix (docs/29 §12.7) — the five `action` values the transition
+ * endpoint accepts at this status, plus `edit` while the consignment is still mutable.
+ *
+ * Deliberately omits `attach_document` (deferred, D15) and `update_tracking` / `add_event`
+ * (Phase 3b): an action list is only useful if every entry is one the server will accept.
+ *
+ * `delivered` is the vendor's last stop — what happens next is the customer's inspection (C7), and
+ * `received` / `returned` / `cancelled` are terminal for both sides.
+ */
+const vendorActions = (
+  status: ShipmentDetail['status'],
+): ShipmentDetail['allowedActions'] => {
+  switch (status) {
+    case 'draft':
+      return ['edit', 'ready', 'cancel'];
+    case 'ready_to_dispatch':
+      return ['edit', 'dispatch', 'cancel'];
+    case 'dispatched':
+      return ['deliver', 'return'];
+    default:
+      return [];
+  }
 };
 
 /**
