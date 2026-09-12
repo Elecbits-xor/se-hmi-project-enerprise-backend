@@ -213,7 +213,18 @@ writes are open to any vendor member in v1, each recorded with its actor (docs/2
 
 #### V1 `GET /orders`
 
-Query: `status`, `paymentStatus`, `fulfilmentStatus`, `projectId`, `search` (order number), `limit`, `offset`.
+> **Built.** Same response shape as C1 — one document read from the selling end.
+
+Query: `status`, `paymentStatus`, `fulfilmentStatus`, `projectId`, `buyerOrgId`, `search` (order
+number), `limit`, `offset`.
+
+`buyerOrgId` is the exact mirror of C1's `sellerOrgId`: the counterparty filter. **Neither can
+widen scope** — the caller's own side is fixed from their membership, so this tree always matches
+on `seller_org_id` and the customer tree on `org_id`, whatever the query says.
+
+That pairing is also why `orders` needs no `portal_type` column to be safe on both trees, unlike
+the project tables (docs/14 D6): a two-faced org matches its sales here and its purchases there,
+so the same row can never surface on both.
 
 ```json
 {

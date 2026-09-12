@@ -1,28 +1,52 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { createOrdersRepository } from './orders.repository.js';
+import { createOrdersRepository, type OrderScope } from './orders.repository.js';
 import type { ListOrdersQuery } from './orders.schema.js';
 import { createOrdersService } from './orders.service.js';
 
 /**
- * HTTP layer for the customer's order reads (org-scoped, authenticated). The route chain has
+ * HTTP layer for the order reads, on BOTH portals (org-scoped, authenticated). The route chain has
  * authenticated the caller and loaded their membership; here we read the resolved context and
- * delegate. This is the composition root: it wires the service with a repo bound to the
- * request's db handle.
+ * delegate. This is the composition root: it wires the service with a repo bound to the request's
+ * db handle.
+ *
+ * One controller for two trees, as `documents` does — the tree decides which side of the order the
+ * caller is on, and the handlers never branch on it themselves.
  */
 const ordersService = (req: Request) =>
   createOrdersService({ repo: createOrdersRepository(req.db) });
 
+/**
+ * Which side the caller is on, taken from the membership the auth chain resolved — NOT from which
+ * router happened to match.
+ *
+ * A membership belongs to one face of one org, so this is the caller's real identity rather than a
+ * property of the URL. Deriving it from the mount would mean a router mounted on the wrong tree
+ * silently scoped orders to the wrong party; deriving it here makes that impossible, and a
+ * platform membership reaching these routes is refused rather than guessed at.
+ */
+const scopeOf = (req: Request): OrderScope => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  const { portalType, orgId } = req.membership;
+  if (portalType === 'customer') return { side: 'buyer', orgId };
+  if (portalType === 'vendor') return { side: 'seller', orgId };
+  throw createError(403, 'Orders are read from the customer or vendor portal');
+};
+
 export const ordersController = {
-  /** A page of this org's orders, filtered by the three status axes, project, vendor or number. */
+  /**
+   * A page of this org's orders — the ones it placed on the customer tree (C1), the ones it must
+   * fulfil on the vendor tree (V1). One handler: the same document, read from whichever end the
+   * caller's membership puts them on.
+   */
   listOrders: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
+    const scope = scopeOf(req);
 
     // Parsed, coerced and defaulted by validateQuery — see the route.
     const query: ListOrdersQuery = res.locals.query;
 
-    res.json(await ordersService(req).listOrders(req.membership.orgId, query));
+    res.json(await ordersService(req).listOrders(scope, query));
   },
 
   /** One order: per-line delivered / accepted quantity, its shipments and its installments. */
@@ -33,7 +57,7 @@ export const ordersController = {
     const { orderId } = req.params;
     if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
 
-    res.json(await ordersService(req).getOrder(req.membership.orgId, orderId));
+    res.json(await ordersService(req).getOrder(scopeOf(req), orderId));
   },
 
   /** One consignment of one order: what is in the box, where it has been, and what may be done. */
@@ -44,8 +68,6 @@ export const ordersController = {
     if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
     if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
 
-    res.json(
-      await ordersService(req).getShipment(req.membership.orgId, orderId, shipmentId),
-    );
+    res.json(await ordersService(req).getShipment(scopeOf(req), orderId, shipmentId));
   },
 };

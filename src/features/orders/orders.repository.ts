@@ -40,6 +40,24 @@ import type {
 const buyerOrg = alias(organizations, 'orders_buyer_org');
 const sellerOrg = alias(organizations, 'orders_seller_org');
 
+/**
+ * Which side of the order the caller is on. An order has exactly two parties, and every read here
+ * is bounded by one of them: the customer tree scopes on `org_id` (the buyer), the vendor tree on
+ * `seller_org_id`.
+ *
+ * Stated as a parameter rather than two near-identical repositories because the joins, the derived
+ * counts and the ordering are the same question asked from opposite ends — duplicating them is how
+ * the two sides end up disagreeing about what an order looks like.
+ *
+ * It is also what keeps the vendor mount safe without a `portal_type` column. `orders` has none,
+ * unlike `documents`: a two-faced org does not need one here, because its purchases match on
+ * `org_id` and its sales on `seller_org_id`, so the same row can never appear on both trees.
+ */
+export type OrderScope = { side: 'buyer' | 'seller'; orgId: string };
+
+const scopeColumn = (side: OrderScope['side']) =>
+  side === 'buyer' ? orders.orgId : orders.sellerOrgId;
+
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
  *  (`\` is Postgres's default ILIKE escape char). Same helper the document/org lists use. */
 const likePattern = (term: string): string =>
@@ -271,18 +289,23 @@ export const createOrdersRepository = (db: DbClient) => ({
    * orders should not become 500 round trips inside Postgres.
    */
   list: async (opts: {
-    buyerOrgId: string;
+    scope: OrderScope;
     status?: OrderStatus;
     paymentStatus?: OrderPaymentStatus;
     fulfilmentStatus?: OrderFulfilmentStatus;
     projectId?: string;
     sellerOrgId?: string;
+    buyerOrgId?: string;
     search?: string;
     limit: number;
     offset: number;
   }): Promise<{ rows: OrderSummaryRow[]; total: number }> => {
     const scope = and(
-      eq(orders.orgId, opts.buyerOrgId),
+      // The caller's own side, first and non-negotiable. `scopeColumn` is what makes the two
+      // portals one query: the customer is the buyer, the vendor the seller, and the filters
+      // below are the OTHER party — so a `buyerOrgId` filter arriving on the vendor tree narrows
+      // within that vendor's own sales and can never reach another seller's orders.
+      eq(scopeColumn(opts.scope.side), opts.scope.orgId),
       opts.status ? eq(orders.status, opts.status) : undefined,
       opts.paymentStatus ? eq(orders.paymentStatus, opts.paymentStatus) : undefined,
       opts.fulfilmentStatus
@@ -290,6 +313,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         : undefined,
       opts.projectId ? eq(orders.projectId, opts.projectId) : undefined,
       opts.sellerOrgId ? eq(orders.sellerOrgId, opts.sellerOrgId) : undefined,
+      opts.buyerOrgId ? eq(orders.orgId, opts.buyerOrgId) : undefined,
       opts.search ? ilike(orders.orderNumber, likePattern(opts.search)) : undefined,
     );
 
@@ -390,7 +414,7 @@ export const createOrdersRepository = (db: DbClient) => ({
    * No count subqueries, unlike `list()`: the detail derives those from the rows it already has.
    */
   findDetail: async (
-    buyerOrgId: string,
+    scope: OrderScope,
     id: string,
   ): Promise<OrderDetailHeaderRow | undefined> => {
     const rows = await db.orm
@@ -427,7 +451,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, orders.projectId))
-      .where(and(eq(orders.id, id), eq(orders.orgId, buyerOrgId)))
+      .where(and(eq(orders.id, id), eq(scopeColumn(scope.side), scope.orgId)))
       .limit(1);
 
     return rows[0];
@@ -585,7 +609,7 @@ export const createOrdersRepository = (db: DbClient) => ({
    * two child reads below key on `shipment_id` alone.
    */
   findShipmentDetail: async (
-    buyerOrgId: string,
+    scope: OrderScope,
     orderId: string,
     shipmentId: string,
   ): Promise<ShipmentDetailRow | undefined> => {
@@ -630,7 +654,11 @@ export const createOrdersRepository = (db: DbClient) => ({
         and(
           eq(shipments.id, shipmentId),
           eq(shipments.orderId, orderId),
-          eq(shipments.orgId, buyerOrgId),
+          // `shipments` denormalises both parties from the order, so the same side switch works
+          // here without joining back — held honest by the composite FK `shipments_order_fk`.
+          scope.side === 'buyer'
+            ? eq(shipments.orgId, scope.orgId)
+            : eq(shipments.sellerOrgId, scope.orgId),
         ),
       )
       .limit(1);

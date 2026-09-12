@@ -1,0 +1,38 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { loadMembership } from '../../middleware/authorize.js';
+import { validateQuery } from '../../middleware/validateQuery.js';
+import { ordersController } from './orders.controller.js';
+import { listOrdersQuerySchema } from './orders.schema.js';
+
+/**
+ * Order routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/orders.
+ * The mirror of orders.routes.ts, driving the same controller:
+ *
+ *   GET /   the orders this org must fulfil, with payment and fulfilment status  (docs/29 V1)
+ *
+ * Its own file rather than the customer router mounted twice, matching documents and org-invites:
+ * the tree a router is mounted under is what decides the side it acts on, so the file that
+ * declares the mount is where that fact belongs.
+ *
+ * **Why mounting orders on the vendor tree is safe**, given docs/14 D6's warning that org-scoped
+ * tables must not be copied wholesale onto this tree: `orders` carries no `portal_type`, and does
+ * not need one. Every read is bounded by one of the order's two PARTIES — the customer tree scopes
+ * on `org_id` (the buyer), this tree on `seller_org_id`. A two-faced org therefore sees its
+ * purchases on one tree and its sales on the other, and the same row can never appear on both.
+ * That is a different mechanism from `documents`, which separates the faces with a column, and it
+ * is why this is a mount rather than a leak.
+ *
+ * The side is resolved from the caller's membership, not from this mount (see the controller), so
+ * mounting this file on the wrong tree would fail closed rather than silently scope to the wrong
+ * party.
+ */
+export const vendorOrdersRoutes = Router({ mergeParams: true });
+
+vendorOrdersRoutes.use(authenticate, loadMembership);
+
+vendorOrdersRoutes.get(
+  '/',
+  validateQuery(listOrdersQuerySchema),
+  ordersController.listOrders,
+);

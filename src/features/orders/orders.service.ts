@@ -4,7 +4,7 @@ import {
   toOrderSummary,
   toShipmentDetail,
 } from './orders.dto.js';
-import type { OrdersRepository } from './orders.repository.js';
+import type { OrderScope, OrdersRepository } from './orders.repository.js';
 import type {
   ListOrdersQuery,
   OrderFulfilmentDetail,
@@ -32,11 +32,14 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
    * is entitled to ask about its own orders.
    */
   const listOrders = async (
-    buyerOrgId: string,
+    scope: OrderScope,
     query: ListOrdersQuery,
   ): Promise<OrderList> => {
     const { limit, offset } = query;
-    const { rows, total } = await repo.list({ buyerOrgId, ...query });
+    // `scope` goes in AFTER the spread, deliberately. The query carries `sellerOrgId` and
+    // `buyerOrgId` as counterparty filters, and one of those names the same column the scope
+    // pins; spreading last would let a query parameter overwrite the caller's own side.
+    const { rows, total } = await repo.list({ ...query, scope });
     return {
       orders: rows.map(toOrderSummary),
       pagination: { total, limit, offset },
@@ -55,10 +58,10 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
    * exists.
    */
   const getOrder = async (
-    buyerOrgId: string,
+    scope: OrderScope,
     orderId: string,
   ): Promise<OrderFulfilmentDetail> => {
-    const header = await repo.findDetail(buyerOrgId, orderId);
+    const header = await repo.findDetail(scope, orderId);
     if (!header) throw createError(404, 'Order not found');
 
     // Independent of each other, so fetched together. Not a snapshot — a shipment created between
@@ -84,11 +87,11 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
    * would quietly disagree with the order screen the customer just came from.
    */
   const getShipment = async (
-    buyerOrgId: string,
+    scope: OrderScope,
     orderId: string,
     shipmentId: string,
   ): Promise<ShipmentDetail> => {
-    const header = await repo.findShipmentDetail(buyerOrgId, orderId, shipmentId);
+    const header = await repo.findShipmentDetail(scope, orderId, shipmentId);
     if (!header) throw createError(404, 'Shipment not found');
 
     const [items, events, lines, installments] = await Promise.all([

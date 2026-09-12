@@ -8,6 +8,7 @@
  * Other code imports from here, not from the individual files.
  */
 export { ordersRoutes } from './orders.routes.js';
+export { vendorOrdersRoutes } from './orders.vendor.routes.js';
 export { registerOrdersDocs } from './orders.docs.js';
 // `shipmentSummarySchema` is exported as a VALUE because C4 and C5 must reuse this exact component
 // rather than declaring a second one under the same OpenAPI name.

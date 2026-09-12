@@ -20,12 +20,44 @@ const shipmentParam = z.object({
 });
 
 /**
- * OpenAPI registration for the customer's order reads (docs/29 C1).
+ * OpenAPI registration for the order reads, on both portals.
  *
- * The vendor tree will register the same shape under `/vendor/orgs/{orgId}/orders` when V1
- * lands — the same commercial document seen from the selling side.
+ * The list is registered twice — once per tree — because it is one document read from opposite
+ * ends: the customer's purchases (C1) and the vendor's sales (V1). Registering it per tree rather
+ * than looping over faces (as `documents` does) keeps the two descriptions honest, since what the
+ * caller is looking at genuinely differs.
  */
 export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/orders',
+    tags: ['Orders'],
+    summary: 'Orders this org must fulfil, with payment and fulfilment status (paged)',
+    description:
+      'The vendor side of the same list the customer reads — **its sales rather than its ' +
+      'purchases**. One order per project per customer, newest first.\n\n' +
+      'The work queue: `?fulfilmentStatus=unfulfilled` is everything still owing goods, which ' +
+      'is where planning a consignment starts. Drill into one order to see what quantity is ' +
+      'left to allocate per line.\n\n' +
+      'Filters match the customer list, with the counterparty reversed: **`?buyerOrgId=`** for ' +
+      'one customer, plus `status`, `paymentStatus`, `fulfilmentStatus`, `projectId` and ' +
+      '`search` over the order number.\n\n' +
+      "**Scope is the caller's own membership, never a query parameter.** This tree matches on " +
+      "the order's seller; a `buyerOrgId` filter narrows within your own sales and cannot reach " +
+      "another vendor's orders. An org holding both faces sees its sales here and its purchases " +
+      'on the customer tree — never the same order twice.\n\n' +
+      'Money is integer **paise**.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listOrdersQuerySchema },
+    responses: {
+      200: jsonResponse('A page of orders to fulfil', orderListSchema),
+      400: errorResponse('Invalid query parameters'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
   registry.registerPath({
     method: 'get',
     path: '/customer/orgs/{orgId}/orders',
@@ -45,6 +77,9 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'replaced could not express at all.\n\n' +
       '**There is no separate "orders on this project" endpoint** — that is `?projectId=`. ' +
       'Likewise `?sellerOrgId=` for one vendor, and `?search=` over the order number.\n\n' +
+      "**Scope is the caller's own membership, never a query parameter.** This tree matches on " +
+      "the order's buyer; a `sellerOrgId` filter narrows within your own purchases and cannot " +
+      "reach another buyer's orders.\n\n" +
       '`shipments` on each row are COUNTS, not rows: enough to render "3 shipments, 1 in ' +
       'transit" without making a page of orders an unbounded read. Cancelled consignments are ' +
       'excluded from the total — they released their allocation and are not in flight. The ' +

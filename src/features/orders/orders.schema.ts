@@ -43,7 +43,11 @@ export const listOrdersQuerySchema = z.object({
   paymentStatus: z.enum(ORDER_PAYMENT_STATUSES).optional(),
   fulfilmentStatus: z.enum(ORDER_FULFILMENT_STATUSES).optional(),
   projectId: z.string().uuid().optional(),
+  // The counterparty filters, and they mirror each other: a customer narrows by which vendor it
+  // bought from, a vendor by which customer it sold to. Neither can widen the caller's scope —
+  // that is fixed from the membership, never from the query.
   sellerOrgId: z.string().uuid().optional(),
+  buyerOrgId: z.string().uuid().optional(),
   search: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
