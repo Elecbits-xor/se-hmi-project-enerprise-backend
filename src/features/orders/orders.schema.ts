@@ -493,3 +493,63 @@ export const createShipmentSchema = z
 
 export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
 export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
+
+/**
+ * The packing list a vendor sends when packing a consignment (docs/29 V6, and V7's `ready`).
+ *
+ * The first schema to validate this shape INBOUND — `toPackages` in the DTO only parses what is
+ * already stored, leniently, because a read must not fail over one odd row. A write has the
+ * opposite duty: the column is untyped jsonb, so this is the only thing standing between a client
+ * and whatever it feels like putting in there.
+ *
+ * Dimensions and weights are plain numbers rather than integers: 14.5 kg and 2.5 cm are ordinary.
+ * `count` is a whole number of boxes.
+ */
+export const shipmentPackagesInputSchema = z
+  .object({
+    count: z.number().int().positive().nullish(),
+    totalWeightKg: z.number().nonnegative().nullish(),
+    boxes: z
+      .array(
+        z.object({
+          lengthCm: z.number().positive().nullish(),
+          widthCm: z.number().positive().nullish(),
+          heightCm: z.number().positive().nullish(),
+          weightKg: z.number().nonnegative().nullish(),
+        }),
+      )
+      .max(500)
+      .optional(),
+  })
+  .openapi('ShipmentPackagesInput');
+
+/**
+ * Edit a consignment that has not left yet (docs/29 V6).
+ *
+ * **Absent and null mean different things**, and the difference is load-bearing:
+ *
+ *   - a field left OUT is untouched;
+ *   - a field sent as `null` is cleared.
+ *
+ * Which is why `shipTo` is `.optional()` and not `.nullish()`: `ship_to_snapshot` is NOT NULL, so
+ * an address can be replaced but never removed. `shipFrom`, `packages` and `note` are all
+ * genuinely clearable, and say so.
+ *
+ * `items` is a WHOLE replacement, not a patch — the allocation is re-derived from what is sent,
+ * under the §5.7 lock, with this consignment's own current rows excluded from the ceiling so that
+ * re-sending the same quantity is not mistaken for doubling it.
+ *
+ * An entirely empty body is refused by the service: it would write an `updated` event recording
+ * that nothing changed.
+ */
+export const updateShipmentSchema = z
+  .object({
+    items: z.array(createShipmentItemSchema).min(1).max(200).optional(),
+    shipTo: shipmentAddressInputSchema.optional(),
+    shipFrom: shipmentAddressInputSchema.nullish(),
+    packages: shipmentPackagesInputSchema.nullish(),
+    note: z.string().trim().min(1).max(2000).nullish(),
+  })
+  .openapi('UpdateShipmentRequest');
+
+export type UpdateShipmentInput = z.infer<typeof updateShipmentSchema>;

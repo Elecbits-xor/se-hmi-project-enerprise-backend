@@ -26,4 +26,5 @@ export type {
   ShipmentDetail,
   ShipmentItem,
   ShipmentSummary,
+  UpdateShipmentInput,
 } from './orders.schema.js';

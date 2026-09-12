@@ -425,12 +425,23 @@ name back rather than mapping names to URLs.
 (Phase 3b). An action list earns its keep only if every entry is one the server will accept — the
 same reason `create_shipment` is gated on V2.
 
-#### V6 `PATCH /shipments/{shipmentId}`
+#### V6 `PATCH /orders/{orderId}/shipments/{shipmentId}`
+
+> **Built.** Nested under the order, as V3 and V5 are — a consignment is never addressed without it.
 
 Body — every field optional: `items` (whole replacement, same shape as V3), `shipTo`, `shipFrom`,
 `packages`, `note`. Allowed in `draft` and `ready_to_dispatch`; the allocation is re-derived under
 the docs/28 §5.7 lock. `200` → `ShipmentDetail`, event `updated`.
 `409 SHIPMENT_NOT_EDITABLE` once dispatched; `409 SHIPMENT_OVER_ALLOCATED` as V3.
+
+**Absent ≠ null.** A field left out is untouched; a field sent as `null` is cleared. `shipTo` is the
+exception — it may be replaced but never cleared, because `ship_to_snapshot` is NOT NULL. An empty
+body is `400`: it would write an `updated` event saying nothing changed.
+
+**Re-sending the same `items` is a no-op, not a doubling.** The ceiling is re-derived with this
+consignment's OWN rows excluded, so an edit is measured against what every OTHER live consignment
+has taken. Without that exclusion the most ordinary edit there is — fix a date code, leave the
+quantity alone — would be refused as over-allocation.
 
 #### V7 `POST /shipments/{shipmentId}/ready`
 

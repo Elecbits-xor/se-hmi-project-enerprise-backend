@@ -2,7 +2,11 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createOrdersRepository, type OrderScope } from './orders.repository.js';
-import type { CreateShipmentInput, ListOrdersQuery } from './orders.schema.js';
+import type {
+  CreateShipmentInput,
+  ListOrdersQuery,
+  UpdateShipmentInput,
+} from './orders.schema.js';
 import { createOrdersService } from './orders.service.js';
 import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
 
@@ -102,5 +106,35 @@ export const ordersController = {
       'shipment drafted',
     );
     res.status(201).json(shipment);
+  },
+
+  /** Edit a consignment that has not left yet — contents, addresses, packing list (docs/29 V6). */
+  updateShipment: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    const data: UpdateShipmentInput = req.body;
+
+    const shipment = await ordersService(req).updateShipment(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      shipmentId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId,
+        shipmentNumber: shipment.shipmentNumber,
+        reallocated: data.items !== undefined,
+      },
+      'shipment updated',
+    );
+    res.json(shipment);
   },
 };

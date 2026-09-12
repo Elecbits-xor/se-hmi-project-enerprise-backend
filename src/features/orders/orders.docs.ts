@@ -7,6 +7,7 @@ import {
   orderFulfilmentDetailSchema,
   orderListSchema,
   shipmentDetailSchema,
+  updateShipmentSchema,
 } from './orders.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
@@ -303,6 +304,51 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       404: errorResponse('Order not found, or a line in items is not on it'),
       409: errorResponse(
         'Order is not open, or the allocation exceeds what is left to ship',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}',
+    tags: ['Orders'],
+    summary: 'Edit a consignment that has not left yet',
+    description:
+      'A draft is a working document — fix a date code, add the packing list, move a quantity ' +
+      'between consignments. Editing exists so none of that requires cancelling and recreating, ' +
+      'which would burn a shipment number and leave the customer looking at a cancelled ' +
+      'consignment.\n\n' +
+      'Allowed while the consignment is `draft` or `ready_to_dispatch`. Once it is `dispatched` ' +
+      'the goods have left and the record is history: `SHIPMENT_NOT_EDITABLE`.\n\n' +
+      '**Absent and null mean different things.** A field you leave out is untouched; a field you ' +
+      'send as `null` is cleared. `shipTo` is the one exception — it can be replaced but never ' +
+      'cleared, because a consignment must always have somewhere to go. An empty body is a `400`: ' +
+      'it would record an edit in which nothing changed.\n\n' +
+      '**`items` is a whole replacement, not a patch.** Send the full set of lines you want the ' +
+      'consignment to carry; anything you omit is removed from it. The allocation is then ' +
+      're-derived under the same lock V3 uses — but with **this** consignment’s own lines ' +
+      'excluded, so re-sending a quantity unchanged is a no-op rather than a request to allocate ' +
+      'it twice. You are measured against what every OTHER live consignment has taken.\n\n' +
+      'Returns the full consignment, identical to reading it back, and records an `updated` event ' +
+      'on its timeline.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(updateShipmentSchema),
+    },
+    responses: {
+      200: jsonResponse('The consignment, as edited', shipmentDetailSchema),
+      400: errorResponse('Body invalid, empty, or a line sent twice'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse(
+        'Shipment not found on this order, or a line is not on the order',
+      ),
+      409: errorResponse(
+        'Already dispatched, or the allocation exceeds what is left to ship',
       ),
       default: errorResponse('Unexpected error'),
     },

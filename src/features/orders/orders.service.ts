@@ -17,6 +17,7 @@ import type {
   OrderFulfilmentDetail,
   OrderList,
   ShipmentDetail,
+  UpdateShipmentInput,
 } from './orders.schema.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
 import { asStoredAddress, toStoredAddress } from './orders.util.js';
@@ -254,7 +255,86 @@ export const createOrdersService = (deps: {
     return getShipment(scope, orderId, id);
   };
 
-  return { listOrders, getOrder, getShipment, createShipment };
+  /**
+   * Edit a consignment that has not left yet (docs/29 V6).
+   *
+   * Why a draft needs an editing endpoint at all: it is a working document. Cancel-and-recreate
+   * looks equivalent and is not — it burns a shipment number and leaves a cancelled consignment
+   * the customer can see, for what was a typo in a date code.
+   *
+   * `items` is a whole replacement. The ceiling is re-derived under the lock with THIS
+   * consignment's own rows excluded, so re-sending the same quantity is not read as doubling it.
+   */
+  const updateShipment = async (
+    actor: OrderActor,
+    orderId: string,
+    shipmentId: string,
+    input: UpdateShipmentInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may edit a consignment');
+    }
+
+    // Proves the consignment exists AND belongs to this vendor on this order. The repository
+    // re-checks the status under its lock; this one answers the caller in context.
+    const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!existing) throw createError(404, 'Shipment not found');
+    if (existing.status !== 'draft' && existing.status !== 'ready_to_dispatch') {
+      throw createError(409, `A ${existing.status} consignment can no longer be edited`, {
+        code: 'SHIPMENT_NOT_EDITABLE',
+      });
+    }
+
+    // An empty body would write an `updated` event recording that nothing changed.
+    const touched =
+      input.items !== undefined ||
+      input.shipTo !== undefined ||
+      input.shipFrom !== undefined ||
+      input.packages !== undefined ||
+      input.note !== undefined;
+    if (!touched) throw createError(400, 'Send at least one field to update');
+
+    if (input.items) {
+      const seen = new Set<string>();
+      for (const item of input.items) {
+        if (seen.has(item.orderItemId)) {
+          throw createError(400, 'An order line appears more than once in items');
+        }
+        seen.add(item.orderItemId);
+      }
+    }
+
+    await shipmentRepo.updateShipment({
+      shipmentId,
+      orderId,
+      membershipId,
+      items: input.items?.map((item) => ({
+        orderItemId: item.orderItemId,
+        quantity: item.quantity,
+        shippedMpn: item.shippedMpn ?? null,
+        manufacturer: item.manufacturer ?? null,
+        dateCode: item.dateCode ?? null,
+        lotNumber: item.lotNumber ?? null,
+        countryOfOrigin: item.countryOfOrigin ?? null,
+        packaging: item.packaging ?? null,
+      })),
+      // `undefined` stays undefined so the repository can tell "not mentioned" from "cleared";
+      // `toStoredAddress` maps a sent address, and an explicit null clears the column.
+      shipToSnapshot:
+        input.shipTo === undefined
+          ? undefined
+          : (toStoredAddress(input.shipTo) ?? undefined),
+      shipFromSnapshot:
+        input.shipFrom === undefined ? undefined : toStoredAddress(input.shipFrom),
+      packages: input.packages === undefined ? undefined : (input.packages ?? null),
+      note: input.note === undefined ? undefined : (input.note ?? null),
+    });
+
+    return getShipment(scope, orderId, shipmentId);
+  };
+
+  return { listOrders, getOrder, getShipment, createShipment, updateShipment };
 };
 
 /**

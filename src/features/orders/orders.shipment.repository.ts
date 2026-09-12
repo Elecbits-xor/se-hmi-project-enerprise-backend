@@ -232,6 +232,165 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
 
       return shipment;
     }),
+
+  /**
+   * Edit a consignment that has not left yet (docs/29 V6).
+   *
+   * **The self-exclusion is the whole difficulty.** When `items` is replaced, this consignment's
+   * OWN rows are already part of the live allocation, so the ceiling has to be re-derived with
+   * them left out — otherwise re-sending the same quantity would be read as asking for it twice
+   * and a no-op edit would be refused. That is one extra clause on the shared predicate rather
+   * than a second predicate: `LIVE_ALLOCATION_FILTER` still decides what "live" means, and this
+   * only says "but not me".
+   *
+   * Lock order differs from `createShipment` on purpose and safely. That one takes the ORDER row
+   * first; this takes the SHIPMENT row first, because the shipment's status is what it gates on.
+   * Neither then waits on the other's first lock, so there is no cycle — and both queue on
+   * `order_items` in ascending id, which is what keeps the ceiling honest when a create and an
+   * edit race for the same line.
+   */
+  updateShipment: async (input: {
+    shipmentId: string;
+    orderId: string;
+    membershipId: string;
+    items?: NewShipmentItem[];
+    shipToSnapshot?: Record<string, unknown>;
+    shipFromSnapshot?: Record<string, unknown> | null;
+    packages?: unknown;
+    note?: string | null;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      const [shipment] = await tx.orm
+        .select({ id: shipments.id, status: shipments.status })
+        .from(shipments)
+        .where(eq(shipments.id, input.shipmentId))
+        .limit(1)
+        .for('update');
+
+      // Existence and ownership were proved by the service's scoped read; this is the status
+      // under the lock, which is the part that can have changed since.
+      if (!shipment) throw createError(404, 'Shipment not found');
+      if (shipment.status !== 'draft' && shipment.status !== 'ready_to_dispatch') {
+        throw createError(
+          409,
+          `A ${shipment.status} consignment can no longer be edited`,
+          {
+            code: 'SHIPMENT_NOT_EDITABLE',
+          },
+        );
+      }
+
+      if (input.items) {
+        const lineIds = input.items.map((item) => item.orderItemId);
+
+        const lines = await tx.orm
+          .select({
+            id: orderItems.id,
+            quantity: orderItems.quantity,
+            cancelledQuantity: orderItems.cancelledQuantity,
+          })
+          .from(orderItems)
+          .where(
+            and(eq(orderItems.orderId, input.orderId), inArray(orderItems.id, lineIds)),
+          )
+          .orderBy(asc(orderItems.id))
+          .for('update');
+
+        if (lines.length !== lineIds.length) {
+          throw createError(404, 'An order line in items is not on this order', {
+            code: 'ORDER_ITEM_NOT_FOUND',
+          });
+        }
+
+        const allocations = await tx.orm
+          .select({
+            orderItemId: shipmentItems.orderItemId,
+            allocatedQty: sql<number>`coalesce(sum(${shipmentItems.quantity}) filter (
+              where ${LIVE_ALLOCATION_FILTER}
+                and ${shipmentItems.shipmentId} <> ${input.shipmentId}), 0)::int`,
+          })
+          .from(shipmentItems)
+          .innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
+          .where(
+            and(
+              eq(shipmentItems.orderId, input.orderId),
+              inArray(shipmentItems.orderItemId, lineIds),
+            ),
+          )
+          .groupBy(shipmentItems.orderItemId);
+
+        const allocatedBy = new Map(
+          allocations.map((row) => [row.orderItemId, row.allocatedQty]),
+        );
+        const lineBy = new Map(lines.map((row) => [row.id, row]));
+
+        const over = input.items.flatMap((item) => {
+          const line = lineBy.get(item.orderItemId);
+          if (!line) return [];
+          const remaining =
+            line.quantity -
+            line.cancelledQuantity -
+            (allocatedBy.get(item.orderItemId) ?? 0);
+          return item.quantity > remaining
+            ? [{ orderItemId: item.orderItemId, requested: item.quantity, remaining }]
+            : [];
+        });
+        if (over.length > 0) {
+          throw createError(
+            409,
+            `Allocation exceeds what is left to ship on ${over.length} line${
+              over.length === 1 ? '' : 's'
+            }`,
+            { code: 'SHIPMENT_OVER_ALLOCATED', details: { lines: over } },
+          );
+        }
+
+        // Replace wholesale. Safe on a consignment that has not shipped: nothing can be pointing
+        // at these rows as a replacement target, because that pointer is only ever set against a
+        // REJECTED line, and rejection happens at inspection — three states further on.
+        await tx.orm
+          .delete(shipmentItems)
+          .where(eq(shipmentItems.shipmentId, input.shipmentId));
+        await tx.orm.insert(shipmentItems).values(
+          input.items.map((item) => ({
+            shipmentId: input.shipmentId,
+            orderId: input.orderId,
+            orderItemId: item.orderItemId,
+            quantity: item.quantity,
+            shippedMpn: item.shippedMpn,
+            manufacturer: item.manufacturer,
+            dateCode: item.dateCode,
+            lotNumber: item.lotNumber,
+            countryOfOrigin: item.countryOfOrigin,
+            packaging: item.packaging,
+          })),
+        );
+      }
+
+      // Only the keys the caller actually sent. Spreading the whole input would write `undefined`
+      // over columns nobody mentioned, turning "leave it alone" into "clear it".
+      const patch: Record<string, unknown> = { updatedAt: new Date() };
+      if (input.shipToSnapshot !== undefined) patch.shipToSnapshot = input.shipToSnapshot;
+      if (input.shipFromSnapshot !== undefined)
+        patch.shipFromSnapshot = input.shipFromSnapshot;
+      if (input.packages !== undefined) patch.packages = input.packages;
+      if (input.note !== undefined) patch.note = input.note;
+
+      await tx.orm.update(shipments).set(patch).where(eq(shipments.id, input.shipmentId));
+
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: 'updated',
+        source: 'vendor',
+        description: input.items
+          ? `Consignment updated — ${input.items.length} line${
+              input.items.length === 1 ? '' : 's'
+            } allocated`
+          : 'Consignment details updated',
+        occurredAt: new Date(),
+        actorMembershipId: input.membershipId,
+      });
+    }),
 });
 
 export type OrdersShipmentRepository = ReturnType<typeof createOrdersShipmentRepository>;
