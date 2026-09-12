@@ -1,0 +1,213 @@
+import type { OrderInstallmentRow } from '../../db/schema/index.js';
+import type {
+  OrderDetailHeaderRow,
+  OrderLineFulfilmentRow,
+  OrderShipmentRow,
+  OrderSummaryRow,
+} from './orders.repository.js';
+import type {
+  OrderFulfilmentDetail,
+  OrderInstallmentView,
+  OrderLineFulfilment,
+  OrderShipTo,
+  OrderSummary,
+  ShipmentSummary,
+} from './orders.schema.js';
+
+/**
+ * Pure row -> response mappers for the order reads. Because the return type is the `z.infer<>`
+ * DTO, a schema change fails to compile here until the mapper is updated — the response cannot
+ * silently drift from what the docs publish.
+ */
+
+/**
+ * One order list row. The repository returns the join flat (that is what a SELECT gives); the
+ * nesting into `buyerOrg` / `sellerOrg` / `shipments` happens here, so the shape the client sees
+ * is decided in one place rather than in a query.
+ */
+export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
+  id: row.id,
+  orderNumber: row.orderNumber,
+  projectId: row.projectId,
+  projectName: row.projectName,
+  buyerOrg: { id: row.buyerOrgId, name: row.buyerOrgName },
+  sellerOrg: { id: row.sellerOrgId, name: row.sellerOrgName },
+  status: row.status,
+  paymentStatus: row.paymentStatus,
+  fulfilmentStatus: row.fulfilmentStatus,
+  currency: row.currency,
+  totalAmount: row.totalAmount,
+  amountPaid: row.amountPaid,
+  lineCount: row.lineCount,
+  shipments: {
+    total: row.shipmentsTotal,
+    inTransit: row.shipmentsInTransit,
+    delivered: row.shipmentsDelivered,
+    received: row.shipmentsReceived,
+  },
+  createdAt: row.createdAt.toISOString(),
+});
+
+/**
+ * The frozen shipping address, renamed onto the published shape.
+ *
+ * What is stored is an `addresses` row copied verbatim at PO time, so its keys are the COLUMN
+ * names — `contact_name`, `company_name`, `postal_code`, `contact_phone` — not the API's `name`,
+ * `company`, `pincode`, `phone`. Renaming here rather than in SQL keeps the wire contract a
+ * decision of the DTO layer.
+ *
+ * Lenient by design: anything unrecognised becomes null, and a snapshot that is not an object at
+ * all becomes `null` entirely. One odd row must not fail the whole order read.
+ */
+export const toOrderShipTo = (snapshot: unknown): OrderShipTo | null => {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+
+  const raw = snapshot as Record<string, unknown>;
+  const str = (key: string): string | null =>
+    typeof raw[key] === 'string' && raw[key] !== '' ? (raw[key] as string) : null;
+
+  return {
+    name: str('contactName'),
+    company: str('companyName'),
+    line1: str('line1'),
+    line2: str('line2'),
+    city: str('city'),
+    state: str('state'),
+    stateCode: str('stateCode'),
+    pincode: str('postalCode'),
+    country: str('country'),
+    phone: str('contactPhone'),
+  };
+};
+
+/** One order line. `remainingQty` is arithmetic over three fields already present, so it is
+ *  computed here — where the contract defines it — rather than as a sixth SQL aggregate. */
+export const toOrderLineFulfilment = (
+  row: OrderLineFulfilmentRow,
+): OrderLineFulfilment => ({
+  orderItemId: row.orderItemId,
+  name: row.name,
+  description: row.description,
+  unit: row.unit,
+  unitAmount: row.unitAmount,
+  orderedQty: row.orderedQty,
+  cancelledQty: row.cancelledQty,
+  allocatedQty: row.allocatedQty,
+  dispatchedQty: row.dispatchedQty,
+  deliveredQty: row.deliveredQty,
+  acceptedQty: row.acceptedQty,
+  rejectedQty: row.rejectedQty,
+  // Not clamped: §5.7 guarantees this cannot go negative, so a negative value is a real breach
+  // worth seeing rather than hiding behind a Math.max.
+  remainingQty: row.orderedQty - row.cancelledQty - row.allocatedQty,
+});
+
+export const toOrderInstallmentView = (
+  row: OrderInstallmentRow,
+): OrderInstallmentView => ({
+  id: row.id,
+  sequence: row.sequence,
+  label: row.label,
+  amount: row.amount,
+  status: row.status,
+  // A `date` column: already 'YYYY-MM-DD', with no time to render.
+  dueDate: row.dueDate,
+});
+
+/** One consignment, with the order-level constants stamped on — see `OrderShipmentRow` for why
+ *  they are not re-joined per shipment. */
+export const toOrderShipmentSummary = (
+  row: OrderShipmentRow,
+  order: {
+    id: string;
+    orderNumber: string;
+    currency: string;
+    buyerOrg: { id: string; name: string };
+    sellerOrg: { id: string; name: string };
+  },
+): ShipmentSummary => ({
+  id: row.id,
+  shipmentNumber: row.shipmentNumber,
+  orderId: order.id,
+  orderNumber: order.orderNumber,
+  projectId: row.projectId,
+  buyerOrg: order.buyerOrg,
+  sellerOrg: order.sellerOrg,
+  status: row.status,
+  trackingStatus: row.trackingStatus,
+  carrier: row.carrier,
+  trackingNumber: row.trackingNumber,
+  trackingUrl: row.trackingUrl,
+  itemCount: row.itemCount,
+  totalQty: row.totalQty,
+  value: row.value,
+  currency: order.currency,
+  expectedDeliveryAt: row.expectedDeliveryAt?.toISOString() ?? null,
+  dispatchedAt: row.dispatchedAt?.toISOString() ?? null,
+  deliveredAt: row.deliveredAt?.toISOString() ?? null,
+  receivedAt: row.receivedAt?.toISOString() ?? null,
+  lastEvent: row.lastEvent
+    ? { ...row.lastEvent, occurredAt: row.lastEvent.occurredAt.toISOString() }
+    : null,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+/**
+ * The whole order detail document (docs/29 C2).
+ *
+ * The summary half is built by calling `toOrderSummary` with counts derived from the arrays this
+ * function already holds — one definition of the summary shape, so C1's counts and C2's lists can
+ * never disagree.
+ *
+ * `value` is summed from the LINES rather than queried. Σ (quantity × unit_amount) over shipment
+ * items and Σ (lineQty × line.unitAmount) over lines are the same number — a shipment item's unit
+ * amount IS its order line's frozen one — so deriving it here makes it true by construction. A
+ * client that adds up the lines cannot get a different answer than the total we send.
+ */
+export const toOrderFulfilmentDetail = (parts: {
+  header: OrderDetailHeaderRow;
+  lines: OrderLineFulfilmentRow[];
+  shipments: OrderShipmentRow[];
+  installments: OrderInstallmentRow[];
+}): OrderFulfilmentDetail => {
+  const { header, lines, shipments, installments } = parts;
+
+  const summary = toOrderSummary({
+    ...header,
+    lineCount: lines.length,
+    // Same rule as C1: a cancelled consignment released its allocation and is not in flight.
+    shipmentsTotal: shipments.filter((s) => s.status !== 'cancelled').length,
+    shipmentsInTransit: shipments.filter((s) => s.status === 'dispatched').length,
+    shipmentsDelivered: shipments.filter((s) => s.status === 'delivered').length,
+    shipmentsReceived: shipments.filter((s) => s.status === 'received').length,
+  });
+
+  const order = {
+    id: summary.id,
+    orderNumber: summary.orderNumber,
+    currency: summary.currency,
+    buyerOrg: summary.buyerOrg,
+    sellerOrg: summary.sellerOrg,
+  };
+
+  const valueOf = (qty: (line: OrderLineFulfilmentRow) => number): number =>
+    lines.reduce((total, line) => total + qty(line) * line.unitAmount, 0);
+
+  return {
+    ...summary,
+    shipTo: toOrderShipTo(header.shippingSnapshot),
+    releaseRule: header.releaseRule,
+    value: {
+      dispatched: valueOf((l) => l.dispatchedQty),
+      delivered: valueOf((l) => l.deliveredQty),
+      accepted: valueOf((l) => l.acceptedQty),
+      rejected: valueOf((l) => l.rejectedQty),
+    },
+    lines: lines.map(toOrderLineFulfilment),
+    shipmentList: shipments.map((row) => toOrderShipmentSummary(row, order)),
+    installments: installments.map(toOrderInstallmentView),
+    // A customer does not create shipments (docs/29 §12.5). V2 is where this is non-empty.
+    allowedActions: [],
+  };
+};

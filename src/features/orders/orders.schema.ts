@@ -1,0 +1,256 @@
+import {
+  INSTALLMENT_STATUSES,
+  ORDER_FULFILMENT_STATUSES,
+  ORDER_PAYMENT_STATUSES,
+  ORDER_RELEASE_RULES,
+  ORDER_STATUSES,
+  SHIPMENT_STATUSES,
+  SHIPMENT_TRACKING_STATUSES,
+} from '../../shared/constants/constants.js';
+import { z } from '../../shared/zod.js';
+
+/**
+ * Request + response schemas for the customer's order reads (docs/29 C1, C2).
+ *
+ * Both request and response are Zod so the generated docs and the TS types cannot drift from
+ * what the code actually returns.
+ */
+
+// The paging envelope every list in this codebase returns.
+const paginationShape = {
+  total: z.number().int(), // total matching the filter, across all pages
+  limit: z.number().int(),
+  offset: z.number().int(),
+};
+
+/**
+ * Query for the order list (C1).
+ *
+ * The three status filters are the three AXES an order now has (docs/28 §3.1) and they are
+ * independent: `status` is the agreement, `paymentStatus` the money, `fulfilmentStatus` the
+ * goods. "Paid but nothing shipped" is `paymentStatus=paid&fulfilmentStatus=unfulfilled`, which
+ * the single pre-split enum could not express at all.
+ *
+ * `projectId` is why there is no separate "orders on this project" endpoint — it is this list
+ * with a filter. `search` is a case-insensitive substring over the order number.
+ *
+ * `limit`/`offset` arrive as strings, so they are coerced and bounded: a caller cannot ask for
+ * everything at once.
+ */
+export const listOrdersQuerySchema = z.object({
+  status: z.enum(ORDER_STATUSES).optional(),
+  paymentStatus: z.enum(ORDER_PAYMENT_STATUSES).optional(),
+  fulfilmentStatus: z.enum(ORDER_FULFILMENT_STATUSES).optional(),
+  projectId: z.string().uuid().optional(),
+  sellerOrgId: z.string().uuid().optional(),
+  search: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
+
+const orgRefSchema = z.object({ id: z.string().uuid(), name: z.string() });
+
+/**
+ * One order as a list row — the same item shape the vendor's V1 will return, because it is the
+ * same commercial document seen from the other side.
+ *
+ * `projectName` is nullable even though every project kind stores a NOT NULL name: the `projects`
+ * supertype has no name of its own, so this is coalesced across the four detail tables, and a row
+ * whose detail is somehow missing must read as "unnamed" rather than fail the whole page.
+ *
+ * `shipments` are counts rather than rows. A list needs "3 shipments, 1 in transit" to render;
+ * the rows themselves belong to C2 and C4, and inlining them here would make one page of orders
+ * an unbounded read.
+ */
+export const orderSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    orderNumber: z.string(),
+    projectId: z.string().uuid(),
+    projectName: z.string().nullable(),
+    buyerOrg: orgRefSchema,
+    sellerOrg: orgRefSchema,
+    // The three axes (docs/28 §3.1).
+    status: z.enum(ORDER_STATUSES),
+    paymentStatus: z.enum(ORDER_PAYMENT_STATUSES),
+    fulfilmentStatus: z.enum(ORDER_FULFILMENT_STATUSES),
+    currency: z.string(),
+    totalAmount: z.number().int(), // minor units (paise)
+    amountPaid: z.number().int(),
+    lineCount: z.number().int(),
+    shipments: z.object({
+      total: z.number().int(), // every shipment that still counts — cancelled ones do not
+      inTransit: z.number().int(),
+      delivered: z.number().int(),
+      received: z.number().int(),
+    }),
+    createdAt: z.string().datetime(),
+  })
+  .openapi('OrderSummary');
+
+export type OrderSummary = z.infer<typeof orderSummarySchema>;
+
+/** A page of orders plus the paging envelope. */
+export const orderListSchema = z
+  .object({
+    orders: z.array(orderSummarySchema),
+    pagination: z.object(paginationShape),
+  })
+  .openapi('OrderList');
+
+export type OrderList = z.infer<typeof orderListSchema>;
+
+/**
+ * The order's default delivery address, frozen onto the order at checkout.
+ *
+ * NOT registered as `Address` — `billing.schema.ts` already owns that component name, and two
+ * components with one name is a silently wrong OpenAPI document.
+ *
+ * Every field is nullable, and so is the whole object. What is stored is a frozen copy of an
+ * `addresses` row, where only `line1` is NOT NULL, and `orders.shipping_snapshot` is itself a
+ * nullable jsonb. Promising a complete address would be promising something the column cannot
+ * guarantee — and a read endpoint must not 500 over one unusual snapshot.
+ */
+export const orderShipToSchema = z
+  .object({
+    name: z.string().nullable(), // the addresses row's `contact_name`
+    company: z.string().nullable(), // `company_name`
+    line1: z.string().nullable(),
+    line2: z.string().nullable(),
+    city: z.string().nullable(),
+    state: z.string().nullable(),
+    stateCode: z.string().nullable(),
+    pincode: z.string().nullable(), // `postal_code`
+    country: z.string().nullable(),
+    phone: z.string().nullable(), // `contact_phone`
+  })
+  .openapi('OrderShipTo');
+
+export type OrderShipTo = z.infer<typeof orderShipToSchema>;
+
+/**
+ * One order line with what has actually happened to it. Every quantity except `orderedQty` and
+ * `cancelledQty` is DERIVED by aggregating `shipment_items` (docs/28 §5.7, docs/29 §12.3).
+ *
+ * `remainingQty` is deliberately not clamped at zero: the §5.7 invariant guarantees it cannot go
+ * negative, so a negative value is a real breach (a replacement row whose pointer was nulled), and
+ * clamping would hide exactly the failure `ON DELETE RESTRICT` exists to prevent.
+ */
+export const orderLineFulfilmentSchema = z
+  .object({
+    orderItemId: z.string().uuid(),
+    name: z.string(),
+    description: z.string().nullable(),
+    unit: z.string().nullable(),
+    unitAmount: z.number().int(), // minor units (paise), frozen at checkout
+    orderedQty: z.number().int(),
+    cancelledQty: z.number().int(), // short-closed: agreed never to ship
+    allocatedQty: z.number().int(), // on live shipments, DRAFTS INCLUDED
+    dispatchedQty: z.number().int(),
+    deliveredQty: z.number().int(),
+    acceptedQty: z.number().int(),
+    rejectedQty: z.number().int(),
+    remainingQty: z.number().int(), // orderedQty − cancelledQty − allocatedQty
+  })
+  .openapi('OrderLineFulfilment');
+
+export type OrderLineFulfilment = z.infer<typeof orderLineFulfilmentSchema>;
+
+/** The goods, in money: each quantity above × its line's frozen `unitAmount` (docs/28 §7.1). */
+export const orderValueSummarySchema = z
+  .object({
+    dispatched: z.number().int(),
+    delivered: z.number().int(),
+    accepted: z.number().int(),
+    rejected: z.number().int(),
+  })
+  .openapi('OrderValueSummary');
+
+export type OrderValueSummary = z.infer<typeof orderValueSummarySchema>;
+
+/**
+ * One row of the customer's own payment schedule, exactly as chosen at checkout. A shipment never
+ * creates, resizes or reorders one (D11) — this is here to be read beside the goods, not joined to
+ * them.
+ */
+export const orderInstallmentViewSchema = z
+  .object({
+    id: z.string().uuid(),
+    sequence: z.number().int(),
+    label: z.string().nullable(),
+    amount: z.number().int(),
+    status: z.enum(INSTALLMENT_STATUSES),
+    // A `date` column, so this is 'YYYY-MM-DD' — never a full ISO datetime.
+    dueDate: z.string().nullable(),
+  })
+  .openapi('OrderInstallmentView');
+
+export type OrderInstallmentView = z.infer<typeof orderInstallmentViewSchema>;
+
+/**
+ * One consignment as a list row. Exported because C4 and C5 return the same component — a second
+ * `.openapi('ShipmentSummary')` declared in a future shipments feature would be a duplicate id.
+ *
+ * `currency` comes from the ORDER: `shipments` has no currency column, because a consignment is
+ * priced by the order lines it carries.
+ */
+export const shipmentSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    shipmentNumber: z.string(),
+    orderId: z.string().uuid(),
+    orderNumber: z.string(),
+    projectId: z.string().uuid(),
+    buyerOrg: orgRefSchema,
+    sellerOrg: orgRefSchema,
+    status: z.enum(SHIPMENT_STATUSES),
+    trackingStatus: z.enum(SHIPMENT_TRACKING_STATUSES),
+    carrier: z.string().nullable(),
+    trackingNumber: z.string().nullable(),
+    trackingUrl: z.string().nullable(),
+    itemCount: z.number().int(),
+    totalQty: z.number().int(),
+    value: z.number().int(), // Σ quantity × the order line's unitAmount
+    currency: z.string(),
+    expectedDeliveryAt: z.string().datetime().nullable(),
+    dispatchedAt: z.string().datetime().nullable(),
+    deliveredAt: z.string().datetime().nullable(),
+    receivedAt: z.string().datetime().nullable(),
+    // The newest event by the carrier's OWN clock (`occurredAt`), not by when we learned of it.
+    lastEvent: z
+      .object({
+        code: z.string(),
+        description: z.string(),
+        location: z.string().nullable(),
+        occurredAt: z.string().datetime(),
+      })
+      .nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('ShipmentSummary');
+
+export type ShipmentSummary = z.infer<typeof shipmentSummarySchema>;
+
+/**
+ * The order detail document (docs/29 C2) — the summary, plus everything needed to answer "where
+ * are my goods". The vendor's V2 returns this same document; only `allowedActions` differs.
+ */
+export const orderFulfilmentDetailSchema = orderSummarySchema
+  .extend({
+    shipTo: orderShipToSchema.nullable(),
+    releaseRule: z.enum(ORDER_RELEASE_RULES),
+    value: orderValueSummarySchema,
+    lines: z.array(orderLineFulfilmentSchema),
+    // Includes cancelled and returned consignments: this is the history. The `shipments` counts
+    // inherited from the summary deliberately exclude cancelled ones — those are what is in flight.
+    shipmentList: z.array(shipmentSummarySchema),
+    installments: z.array(orderInstallmentViewSchema),
+    // Always empty for the customer: a customer does not create shipments (docs/29 §12.5).
+    allowedActions: z.array(z.enum(['create_shipment'])),
+  })
+  .openapi('OrderFulfilmentDetail');
+
+export type OrderFulfilmentDetail = z.infer<typeof orderFulfilmentDetailSchema>;

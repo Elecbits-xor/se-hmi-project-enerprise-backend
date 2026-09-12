@@ -25,6 +25,7 @@ import {
   orgCreateRoutes,
   orgProfileRoutes,
 } from '../../features/organizations/index.js';
+import { ordersRoutes } from '../../features/orders/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { customerPoPiRoutes } from '../../features/po-pi/index.js';
@@ -117,6 +118,10 @@ orgScoped.use('/documents', documentsRoutes);
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
 orgScoped.use('/payments', paymentRoutes);
+// The goods view of the same orders payments creates: where each one stands, what has shipped.
+// Its own mount rather than a path under /payments, because "what did I buy and where is it"
+// outlives the checkout that produced it (docs/28).
+orgScoped.use('/orders', ordersRoutes);
 orgScoped.use('/submissions', submissionsRoutes);
 // The org profile itself (Company tab) IS the org resource, so it answers at the org
 // root: GET/PATCH /orgs/:orgId. Mounted BEFORE billing (the other root-mounted router)
