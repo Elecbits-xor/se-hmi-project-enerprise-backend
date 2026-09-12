@@ -1,10 +1,16 @@
 import createError from 'http-errors';
 import {
+  remainingQtyOf,
   toOrderFulfilmentDetail,
   toOrderSummary,
   toShipmentDetail,
 } from './orders.dto.js';
-import type { OrderScope, OrdersRepository } from './orders.repository.js';
+import type {
+  OrderDetailHeaderRow,
+  OrderLineFulfilmentRow,
+  OrderScope,
+  OrdersRepository,
+} from './orders.repository.js';
 import type {
   ListOrdersQuery,
   OrderFulfilmentDetail,
@@ -73,7 +79,13 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
       repo.listInstallments(orderId),
     ]);
 
-    return toOrderFulfilmentDetail({ header, lines, shipments, installments });
+    return toOrderFulfilmentDetail({
+      header,
+      lines,
+      shipments,
+      installments,
+      allowedActions: orderActions(scope, header, lines),
+    });
   };
 
   /**
@@ -131,6 +143,33 @@ export const createOrdersService = (deps: { repo: OrdersRepository }) => {
   };
 
   return { listOrders, getOrder, getShipment };
+};
+
+/**
+ * What the caller may do to the ORDER itself. Only one action exists: the vendor creating the next
+ * consignment (V3).
+ *
+ * Gated on there being something to create, not merely on who is asking. The published example
+ * shows `["create_shipment"]` unconditionally, but an order with every unit already allocated —
+ * or one that is closed, cancelled or expired — would then advertise a button V3 refuses with
+ * `SHIPMENT_OVER_ALLOCATED` or `ORDER_NOT_OPEN`. The point of sending actions from the server is
+ * that the client does not re-derive the state machine, so offering an impossible one defeats it.
+ *
+ * `remainingQtyOf` is shared with the response field rather than restated here: the button and the
+ * number behind it must never disagree.
+ *
+ * A held order (`held_at`) still allows this — a hold refuses DISPATCH, not planning (docs/28 §3.3).
+ */
+const orderActions = (
+  scope: OrderScope,
+  header: OrderDetailHeaderRow,
+  lines: OrderLineFulfilmentRow[],
+): OrderFulfilmentDetail['allowedActions'] => {
+  // A customer never creates shipments (docs/29 §12.5).
+  if (scope.side !== 'seller') return [];
+  // draft is not yet payable; closed / cancelled / expired are over.
+  if (header.status !== 'open') return [];
+  return lines.some((line) => remainingQtyOf(line) > 0) ? ['create_shipment'] : [];
 };
 
 /**

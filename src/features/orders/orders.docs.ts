@@ -98,6 +98,42 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'get',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}',
+    tags: ['Orders'],
+    summary:
+      'One order to fulfil: what is left to allocate per line, shipments, schedule',
+    description:
+      'The screen a consignment is planned from. **The same document the customer reads** — the ' +
+      'per-line quantities, the consignments and the payment schedule are identical from both ' +
+      'ends — differing only in `allowedActions`.\n\n' +
+      '`remainingQty` per line is the number that matters here: `orderedQty − cancelledQty − ' +
+      'allocatedQty`, and exactly what a new consignment may draw down. **Drafts already count ' +
+      'against it**, so two people planning at the same time cannot both be told the same units ' +
+      'are free.\n\n' +
+      '**`allowedActions` is gated, not constant.** It contains `create_shipment` only while the ' +
+      'order is `open` AND at least one line still has `remainingQty > 0`. An order fully ' +
+      'allocated, closed, cancelled or expired returns `[]` — rather than advertising an action ' +
+      'that would be refused with `ORDER_NOT_OPEN` or `SHIPMENT_OVER_ALLOCATED`. A held order ' +
+      'still allows it: a hold refuses dispatch, not planning.\n\n' +
+      'An order sold by another vendor returns **404**, not 403 — this tree matches on the ' +
+      "order's seller, and the endpoint does not confirm that a row it will not return exists.",
+    security: [{ bearerAuth: [] }],
+    request: { params: orderParam },
+    responses: {
+      200: jsonResponse(
+        'The order with its fulfilment detail',
+        orderFulfilmentDetailSchema,
+      ),
+      400: errorResponse('Invalid order id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization'),
+      404: errorResponse('Order not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/customer/orgs/{orgId}/orders/{orderId}',
     tags: ['Orders'],
     summary:

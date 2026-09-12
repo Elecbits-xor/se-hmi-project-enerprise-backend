@@ -88,6 +88,19 @@ export const toAddressSnapshot = (snapshot: unknown): AddressSnapshot | null => 
   };
 };
 
+/**
+ * What is still free to allocate on a line: `orderedQty − cancelledQty − allocatedQty`.
+ *
+ * Exported because two places need the same answer — the response field below, and the service
+ * deciding whether the vendor may still create a shipment. A second copy of this subtraction is
+ * how a screen ends up offering a button the write path refuses.
+ *
+ * Not clamped at zero: §5.7 guarantees it cannot go negative, so a negative value is a real
+ * invariant breach worth surfacing rather than hiding.
+ */
+export const remainingQtyOf = (row: OrderLineFulfilmentRow): number =>
+  row.orderedQty - row.cancelledQty - row.allocatedQty;
+
 /** One order line. `remainingQty` is arithmetic over three fields already present, so it is
  *  computed here — where the contract defines it — rather than as a sixth SQL aggregate. */
 export const toOrderLineFulfilment = (
@@ -105,9 +118,7 @@ export const toOrderLineFulfilment = (
   deliveredQty: row.deliveredQty,
   acceptedQty: row.acceptedQty,
   rejectedQty: row.rejectedQty,
-  // Not clamped: §5.7 guarantees this cannot go negative, so a negative value is a real breach
-  // worth seeing rather than hiding behind a Math.max.
-  remainingQty: row.orderedQty - row.cancelledQty - row.allocatedQty,
+  remainingQty: remainingQtyOf(row),
 });
 
 export const toOrderInstallmentView = (
@@ -188,8 +199,9 @@ export const toOrderFulfilmentDetail = (parts: {
   lines: OrderLineFulfilmentRow[];
   shipments: OrderShipmentRow[];
   installments: OrderInstallmentRow[];
+  allowedActions: OrderFulfilmentDetail['allowedActions'];
 }): OrderFulfilmentDetail => {
-  const { header, lines, shipments, installments } = parts;
+  const { header, lines, shipments, installments, allowedActions } = parts;
 
   const summary = toOrderSummary({
     ...header,
@@ -225,8 +237,9 @@ export const toOrderFulfilmentDetail = (parts: {
     lines: lines.map(toOrderLineFulfilment),
     shipmentList: shipments.map((row) => toOrderShipmentSummary(row, order)),
     installments: installments.map(toOrderInstallmentView),
-    // A customer does not create shipments (docs/29 §12.5). V2 is where this is non-empty.
-    allowedActions: [],
+    // Decided by the service, which knows which side is asking and whether anything is left to
+    // allocate — see `orderActions`.
+    allowedActions,
   };
 };
 

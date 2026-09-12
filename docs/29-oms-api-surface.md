@@ -253,7 +253,20 @@ so the same row can never surface on both.
 
 #### V2 `GET /orders/{orderId}` → `OrderFulfilmentDetail`
 
+> **Built.** Byte-identical to C2 apart from `allowedActions` — verified against both live orders,
+> where the two sides returned the same document character for character.
+
 The screen a vendor plans shipments from: `remainingQty` is what V3 may still allocate.
+
+**`allowedActions` is gated, and the example below is the unconditional case.** The implementation
+returns `["create_shipment"]` only while the order is `open` **and** some line still has
+`remainingQty > 0`; otherwise `[]`. The published example happens to satisfy both (the order is
+`open`, with 400 and 2000 remaining on two lines), so it reads the same — but an order whose every
+unit is allocated returns `[]` rather than advertising an action V3 would refuse with
+`SHIPMENT_OVER_ALLOCATED`. Sending actions from the server is only useful if they are actions the
+server will actually accept.
+
+A held order still offers it: a hold refuses **dispatch**, not planning (docs/28 §3.3).
 
 ```json
 {

@@ -9,7 +9,8 @@ import { listOrdersQuerySchema } from './orders.schema.js';
  * Order routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/orders.
  * The mirror of orders.routes.ts, driving the same controller:
  *
- *   GET /   the orders this org must fulfil, with payment and fulfilment status  (docs/29 V1)
+ *   GET /            the orders this org must fulfil, with payment and fulfilment status (V1)
+ *   GET /:orderId    one order: what is left to allocate per line, shipments, schedule  (V2)
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
  * the tree a router is mounted under is what decides the side it acts on, so the file that
@@ -36,3 +37,6 @@ vendorOrdersRoutes.get(
   validateQuery(listOrdersQuerySchema),
   ordersController.listOrders,
 );
+// The same document the customer reads, differing only in `allowedActions` — the screen a vendor
+// plans a consignment from, since `remainingQty` per line is what V3 may still allocate.
+vendorOrdersRoutes.get('/:orderId', ordersController.getOrder);
