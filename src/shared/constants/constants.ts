@@ -517,17 +517,58 @@ export const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
-// An order's lifecycle. amount_paid drives partially_paid -> paid; fulfilment -> fulfilled.
+// An order's LIFECYCLE: is this agreement still running? Money and goods are separate axes
+// below — one enum could not say "fully paid, half shipped" (docs/28 §3.1).
+//
+// `awaiting_payment`, `partially_paid`, `paid` and `fulfilled` were the money and goods values
+// this used to carry. They are GONE, not deprecated: Postgres has no DROP VALUE, so the migration
+// recreates the type — column to text, rows mapped to `open`, type dropped and rebuilt with these
+// five, cast back — which is also why the partial unique index over `status` is dropped and
+// restored around it. The alternative was leaving four values nothing writes, and a narrowed
+// second list for code to remember to use instead; a type that cannot express a dead state is
+// worth one careful migration.
 export const ORDER_STATUSES = [
-  'draft',
-  'awaiting_payment',
-  'partially_paid',
-  'paid',
-  'fulfilled',
+  'draft', // checkout has not completed; nothing is payable
+  'open', // live: payable, and goods may be allocated
+  'closed', // paid AND received, or short-closed (docs/28 §13.0 I/J)
   'cancelled',
   'expired',
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+// The MONEY axis, driven by `amount_paid` against the installment schedule.
+export const ORDER_PAYMENT_STATUSES = ['unpaid', 'partially_paid', 'paid'] as const;
+export type OrderPaymentStatus = (typeof ORDER_PAYMENT_STATUSES)[number];
+
+// The GOODS axis, recomputed from the shipments of an order after every transition. `received`
+// is inspection, not delivery — closing depends on it (docs/28 §13.0 I).
+export const ORDER_FULFILMENT_STATUSES = [
+  'unfulfilled',
+  'partially_dispatched',
+  'dispatched',
+  'partially_delivered',
+  'delivered',
+  'partially_received',
+  'received',
+] as const;
+export type OrderFulfilmentStatus = (typeof ORDER_FULFILMENT_STATUSES)[number];
+
+// WHEN goods may leave, relative to money — frozen on the order at checkout (docs/28 D3).
+// `on_delivery`: never blocked, the two schedules run independently (D11). `before_dispatch`:
+// the coverage gate in §7.1 refuses a dispatch whose value `amount_paid` does not yet cover.
+// Compared by VALUE, never by `payment_status` — `partially_paid` is true after ₹1 and after 90%.
+export const ORDER_RELEASE_RULES = ['on_delivery', 'before_dispatch'] as const;
+export type OrderReleaseRule = (typeof ORDER_RELEASE_RULES)[number];
+
+// v1 default (D3): `before_dispatch` waits for a commercial term the vendor profile does not
+// carry — it has only `paymentAdvancePct` / `paymentAfterDeliveryPct`, neither of which says
+// "this consignment may not leave until it is paid for".
+export const DEFAULT_ORDER_RELEASE_RULE: OrderReleaseRule = 'on_delivery';
+
+// Why an order closed (docs/28 §13.0 J). `short_closed` is the interesting one: quantity was
+// abandoned rather than delivered, so it explains why Σ shipped < Σ ordered on a closed order.
+export const ORDER_CLOSED_REASONS = ['completed', 'short_closed', 'superseded'] as const;
+export type OrderClosedReason = (typeof ORDER_CLOSED_REASONS)[number];
 
 // An installment (the payable portion) lifecycle.
 export const INSTALLMENT_STATUSES = [
@@ -588,6 +629,66 @@ export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
 export const RECEIPT_TYPES = ['payment_receipt'] as const;
 export type ReceiptType = (typeof RECEIPT_TYPES)[number];
 
+// --- Dispatch (docs/28) ------------
+
+// A consignment's LIFECYCLE — who may act on it next. `received` is the customer's
+// inspection, and the terminal state a completed order is closed from; `returned` is a
+// consignment that came back undelivered, whose quantity goes back to what is left to ship.
+export const SHIPMENT_STATUSES = [
+  'draft',
+  'ready_to_dispatch',
+  'dispatched',
+  'delivered',
+  'received',
+  'returned',
+  'cancelled',
+] as const;
+export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
+
+// Where the box is, per the carrier — NOT the lifecycle above. A dispatched shipment moves
+// through these on its own while `status` stays `dispatched`, so "where is it" and "who may
+// act" never have to be answered by one column. Every provider's own vocabulary is mapped
+// onto this list before an event is stored, so the frontend learns one set however many
+// carriers are integrated.
+export const SHIPMENT_TRACKING_STATUSES = [
+  'not_dispatched',
+  'picked_up',
+  'in_transit',
+  'out_for_delivery',
+  'delivery_attempted',
+  'delayed',
+  'exception', // damaged, lost, held at customs — needs a human either side
+  'delivered',
+  'returned_to_origin',
+] as const;
+export type ShipmentTrackingStatus = (typeof SHIPMENT_TRACKING_STATUSES)[number];
+
+// Who reported an event. `carrier` rows are the ones carrying a provider event id, which is
+// what makes a redelivered webhook or an overlapping poll a no-op.
+export const SHIPMENT_EVENT_SOURCES = [
+  'vendor',
+  'carrier',
+  'customer',
+  'platform',
+] as const;
+export type ShipmentEventSource = (typeof SHIPMENT_EVENT_SOURCES)[number];
+
+// `SHIPMENT_DOCUMENT_KINDS` (packing_list, e_way_bill, tax_invoice, certificate_of_conformance,
+// test_report, proof_of_delivery, other) lands with the `shipment_documents` table in the next
+// phase — docs/28 D15.
+
+// What became of a rejected quantity (docs/28 D9). v1 re-ships, so a rejection sits at
+// `pending_replacement` until the replacement consignment is received (`replaced`).
+// `pending_credit` is where a quantity the vendor cannot re-ship waits for refunds and credit
+// notes to exist; `written_off` is the customer letting it go.
+export const SHIPMENT_ITEM_RESOLUTIONS = [
+  'pending_replacement',
+  'replaced',
+  'pending_credit',
+  'written_off',
+] as const;
+export type ShipmentItemResolution = (typeof SHIPMENT_ITEM_RESOLUTIONS)[number];
+
 // --- PAYMENTS PHASE 2 (invoices / refunds) — re-enable later ---
 // Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
 // (post-payment). Both are rows in the invoices table.
@@ -614,6 +715,7 @@ export type AddressType = (typeof ADDRESS_TYPES)[number];
 export const NUMBER_SEQUENCE_KINDS = [
   'order',
   'receipt', // one per captured payment (settled installment)
+  'shipment', // one per consignment — SHP/2026-27/0045
   // --- PAYMENTS PHASE 2 (re-enable later) ---
   // 'proforma', // the PI
   // 'invoice', // the GST tax invoice

@@ -200,7 +200,9 @@ const applyCaptured = async (
   });
   await orderRepo.updateOrder(order.id, {
     amountPaid: decision.amountPaid,
-    status: decision.orderStatus,
+    // Money only. The lifecycle stays `open`: paying the last installment no longer ends the
+    // order, because closing now depends on the goods being received (docs/28 §13.0 I).
+    paymentStatus: decision.orderPaymentStatus,
   });
 
   // Payment receipt — one per captured payment, minted in the SAME tx so it commits with the

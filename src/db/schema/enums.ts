@@ -18,6 +18,10 @@ import {
   ORG_INVITE_STATUSES,
   OFFER_REASONS,
   OFFER_SOURCES,
+  ORDER_CLOSED_REASONS,
+  ORDER_FULFILMENT_STATUSES,
+  ORDER_PAYMENT_STATUSES,
+  ORDER_RELEASE_RULES,
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
@@ -30,6 +34,10 @@ import {
   RFQ_RECIPIENT_STATUSES,
   ROLES,
   SERVICE_TYPES,
+  SHIPMENT_EVENT_SOURCES,
+  SHIPMENT_ITEM_RESOLUTIONS,
+  SHIPMENT_STATUSES,
+  SHIPMENT_TRACKING_STATUSES,
   SUBMISSION_KINDS,
   SUBMISSION_STATUSES,
 } from '../../shared/constants/constants.js';
@@ -67,6 +75,17 @@ export const boxBuildLineKind = pgEnum('box_build_line_kind', BOX_BUILD_LINE_KIN
 export const paymentProvider = pgEnum('payment_provider', PAYMENT_PROVIDERS);
 export const paymentStatus = pgEnum('payment_status', PAYMENT_STATUSES);
 export const orderStatus = pgEnum('order_status', ORDER_STATUSES);
+// The two axes split out of `order_status` (docs/28 §3.1). Separate types, not a rewrite of
+// `order_status`: Postgres cannot remove the money values already in that type, so the honest
+// move is to stop writing them and let each axis own its own enum.
+export const orderPaymentStatus = pgEnum('order_payment_status', ORDER_PAYMENT_STATUSES);
+export const orderFulfilmentStatus = pgEnum(
+  'order_fulfilment_status',
+  ORDER_FULFILMENT_STATUSES,
+);
+// When goods may leave relative to money (D3) and why an order ended (§13.0 J).
+export const orderReleaseRule = pgEnum('order_release_rule', ORDER_RELEASE_RULES);
+export const orderClosedReason = pgEnum('order_closed_reason', ORDER_CLOSED_REASONS);
 export const installmentStatus = pgEnum('installment_status', INSTALLMENT_STATUSES);
 export const installmentKind = pgEnum('installment_kind', INSTALLMENT_KINDS);
 export const lineType = pgEnum('line_type', LINE_TYPES);
@@ -87,6 +106,31 @@ export const numberSequenceKind = pgEnum('number_sequence_kind', NUMBER_SEQUENCE
 export const componentPackaging = pgEnum(
   'component_packaging',
   COMPONENT_PACKAGING_TYPES,
+);
+
+// --- Dispatch ---
+// The consignment's lifecycle: who may act next. Real enums, both of them — a shipment is a
+// state machine the code branches on at every transition.
+export const shipmentStatus = pgEnum('shipment_status', SHIPMENT_STATUSES);
+// Where the box is, as the carrier last reported. Separate from the lifecycle because it moves
+// on its own while `status` sits at `dispatched`; every provider's vocabulary is normalised
+// onto this one before it is stored.
+export const shipmentTrackingStatus = pgEnum(
+  'shipment_tracking_status',
+  SHIPMENT_TRACKING_STATUSES,
+);
+export const shipmentEventSource = pgEnum(
+  'shipment_event_source',
+  SHIPMENT_EVENT_SOURCES,
+);
+// `shipment_document_kind` lands with the `shipment_documents` table in the next phase
+// (docs/28 D15) — no enum is created until something stores it.
+
+// What became of a rejected quantity (docs/28 D9). Closed on purpose: each value decides
+// whether money still has to move, so an unrecognised one would be a liability nobody tracks.
+export const shipmentItemResolution = pgEnum(
+  'shipment_item_resolution',
+  SHIPMENT_ITEM_RESOLUTIONS,
 );
 
 // --- Submissions (consult / feedback) ---

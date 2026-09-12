@@ -13,11 +13,18 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { DEFAULT_PAYMENT_CURRENCY } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_ORDER_RELEASE_RULE,
+  DEFAULT_PAYMENT_CURRENCY,
+} from '../../shared/constants/constants.js';
 import {
   installmentKind,
   installmentStatus,
   lineType,
+  orderClosedReason,
+  orderFulfilmentStatus,
+  orderPaymentStatus,
+  orderReleaseRule,
   orderStatus,
   serviceType,
 } from './enums.js';
@@ -65,7 +72,38 @@ export const orders = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'restrict' }),
     orderNumber: text('order_number').notNull().unique(), // from number_sequences (kind=order)
+    // THREE axes, because an order answers three separate questions and only the first can end
+    // it (docs/28 §3.3). `status` is the lifecycle, and the `order_status` type now holds those
+    // five values ONLY — the money values it used to carry were removed by rebuilding the type,
+    // so "fully paid" is no longer expressible here. It is a state of the money, below.
     status: orderStatus('status').notNull().default('draft'),
+    // Money and goods, each recomputed from its own source: `payment_status` from `amount_paid`
+    // against the installment schedule, `fulfilment_status` from the order's shipments after
+    // every transition. They move independently — "fully paid, half shipped" is routine, and is
+    // exactly what the old single enum could not say.
+    paymentStatus: orderPaymentStatus('payment_status').notNull().default('unpaid'),
+    fulfilmentStatus: orderFulfilmentStatus('fulfilment_status')
+      .notNull()
+      .default('unfulfilled'),
+
+    // Whether goods may leave before the money covering them has arrived (docs/28 D3). Frozen
+    // here at checkout rather than read from the vendor live, so a later change to the vendor's
+    // terms cannot retroactively block a dispatch on an order already agreed.
+    releaseRule: orderReleaseRule('release_rule')
+      .notNull()
+      .default(DEFAULT_ORDER_RELEASE_RULE),
+
+    // Why the order ended. NULL while it is still running; set in the same transaction as
+    // `status = 'closed'`, and the only thing that explains a closed order whose shipped
+    // quantity is less than what was ordered (`short_closed`, docs/28 §13.0 J).
+    closedReason: orderClosedReason('closed_reason'),
+
+    // A live order parked without ending it — a payment dispute, a spec change mid-flight. Held
+    // is not a lifecycle value: the order is still `open`, it simply refuses new dispatches, so
+    // nothing about the §5.7 allocation or the installment schedule has to unwind.
+    heldAt: timestamp('held_at', { withTimezone: true }),
+    holdReason: text('hold_reason'),
+
     currency: char('currency', { length: 3 }).notNull().default(DEFAULT_PAYMENT_CURRENCY),
     subtotalAmount: bigint('subtotal_amount', { mode: 'number' }).notNull(), // Σ taxable lines
     discountAmount: bigint('discount_amount', { mode: 'number' }).notNull().default(0),
@@ -106,6 +144,11 @@ export const orders = pgTable(
     uniqueIndex('uq_active_order_per_project_seller')
       .on(t.projectId, t.sellerOrgId)
       .where(sql`${t.status} not in ('cancelled', 'expired')`),
+    // Redundant as a key — `id` is unique on its own — and that is the point: `shipments`
+    // copies the buyer and the seller for its two inboxes, and points a COMPOSITE FK at this
+    // triple so neither copy can name an org this order does not have. Mirrors
+    // `uq_documents_id_org` and `uq_projects_id_org`.
+    unique('uq_orders_id_org_seller').on(t.id, t.orgId, t.sellerOrgId),
   ],
 );
 
@@ -159,6 +202,14 @@ export const orderItems = pgTable(
     description: text('description'), // extra detail under the name
     taxCode: text('tax_code'), // HSN / SAC / other jurisdiction code
     quantity: integer('quantity').notNull(), // lump-sum job = 1
+    // Quantity short-closed: agreed to never ship, rather than still owed. It sits in the §5.7
+    // ceiling beside the allocations (Σ allocated + cancelled ≤ quantity), which is what lets an
+    // order close while Σ shipped < Σ ordered without the arithmetic looking wrong.
+    cancelledQuantity: integer('cancelled_quantity').notNull().default(0),
+    // No `shippable` flag here on purpose (docs/28 D16). Every line an order carries today is
+    // goods — one per service, N for component sourcing — so a goods/money boolean would be a
+    // column that is always true. It arrives with the first line that is billed but never
+    // dispatched (freight, tooling, a testing fee), not before.
     unit: text('unit'), // unit of measure — pcs, kg, hours…
     unitAmount: bigint('unit_amount', { mode: 'number' }).notNull(), // frozen
     grossAmount: bigint('gross_amount', { mode: 'number' }).notNull(), // qty × unit, pre-discount
@@ -171,7 +222,12 @@ export const orderItems = pgTable(
     metadata: jsonb('metadata'), // frozen per-service snapshot (CS: source, basis, supplier)
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_order_items_order').on(t.orderId)],
+  (t) => [
+    index('idx_order_items_order').on(t.orderId),
+    // What `shipment_items` points its composite FK at, so an allocation cannot name a line
+    // belonging to a different order than the shipment it sits on.
+    unique('uq_order_items_id_order').on(t.id, t.orderId),
+  ],
 );
 
 export type OrderRow = typeof orders.$inferSelect;

@@ -199,12 +199,22 @@ export const createOrderRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** Unpaid orders past their expiry — the reconciliation sweep marks these `expired`. */
+  /** Unpaid orders past their expiry — the reconciliation sweep marks these `expired`.
+   *
+   *  `open` + `unpaid` is exactly what the single `awaiting_payment` used to mean: live, with
+   *  nothing captured yet. An order with even one installment settled is `partially_paid` and so
+   *  is never swept, which is the behaviour this replaces, not a change to it (docs/28 §3.1). */
   findExpirableOrders: async (now: Date, limit = 100): Promise<OrderRow[]> =>
     db.orm
       .select()
       .from(orders)
-      .where(and(eq(orders.status, 'awaiting_payment'), lt(orders.expiresAt, now)))
+      .where(
+        and(
+          eq(orders.status, 'open'),
+          eq(orders.paymentStatus, 'unpaid'),
+          lt(orders.expiresAt, now),
+        ),
+      )
       .limit(limit),
 
   /** The order plus its items and installments (installments in sequence order). */
