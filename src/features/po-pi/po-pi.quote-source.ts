@@ -1,9 +1,10 @@
-import type { DbClient } from "../../db/client.js";
-import type { ProjectType } from "../../shared/constants/constants.js";
-import { createAssemblyQuotesRepository } from "../assembly/assembly.quotes.repository.js";
-import { createQuoteRepository as createCsQuoteRepository } from "../component-sourcing/component-sourcing.quote.repository.js";
-import { createFabQuoteRepository } from "../fab/fab.quote.repository.js";
-import type { AcceptedQuoteView } from "./po-pi.schema.js";
+import type { DbClient } from '../../db/client.js';
+import type { ProjectType } from '../../shared/constants/constants.js';
+import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
+import { createBoxBuildQuotesRepository } from '../boxbuild/boxbuild.quotes.repository.js';
+import { createQuoteRepository as createCsQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
+import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
+import type { AcceptedQuoteView } from './po-pi.schema.js';
 
 /**
  * Resolving a project's ACCEPTED offer is the one kind-specific thing the PO/PI flow needs, so it
@@ -38,21 +39,21 @@ export interface AcceptedQuoteResolver {
   ) => Promise<AcceptedQuoteView | null>;
 }
 
-/** The common offer fields both quote kinds expose — mapped to the shared view. */
+/** The common offer fields quote kinds expose — mapped to the shared view. */
 const toView = (offer: {
   id: string;
   quotedByOrgId: string;
   currency: string;
   subtotalAmount: string;
   totalAmount: string;
-  costBreakdown: unknown;
+  costBreakdown?: unknown;
 }): AcceptedQuoteView => ({
   offerId: offer.id,
   vendorOrgId: offer.quotedByOrgId,
   currency: offer.currency,
   subtotalAmount: Number(offer.subtotalAmount),
   totalAmount: Number(offer.totalAmount),
-  costBreakdown: offer.costBreakdown,
+  costBreakdown: offer.costBreakdown ?? null,
 });
 
 /** Both single-acceptance kinds answer identically off their one accepted offer: it counts only
@@ -79,11 +80,7 @@ const RESOLVER_FACTORIES: {
     const repo = createCsQuoteRepository(db);
     return {
       forVendor: async (orgId, projectId, vendorOrgId) => {
-        const rows = await repo.findAcceptedTotalForVendor(
-          orgId,
-          projectId,
-          vendorOrgId,
-        );
+        const rows = await repo.findAcceptedTotalForVendor(orgId, projectId, vendorOrgId);
 
         // Empty = nothing accepted. More than one row = a mixed-currency acceptance, refused
         // rather than converted: a PO is a signed commitment, so an absent total the customer
@@ -119,7 +116,34 @@ const RESOLVER_FACTORIES: {
     singleAcceptance((orgId, projectId) =>
       createFabQuoteRepository(db).findAcceptedOffer(orgId, projectId),
     ),
-  boxbuild: null,
+  boxbuild: (db) => {
+    const repo = createBoxBuildQuotesRepository(db);
+    return {
+      forVendor: async (orgId, projectId, vendorOrgId) => {
+        const offer = await repo.findAcceptedOffer(orgId, projectId);
+        if (!offer || offer.quotedByOrgId !== vendorOrgId) return null;
+        const lines = await repo.listLinesByOfferIds([offer.id]);
+        const costBreakdown = lines.map((l) => ({
+          unitType: l.lineKind,
+          label: l.lineKind
+            .split('_')
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(' '),
+          quantity: 1,
+          unitCost: Number(l.totalAmount),
+          amortization: false,
+        }));
+        return {
+          offerId: offer.id,
+          vendorOrgId: offer.quotedByOrgId,
+          currency: offer.currency,
+          subtotalAmount: Number(offer.subtotalAmount),
+          totalAmount: Number(offer.totalAmount),
+          costBreakdown,
+        };
+      },
+    };
+  },
 };
 
 /** Instantiate the per-kind accepted-offer resolvers with the request-scoped db. `null` marks a

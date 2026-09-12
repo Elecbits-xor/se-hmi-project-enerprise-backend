@@ -644,6 +644,34 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
     return rows[0];
   },
 
+  /** The offer the customer has ACCEPTED for this project (customer-scoped), resolved through
+   *  the quote sheet's `accepted_org_selection_id` -> selection -> offer. Undefined when nothing
+   *  is accepted. */
+  findAcceptedOffer: async (
+    customerOrgId: string,
+    projectId: string,
+  ): Promise<BoxBuildQuoteOfferRow | undefined> => {
+    const rows = await db.orm
+      .select(getTableColumns(boxbuildQuoteOffers))
+      .from(boxbuildQuotes)
+      .innerJoin(
+        boxbuildQuoteOrgSelections,
+        eq(boxbuildQuoteOrgSelections.id, boxbuildQuotes.acceptedOrgSelectionId),
+      )
+      .innerJoin(
+        boxbuildQuoteOffers,
+        eq(boxbuildQuoteOffers.id, boxbuildQuoteOrgSelections.selectedOfferId),
+      )
+      .where(
+        and(
+          eq(boxbuildQuotes.projectId, projectId),
+          eq(boxbuildQuotes.orgId, customerOrgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
   /**
    * Accept one vendor org's forward — point the sheet's `accepted_org_selection_id` at it — or
    * clear the accept with null.

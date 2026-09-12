@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
+  boxbuildProjects,
   csProjects,
   fabProjects,
   memberships,
@@ -103,10 +104,10 @@ const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
 /** Coalesced project name across the detail tables (exactly one is non-null per project). */
-const projectName = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`;
+const projectName = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
 const projectDescription = sql<
   string | null
->`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description})`;
+>`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
 
 export const createPoPiRepository = (db: DbClient) => ({
   /** The agreement for a (project, vendor) pair, if any. */
@@ -486,6 +487,7 @@ const listAgreements = async (
       .leftJoin(csProjects, eq(csProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
       .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+      .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
       .innerJoin(customerOrg, eq(customerOrg.id, poPiAgreements.customerOrgId))
       .innerJoin(vendorOrg, eq(vendorOrg.id, poPiAgreements.vendorOrgId))
       .where(scope)
@@ -499,6 +501,7 @@ const listAgreements = async (
       .leftJoin(csProjects, eq(csProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
       .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+      .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
       .where(scope),
   ]);
   return { rows: rows as PoPiListRow[], total };
