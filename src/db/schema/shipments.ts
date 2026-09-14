@@ -192,6 +192,17 @@ export const shipments = pgTable(
       foreignColumns: [orders.id, orders.orgId, orders.sellerOrgId],
       name: 'shipments_order_fk',
     }).onDelete('restrict'),
+    // Redundant as a key — `id` is unique alone — and that is the point: `inwards` keeps its
+    // own copy of the receiving org and the sending vendor and points a COMPOSITE FK at this
+    // triple, so a receipt cannot claim a buyer or a seller its consignment does not have.
+    // Same trick as `uq_order_items_id_order` and `uq_inventory_items_id_org`.
+    unique('uq_shipments_id_org_seller').on(t.id, t.orgId, t.sellerOrgId),
+    // Same reason, second pair: `inwards` also copies `order_id`, so it needs a target proving
+    // the receipt's order is the one its consignment actually shipped against. Kept as its own
+    // key rather than widening the triple above, because a composite FK stops being checked the
+    // moment ANY of its columns is null — two narrow FKs each keep working when the other's
+    // columns are missing, where one wide FK would silently lapse entirely.
+    unique('uq_shipments_id_order').on(t.id, t.orderId),
     index('idx_shipments_order').on(t.orderId),
     index('idx_shipments_project').on(t.projectId),
     // The vendor's dispatch inbox: "what do I still have to send", newest first.

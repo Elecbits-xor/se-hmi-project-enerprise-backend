@@ -16,6 +16,7 @@ export * from './gerber.js';
 export * from './hsn.js';
 export * from './identity.js';
 export * from './inventory.js';
+export * from './inward.js';
 export * from './invitations.js';
 export * from './invoices.js';
 export * from './orders.js';

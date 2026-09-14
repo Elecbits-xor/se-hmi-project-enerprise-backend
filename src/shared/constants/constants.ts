@@ -689,6 +689,62 @@ export const SHIPMENT_ITEM_RESOLUTIONS = [
 ] as const;
 export type ShipmentItemResolution = (typeof SHIPMENT_ITEM_RESOLUTIONS)[number];
 
+// --- Inward (receiving) ---
+
+/**
+ * A receipt's lifecycle at the receiving dock — the mirror of SHIPMENT_STATUSES, seen from
+ * the other end of the same truck.
+ *
+ * `expected` is created the moment the vendor dispatches, so the gate has something to
+ * search for before anything arrives. `in_progress` is gate entry done: the DC matched and
+ * the material now sits in the IQC quarantine area, which is NOT store stock. `verified`
+ * means documents, per-line identity and quantities are all checked and a GRN can be cut;
+ * `completed` means it was. A real enum, not text: this is a state machine the service
+ * branches on, and each transition is a different permission.
+ */
+export const INWARD_STATUSES = [
+  'expected',
+  'in_progress',
+  'verified',
+  'completed',
+  'cancelled',
+] as const;
+export type InwardStatus = (typeof INWARD_STATUSES)[number];
+
+export const DEFAULT_INWARD_STATUS: InwardStatus = 'expected';
+
+/**
+ * How the receipt came to exist. `dispatch` is the ordinary path — the vendor marked a
+ * consignment dispatched and the backend created the expected receipt from it. `manual` is
+ * the escape hatch for a truck that turns up with no dispatch record behind it, because the
+ * gate must never be blocked by the vendor's data entry.
+ *
+ * Worth its own column rather than being inferred from a null `shipment_id`: a manual receipt
+ * can be linked to its consignment afterwards, and the fact that it was UNPLANNED still has
+ * to survive that link — it is what the receiving-discipline report counts.
+ */
+export const INWARD_SOURCES = ['dispatch', 'manual'] as const;
+export type InwardSource = (typeof INWARD_SOURCES)[number];
+
+export const DEFAULT_INWARD_SOURCE: InwardSource = 'dispatch';
+
+/**
+ * WHOSE material this is — and therefore what may happen to it after IQC.
+ *
+ * `purchase` is material we bought: it passes inspection and becomes our stock. `free_issue` is
+ * the customer's own material sent in for us to build with (the hybrid arm of box-build
+ * component sourcing) — it is inspected identically but it is NOT ours, so it must never reach
+ * `inventory_items`, or the vendor face would start quoting parts the org does not own.
+ *
+ * A closed enum precisely because it decides that branch. `return` and `rework` are the obvious
+ * next members; they are left out until something posts them, since a value nothing writes is a
+ * branch nothing tests.
+ */
+export const INWARD_KINDS = ['purchase', 'free_issue'] as const;
+export type InwardKind = (typeof INWARD_KINDS)[number];
+
+export const DEFAULT_INWARD_KIND: InwardKind = 'purchase';
+
 // --- PAYMENTS PHASE 2 (invoices / refunds) — re-enable later ---
 // Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
 // (post-payment). Both are rows in the invoices table.
@@ -716,6 +772,8 @@ export const NUMBER_SEQUENCE_KINDS = [
   'order',
   'receipt', // one per captured payment (settled installment)
   'shipment', // one per consignment — SHP/2026-27/0045
+  // No `inward` kind: a receipt is issued by whoever RECEIVES, not by the platform as seller,
+  // so it is numbered per-org from `inward_number_sequences` (see db/schema/inward.ts).
   // --- PAYMENTS PHASE 2 (re-enable later) ---
   // 'proforma', // the PI
   // 'invoice', // the GST tax invoice

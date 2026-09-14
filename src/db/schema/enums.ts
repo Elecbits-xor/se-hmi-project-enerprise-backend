@@ -9,6 +9,9 @@ import {
   INSTALLMENT_KINDS,
   INSTALLMENT_STATUSES,
   INVITATION_STATUSES,
+  INWARD_KINDS,
+  INWARD_SOURCES,
+  INWARD_STATUSES,
   // INVOICE_STATUSES, // PHASE 2
   // INVOICE_TYPES, // PHASE 2
   LINE_TYPES,
@@ -132,6 +135,20 @@ export const shipmentItemResolution = pgEnum(
   'shipment_item_resolution',
   SHIPMENT_ITEM_RESOLUTIONS,
 );
+
+// --- Inward (receiving) ---
+// The same truck as `shipment_status` above, seen from the receiving dock. A separate enum
+// because the two docks answer different questions and move independently: a consignment can
+// be `delivered` while its receipt is still `in_progress` in quarantine, and nothing about
+// the vendor's lifecycle says whether the store has counted the cartons yet.
+export const inwardStatus = pgEnum('inward_status', INWARD_STATUSES);
+// Whether the receipt was raised from a dispatch or by hand at the gate. Closed: it decides
+// which fields the service may trust as pre-filled, and it is what the unplanned-receipt
+// report counts.
+export const inwardSource = pgEnum('inward_source', INWARD_SOURCES);
+// Whose material arrived, which is what decides whether it may become stock after IQC. Closed:
+// free-issue material is the customer's property and must never reach `inventory_items`.
+export const inwardKind = pgEnum('inward_kind', INWARD_KINDS);
 
 // --- Submissions (consult / feedback) ---
 export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
