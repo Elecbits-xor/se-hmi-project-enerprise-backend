@@ -16,6 +16,7 @@ export { registerOrdersDocs } from './orders.docs.js';
 // rather than declaring a second one under the same OpenAPI name.
 export { shipmentSummarySchema } from './orders.schema.js';
 export type {
+  AddShipmentEventInput,
   AddressSnapshot,
   CreateShipmentInput,
   ListOrdersQuery,
@@ -28,4 +29,5 @@ export type {
   ShipmentSummary,
   TransitionShipmentInput,
   UpdateShipmentInput,
+  UpdateShipmentTrackingInput,
 } from './orders.schema.js';

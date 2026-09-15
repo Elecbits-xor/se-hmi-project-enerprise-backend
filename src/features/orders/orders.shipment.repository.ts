@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import {
@@ -17,9 +17,12 @@ import {
 import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
+  isShipmentInTransit,
   canTransition,
   isShipmentEditable,
+  SHIPMENT_MANUAL_EVENT_CODES,
   SHIPMENT_TRANSITION_TARGET,
+  type ShipmentManualEventCode,
   type ShipmentTransitionAction,
 } from './orders.schema.js';
 import { financialYear } from './orders.util.js';
@@ -617,7 +620,229 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
 
       await recomputeFulfilment(tx, input.orderId);
     }),
+
+  /**
+   * Record a tracking milestone by hand, and move `trackingStatus` if it is the newest (docs/29
+   * V10).
+   *
+   * **Newest by `occurred_at`, not by insert.** Scans are entered late and out of order, so a
+   * vendor recording Monday's "in transit" after Tuesday's "out for delivery" must not move the
+   * status back. The comparison is against every event that has SET the tracking status — the
+   * `dispatched` event (which set `picked_up`) and earlier manual milestones — and a tie goes to
+   * the new entry, the one a person just confirmed. A `note` never moves it.
+   *
+   * The lifecycle does not change, so `fulfilment_status` is not recomputed: that is derived from
+   * `status` alone (D20).
+   *
+   * `last_tracked_at` is left alone — it records when a CARRIER feed was applied, and this is not
+   * one.
+   */
+  addShipmentEvent: async (input: {
+    shipmentId: string;
+    membershipId: string;
+    code: ShipmentManualEventCode;
+    description: string;
+    location: string | null;
+    occurredAt: Date;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      // Locked so a concurrent `deliver` or `return` cannot land between the status check and the
+      // tracking update, leaving a delivered consignment showing "out for delivery".
+      const [shipment] = await tx.orm
+        .select({ status: shipments.status, dispatchedAt: shipments.dispatchedAt })
+        .from(shipments)
+        .where(eq(shipments.id, input.shipmentId))
+        .limit(1)
+        .for('update');
+
+      if (!shipment) throw createError(404, 'Shipment not found');
+      if (!isShipmentInTransit(shipment.status)) {
+        throw createError(
+          409,
+          `A ${shipment.status} consignment takes no tracking events — only a dispatched one does`,
+          { code: 'SHIPMENT_NOT_IN_TRANSIT' },
+        );
+      }
+      // Re-checked here against the locked row: the service's copy was read without a lock.
+      if (shipment.dispatchedAt && input.occurredAt < shipment.dispatchedAt) {
+        throw createError(400, 'A tracking event cannot be earlier than the dispatch', {
+          code: 'EVENT_BEFORE_DISPATCH',
+        });
+      }
+
+      if (input.code !== 'note') {
+        // The dispatch (which set `picked_up`) and every manual milestone set the tracking
+        // status; a `note` is commentary, not a position, so it neither sets it nor counts here.
+        const trackingCodes = [
+          TRANSITION_PAST.dispatch,
+          ...SHIPMENT_MANUAL_EVENT_CODES.filter((code) => code !== 'note'),
+        ];
+
+        // The newest such event. Selected as a row rather than `max()` so the driver maps the
+        // column to a real Date, and the (shipment_id, occurred_at) index serves the ordering.
+        const [latest] = await tx.orm
+          .select({ occurredAt: shipmentEvents.occurredAt })
+          .from(shipmentEvents)
+          .where(
+            and(
+              eq(shipmentEvents.shipmentId, input.shipmentId),
+              inArray(shipmentEvents.code, trackingCodes),
+            ),
+          )
+          .orderBy(desc(shipmentEvents.occurredAt))
+          .limit(1);
+
+        if (!latest || input.occurredAt >= latest.occurredAt) {
+          await tx.orm
+            .update(shipments)
+            .set({ trackingStatus: input.code, updatedAt: new Date() })
+            .where(eq(shipments.id, input.shipmentId));
+        }
+      }
+
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: input.code,
+        source: 'vendor',
+        description: input.description,
+        location: input.location,
+        occurredAt: input.occurredAt,
+        actorMembershipId: input.membershipId,
+      });
+    }),
+
+  /**
+   * Correct the carrier details of a dispatched consignment, and record what changed (docs/29 V9).
+   *
+   * `undefined` means "not mentioned" and `null` means "clear", as in `updateShipment`. Only fields
+   * whose value actually DIFFERS are written, and the `tracking_updated` event lists each one as
+   * old → new — the customer is told about a correction rather than finding a different AWB with
+   * no explanation. When nothing differs, nothing is written at all.
+   *
+   * `tracking_status` is untouched: a corrected AWB does not mean the parcel moved. Milestones
+   * move it (V10).
+   */
+  updateShipmentTracking: async (input: {
+    shipmentId: string;
+    membershipId: string;
+    carrier?: string;
+    trackingNumber?: string;
+    trackingUrl?: string | null;
+    eWayBill?: { number: string; validUntil?: string | null } | null;
+    expectedDeliveryAt?: string | null;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      // Locked so the comparison below is against the values actually being replaced, and so a
+      // concurrent `deliver` cannot slip in between the status check and the write.
+      const [shipment] = await tx.orm
+        .select({
+          status: shipments.status,
+          carrier: shipments.carrier,
+          trackingNumber: shipments.trackingNumber,
+          trackingUrl: shipments.trackingUrl,
+          eWayBillNumber: shipments.eWayBillNumber,
+          eWayBillValidUntil: shipments.eWayBillValidUntil,
+          expectedDeliveryAt: shipments.expectedDeliveryAt,
+        })
+        .from(shipments)
+        .where(eq(shipments.id, input.shipmentId))
+        .limit(1)
+        .for('update');
+
+      if (!shipment) throw createError(404, 'Shipment not found');
+      if (!isShipmentInTransit(shipment.status)) {
+        throw createError(
+          409,
+          `A ${shipment.status} consignment's carrier details can no longer be corrected — only a dispatched one's can`,
+          { code: 'SHIPMENT_NOT_IN_TRANSIT' },
+        );
+      }
+
+      const patch: Partial<typeof shipments.$inferInsert> = {};
+      // One "label old → new" line per field that actually differs; joined into the event text.
+      const changes: string[] = [];
+      const recordChange = (
+        label: string,
+        from: string | null,
+        to: string | null,
+      ): void => {
+        changes.push(`${label} ${from ?? '(none)'} → ${to ?? '(none)'}`);
+      };
+
+      if (input.carrier !== undefined && input.carrier !== shipment.carrier) {
+        recordChange('carrier', shipment.carrier, input.carrier);
+        patch.carrier = input.carrier;
+      }
+      if (
+        input.trackingNumber !== undefined &&
+        input.trackingNumber !== shipment.trackingNumber
+      ) {
+        recordChange('AWB', shipment.trackingNumber, input.trackingNumber);
+        patch.trackingNumber = input.trackingNumber;
+      }
+      if (input.trackingUrl !== undefined && input.trackingUrl !== shipment.trackingUrl) {
+        recordChange('tracking link', shipment.trackingUrl, input.trackingUrl);
+        patch.trackingUrl = input.trackingUrl;
+      }
+
+      if (input.expectedDeliveryAt !== undefined) {
+        const next = input.expectedDeliveryAt ? new Date(input.expectedDeliveryAt) : null;
+        if (!sameInstant(next, shipment.expectedDeliveryAt)) {
+          recordChange(
+            'ETA',
+            formatInstant(shipment.expectedDeliveryAt),
+            formatInstant(next),
+          );
+          patch.expectedDeliveryAt = next;
+        }
+      }
+
+      if (input.eWayBill !== undefined) {
+        const nextNumber = input.eWayBill?.number ?? null;
+        const nextValidUntil = input.eWayBill?.validUntil
+          ? new Date(input.eWayBill.validUntil)
+          : null;
+        if (nextNumber !== shipment.eWayBillNumber) {
+          recordChange('e-way bill', shipment.eWayBillNumber, nextNumber);
+          patch.eWayBillNumber = nextNumber;
+          // A different bill was generated, or the bill was removed: the timestamp follows it.
+          patch.eWayBillGeneratedAt = nextNumber ? new Date() : null;
+        }
+        if (!sameInstant(nextValidUntil, shipment.eWayBillValidUntil)) {
+          recordChange(
+            'e-way bill valid until',
+            formatInstant(shipment.eWayBillValidUntil),
+            formatInstant(nextValidUntil),
+          );
+          patch.eWayBillValidUntil = nextValidUntil;
+        }
+      }
+
+      if (changes.length === 0) return;
+
+      await tx.orm
+        .update(shipments)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(eq(shipments.id, input.shipmentId));
+
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: 'tracking_updated',
+        source: 'vendor',
+        description: `Carrier details corrected — ${changes.join('; ')}`,
+        occurredAt: new Date(),
+        actorMembershipId: input.membershipId,
+      });
+    }),
 });
+
+const sameInstant = (a: Date | null, b: Date | null): boolean =>
+  (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
+/** Minute precision in UTC — what a person reads on a timeline, without pretending to a timezone
+ *  the server does not know. */
+const formatInstant = (d: Date | null): string | null =>
+  d ? `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC` : null;
 
 /**
  * Does this packing list actually say anything? A box count, or at least one box.

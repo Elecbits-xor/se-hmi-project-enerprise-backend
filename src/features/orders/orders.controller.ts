@@ -3,10 +3,12 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createOrdersRepository, type OrderScope } from './orders.repository.js';
 import type {
+  AddShipmentEventInput,
   CreateShipmentInput,
   ListOrdersQuery,
   TransitionShipmentInput,
   UpdateShipmentInput,
+  UpdateShipmentTrackingInput,
 } from './orders.schema.js';
 import { createOrdersService } from './orders.service.js';
 import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
@@ -166,6 +168,67 @@ export const ordersController = {
         status: shipment.status,
       },
       'shipment transitioned',
+    );
+    res.json(shipment);
+  },
+
+  /** Record a tracking milestone by hand — in transit, out for delivery, a note (docs/29 V10). */
+  addShipmentEvent: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    const data: AddShipmentEventInput = req.body;
+
+    const shipment = await ordersService(req).addShipmentEvent(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      shipmentId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId,
+        shipmentNumber: shipment.shipmentNumber,
+        code: data.code,
+        trackingStatus: shipment.trackingStatus,
+      },
+      'shipment event added',
+    );
+    res.status(201).json(shipment);
+  },
+
+  /** Correct a dispatched consignment's carrier, AWB, e-way bill or ETA (docs/29 V9). */
+  updateShipmentTracking: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { orderId, shipmentId } = req.params;
+    if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+    if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+
+    const data: UpdateShipmentTrackingInput = req.body;
+
+    const shipment = await ordersService(req).updateShipmentTracking(
+      { scope: scopeOf(req), membershipId: req.membership.membershipId },
+      orderId,
+      shipmentId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        orderId,
+        shipmentId,
+        shipmentNumber: shipment.shipmentNumber,
+        fields: Object.keys(data),
+      },
+      'shipment tracking updated',
     );
     res.json(shipment);
   },
