@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  addShipmentEventSchema,
   createShipmentSchema,
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
@@ -9,6 +10,7 @@ import {
   shipmentDetailSchema,
   transitionShipmentSchema,
   updateShipmentSchema,
+  updateShipmentTrackingSchema,
 } from './orders.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
@@ -422,6 +424,104 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
         'Not a legal transition from the current status, the order is on hold, or the ' +
           'dispatched value is not covered by what has been paid',
       ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/events',
+    tags: ['Orders'],
+    summary: 'Record a tracking milestone on a dispatched consignment',
+    description:
+      'How the customer learns where the goods are between dispatch and delivery while **no ' +
+      'carrier integration exists** — the vendor enters each milestone by hand. It appears on the ' +
+      'shipment timeline for both sides.\n\n' +
+      '| `code` | Moves `trackingStatus` to |\n' +
+      '| --- | --- |\n' +
+      '| `in_transit` | `in_transit` |\n' +
+      '| `out_for_delivery` | `out_for_delivery` |\n' +
+      '| `delivery_attempted` | `delivery_attempted` |\n' +
+      '| `delayed` | `delayed` |\n' +
+      '| `exception` | `exception` — damaged, lost, held; needs a person on either side |\n' +
+      '| `note` | nothing — timeline only; `description` is required |\n\n' +
+      '**Not here:** `picked_up` is set by the `dispatch` transition, and delivery and returns ' +
+      'go through the `deliver` / `return` transitions, because those also move the lifecycle.\n\n' +
+      '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
+      'actions list carries `add_event` exactly then.\n\n' +
+      '**`occurredAt` is when it happened**, defaulting to now, because milestones are often ' +
+      'entered later. It may not be before the dispatch (`EVENT_BEFORE_DISPATCH`) or in the ' +
+      'future beyond a few minutes of clock skew (`EVENT_IN_FUTURE`). **`trackingStatus` follows ' +
+      'the newest `occurredAt`, not the newest entry:** recording an older milestone after a ' +
+      'newer one adds it to the timeline without moving the status back.\n\n' +
+      '`description` defaults to a readable label for the code; `location` is free text. The ' +
+      "shipment's lifecycle `status` and the order's `fulfilmentStatus` do not change.\n\n" +
+      'Returns the full consignment, identical to reading it back.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(addShipmentEventSchema),
+    },
+    responses: {
+      201: jsonResponse(
+        'The consignment, with the event on its timeline',
+        shipmentDetailSchema,
+      ),
+      400: errorResponse(
+        'Body invalid, a note without a description, or `occurredAt` before the dispatch or in ' +
+          'the future',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Shipment not found on this order'),
+      409: errorResponse('The consignment is not dispatched'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/tracking',
+    tags: ['Orders'],
+    summary: 'Correct the carrier, AWB, e-way bill or ETA of a dispatched consignment',
+    description:
+      'The details entered at `dispatch` are locked by every other endpoint once the goods have ' +
+      'left. This is how they are corrected: a mistyped AWB, an e-way bill generated after the ' +
+      'truck left, a hand-over to another courier, a new ETA.\n\n' +
+      '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
+      'actions list carries `update_tracking` exactly then. Before dispatch, edit the draft ' +
+      'instead (`PATCH …/shipments/{shipmentId}`).\n\n' +
+      '**Absent and null mean different things.** A field you leave out is untouched; ' +
+      '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. `carrier` ' +
+      'and `trackingNumber` can be replaced but never cleared, because dispatch requires them. ' +
+      'An empty body is a `400`.\n\n' +
+      '**Every real change is on the timeline.** One `tracking_updated` event lists each changed ' +
+      'field as old → new (for example `AWB 12345 → 12354; ETA 2026-09-15 12:30 UTC → ' +
+      '2026-09-17 12:30 UTC`), with who made it, and both sides see it. Values sent that match ' +
+      'what is stored are ignored; if nothing differs, nothing is written.\n\n' +
+      '**Addresses and items are not here.** They are printed on the AWB, the e-way bill and the ' +
+      'invoice, so a change after dispatch is a `return` and a new consignment, not an edit.\n\n' +
+      '`status`, `trackingStatus` and the order’s `fulfilmentStatus` do not change — a corrected ' +
+      'AWB does not mean the parcel moved. Returns the full consignment.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(updateShipmentTrackingSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'The consignment, with its corrected details',
+        shipmentDetailSchema,
+      ),
+      400: errorResponse('Body invalid or empty'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Shipment not found on this order'),
+      409: errorResponse('The consignment is not dispatched'),
       default: errorResponse('Unexpected error'),
     },
   });

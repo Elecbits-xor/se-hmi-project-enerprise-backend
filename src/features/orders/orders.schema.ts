@@ -359,10 +359,9 @@ export const SHIPMENT_CUSTOMER_ACTIONS = [
 
 /**
  * What the VENDOR may do next (docs/29 §12.7). Five of these are the `action` values the single
- * transition endpoint accepts (D19); `edit` is V6.
+ * transition endpoint accepts (D19); `edit` is V6, `update_tracking` is V9 and `add_event` is V10.
  *
- * `attach_document` is absent because `shipment_documents` is deferred (D15), and
- * `update_tracking` / `add_event` because carrier tracking is Phase 3b. Advertising an action
+ * `attach_document` is absent because `shipment_documents` is deferred (D15). Advertising an action
  * nothing implements is the same mistake as offering `create_shipment` on a fully allocated order:
  * the whole value of server-sent actions is that every one of them is real.
  */
@@ -373,6 +372,8 @@ export const SHIPMENT_VENDOR_ACTIONS = [
   'deliver',
   'return',
   'cancel',
+  'update_tracking',
+  'add_event',
 ] as const;
 
 /** Either side's vocabulary — the response carries the caller's own (§12.1). */
@@ -620,6 +621,55 @@ export const canTransition = (
   status: string,
 ): boolean => (SHIPMENT_TRANSITIONS[action] as readonly string[]).includes(status);
 
+/**
+ * The tracking milestones a vendor may record by hand (docs/29 V10), while no carrier feed exists.
+ *
+ * Every code except `note` is also a `trackingStatus` value, and recording it moves the shipment's
+ * `trackingStatus` to match. `note` adds to the timeline only.
+ *
+ * Deliberately absent:
+ *   - `picked_up` — the `dispatch` transition sets it, from the moment the carrier has the goods;
+ *   - `delivered` — the `deliver` transition, so delivery always goes through its own rules and
+ *     moves the lifecycle, not just the tracking;
+ *   - `returned_to_origin` — the `return` transition, which also releases the allocation.
+ */
+export const SHIPMENT_MANUAL_EVENT_CODES = [
+  'in_transit',
+  'out_for_delivery',
+  'delivery_attempted',
+  'delayed',
+  'exception',
+  'note',
+] as const;
+
+export type ShipmentManualEventCode = (typeof SHIPMENT_MANUAL_EVENT_CODES)[number];
+
+/** The window for V9 (correct the carrier details) and V10 (record a milestone): while the goods
+ *  are with the carrier. Before dispatch there is nothing to track and the draft is edited through
+ *  V6 instead; once delivered or returned, the journey is history. */
+export const isShipmentInTransit = (status: string): boolean => status === 'dispatched';
+
+/**
+ * Record a tracking milestone by hand (docs/29 V10).
+ *
+ * `occurredAt` exists because a scan is routinely entered after the fact — the vendor calls the
+ * carrier in the evening and records the morning's "out for delivery". Omitted, it is now.
+ *
+ * `description` is optional for a milestone (a readable default is written) but a `note` without
+ * one says nothing; the service refuses that rather than a refinement here, so the request stays a
+ * plain object in the OpenAPI document.
+ */
+export const addShipmentEventSchema = z
+  .object({
+    code: z.enum(SHIPMENT_MANUAL_EVENT_CODES),
+    description: z.string().trim().min(1).max(500).nullish(),
+    location: z.string().trim().min(1).max(200).nullish(),
+    occurredAt: z.string().datetime().optional(),
+  })
+  .openapi('AddShipmentEventRequest');
+
+export type AddShipmentEventInput = z.infer<typeof addShipmentEventSchema>;
+
 /** The e-way bill as SENT. `validUntil` is the carrier's validity window, which the vendor reads
  *  off the generated bill — we do not compute it from distance. */
 export const eWayBillInputSchema = z
@@ -628,6 +678,31 @@ export const eWayBillInputSchema = z
     validUntil: z.string().datetime().nullish(),
   })
   .openapi('EWayBillInput');
+
+/**
+ * Correct how a dispatched consignment is being carried (docs/29 V9) — a mistyped AWB, an e-way
+ * bill generated after the truck left, a new ETA.
+ *
+ * **Absent and null mean different things**, as on V6: a field left out is untouched, a field sent
+ * as `null` is cleared. `carrier` and `trackingNumber` are `.optional()` rather than `.nullish()`
+ * because `dispatch` requires both — they can be corrected, never removed. The addresses and items
+ * are deliberately not here: they are on the AWB, the e-way bill and the invoice, so a change to
+ * them after dispatch is a return and a new consignment, not an edit.
+ *
+ * An empty body is refused by the service. A body that changes nothing is accepted and writes no
+ * event, so a client re-saving an unchanged form does not litter the timeline.
+ */
+export const updateShipmentTrackingSchema = z
+  .object({
+    carrier: z.string().trim().min(1).max(120).optional(),
+    trackingNumber: z.string().trim().min(1).max(64).optional(),
+    trackingUrl: z.string().url().max(500).nullish(),
+    eWayBill: eWayBillInputSchema.nullish(),
+    expectedDeliveryAt: z.string().datetime().nullish(),
+  })
+  .openapi('UpdateShipmentTrackingRequest');
+
+export type UpdateShipmentTrackingInput = z.infer<typeof updateShipmentTrackingSchema>;
 
 /**
  * Move a consignment along its lifecycle (docs/28 D19).

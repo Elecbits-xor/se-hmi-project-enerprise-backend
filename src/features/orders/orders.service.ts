@@ -12,17 +12,21 @@ import type {
   OrdersRepository,
 } from './orders.repository.js';
 import {
+  isShipmentInTransit,
   canTransition,
   isShipmentEditable,
   SHIPMENT_TRANSITION_ACTIONS,
   SHIPMENT_TRANSITION_TARGET,
+  type AddShipmentEventInput,
   type CreateShipmentInput,
+  type ShipmentManualEventCode,
   type ListOrdersQuery,
   type OrderFulfilmentDetail,
   type OrderList,
   type ShipmentDetail,
   type TransitionShipmentInput,
   type UpdateShipmentInput,
+  type UpdateShipmentTrackingInput,
 } from './orders.schema.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
 import { toStoredAddress } from './orders.util.js';
@@ -34,6 +38,21 @@ import { toStoredAddress } from './orders.util.js';
  * membership and an actor from another.
  */
 export type OrderActor = { scope: OrderScope; membershipId: string };
+
+/** How far ahead of the server's clock a hand-entered scan may be, to absorb device clock skew. */
+const FUTURE_EVENT_GRACE_MS = 5 * 60 * 1000;
+
+/** What a milestone reads as on the timeline when the vendor gives no description. */
+const MANUAL_EVENT_DEFAULT_DESCRIPTION: Record<
+  Exclude<ShipmentManualEventCode, 'note'>,
+  string
+> = {
+  in_transit: 'In transit',
+  out_for_delivery: 'Out for delivery',
+  delivery_attempted: 'Delivery attempted',
+  delayed: 'Delayed',
+  exception: 'Exception — needs attention',
+};
 
 /**
  * Business logic for the order plane, on BOTH portals (docs/29 C1, C2, C5 and V1, V2, V3, V5).
@@ -396,6 +415,114 @@ export const createOrdersService = (deps: {
     return getShipment(scope, orderId, shipmentId);
   };
 
+  /**
+   * Record a tracking milestone by hand while no carrier feed exists (docs/29 V10).
+   *
+   * The checks here answer the caller in context; the status and the dispatch-time floor are
+   * re-made by the repository under its lock, where a concurrent `deliver` could otherwise race.
+   */
+  const addShipmentEvent = async (
+    actor: OrderActor,
+    orderId: string,
+    shipmentId: string,
+    input: AddShipmentEventInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may record tracking');
+    }
+
+    const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!existing) throw createError(404, 'Shipment not found');
+    if (!isShipmentInTransit(existing.status)) {
+      throw createError(
+        409,
+        `A ${existing.status} consignment takes no tracking events — only a dispatched one does`,
+        { code: 'SHIPMENT_NOT_IN_TRANSIT' },
+      );
+    }
+
+    // A milestone reads sensibly without one; a note is nothing but its text.
+    const description =
+      input.description ??
+      (input.code === 'note' ? null : MANUAL_EVENT_DEFAULT_DESCRIPTION[input.code]);
+    if (!description) {
+      throw createError(400, 'A note needs a description', {
+        code: 'NOTE_DESCRIPTION_REQUIRED',
+      });
+    }
+
+    const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
+    // A little grace for clock skew between the vendor's device and the server; beyond it, a
+    // future scan is a typo, and accepting it would pin `trackingStatus` against every real scan
+    // that follows.
+    if (occurredAt.getTime() > Date.now() + FUTURE_EVENT_GRACE_MS) {
+      throw createError(400, 'A tracking event cannot be in the future', {
+        code: 'EVENT_IN_FUTURE',
+      });
+    }
+
+    await shipmentRepo.addShipmentEvent({
+      shipmentId,
+      membershipId,
+      code: input.code,
+      description,
+      location: input.location ?? null,
+      occurredAt,
+    });
+
+    return getShipment(scope, orderId, shipmentId);
+  };
+
+  /**
+   * Correct the carrier details of a dispatched consignment (docs/29 V9).
+   *
+   * Separate from `updateShipment` on purpose: that one edits what is IN the box and closes at
+   * dispatch; this one corrects how it is being CARRIED and opens at dispatch. One endpoint with a
+   * per-field status rule would make the client learn which fields are editable when.
+   */
+  const updateShipmentTracking = async (
+    actor: OrderActor,
+    orderId: string,
+    shipmentId: string,
+    input: UpdateShipmentTrackingInput,
+  ): Promise<ShipmentDetail> => {
+    const { scope, membershipId } = actor;
+    if (scope.side !== 'seller') {
+      throw createError(403, 'Only the vendor on this order may correct carrier details');
+    }
+
+    const existing = await repo.findShipmentDetail(scope, orderId, shipmentId);
+    if (!existing) throw createError(404, 'Shipment not found');
+    if (!isShipmentInTransit(existing.status)) {
+      throw createError(
+        409,
+        `A ${existing.status} consignment's carrier details can no longer be corrected — only a dispatched one's can`,
+        { code: 'SHIPMENT_NOT_IN_TRANSIT' },
+      );
+    }
+
+    const touched =
+      input.carrier !== undefined ||
+      input.trackingNumber !== undefined ||
+      input.trackingUrl !== undefined ||
+      input.eWayBill !== undefined ||
+      input.expectedDeliveryAt !== undefined;
+    if (!touched) throw createError(400, 'Send at least one field to update');
+
+    await shipmentRepo.updateShipmentTracking({
+      shipmentId,
+      membershipId,
+      carrier: input.carrier,
+      trackingNumber: input.trackingNumber,
+      trackingUrl: input.trackingUrl,
+      eWayBill: input.eWayBill,
+      expectedDeliveryAt: input.expectedDeliveryAt,
+    });
+
+    return getShipment(scope, orderId, shipmentId);
+  };
+
   return {
     listOrders,
     getOrder,
@@ -403,6 +530,8 @@ export const createOrdersService = (deps: {
     createShipment,
     updateShipment,
     transitionShipment,
+    addShipmentEvent,
+    updateShipmentTracking,
   };
 };
 
@@ -435,10 +564,11 @@ const orderActions = (
 
 /**
  * The VENDOR column of the action matrix (docs/29 §12.7) — the five `action` values the transition
- * endpoint accepts at this status, plus `edit` while the consignment is still mutable.
+ * endpoint accepts at this status, plus `edit` while the consignment is still mutable and
+ * `update_tracking` (V9) / `add_event` (V10) while it is with the carrier.
  *
- * Deliberately omits `attach_document` (deferred, D15) and `update_tracking` / `add_event`
- * (Phase 3b): an action list is only useful if every entry is one the server will accept.
+ * Deliberately omits `attach_document` (deferred, D15): an action list is only useful if every
+ * entry is one the server will accept.
  *
  * `delivered` is the vendor's last stop — what happens next is the customer's inspection (C7), and
  * `received` / `returned` / `cancelled` are terminal for both sides.
@@ -451,6 +581,7 @@ const vendorActions = (
   // point of the server sending actions at all.
   ...(isShipmentEditable(status) ? (['edit'] as const) : []),
   ...SHIPMENT_TRANSITION_ACTIONS.filter((action) => canTransition(action, status)),
+  ...(isShipmentInTransit(status) ? (['update_tracking', 'add_event'] as const) : []),
 ];
 
 /**
