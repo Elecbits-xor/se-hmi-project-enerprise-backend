@@ -98,13 +98,14 @@ export const createOrdersService = (deps: {
     // Independent of each other, so fetched together. Not a snapshot — a shipment created between
     // them would show in one and not the other. Accepted: this is a read-only, non-financial view,
     // and the same is true of the payments detail read it mirrors.
-    // `defaultShipFrom` is read only for the vendor: it is the vendor's own dispatch address, a
-    // prefill for creating a consignment, which the customer never does.
+    // `defaultShipFrom` is read for both sides. It is the vendor's prefill for creating a
+    // consignment, and the customer sees the same address anyway on every shipment's `shipFrom`,
+    // so one document for both portals costs nothing worth hiding.
     const [lines, shipments, installments, defaultShipFrom] = await Promise.all([
       repo.listLineFulfilment(orderId),
       repo.listShipments(orderId),
       repo.listInstallments(orderId),
-      scope.side === 'seller' ? repo.findDefaultShipFrom(header.sellerOrgId) : undefined,
+      repo.findDefaultShipFrom(header.sellerOrgId),
     ]);
 
     return toOrderFulfilmentDetail({

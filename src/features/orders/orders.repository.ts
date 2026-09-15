@@ -484,7 +484,7 @@ export const createOrdersRepository = (db: DbClient) => ({
    * warehouse, for a vendor — and failing that its `registered` office. Null when it has neither.
    *
    * Keyed on the org alone. The caller passes the seller of an order the header read has already
-   * proved the caller sells, so this can never reach another tenant's addresses.
+   * proved the caller is a party to, so this only ever reaches that order's vendor's addresses.
    */
   findDefaultShipFrom: async (orgId: string): Promise<AddressRow | undefined> => {
     const rows = await db.orm

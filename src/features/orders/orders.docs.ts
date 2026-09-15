@@ -177,7 +177,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '**`defaultShipTo` is the delivery address agreed on the PO**, frozen at checkout. It is the ' +
       'default a consignment ships to, not a record of where one went — each shipment carries its ' +
       'own `shipTo`, which may differ when deliveries are split across sites. `defaultShipFrom` ' +
-      'is **always `null` here**: it is a prefill for the vendor.\n\n' +
+      'is the vendor’s default dispatch address (its default `shipping` address, else its ' +
+      '`registered` one, or `null`), read live — the vendor uses it as a prefill.\n\n' +
       'A cross-org order id returns **404**, not 403 — the endpoint does not confirm that an ' +
       'order it will not return exists.',
     security: [{ bearerAuth: [] }],

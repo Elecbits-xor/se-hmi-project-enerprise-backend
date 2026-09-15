@@ -1,4 +1,4 @@
-import type { OrderInstallmentRow } from '../../db/schema/index.js';
+import type { AddressRow, OrderInstallmentRow } from '../../db/schema/index.js';
 import type {
   OrderDetailHeaderRow,
   OrderLineFulfilmentRow,
@@ -201,7 +201,7 @@ export const toOrderFulfilmentDetail = (parts: {
   lines: OrderLineFulfilmentRow[];
   shipments: OrderShipmentRow[];
   installments: OrderInstallmentRow[];
-  defaultShipFrom: unknown;
+  defaultShipFrom: AddressRow | undefined;
   allowedActions: OrderFulfilmentDetail['allowedActions'];
 }): OrderFulfilmentDetail => {
   const { header, lines, shipments, installments, defaultShipFrom, allowedActions } =
