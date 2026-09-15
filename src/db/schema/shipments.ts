@@ -337,6 +337,10 @@ export const shipmentItems = pgTable(
     // One row per line per consignment: two rows for the same line are one allocation
     // described twice, with two quantities to reconcile.
     unique('uq_shipment_items_shipment_line').on(t.shipmentId, t.orderItemId),
+    // Redundant as a key, and deliberate: `inward_lines` copies both ids so a composite FK can
+    // prove a received line points at a dispatched line of the SAME consignment, rather than any
+    // shipment line in the database. Same trick as `uq_order_items_id_order` above it.
+    unique('uq_shipment_items_id_shipment').on(t.id, t.shipmentId),
     // The line must belong to the shipment's order. Points at `uq_order_items_id_order`.
     foreignKey({
       columns: [t.orderItemId, t.orderId],

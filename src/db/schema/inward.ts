@@ -11,11 +11,18 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { inwardKind, inwardSource, inwardStatus } from './enums.js';
+import { components } from './components.js';
+import {
+  inwardKind,
+  inwardSource,
+  inwardStatus,
+  materialKind,
+  unitOfMeasure,
+} from './enums.js';
 import { memberships, organizations } from './identity.js';
-import { orders } from './orders.js';
+import { orderItems, orders } from './orders.js';
 import { projects } from './projects.js';
-import { shipments } from './shipments.js';
+import { shipmentItems, shipments } from './shipments.js';
 import {
   DEFAULT_INWARD_KIND,
   DEFAULT_INWARD_SOURCE,
@@ -278,6 +285,11 @@ export const inwards = pgTable(
     // and points a composite FK at this pair, making the copy unfalsifiable rather than
     // conventional. Same trick as `uq_inventory_items_id_org`.
     unique('uq_inwards_id_org').on(t.id, t.orgId),
+    // Two more of the same, for the two links a line copies down: they let `inward_lines` prove
+    // its `shipment_id` / `order_id` are the receipt's own, which is the first half of proving
+    // its `shipment_item_id` / `order_item_id` belong to this delivery at all.
+    unique('uq_inwards_id_shipment').on(t.id, t.shipmentId),
+    unique('uq_inwards_id_order').on(t.id, t.orderId),
 
     // The gate dashboard and the store worklist: this org's receipts in a given state.
     index('idx_inwards_org_status').on(t.orgId, t.status),
@@ -347,3 +359,284 @@ export const inwards = pgTable(
 );
 
 export type InwardRow = typeof inwards.$inferSelect;
+
+/**
+ * inward_lines — one row per distinct thing counted in a receipt: what was expected against it,
+ * and what was actually there.
+ *
+ * WHAT THIS TABLE ANSWERS is one question only: how much of each part came through the door. It
+ * is a COUNT, and everything that is a judgement about the material has been kept out of it.
+ *
+ * So NOT HERE, and each for the same reason:
+ *
+ *   - Accepted and rejected quantities. The verdict belongs to IQC and is recorded on the GRN
+ *     line, because the two are separated by a sampling plan, an inspector and often a day — and
+ *     because a rejection has a resolution (re-ship, credit, deviation) that a receiving record
+ *     has no business owning. The `received_qty`/`accepted_qty` pair already on `shipment_items`
+ *     becomes a PROJECTION written from this chain so the vendor can see the outcome on their own
+ *     dock; it is not a second source of truth, and nothing should read it as one.
+ *   - Lot number, date code, country of origin, expiry, PACKAGING. Traceability and physical form
+ *     are recorded where they are ACTED ON: the lot is what IQC inspects and what posting scopes,
+ *     so they belong to the GRN line alongside the `inventory_item_id` they resolve to. On the
+ *     dispatch path nothing is lost by leaving them out — `shipment_items` already carries the
+ *     vendor's declared date code, lot and packaging, one join from `shipment_item_id`, and a gate
+ *     that has not opened the carton is in no position to correct them anyway.
+ *
+ * WHICH MAKES THIS TABLE KIND-NEUTRAL, and that is now a property worth defending rather than an
+ * accident. Every column here means the same thing for a reel of resistors and for a panel of bare
+ * boards, so a new `material_kind` costs ZERO columns. `packaging` was the last one that did not
+ * hold: `component_packaging` is `tape_and_reel`/`tray`/`tube`, which is meaningless for a board
+ * that arrives vacuum-sealed in a bag, and its own doc block says a component's form must not be
+ * merged with how a finished assembly is boxed. A column whose legal values depend on the kind
+ * belongs on the GRN line, where a CHECK can tie the two together per row.
+ *
+ * That is also the answer to "should components and PCBs get separate tables": no, because after
+ * the above there is nothing left to separate. Splitting would duplicate all five FK chains and
+ * both quantity columns to gain nothing, break `unique(inward_id, line_no)` — which cannot span
+ * two tables, so one receipt would print two "line 1"s — and force every downstream table (GRN,
+ * IQC, quality events) to split with it or carry a nullable FK per kind.
+ *
+ * The consequence to know: with no lot column, ONE ROW PER DISPATCHED LINE is all this table
+ * distinguishes. Two reels of the same part from two lots are one row of, say, 10,000 here, and
+ * the split into per-lot rows happens downstream at the GRN where somebody has actually read the
+ * labels. Lines are still addressed by `line_no` rather than by part, because a manual receipt
+ * has no dispatched line to key on and a gate may legitimately count the same part twice.
+ *
+ * The three cases it has to survive, all of which fall out of the nullability rather than needing
+ * a flag:
+ *
+ *   - EXPECTED AND ARRIVED — both quantities set. The ordinary line.
+ *   - EXPECTED, NOTHING CAME — `received_qty = 0`. A short delivery, and per `shipment_items`'
+ *     reasoning that is a CARRIER problem the vendor still owes against, so it must be recordable
+ *     rather than deleted.
+ *   - ARRIVED UNEXPECTED — `expected_qty` and `shipment_item_id` both NULL on an otherwise
+ *     planned receipt. A vendor packed something extra, or an unregistered supplier's carton has
+ *     a part nobody listed. The gate records it; reconciling it is somebody else's afternoon.
+ */
+export const inwardLines = pgTable(
+  'inward_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // CASCADE, unlike every other FK in this file: a line has no meaning apart from its receipt,
+    // so it is a part of that row rather than a reference to it.
+    inwardId: uuid('inward_id')
+      .notNull()
+      .references(() => inwards.id, { onDelete: 'cascade' }),
+    // Carried so a line can be scoped without joining the header, and so the GRN and IQC rows
+    // below it have an `(id, org_id)` pair to point their own copies at. FK-checked against the
+    // receipt, so it is proven rather than asserted.
+    orgId: uuid('org_id').notNull(),
+
+    /**
+     * The line's position on the receipt — 1, 2, 3. Not decoration: it is how a person names a
+     * line out loud ("line 4 is short"), and there is no natural key to use instead. The part
+     * cannot serve as one, because a gate counting a split delivery may legitimately write the
+     * same part twice, and on a manual receipt there is no dispatched line to key on at all.
+     */
+    lineNo: integer('line_no').notNull(),
+
+    // --- Where the expectation came from. NULL on an unplanned line. ---
+    // Both ids are copied so the composite FKs below can prove the dispatched line belongs to
+    // THIS receipt's consignment, not to any consignment in the database. `shipment_id` is
+    // redundant with the header's copy and exists only to close that chain.
+    shipmentId: uuid('shipment_id'),
+    shipmentItemId: uuid('shipment_item_id'),
+    // The same pair one level up, for a receipt taken against a PO with no dispatch record. This
+    // is what makes "ordered 5,000, received 4,800 across two deliveries" answerable for an
+    // offline supplier, which is the only reason a manual receipt bothers naming an order.
+    orderId: uuid('order_id'),
+    orderItemId: uuid('order_item_id'),
+
+    /**
+     * WHAT it is, in registers of decreasing precision, at least one of which is required (see
+     * `inward_lines_has_identity`).
+     *
+     *   - `component_id` — the global catalog row. The best answer, and the one that makes two
+     *     orgs' receipts of the same part comparable. NOT a general-purpose identity column: it
+     *     is a shortcut for the one material kind that has a global catalog receiving itself
+     *     queries (supplier quality, price history). A new material kind does NOT get a column
+     *     here by symmetry — it identifies itself through `order_item_id` below.
+     *   - `order_item_id` (above) — whatever was ordered, whatever its kind, reached through
+     *     `order_items.line_type`/`ref_id`/`name`. This is how a bare PCB says what it is, since
+     *     a board has no MPN: it is the org's own part number at a gerber revision, which lives
+     *     on the order line. Reusing that pointer is deliberate — the alternative is a nullable
+     *     FK per kind on this table, and a fifth kind would make that unmanageable.
+     *   - `mpn` / `manufacturer` — as printed on the label, for the part no catalog has yet. The
+     *     same fallback-not-alternative arrangement as `inwards.vendor_name`: receiving must never
+     *     be blocked on somebody else's data entry.
+     *   - `description` — free text, the last resort. An unplanned board or an unlabelled bag.
+     *
+     * There is deliberately NO `inventory_item_id`. Resolving an arriving reel to one of the org's
+     * own shelf records is a POSTING decision — it is a judgement about ownership and destination,
+     * it does not apply at all to free issue, and it cannot be made before IQC has said what may
+     * be posted. It belongs on the GRN line, and keeping it out of here is what stops two tables
+     * holding the same resolution with no answer to which one is right.
+     */
+    componentId: uuid('component_id').references(() => components.id, {
+      onDelete: 'restrict',
+    }),
+    mpn: text('mpn'),
+    manufacturer: text('manufacturer'),
+    // The org's own words about THIS line — "loose parts, no reel label". Not the catalog's
+    // description, for the same reason `inventory_items.description` is not.
+    description: text('description'),
+
+    /**
+     * What kind of material this is. NULLABLE for two reasons, and the second is the one that
+     * bites: on the dispatch path nothing upstream knows it (`shipment_items` does not classify,
+     * so it is derived from the order line's type where possible and otherwise left for the
+     * store), AND the enum covers only `component` and `pcb` today — an enclosure or a bag of
+     * screws has no value to sit under and must arrive as NULL rather than be mislabelled.
+     *
+     * So NULL means "unclassified", never "component by default", and the post-to-stock step has
+     * to handle it explicitly instead of assuming every line is classified. Not enforced by a
+     * CHECK: forcing classification at the door would block receiving over a taxonomy.
+     */
+    materialKind: materialKind('material_kind'),
+
+    /**
+     * WHAT the quantities below count. Nullable with NO default: `pcs` would be right almost
+     * always, which is exactly what makes it dangerous as a default — a panel line that nobody
+     * filled in would silently claim to be pieces, and a board count read as a piece count is a
+     * shortage discovered on the line. NULL says "nobody stated it", which is a question the
+     * store can answer; `pcs` says something false with total confidence.
+     *
+     * On the dispatch path the service copies this from `order_items.unit` (loose text there,
+     * so the copy has to be validated against the enum, not cast to it).
+     */
+    unit: unitOfMeasure('unit'),
+
+    /**
+     * Expected vs actually counted, in `unit` above. Both nullable, and the pair is the whole
+     * point: a line with only an expectation is a promise nobody has checked, a line with only a
+     * count is material nobody promised, and both are real. The CHECK refuses only the row that
+     * has neither.
+     *
+     * `integer`, not `numeric`, even with a unit column present — every unit the enum offers is
+     * countable, and UNITS_OF_MEASURE is committed to base units if weight or volume is ever added,
+     * so a whole number is always enough to say what arrived. It also keeps the reconciliation
+     * joins comparing like with like against `shipment_items.quantity` and
+     * `inventory_item_packagings.stock`, both integer.
+     *
+     * If fractional receipts ever become real, integer → `numeric` is a widening ALTER that loses
+     * nothing, whereas guessing `numeric` now and reversing it would not be. Integer is the
+     * reversible choice.
+     */
+    expectedQty: integer('expected_qty'),
+    receivedQty: integer('received_qty'),
+
+    // What the person at the gate saw — a crushed carton, a missing reel label, tape resealed.
+    // Free text: it is evidence for whoever inspects next, not a value anything branches on.
+    remarks: text('remarks'),
+
+    // NULL means the dispatch trigger wrote this line; a membership means somebody added or
+    // counted it at the gate. Same convention as the header.
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The line's org must be the receipt's org. Without this the copy is only an assertion, and
+    // every `(id, org_id)` pair a GRN or IQC row later points at inherits that weakness.
+    foreignKey({
+      columns: [t.inwardId, t.orgId],
+      foreignColumns: [inwards.id, inwards.orgId],
+      name: 'inward_lines_inward_org_fk',
+    }).onDelete('cascade'),
+    // ...and the line's consignment must be the receipt's consignment.
+    foreignKey({
+      columns: [t.inwardId, t.shipmentId],
+      foreignColumns: [inwards.id, inwards.shipmentId],
+      name: 'inward_lines_inward_shipment_fk',
+    }).onDelete('cascade'),
+    // ...which is what makes this one mean something: the dispatched line belongs to that same
+    // consignment. Without the pair above, this would only prove it belongs to SOME shipment.
+    foreignKey({
+      columns: [t.shipmentItemId, t.shipmentId],
+      foreignColumns: [shipmentItems.id, shipmentItems.shipmentId],
+      name: 'inward_lines_shipment_item_fk',
+    }).onDelete('restrict'),
+    // The same two-step for the order, for a receipt taken with no dispatch record behind it.
+    foreignKey({
+      columns: [t.inwardId, t.orderId],
+      foreignColumns: [inwards.id, inwards.orderId],
+      name: 'inward_lines_inward_order_fk',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.orderItemId, t.orderId],
+      foreignColumns: [orderItems.id, orderItems.orderId],
+      name: 'inward_lines_order_item_fk',
+    }).onDelete('restrict'),
+    // Line numbers are unique within a receipt and that is the ONLY uniqueness here — see the
+    // header comment: the same part can legitimately appear on two lines of one receipt.
+    unique('uq_inward_lines_inward_line_no').on(t.inwardId, t.lineNo),
+    // The target for the GRN and IQC rows that will point back at a line, so their own `org_id`
+    // copies stay unfalsifiable. Same trick as `uq_inwards_id_org`.
+    unique('uq_inward_lines_id_org').on(t.id, t.orgId),
+    // And the target for a GRN line proving it belongs to the receipt it was cut from.
+    unique('uq_inward_lines_id_inward').on(t.id, t.inwardId),
+
+    // Reading a receipt: every line, in the order a person counts them.
+    index('idx_inward_lines_inward').on(t.inwardId, t.lineNo),
+    // "How much of this dispatched line actually landed" — the reconciliation join, and what
+    // writes the projection back onto `shipment_items`.
+    index('idx_inward_lines_shipment_item').on(t.shipmentItemId),
+    // "Ordered 5,000, received how many" — summed across every receipt against the PO line.
+    index('idx_inward_lines_order_item').on(t.orderItemId),
+    // "Have we ever received this part, and at what quality" — the supplier-quality and
+    // price-history joins, per tenant.
+    index('idx_inward_lines_org_component').on(t.orgId, t.componentId),
+
+    check('inward_lines_line_no_positive', sql`${t.lineNo} > 0`),
+    // An expectation of zero is not an expectation; a COUNT of zero is a short delivery and has
+    // to be recordable. The asymmetry is deliberate.
+    check(
+      'inward_lines_expected_qty_positive',
+      sql`${t.expectedQty} IS NULL OR ${t.expectedQty} > 0`,
+    ),
+    check(
+      'inward_lines_received_qty_non_negative',
+      sql`${t.receivedQty} IS NULL OR ${t.receivedQty} >= 0`,
+    ),
+    // A line with neither number is noise — it records that nothing was promised and nothing
+    // counted.
+    check(
+      'inward_lines_has_a_quantity',
+      sql`${t.expectedQty} IS NOT NULL OR ${t.receivedQty} IS NOT NULL`,
+    ),
+    /**
+     * A line must say what it is in at least one of the four registers. All four, and not just
+     * the first two, because the earlier `component_id OR mpn` version silently made this table
+     * component-only: a bare PCB has no catalog row and no MPN — it is identified by the org's own
+     * part number and gerber revision — so a dispatched board line satisfied neither branch and
+     * was rejected outright. Widening it is what lets the table hold the second value of the
+     * `material_kind` enum it already declares.
+     *
+     * The order matters as a statement of preference, not to the DB: the catalog row is the best
+     * answer, `order_item_id` reaches whatever was ordered through `order_items.name`/`ref_id`
+     * whatever its kind, the printed MPN covers a part no catalog has, and free text is the last
+     * resort for an unplanned board or an unlabelled bag. Deliberately weak — a receipt must never
+     * be blocked because the thing on the dock does not fit a taxonomy.
+     */
+    check(
+      'inward_lines_has_identity',
+      sql`${t.componentId} IS NOT NULL OR ${t.orderItemId} IS NOT NULL OR ${t.mpn} IS NOT NULL OR ${t.description} IS NOT NULL`,
+    ),
+    // MATCH SIMPLE defence, twice over: a composite FK stops being checked the moment any of its
+    // columns is null, so a line naming a shipment item with no shipment — or an order item with
+    // no order — would escape the guards above entirely and could point anywhere.
+    check(
+      'inward_lines_shipment_item_requires_shipment',
+      sql`${t.shipmentItemId} IS NULL OR ${t.shipmentId} IS NOT NULL`,
+    ),
+    check(
+      'inward_lines_order_item_requires_order',
+      sql`${t.orderItemId} IS NULL OR ${t.orderId} IS NOT NULL`,
+    ),
+  ],
+);
+
+export type InwardLineRow = typeof inwardLines.$inferSelect;

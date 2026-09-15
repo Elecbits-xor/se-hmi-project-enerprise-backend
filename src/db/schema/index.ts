@@ -13,6 +13,7 @@ export * from './documents.js';
 export * from './enums.js';
 export * from './fab-quotes.js';
 export * from './gerber.js';
+export * from './grn.js';
 export * from './hsn.js';
 export * from './identity.js';
 export * from './inventory.js';

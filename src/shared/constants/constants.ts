@@ -745,6 +745,69 @@ export type InwardKind = (typeof INWARD_KINDS)[number];
 
 export const DEFAULT_INWARD_KIND: InwardKind = 'purchase';
 
+/**
+ * WHAT a received line physically is. Lives on the LINE, not on the receipt, because one
+ * consignment routinely holds bare boards and the parts that go on them — a header-level
+ * material type would be wrong the first time a vendor packs a mixed carton.
+ *
+ * It decides the inspection recipe and where an accepted quantity may be posted: a reel is
+ * sampled to AQL and lands on an `inventory_item_packagings` row, a panel of boards is checked
+ * against a fab drawing and has no packaging at all. That difference is the only reason the
+ * column exists, which is why the list stops at the two kinds whose handling actually diverges
+ * today.
+ *
+ * Enclosures, mechanical parts and consumables are NOT members yet, deliberately — the same
+ * discipline INWARD_KINDS applies to `return`/`rework`: a value nothing writes is a branch
+ * nothing tests. Until one of those flows exists they arrive as NULL, which is honest
+ * (unclassified) rather than mislabelled, and adding a value later is one ALTER TYPE.
+ */
+export const MATERIAL_KINDS = ['component', 'pcb'] as const;
+export type MaterialKind = (typeof MATERIAL_KINDS)[number];
+
+/**
+ * WHAT a quantity counts. Deliberately NOT prefixed for one table: a unit is the same fact on a
+ * receipt line, a GRN line and an issue slip, and the moment two of them spell pieces differently
+ * ('pcs' vs 'PCS' vs 'nos') no report can add them up.
+ *
+ * An enum rather than the loose `text` that `order_items.unit` and `invoice_items.unit` carry.
+ * Those two are BILLING labels printed on a document, where an odd value is cosmetic; a receiving
+ * unit is arithmetic — it decides whether 500 received against 500 ordered is a match — so an
+ * unrecognised one has to be impossible rather than storable.
+ *
+ * Two values, matching the two live MATERIAL_KINDS and the same discipline: a unit nothing counts
+ * in is a conversion nothing tests. Weight and volume units arrive with the first flow that
+ * receives material measured that way — and when they do they must be the BASE unit of their
+ * dimension (`g` not `kg`, `ml` not `l`), because quantities in this chain are integers: 2.5 kg
+ * cannot be stored, 2500 g can, so offering the larger unit would invite a value that silently
+ * truncates.
+ *
+ * NOT members, on purpose: `reel`, `tray`, `tube`, `cut_tape`. Those are PACKAGING — the form the
+ * material is supplied in, already carried by `component_packaging` — and they answer a different
+ * question. Two reels of 5,000 is `10000 pcs` with packaging `reel`, never `2 reel`, or the piece
+ * count needed to satisfy a BOM disappears behind a box count.
+ */
+export const UNITS_OF_MEASURE = ['pcs', 'panel'] as const;
+export type UnitOfMeasure = (typeof UNITS_OF_MEASURE)[number];
+
+/**
+ * Lifecycle of a GRN, and it is short because a GRN is a DOCUMENT rather than a workflow.
+ *
+ *   draft     lines are still being cut and no label has been printed; freely editable.
+ *   issued    the number has been spoken aloud and labels are stuck on physical packages. From
+ *             here a correction is a new row or a cancellation, never an edit — a printed label
+ *             sitting in a bin cannot be silently re-pointed at different material.
+ *   cancelled raised in error, a duplicate or against the wrong receipt. The row survives so the
+ *             number is never reused.
+ *
+ * No `posted` member: whether an accepted quantity has reached `inventory_items` is a fact about
+ * STOCK, not about this document, and holding it here would make the status a lie the moment one
+ * line of five has been posted.
+ */
+export const GRN_STATUSES = ['draft', 'issued', 'cancelled'] as const;
+export type GrnStatus = (typeof GRN_STATUSES)[number];
+
+export const DEFAULT_GRN_STATUS: GrnStatus = 'draft';
+
 // --- PAYMENTS PHASE 2 (invoices / refunds) — re-enable later ---
 // Invoice kind: proforma (PI, pre-payment, given to the customer) or GST tax invoice
 // (post-payment). Both are rows in the invoices table.

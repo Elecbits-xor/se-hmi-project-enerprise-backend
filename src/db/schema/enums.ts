@@ -5,6 +5,7 @@ import {
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
   ENRICHMENT_STATUSES,
+  GRN_STATUSES,
   HSN_CODE_REASONS,
   INSTALLMENT_KINDS,
   INSTALLMENT_STATUSES,
@@ -15,6 +16,7 @@ import {
   // INVOICE_STATUSES, // PHASE 2
   // INVOICE_TYPES, // PHASE 2
   LINE_TYPES,
+  MATERIAL_KINDS,
   NUMBER_SEQUENCE_KINDS,
   OFFER_FLAGS,
   ORG_INVITE_ROLES,
@@ -43,6 +45,7 @@ import {
   SHIPMENT_TRACKING_STATUSES,
   SUBMISSION_KINDS,
   SUBMISSION_STATUSES,
+  UNITS_OF_MEASURE,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -149,6 +152,19 @@ export const inwardSource = pgEnum('inward_source', INWARD_SOURCES);
 // Whose material arrived, which is what decides whether it may become stock after IQC. Closed:
 // free-issue material is the customer's property and must never reach `inventory_items`.
 export const inwardKind = pgEnum('inward_kind', INWARD_KINDS);
+// What a received line physically is. Named without an `inward_` prefix because the GRN and IQC
+// lines downstream classify the same material and must not invent a parallel vocabulary.
+export const materialKind = pgEnum('material_kind', MATERIAL_KINDS);
+// What a quantity counts. Unprefixed for the same reason and more strongly: every table in the
+// material chain measures in these, so a second vocabulary would make quantities unaddable. An
+// enum, unlike the loose `order_items.unit` text beside it, because a billing label can be odd
+// while a receiving unit is arithmetic — see UNITS_OF_MEASURE.
+export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
+
+// --- GRN (goods receiving note) ---
+// Document lifecycle, not a workflow — three values, and `issued` is the one that matters: it is
+// the point printed labels exist in the world, after which the row stops being editable.
+export const grnStatus = pgEnum('grn_status', GRN_STATUSES);
 
 // --- Submissions (consult / feedback) ---
 export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
