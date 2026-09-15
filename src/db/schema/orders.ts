@@ -76,11 +76,29 @@ export const orders = pgTable(
     // it (docs/28 §3.3). `status` is the lifecycle, and the `order_status` type now holds those
     // five values ONLY — the money values it used to carry were removed by rebuilding the type,
     // so "fully paid" is no longer expressible here. It is a state of the money, below.
+    //
+    // `status` is THIS ORDER's lifecycle — the agreement with one vendor — and NOT the project's
+    // status: project progress lives elsewhere (box build `phase`, the per-vendor RFQ recipient
+    // status). It answers "is this order still running?":
+    //   draft     — checkout has not completed; nothing is payable. Checkout creates orders
+    //               directly as `open`, so this default is rarely seen.
+    //   open      — live: payable, and goods may be allocated and shipped.
+    //   closed    — paid AND fully received, or short-closed (`closed_reason` says which).
+    //   cancelled — ended before it completed. No endpoint sets this yet.
+    //   expired   — nothing was ever paid before `expires_at`; the reconciliation worker ends it
+    //               and the customer checks out again.
     status: orderStatus('status').notNull().default('draft'),
     // Money and goods, each recomputed from its own source: `payment_status` from `amount_paid`
     // against the installment schedule, `fulfilment_status` from the order's shipments after
     // every transition. They move independently — "fully paid, half shipped" is routine, and is
     // exactly what the old single enum could not say.
+    //
+    // `payment_status` (unpaid · partially_paid · paid) moves ONLY when money is actually
+    // CAPTURED. It never reflects a payment ATTEMPT: an attempt the customer abandons midway,
+    // cancels, or that fails is recorded on its own `payments` row (`payments.status` —
+    // created / pending / authorized / captured / failed / cancelled, one row per attempt), and
+    // the order simply stays `unpaid` or `partially_paid`. If nothing is ever captured, it is
+    // `status` that ends the order (`expired`), not this column.
     paymentStatus: orderPaymentStatus('payment_status').notNull().default('unpaid'),
     fulfilmentStatus: orderFulfilmentStatus('fulfilment_status')
       .notNull()

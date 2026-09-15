@@ -109,16 +109,17 @@ export type OrderList = z.infer<typeof orderListSchema>;
 
 /**
  * A frozen address snapshot — a copy of an `addresses` row as it stood when the order was placed
- * or the consignment packed. Used for the order's default `shipTo` and for a shipment's
- * `shipFrom` / `shipTo`, which are the same shape and may legitimately differ from it.
+ * or the consignment packed. Used for the order's `defaultShipTo` / `defaultShipFrom` and for a
+ * shipment's `shipFrom` / `shipTo`, which are the same shape and may legitimately differ from it.
  *
  * NOT registered as `Address` — `billing.schema.ts` already owns that component name, and two
  * components with one name is a silently wrong OpenAPI document.
  *
  * Every field is nullable, and so is the whole object. The source row has only `line1` NOT NULL,
- * and the snapshot columns are themselves nullable jsonb (`ship_from` is empty until the vendor
- * says which warehouse it leaves from). Promising a complete address would be promising something
- * the column cannot guarantee — and a read endpoint must not 500 over one unusual snapshot.
+ * and the snapshot columns are themselves nullable jsonb (`ship_from` is empty on consignments
+ * drafted before it became required at creation). Promising a complete address would be promising
+ * something the column cannot guarantee — and a read endpoint must not 500 over one unusual
+ * snapshot.
  */
 export const addressSnapshotSchema = z
   .object({
@@ -247,7 +248,16 @@ export type ShipmentSummary = z.infer<typeof shipmentSummarySchema>;
  */
 export const orderFulfilmentDetailSchema = orderSummarySchema
   .extend({
-    shipTo: addressSnapshotSchema.nullable(),
+    // The delivery address AGREED ON THE PO, frozen at checkout, and the address place of supply
+    // was taxed on (D17). Named `defaultShipTo`, not `shipTo`, because a consignment may
+    // legitimately go somewhere else: `shipTo` is reserved for where a box actually went, which
+    // only the shipment knows. The vendor's client prefills V3's required `shipTo` from it.
+    defaultShipTo: addressSnapshotSchema.nullable(),
+    // The vendor's own default dispatch address, read LIVE from its org addresses — not frozen,
+    // because nothing is snapshotted until a consignment exists. A prefill for V3's required
+    // `shipFrom`. Always null for the customer: where the vendor ships from is the vendor's
+    // working detail, not part of what the buyer agreed to.
+    defaultShipFrom: addressSnapshotSchema.nullable(),
     releaseRule: z.enum(ORDER_RELEASE_RULES),
     value: orderValueSummarySchema,
     lines: z.array(orderLineFulfilmentSchema),
@@ -433,11 +443,10 @@ export const shipmentAddressInputSchema = z
     name: z.string().trim().min(1).max(200).nullish(),
     company: z.string().trim().min(1).max(200).nullish(),
     // REQUIRED, alone among these, and it is what stops `{}` being a valid address. Every field
-    // being optional made `toStoredAddress({})` return ten nulls — a truthy object — which then
-    // (a) beat V3's `?? orders.shipping_snapshot` fallback, making `SHIP_TO_REQUIRED` unreachable,
-    // and (b) let a V6 PATCH clear an address the schema deliberately made unclearable. The source
-    // `addresses` row has exactly one NOT NULL column, and this is it: an address without a first
-    // line is not an address.
+    // being optional made `toStoredAddress({})` return ten nulls — which would freeze an empty
+    // address onto a consignment as though one had been given, and let a V6 PATCH clear an
+    // address the schema deliberately made unclearable. The source `addresses` row has exactly
+    // one NOT NULL column, and this is it: an address without a first line is not an address.
     line1: z.string().trim().min(1).max(300),
     line2: z.string().trim().min(1).max(300).nullish(),
     city: z.string().trim().min(1).max(120).nullish(),
@@ -488,11 +497,12 @@ export const createShipmentItemSchema = z
 export const createShipmentSchema = z
   .object({
     items: z.array(createShipmentItemSchema).min(1).max(200),
-    // Null or absent copies the order's frozen shipping address. `shipFrom` has no equivalent
-    // default — nothing in the schema records a vendor's dispatch origin — so it simply stays
-    // empty until the vendor packs.
-    shipTo: shipmentAddressInputSchema.nullish(),
-    shipFrom: shipmentAddressInputSchema.nullish(),
+    // Both addresses are REQUIRED, with no server-side fallback. The client prefills them from the
+    // order detail's `defaultShipTo` / `defaultShipFrom` and sends back what the vendor confirmed,
+    // so the addresses frozen onto the consignment are always ones a person looked at — a silent
+    // copy could ship to, or declare a dispatch from, an address nobody on the vendor side saw.
+    shipTo: shipmentAddressInputSchema,
+    shipFrom: shipmentAddressInputSchema,
     note: z.string().trim().min(1).max(2000).nullish(),
   })
   .openapi('CreateShipmentRequest');
@@ -537,9 +547,11 @@ export const shipmentPackagesInputSchema = z
  *   - a field left OUT is untouched;
  *   - a field sent as `null` is cleared.
  *
- * Which is why `shipTo` is `.optional()` and not `.nullish()`: `ship_to_snapshot` is NOT NULL, so
- * an address can be replaced but never removed. `shipFrom`, `packages` and `note` are all
- * genuinely clearable, and say so.
+ * Which is why `shipTo` and `shipFrom` are `.optional()` and not `.nullish()`: both are required
+ * when the consignment is created, so an address can be replaced but never removed. (Only
+ * `ship_to_snapshot` is NOT NULL in the database; `ship_from_snapshot` stays nullable for
+ * consignments drafted before `shipFrom` became required.) `packages` and `note` are genuinely
+ * clearable, and say so.
  *
  * `items` is a WHOLE replacement, not a patch — the allocation is re-derived from what is sent,
  * under the §5.7 lock, with this consignment's own current rows excluded from the ceiling so that
@@ -552,7 +564,7 @@ export const updateShipmentSchema = z
   .object({
     items: z.array(createShipmentItemSchema).min(1).max(200).optional(),
     shipTo: shipmentAddressInputSchema.optional(),
-    shipFrom: shipmentAddressInputSchema.nullish(),
+    shipFrom: shipmentAddressInputSchema.optional(),
     packages: shipmentPackagesInputSchema.nullish(),
     note: z.string().trim().min(1).max(2000).nullish(),
   })

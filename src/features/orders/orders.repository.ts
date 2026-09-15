@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, ilike, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
+  addresses,
   assemblyProjects,
   boxbuildProjects,
   csProjects,
@@ -15,6 +16,7 @@ import {
   shipmentItems,
   shipments,
   users,
+  type AddressRow,
   type OrderInstallmentRow,
   type ShipmentRow,
 } from '../../db/schema/index.js';
@@ -467,6 +469,38 @@ export const createOrdersRepository = (db: DbClient) => ({
       .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, orders.projectId))
       .where(and(eq(orders.id, id), eq(scopeColumn(scope.side), scope.orgId)))
+      .limit(1);
+
+    return rows[0];
+  },
+
+  /**
+   * The address a vendor's consignments leave from by default — a PREFILL for V3's required
+   * `shipFrom`, read live rather than frozen, since nothing is snapshotted until a consignment
+   * exists.
+   *
+   * No address type means "dispatch origin" yet (`ADDRESS_TYPES` is registered / shipping only),
+   * so this picks the closest thing an org has recorded: its default `shipping` address — the
+   * warehouse, for a vendor — and failing that its `registered` office. Null when it has neither.
+   *
+   * Keyed on the org alone. The caller passes the seller of an order the header read has already
+   * proved the caller sells, so this can never reach another tenant's addresses.
+   */
+  findDefaultShipFrom: async (orgId: string): Promise<AddressRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(addresses)
+      .where(
+        and(
+          eq(addresses.orgId, orgId),
+          or(
+            and(eq(addresses.type, 'shipping'), eq(addresses.isDefault, true)),
+            eq(addresses.type, 'registered'),
+          ),
+        ),
+      )
+      // Shipping before registered; `desc` because true sorts after false.
+      .orderBy(desc(sql`${addresses.type} = 'shipping'`))
       .limit(1);
 
     return rows[0];
