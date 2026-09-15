@@ -255,8 +255,8 @@ export const orderFulfilmentDetailSchema = orderSummarySchema
     defaultShipTo: addressSnapshotSchema.nullable(),
     // The vendor's own default dispatch address, read LIVE from its org addresses — not frozen,
     // because nothing is snapshotted until a consignment exists. A prefill for V3's required
-    // `shipFrom`. Always null for the customer: where the vendor ships from is the vendor's
-    // working detail, not part of what the buyer agreed to.
+    // `shipFrom`. Returned to the customer too — the same address appears on every shipment's
+    // `shipFrom` — so both portals read one document.
     defaultShipFrom: addressSnapshotSchema.nullable(),
     releaseRule: z.enum(ORDER_RELEASE_RULES),
     value: orderValueSummarySchema,
