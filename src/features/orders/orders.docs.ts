@@ -118,6 +118,13 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'allocated, closed, cancelled or expired returns `[]` — rather than advertising an action ' +
       'that would be refused with `ORDER_NOT_OPEN` or `SHIPMENT_OVER_ALLOCATED`. A held order ' +
       'still allows it: a hold refuses dispatch, not planning.\n\n' +
+      '**Two address prefills for creating a consignment**, which requires both `shipTo` and ' +
+      '`shipFrom`:\n\n' +
+      '- `defaultShipTo` — the delivery address agreed on the PO, frozen at checkout. Prefill ' +
+      '`shipTo` with it; the vendor may change it to deliver a consignment elsewhere.\n' +
+      '- `defaultShipFrom` — your organization’s default `shipping` address, or its ' +
+      '`registered` address when it has none. Read live, not frozen. `null` when neither ' +
+      'exists, so the form must let the vendor type one.\n\n' +
       'An order sold by another vendor returns **404**, not 403 — this tree matches on the ' +
       "order's seller, and the endpoint does not confirm that a row it will not return exists.",
     security: [{ bearerAuth: [] }],
@@ -167,6 +174,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       "is the customer's own payment schedule, exactly as chosen at checkout — a shipment never " +
       'creates or reorders one, so money and goods are read side by side rather than joined.\n\n' +
       '`allowedActions` is **always empty here**: a customer does not create shipments.\n\n' +
+      '**`defaultShipTo` is the delivery address agreed on the PO**, frozen at checkout. It is the ' +
+      'default a consignment ships to, not a record of where one went — each shipment carries its ' +
+      'own `shipTo`, which may differ when deliveries are split across sites. `defaultShipFrom` ' +
+      'is **always `null` here**: it is a prefill for the vendor.\n\n' +
       'A cross-org order id returns **404**, not 403 — the endpoint does not confirm that an ' +
       'order it will not return exists.',
     security: [{ bearerAuth: [] }],
@@ -282,10 +293,12 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`lotNumber` — which may differ from what was ordered when an approved alternate is sent. ' +
       'All optional: only component sourcing has an MPN at all. `dateCode` is free text (YYWW is ' +
       'the common case, not the only one), bounded at 16 characters.\n\n' +
-      '**Addresses.** `shipTo` omitted or null copies the order’s frozen shipping address; ' +
-      'send one to deliver this consignment elsewhere, which large buyers routinely do. ' +
-      '`shipFrom` has **no default** and stays empty until you say which warehouse it leaves ' +
-      'from — a draft may legitimately exist before that is decided.\n\n' +
+      '**Addresses.** `shipTo` is **required** and is never defaulted server-side: prefill it ' +
+      'from the order detail’s `defaultShipTo` and send back what the vendor confirmed, or a ' +
+      'different address to deliver this consignment elsewhere, which large buyers routinely do. ' +
+      '`shipFrom` is **also required** — the warehouse the consignment leaves from; prefill it ' +
+      'from the order detail’s `defaultShipFrom` when that is not null. On edit, either address ' +
+      'can be replaced but not cleared.\n\n' +
       'The order must be `open`; `draft`, `closed`, `cancelled` and `expired` are refused with ' +
       '`ORDER_NOT_OPEN`. A held order is still fine — a hold refuses dispatch, not planning.\n\n' +
       'Returns the full consignment, identical to reading it back, with ' +
@@ -296,7 +309,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       201: jsonResponse('The consignment, as drafted', shipmentDetailSchema),
       400: errorResponse(
-        'Body invalid, a line sent twice, or no shipping address to default to',
+        'Body invalid (including a missing `shipTo` or `shipFrom`), or a line sent twice',
       ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse(
@@ -323,9 +336,9 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'Allowed while the consignment is `draft` or `ready_to_dispatch`. Once it is `dispatched` ' +
       'the goods have left and the record is history: `SHIPMENT_NOT_EDITABLE`.\n\n' +
       '**Absent and null mean different things.** A field you leave out is untouched; a field you ' +
-      'send as `null` is cleared. `shipTo` is the one exception — it can be replaced but never ' +
-      'cleared, because a consignment must always have somewhere to go. An empty body is a `400`: ' +
-      'it would record an edit in which nothing changed.\n\n' +
+      'send as `null` is cleared. `shipTo` and `shipFrom` are the exception — they can be ' +
+      'replaced but never cleared, because both are required when the consignment is created. ' +
+      'An empty body is a `400`: it would record an edit in which nothing changed.\n\n' +
       '**`items` is a whole replacement, not a patch.** Send the full set of lines you want the ' +
       'consignment to carry; anything you omit is removed from it. The allocation is then ' +
       're-derived under the same lock V3 uses — but with **this** consignment’s own lines ' +

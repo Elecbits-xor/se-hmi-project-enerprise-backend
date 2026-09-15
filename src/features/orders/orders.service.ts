@@ -25,7 +25,7 @@ import {
   type UpdateShipmentInput,
 } from './orders.schema.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
-import { asStoredAddress, toStoredAddress } from './orders.util.js';
+import { toStoredAddress } from './orders.util.js';
 
 /**
  * Who is acting, for the writes. The reads need only the scope — which side of the order the
@@ -98,10 +98,13 @@ export const createOrdersService = (deps: {
     // Independent of each other, so fetched together. Not a snapshot — a shipment created between
     // them would show in one and not the other. Accepted: this is a read-only, non-financial view,
     // and the same is true of the payments detail read it mirrors.
-    const [lines, shipments, installments] = await Promise.all([
+    // `defaultShipFrom` is read only for the vendor: it is the vendor's own dispatch address, a
+    // prefill for creating a consignment, which the customer never does.
+    const [lines, shipments, installments, defaultShipFrom] = await Promise.all([
       repo.listLineFulfilment(orderId),
       repo.listShipments(orderId),
       repo.listInstallments(orderId),
+      scope.side === 'seller' ? repo.findDefaultShipFrom(header.sellerOrgId) : undefined,
     ]);
 
     return toOrderFulfilmentDetail({
@@ -109,6 +112,7 @@ export const createOrdersService = (deps: {
       lines,
       shipments,
       installments,
+      defaultShipFrom,
       allowedActions: orderActions(scope, header, lines),
     });
   };
@@ -217,29 +221,14 @@ export const createOrdersService = (deps: {
       seen.add(item.orderItemId);
     }
 
-    // Defaults to the order's frozen address, copied verbatim rather than round-tripped, so the
-    // consignment's snapshot is the same shape as the order's. `shipFrom` has NO default: nothing
-    // in the schema records a vendor's dispatch origin, and the column is nullable precisely
-    // because a draft may exist before anyone has said which warehouse it leaves from.
-    const shipToSnapshot =
-      toStoredAddress(input.shipTo) ?? asStoredAddress(header.shippingSnapshot);
-    if (!shipToSnapshot) {
-      throw createError(
-        400,
-        'This order has no shipping address, so shipTo must be supplied',
-        {
-          code: 'SHIP_TO_REQUIRED',
-        },
-      );
-    }
-
     const { id } = await shipmentRepo.createShipment({
       orderId,
       projectId: header.projectId,
       orgId: header.buyerOrgId,
       sellerOrgId: header.sellerOrgId,
       membershipId,
-      shipToSnapshot,
+      // Both addresses are required by the schema, so neither falls back to anything here.
+      shipToSnapshot: toStoredAddress(input.shipTo),
       shipFromSnapshot: toStoredAddress(input.shipFrom),
       note: input.note ?? null,
       items: input.items.map((item) => ({
@@ -324,12 +313,10 @@ export const createOrdersService = (deps: {
         countryOfOrigin: item.countryOfOrigin ?? null,
         packaging: item.packaging ?? null,
       })),
-      // `undefined` stays undefined so the repository can tell "not mentioned" from "cleared";
-      // `toStoredAddress` maps a sent address, and an explicit null clears the column.
+      // `undefined` stays undefined so the repository can tell "not mentioned" from "cleared".
+      // Neither address can be cleared — the schema admits no null — so a sent one replaces it.
       shipToSnapshot:
-        input.shipTo === undefined
-          ? undefined
-          : (toStoredAddress(input.shipTo) ?? undefined),
+        input.shipTo === undefined ? undefined : toStoredAddress(input.shipTo),
       shipFromSnapshot:
         input.shipFrom === undefined ? undefined : toStoredAddress(input.shipFrom),
       packages: input.packages === undefined ? undefined : (input.packages ?? null),
