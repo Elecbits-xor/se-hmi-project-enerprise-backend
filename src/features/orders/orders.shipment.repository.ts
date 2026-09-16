@@ -17,7 +17,7 @@ import {
 import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
-  FUTURE_TIME_GRACE_MS,
+  CLOCK_GRACE_MS,
   isShipmentInTransit,
   canTransition,
   isShipmentEditable,
@@ -466,37 +466,30 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         );
       }
 
-      const at = input.occurredAt ? new Date(input.occurredAt) : new Date();
+      const rawAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
 
       // These timestamps are the timeline's ORDER and, once stored, what every later milestone is
-      // measured against — so the two ways of making them nonsense are refused here, under the
-      // same lock that reads `dispatched_at`.
+      // measured against, so both ways of making them nonsense are handled here, under the same
+      // lock that reads `dispatched_at`: a future stamp is refused outright, while one that lands
+      // just before the dispatch is clamped to it (see `notBeforeDispatch`).
       //
       // A caller that sends nothing gets `new Date()` above, which passes both by construction.
-      if (at.getTime() > Date.now() + FUTURE_TIME_GRACE_MS) {
+      if (rawAt.getTime() > Date.now() + CLOCK_GRACE_MS) {
         throw createError(
           400,
           `A ${ACTION_NOUN[input.action]} cannot be recorded in the future`,
           { code: 'TRANSITION_TIME_IN_FUTURE' },
         );
       }
-      if (
-        (input.action === 'deliver' || input.action === 'return') &&
-        shipment.dispatchedAt &&
-        at < shipment.dispatchedAt
-      ) {
-        throw createError(
-          400,
-          `A ${ACTION_NOUN[input.action]} cannot be earlier than the dispatch`,
-          {
-            code: 'TRANSITION_BEFORE_DISPATCH',
-            details: {
-              dispatchedAt: shipment.dispatchedAt.toISOString(),
-              given: at.toISOString(),
-            },
-          },
-        );
-      }
+      const at =
+        input.action === 'deliver' || input.action === 'return'
+          ? notBeforeDispatch(
+              rawAt,
+              shipment.dispatchedAt,
+              `A ${ACTION_NOUN[input.action]} cannot be earlier than the dispatch`,
+              'TRANSITION_BEFORE_DISPATCH',
+            )
+          : rawAt;
       // Typed against the TABLE, not `Record<string, unknown>`. A bare index signature has no
       // properties in common with Drizzle's update source, so it type-checks against nothing —
       // a mistyped column name or a stale enum value would compile and then fail at runtime. This
@@ -696,11 +689,12 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         );
       }
       // Re-checked here against the locked row: the service's copy was read without a lock.
-      if (shipment.dispatchedAt && input.occurredAt < shipment.dispatchedAt) {
-        throw createError(400, 'A tracking event cannot be earlier than the dispatch', {
-          code: 'EVENT_BEFORE_DISPATCH',
-        });
-      }
+      const occurredAt = notBeforeDispatch(
+        input.occurredAt,
+        shipment.dispatchedAt,
+        'A tracking event cannot be earlier than the dispatch',
+        'EVENT_BEFORE_DISPATCH',
+      );
 
       if (input.code !== 'note') {
         // The dispatch (which set `picked_up`) and every manual milestone set the tracking
@@ -724,7 +718,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           .orderBy(desc(shipmentEvents.occurredAt))
           .limit(1);
 
-        if (!latest || input.occurredAt >= latest.occurredAt) {
+        if (!latest || occurredAt >= latest.occurredAt) {
           await tx.orm
             .update(shipments)
             .set({ trackingStatus: input.code, updatedAt: new Date() })
@@ -738,7 +732,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         source: 'vendor',
         description: input.description,
         location: input.location,
-        occurredAt: input.occurredAt,
+        occurredAt,
         actorMembershipId: input.membershipId,
       });
     }),
@@ -889,6 +883,29 @@ const describesPackaging = (packages: unknown): boolean => {
   const p = packages as { count?: unknown; boxes?: unknown };
   if (typeof p.count === 'number' && p.count > 0) return true;
   return Array.isArray(p.boxes) && p.boxes.length > 0;
+};
+
+/**
+ * A time that must not precede the dispatch — clamped when it is only just early, refused when it
+ * is genuinely wrong.
+ *
+ * Inside `CLOCK_GRACE_MS` the vendor meant "now" and their clock or their minutes-only picker put
+ * it a little behind the dispatch we stored; returning the dispatch time records what they meant
+ * and keeps the timeline in order. Beyond that the value is a different day or a different job, so
+ * it is refused with the caller's own code and both times to compare.
+ */
+const notBeforeDispatch = (
+  at: Date,
+  dispatchedAt: Date | null,
+  message: string,
+  code: string,
+): Date => {
+  if (!dispatchedAt || at >= dispatchedAt) return at;
+  if (dispatchedAt.getTime() - at.getTime() <= CLOCK_GRACE_MS) return dispatchedAt;
+  throw createError(400, message, {
+    code,
+    details: { dispatchedAt: dispatchedAt.toISOString(), given: at.toISOString() },
+  });
 };
 
 /** What each action is called in a sentence — "a delivery cannot be…", not "a deliver cannot be…". */

@@ -406,9 +406,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '**The timestamps must make sense.** `dispatchedAt`, `deliveredAt` and `returnedAt` are ' +
       'optional — omit them or send `null` and the server uses its own clock. Sent, they mean ' +
       '"this already happened", so a value more than 5 minutes ahead of the server (the allowance ' +
-      'for device clock skew) is `TRANSITION_TIME_IN_FUTURE`, and a `deliveredAt` / `returnedAt` ' +
-      'earlier than the recorded dispatch is `TRANSITION_BEFORE_DISPATCH`, which carries both ' +
-      'times in `details`.\n\n' +
+      'for a device clock or a minutes-only picker being out) is `TRANSITION_TIME_IN_FUTURE`. A ' +
+      '`deliveredAt` / `returnedAt` that falls **within those 5 minutes before** the recorded ' +
+      'dispatch is taken as "just now" and stored as the dispatch time; earlier than that it is ' +
+      '`TRANSITION_BEFORE_DISPATCH`, which carries both times in `details`.\n\n' +
       '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
       'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
       'number nobody has agreed would block real shipments. But when you do send `eWayBill`, both ' +
@@ -460,8 +461,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
       'actions list carries `add_event` exactly then.\n\n' +
       '**`occurredAt` is when it happened**, defaulting to now, because milestones are often ' +
-      'entered later. It may not be before the dispatch (`EVENT_BEFORE_DISPATCH`) or in the ' +
-      'future beyond a few minutes of clock skew (`EVENT_IN_FUTURE`). **`trackingStatus` follows ' +
+      'entered later. More than 5 minutes ahead of the server is `EVENT_IN_FUTURE`; within 5 ' +
+      'minutes BEFORE the dispatch it is taken as "just now" and stored as the dispatch time (so ' +
+      'a minutes-only picker and a slow device clock are not rejected), and earlier than that is ' +
+      '`EVENT_BEFORE_DISPATCH`. **`trackingStatus` follows ' +
       'the newest `occurredAt`, not the newest entry:** recording an older milestone after a ' +
       'newer one adds it to the timeline without moving the status back.\n\n' +
       '`description` defaults to a readable label for the code; `location` is free text. The ' +
@@ -506,7 +509,9 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '**Absent and null mean different things.** A field you leave out is untouched; ' +
       '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. An ' +
       '`eWayBill` is the pair `{ number, validUntil }` — both required together, so correcting a ' +
-      'number cannot silently drop the validity, and `null` removes the bill entirely. `carrier` ' +
+      'number cannot silently drop the validity, and `null` removes the bill entirely. ' +
+      '`trackingUrl` must be an **`http` or `https`** link (both portals render it as a clickable ' +
+      '"track" link, so other schemes are refused); send `null` to remove it. `carrier` ' +
       'and `trackingNumber` can be replaced but never cleared, because dispatch requires them. ' +
       'An empty body is a `400`.\n\n' +
       '**Every real change is on the timeline.** One `tracking_updated` event lists each changed ' +

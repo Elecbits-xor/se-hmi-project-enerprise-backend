@@ -645,15 +645,39 @@ export const SHIPMENT_MANUAL_EVENT_CODES = [
 export type ShipmentManualEventCode = (typeof SHIPMENT_MANUAL_EVENT_CODES)[number];
 
 /**
- * How far ahead of the server's clock a hand-entered time may be, to absorb the skew between a
- * vendor's device and this server. Beyond it the value is a typo, and accepting it would pin the
- * timeline against every real entry that follows — a dispatch dated next March makes every
- * subsequent milestone "before dispatch".
+ * How far a hand-entered time may be out, in EITHER direction, before we stop believing it.
  *
- * Shared by the transition timestamps (`dispatchedAt` / `deliveredAt` / `returnedAt`) and V10's
- * `occurredAt`, so one number answers "how late can a clock be" everywhere.
+ * Two things put it out, and neither is the vendor's fault: the skew between their device's clock
+ * and this server's, and a date-time picker that only has minutes, so "10:26" arrives as 10:26:00
+ * against a dispatch recorded at 10:26:34.
+ *
+ * Ahead of the clock it is a REFUSAL, because a future stamp pins the timeline — a dispatch dated
+ * next March makes every later milestone "before dispatch". Behind the dispatch it is a CLAMP to
+ * the dispatch time, because the vendor meant "just now" and rejecting it would make them re-type a
+ * time that was already right.
+ *
+ * One number for both, shared by the transition timestamps and V10's `occurredAt`, so there is a
+ * single answer to "how far out may a clock be".
  */
-export const FUTURE_TIME_GRACE_MS = 5 * 60 * 1000;
+export const CLOCK_GRACE_MS = 5 * 60 * 1000;
+
+/**
+ * A carrier's tracking page, as a link both portals RENDER — which is why the scheme is pinned.
+ *
+ * A bare `url()` accepts anything the URL parser does, `javascript:alert(1)` included, and this
+ * value is handed to the customer's screen as a "track this consignment" link. `http`/`https` is
+ * the only thing a tracking page is ever served over, so anything else is either a mistake or an
+ * attempt to store a link that should not be clicked.
+ *
+ * The hostname is deliberately NOT constrained: carriers publish tracking under every kind of
+ * domain, and a staging host has to work too.
+ */
+const trackingUrlSchema = z
+  .url({
+    protocol: /^https?$/,
+    error: 'A tracking link must start with http:// or https://',
+  })
+  .max(500);
 
 /** The window for V9 (correct the carrier details) and V10 (record a milestone): while the goods
  *  are with the carrier. Before dispatch there is nothing to track and the draft is edited through
@@ -721,7 +745,7 @@ export const updateShipmentTrackingSchema = z
   .object({
     carrier: z.string().trim().min(1).max(120).optional(),
     trackingNumber: z.string().trim().min(1).max(64).optional(),
-    trackingUrl: z.string().url().max(500).nullish(),
+    trackingUrl: trackingUrlSchema.nullish(),
     eWayBill: eWayBillInputSchema.nullish(),
     expectedDeliveryAt: z.string().datetime().nullish(),
   })
@@ -760,7 +784,7 @@ export const transitionShipmentSchema = z
       action: z.literal('dispatch'),
       carrier: z.string().trim().min(1).max(120),
       trackingNumber: z.string().trim().min(1).max(64),
-      trackingUrl: z.string().url().max(500).nullish(),
+      trackingUrl: trackingUrlSchema.nullish(),
       eWayBill: eWayBillInputSchema.nullish(),
       dispatchedAt: z.string().datetime().nullish(),
       expectedDeliveryAt: z.string().datetime().nullish(),

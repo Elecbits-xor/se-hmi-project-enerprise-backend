@@ -12,7 +12,7 @@ import type {
   OrdersRepository,
 } from './orders.repository.js';
 import {
-  FUTURE_TIME_GRACE_MS,
+  CLOCK_GRACE_MS,
   isShipmentInTransit,
   canTransition,
   isShipmentEditable,
@@ -455,7 +455,7 @@ export const createOrdersService = (deps: {
     // A little grace for clock skew between the vendor's device and the server; beyond it, a
     // future scan is a typo, and accepting it would pin `trackingStatus` against every real scan
     // that follows.
-    if (occurredAt.getTime() > Date.now() + FUTURE_TIME_GRACE_MS) {
+    if (occurredAt.getTime() > Date.now() + CLOCK_GRACE_MS) {
       throw createError(400, 'A tracking event cannot be in the future', {
         code: 'EVENT_IN_FUTURE',
       });
