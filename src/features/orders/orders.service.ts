@@ -12,6 +12,7 @@ import type {
   OrdersRepository,
 } from './orders.repository.js';
 import {
+  FUTURE_TIME_GRACE_MS,
   isShipmentInTransit,
   canTransition,
   isShipmentEditable,
@@ -38,9 +39,6 @@ import { toStoredAddress } from './orders.util.js';
  * membership and an actor from another.
  */
 export type OrderActor = { scope: OrderScope; membershipId: string };
-
-/** How far ahead of the server's clock a hand-entered scan may be, to absorb device clock skew. */
-const FUTURE_EVENT_GRACE_MS = 5 * 60 * 1000;
 
 /** What a milestone reads as on the timeline when the vendor gives no description. */
 const MANUAL_EVENT_DEFAULT_DESCRIPTION: Record<
@@ -457,7 +455,7 @@ export const createOrdersService = (deps: {
     // A little grace for clock skew between the vendor's device and the server; beyond it, a
     // future scan is a typo, and accepting it would pin `trackingStatus` against every real scan
     // that follows.
-    if (occurredAt.getTime() > Date.now() + FUTURE_EVENT_GRACE_MS) {
+    if (occurredAt.getTime() > Date.now() + FUTURE_TIME_GRACE_MS) {
       throw createError(400, 'A tracking event cannot be in the future', {
         code: 'EVENT_IN_FUTURE',
       });

@@ -644,6 +644,17 @@ export const SHIPMENT_MANUAL_EVENT_CODES = [
 
 export type ShipmentManualEventCode = (typeof SHIPMENT_MANUAL_EVENT_CODES)[number];
 
+/**
+ * How far ahead of the server's clock a hand-entered time may be, to absorb the skew between a
+ * vendor's device and this server. Beyond it the value is a typo, and accepting it would pin the
+ * timeline against every real entry that follows — a dispatch dated next March makes every
+ * subsequent milestone "before dispatch".
+ *
+ * Shared by the transition timestamps (`dispatchedAt` / `deliveredAt` / `returnedAt`) and V10's
+ * `occurredAt`, so one number answers "how late can a clock be" everywhere.
+ */
+export const FUTURE_TIME_GRACE_MS = 5 * 60 * 1000;
+
 /** The window for V9 (correct the carrier details) and V10 (record a milestone): while the goods
  *  are with the carrier. Before dispatch there is nothing to track and the draft is edited through
  *  V6 instead; once delivered or returned, the journey is history. */
@@ -670,12 +681,26 @@ export const addShipmentEventSchema = z
 
 export type AddShipmentEventInput = z.infer<typeof addShipmentEventSchema>;
 
-/** The e-way bill as SENT. `validUntil` is the carrier's validity window, which the vendor reads
- *  off the generated bill — we do not compute it from distance. */
+/**
+ * The e-way bill as SENT — both halves together.
+ *
+ * `validUntil` is the validity window printed on the generated bill (we do not compute it from
+ * distance), and it is REQUIRED with the number because a bill without one is not a state the
+ * document has: every generated bill carries a validity, and a number whose validity we do not know
+ * cannot be checked against the vehicle's journey.
+ *
+ * It also removes an ambiguity that lost data. The pair is written as a unit, so on V9 an absent
+ * `validUntil` used to mean "clear it", and re-saving a form that posted only the number wiped a
+ * date nobody had touched. Now the two travel together, and `eWayBill: null` clears both — one way
+ * to say "no bill", instead of two that differ by accident.
+ *
+ * The number itself stays free text: India's is 12 digits, but Brazil, Mexico and Turkey number
+ * their equivalents differently, and a hard rule here would refuse a legitimate foreign consignment.
+ */
 export const eWayBillInputSchema = z
   .object({
     number: z.string().trim().min(1).max(32),
-    validUntil: z.string().datetime().nullish(),
+    validUntil: z.string().datetime(),
   })
   .openapi('EWayBillInput');
 

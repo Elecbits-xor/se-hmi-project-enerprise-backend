@@ -17,6 +17,7 @@ import {
 import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
+  FUTURE_TIME_GRACE_MS,
   isShipmentInTransit,
   canTransition,
   isShipmentEditable,
@@ -428,7 +429,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     carrier?: string;
     trackingNumber?: string;
     trackingUrl?: string | null;
-    eWayBill?: { number: string; validUntil?: string | null } | null;
+    eWayBill?: { number: string; validUntil: string } | null;
     occurredAt?: string;
     expectedDeliveryAt?: string | null;
     receivedByName?: string | null;
@@ -441,6 +442,9 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           packages: shipments.packages,
           shipmentNumber: shipments.shipmentNumber,
+          // Read for the chronology check below: a delivery or a return cannot predate the
+          // dispatch it followed.
+          dispatchedAt: shipments.dispatchedAt,
         })
         .from(shipments)
         .where(eq(shipments.id, input.shipmentId))
@@ -463,6 +467,36 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       }
 
       const at = input.occurredAt ? new Date(input.occurredAt) : new Date();
+
+      // These timestamps are the timeline's ORDER and, once stored, what every later milestone is
+      // measured against — so the two ways of making them nonsense are refused here, under the
+      // same lock that reads `dispatched_at`.
+      //
+      // A caller that sends nothing gets `new Date()` above, which passes both by construction.
+      if (at.getTime() > Date.now() + FUTURE_TIME_GRACE_MS) {
+        throw createError(
+          400,
+          `A ${ACTION_NOUN[input.action]} cannot be recorded in the future`,
+          { code: 'TRANSITION_TIME_IN_FUTURE' },
+        );
+      }
+      if (
+        (input.action === 'deliver' || input.action === 'return') &&
+        shipment.dispatchedAt &&
+        at < shipment.dispatchedAt
+      ) {
+        throw createError(
+          400,
+          `A ${ACTION_NOUN[input.action]} cannot be earlier than the dispatch`,
+          {
+            code: 'TRANSITION_BEFORE_DISPATCH',
+            details: {
+              dispatchedAt: shipment.dispatchedAt.toISOString(),
+              given: at.toISOString(),
+            },
+          },
+        );
+      }
       // Typed against the TABLE, not `Record<string, unknown>`. A bare index signature has no
       // properties in common with Drizzle's update source, so it type-checks against nothing —
       // a mistyped column name or a stale enum value would compile and then fail at runtime. This
@@ -577,9 +611,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           if (input.eWayBill) {
             patch.eWayBillNumber = input.eWayBill.number;
             patch.eWayBillGeneratedAt = new Date();
-            patch.eWayBillValidUntil = input.eWayBill.validUntil
-              ? new Date(input.eWayBill.validUntil)
-              : null;
+            patch.eWayBillValidUntil = new Date(input.eWayBill.validUntil);
           }
           break;
         }
@@ -728,7 +760,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     carrier?: string;
     trackingNumber?: string;
     trackingUrl?: string | null;
-    eWayBill?: { number: string; validUntil?: string | null } | null;
+    eWayBill?: { number: string; validUntil: string } | null;
     expectedDeliveryAt?: string | null;
   }): Promise<void> =>
     db.transaction(async (tx) => {
@@ -798,8 +830,9 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       }
 
       if (input.eWayBill !== undefined) {
+        // The pair travels as a unit: a bill is a number AND its validity, or it is `null`.
         const nextNumber = input.eWayBill?.number ?? null;
-        const nextValidUntil = input.eWayBill?.validUntil
+        const nextValidUntil = input.eWayBill
           ? new Date(input.eWayBill.validUntil)
           : null;
         if (nextNumber !== shipment.eWayBillNumber) {
@@ -856,6 +889,15 @@ const describesPackaging = (packages: unknown): boolean => {
   const p = packages as { count?: unknown; boxes?: unknown };
   if (typeof p.count === 'number' && p.count > 0) return true;
   return Array.isArray(p.boxes) && p.boxes.length > 0;
+};
+
+/** What each action is called in a sentence — "a delivery cannot be…", not "a deliver cannot be…". */
+const ACTION_NOUN: Record<ShipmentTransitionAction, string> = {
+  ready: 'packing',
+  dispatch: 'dispatch',
+  deliver: 'delivery',
+  return: 'return',
+  cancel: 'cancellation',
 };
 
 /** The event code and past participle for each action — one map, so the timeline's vocabulary and

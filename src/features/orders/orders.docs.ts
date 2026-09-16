@@ -403,9 +403,17 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`in_transit` and `out_for_delivery` while the lifecycle sits still.\n\n' +
       "The order's `fulfilmentStatus` is recomputed from its consignments in the same " +
       'transaction — it is always derived, never set directly.\n\n' +
+      '**The timestamps must make sense.** `dispatchedAt`, `deliveredAt` and `returnedAt` are ' +
+      'optional — omit them or send `null` and the server uses its own clock. Sent, they mean ' +
+      '"this already happened", so a value more than 5 minutes ahead of the server (the allowance ' +
+      'for device clock skew) is `TRANSITION_TIME_IN_FUTURE`, and a `deliveredAt` / `returnedAt` ' +
+      'earlier than the recorded dispatch is `TRANSITION_BEFORE_DISPATCH`, which carries both ' +
+      'times in `details`.\n\n' +
       '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
       'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
-      'number nobody has agreed would block real shipments.',
+      'number nobody has agreed would block real shipments. But when you do send `eWayBill`, both ' +
+      '`number` and `validUntil` are required — every generated bill carries a validity, and the ' +
+      'pair is stored as a unit.',
     security: [{ bearerAuth: [] }],
     request: {
       params: shipmentParam,
@@ -414,7 +422,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('The consignment, after the transition', shipmentDetailSchema),
       400: errorResponse(
-        'Body invalid for this action, or no packing list to become ready',
+        'Body invalid for this action, no packing list to become ready, or a timestamp in the ' +
+          'future or before the dispatch',
       ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse(
@@ -495,7 +504,9 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'actions list carries `update_tracking` exactly then. Before dispatch, edit the draft ' +
       'instead (`PATCH …/shipments/{shipmentId}`).\n\n' +
       '**Absent and null mean different things.** A field you leave out is untouched; ' +
-      '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. `carrier` ' +
+      '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. An ' +
+      '`eWayBill` is the pair `{ number, validUntil }` — both required together, so correcting a ' +
+      'number cannot silently drop the validity, and `null` removes the bill entirely. `carrier` ' +
       'and `trackingNumber` can be replaced but never cleared, because dispatch requires them. ' +
       'An empty body is a `400`.\n\n' +
       '**Every real change is on the timeline.** One `tracking_updated` event lists each changed ' +
