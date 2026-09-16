@@ -662,6 +662,21 @@ export type ShipmentManualEventCode = (typeof SHIPMENT_MANUAL_EVENT_CODES)[numbe
 export const CLOCK_GRACE_MS = 5 * 60 * 1000;
 
 /**
+ * A timestamp a CLIENT sends, as opposed to one we print.
+ *
+ * `Z` and an offset (`2026-09-16T15:56:00+05:30`) are both accepted, because a date picker bound to
+ * the vendor's own clock produces the offset form — demanding `Z` made the frontend convert by hand,
+ * and a conversion applied twice is what filed a 10:26 dispatch as 04:56.
+ *
+ * A string with NO zone (`2026-09-16T15:56:00`) is still refused: this server runs in UTC and has
+ * no way to know whose afternoon that was.
+ *
+ * Nothing downstream changes. `new Date()` resolves either form to the same instant, the columns are
+ * `timestamptz`, and every response is serialised back as UTC.
+ */
+const inboundTimestamp = z.iso.datetime({ offset: true });
+
+/**
  * A carrier's tracking page, as a link both portals RENDER — which is why the scheme is pinned.
  *
  * A bare `url()` accepts anything the URL parser does, `javascript:alert(1)` included, and this
@@ -699,7 +714,7 @@ export const addShipmentEventSchema = z
     code: z.enum(SHIPMENT_MANUAL_EVENT_CODES),
     description: z.string().trim().min(1).max(500).nullish(),
     location: z.string().trim().min(1).max(200).nullish(),
-    occurredAt: z.string().datetime().optional(),
+    occurredAt: inboundTimestamp.optional(),
   })
   .openapi('AddShipmentEventRequest');
 
@@ -724,7 +739,7 @@ export type AddShipmentEventInput = z.infer<typeof addShipmentEventSchema>;
 export const eWayBillInputSchema = z
   .object({
     number: z.string().trim().min(1).max(32),
-    validUntil: z.string().datetime(),
+    validUntil: inboundTimestamp,
   })
   .openapi('EWayBillInput');
 
@@ -747,7 +762,7 @@ export const updateShipmentTrackingSchema = z
     trackingNumber: z.string().trim().min(1).max(64).optional(),
     trackingUrl: trackingUrlSchema.nullish(),
     eWayBill: eWayBillInputSchema.nullish(),
-    expectedDeliveryAt: z.string().datetime().nullish(),
+    expectedDeliveryAt: inboundTimestamp.nullish(),
   })
   .openapi('UpdateShipmentTrackingRequest');
 
@@ -786,12 +801,12 @@ export const transitionShipmentSchema = z
       trackingNumber: z.string().trim().min(1).max(64),
       trackingUrl: trackingUrlSchema.nullish(),
       eWayBill: eWayBillInputSchema.nullish(),
-      dispatchedAt: z.string().datetime().nullish(),
-      expectedDeliveryAt: z.string().datetime().nullish(),
+      dispatchedAt: inboundTimestamp.nullish(),
+      expectedDeliveryAt: inboundTimestamp.nullish(),
     }),
     z.object({
       action: z.literal('deliver'),
-      deliveredAt: z.string().datetime().nullish(),
+      deliveredAt: inboundTimestamp.nullish(),
       // No column for this: it goes on the event, where it is actually readable. `shipments` has
       // `received_by_membership_id` for the CUSTOMER's inspector, which is a different person.
       receivedByName: z.string().trim().min(1).max(120).nullish(),
@@ -799,7 +814,7 @@ export const transitionShipmentSchema = z
     z.object({
       action: z.literal('return'),
       reason: z.string().trim().min(1).max(500),
-      returnedAt: z.string().datetime().nullish(),
+      returnedAt: inboundTimestamp.nullish(),
     }),
     z.object({
       action: z.literal('cancel'),

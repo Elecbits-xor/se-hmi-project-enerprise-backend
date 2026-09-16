@@ -404,7 +404,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       "The order's `fulfilmentStatus` is recomputed from its consignments in the same " +
       'transaction — it is always derived, never set directly.\n\n' +
       '**The timestamps must make sense.** `dispatchedAt`, `deliveredAt` and `returnedAt` are ' +
-      'optional — omit them or send `null` and the server uses its own clock. Sent, they mean ' +
+      'optional — omit them or send `null` and the server uses its own clock. Send them as your ' +
+      'own local time WITH its offset (`2026-09-16T15:56:00+05:30`) or as UTC (`…Z`); both are ' +
+      'accepted and stored as the same instant, and responses are always UTC. A string with no ' +
+      'zone at all is refused, because the server cannot tell whose afternoon it was. Sent, they mean ' +
       '"this already happened", so a value more than 5 minutes ahead of the server (the allowance ' +
       'for a device clock or a minutes-only picker being out) is `TRANSITION_TIME_IN_FUTURE`. A ' +
       '`deliveredAt` / `returnedAt` that falls **within those 5 minutes before** the recorded ' +
@@ -461,7 +464,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
       'actions list carries `add_event` exactly then.\n\n' +
       '**`occurredAt` is when it happened**, defaulting to now, because milestones are often ' +
-      'entered later. More than 5 minutes ahead of the server is `EVENT_IN_FUTURE`; within 5 ' +
+      'entered later. Local time with an offset (`+05:30`) or UTC are both accepted; a string ' +
+      'with no zone is refused. More than 5 minutes ahead of the server is `EVENT_IN_FUTURE`; within 5 ' +
       'minutes BEFORE the dispatch it is taken as "just now" and stored as the dispatch time (so ' +
       'a minutes-only picker and a slow device clock are not rejected), and earlier than that is ' +
       '`EVENT_BEFORE_DISPATCH`. **`trackingStatus` follows ' +
