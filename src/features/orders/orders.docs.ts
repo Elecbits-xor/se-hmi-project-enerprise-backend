@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  addShipmentEventSchema,
   createShipmentSchema,
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
@@ -9,6 +10,7 @@ import {
   shipmentDetailSchema,
   transitionShipmentSchema,
   updateShipmentSchema,
+  updateShipmentTrackingSchema,
 } from './orders.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
@@ -118,6 +120,13 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'allocated, closed, cancelled or expired returns `[]` — rather than advertising an action ' +
       'that would be refused with `ORDER_NOT_OPEN` or `SHIPMENT_OVER_ALLOCATED`. A held order ' +
       'still allows it: a hold refuses dispatch, not planning.\n\n' +
+      '**Two address prefills for creating a consignment**, which requires both `shipTo` and ' +
+      '`shipFrom`:\n\n' +
+      '- `defaultShipTo` — the delivery address agreed on the PO, frozen at checkout. Prefill ' +
+      '`shipTo` with it; the vendor may change it to deliver a consignment elsewhere.\n' +
+      '- `defaultShipFrom` — your organization’s default `shipping` address, or its ' +
+      '`registered` address when it has none. Read live, not frozen. `null` when neither ' +
+      'exists, so the form must let the vendor type one.\n\n' +
       'An order sold by another vendor returns **404**, not 403 — this tree matches on the ' +
       "order's seller, and the endpoint does not confirm that a row it will not return exists.",
     security: [{ bearerAuth: [] }],
@@ -167,6 +176,11 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       "is the customer's own payment schedule, exactly as chosen at checkout — a shipment never " +
       'creates or reorders one, so money and goods are read side by side rather than joined.\n\n' +
       '`allowedActions` is **always empty here**: a customer does not create shipments.\n\n' +
+      '**`defaultShipTo` is the delivery address agreed on the PO**, frozen at checkout. It is the ' +
+      'default a consignment ships to, not a record of where one went — each shipment carries its ' +
+      'own `shipTo`, which may differ when deliveries are split across sites. `defaultShipFrom` ' +
+      'is the vendor’s default dispatch address (its default `shipping` address, else its ' +
+      '`registered` one, or `null`), read live — the vendor uses it as a prefill.\n\n' +
       'A cross-org order id returns **404**, not 403 — the endpoint does not confirm that an ' +
       'order it will not return exists.',
     security: [{ bearerAuth: [] }],
@@ -197,12 +211,12 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '| --- | --- |\n' +
       '| `draft` | `edit`, `ready`, `cancel` |\n' +
       '| `ready_to_dispatch` | `edit`, `dispatch`, `cancel` |\n' +
-      '| `dispatched` | `deliver`, `return` |\n' +
+      '| `dispatched` | `deliver`, `return`, `update_tracking`, `add_event` |\n' +
       '| `delivered` · `received` · `returned` · `cancelled` | — |\n\n' +
-      'Every one of those is an `action` the transition endpoint accepts at that status, so the ' +
-      'client can post the name back without re-deriving the state machine. Actions that are not ' +
-      'built yet are deliberately absent: attaching documents is deferred, and correcting ' +
-      'tracking or adding a scan arrives with carrier integration.\n\n' +
+      '`edit` is the PATCH on this path and the five lifecycle names are `action` values the ' +
+      'transition endpoint accepts at that status, so the client posts the name back without ' +
+      're-deriving the state machine. `update_tracking` and `add_event` have their own paths ' +
+      '(`PATCH …/tracking`, `POST …/events`). Attaching documents is deferred, so it is absent.\n\n' +
       "`delivered` is the vendor's last stop — what follows is the customer's inspection.\n\n" +
       'A consignment on an order sold by another vendor returns **404**.',
     security: [{ bearerAuth: [] }],
@@ -239,7 +253,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'accepted".\n\n' +
       "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
       'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
-      'carrier and system events, because nobody clicked anything.\n\n' +
+      'carrier and system events, because nobody clicked anything. The **newest 50** are ' +
+      'returned, and there is no separate events endpoint — nothing today produces more.\n\n' +
       "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +
       "can explain a held dispatch without another call. `coverageShortfall` is the gate's " +
       'shortfall: it is `0` under `on_delivery` however far the money is behind, because nothing ' +
@@ -282,10 +297,12 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`lotNumber` — which may differ from what was ordered when an approved alternate is sent. ' +
       'All optional: only component sourcing has an MPN at all. `dateCode` is free text (YYWW is ' +
       'the common case, not the only one), bounded at 16 characters.\n\n' +
-      '**Addresses.** `shipTo` omitted or null copies the order’s frozen shipping address; ' +
-      'send one to deliver this consignment elsewhere, which large buyers routinely do. ' +
-      '`shipFrom` has **no default** and stays empty until you say which warehouse it leaves ' +
-      'from — a draft may legitimately exist before that is decided.\n\n' +
+      '**Addresses.** `shipTo` is **required** and is never defaulted server-side: prefill it ' +
+      'from the order detail’s `defaultShipTo` and send back what the vendor confirmed, or a ' +
+      'different address to deliver this consignment elsewhere, which large buyers routinely do. ' +
+      '`shipFrom` is **also required** — the warehouse the consignment leaves from; prefill it ' +
+      'from the order detail’s `defaultShipFrom` when that is not null. On edit, either address ' +
+      'can be replaced but not cleared.\n\n' +
       'The order must be `open`; `draft`, `closed`, `cancelled` and `expired` are refused with ' +
       '`ORDER_NOT_OPEN`. A held order is still fine — a hold refuses dispatch, not planning.\n\n' +
       'Returns the full consignment, identical to reading it back, with ' +
@@ -296,7 +313,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       201: jsonResponse('The consignment, as drafted', shipmentDetailSchema),
       400: errorResponse(
-        'Body invalid, a line sent twice, or no shipping address to default to',
+        'Body invalid (including a missing `shipTo` or `shipFrom`), or a line sent twice',
       ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse(
@@ -323,9 +340,9 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'Allowed while the consignment is `draft` or `ready_to_dispatch`. Once it is `dispatched` ' +
       'the goods have left and the record is history: `SHIPMENT_NOT_EDITABLE`.\n\n' +
       '**Absent and null mean different things.** A field you leave out is untouched; a field you ' +
-      'send as `null` is cleared. `shipTo` is the one exception — it can be replaced but never ' +
-      'cleared, because a consignment must always have somewhere to go. An empty body is a `400`: ' +
-      'it would record an edit in which nothing changed.\n\n' +
+      'send as `null` is cleared. `shipTo` and `shipFrom` are the exception — they can be ' +
+      'replaced but never cleared, because both are required when the consignment is created. ' +
+      'An empty body is a `400`: it would record an edit in which nothing changed.\n\n' +
       '**`items` is a whole replacement, not a patch.** Send the full set of lines you want the ' +
       'consignment to carry; anything you omit is removed from it. The allocation is then ' +
       're-derived under the same lock V3 uses — but with **this** consignment’s own lines ' +
@@ -386,9 +403,21 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`in_transit` and `out_for_delivery` while the lifecycle sits still.\n\n' +
       "The order's `fulfilmentStatus` is recomputed from its consignments in the same " +
       'transaction — it is always derived, never set directly.\n\n' +
+      '**The timestamps must make sense.** `dispatchedAt`, `deliveredAt` and `returnedAt` are ' +
+      'optional — omit them or send `null` and the server uses its own clock. Send them as your ' +
+      'own local time WITH its offset (`2026-09-16T15:56:00+05:30`) or as UTC (`…Z`); both are ' +
+      'accepted and stored as the same instant, and responses are always UTC. A string with no ' +
+      'zone at all is refused, because the server cannot tell whose afternoon it was. Sent, they mean ' +
+      '"this already happened", so a value more than 5 minutes ahead of the server (the allowance ' +
+      'for a device clock or a minutes-only picker being out) is `TRANSITION_TIME_IN_FUTURE`. A ' +
+      '`deliveredAt` / `returnedAt` that falls **within those 5 minutes before** the recorded ' +
+      'dispatch is taken as "just now" and stored as the dispatch time; earlier than that it is ' +
+      '`TRANSITION_BEFORE_DISPATCH`, which carries both times in `details`.\n\n' +
       '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
       'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
-      'number nobody has agreed would block real shipments.',
+      'number nobody has agreed would block real shipments. But when you do send `eWayBill`, both ' +
+      '`number` and `validUntil` are required — every generated bill carries a validity, and the ' +
+      'pair is stored as a unit.',
     security: [{ bearerAuth: [] }],
     request: {
       params: shipmentParam,
@@ -397,7 +426,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('The consignment, after the transition', shipmentDetailSchema),
       400: errorResponse(
-        'Body invalid for this action, or no packing list to become ready',
+        'Body invalid for this action, no packing list to become ready, or a timestamp in the ' +
+          'future or before the dispatch',
       ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse(
@@ -408,6 +438,111 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
         'Not a legal transition from the current status, the order is on hold, or the ' +
           'dispatched value is not covered by what has been paid',
       ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/events',
+    tags: ['Orders'],
+    summary: 'Record a tracking milestone on a dispatched consignment',
+    description:
+      'How the customer learns where the goods are between dispatch and delivery while **no ' +
+      'carrier integration exists** — the vendor enters each milestone by hand. It appears on the ' +
+      'shipment timeline for both sides.\n\n' +
+      '| `code` | Moves `trackingStatus` to |\n' +
+      '| --- | --- |\n' +
+      '| `in_transit` | `in_transit` |\n' +
+      '| `out_for_delivery` | `out_for_delivery` |\n' +
+      '| `delivery_attempted` | `delivery_attempted` |\n' +
+      '| `delayed` | `delayed` |\n' +
+      '| `exception` | `exception` — damaged, lost, held; needs a person on either side |\n' +
+      '| `note` | nothing — timeline only; `description` is required |\n\n' +
+      '**Not here:** `picked_up` is set by the `dispatch` transition, and delivery and returns ' +
+      'go through the `deliver` / `return` transitions, because those also move the lifecycle.\n\n' +
+      '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
+      'actions list carries `add_event` exactly then.\n\n' +
+      '**`occurredAt` is when it happened**, defaulting to now, because milestones are often ' +
+      'entered later. Local time with an offset (`+05:30`) or UTC are both accepted; a string ' +
+      'with no zone is refused. More than 5 minutes ahead of the server is `EVENT_IN_FUTURE`; within 5 ' +
+      'minutes BEFORE the dispatch it is taken as "just now" and stored as the dispatch time (so ' +
+      'a minutes-only picker and a slow device clock are not rejected), and earlier than that is ' +
+      '`EVENT_BEFORE_DISPATCH`. **`trackingStatus` follows ' +
+      'the newest `occurredAt`, not the newest entry:** recording an older milestone after a ' +
+      'newer one adds it to the timeline without moving the status back.\n\n' +
+      '`description` defaults to a readable label for the code; `location` is free text. The ' +
+      "shipment's lifecycle `status` and the order's `fulfilmentStatus` do not change.\n\n" +
+      'Returns the full consignment, identical to reading it back.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(addShipmentEventSchema),
+    },
+    responses: {
+      201: jsonResponse(
+        'The consignment, with the event on its timeline',
+        shipmentDetailSchema,
+      ),
+      400: errorResponse(
+        'Body invalid, a note without a description, or `occurredAt` before the dispatch or in ' +
+          'the future',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Shipment not found on this order'),
+      409: errorResponse('The consignment is not dispatched'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/tracking',
+    tags: ['Orders'],
+    summary: 'Correct the carrier, AWB, e-way bill or ETA of a dispatched consignment',
+    description:
+      'The details entered at `dispatch` are locked by every other endpoint once the goods have ' +
+      'left. This is how they are corrected: a mistyped AWB, an e-way bill generated after the ' +
+      'truck left, a hand-over to another courier, a new ETA.\n\n' +
+      '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
+      'actions list carries `update_tracking` exactly then. Before dispatch, edit the draft ' +
+      'instead (`PATCH …/shipments/{shipmentId}`).\n\n' +
+      '**Absent and null mean different things.** A field you leave out is untouched; ' +
+      '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. An ' +
+      '`eWayBill` is the pair `{ number, validUntil }` — both required together, so correcting a ' +
+      'number cannot silently drop the validity, and `null` removes the bill entirely. ' +
+      '`trackingUrl` must be an **`http` or `https`** link (both portals render it as a clickable ' +
+      '"track" link, so other schemes are refused); send `null` to remove it. `carrier` ' +
+      'and `trackingNumber` can be replaced but never cleared, because dispatch requires them. ' +
+      'An empty body is a `400`.\n\n' +
+      '**Every real change is on the timeline.** One `tracking_updated` event lists each changed ' +
+      'field as old → new (for example `AWB 12345 → 12354; ETA 2026-09-15 12:30 UTC → ' +
+      '2026-09-17 12:30 UTC`), with who made it, and both sides see it. Values sent that match ' +
+      'what is stored are ignored; if nothing differs, nothing is written.\n\n' +
+      '**Addresses and items are not here.** They are printed on the AWB, the e-way bill and the ' +
+      'invoice, so a change after dispatch is a `return` and a new consignment, not an edit.\n\n' +
+      '`status`, `trackingStatus` and the order’s `fulfilmentStatus` do not change — a corrected ' +
+      'AWB does not mean the parcel moved. Returns the full consignment.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam,
+      body: jsonBody(updateShipmentTrackingSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'The consignment, with its corrected details',
+        shipmentDetailSchema,
+      ),
+      400: errorResponse('Body invalid or empty'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or not the vendor on this order',
+      ),
+      404: errorResponse('Shipment not found on this order'),
+      409: errorResponse('The consignment is not dispatched'),
       default: errorResponse('Unexpected error'),
     },
   });

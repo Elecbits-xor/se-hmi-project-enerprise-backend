@@ -109,16 +109,17 @@ export type OrderList = z.infer<typeof orderListSchema>;
 
 /**
  * A frozen address snapshot — a copy of an `addresses` row as it stood when the order was placed
- * or the consignment packed. Used for the order's default `shipTo` and for a shipment's
- * `shipFrom` / `shipTo`, which are the same shape and may legitimately differ from it.
+ * or the consignment packed. Used for the order's `defaultShipTo` / `defaultShipFrom` and for a
+ * shipment's `shipFrom` / `shipTo`, which are the same shape and may legitimately differ from it.
  *
  * NOT registered as `Address` — `billing.schema.ts` already owns that component name, and two
  * components with one name is a silently wrong OpenAPI document.
  *
  * Every field is nullable, and so is the whole object. The source row has only `line1` NOT NULL,
- * and the snapshot columns are themselves nullable jsonb (`ship_from` is empty until the vendor
- * says which warehouse it leaves from). Promising a complete address would be promising something
- * the column cannot guarantee — and a read endpoint must not 500 over one unusual snapshot.
+ * and the snapshot columns are themselves nullable jsonb (`ship_from` is empty on consignments
+ * drafted before it became required at creation). Promising a complete address would be promising
+ * something the column cannot guarantee — and a read endpoint must not 500 over one unusual
+ * snapshot.
  */
 export const addressSnapshotSchema = z
   .object({
@@ -247,7 +248,16 @@ export type ShipmentSummary = z.infer<typeof shipmentSummarySchema>;
  */
 export const orderFulfilmentDetailSchema = orderSummarySchema
   .extend({
-    shipTo: addressSnapshotSchema.nullable(),
+    // The delivery address AGREED ON THE PO, frozen at checkout, and the address place of supply
+    // was taxed on (D17). Named `defaultShipTo`, not `shipTo`, because a consignment may
+    // legitimately go somewhere else: `shipTo` is reserved for where a box actually went, which
+    // only the shipment knows. The vendor's client prefills V3's required `shipTo` from it.
+    defaultShipTo: addressSnapshotSchema.nullable(),
+    // The vendor's own default dispatch address, read LIVE from its org addresses — not frozen,
+    // because nothing is snapshotted until a consignment exists. A prefill for V3's required
+    // `shipFrom`. Returned to the customer too — the same address appears on every shipment's
+    // `shipFrom` — so both portals read one document.
+    defaultShipFrom: addressSnapshotSchema.nullable(),
     releaseRule: z.enum(ORDER_RELEASE_RULES),
     value: orderValueSummarySchema,
     lines: z.array(orderLineFulfilmentSchema),
@@ -349,10 +359,9 @@ export const SHIPMENT_CUSTOMER_ACTIONS = [
 
 /**
  * What the VENDOR may do next (docs/29 §12.7). Five of these are the `action` values the single
- * transition endpoint accepts (D19); `edit` is V6.
+ * transition endpoint accepts (D19); `edit` is V6, `update_tracking` is V9 and `add_event` is V10.
  *
- * `attach_document` is absent because `shipment_documents` is deferred (D15), and
- * `update_tracking` / `add_event` because carrier tracking is Phase 3b. Advertising an action
+ * `attach_document` is absent because `shipment_documents` is deferred (D15). Advertising an action
  * nothing implements is the same mistake as offering `create_shipment` on a fully allocated order:
  * the whole value of server-sent actions is that every one of them is real.
  */
@@ -363,6 +372,8 @@ export const SHIPMENT_VENDOR_ACTIONS = [
   'deliver',
   'return',
   'cancel',
+  'update_tracking',
+  'add_event',
 ] as const;
 
 /** Either side's vocabulary — the response carries the caller's own (§12.1). */
@@ -433,11 +444,10 @@ export const shipmentAddressInputSchema = z
     name: z.string().trim().min(1).max(200).nullish(),
     company: z.string().trim().min(1).max(200).nullish(),
     // REQUIRED, alone among these, and it is what stops `{}` being a valid address. Every field
-    // being optional made `toStoredAddress({})` return ten nulls — a truthy object — which then
-    // (a) beat V3's `?? orders.shipping_snapshot` fallback, making `SHIP_TO_REQUIRED` unreachable,
-    // and (b) let a V6 PATCH clear an address the schema deliberately made unclearable. The source
-    // `addresses` row has exactly one NOT NULL column, and this is it: an address without a first
-    // line is not an address.
+    // being optional made `toStoredAddress({})` return ten nulls — which would freeze an empty
+    // address onto a consignment as though one had been given, and let a V6 PATCH clear an
+    // address the schema deliberately made unclearable. The source `addresses` row has exactly
+    // one NOT NULL column, and this is it: an address without a first line is not an address.
     line1: z.string().trim().min(1).max(300),
     line2: z.string().trim().min(1).max(300).nullish(),
     city: z.string().trim().min(1).max(120).nullish(),
@@ -488,11 +498,12 @@ export const createShipmentItemSchema = z
 export const createShipmentSchema = z
   .object({
     items: z.array(createShipmentItemSchema).min(1).max(200),
-    // Null or absent copies the order's frozen shipping address. `shipFrom` has no equivalent
-    // default — nothing in the schema records a vendor's dispatch origin — so it simply stays
-    // empty until the vendor packs.
-    shipTo: shipmentAddressInputSchema.nullish(),
-    shipFrom: shipmentAddressInputSchema.nullish(),
+    // Both addresses are REQUIRED, with no server-side fallback. The client prefills them from the
+    // order detail's `defaultShipTo` / `defaultShipFrom` and sends back what the vendor confirmed,
+    // so the addresses frozen onto the consignment are always ones a person looked at — a silent
+    // copy could ship to, or declare a dispatch from, an address nobody on the vendor side saw.
+    shipTo: shipmentAddressInputSchema,
+    shipFrom: shipmentAddressInputSchema,
     note: z.string().trim().min(1).max(2000).nullish(),
   })
   .openapi('CreateShipmentRequest');
@@ -537,9 +548,11 @@ export const shipmentPackagesInputSchema = z
  *   - a field left OUT is untouched;
  *   - a field sent as `null` is cleared.
  *
- * Which is why `shipTo` is `.optional()` and not `.nullish()`: `ship_to_snapshot` is NOT NULL, so
- * an address can be replaced but never removed. `shipFrom`, `packages` and `note` are all
- * genuinely clearable, and say so.
+ * Which is why `shipTo` and `shipFrom` are `.optional()` and not `.nullish()`: both are required
+ * when the consignment is created, so an address can be replaced but never removed. (Only
+ * `ship_to_snapshot` is NOT NULL in the database; `ship_from_snapshot` stays nullable for
+ * consignments drafted before `shipFrom` became required.) `packages` and `note` are genuinely
+ * clearable, and say so.
  *
  * `items` is a WHOLE replacement, not a patch — the allocation is re-derived from what is sent,
  * under the §5.7 lock, with this consignment's own current rows excluded from the ceiling so that
@@ -552,7 +565,7 @@ export const updateShipmentSchema = z
   .object({
     items: z.array(createShipmentItemSchema).min(1).max(200).optional(),
     shipTo: shipmentAddressInputSchema.optional(),
-    shipFrom: shipmentAddressInputSchema.nullish(),
+    shipFrom: shipmentAddressInputSchema.optional(),
     packages: shipmentPackagesInputSchema.nullish(),
     note: z.string().trim().min(1).max(2000).nullish(),
   })
@@ -608,14 +621,152 @@ export const canTransition = (
   status: string,
 ): boolean => (SHIPMENT_TRANSITIONS[action] as readonly string[]).includes(status);
 
-/** The e-way bill as SENT. `validUntil` is the carrier's validity window, which the vendor reads
- *  off the generated bill — we do not compute it from distance. */
+/**
+ * The tracking milestones a vendor may record by hand (docs/29 V10), while no carrier feed exists.
+ *
+ * Every code except `note` is also a `trackingStatus` value, and recording it moves the shipment's
+ * `trackingStatus` to match. `note` adds to the timeline only.
+ *
+ * Deliberately absent:
+ *   - `picked_up` — the `dispatch` transition sets it, from the moment the carrier has the goods;
+ *   - `delivered` — the `deliver` transition, so delivery always goes through its own rules and
+ *     moves the lifecycle, not just the tracking;
+ *   - `returned_to_origin` — the `return` transition, which also releases the allocation.
+ */
+export const SHIPMENT_MANUAL_EVENT_CODES = [
+  'in_transit',
+  'out_for_delivery',
+  'delivery_attempted',
+  'delayed',
+  'exception',
+  'note',
+] as const;
+
+export type ShipmentManualEventCode = (typeof SHIPMENT_MANUAL_EVENT_CODES)[number];
+
+/**
+ * How far a hand-entered time may be out, in EITHER direction, before we stop believing it.
+ *
+ * Two things put it out, and neither is the vendor's fault: the skew between their device's clock
+ * and this server's, and a date-time picker that only has minutes, so "10:26" arrives as 10:26:00
+ * against a dispatch recorded at 10:26:34.
+ *
+ * Ahead of the clock it is a REFUSAL, because a future stamp pins the timeline — a dispatch dated
+ * next March makes every later milestone "before dispatch". Behind the dispatch it is a CLAMP to
+ * the dispatch time, because the vendor meant "just now" and rejecting it would make them re-type a
+ * time that was already right.
+ *
+ * One number for both, shared by the transition timestamps and V10's `occurredAt`, so there is a
+ * single answer to "how far out may a clock be".
+ */
+export const CLOCK_GRACE_MS = 5 * 60 * 1000;
+
+/**
+ * A timestamp a CLIENT sends, as opposed to one we print.
+ *
+ * `Z` and an offset (`2026-09-16T15:56:00+05:30`) are both accepted, because a date picker bound to
+ * the vendor's own clock produces the offset form — demanding `Z` made the frontend convert by hand,
+ * and a conversion applied twice is what filed a 10:26 dispatch as 04:56.
+ *
+ * A string with NO zone (`2026-09-16T15:56:00`) is still refused: this server runs in UTC and has
+ * no way to know whose afternoon that was.
+ *
+ * Nothing downstream changes. `new Date()` resolves either form to the same instant, the columns are
+ * `timestamptz`, and every response is serialised back as UTC.
+ */
+const inboundTimestamp = z.iso.datetime({ offset: true });
+
+/**
+ * A carrier's tracking page, as a link both portals RENDER — which is why the scheme is pinned.
+ *
+ * A bare `url()` accepts anything the URL parser does, `javascript:alert(1)` included, and this
+ * value is handed to the customer's screen as a "track this consignment" link. `http`/`https` is
+ * the only thing a tracking page is ever served over, so anything else is either a mistake or an
+ * attempt to store a link that should not be clicked.
+ *
+ * The hostname is deliberately NOT constrained: carriers publish tracking under every kind of
+ * domain, and a staging host has to work too.
+ */
+const trackingUrlSchema = z
+  .url({
+    protocol: /^https?$/,
+    error: 'A tracking link must start with http:// or https://',
+  })
+  .max(500);
+
+/** The window for V9 (correct the carrier details) and V10 (record a milestone): while the goods
+ *  are with the carrier. Before dispatch there is nothing to track and the draft is edited through
+ *  V6 instead; once delivered or returned, the journey is history. */
+export const isShipmentInTransit = (status: string): boolean => status === 'dispatched';
+
+/**
+ * Record a tracking milestone by hand (docs/29 V10).
+ *
+ * `occurredAt` exists because a scan is routinely entered after the fact — the vendor calls the
+ * carrier in the evening and records the morning's "out for delivery". Omitted, it is now.
+ *
+ * `description` is optional for a milestone (a readable default is written) but a `note` without
+ * one says nothing; the service refuses that rather than a refinement here, so the request stays a
+ * plain object in the OpenAPI document.
+ */
+export const addShipmentEventSchema = z
+  .object({
+    code: z.enum(SHIPMENT_MANUAL_EVENT_CODES),
+    description: z.string().trim().min(1).max(500).nullish(),
+    location: z.string().trim().min(1).max(200).nullish(),
+    occurredAt: inboundTimestamp.optional(),
+  })
+  .openapi('AddShipmentEventRequest');
+
+export type AddShipmentEventInput = z.infer<typeof addShipmentEventSchema>;
+
+/**
+ * The e-way bill as SENT — both halves together.
+ *
+ * `validUntil` is the validity window printed on the generated bill (we do not compute it from
+ * distance), and it is REQUIRED with the number because a bill without one is not a state the
+ * document has: every generated bill carries a validity, and a number whose validity we do not know
+ * cannot be checked against the vehicle's journey.
+ *
+ * It also removes an ambiguity that lost data. The pair is written as a unit, so on V9 an absent
+ * `validUntil` used to mean "clear it", and re-saving a form that posted only the number wiped a
+ * date nobody had touched. Now the two travel together, and `eWayBill: null` clears both — one way
+ * to say "no bill", instead of two that differ by accident.
+ *
+ * The number itself stays free text: India's is 12 digits, but Brazil, Mexico and Turkey number
+ * their equivalents differently, and a hard rule here would refuse a legitimate foreign consignment.
+ */
 export const eWayBillInputSchema = z
   .object({
     number: z.string().trim().min(1).max(32),
-    validUntil: z.string().datetime().nullish(),
+    validUntil: inboundTimestamp,
   })
   .openapi('EWayBillInput');
+
+/**
+ * Correct how a dispatched consignment is being carried (docs/29 V9) — a mistyped AWB, an e-way
+ * bill generated after the truck left, a new ETA.
+ *
+ * **Absent and null mean different things**, as on V6: a field left out is untouched, a field sent
+ * as `null` is cleared. `carrier` and `trackingNumber` are `.optional()` rather than `.nullish()`
+ * because `dispatch` requires both — they can be corrected, never removed. The addresses and items
+ * are deliberately not here: they are on the AWB, the e-way bill and the invoice, so a change to
+ * them after dispatch is a return and a new consignment, not an edit.
+ *
+ * An empty body is refused by the service. A body that changes nothing is accepted and writes no
+ * event, so a client re-saving an unchanged form does not litter the timeline.
+ */
+export const updateShipmentTrackingSchema = z
+  .object({
+    carrier: z.string().trim().min(1).max(120).optional(),
+    trackingNumber: z.string().trim().min(1).max(64).optional(),
+    trackingUrl: trackingUrlSchema.nullish(),
+    eWayBill: eWayBillInputSchema.nullish(),
+    expectedDeliveryAt: inboundTimestamp.nullish(),
+  })
+  .openapi('UpdateShipmentTrackingRequest');
+
+export type UpdateShipmentTrackingInput = z.infer<typeof updateShipmentTrackingSchema>;
 
 /**
  * Move a consignment along its lifecycle (docs/28 D19).
@@ -630,8 +781,12 @@ export const eWayBillInputSchema = z
  * type rather than of runtime checking.
  *
  * The accepted timestamps (`dispatchedAt`, `deliveredAt`, `returnedAt`) exist because these events
- * are frequently recorded after the fact — a vendor enters Monday's dispatch on Tuesday. Omitted,
- * they default to now.
+ * are frequently recorded after the fact — a vendor enters Monday's dispatch on Tuesday. Sending
+ * one means "this already happened, at that moment".
+ *
+ * Omitted OR null, they are the server's clock. Null is accepted rather than refused because a
+ * form whose date field was left empty posts `null`, and "no date given" and "the vendor is doing
+ * this now" are the same thing here — unlike the optional TEXT above, where null means "clear it".
  */
 export const transitionShipmentSchema = z
   .discriminatedUnion('action', [
@@ -644,14 +799,14 @@ export const transitionShipmentSchema = z
       action: z.literal('dispatch'),
       carrier: z.string().trim().min(1).max(120),
       trackingNumber: z.string().trim().min(1).max(64),
-      trackingUrl: z.string().url().max(500).nullish(),
+      trackingUrl: trackingUrlSchema.nullish(),
       eWayBill: eWayBillInputSchema.nullish(),
-      dispatchedAt: z.string().datetime().optional(),
-      expectedDeliveryAt: z.string().datetime().nullish(),
+      dispatchedAt: inboundTimestamp.nullish(),
+      expectedDeliveryAt: inboundTimestamp.nullish(),
     }),
     z.object({
       action: z.literal('deliver'),
-      deliveredAt: z.string().datetime().optional(),
+      deliveredAt: inboundTimestamp.nullish(),
       // No column for this: it goes on the event, where it is actually readable. `shipments` has
       // `received_by_membership_id` for the CUSTOMER's inspector, which is a different person.
       receivedByName: z.string().trim().min(1).max(120).nullish(),
@@ -659,7 +814,7 @@ export const transitionShipmentSchema = z
     z.object({
       action: z.literal('return'),
       reason: z.string().trim().min(1).max(500),
-      returnedAt: z.string().datetime().optional(),
+      returnedAt: inboundTimestamp.nullish(),
     }),
     z.object({
       action: z.literal('cancel'),

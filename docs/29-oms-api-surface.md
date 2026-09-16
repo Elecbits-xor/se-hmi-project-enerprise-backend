@@ -105,7 +105,7 @@ plane uses `AddressSnapshot` (read) and `ShipmentAddressInput` (write).
 
 `ORDER_NOT_OPEN` · `ORDER_ITEM_NOT_FOUND` · `SHIPMENT_OVER_ALLOCATED` (carries
 `details.lines[] = { orderItemId, requested, remaining }` for **every** offending line) ·
-`SHIP_TO_REQUIRED` · `SHIPMENT_NOT_EDITABLE` · `INVALID_SHIPMENT_TRANSITION` · `PACKAGES_REQUIRED` ·
+`SHIPMENT_NOT_EDITABLE` · `INVALID_SHIPMENT_TRANSITION` · `PACKAGES_REQUIRED` ·
 `ORDER_ON_HOLD` · `SHIPMENT_NOT_COVERED` (carries `details = { amountPaid, dispatchedValue,
 shortfall, nextInstallmentId }`, so the screen can say what to pay next).
 
@@ -126,7 +126,7 @@ Envelope is always `{ "error": { "message", "code", "details"? }, "requestId" }`
 | Time | ISO 8601 UTC strings. |
 | Lists | `{ <things>: [...], pagination: { total, limit, offset } }`, `limit` ≤ 100. |
 | Errors | The shared envelope `{ error: { message, code, details? }, requestId }`. |
-| Allowed actions | Every shipment and order response carries `allowedActions` for the **caller's** side, so the UI renders buttons from the server rather than re-deriving the state machine. The vendor vocabulary is *derived from the same state table the transition endpoint validates against*, so every action advertised is one the server will accept — and the string is posted straight back as `action`. It never contains `attach_document` (D15) or `update_tracking` / `add_event` (Phase 3b), because nothing implements them. |
+| Allowed actions | Every shipment and order response carries `allowedActions` for the **caller's** side, so the UI renders buttons from the server rather than re-deriving the state machine. The vendor vocabulary is *derived from the same state table the transition endpoint validates against*, so every action advertised is one the server will accept — and the string is posted straight back as `action`. It never contains `attach_document` (D15) because nothing implements it. `update_tracking` (V9) and `add_event` (V10) are advertised while `dispatched`, and each has its own path (`PATCH …/tracking`, `POST …/events`) rather than being an `action`. |
 | Files | **Next phase (docs/28 D15).** The design: uploaded through the existing upload route, then attached (V14), and downloaded through the existing documents detail route, which the attach shares to the buyer (`document_shares`). In v1 there is no `shipment_documents` table, so `documents` comes back empty and files reach the customer as ordinary project document shares. |
 | Payments | Unchanged (D11). The customer pays their own schedule through the existing `POST /customer/orgs/{orgId}/payments/installments/{installmentId}/pay` + `/verify`; a shipment never creates an installment. Under `before_dispatch`, dispatch is gated by paid value covering dispatched value (docs/28 §7.1). |
 
@@ -227,7 +227,8 @@ interface OrderPaymentView { // where money stands against goods — what the ga
 }
 
 interface OrderFulfilmentDetail extends OrderSummary {
-  shipTo: Address;                 // the order's default; a shipment may override
+  defaultShipTo: Address | null;   // delivery address agreed on the PO, frozen at checkout
+  defaultShipFrom: Address | null; // seller's default shipping, else registered, address (live); both sides
   releaseRule: ReleaseRule;
   value: OrderValueSummary;        // goods, in money
   lines: OrderLineFulfilment[];
@@ -273,7 +274,7 @@ interface ShipmentDetail extends ShipmentSummary {
               boxes: { lengthCm: number; widthCm: number; heightCm: number; weightKg: number }[] } | null;
   readyAt: string | null; lastTrackedAt: string | null;
   items: ShipmentItem[];
-  events: ShipmentEvent[];                                   // newest first
+  events: ShipmentEvent[];                                   // newest first, newest 50 only
   documents: { documentId: string; kind: ShipmentDocumentKind; filename: string; attachedAt: string }[];
                                                                // always [] in v1 — docs/28 D15;
                                                                // ShipmentDocumentKind lands with it
@@ -297,8 +298,8 @@ writes are open to any vendor member in v1, each recorded with its actor (docs/2
 | V6 | PATCH | `/orders/{orderId}/shipments/{shipmentId}` | Edit a draft or ready shipment — items, addresses, packages | **Built** |
 | V7 | POST | `/orders/{orderId}/shipments/{shipmentId}/transition` `{"action":"ready"}` | `draft → ready_to_dispatch` | **Built** (D19) |
 | V8 | POST | `…/transition` `{"action":"dispatch"}` | `ready_to_dispatch → dispatched` — carrier, AWB, e-way bill when sent | **Built** (D19) |
-| V9 | PATCH | `/orders/{orderId}/shipments/{shipmentId}/tracking` | Correct carrier / AWB / ETA after dispatch | 3b (D8) |
-| V10 | POST | `/orders/{orderId}/shipments/{shipmentId}/events` | Record a tracking scan by hand | 3b (D8) |
+| V9 | PATCH | `/orders/{orderId}/shipments/{shipmentId}/tracking` | Correct carrier / AWB / e-way bill / ETA after dispatch | **Built** |
+| V10 | POST | `/orders/{orderId}/shipments/{shipmentId}/events` | Record a tracking milestone by hand | **Built** |
 | V11 | POST | `…/transition` `{"action":"deliver"}` | `dispatched → delivered` (proof of delivery deferred, D15) | **Built** (D19) |
 | V12 | POST | `…/transition` `{"action":"return"}` | `dispatched → returned` — undeliverable, allocation released | **Built** (D19) |
 | V13 | POST | `…/transition` `{"action":"cancel"}` | `draft / ready_to_dispatch → cancelled`, allocation released | **Built** (D19) |
@@ -380,10 +381,15 @@ A held order still offers it: a hold refuses **dispatch**, not planning (docs/28
   "lineCount": 3,
   "shipments": { "total": 1, "inTransit": 1, "delivered": 0, "received": 0 },
   "createdAt": "2026-09-08T11:20:00.000Z",
-  "shipTo": {
+  "defaultShipTo": {
     "name": "Stores — Receiving", "company": "adg", "line1": "Plot 42, Sector 5, IMT Manesar",
     "line2": null, "city": "Gurugram", "state": "Haryana", "stateCode": "06",
     "pincode": "122052", "country": "IN", "phone": "+91-9810000000"
+  },
+  "defaultShipFrom": {
+    "name": "Dispatch desk", "company": "Arrow Components India", "line1": "Unit 12, Peenya Industrial Area",
+    "line2": null, "city": "Bengaluru", "state": "Karnataka", "stateCode": "29",
+    "pincode": "560058", "country": "IN", "phone": "+91-8040000000"
   },
   "lines": [
     {
@@ -453,16 +459,27 @@ release rule been `before_dispatch`, that dispatch would have needed `amountPaid
       "shippedMpn": "GRM188R71H104KA93D", "manufacturer": "Murata",
       "dateCode": "2544", "lotNumber": null, "countryOfOrigin": "JP", "packaging": "tape_and_reel" }
   ],
-  "shipTo": null,
-  "shipFrom": null,
+  "shipTo": { "name": "Priya Nair", "company": "Rover Labs", "line1": "12 MG Road",
+    "city": "Bengaluru", "state": "Karnataka", "stateCode": "29", "pincode": "560001",
+    "country": "IN", "phone": "+91 98450 12345" },
+  "shipFrom": { "name": "Dispatch desk", "company": "Elecbits", "line1": "Plot 7, Electronic City Phase 1",
+    "city": "Bengaluru", "state": "Karnataka", "stateCode": "29", "pincode": "560100",
+    "country": "IN", "phone": "+91 80 4000 1234" },
   "note": "Balance of the STM32s ships when the second lot clears QC."
 }
 ```
 
-- `shipTo: null` copies `orders.shipping_snapshot`. **`shipFrom` has no default.** An earlier version of
-  this line said it copies "the vendor's dispatch address" — there is no such row to copy: `ADDRESS_TYPES`
-  is `registered` / `shipping` only, and nothing links an org to a dispatch origin. It stays null until
-  the vendor packs, which is exactly why `ship_from_snapshot` is nullable while `ship_to_snapshot` is not.
+- **`shipTo` and `shipFrom` are both required** and the server defaults neither. A missing or null one
+  is a `400` validation error.
+  - `shipTo`: the frontend prefills it from the order detail's `defaultShipTo` (V2) and sends back what the
+    vendor confirmed, or a different address. Earlier this copied `orders.shipping_snapshot` when
+    omitted; that fallback was removed so the frozen address is always one a person on the vendor side saw.
+  - `shipFrom`: the frontend prefills it from V2's `defaultShipFrom` — the seller org's default `shipping`
+    address, else its `registered` one, read live. No address type means "dispatch origin" yet
+    (`ADDRESS_TYPES` is `registered` / `shipping` only), so that is the nearest recorded address, and it is
+    `null` when the vendor has neither. Earlier `shipFrom` was optional and stayed null until
+    the vendor packed. `ship_from_snapshot` is still nullable in the database, for consignments drafted
+    before this change.
 - Locks the order row **and** its affected lines (the lines by ascending id, so two creates whose line
   sets overlap cannot deadlock), re-checks the order is still `open` under that lock, sums docs/28 §5.7,
   and only then writes the shipment, its allocations and a `created` event. The status re-check
@@ -474,11 +491,10 @@ release rule been `before_dispatch`, that dispatch would have needed `amountPaid
 
 | Status | `error.code` | When |
 |---|---|---|
-| 400 | `Bad Request` | Body invalid — empty `items`, `quantity` ≤ 0, a line twice |
+| 400 | `Bad Request` | Body invalid — missing `shipTo` or `shipFrom`, empty `items`, `quantity` ≤ 0, a line twice |
 | 404 | `ORDER_NOT_FOUND` | Not an order this vendor sells |
 | 404 | `ORDER_ITEM_NOT_FOUND` | An `orderItemId` not on this order |
 | 409 | `ORDER_NOT_OPEN` | Order is draft, closed, cancelled or expired |
-| 400 | `SHIP_TO_REQUIRED` | No `shipTo` sent and the order has no shipping address to copy |
 | 403 | `Forbidden` | The caller's membership puts them on the buyer's side of this order |
 | 409 | `SHIPMENT_OVER_ALLOCATED` | A line would exceed what is left — `details.lines` lists **every** offending line, not just the first |
 
@@ -523,8 +539,8 @@ The same document the customer sees, with the vendor's `allowedActions`:
 Each is an `action` the transition endpoint (D19) accepts at that status, so the client posts the
 name back rather than mapping names to URLs.
 
-**`attach_document` is absent** (deferred, D15), and so are `update_tracking` / `add_event`
-(Phase 3b). An action list earns its keep only if every entry is one the server will accept — the
+**`attach_document` is absent** (deferred, D15).
+`update_tracking` (V9) and `add_event` (V10) appear while `dispatched`. An action list earns its keep only if every entry is one the server will accept — the
 same reason `create_shipment` is gated on V2.
 
 #### V6 `PATCH /orders/{orderId}/shipments/{shipmentId}`
@@ -536,8 +552,9 @@ Body — every field optional: `items` (whole replacement, same shape as V3), `s
 the docs/28 §5.7 lock. `200` → `ShipmentDetail`, event `updated`.
 `409 SHIPMENT_NOT_EDITABLE` once dispatched; `409 SHIPMENT_OVER_ALLOCATED` as V3.
 
-**Absent ≠ null.** A field left out is untouched; a field sent as `null` is cleared. `shipTo` is the
-exception — it may be replaced but never cleared, because `ship_to_snapshot` is NOT NULL. An empty
+**Absent ≠ null.** A field left out is untouched; a field sent as `null` is cleared. `shipTo` and `shipFrom`
+are the exception — they may be replaced but never cleared, because both are required when the
+consignment is created. An empty
 body is `400`: it would write an `updated` event saying nothing changed.
 
 **Re-sending the same `items` is a no-op, not a doubling.** The ceiling is re-derived with this
@@ -597,36 +614,90 @@ quantity alone — would be refused as over-allocation.
 | ~~400~~ | ~~`E_WAY_BILL_REQUIRED`~~ | **Not enforced.** The threshold is §12.8 open point #4 and exists in no config — refusing a dispatch against a number nobody agreed would block real shipments. The bill is recorded when sent, never demanded. Returns when #4 is settled |
 | 409 | `SHIPMENT_NOT_COVERED` | Release rule `before_dispatch` and paid value does not cover what would be dispatched — `details: { amountPaid, dispatchedValue, shortfall, nextInstallmentId }` |
 | 409 | `INVALID_SHIPMENT_TRANSITION` | Not `ready_to_dispatch` |
+| 400 | `TRANSITION_TIME_IN_FUTURE` | `dispatchedAt` more than 5 minutes ahead of the server clock (the allowance for device skew) |
+| 400 | `Bad Request` | `eWayBill` sent without `validUntil` — the pair is required together |
+| 400 | `Bad Request` | `trackingUrl` that is not an `http` / `https` link — both portals render it as a clickable link |
 
-#### V9 `PATCH /shipments/{shipmentId}/tracking`
+**The three transition timestamps** — `dispatchedAt` (V8), `deliveredAt` (V11), `returnedAt` (V12) — are
+optional: omitted **or null**, the server uses its own clock. **Local time with an offset
+(`2026-09-16T15:56:00+05:30`) and UTC (`…Z`) are both accepted** — the columns are `timestamptz`, so both
+store the same instant and every response comes back in UTC — while a string carrying no zone is refused.
+The same holds for `occurredAt` (V10), `expectedDeliveryAt` and `eWayBill.validUntil`. Sent, they mean "this already happened", so
+two rules apply to all three: not more than 5 minutes ahead of the server clock
+(`TRANSITION_TIME_IN_FUTURE`), and — for deliver and return — not earlier than the shipment's recorded
+`dispatchedAt` (`TRANSITION_BEFORE_DISPATCH`, whose `details` carry `dispatchedAt` and `given`).
 
-Body: any of `carrier`, `trackingNumber`, `trackingUrl`, `eWayBill`, `expectedDeliveryAt`. Only while
-`dispatched`. `200` → `ShipmentDetail`, event `tracking_updated` recording old → new in its payload.
+**The 5 minutes cuts both ways**, because a device clock and a minutes-only picker are both routinely out by
+that much: ahead of the server it is a refusal, and within 5 minutes *before* the dispatch the value is taken
+as "just now" and stored as the dispatch time rather than refused — so a milestone or delivery recorded in
+the same minute as the dispatch is accepted and the timeline stays in order. The same rule governs V10's
+`occurredAt`. Both are checked under the same row lock that performs the transition.
 
-#### V10 `POST /shipments/{shipmentId}/events`
+#### V9 `PATCH /orders/{orderId}/shipments/{shipmentId}/tracking`
 
-For vendors whose carrier has no feed, or to add a note the carrier will not.
+> **Built.** Corrects the details `dispatch` locked: a mistyped AWB, an e-way bill generated after the truck
+> left, a courier hand-over, a new ETA.
+
+```json
+{ "trackingNumber": "12354", "expectedDeliveryAt": "2026-09-17T12:30:00.000Z",
+  "eWayBill": { "number": "321012345678", "validUntil": "2026-09-18T18:29:59.000Z" } }
+```
+
+- Body: any of `carrier`, `trackingNumber`, `trackingUrl` (**`http` / `https` only**), `eWayBill` (`number` **and** `validUntil`, both
+  required together — correcting a number can no longer drop the validity; `null` removes the bill),
+  `expectedDeliveryAt`. **Absent ≠ null**: a field left out is untouched; `trackingUrl`, `eWayBill` and
+  `expectedDeliveryAt` sent as `null` are cleared. `carrier` and `trackingNumber` can be replaced, never
+  cleared (dispatch requires them). An empty body is `400`.
+- Only while `dispatched`; the vendor's `allowedActions` carries `update_tracking` exactly then.
+- Only values that **differ** are written. One `tracking_updated` event lists each as old → new, e.g.
+  `Carrier details corrected — AWB 12345 → 12354; ETA 2026-09-15 12:30 UTC → 2026-09-17 12:30 UTC`, with
+  the vendor member as actor. If nothing differs, nothing is written (no event).
+- Addresses and items are not editable here: they are on the AWB, e-way bill and invoice, so changing them
+  after dispatch is a `return` plus a new consignment.
+- `status`, `trackingStatus` and `fulfilmentStatus` do not change. `200` → `ShipmentDetail`.
+
+| Status | `error.code` | When |
+|---|---|---|
+| 400 | `Bad Request` | Body invalid or empty |
+| 403 | `Forbidden` | Caller is on the buyer's side |
+| 404 | `Not Found` | Shipment not on this order, or not this vendor's |
+| 409 | `SHIPMENT_NOT_IN_TRANSIT` | Shipment is not `dispatched` |
+
+#### V10 `POST /orders/{orderId}/shipments/{shipmentId}/events`
+
+> **Built.** With no carrier partner, this is the only way `trackingStatus` moves between dispatch and
+> delivery.
 
 ```json
 { "code": "out_for_delivery", "description": "With delivery associate, ETA before 6 pm", "location": "Manesar DC, HR", "occurredAt": "2026-09-15T04:05:00.000Z" }
 ```
 
-`code` ∈ `picked_up · in_transit · out_for_delivery · delivery_attempted · delayed · exception · note`
-(`delivered` goes through the `deliver` transition, so delivery always carries its own rules). Only while `dispatched`.
+- `code`* ∈ `in_transit · out_for_delivery · delivery_attempted · delayed · exception · note`. Every code
+  except `note` moves `trackingStatus` to the same value; `note` only adds to the timeline.
+  - `picked_up` is not accepted: the `dispatch` transition sets it.
+  - `delivered` / `returned_to_origin` are not accepted: they go through the `deliver` / `return`
+    transitions, which also move the lifecycle.
+- `description` is optional (defaults to a label such as "In transit") except for `note`, where it is
+  required. `location` is free text. `occurredAt` defaults to now.
+- Only while `dispatched`; the vendor's `allowedActions` carries `add_event` exactly then.
+- **`trackingStatus` follows the newest `occurredAt`**, compared with the dispatch and earlier milestones
+  (ties go to the new entry), so a late-entered older milestone joins the timeline without moving the
+  status back.
+- The lifecycle `status` and the order's `fulfilmentStatus` do not change. `last_tracked_at` is untouched
+  (it is for carrier feeds).
+- `201` → `ShipmentDetail` — the event is on `events`, the new `trackingStatus` on the shipment. (An
+  earlier draft returned `{ event, trackingStatus }`; the full document keeps it identical to reading it
+  back, like every other shipment write.)
 
-```json
-{
-  "event": {
-    "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b45", "code": "out_for_delivery", "source": "vendor",
-    "description": "With delivery associate, ETA before 6 pm", "location": "Manesar DC, HR",
-    "occurredAt": "2026-09-15T04:05:00.000Z", "recordedAt": "2026-09-15T04:07:31.000Z",
-    "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" }
-  },
-  "trackingStatus": "out_for_delivery"
-}
-```
-
-`trackingStatus` follows the newest `occurredAt`, so a late-arriving older scan does not move it back.
+| Status | `error.code` | When |
+|---|---|---|
+| 400 | `Bad Request` | Body invalid — unknown `code`, bad `occurredAt` |
+| 400 | `NOTE_DESCRIPTION_REQUIRED` | `code: note` without a `description` |
+| 400 | `EVENT_BEFORE_DISPATCH` | `occurredAt` more than 5 minutes earlier than the shipment's `dispatchedAt`; within those 5 minutes it is clamped to the dispatch time, not refused |
+| 400 | `EVENT_IN_FUTURE` | `occurredAt` more than 5 minutes ahead of the server clock |
+| 403 | `Forbidden` | Caller is on the buyer's side |
+| 404 | `Not Found` | Shipment not on this order, or not this vendor's |
+| 409 | `SHIPMENT_NOT_IN_TRANSIT` | Shipment is not `dispatched` |
 
 #### V11 — `action: "deliver"`
 
@@ -770,11 +841,12 @@ consignments, so no separate shipments call is needed at any step.
   "lineCount": 1,
   "shipments": { "total": 2, "inTransit": 1, "delivered": 0, "received": 0 },
   "createdAt": "2026-09-12T08:12:09.757Z",
-  "shipTo": {
+  "defaultShipTo": {
     "name": "Stores — Receiving", "company": "adg", "line1": "Plot 42, Sector 5, IMT Manesar",
     "line2": null, "city": "Gurugram", "state": "Haryana", "stateCode": "06",
     "pincode": "122052", "country": "IN", "phone": "+91-9810000000"
   },
+  "defaultShipFrom": null,
   "releaseRule": "on_delivery",
   "value": { "dispatched": 5428000, "delivered": 0, "accepted": 0, "rejected": 0 },
   "lines": [
@@ -1002,7 +1074,7 @@ Shipment 1 of the V2 order, in transit, as the customer sees it:
 ```
 
 The vendor's V5 returns the same document with `allowedActions: ["deliver", "return"]` — see the
-matrix under V5. `update_tracking` / `add_event` (Phase 3b) and `attach_document` (D15) are **never**
+matrix under V5. `update_tracking` / `add_event` (vendor-only) and `attach_document` (D15) are **never**
 advertised, because nothing implements them.
 
 > ⚠️ **`documents` in the example above is aspirational.** It shows what the array will hold once
@@ -1016,7 +1088,9 @@ advertised, because nothing implements them.
 **Dropped.** It was `GET …/events` with a `?since=` cursor, a narrow endpoint whose only purpose
 was to poll the timeline more cheaply than refetching the consignment.
 
-It is redundant: **C5 already returns the full `events` array**, newest first. A screen that has
+It is redundant: **C5 already returns the `events` array**, newest first, capped at the newest 50 — a
+ceiling on a read nothing else bounds, far above the three to five rows hand-entered tracking produces.
+A screen that has
 opened a consignment has the timeline; one that wants it fresher re-reads C5. The saving was a few
 hundred bytes per poll, against a second endpoint returning a subset of another one's response —
 which is a second thing to keep in step for no behavioural gain.
@@ -1082,7 +1156,7 @@ replacement, credit) is outside v1 (docs/28 §10).
 
 | Path | What |
 |---|---|
-| Vendor-entered | The `deliver` transition today — works for every carrier, from day one. V10 (entering a scan by hand) arrives with Phase 3b. |
+| Vendor-entered | The `deliver` transition today — works for every carrier, from day one. V10 (entering a milestone by hand) is built, and is the only tracking path while no carrier partner exists. |
 | Webhook | `POST /api/v1/webhooks/carriers/{provider}` — mounted beside the Razorpay webhook with the raw body, HMAC-verified. Matches the shipment by `(carrier, trackingNumber)`; an unknown AWB is logged and answered `202` so the provider stops retrying. |
 | Polling | A worker on the existing queue-worker (`workers/queueWorker.ts`) refreshes `dispatched` shipments whose provider has no webhook, every few hours until `delivered` or `returned`, backing off on errors. V16 is the same pull on demand. |
 
@@ -1118,7 +1192,7 @@ than the last one applied. These three columns are the schema delta over docs/28
 
 The vendor column is **derived in code** from the same state table the transition endpoint validates
 against (D19), so it and the V5 matrix above cannot drift apart. `attach_document` (D15) and
-`update_tracking` / `add_event` (Phase 3b) appear nowhere: an action list earns its keep only if
+`update_tracking` (V9) and `add_event` (V10) appear only on the vendor side, while `dispatched`: an action list earns its keep only if
 every entry is one the server will accept.
 | `returned` · `cancelled` | — | — |
 

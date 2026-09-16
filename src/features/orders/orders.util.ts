@@ -31,9 +31,8 @@ export const financialYear = (d: Date): string => {
  * single-shaped whichever side wrote it.
  */
 export const toStoredAddress = (
-  address: Partial<AddressSnapshot> | null | undefined,
-): Record<string, string | null> | null => {
-  if (!address) return null;
+  address: Partial<AddressSnapshot>,
+): Record<string, string | null> => {
   // `Partial`, because the INBOUND shape is optional per field while the stored row is not: a
   // caller sends the fields it has. Every key is still written — as null when absent — so the
   // column holds one shape whether the order froze it or a vendor supplied it.
@@ -50,19 +49,3 @@ export const toStoredAddress = (
     contactPhone: address.phone ?? null,
   };
 };
-
-/**
- * A stored address snapshot passed through unchanged, when one already exists.
- *
- * Used to default a consignment's `ship_to` from `orders.shipping_snapshot`: the order froze an
- * `addresses` row at checkout, and copying it VERBATIM is what keeps the consignment's snapshot
- * the same shape as the order's. Round-tripping it through `toAddressSnapshot` + `toStoredAddress`
- * would silently drop any key those two do not name.
- *
- * Returns null for anything that is not a plain object, so a malformed snapshot becomes "no
- * address" — which the caller turns into a clear 400 rather than a not-null violation at insert.
- */
-export const asStoredAddress = (raw: unknown): Record<string, unknown> | null =>
-  raw && typeof raw === 'object' && !Array.isArray(raw)
-    ? (raw as Record<string, unknown>)
-    : null;

@@ -5,10 +5,12 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { ordersController } from './orders.controller.js';
 import {
+  addShipmentEventSchema,
   createShipmentSchema,
   listOrdersQuerySchema,
   transitionShipmentSchema,
   updateShipmentSchema,
+  updateShipmentTrackingSchema,
 } from './orders.schema.js';
 
 /**
@@ -21,6 +23,8 @@ import {
  *   POST /:orderId/shipments   draft the next consignment and allocate quantity          (V3)
  *   PATCH /:orderId/shipments/:shipmentId   edit one that has not left yet               (V6)
  *   POST /:orderId/shipments/:shipmentId/transition   ready/dispatch/deliver/return/cancel (D19)
+ *   POST /:orderId/shipments/:shipmentId/events   record a tracking milestone by hand      (V10)
+ *   PATCH /:orderId/shipments/:shipmentId/tracking   correct carrier, AWB, e-way bill, ETA  (V9)
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
  * the tree a router is mounted under is what decides the side it acts on, so the file that
@@ -74,4 +78,19 @@ vendorOrdersRoutes.post(
   '/:orderId/shipments/:shipmentId/transition',
   validateBody(transitionShipmentSchema),
   ordersController.transitionShipment,
+);
+// Its own path, not a sixth `action`: a milestone does not move the lifecycle, and the transition
+// endpoint's contract is that every action does. With no carrier feed, this is how the customer
+// learns where the goods are between dispatch and delivery.
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/events',
+  validateBody(addShipmentEventSchema),
+  ordersController.addShipmentEvent,
+);
+// Not the PATCH above: that edits what is in the box and closes at dispatch, this corrects how it
+// is carried and opens at dispatch. Two windows, two endpoints, one button each.
+vendorOrdersRoutes.patch(
+  '/:orderId/shipments/:shipmentId/tracking',
+  validateBody(updateShipmentTrackingSchema),
+  ordersController.updateShipmentTracking,
 );

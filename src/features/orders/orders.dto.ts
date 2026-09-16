@@ -1,4 +1,4 @@
-import type { OrderInstallmentRow } from '../../db/schema/index.js';
+import type { AddressRow, OrderInstallmentRow } from '../../db/schema/index.js';
 import type {
   OrderDetailHeaderRow,
   OrderLineFulfilmentRow,
@@ -56,8 +56,10 @@ export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
 });
 
 /**
- * A frozen address snapshot, renamed onto the published shape. Used for the order's `shipTo` and
- * for a consignment's `shipFrom` / `shipTo` — one shape, one mapper.
+ * A frozen address snapshot, renamed onto the published shape. Used for the order's
+ * `defaultShipTo` / `defaultShipFrom` and for a consignment's `shipFrom` / `shipTo` — one shape,
+ * one mapper. `defaultShipFrom` is a live `addresses` row rather than a snapshot, but a snapshot
+ * IS a verbatim copy of such a row, so the same keys map.
  *
  * What is stored is an `addresses` row copied verbatim, so its keys are the COLUMN names —
  * `contact_name`, `company_name`, `postal_code`, `contact_phone` — not the API's `name`,
@@ -199,9 +201,11 @@ export const toOrderFulfilmentDetail = (parts: {
   lines: OrderLineFulfilmentRow[];
   shipments: OrderShipmentRow[];
   installments: OrderInstallmentRow[];
+  defaultShipFrom: AddressRow | undefined;
   allowedActions: OrderFulfilmentDetail['allowedActions'];
 }): OrderFulfilmentDetail => {
-  const { header, lines, shipments, installments, allowedActions } = parts;
+  const { header, lines, shipments, installments, defaultShipFrom, allowedActions } =
+    parts;
 
   const summary = toOrderSummary({
     ...header,
@@ -226,7 +230,8 @@ export const toOrderFulfilmentDetail = (parts: {
 
   return {
     ...summary,
-    shipTo: toAddressSnapshot(header.shippingSnapshot),
+    defaultShipTo: toAddressSnapshot(header.shippingSnapshot),
+    defaultShipFrom: toAddressSnapshot(defaultShipFrom),
     releaseRule: header.releaseRule,
     value: {
       dispatched: valueOf((l) => l.dispatchedQty),

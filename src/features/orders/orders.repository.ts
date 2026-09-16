@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, ilike, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
+  addresses,
   assemblyProjects,
   boxbuildProjects,
   csProjects,
@@ -15,6 +16,7 @@ import {
   shipmentItems,
   shipments,
   users,
+  type AddressRow,
   type OrderInstallmentRow,
   type ShipmentRow,
 } from '../../db/schema/index.js';
@@ -57,6 +59,13 @@ export type OrderScope = { side: 'buyer' | 'seller'; orgId: string };
 
 const scopeColumn = (side: OrderScope['side']) =>
   side === 'buyer' ? orders.orgId : orders.sellerOrgId;
+
+/**
+ * How many timeline rows a shipment document carries. A ceiling rather than a page size: fifty is
+ * far above what hand-entered tracking produces (three to five lifecycle events, a handful of
+ * milestones), so it bounds the read without truncating anything real.
+ */
+export const SHIPMENT_TIMELINE_LIMIT = 50;
 
 /**
  * What counts as a LIVE allocation against an order line (docs/28 §5.7).
@@ -473,6 +482,38 @@ export const createOrdersRepository = (db: DbClient) => ({
   },
 
   /**
+   * The address a vendor's consignments leave from by default — a PREFILL for V3's required
+   * `shipFrom`, read live rather than frozen, since nothing is snapshotted until a consignment
+   * exists.
+   *
+   * No address type means "dispatch origin" yet (`ADDRESS_TYPES` is registered / shipping only),
+   * so this picks the closest thing an org has recorded: its default `shipping` address — the
+   * warehouse, for a vendor — and failing that its `registered` office. Null when it has neither.
+   *
+   * Keyed on the org alone. The caller passes the seller of an order the header read has already
+   * proved the caller is a party to, so this only ever reaches that order's vendor's addresses.
+   */
+  findDefaultShipFrom: async (orgId: string): Promise<AddressRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(addresses)
+      .where(
+        and(
+          eq(addresses.orgId, orgId),
+          or(
+            and(eq(addresses.type, 'shipping'), eq(addresses.isDefault, true)),
+            eq(addresses.type, 'registered'),
+          ),
+        ),
+      )
+      // Shipping before registered; `desc` because true sorts after false.
+      .orderBy(desc(sql`${addresses.type} = 'shipping'`))
+      .limit(1);
+
+    return rows[0];
+  },
+
+  /**
    * Every line of the order with what has actually happened to it — the first aggregation of
    * `shipment_items` in the codebase, and the definition V3's allocation gate must match.
    *
@@ -716,8 +757,12 @@ export const createOrdersRepository = (db: DbClient) => ({
    * Ordered by `occurred_at` — the carrier's clock — not `recorded_at`, because a timeline shows
    * when things HAPPENED and scans arrive late and out of order. The other two columns break ties.
    *
-   * Deliberately unbounded: a consignment's timeline is tens of rows, and fetching all of them is
-   * what lets the caller take `events[0]` as `lastEvent` instead of running a second query for it.
+   * Capped at the newest `SHIPMENT_TIMELINE_LIMIT`, not paged: the timeline is part of the shipment
+   * DOCUMENT, so paging it would split one read into two calls on both portals for a list that is
+   * normally three to five rows. The cap is a ceiling on a read nothing else bounds — a vendor can
+   * add milestones by hand without limit — and it keeps `events[0]` usable as `lastEvent`, since the
+   * newest rows are the ones kept. A carrier feed is what would make this genuinely long; that is
+   * when a paged `GET …/shipments/{id}/events` earns its keep.
    */
   listShipmentEvents: async (shipmentId: string): Promise<ShipmentEventDetailRow[]> =>
     db.orm
@@ -740,7 +785,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         desc(shipmentEvents.occurredAt),
         desc(shipmentEvents.recordedAt),
         desc(shipmentEvents.id),
-      ),
+      )
+      .limit(SHIPMENT_TIMELINE_LIMIT),
 
   /** The customer's payment schedule, in the order they agreed to pay it.
    *
