@@ -211,12 +211,12 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '| --- | --- |\n' +
       '| `draft` | `edit`, `ready`, `cancel` |\n' +
       '| `ready_to_dispatch` | `edit`, `dispatch`, `cancel` |\n' +
-      '| `dispatched` | `deliver`, `return` |\n' +
+      '| `dispatched` | `deliver`, `return`, `update_tracking`, `add_event` |\n' +
       '| `delivered` · `received` · `returned` · `cancelled` | — |\n\n' +
-      'Every one of those is an `action` the transition endpoint accepts at that status, so the ' +
-      'client can post the name back without re-deriving the state machine. Actions that are not ' +
-      'built yet are deliberately absent: attaching documents is deferred, and correcting ' +
-      'tracking or adding a scan arrives with carrier integration.\n\n' +
+      '`edit` is the PATCH on this path and the five lifecycle names are `action` values the ' +
+      'transition endpoint accepts at that status, so the client posts the name back without ' +
+      're-deriving the state machine. `update_tracking` and `add_event` have their own paths ' +
+      '(`PATCH …/tracking`, `POST …/events`). Attaching documents is deferred, so it is absent.\n\n' +
       "`delivered` is the vendor's last stop — what follows is the customer's inspection.\n\n" +
       'A consignment on an order sold by another vendor returns **404**.',
     security: [{ bearerAuth: [] }],
@@ -253,7 +253,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'accepted".\n\n' +
       "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
       'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
-      'carrier and system events, because nobody clicked anything.\n\n' +
+      'carrier and system events, because nobody clicked anything. The **newest 50** are ' +
+      'returned, and there is no separate events endpoint — nothing today produces more.\n\n' +
       "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +
       "can explain a held dispatch without another call. `coverageShortfall` is the gate's " +
       'shortfall: it is `0` under `on_delivery` however far the money is behind, because nothing ' +
@@ -402,9 +403,21 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`in_transit` and `out_for_delivery` while the lifecycle sits still.\n\n' +
       "The order's `fulfilmentStatus` is recomputed from its consignments in the same " +
       'transaction — it is always derived, never set directly.\n\n' +
+      '**The timestamps must make sense.** `dispatchedAt`, `deliveredAt` and `returnedAt` are ' +
+      'optional — omit them or send `null` and the server uses its own clock. Send them as your ' +
+      'own local time WITH its offset (`2026-09-16T15:56:00+05:30`) or as UTC (`…Z`); both are ' +
+      'accepted and stored as the same instant, and responses are always UTC. A string with no ' +
+      'zone at all is refused, because the server cannot tell whose afternoon it was. Sent, they mean ' +
+      '"this already happened", so a value more than 5 minutes ahead of the server (the allowance ' +
+      'for a device clock or a minutes-only picker being out) is `TRANSITION_TIME_IN_FUTURE`. A ' +
+      '`deliveredAt` / `returnedAt` that falls **within those 5 minutes before** the recorded ' +
+      'dispatch is taken as "just now" and stored as the dispatch time; earlier than that it is ' +
+      '`TRANSITION_BEFORE_DISPATCH`, which carries both times in `details`.\n\n' +
       '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
       'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
-      'number nobody has agreed would block real shipments.',
+      'number nobody has agreed would block real shipments. But when you do send `eWayBill`, both ' +
+      '`number` and `validUntil` are required — every generated bill carries a validity, and the ' +
+      'pair is stored as a unit.',
     security: [{ bearerAuth: [] }],
     request: {
       params: shipmentParam,
@@ -413,7 +426,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('The consignment, after the transition', shipmentDetailSchema),
       400: errorResponse(
-        'Body invalid for this action, or no packing list to become ready',
+        'Body invalid for this action, no packing list to become ready, or a timestamp in the ' +
+          'future or before the dispatch',
       ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse(
@@ -450,8 +464,11 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '**Only while `dispatched`** — anything else is `SHIPMENT_NOT_IN_TRANSIT`. The vendor ' +
       'actions list carries `add_event` exactly then.\n\n' +
       '**`occurredAt` is when it happened**, defaulting to now, because milestones are often ' +
-      'entered later. It may not be before the dispatch (`EVENT_BEFORE_DISPATCH`) or in the ' +
-      'future beyond a few minutes of clock skew (`EVENT_IN_FUTURE`). **`trackingStatus` follows ' +
+      'entered later. Local time with an offset (`+05:30`) or UTC are both accepted; a string ' +
+      'with no zone is refused. More than 5 minutes ahead of the server is `EVENT_IN_FUTURE`; within 5 ' +
+      'minutes BEFORE the dispatch it is taken as "just now" and stored as the dispatch time (so ' +
+      'a minutes-only picker and a slow device clock are not rejected), and earlier than that is ' +
+      '`EVENT_BEFORE_DISPATCH`. **`trackingStatus` follows ' +
       'the newest `occurredAt`, not the newest entry:** recording an older milestone after a ' +
       'newer one adds it to the timeline without moving the status back.\n\n' +
       '`description` defaults to a readable label for the code; `location` is free text. The ' +
@@ -494,7 +511,11 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'actions list carries `update_tracking` exactly then. Before dispatch, edit the draft ' +
       'instead (`PATCH …/shipments/{shipmentId}`).\n\n' +
       '**Absent and null mean different things.** A field you leave out is untouched; ' +
-      '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. `carrier` ' +
+      '`trackingUrl`, `eWayBill` and `expectedDeliveryAt` sent as `null` are cleared. An ' +
+      '`eWayBill` is the pair `{ number, validUntil }` — both required together, so correcting a ' +
+      'number cannot silently drop the validity, and `null` removes the bill entirely. ' +
+      '`trackingUrl` must be an **`http` or `https`** link (both portals render it as a clickable ' +
+      '"track" link, so other schemes are refused); send `null` to remove it. `carrier` ' +
       'and `trackingNumber` can be replaced but never cleared, because dispatch requires them. ' +
       'An empty body is a `400`.\n\n' +
       '**Every real change is on the timeline.** One `tracking_updated` event lists each changed ' +

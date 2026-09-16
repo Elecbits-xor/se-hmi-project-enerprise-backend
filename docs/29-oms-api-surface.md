@@ -274,7 +274,7 @@ interface ShipmentDetail extends ShipmentSummary {
               boxes: { lengthCm: number; widthCm: number; heightCm: number; weightKg: number }[] } | null;
   readyAt: string | null; lastTrackedAt: string | null;
   items: ShipmentItem[];
-  events: ShipmentEvent[];                                   // newest first
+  events: ShipmentEvent[];                                   // newest first, newest 50 only
   documents: { documentId: string; kind: ShipmentDocumentKind; filename: string; attachedAt: string }[];
                                                                // always [] in v1 — docs/28 D15;
                                                                // ShipmentDocumentKind lands with it
@@ -614,6 +614,24 @@ quantity alone — would be refused as over-allocation.
 | ~~400~~ | ~~`E_WAY_BILL_REQUIRED`~~ | **Not enforced.** The threshold is §12.8 open point #4 and exists in no config — refusing a dispatch against a number nobody agreed would block real shipments. The bill is recorded when sent, never demanded. Returns when #4 is settled |
 | 409 | `SHIPMENT_NOT_COVERED` | Release rule `before_dispatch` and paid value does not cover what would be dispatched — `details: { amountPaid, dispatchedValue, shortfall, nextInstallmentId }` |
 | 409 | `INVALID_SHIPMENT_TRANSITION` | Not `ready_to_dispatch` |
+| 400 | `TRANSITION_TIME_IN_FUTURE` | `dispatchedAt` more than 5 minutes ahead of the server clock (the allowance for device skew) |
+| 400 | `Bad Request` | `eWayBill` sent without `validUntil` — the pair is required together |
+| 400 | `Bad Request` | `trackingUrl` that is not an `http` / `https` link — both portals render it as a clickable link |
+
+**The three transition timestamps** — `dispatchedAt` (V8), `deliveredAt` (V11), `returnedAt` (V12) — are
+optional: omitted **or null**, the server uses its own clock. **Local time with an offset
+(`2026-09-16T15:56:00+05:30`) and UTC (`…Z`) are both accepted** — the columns are `timestamptz`, so both
+store the same instant and every response comes back in UTC — while a string carrying no zone is refused.
+The same holds for `occurredAt` (V10), `expectedDeliveryAt` and `eWayBill.validUntil`. Sent, they mean "this already happened", so
+two rules apply to all three: not more than 5 minutes ahead of the server clock
+(`TRANSITION_TIME_IN_FUTURE`), and — for deliver and return — not earlier than the shipment's recorded
+`dispatchedAt` (`TRANSITION_BEFORE_DISPATCH`, whose `details` carry `dispatchedAt` and `given`).
+
+**The 5 minutes cuts both ways**, because a device clock and a minutes-only picker are both routinely out by
+that much: ahead of the server it is a refusal, and within 5 minutes *before* the dispatch the value is taken
+as "just now" and stored as the dispatch time rather than refused — so a milestone or delivery recorded in
+the same minute as the dispatch is accepted and the timeline stays in order. The same rule governs V10's
+`occurredAt`. Both are checked under the same row lock that performs the transition.
 
 #### V9 `PATCH /orders/{orderId}/shipments/{shipmentId}/tracking`
 
@@ -625,7 +643,8 @@ quantity alone — would be refused as over-allocation.
   "eWayBill": { "number": "321012345678", "validUntil": "2026-09-18T18:29:59.000Z" } }
 ```
 
-- Body: any of `carrier`, `trackingNumber`, `trackingUrl`, `eWayBill` (`number`, `validUntil`),
+- Body: any of `carrier`, `trackingNumber`, `trackingUrl` (**`http` / `https` only**), `eWayBill` (`number` **and** `validUntil`, both
+  required together — correcting a number can no longer drop the validity; `null` removes the bill),
   `expectedDeliveryAt`. **Absent ≠ null**: a field left out is untouched; `trackingUrl`, `eWayBill` and
   `expectedDeliveryAt` sent as `null` are cleared. `carrier` and `trackingNumber` can be replaced, never
   cleared (dispatch requires them). An empty body is `400`.
@@ -674,7 +693,7 @@ quantity alone — would be refused as over-allocation.
 |---|---|---|
 | 400 | `Bad Request` | Body invalid — unknown `code`, bad `occurredAt` |
 | 400 | `NOTE_DESCRIPTION_REQUIRED` | `code: note` without a `description` |
-| 400 | `EVENT_BEFORE_DISPATCH` | `occurredAt` earlier than the shipment's `dispatchedAt` |
+| 400 | `EVENT_BEFORE_DISPATCH` | `occurredAt` more than 5 minutes earlier than the shipment's `dispatchedAt`; within those 5 minutes it is clamped to the dispatch time, not refused |
 | 400 | `EVENT_IN_FUTURE` | `occurredAt` more than 5 minutes ahead of the server clock |
 | 403 | `Forbidden` | Caller is on the buyer's side |
 | 404 | `Not Found` | Shipment not on this order, or not this vendor's |
@@ -1069,7 +1088,9 @@ advertised, because nothing implements them.
 **Dropped.** It was `GET …/events` with a `?since=` cursor, a narrow endpoint whose only purpose
 was to poll the timeline more cheaply than refetching the consignment.
 
-It is redundant: **C5 already returns the full `events` array**, newest first. A screen that has
+It is redundant: **C5 already returns the `events` array**, newest first, capped at the newest 50 — a
+ceiling on a read nothing else bounds, far above the three to five rows hand-entered tracking produces.
+A screen that has
 opened a consignment has the timeline; one that wants it fresher re-reads C5. The saving was a few
 hundred bytes per poll, against a second endpoint returning a subset of another one's response —
 which is a second thing to keep in step for no behavioural gain.
