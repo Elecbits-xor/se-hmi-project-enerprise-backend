@@ -39,6 +39,14 @@ import { financialYear } from './orders.util.js';
  * `payment.order.repository.ts`. The service computes a fully-formed draft; this turns it into
  * rows, and owns the locking that makes the §5.7 invariant hold under concurrency.
  *
+ * **Lock order, everywhere in this file:** `orders` → `shipments` → `shipment_items` →
+ * `order_items`, and within one table always by ASCENDING ID. A deadlock needs two transactions
+ * taking the same pair in opposite orders, so the only defence is that every path agrees on one
+ * sequence. Nothing here takes a child before its parent, and `V9` / `V10`, which touch a single
+ * shipment row, take that one lock and no other. Anything added later — the customer's receive,
+ * short-closing an order, cancelling an order with its consignments — joins the SAME chain, with
+ * inventory at the END of it, because inventory is reachable from flows that start elsewhere.
+ *
  * **There is no `audit_log` row**, because there is no such table: it was created in migration
  * 0000 and dropped in 0002. What this codebase means by "audited" is a per-domain append-only
  * event table written in the same transaction as the change, plus an actor stamp on the row —
@@ -271,6 +279,16 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     note?: string | null;
   }): Promise<void> =>
     db.transaction(async (tx) => {
+      // ORDER FIRST, then the shipment (see the module header). This method never writes the order
+      // row, so on its own it could not deadlock — the lock is taken to keep ONE rule across every
+      // write in this file, rather than "the order first, except here".
+      await tx.orm
+        .select({ id: orders.id })
+        .from(orders)
+        .where(eq(orders.id, input.orderId))
+        .limit(1)
+        .for('update');
+
       const [shipment] = await tx.orm
         .select({ id: shipments.id, status: shipments.status })
         .from(shipments)
@@ -436,6 +454,22 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     reason?: string;
   }): Promise<void> =>
     db.transaction(async (tx) => {
+      // ORDER FIRST, then the shipment — the house lock order (see the module header). Every
+      // transition ends by rewriting the order's `fulfilment_status`, so this row is locked either
+      // way; taking it up front costs nothing and removes the separate lock `dispatch` used to
+      // take after the shipment. The columns are the ones the dispatch gates need.
+      const [order] = await tx.orm
+        .select({
+          releaseRule: orders.releaseRule,
+          amountPaid: orders.amountPaid,
+          heldAt: orders.heldAt,
+          holdReason: orders.holdReason,
+        })
+        .from(orders)
+        .where(eq(orders.id, input.orderId))
+        .limit(1)
+        .for('update');
+
       const [shipment] = await tx.orm
         .select({
           id: shipments.id,
@@ -521,18 +555,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         }
 
         case 'dispatch': {
-          const [order] = await tx.orm
-            .select({
-              releaseRule: orders.releaseRule,
-              amountPaid: orders.amountPaid,
-              heldAt: orders.heldAt,
-              holdReason: orders.holdReason,
-            })
-            .from(orders)
-            .where(eq(orders.id, input.orderId))
-            .limit(1)
-            .for('update');
-
+          // `order` was read and locked at the top of the transaction.
           if (order?.heldAt) {
             throw createError(
               409,
