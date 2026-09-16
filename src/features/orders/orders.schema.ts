@@ -717,8 +717,12 @@ export type UpdateShipmentTrackingInput = z.infer<typeof updateShipmentTrackingS
  * type rather than of runtime checking.
  *
  * The accepted timestamps (`dispatchedAt`, `deliveredAt`, `returnedAt`) exist because these events
- * are frequently recorded after the fact — a vendor enters Monday's dispatch on Tuesday. Omitted,
- * they default to now.
+ * are frequently recorded after the fact — a vendor enters Monday's dispatch on Tuesday. Sending
+ * one means "this already happened, at that moment".
+ *
+ * Omitted OR null, they are the server's clock. Null is accepted rather than refused because a
+ * form whose date field was left empty posts `null`, and "no date given" and "the vendor is doing
+ * this now" are the same thing here — unlike the optional TEXT above, where null means "clear it".
  */
 export const transitionShipmentSchema = z
   .discriminatedUnion('action', [
@@ -733,12 +737,12 @@ export const transitionShipmentSchema = z
       trackingNumber: z.string().trim().min(1).max(64),
       trackingUrl: z.string().url().max(500).nullish(),
       eWayBill: eWayBillInputSchema.nullish(),
-      dispatchedAt: z.string().datetime().optional(),
+      dispatchedAt: z.string().datetime().nullish(),
       expectedDeliveryAt: z.string().datetime().nullish(),
     }),
     z.object({
       action: z.literal('deliver'),
-      deliveredAt: z.string().datetime().optional(),
+      deliveredAt: z.string().datetime().nullish(),
       // No column for this: it goes on the event, where it is actually readable. `shipments` has
       // `received_by_membership_id` for the CUSTOMER's inspector, which is a different person.
       receivedByName: z.string().trim().min(1).max(120).nullish(),
@@ -746,7 +750,7 @@ export const transitionShipmentSchema = z
     z.object({
       action: z.literal('return'),
       reason: z.string().trim().min(1).max(500),
-      returnedAt: z.string().datetime().optional(),
+      returnedAt: z.string().datetime().nullish(),
     }),
     z.object({
       action: z.literal('cancel'),

@@ -401,15 +401,16 @@ export const createOrdersService = (deps: {
       reason:
         input.action === 'return' || input.action === 'cancel' ? input.reason : undefined,
       // Each action names its own timestamp; they all mean "when this happened", and these are
-      // routinely recorded after the fact.
+      // routinely recorded after the fact. A null (an empty date field on a form) is the same as
+      // sending nothing: the repository falls back to now.
       occurredAt:
-        input.action === 'dispatch'
+        (input.action === 'dispatch'
           ? input.dispatchedAt
           : input.action === 'deliver'
             ? input.deliveredAt
             : input.action === 'return'
               ? input.returnedAt
-              : undefined,
+              : undefined) ?? undefined,
     });
 
     return getShipment(scope, orderId, shipmentId);
