@@ -10,6 +10,8 @@ import {
   INSTALLMENT_KINDS,
   INSTALLMENT_STATUSES,
   INVITATION_STATUSES,
+  INWARD_DISCREPANCY_CATEGORIES,
+  INWARD_DISCREPANCY_STATUSES,
   INWARD_KINDS,
   INWARD_SOURCES,
   INWARD_STATUSES,
@@ -152,6 +154,14 @@ export const inwardSource = pgEnum('inward_source', INWARD_SOURCES);
 // Whose material arrived, which is what decides whether it may become stock after IQC. Closed:
 // free-issue material is the customer's property and must never reach `inventory_items`.
 export const inwardKind = pgEnum('inward_kind', INWARD_KINDS);
+export const inwardDiscrepancyCategory = pgEnum(
+  'inward_discrepancy_category',
+  INWARD_DISCREPANCY_CATEGORIES,
+);
+export const inwardDiscrepancyStatus = pgEnum(
+  'inward_discrepancy_status',
+  INWARD_DISCREPANCY_STATUSES,
+);
 // What a received line physically is. Named without an `inward_` prefix because the GRN and IQC
 // lines downstream classify the same material and must not invent a parallel vocabulary.
 export const materialKind = pgEnum('material_kind', MATERIAL_KINDS);

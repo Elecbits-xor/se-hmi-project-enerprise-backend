@@ -1,0 +1,12 @@
+-- Repoint sequences still carrying the pre-INW prefix.
+--
+-- 0085 changed the COLUMN DEFAULT, which only affects org sequence rows created after it ran.
+-- `prefix` is written once, on an org's first allocation, and left alone afterwards — so an org
+-- that had already received anything kept issuing IN-000002, IN-000003 under the old series.
+--
+-- Guarded on the old value rather than set unconditionally: an org that has deliberately chosen
+-- its own scheme ("ACME-") must not be rewritten by a rename of the default.
+--
+-- Hand-written because drizzle-kit generates schema diffs, not data changes. It is additive and
+-- idempotent: a second run matches no rows.
+UPDATE "inward_number_sequences" SET "prefix" = 'INW-' WHERE "prefix" = 'IN-';

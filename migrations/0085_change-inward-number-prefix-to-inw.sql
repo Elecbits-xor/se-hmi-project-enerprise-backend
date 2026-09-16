@@ -1,0 +1,1 @@
+ALTER TABLE "inward_number_sequences" ALTER COLUMN "prefix" SET DEFAULT 'INW-';

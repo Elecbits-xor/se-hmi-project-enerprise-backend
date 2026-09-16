@@ -11,7 +11,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { grnStatus } from './enums.js';
+import { componentPackaging, grnStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { inwardLines, inwards } from './inward.js';
 import { DEFAULT_GRN_STATUS } from '../../shared/constants/constants.js';
@@ -219,6 +219,12 @@ export const grnLines = pgTable(
     lotNumber: text('lot_number'),
 
     /**
+     * The physical form this package arrived in (e.g. cut_tape, tape_and_reel, tray, tube, bulk).
+     * Optional — if omitted, defaults to 'bulk' when posted to inventory.
+     */
+    packaging: componentPackaging('packaging'),
+
+    /**
      * This package's quantity, and what became of it.
      *
      * `received_qty` is NOT NULL and positive: unlike a receipt line, which can record an
@@ -269,8 +275,6 @@ export const grnLines = pgTable(
     unique('uq_grn_lines_id_org').on(t.id, t.orgId),
     unique('uq_grn_lines_id_grn').on(t.id, t.grnId),
 
-    // Reading a document: every label, in the order they were cut.
-    index('idx_grn_lines_grn').on(t.grnId, t.lineNo),
     // "How much of this counted line was actually labelled" — the reconciliation join back to the
     // gate's count, and the query the per-package split exists to make answerable.
     index('idx_grn_lines_inward_line').on(t.inwardLineId),

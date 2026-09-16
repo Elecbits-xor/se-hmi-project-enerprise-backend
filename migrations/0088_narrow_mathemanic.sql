@@ -1,0 +1,1 @@
+ALTER TABLE "grn_lines" ADD COLUMN "packaging" "component_packaging";
