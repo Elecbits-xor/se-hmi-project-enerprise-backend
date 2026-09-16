@@ -211,12 +211,12 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '| --- | --- |\n' +
       '| `draft` | `edit`, `ready`, `cancel` |\n' +
       '| `ready_to_dispatch` | `edit`, `dispatch`, `cancel` |\n' +
-      '| `dispatched` | `deliver`, `return` |\n' +
+      '| `dispatched` | `deliver`, `return`, `update_tracking`, `add_event` |\n' +
       '| `delivered` · `received` · `returned` · `cancelled` | — |\n\n' +
-      'Every one of those is an `action` the transition endpoint accepts at that status, so the ' +
-      'client can post the name back without re-deriving the state machine. Actions that are not ' +
-      'built yet are deliberately absent: attaching documents is deferred, and correcting ' +
-      'tracking or adding a scan arrives with carrier integration.\n\n' +
+      '`edit` is the PATCH on this path and the five lifecycle names are `action` values the ' +
+      'transition endpoint accepts at that status, so the client posts the name back without ' +
+      're-deriving the state machine. `update_tracking` and `add_event` have their own paths ' +
+      '(`PATCH …/tracking`, `POST …/events`). Attaching documents is deferred, so it is absent.\n\n' +
       "`delivered` is the vendor's last stop — what follows is the customer's inspection.\n\n" +
       'A consignment on an order sold by another vendor returns **404**.',
     security: [{ bearerAuth: [] }],
@@ -253,7 +253,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'accepted".\n\n' +
       "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
       'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
-      'carrier and system events, because nobody clicked anything.\n\n' +
+      'carrier and system events, because nobody clicked anything. The **newest 50** are ' +
+      'returned, and there is no separate events endpoint — nothing today produces more.\n\n' +
       "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +
       "can explain a held dispatch without another call. `coverageShortfall` is the gate's " +
       'shortfall: it is `0` under `on_delivery` however far the money is behind, because nothing ' +

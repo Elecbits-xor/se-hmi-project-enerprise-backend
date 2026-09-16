@@ -61,6 +61,13 @@ const scopeColumn = (side: OrderScope['side']) =>
   side === 'buyer' ? orders.orgId : orders.sellerOrgId;
 
 /**
+ * How many timeline rows a shipment document carries. A ceiling rather than a page size: fifty is
+ * far above what hand-entered tracking produces (three to five lifecycle events, a handful of
+ * milestones), so it bounds the read without truncating anything real.
+ */
+export const SHIPMENT_TIMELINE_LIMIT = 50;
+
+/**
  * What counts as a LIVE allocation against an order line (docs/28 §5.7).
  *
  * Exported and reused verbatim by the WRITE that enforces the ceiling (`orders.shipment.
@@ -750,8 +757,12 @@ export const createOrdersRepository = (db: DbClient) => ({
    * Ordered by `occurred_at` — the carrier's clock — not `recorded_at`, because a timeline shows
    * when things HAPPENED and scans arrive late and out of order. The other two columns break ties.
    *
-   * Deliberately unbounded: a consignment's timeline is tens of rows, and fetching all of them is
-   * what lets the caller take `events[0]` as `lastEvent` instead of running a second query for it.
+   * Capped at the newest `SHIPMENT_TIMELINE_LIMIT`, not paged: the timeline is part of the shipment
+   * DOCUMENT, so paging it would split one read into two calls on both portals for a list that is
+   * normally three to five rows. The cap is a ceiling on a read nothing else bounds — a vendor can
+   * add milestones by hand without limit — and it keeps `events[0]` usable as `lastEvent`, since the
+   * newest rows are the ones kept. A carrier feed is what would make this genuinely long; that is
+   * when a paged `GET …/shipments/{id}/events` earns its keep.
    */
   listShipmentEvents: async (shipmentId: string): Promise<ShipmentEventDetailRow[]> =>
     db.orm
@@ -774,7 +785,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         desc(shipmentEvents.occurredAt),
         desc(shipmentEvents.recordedAt),
         desc(shipmentEvents.id),
-      ),
+      )
+      .limit(SHIPMENT_TIMELINE_LIMIT),
 
   /** The customer's payment schedule, in the order they agreed to pay it.
    *
