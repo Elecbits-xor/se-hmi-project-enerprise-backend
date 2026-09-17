@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { orgInvitesController } from './org-invites.controller.js';
@@ -40,20 +40,21 @@ customerVendorInviteRoutes.use(authenticate, loadMembership);
 
 customerVendorInviteRoutes.post(
   '/',
-  requireRole('owner'),
+  checkPermission('partner-invite:create', { legacyOwnerOnly: true }),
   validateBody(createOrgInviteSchema),
   orgInvitesController.createInvite,
 );
 
 customerVendorInviteRoutes.get(
   '/',
+  checkPermission('partner-invite:view'),
   validateQuery(listSentInvitesQuerySchema),
   orgInvitesController.listSentInvites,
 );
 
 customerVendorInviteRoutes.post(
   '/:id/revoke',
-  requireRole('owner'),
+  checkPermission('partner-invite:revoke', { legacyOwnerOnly: true }),
   orgInvitesController.revokeInvite,
 );
 
@@ -76,18 +77,19 @@ customerIncomingInviteRoutes.use(authenticate, loadMembership);
 
 customerIncomingInviteRoutes.get(
   '/',
+  checkPermission('incoming-invite:view'),
   validateQuery(listInviteQueueQuerySchema),
   orgInvitesController.listIncoming,
 );
 
 customerIncomingInviteRoutes.post(
   '/:id/finalize',
-  requireRole('owner'),
+  checkPermission('incoming-invite:accept', { legacyOwnerOnly: true }),
   orgInvitesController.finalizeIncoming,
 );
 
 customerIncomingInviteRoutes.post(
   '/:id/decline',
-  requireRole('owner'),
+  checkPermission('incoming-invite:decline', { legacyOwnerOnly: true }),
   orgInvitesController.declineIncoming,
 );

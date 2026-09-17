@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { inventoryController } from './inventory.controller.js';
@@ -44,43 +44,54 @@ inventoryRoutes.use(authenticate, loadMembership);
 
 inventoryRoutes.post(
   '/items',
+  checkPermission('inventory-item:create'),
   validateBody(createInventoryItemSchema),
   inventoryController.createItem,
 );
 
 inventoryRoutes.get(
   '/items',
+  checkPermission('inventory-item:view'),
   validateQuery(listInventoryQuerySchema),
   inventoryController.listItems,
 );
 
-inventoryRoutes.get('/items/:id', inventoryController.getItem);
+inventoryRoutes.get(
+  '/items/:id',
+  checkPermission('inventory-item:view'),
+  inventoryController.getItem,
+);
 
 inventoryRoutes.patch(
   '/items/:id',
+  checkPermission('inventory-item:update'),
   validateBody(updateInventoryItemSchema),
   inventoryController.updateItem,
 );
 
 inventoryRoutes.get(
   '/items/:id/events',
+  checkPermission('inventory-item:view'),
   validateQuery(listEventsQuerySchema),
   inventoryController.listEvents,
 );
 
 inventoryRoutes.post(
   '/items/:itemId/packagings',
+  checkPermission('inventory-packaging:create'),
   validateBody(createPackagingSchema),
   inventoryController.addPackaging,
 );
 
 inventoryRoutes.patch(
   '/items/:itemId/packagings/:packagingId',
+  checkPermission('inventory-packaging:update'),
   validateBody(updatePackagingSchema),
   inventoryController.updatePackaging,
 );
 
 inventoryRoutes.delete(
   '/items/:itemId/packagings/:packagingId',
+  checkPermission('inventory-packaging:delete'),
   inventoryController.removePackaging,
 );

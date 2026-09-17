@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { organizationsController } from './organizations.controller.js';
 
 /**
@@ -10,7 +10,7 @@ import { organizationsController } from './organizations.controller.js';
  *
  *   POST /vendor/orgs/:orgId/enable-customer-face   (vendor owner → adds the customer face)
  *
- * Gated on the CURRENT (vendor) face: `loadMembership` binds it, `requireRole('owner')` proves
+ * Gated on the CURRENT (vendor) face: `loadMembership` binds it, `requireOwner` proves
  * ownership; the handler then adds the owner membership on the customer face. Per-route auth so
  * the router can sit at the org root without firing on fall-through requests.
  */
@@ -20,6 +20,6 @@ enableCustomerFaceRoutes.post(
   '/enable-customer-face',
   authenticate,
   loadMembership,
-  requireRole('owner'),
+  checkPermission('organization:enable-face', { legacyOwnerOnly: true }),
   organizationsController.enableCustomerFace,
 );

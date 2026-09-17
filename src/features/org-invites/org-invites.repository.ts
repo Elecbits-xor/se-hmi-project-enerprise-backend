@@ -14,7 +14,7 @@ import type {
   OrgInviteStatus,
   PortalType,
   RelationshipStatus,
-  Role,
+  RoleName,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -71,7 +71,7 @@ export type UserOrgRow = {
   name: string;
   slug: string;
   portalType: PortalType;
-  role: Role;
+  role: RoleName;
 };
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
@@ -320,7 +320,7 @@ export const createOrgInvitesRepository = (db: DbClient) => ({
     userId: string,
     orgId: string,
     portalType: PortalType,
-  ): Promise<{ id: string; role: Role } | undefined> => {
+  ): Promise<{ id: string; role: RoleName } | undefined> => {
     const [row] = await db.orm
       .select({ id: memberships.id, role: memberships.role })
       .from(memberships)

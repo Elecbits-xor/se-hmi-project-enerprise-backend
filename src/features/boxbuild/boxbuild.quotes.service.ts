@@ -4,7 +4,7 @@ import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
 import {
   BOX_BUILD_LINE_KINDS,
   type BoxBuildLineKind,
-  type Role,
+  type RoleName,
 } from '../../shared/constants/constants.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
@@ -35,7 +35,7 @@ interface OfferEditContext {
   projectId: string;
   offerId: string;
   membershipId: string;
-  role: Role;
+  role: RoleName;
 }
 
 /** Saved lines bucketed by offer, so several offers map from one lines query. */

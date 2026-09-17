@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { csVendorQuotesController } from './component-sourcing.vendor-quotes.controller.js';
 import {
@@ -29,11 +29,13 @@ vendorComponentSourcingRoutes.use(authenticate, loadMembership);
 
 vendorComponentSourcingRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission('sourcing-quote:view'),
   csVendorQuotesController.listQuotesAsVendor,
 );
 
 vendorComponentSourcingRoutes.post(
   '/projects/:projectId/quotes',
+  checkPermission('sourcing-quote:create'),
   validateBody(addCsQuotesSchema),
   csVendorQuotesController.addQuotesAsVendor,
 );
@@ -42,14 +44,15 @@ vendorComponentSourcingRoutes.post(
 // Registered BEFORE /quotes/:offerId so the literal isn't captured as an offer id.
 vendorComponentSourcingRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission('sourcing-quote:forward', { legacyOwnerOnly: true }),
   validateBody(setCsForwardedOffersSchema),
   csVendorQuotesController.setForwardedOffersAsVendor,
 );
 
-// Modify one offer — no requireRole; the service allows the author, or an org owner.
+// Modify one offer — no requireOwner; the service allows the author, or an org owner.
 vendorComponentSourcingRoutes.put(
   '/projects/:projectId/quotes/:offerId',
+  checkPermission('sourcing-quote:update'),
   validateBody(updateCsQuoteSchema),
   csVendorQuotesController.updateQuoteAsVendor,
 );

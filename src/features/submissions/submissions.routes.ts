@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { submissionsController } from './submissions.controller.js';
 import { createSubmissionSchema } from './submissions.schema.js';
@@ -20,6 +20,7 @@ submissionsRoutes.use(authenticate, loadMembership);
 
 submissionsRoutes.post(
   '/',
+  checkPermission('submission:create'),
   validateBody(createSubmissionSchema),
   submissionsController.create,
 );

@@ -10,7 +10,7 @@ const service = (req: Request) =>
   createMembersService({ repo: createMembersRepository(req.db) });
 
 /**
- * HTTP layer for the org roster. `authenticate` + `loadMembership` + `requireRole('owner')`
+ * HTTP layer for the org roster. `authenticate` + `loadMembership` + `requireOwner`
  * ran, so the caller is the org owner; the org and portal come from `req.membership`.
  */
 export const membersController = {
@@ -37,6 +37,31 @@ export const membersController = {
         role,
       ),
     );
+  },
+
+  makeOwner: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { membershipId } = req.params;
+    if (!isUuid(membershipId)) throw createError(400, 'Invalid membership id');
+
+    const member = await service(req).makeOwner(
+      req.membership.orgId,
+      req.membership.portalType,
+      membershipId,
+    );
+    // Ownership is the one grant that bypasses every permission check, so who handed it to whom
+    // is worth a durable line of its own.
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        portalType: req.membership.portalType,
+        byMembershipId: req.membership.membershipId,
+        membershipId,
+      },
+      'member made owner',
+    );
+    res.json(member);
   },
 
   remove: async (req: Request, res: Response): Promise<void> => {

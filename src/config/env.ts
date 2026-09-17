@@ -1,5 +1,10 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
+import {
+  PERMISSIONS_MODES,
+  isPermissionsMode,
+  type PermissionsMode,
+} from '../shared/constants/constants.js';
 
 /**
  * Centralised, validated access to environment variables.
@@ -37,6 +42,26 @@ function int(name: string, fallback: number): number {
     throw new Error(`Environment variable ${name} must be an integer, got "${raw}"`);
   }
   return n;
+}
+
+/**
+ * The permission rollout mode (`PERMISSIONS_MODE`). Unset means `off`, so the feature is
+ * opt-in rather than opt-out — a deploy that forgets the var enforces nothing instead of
+ * locking every non-owner out. A typo throws at startup rather than being read as `off`,
+ * because silently not enforcing is the one failure nobody would notice (CLAUDE.md §7).
+ */
+function permissionsMode(): PermissionsMode {
+  const raw = process.env.PERMISSIONS_MODE;
+  if (raw === undefined || raw === '') return 'off';
+  const value = raw.toLowerCase();
+  if (!isPermissionsMode(value)) {
+    throw new Error(
+      `Environment variable PERMISSIONS_MODE must be one of ${PERMISSIONS_MODES.join(
+        ', ',
+      )}, got "${raw}"`,
+    );
+  }
+  return value;
 }
 
 const nodeEnv = process.env.NODE_ENV ?? 'development';
@@ -272,6 +297,18 @@ export const env = {
     keySecret: process.env.RAZORPAY_KEY_SECRET || undefined,
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || undefined,
   },
+
+  // --- Permission enforcement (docs/permissions/) ----------------------------
+  // The rollout switch for the permission model, moved one step at a time:
+  //   off     — resolve nothing, check nothing. Routes that were owner-only keep their owner
+  //             gate (`legacyOwnerOnly`), so access is exactly what it was before permissions.
+  //   shadow  — resolve and evaluate every check, log what WOULD be denied, allow it anyway
+  //             (formerly owner-only routes still refuse non-owners, and log too).
+  //   enforce — a failed check is a 403, and the permission alone decides every route.
+  // Defaults to `off` so deploying the code changes no behaviour; an operator opts in.
+  // `shadow` is the only safe way to learn whether the route map and the backfill agree with
+  // how the product is actually used, so it is a distinct mode rather than a boolean.
+  permissionsMode: permissionsMode(),
 } as const;
 
 export type Env = typeof env;

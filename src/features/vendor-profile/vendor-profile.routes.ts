@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import {
+  checkPermission,
+  loadMembership,
+} from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { vendorProfileController } from './vendor-profile.controller.js';
 import {
@@ -25,18 +28,24 @@ import {
  */
 export const vendorProfileRoutes = Router({ mergeParams: true });
 
-vendorProfileRoutes.use(authenticate, loadMembership, requireRole('owner'));
+vendorProfileRoutes.use(authenticate, loadMembership);
 
 vendorProfileRoutes.post(
   '/',
+  checkPermission('vendor-profile:create', { legacyOwnerOnly: true }),
   validateBody(createVendorProfileSchema),
   vendorProfileController.create,
 );
 
-vendorProfileRoutes.get('/', vendorProfileController.get);
+vendorProfileRoutes.get(
+  '/',
+  checkPermission('vendor-profile:view', { legacyOwnerOnly: true }),
+  vendorProfileController.get,
+);
 
 vendorProfileRoutes.put(
   '/',
+  checkPermission('vendor-profile:update', { legacyOwnerOnly: true }),
   validateBody(updateVendorProfileSchema),
   vendorProfileController.update,
 );

@@ -638,6 +638,13 @@
       "when": 1789620198946,
       "tag": "0089_add-fx-rates",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1789630692823,
+      "tag": "0090_add-permission-tables-and-dynamic-roles",
+      "breakpoints": true
     }
   ]
 }

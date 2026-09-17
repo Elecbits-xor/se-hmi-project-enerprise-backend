@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { receiveFiles } from '../../middleware/fileUpload.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { uploadController } from './upload.controller.js';
@@ -30,9 +30,15 @@ export const vendorUploadRoutes = Router({ mergeParams: true });
 
 vendorUploadRoutes.use(authenticate, loadMembership);
 
-vendorUploadRoutes.post('/:fileType', receiveFiles, uploadController.upload);
+vendorUploadRoutes.post(
+  '/:fileType',
+  checkPermission('upload:upload'),
+  receiveFiles,
+  uploadController.upload,
+);
 vendorUploadRoutes.delete(
   '/:fileType',
+  checkPermission('upload:delete'),
   validateBody(deleteFilesSchema),
   uploadController.remove,
 );

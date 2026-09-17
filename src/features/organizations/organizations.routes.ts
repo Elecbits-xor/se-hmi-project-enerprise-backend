@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { organizationsController } from './organizations.controller.js';
 import { createOrgSchema, updateOrgProfileSchema } from './organizations.schema.js';
@@ -26,12 +26,18 @@ import { createOrgSchema, updateOrgProfileSchema } from './organizations.schema.
  */
 export const orgProfileRoutes = Router({ mergeParams: true });
 
-orgProfileRoutes.get('/', authenticate, loadMembership, organizationsController.getOrg);
+orgProfileRoutes.get(
+  '/',
+  authenticate,
+  loadMembership,
+  checkPermission('organization:view'),
+  organizationsController.getOrg,
+);
 orgProfileRoutes.patch(
   '/',
   authenticate,
   loadMembership,
-  requireRole('owner'),
+  checkPermission('organization:update', { legacyOwnerOnly: true }),
   validateBody(updateOrgProfileSchema),
   organizationsController.updateOrg,
 );
@@ -60,7 +66,7 @@ orgCreateRoutes.post(
  *
  *   POST /customer/orgs/:orgId/enable-vendor-face   (customer owner → adds the vendor face)
  *
- * Gated on the CURRENT (customer) face: `loadMembership` binds it, `requireRole('owner')` proves
+ * Gated on the CURRENT (customer) face: `loadMembership` binds it, `requireOwner` proves
  * ownership; the handler then adds the owner membership on the vendor face. Per-route auth so
  * the router can sit at the org root without firing on fall-through requests.
  */
@@ -70,6 +76,6 @@ enableVendorFaceRoutes.post(
   '/enable-vendor-face',
   authenticate,
   loadMembership,
-  requireRole('owner'),
+  checkPermission('organization:enable-face', { legacyOwnerOnly: true }),
   organizationsController.enableVendorFace,
 );

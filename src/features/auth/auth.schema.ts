@@ -1,5 +1,5 @@
 import { z } from '../../shared/zod.js';
-import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
+import { PORTAL_TYPES } from '../../shared/constants/constants.js';
 
 /**
  * Request and response schemas for the auth routes (Zod). Requests are validated
@@ -82,7 +82,7 @@ export const signupResultSchema = z
     email: z.string().email(),
     orgId: z.string().uuid(),
     portalType: z.enum(PORTAL_TYPES),
-    role: z.enum(ROLES),
+    role: z.string(),
     confirmed: z.boolean(),
   })
   .openapi('SignupResult');

@@ -1,14 +1,20 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { memberships, users } from '../../db/schema/index.js';
-import type { PortalType, Role } from '../../shared/constants/constants.js';
+import {
+  membershipGroups,
+  membershipPermissions,
+  memberships,
+  users,
+} from '../../db/schema/index.js';
+import { OWNER_ROLE } from '../../shared/constants/constants.js';
+import type { PortalType, RoleName } from '../../shared/constants/constants.js';
 
 /** A membership row joined to its user — the roster row shape. `userIsActive` is the shared
  *  ACCOUNT status (users.is_active): a deactivated person reads inactive in every org they're in,
  *  whereas removing them from an org deletes the membership row entirely. */
 export interface MemberRow {
   membershipId: string;
-  role: Role;
+  role: RoleName;
   portalType: PortalType;
   createdAt: Date;
   userId: string;
@@ -71,7 +77,7 @@ export const createMembersRepository = (db: DbClient) => ({
     orgId: string,
     portalType: PortalType,
     membershipId: string,
-    role: Role,
+    role: RoleName,
   ): Promise<MemberMutationOutcome> =>
     db.transaction(async (tx) => {
       const { target, ownerCount } = await lockAndResolve(
@@ -89,6 +95,39 @@ export const createMembersRepository = (db: DbClient) => ({
         .update(memberships)
         .set({ role, updatedAt: new Date() })
         .where(eq(memberships.id, membershipId));
+      return { ok: true };
+    }),
+
+  /**
+   * Make a member an owner. Idempotent for someone who already is one.
+   *
+   * Runs under the same owner-row lock as a demotion, so a promotion and a concurrent demotion
+   * of the last other owner serialize instead of both reading a stale owner count.
+   *
+   * Their stored groups and inline grants are cleared in the same transaction: an owner is not
+   * permission-resolved, so those rows would sit dead until the day they are demoted — and then
+   * come alive as access nobody remembers granting. A demoted owner starts from nothing, and an
+   * owner hands them access deliberately.
+   */
+  makeOwner: async (
+    orgId: string,
+    portalType: PortalType,
+    membershipId: string,
+  ): Promise<MemberMutationOutcome> =>
+    db.transaction(async (tx) => {
+      const { target } = await lockAndResolve(tx, orgId, portalType, membershipId);
+      if (!target) return { reason: 'not_found' };
+      if (target.role === OWNER_ROLE) return { ok: true };
+      await tx.orm
+        .update(memberships)
+        .set({ role: OWNER_ROLE, updatedAt: new Date() })
+        .where(eq(memberships.id, membershipId));
+      await tx.orm
+        .delete(membershipGroups)
+        .where(eq(membershipGroups.membershipId, membershipId));
+      await tx.orm
+        .delete(membershipPermissions)
+        .where(eq(membershipPermissions.membershipId, membershipId));
       return { ok: true };
     }),
 
@@ -117,7 +156,10 @@ const lockAndResolve = async (
   orgId: string,
   portalType: PortalType,
   membershipId: string,
-): Promise<{ target: { id: string; role: Role } | undefined; ownerCount: number }> => {
+): Promise<{
+  target: { id: string; role: RoleName } | undefined;
+  ownerCount: number;
+}> => {
   const owners = await tx.orm
     .select({ id: memberships.id })
     .from(memberships)

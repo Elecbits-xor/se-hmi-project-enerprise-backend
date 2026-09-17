@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { relationshipsController } from './relationships.controller.js';
 import { listPartnersQuerySchema } from './relationships.schema.js';
@@ -28,15 +28,20 @@ customerVendorRoutes.use(authenticate, loadMembership);
 
 customerVendorRoutes.get(
   '/',
+  checkPermission('vendor-link:view'),
   validateQuery(listPartnersQuerySchema),
   relationshipsController.listVendors,
 );
 
 // One vendor's detail — keyed by the vendor ORG id. Any member may read.
-customerVendorRoutes.get('/:vendorOrgId', relationshipsController.getVendorDetail);
+customerVendorRoutes.get(
+  '/:vendorOrgId',
+  checkPermission('vendor-link:view'),
+  relationshipsController.getVendorDetail,
+);
 
 customerVendorRoutes.post(
   '/:id/remove',
-  requireRole('owner'),
+  checkPermission('vendor-link:remove', { legacyOwnerOnly: true }),
   relationshipsController.removeVendor,
 );

@@ -1,5 +1,5 @@
 import createError from 'http-errors';
-import type { PortalType, Role } from '../../shared/constants/constants.js';
+import type { PortalType, RoleName } from '../../shared/constants/constants.js';
 import { toOrgMember } from './members.dto.js';
 import type { MembersRepository } from './members.repository.js';
 import type { OrgMember } from './members.schema.js';
@@ -25,7 +25,7 @@ export const createMembersService = (deps: { repo: MembersRepository }) => {
     orgId: string,
     portalType: PortalType,
     membershipId: string,
-    role: Role,
+    role: RoleName,
   ): Promise<OrgMember> => {
     const outcome = await repo.changeRole(orgId, portalType, membershipId, role);
     if ('reason' in outcome) {
@@ -34,6 +34,19 @@ export const createMembersService = (deps: { repo: MembersRepository }) => {
         code: 'LAST_OWNER',
       });
     }
+    const member = await repo.findMember(orgId, portalType, membershipId);
+    if (!member) throw createError(404, 'Member not found'); // removed in a race
+    return toOrgMember(member);
+  };
+
+  /** Make a member an owner — the only way into the role. 404 if not this org/portal's member. */
+  const makeOwner = async (
+    orgId: string,
+    portalType: PortalType,
+    membershipId: string,
+  ): Promise<OrgMember> => {
+    const outcome = await repo.makeOwner(orgId, portalType, membershipId);
+    if ('reason' in outcome) throw createError(404, 'Member not found');
     const member = await repo.findMember(orgId, portalType, membershipId);
     if (!member) throw createError(404, 'Member not found'); // removed in a race
     return toOrgMember(member);
@@ -52,7 +65,7 @@ export const createMembersService = (deps: { repo: MembersRepository }) => {
     }
   };
 
-  return { listMembers, updateRole, removeMember };
+  return { listMembers, updateRole, makeOwner, removeMember };
 };
 
 export type MembersService = ReturnType<typeof createMembersService>;

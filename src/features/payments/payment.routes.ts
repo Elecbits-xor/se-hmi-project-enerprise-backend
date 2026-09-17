@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { paymentController } from './payment.controller.js';
 import { requirePaymentsConfigured } from './payment.middleware.js';
@@ -30,18 +30,33 @@ export const paymentRoutes = Router({ mergeParams: true });
 // one place when the provider has no keys (rather than each service re-checking).
 paymentRoutes.use(authenticate, loadMembership, requirePaymentsConfigured);
 
-paymentRoutes.post('/checkout', validateBody(checkoutSchema), paymentController.checkout);
+paymentRoutes.post(
+  '/checkout',
+  checkPermission('payment:create'),
+  validateBody(checkoutSchema),
+  paymentController.checkout,
+);
 paymentRoutes.post(
   '/installments/:installmentId/pay',
+  checkPermission('payment:create'),
   validateBody(payInstallmentSchema),
   paymentController.payInstallment,
 );
 paymentRoutes.post(
   '/verify',
+  checkPermission('payment:create'),
   validateBody(verifyPaymentSchema),
   paymentController.verify,
 );
 // More specific paths first so they aren't shadowed by the single-segment /:id route.
-paymentRoutes.get('/project/:projectId', paymentController.getProjectPaymentSummary);
-paymentRoutes.get('/receipts/:id', paymentController.getReceipt);
-paymentRoutes.get('/:id', paymentController.getPayment);
+paymentRoutes.get(
+  '/project/:projectId',
+  checkPermission('payment:view'),
+  paymentController.getProjectPaymentSummary,
+);
+paymentRoutes.get(
+  '/receipts/:id',
+  checkPermission('receipt:view'),
+  paymentController.getReceipt,
+);
+paymentRoutes.get('/:id', checkPermission('payment:view'), paymentController.getPayment);

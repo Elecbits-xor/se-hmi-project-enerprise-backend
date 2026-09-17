@@ -1,0 +1,188 @@
+import {
+  ORG_FACES,
+  ROLE_NAME_MAX_LENGTH,
+  ROLE_NAME_MIN_LENGTH,
+  isOwnerRole,
+} from '../../shared/constants/constants.js';
+import { z } from '../../shared/zod.js';
+
+/**
+ * Request + response schemas for the permissions routes, and the shared role-name validator
+ * every feature that accepts a typed role reuses.
+ *
+ * The hierarchy response is the interesting one: it is a recursive tree, so the group node
+ * schema refers to itself through a getter (Zod 4's recursion form) rather than `z.lazy`.
+ */
+
+/**
+ * A role name an owner may type. The one rule is that it may not be `owner`: that role is
+ * reachable only through the make-owner action, so accepting it here would turn "rename
+ * yourself" into a privilege escalation. Case-insensitive, because `Owner` would escalate
+ * just as well as `owner`.
+ *
+ * Trimmed and space-collapsed before the length check so ` Buyer ` and `Buyer  Lead` can't
+ * smuggle in a name the DB's own length constraint would then reject.
+ */
+export const roleNameSchema = z
+  .string()
+  .trim()
+  .transform((name) => name.replace(/\s+/g, ' '))
+  .refine((name) => name.length >= ROLE_NAME_MIN_LENGTH, {
+    message: 'Role name is required',
+  })
+  .refine((name) => name.length <= ROLE_NAME_MAX_LENGTH, {
+    message: `Role name must be at most ${ROLE_NAME_MAX_LENGTH} characters`,
+  })
+  .refine((name) => !isOwnerRole(name), {
+    message: 'The owner role cannot be assigned by name',
+  });
+
+/** The access ids an owner picks — group ids plus the inline permissions they add on top. */
+export const accessSelectionSchema = z
+  .object({
+    // The smallest set of fully selected groups. The client sends roots only: nothing is
+    // expanded here, because resolution walks the hierarchy on every read (see the
+    // repository's CTE), so storing descendants would duplicate a fact that can change.
+    groupIds: z.array(z.string().min(1)).default([]),
+    // Individually ticked permissions the chosen groups don't already cover. Dependencies are
+    // never sent — they are implied at resolve time, not stored.
+    permissionIds: z.array(z.string().min(1)).default([]),
+  })
+  .strict();
+
+export type AccessSelectionInput = z.infer<typeof accessSelectionSchema>;
+
+/** A permission leaf in the hierarchy tree. */
+export const permissionNodeSchema = z
+  .object({
+    id: z.string(),
+    key: z.string(),
+    name: z.string(),
+    type: z.literal('permission'),
+    resource: z.string(),
+    action: z.string(),
+    description: z.string(),
+    // Informational: the routes this permission gates, for the admin UI's tooltip. The
+    // authoritative mapping is the `checkPermission` call in the route file, not this list.
+    routes: z.array(z.string()),
+    // Permission KEYS this one cannot work without. The UI shows them ticked and locked; the
+    // resolver adds them regardless of what was stored.
+    dependsOn: z.array(z.string()),
+  })
+  .openapi('PermissionNode');
+
+export type PermissionNode = z.infer<typeof permissionNodeSchema>;
+
+/**
+ * A group in the hierarchy tree. `children` mixes groups and permissions in one array,
+ * discriminated by `type` — a group's children can be either, or both.
+ *
+ * The recursion is expressed with a getter and an explicit annotation, which is what Zod 4
+ * needs to type a self-referential schema; `z.ZodType` on the annotation keeps the inferred
+ * `children` from collapsing to `any`.
+ */
+export const groupNodeSchema: z.ZodType<GroupNode> = z
+  .object({
+    id: z.string(),
+    key: z.string(),
+    name: z.string(),
+    type: z.literal('group'),
+    description: z.string(),
+    // Derived from `orgId`: `system` ships with the product, `custom` belongs to one org.
+    scope: z.enum(['system', 'custom']),
+    orgId: z.string().uuid().nullable(),
+    get children() {
+      return z.array(z.union([groupNodeSchema, permissionNodeSchema]));
+    },
+  })
+  .openapi('PermissionGroupNode');
+
+/** Hand-written because the schema is recursive — `z.infer` cannot tie its own knot. */
+export interface GroupNode {
+  id: string;
+  key: string;
+  name: string;
+  type: 'group';
+  description: string;
+  scope: 'system' | 'custom';
+  orgId: string | null;
+  children: (GroupNode | PermissionNode)[];
+}
+
+/**
+ * The catalogue an owner picks access from: the portal's system groups plus this org's custom
+ * ones, as a forest of top-level groups.
+ */
+export const permissionHierarchySchema = z
+  .object({
+    portalType: z.enum(ORG_FACES),
+    groups: z.array(groupNodeSchema),
+  })
+  .openapi('PermissionHierarchy');
+
+export type PermissionHierarchy = z.infer<typeof permissionHierarchySchema>;
+
+/** What the caller themselves can do — the client's `useCan` source. */
+export const myPermissionsSchema = z
+  .object({
+    // Owners bypass every check, so their `permissions` list is empty rather than the whole
+    // catalogue. A client must read this flag first; an empty list alone means nothing.
+    isOwner: z.boolean(),
+    role: z.string(),
+    permissions: z.array(z.string()),
+  })
+  .openapi('MyPermissions');
+
+export type MyPermissions = z.infer<typeof myPermissionsSchema>;
+
+/** A membership's STORED access — what was ticked, echoing what a PUT would send. */
+export const memberAccessSchema = z
+  .object({
+    membershipId: z.string().uuid(),
+    role: z.string(),
+    isOwner: z.boolean(),
+    groupIds: z.array(z.string()),
+    permissionIds: z.array(z.string()),
+  })
+  .openapi('MemberAccess');
+
+export type MemberAccess = z.infer<typeof memberAccessSchema>;
+
+/** Why a membership holds one permission. Several sources can grant the same key. */
+export const permissionSourceSchema = z
+  .discriminatedUnion('type', [
+    // Reached through a group the membership holds, possibly nested below it.
+    z.object({
+      type: z.literal('group'),
+      groupId: z.string(),
+      groupName: z.string(),
+    }),
+    // Ticked directly on this membership.
+    z.object({ type: z.literal('inline') }),
+    // Implied by another permission the membership holds; `requiredBy` is that key.
+    z.object({ type: z.literal('dependency'), requiredBy: z.string() }),
+  ])
+  .openapi('PermissionSource');
+
+/**
+ * The audit view: every effective permission with its provenance. Informational — the gate
+ * reads the resolved key set, not this.
+ */
+export const effectivePermissionsSchema = z
+  .object({
+    membershipId: z.string().uuid(),
+    isOwner: z.boolean(),
+    permissions: z.array(
+      z.object({ key: z.string(), sources: z.array(permissionSourceSchema) }),
+    ),
+  })
+  .openapi('EffectivePermissions');
+
+export type EffectivePermissions = z.infer<typeof effectivePermissionsSchema>;
+
+/** The role names already in use on this (org, portal), for the invite dialog's suggestions. */
+export const roleNamesSchema = z
+  .object({ roles: z.array(z.string()) })
+  .openapi('RoleNames');
+
+export type RoleNames = z.infer<typeof roleNamesSchema>;

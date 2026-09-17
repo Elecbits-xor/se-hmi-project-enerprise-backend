@@ -16,15 +16,50 @@ export type PortalType = (typeof PORTAL_TYPES)[number];
 export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly PortalType[];
 export type OrgFace = (typeof ORG_FACES)[number];
 
-// Membership roles
-export const ROLES = ['member', 'admin', 'owner'] as const;
-export type Role = (typeof ROLES)[number];
+/**
+ * Membership roles are now FREE TEXT — a label an owner types (`Procurement Lead`), not a
+ * capability. Access comes from permission groups and inline grants, never from this string.
+ *
+ * `owner` is the sole exception and stays reserved: it is the one role the system reads, and
+ * it is reachable only through the make-owner action, never by typing a role name. That is
+ * what stops "rename yourself to owner" being a privilege escalation.
+ */
+export const OWNER_ROLE = 'owner';
 
-export const DEFAULT_ROLE: Role = 'member';
+/** A role name. Kept as a named alias so the intent reads at call sites (not just `string`). */
+export type RoleName = string;
 
-// Roles an owner may assign when inviting someone (never 'owner').
-export const INVITABLE_ROLES = ['member', 'admin'] as const;
-export type InvitableRole = (typeof INVITABLE_ROLES)[number];
+export const DEFAULT_ROLE_NAME = 'Member';
+
+/**
+ * The value `memberships.role` defaults to at the DB level, and what every row written before
+ * the permission model carries. Kept lower-case and separate from `DEFAULT_ROLE_NAME` because
+ * it must keep matching migration 0090's `SET DEFAULT 'member'` — changing it here without a
+ * migration would silently drift the schema.
+ */
+export const LEGACY_DEFAULT_ROLE = 'member';
+
+// Bounds for a typed role name; the same rule the `memberships.role` length check enforces.
+export const ROLE_NAME_MIN_LENGTH = 1;
+export const ROLE_NAME_MAX_LENGTH = 50;
+
+/** True when `name` is the reserved owner role, compared case-insensitively so `Owner`,
+ *  `OWNER` and `owner` are all refused as typed role names. */
+export const isOwnerRole = (name: string): boolean =>
+  name.trim().toLowerCase() === OWNER_ROLE;
+
+/**
+ * The permission rollout modes, in the order they are adopted. See `env.permissionsMode`
+ * and `middleware/authorize.ts`.
+ */
+export const PERMISSIONS_MODES = ['off', 'shadow', 'enforce'] as const;
+export type PermissionsMode = (typeof PERMISSIONS_MODES)[number];
+
+export const isPermissionsMode = (value: string): value is PermissionsMode =>
+  (PERMISSIONS_MODES as readonly string[]).includes(value);
+
+/** The system group every new member falls back to when no access was chosen for them. */
+export const STANDARD_ACCESS_GROUP_KEY = 'standard-access';
 
 // Lifecycle of a member-join invitation (the `invitations` table). Expiry is derived from
 // expiresAt, not a status.

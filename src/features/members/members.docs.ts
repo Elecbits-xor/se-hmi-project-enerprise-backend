@@ -51,6 +51,26 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
     });
 
     registry.registerPath({
+      method: 'post',
+      path: `${base}/{membershipId}/owner`,
+      tags,
+      summary: 'Make a member an owner (owner only)',
+      description:
+        'The only way to grant the owner role — PATCH refuses it by name. Clears the stored ' +
+        'groups and permissions of the member, since an owner is not permission-resolved. Idempotent.',
+      security: [{ bearerAuth: [] }],
+      request: { params: memberParam },
+      responses: {
+        200: jsonResponse('The member, now an owner', orgMemberSchema),
+        400: errorResponse('Invalid id'),
+        401: errorResponse('Not authenticated'),
+        403: errorResponse('Not the org owner'),
+        404: errorResponse('Member not found'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
       method: 'delete',
       path: `${base}/{membershipId}`,
       tags,

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { componentSourcingController } from './component-sourcing.controller.js';
 import { createProjectSchema, setSelectionsSchema } from './component-sourcing.schema.js';
@@ -25,16 +25,22 @@ componentSourcingRoutes.use(authenticate, loadMembership);
 
 componentSourcingRoutes.post(
   '/projects',
+  checkPermission('sourcing-project:create'),
   validateBody(createProjectSchema),
   componentSourcingController.createProject,
 );
 
-componentSourcingRoutes.get('/projects/:id', componentSourcingController.getProject);
+componentSourcingRoutes.get(
+  '/projects/:id',
+  checkPermission('sourcing-project:view'),
+  componentSourcingController.getProject,
+);
 
 // Poll a BOM file's quotations: progress counts + every line with its per-provider
 // offers. The frontend polls this while enrichment runs.
 componentSourcingRoutes.get(
   '/bom-files/:bomFileId/quotations',
+  checkPermission('sourcing-quote:view'),
   componentSourcingController.getQuotations,
 );
 
@@ -42,6 +48,7 @@ componentSourcingRoutes.get(
 // checkout will charge. Read-only; no vendor is named because the point is to list them all.
 componentSourcingRoutes.get(
   '/projects/:projectId/vendor-totals',
+  checkPermission('sourcing-quote:view'),
   componentSourcingController.getVendorTotals,
 );
 
@@ -50,6 +57,7 @@ componentSourcingRoutes.get(
 // vendor", and applying it in pieces can leave the project split across two vendors mid-way.
 componentSourcingRoutes.patch(
   '/projects/:projectId/selections',
+  checkPermission('sourcing-quote:accept'),
   validateBody(setSelectionsSchema),
   componentSourcingController.setSelections,
 );

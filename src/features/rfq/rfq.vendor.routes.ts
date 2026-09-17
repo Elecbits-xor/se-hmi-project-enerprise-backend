@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { rfqController } from './rfq.controller.js';
 import { rfqInboxQuerySchema } from './rfq.schema.js';
@@ -19,6 +19,15 @@ export const vendorRfqRoutes = Router({ mergeParams: true });
 
 vendorRfqRoutes.use(authenticate, loadMembership);
 
-vendorRfqRoutes.get('/', validateQuery(rfqInboxQuerySchema), rfqController.listInbox);
+vendorRfqRoutes.get(
+  '/',
+  checkPermission('rfq:view'),
+  validateQuery(rfqInboxQuerySchema),
+  rfqController.listInbox,
+);
 
-vendorRfqRoutes.get('/projects/:projectId', rfqController.viewProject);
+vendorRfqRoutes.get(
+  '/projects/:projectId',
+  checkPermission('rfq:view'),
+  rfqController.viewProject,
+);

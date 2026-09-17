@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildFilesController } from './boxbuild.files.controller.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
@@ -55,11 +55,13 @@ vendorBoxbuildRoutes.use(authenticate, loadMembership);
 
 vendorBoxbuildRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission('boxbuild-quote:view'),
   boxbuildQuotesController.listOffersAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/quotes',
+  checkPermission('boxbuild-quote:create'),
   validateBody(createBoxBuildQuoteOfferSchema),
   boxbuildQuotesController.createOfferAsVendor,
 );
@@ -68,21 +70,23 @@ vendorBoxbuildRoutes.post(
 // `:offerId` routes so "selection" can never be matched as an offer id.
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission('boxbuild-quote:forward', { legacyOwnerOnly: true }),
   validateBody(setBoxBuildForwardedOfferSchema),
   boxbuildQuotesController.setForwardedOfferAsVendor,
 );
 
-// No requireRole on the edits: the service allows the offer's author or an org owner, which a
+// No requireOwner on the edits: the service allows the offer's author or an org owner, which a
 // route-level role check cannot express.
 vendorBoxbuildRoutes.patch(
   '/projects/:projectId/quotes/:offerId',
+  checkPermission('boxbuild-quote:update'),
   validateBody(updateBoxBuildQuoteOfferSchema),
   boxbuildQuotesController.updateOfferAsVendor,
 );
 
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/quotes/:offerId/lines/:lineKind',
+  checkPermission('boxbuild-quote:update'),
   validateBody(saveBoxBuildQuoteLineSchema),
   boxbuildQuotesController.saveLineAsVendor,
 );
@@ -91,11 +95,12 @@ vendorBoxbuildRoutes.put(
 // vendor member of the org: the gate is the RFQ share, not a role.
 vendorBoxbuildRoutes.get(
   '/projects/:projectId/files/:documentId',
+  checkPermission('boxbuild-project:view'),
   boxbuildFilesController.getRequirementFileAsVendor,
 );
 
 /**
- * The requirement review. No `requireRole` on any of it: reviewing a spec is the working half
+ * The requirement review. No `requireOwner` on any of it: reviewing a spec is the working half
  * of quoting it, the same as saving a quote line, and the gate that matters is the RFQ share.
  * Forwarding the finished quote — the org's actual commitment — stays owner-only above.
  *
@@ -104,48 +109,57 @@ vendorBoxbuildRoutes.get(
  */
 vendorBoxbuildRoutes.get(
   '/projects/:projectId/review',
+  checkPermission('boxbuild-review:view'),
   boxbuildReviewsController.getReviewAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/review/approve-all',
+  checkPermission('boxbuild-review:approve'),
   boxbuildReviewsController.approveAllAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/review/send-all-back',
+  checkPermission('boxbuild-review:request-changes'),
   boxbuildReviewsController.sendAllBackAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/sections/:sectionId/approve',
+  checkPermission('boxbuild-review:approve'),
   boxbuildReviewsController.approveSectionAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/sections/:sectionId/reject',
+  checkPermission('boxbuild-review:reject'),
   validateBody(sectionReviewNoteSchema),
   boxbuildReviewsController.rejectSectionAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/sections/:sectionId/request-changes',
+  checkPermission('boxbuild-review:request-changes'),
   validateBody(sectionReviewNoteSchema),
   boxbuildReviewsController.requestChangesAsVendor,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/sections/:sectionId/reset',
+  checkPermission('boxbuild-review:reset'),
   boxbuildReviewsController.resetSectionAsVendor,
 );
 
 vendorBoxbuildRoutes.patch(
   '/projects/:projectId/sections/:sectionId/change-requests/:requestId',
+  checkPermission('boxbuild-review:request-changes'),
   validateBody(updateChangeRequestSchema),
   boxbuildReviewsController.updateChangeRequestAsVendor,
 );
 
 vendorBoxbuildRoutes.delete(
   '/projects/:projectId/sections/:sectionId/change-requests/:requestId',
+  checkPermission('boxbuild-review:request-changes'),
   boxbuildReviewsController.deleteChangeRequestAsVendor,
 );

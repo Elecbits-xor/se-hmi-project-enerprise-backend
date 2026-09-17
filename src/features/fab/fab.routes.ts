@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { fabController } from './fab.controller.js';
 import { fabQuotesController } from './fab.quote.controller.js';
@@ -25,16 +25,22 @@ fabRoutes.use(authenticate, loadMembership);
 
 fabRoutes.post(
   '/projects',
+  checkPermission('fab-project:create'),
   validateBody(createFabProjectSchema),
   fabController.createProject,
 );
 
-fabRoutes.get('/projects/:id', fabController.getProject);
+fabRoutes.get(
+  '/projects/:id',
+  checkPermission('fab-project:view'),
+  fabController.getProject,
+);
 
 // The customer's compare list: every quoting org's forwarded quote for the project. Any member
 // of the customer org may read it.
 fabRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission('fab-quote:view'),
   fabQuotesController.listForwardedOffersForCustomer,
 );
 
@@ -42,7 +48,7 @@ fabRoutes.get(
 // checkout charges.
 fabRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission('fab-quote:accept', { legacyOwnerOnly: true }),
   validateBody(setFabAcceptedQuoteSchema),
   fabQuotesController.setAcceptedQuoteForCustomer,
 );

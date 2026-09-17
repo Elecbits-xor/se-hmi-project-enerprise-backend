@@ -2,7 +2,6 @@ import { z } from '../../shared/zod.js';
 import {
   ORG_INVITE_ROLES,
   ORG_INVITE_STATUSES,
-  ROLES,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -128,7 +127,7 @@ export const eligibleOrgSchema = z
     orgId: z.string().uuid(),
     name: z.string(),
     slug: z.string(),
-    role: z.enum(ROLES),
+    role: z.string(),
     canFinalize: z.boolean(),
   })
   .openapi('EligibleOrg');

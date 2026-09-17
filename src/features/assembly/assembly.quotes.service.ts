@@ -1,5 +1,5 @@
 import createError from 'http-errors';
-import type { Role } from '../../shared/constants/constants.js';
+import type { RoleName } from '../../shared/constants/constants.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
@@ -263,7 +263,7 @@ export const createAssemblyQuotesService = (deps: {
       projectId: string;
       offerId: string;
       membershipId: string;
-      role: Role;
+      role: RoleName;
     },
     input: AddAssemblyQuoteInput,
   ): Promise<AssemblyQuoteOffer> => {

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
 import {
@@ -30,11 +30,13 @@ vendorAssemblyRoutes.use(authenticate, loadMembership);
 // to forward.
 vendorAssemblyRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission('assembly-quote:view'),
   assemblyQuotesController.listOffersAsVendor,
 );
 
 vendorAssemblyRoutes.post(
   '/projects/:projectId/quotes',
+  checkPermission('assembly-quote:create'),
   validateBody(addAssemblyQuoteSchema),
   assemblyQuotesController.addOfferAsVendor,
 );
@@ -43,15 +45,16 @@ vendorAssemblyRoutes.post(
 // admins/owners. `offerId: null` un-forwards.
 vendorAssemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission('assembly-quote:forward', { legacyOwnerOnly: true }),
   validateBody(setForwardedOfferSchema),
   assemblyQuotesController.setForwardedOfferAsVendor,
 );
 
-// Modify an offer — no requireRole; the service allows ONLY the offer's author (not owners).
+// Modify an offer — no requireOwner; the service allows ONLY the offer's author (not owners).
 // Registered AFTER /quotes/forward so that literal path isn't captured by `:offerId`.
 vendorAssemblyRoutes.put(
   '/projects/:projectId/quotes/:offerId',
+  checkPermission('assembly-quote:update'),
   validateBody(addAssemblyQuoteSchema),
   assemblyQuotesController.updateOfferAsVendor,
 );

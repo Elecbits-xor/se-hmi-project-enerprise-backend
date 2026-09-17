@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { chatController } from './chat.controller.js';
@@ -29,7 +29,7 @@ import { chatListQuerySchema, sendCustomerChatMessageSchema } from './chat.schem
  * genuinely differs per portal, since inferring which relation a NEW message belongs to is
  * inherently different per tree (see chat.service.ts's per-portal `sendAs*`).
  *
- * No `requireRole`: any member of the org may read and write, matching how any member can create
+ * No `requireOwner`: any member of the org may read and write, matching how any member can create
  * a project or add a quote. Owner-only gating is for the org's formal commitments (sharing an
  * RFQ, issuing a PO), not for talking to a counterparty.
  */
@@ -37,16 +37,30 @@ export const customerChatRoutes = Router({ mergeParams: true });
 
 customerChatRoutes.use(authenticate, loadMembership);
 
-customerChatRoutes.get('/threads', chatController.listThreads);
+customerChatRoutes.get(
+  '/threads',
+  checkPermission('chat:view'),
+  chatController.listThreads,
+);
 customerChatRoutes.get(
   '/threads/:threadId/messages',
+  checkPermission('chat:view'),
   validateQuery(chatListQuerySchema),
   chatController.getMessages,
 );
-customerChatRoutes.post('/threads/:threadId/read', chatController.markRead);
+customerChatRoutes.post(
+  '/threads/:threadId/read',
+  checkPermission('chat:view'),
+  chatController.markRead,
+);
 customerChatRoutes.post(
   '/messages',
+  checkPermission('chat:send'),
   validateBody(sendCustomerChatMessageSchema),
   chatController.sendAsCustomer,
 );
-customerChatRoutes.get('/unread-count', chatController.unreadCount);
+customerChatRoutes.get(
+  '/unread-count',
+  checkPermission('chat:view'),
+  chatController.unreadCount,
+);

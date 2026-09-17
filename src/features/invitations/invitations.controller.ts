@@ -1,5 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import { createMembersRepository } from '../members/members.repository.js';
+import { createPermissionsRepository } from '../permissions/permissions.repository.js';
+import { createPermissionsService } from '../permissions/permissions.service.js';
 import { createInvitationsRepository } from './invitations.repository.js';
 import { createInvitationsService } from './invitations.service.js';
 import type {
@@ -9,10 +12,16 @@ import type {
 } from './invitations.schema.js';
 
 const service = (req: Request) =>
-  createInvitationsService({ repo: createInvitationsRepository(req.db) });
+  createInvitationsService({
+    repo: createInvitationsRepository(req.db),
+    permissions: createPermissionsService({
+      repo: createPermissionsRepository(req.db),
+      members: createMembersRepository(req.db),
+    }),
+  });
 
 export const invitationsController = {
-  // --- Owner, org-scoped (authenticate + loadMembership + requireRole('owner')) ---
+  // --- Owner, org-scoped (authenticate + loadMembership + requireOwner) ---
   create: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     const data: CreateInvitationInput = req.body;

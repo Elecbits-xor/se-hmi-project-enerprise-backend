@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { invitationStatus, portalType, roleType } from './enums.js';
+import { invitationStatus, portalType } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { DEFAULT_INVITATION_STATUS } from '../../shared/constants/constants.js';
 
@@ -19,7 +19,22 @@ export const invitations = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     email: text('email').notNull(), // invitee, stored lowercased
-    role: roleType('role').notNull(), // member | admin (never owner; enforced in app)
+    // Free-text role name the owner typed (`Procurement Lead`). A label only — never 'owner',
+    // which is reserved and reachable solely through the make-owner action.
+    role: text('role').notNull(),
+    // The access the owner picked in the invite dialog, carried so the membership is created
+    // with its role AND its permissions in one accept. Ids of permission_groups /
+    // permissions rows; text, matching those tables' stable seed ids. Both are re-validated
+    // on accept, because a group may have been deleted or the org may have changed portal
+    // since the invite was sent. Empty means "give them the portal's Standard Access".
+    groupIds: text('group_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    permissionIds: text('permission_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     // The face the invitee joins — set at create time from the inviting owner's portal, and
     // used at accept (NOT the tree the accept arrives on), so an invite always joins the face
     // it was sent for. Defaults 'customer' to backfill rows from before this column existed

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyController } from './assembly.controller.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
@@ -26,16 +26,22 @@ assemblyRoutes.use(authenticate, loadMembership);
 
 assemblyRoutes.post(
   '/projects',
+  checkPermission('assembly-project:create'),
   validateBody(createAssemblyProjectSchema),
   assemblyController.createProject,
 );
 
-assemblyRoutes.get('/projects/:id', assemblyController.getProject);
+assemblyRoutes.get(
+  '/projects/:id',
+  checkPermission('assembly-project:view'),
+  assemblyController.getProject,
+);
 
 // The customer's compare list: every quoting org's forwarded quote for the project. Any member
 // of the customer org may read it.
 assemblyRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission('assembly-quote:view'),
   assemblyQuotesController.listForwardedOffersForCustomer,
 );
 
@@ -43,7 +49,7 @@ assemblyRoutes.get(
 // checkout charges.
 assemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission('assembly-quote:accept', { legacyOwnerOnly: true }),
   validateBody(setAcceptedQuoteSchema),
   assemblyQuotesController.setAcceptedQuoteForCustomer,
 );

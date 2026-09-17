@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { grnController } from './grn.controller.js';
@@ -34,17 +34,42 @@ export const grnRoutes = Router({ mergeParams: true });
 
 grnRoutes.use(authenticate, loadMembership);
 
-grnRoutes.get('/', validateQuery(listGrnsQuerySchema), grnController.list);
-grnRoutes.get('/:id', grnController.get);
-grnRoutes.post('/:id/issue', validateBody(issueGrnSchema), grnController.issue);
-grnRoutes.post('/:id/cancel', validateBody(cancelGrnSchema), grnController.cancel);
+grnRoutes.get(
+  '/',
+  checkPermission('grn:view'),
+  validateQuery(listGrnsQuerySchema),
+  grnController.list,
+);
+grnRoutes.get('/:id', checkPermission('grn:view'), grnController.get);
+grnRoutes.post(
+  '/:id/issue',
+  checkPermission('grn:issue'),
+  validateBody(issueGrnSchema),
+  grnController.issue,
+);
+grnRoutes.post(
+  '/:id/cancel',
+  checkPermission('grn:cancel'),
+  validateBody(cancelGrnSchema),
+  grnController.cancel,
+);
 
 // Cartons of a draft. Every one of these is refused once the document is issued: the labels are out
 // and the stock has moved, so a correction is a cancellation and a new document.
-grnRoutes.post('/:id/lines', validateBody(addGrnLineSchema), grnController.addLine);
+grnRoutes.post(
+  '/:id/lines',
+  checkPermission('grn:update'),
+  validateBody(addGrnLineSchema),
+  grnController.addLine,
+);
 grnRoutes.patch(
   '/:id/lines/:lineId',
+  checkPermission('grn:update'),
   validateBody(updateGrnLineSchema),
   grnController.updateLine,
 );
-grnRoutes.delete('/:id/lines/:lineId', grnController.removeLine);
+grnRoutes.delete(
+  '/:id/lines/:lineId',
+  checkPermission('grn:update'),
+  grnController.removeLine,
+);

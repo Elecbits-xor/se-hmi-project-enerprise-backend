@@ -1,4 +1,4 @@
-import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
+import { PORTAL_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -94,7 +94,7 @@ export const enabledFaceSchema = z
     membershipId: z.string().uuid(),
     orgId: z.string().uuid(),
     portalType: z.enum(PORTAL_TYPES),
-    role: z.enum(ROLES),
+    role: z.string(),
   })
   .openapi('EnabledFace');
 

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { bomController } from './bom.controller.js';
 import { updateBomSchema } from './bom.schema.js';
@@ -15,5 +15,10 @@ import { updateBomSchema } from './bom.schema.js';
  */
 export const bomRoutes = Router({ mergeParams: true });
 bomRoutes.use(authenticate, loadMembership);
-bomRoutes.get('/:id', bomController.getBomFile);
-bomRoutes.patch('/:id', validateBody(updateBomSchema), bomController.updateBom);
+bomRoutes.get('/:id', checkPermission('bom-file:view'), bomController.getBomFile);
+bomRoutes.patch(
+  '/:id',
+  checkPermission('bom-file:update'),
+  validateBody(updateBomSchema),
+  bomController.updateBom,
+);

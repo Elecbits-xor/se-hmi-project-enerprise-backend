@@ -14,6 +14,11 @@ import {
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import {
+  memberAccessRoutes,
+  permissionsRoutes,
+  roleNamesRoutes,
+} from '../../features/permissions/index.js';
+import {
   vendorCustomerInviteRoutes,
   vendorIncomingInviteRoutes,
 } from '../../features/org-invites/index.js';
@@ -96,7 +101,18 @@ orgScoped.use('/orders', vendorOrdersRoutes);
 orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
+
+// Member access editing shares the /members prefix with the roster, so it mounts FIRST: its
+// auth is per-route, and matching the specific paths here keeps a roster request from running
+// loadMembership twice on its way through (see permissions.routes.ts).
+orgScoped.use('/members', memberAccessRoutes);
 orgScoped.use('/members', membersRoutes);
+// The catalogue and the caller's own keys. Any member, not owner-only — `/permissions/me` is
+// what the client's useCan reads on every page.
+orgScoped.use('/permissions', permissionsRoutes);
+// Role names in use, for the invite dialog's suggestions. Its own path because a role label is
+// not a permission.
+orgScoped.use('/roles', roleNamesRoutes);
 // A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
 orgScoped.use(enableCustomerFaceRoutes);
 // Partner invites this org sends — the mirror of the customer tree's /vendor-invites, sharing
