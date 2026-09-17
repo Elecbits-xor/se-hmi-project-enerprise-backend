@@ -122,7 +122,7 @@ export const inventoryConflictOf = (err: unknown): InventoryConflict | undefined
  * SAME transaction that inserts the part, so a rollback releases it and the series never
  * gains a hole for a part that was never created.
  */
-const allocateInternalPartNumber = async (
+export const allocateInternalPartNumber = async (
   tx: DbClient,
   orgId: string,
 ): Promise<string> => {
@@ -188,7 +188,7 @@ const changedTerms = (
 
 /** Append one history row. Always called inside the transaction that made the change, so
  *  a change can never land without the record of who made it. */
-const recordEvent = async (
+export const recordEvent = async (
   tx: DbClient,
   values: {
     inventoryItemId: string;

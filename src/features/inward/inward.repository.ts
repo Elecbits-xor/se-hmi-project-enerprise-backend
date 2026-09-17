@@ -1,0 +1,691 @@
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
+import {
+  type InwardDiscrepancyRow,
+  type InwardLineRow,
+  type InwardRow,
+  grns,
+  inwardDiscrepancies,
+  inwardDiscrepancyNumberSequences,
+  inwardLines,
+  inwardNumberSequences,
+  inwards,
+} from '../../db/schema/index.js';
+import type {
+  GrnStatus,
+  InwardDiscrepancyCategory,
+  InwardDiscrepancyStatus,
+  InwardKind,
+  InwardSource,
+  InwardStatus,
+} from '../../shared/constants/constants.js';
+
+/** Receiving data access — the only place this feature touches the DB. */
+
+/** A receipt row plus the two roll-ups the list renders, computed in SQL. */
+export type InwardSummaryRow = InwardRow & {
+  lineCount: number;
+  expectedQtyTotal: number;
+  discrepancyCount: number;
+  hasOpenDiscrepancies: boolean;
+};
+
+/** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally. */
+const likePattern = (term: string): string =>
+  `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/**
+ * What the service may supply for a manual receipt — and nothing else, by TYPE.
+ *
+ * A `Pick` rather than an `Omit`: the columns this path must not write outnumber the ones it
+ * may, and listing what is allowed states the rule directly instead of leaving it to be
+ * inferred from a long list of exclusions. It also fails the right way as the table grows — a
+ * new column is unwritable here until somebody adds it deliberately.
+ *
+ * Why the rest are absent: `inwardNumber`/`inwardNumberKey` are allocated below from the org's
+ * counter; `source`, `status` and `kind` are this function's own statement about what it is
+ * doing; `shipmentId`/`orderId`/`projectId` belong to the dispatch path, which links them from
+ * records it already holds; the gate and verification fields are set by later transitions, by
+ * different people.
+ *
+ * Zod already rejects each of these at the boundary. That is one boundary — a repository that
+ * would happily accept `{ status: 'completed' }` leaves the guarantee resting on nobody
+ * calling it that way.
+ */
+export type NewInward = Pick<
+  typeof inwards.$inferInsert,
+  | 'orgId'
+  | 'vendorName'
+  | 'poNumber'
+  | 'challanNumber'
+  | 'challanDate'
+  | 'expectedDeliveryAt'
+  | 'expectedCartonCount'
+  | 'remarks'
+  | 'createdByMembershipId'
+>;
+
+/**
+ * What the service supplies for one expected line. Same `Pick` discipline as above.
+ *
+ * `inwardId`, `orgId` and `lineNo` are absent because the repository sets them: the first two
+ * from the receipt it just inserted, and `lineNo` from the array's position, so a caller cannot
+ * hand two lines the same number or attach a line to another org's receipt.
+ *
+ * `receivedQty` is absent because this path records an EXPECTATION. What was actually in the
+ * carton is the gate's to write, and letting a create claim it would let a receipt be born
+ * already counted.
+ */
+export type NewInwardLine = Pick<
+  typeof inwardLines.$inferInsert,
+  | 'mpn'
+  | 'manufacturer'
+  | 'description'
+  | 'materialKind'
+  | 'unit'
+  | 'expectedQty'
+  | 'remarks'
+  | 'createdByMembershipId'
+>;
+
+/** How many digits a generated receipt number is padded to — INW-000001. Six carries an org
+ *  to a million receipts before the width changes, and a fixed width is what makes the
+ *  numbers sort lexically the way they sort numerically. Same choice as IPN_PAD. */
+const INWARD_NUMBER_PAD = 6;
+const DISCREPANCY_NUMBER_PAD = 5;
+
+/** Which of the feature's uniqueness rules a write collided on. */
+export type InwardConflict = 'inwardNumber';
+
+/**
+ * Name WHICH identity a unique violation collided on, or undefined for any other error.
+ *
+ * Only one member today, and it should be unreachable: receipt numbers come from a counter
+ * that only moves forward and no endpoint accepts one. Kept as the backstop for the case
+ * that WOULD collide — a counter rolled back by a restore, handing out a number an existing
+ * receipt already holds. Better a named 409 than a 500.
+ */
+export const inwardConflictOf = (err: unknown): InwardConflict | undefined => {
+  const pg = pgErrorOf(err);
+  if (pg?.code !== UNIQUE_VIOLATION) return undefined;
+  if (pg.constraint?.includes('inward_number')) return 'inwardNumber';
+  return undefined;
+};
+
+/**
+ * Allocate the org's next receipt number — atomic, gap-free, concurrency-safe.
+ *
+ * Upserts the org's counter row, creating it at 1 on first use and bumping `next_value`
+ * under a row lock after, which serializes concurrent allocations for the same org. Mirrors
+ * `allocateInternalPartNumber` in inventory.repository.ts.
+ *
+ * Takes the transaction rather than the pool on purpose: the number is allocated in the SAME
+ * transaction that inserts the receipt, so a rollback releases it and the series never gains
+ * a hole for a receipt that was never created.
+ */
+const allocateInwardNumber = async (tx: DbClient, orgId: string): Promise<string> => {
+  const [row] = await tx.orm
+    .insert(inwardNumberSequences)
+    .values({ orgId, nextValue: 1 })
+    .onConflictDoUpdate({
+      target: inwardNumberSequences.orgId,
+      // Keep the prefix set on first insert; just bump the counter.
+      set: {
+        nextValue: sql`${inwardNumberSequences.nextValue} + 1`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({
+      value: inwardNumberSequences.nextValue,
+      prefix: inwardNumberSequences.prefix,
+    });
+
+  return `${row.prefix}${String(row.value).padStart(INWARD_NUMBER_PAD, '0')}`;
+};
+
+/**
+ * Gap-free sequential discrepancy note allocation: DISC-YYYY-00001.
+ * Partitioned per org and per calendar year.
+ */
+const allocateDiscrepancyNumber = async (
+  tx: DbClient,
+  orgId: string,
+): Promise<string> => {
+  const year = new Date().getFullYear();
+  const [row] = await tx.orm
+    .insert(inwardDiscrepancyNumberSequences)
+    .values({ orgId, year, nextValue: 1, prefix: 'DISC-' })
+    .onConflictDoUpdate({
+      target: [
+        inwardDiscrepancyNumberSequences.orgId,
+        inwardDiscrepancyNumberSequences.year,
+      ],
+      set: {
+        nextValue: sql`${inwardDiscrepancyNumberSequences.nextValue} + 1`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({
+      value: inwardDiscrepancyNumberSequences.nextValue,
+      prefix: inwardDiscrepancyNumberSequences.prefix,
+      year: inwardDiscrepancyNumberSequences.year,
+    });
+
+  return `${row.prefix}${row.year}-${String(row.value).padStart(DISCREPANCY_NUMBER_PAD, '0')}`;
+};
+
+export const createInwardRepository = (db: DbClient) => ({
+  /**
+   * One page of the org's receipts, newest first by default, with the count matching the same
+   * filters so a client can paginate honestly.
+   *
+   * Two queries in parallel rather than a window function: the count has no ORDER BY, LIMIT or
+   * roll-up subqueries to compute, so running it separately is cheaper than carrying
+   * `count(*) over ()` through the sorted, limited row set.
+   *
+   * Every filter is optional and composed with `and`, which ignores `undefined` — so an absent
+   * parameter adds no predicate rather than a `WHERE true` the planner has to see through.
+   */
+  list: async (
+    orgId: string,
+    opts: {
+      q?: string;
+      status?: InwardStatus;
+      source?: InwardSource;
+      kind?: InwardKind;
+      expectedFrom?: Date;
+      expectedTo?: Date;
+      createdFrom?: Date;
+      createdTo?: Date;
+      sortBy: 'createdAt' | 'expectedDeliveryAt' | 'inwardNumber';
+      sort: 'asc' | 'desc';
+      limit: number;
+      offset: number;
+    },
+  ): Promise<{ rows: InwardSummaryRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
+
+    /**
+     * The two roll-ups, as correlated scalar subqueries.
+     *
+     * Built with the query builder rather than written as one `sql` template, and that is not a
+     * style choice. Inside a raw template drizzle renders a Column WITHOUT its table qualifier,
+     * so `where ${inwardLines.inwardId} = ${inwards.id}` comes out as
+     * `where "inward_id" = "id"` — and inside the subquery an unqualified `"id"` resolves to
+     * `inward_lines.id`, not the outer receipt. The predicate becomes
+     * `inward_lines.inward_id = inward_lines.id`, which is never true, so every count silently
+     * returned 0. `eq()` in the builder emits `"inward_lines"."inward_id" = "inwards"."id"`,
+     * which is the correlation actually intended.
+     */
+    const lineCount = sql<number>`coalesce(${db.orm
+      .select({ value: sql<number>`count(*)::int` })
+      .from(inwardLines)
+      .where(eq(inwardLines.inwardId, inwards.id))}, 0)`;
+    // Sums what was PROMISED, which is all a receipt in `expected` knows. Received quantity is
+    // null until the gate counts, and summing it here would read as "nothing arrived".
+    const expectedQtyTotal = sql<number>`coalesce(${db.orm
+      .select({ value: sql<number>`sum(${inwardLines.expectedQty})::int` })
+      .from(inwardLines)
+      .where(eq(inwardLines.inwardId, inwards.id))}, 0)`;
+    const discrepancyCount = sql<number>`coalesce(${db.orm
+      .select({ value: sql<number>`count(*)::int` })
+      .from(inwardDiscrepancies)
+      .where(eq(inwardDiscrepancies.inwardId, inwards.id))}, 0)`;
+    const hasOpenDiscrepancies = sql<boolean>`coalesce(${db.orm
+      .select({
+        value: sql<boolean>`bool_or(${inwardDiscrepancies.status} = 'open')`,
+      })
+      .from(inwardDiscrepancies)
+      .where(eq(inwardDiscrepancies.inwardId, inwards.id))}, false)`;
+
+    const scope = and(
+      eq(inwards.orgId, orgId),
+      // The receipt number or the vendor name: the two things printed on the paperwork a
+      // person is holding. `likePattern` escapes wildcards so a literal % matches a %.
+      opts.q
+        ? or(
+            ilike(inwards.inwardNumber, likePattern(opts.q)),
+            ilike(inwards.vendorName, likePattern(opts.q)),
+          )
+        : undefined,
+      opts.status ? eq(inwards.status, opts.status) : undefined,
+      opts.source ? eq(inwards.source, opts.source) : undefined,
+      opts.kind ? eq(inwards.kind, opts.kind) : undefined,
+      // A receipt with no expected date is excluded by either bound, which is correct: it
+      // cannot be shown to fall inside a window it has no position in.
+      opts.expectedFrom ? gte(inwards.expectedDeliveryAt, opts.expectedFrom) : undefined,
+      opts.expectedTo ? lte(inwards.expectedDeliveryAt, opts.expectedTo) : undefined,
+      opts.createdFrom ? gte(inwards.createdAt, opts.createdFrom) : undefined,
+      opts.createdTo ? lte(inwards.createdAt, opts.createdTo) : undefined,
+    );
+
+    const sortColumn = {
+      createdAt: inwards.createdAt,
+      expectedDeliveryAt: inwards.expectedDeliveryAt,
+      inwardNumber: inwards.inwardNumberKey,
+    }[opts.sortBy];
+
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          ...getTableColumns(inwards),
+          lineCount,
+          expectedQtyTotal,
+          discrepancyCount,
+          hasOpenDiscrepancies,
+        })
+        .from(inwards)
+        .where(scope)
+        // `id` is the unique tiebreaker: created_at can tie, and with offset paging a
+        // non-unique sort key can skip or duplicate rows across pages. Same reason the
+        // inventory list carries one.
+        .orderBy(dir(sortColumn), dir(inwards.id))
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(inwards)
+        .where(scope),
+    ]);
+
+    return { rows, total };
+  },
+  /**
+   * Set the arrival fields and move the row to `in_progress`.
+   *
+   * The permitted statuses are part of the WHERE rather than read and then written, so the
+   * transition is atomic under concurrency and cannot move a row backwards from a later state.
+   * Undefined means no row matched, which the service maps to a 409.
+   *
+   * `in_progress` is permitted as a source as well as the target: re-sending corrected values is
+   * the same operation, not a different one.
+   */
+  gateEntry: async (
+    orgId: string,
+    id: string,
+    values: {
+      arrivedAt: Date;
+      vehicleNumber?: string | null;
+      receivedCartonCount?: number | null;
+      remarks?: string | null;
+    },
+  ): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .update(inwards)
+      .set({ ...values, status: 'in_progress', updatedAt: new Date() })
+      .where(
+        and(
+          eq(inwards.id, id),
+          eq(inwards.orgId, orgId),
+          inArray(inwards.status, ['expected', 'in_progress']),
+        ),
+      )
+      .returning();
+    return rows[0];
+  },
+
+  /**
+   * Move the row to `verified`, from `in_progress` only. Atomic for the same reason as above.
+   *
+   * The actor is stamped from the caller's membership rather than accepted in the payload: this
+   * column records who asserted the state, so it cannot be supplied.
+   */
+  verify: async (
+    orgId: string,
+    id: string,
+    membershipId: string,
+  ): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .update(inwards)
+      .set({
+        status: 'verified',
+        verifiedAt: new Date(),
+        verifiedByMembershipId: membershipId,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(inwards.id, id),
+          eq(inwards.orgId, orgId),
+          eq(inwards.status, 'in_progress'),
+        ),
+      )
+      .returning();
+    return rows[0];
+  },
+
+  /**
+   * The receipt's live document, if it has one.
+   *
+   * "Live" means not cancelled. Used to decide whether the receipt's own lines may still change: once
+   * a document has been issued against them they are its basis, and a voided one frees them again.
+   */
+  findLiveGrn: async (
+    orgId: string,
+    inwardId: string,
+  ): Promise<{ grnNumber: string; status: GrnStatus } | undefined> => {
+    const rows = await db.orm
+      .select({ grnNumber: grns.grnNumber, status: grns.status })
+      .from(grns)
+      .where(
+        and(
+          eq(grns.orgId, orgId),
+          eq(grns.inwardId, inwardId),
+          ne(grns.status, 'cancelled'),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** One receipt the org owns, or undefined. Scoped by org, so a cross-org id reads as absent. */
+  findById: async (orgId: string, id: string): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(inwards)
+      .where(and(eq(inwards.id, id), eq(inwards.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** A receipt's lines, in the order a person counts them. */
+  findLines: async (orgId: string, inwardId: string): Promise<InwardLineRow[]> =>
+    db.orm
+      .select()
+      .from(inwardLines)
+      .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)))
+      .orderBy(asc(inwardLines.lineNo)),
+
+  /** One line of a receipt the org owns, or undefined. */
+  findLine: async (
+    orgId: string,
+    inwardId: string,
+    lineId: string,
+  ): Promise<InwardLineRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(inwardLines)
+      .where(
+        and(
+          eq(inwardLines.id, lineId),
+          eq(inwardLines.inwardId, inwardId),
+          eq(inwardLines.orgId, orgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** A receipt's discrepancies, in chronological order. */
+  findDiscrepancies: async (
+    orgId: string,
+    inwardId: string,
+  ): Promise<InwardDiscrepancyRow[]> =>
+    db.orm
+      .select()
+      .from(inwardDiscrepancies)
+      .where(
+        and(
+          eq(inwardDiscrepancies.inwardId, inwardId),
+          eq(inwardDiscrepancies.orgId, orgId),
+        ),
+      )
+      .orderBy(asc(inwardDiscrepancies.createdAt)),
+
+  /** One discrepancy the org owns, or undefined. */
+  findDiscrepancyById: async (
+    orgId: string,
+    inwardId: string,
+    discrepancyId: string,
+  ): Promise<InwardDiscrepancyRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(inwardDiscrepancies)
+      .where(
+        and(
+          eq(inwardDiscrepancies.id, discrepancyId),
+          eq(inwardDiscrepancies.inwardId, inwardId),
+          eq(inwardDiscrepancies.orgId, orgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Numbers of all open discrepancies on an inward (used by GRN issue guard). */
+  findOpenDiscrepancies: async (orgId: string, inwardId: string): Promise<string[]> => {
+    const rows = await db.orm
+      .select({ discrepancyNumber: inwardDiscrepancies.discrepancyNumber })
+      .from(inwardDiscrepancies)
+      .where(
+        and(
+          eq(inwardDiscrepancies.inwardId, inwardId),
+          eq(inwardDiscrepancies.orgId, orgId),
+          eq(inwardDiscrepancies.status, 'open'),
+        ),
+      );
+    return rows.map((r) => r.discrepancyNumber);
+  },
+
+  /** Create a discrepancy record under an atomic number allocation. */
+  createDiscrepancy: async (
+    orgId: string,
+    inwardId: string,
+    data: {
+      inwardLineId?: string | null;
+      category: InwardDiscrepancyCategory;
+      affectedQty?: number | null;
+      remarks?: string | null;
+      createdByMembershipId?: string | null;
+    },
+  ): Promise<InwardDiscrepancyRow> =>
+    db.transaction(async (tx) => {
+      const discrepancyNumber = await allocateDiscrepancyNumber(tx, orgId);
+      const [row] = await tx.orm
+        .insert(inwardDiscrepancies)
+        .values({
+          orgId,
+          inwardId,
+          inwardLineId: data.inwardLineId ?? null,
+          discrepancyNumber,
+          category: data.category,
+          status: 'open',
+          affectedQty: data.affectedQty ?? null,
+          remarks: data.remarks ?? null,
+          createdByMembershipId: data.createdByMembershipId ?? null,
+        })
+        .returning();
+      return row;
+    }),
+
+  /** Update an inward discrepancy (resolve it or change remarks). */
+  updateDiscrepancy: async (
+    orgId: string,
+    inwardId: string,
+    discrepancyId: string,
+    patch: {
+      status?: InwardDiscrepancyStatus;
+      remarks?: string | null;
+      resolvedByMembershipId?: string | null;
+    },
+  ): Promise<InwardDiscrepancyRow | undefined> => {
+    const setValues: Partial<typeof inwardDiscrepancies.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (patch.remarks !== undefined) {
+      setValues.remarks = patch.remarks;
+    }
+    if (patch.status !== undefined) {
+      setValues.status = patch.status;
+      if (patch.status === 'resolved') {
+        setValues.resolvedAt = new Date();
+        setValues.resolvedByMembershipId = patch.resolvedByMembershipId ?? null;
+      } else if (patch.status === 'open') {
+        setValues.resolvedAt = null;
+        setValues.resolvedByMembershipId = null;
+      }
+    }
+
+    const rows = await db.orm
+      .update(inwardDiscrepancies)
+      .set(setValues)
+      .where(
+        and(
+          eq(inwardDiscrepancies.id, discrepancyId),
+          eq(inwardDiscrepancies.inwardId, inwardId),
+          eq(inwardDiscrepancies.orgId, orgId),
+        ),
+      )
+      .returning();
+
+    return rows[0];
+  },
+
+  /**
+   * Append a line, numbered from the end of the existing series.
+   *
+   * The receipt row is locked FOR UPDATE first, which is what makes `MAX(line_no) + 1` safe: two
+   * people adding a line to the same receipt at once would otherwise read the same maximum and
+   * collide on `uq_inward_lines_inward_line_no`. The lock serializes them into 4 then 5 instead of
+   * one of them getting a 409 to retry.
+   *
+   * Numbers are never reused. A removed line leaves its number spent, because the sheet a person
+   * annotated said "line 3" and re-pointing that at different material is worse than a gap.
+   */
+  addLine: async (
+    orgId: string,
+    inwardId: string,
+    values: NewInwardLine & { receivedQty?: number | null },
+  ): Promise<InwardLineRow> =>
+    db.transaction(async (tx) => {
+      await tx.orm
+        .select({ id: inwards.id })
+        .from(inwards)
+        .where(and(eq(inwards.id, inwardId), eq(inwards.orgId, orgId)))
+        .for('update');
+
+      const [{ next }] = await tx.orm
+        .select({ next: sql<number>`coalesce(max(${inwardLines.lineNo}), 0) + 1` })
+        .from(inwardLines)
+        .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)));
+
+      const [row] = await tx.orm
+        .insert(inwardLines)
+        .values({ ...values, inwardId, orgId, lineNo: next })
+        .returning();
+
+      return row;
+    }),
+
+  /**
+   * Edit one line. Returns undefined if the line is not the org's, so the caller answers 404
+   * rather than reporting a successful update of nothing.
+   *
+   * `updatedAt` is bumped here rather than by a trigger, matching every other writer in this
+   * codebase.
+   */
+  updateLine: async (
+    orgId: string,
+    inwardId: string,
+    lineId: string,
+    patch: Partial<
+      Pick<
+        typeof inwardLines.$inferInsert,
+        | 'mpn'
+        | 'manufacturer'
+        | 'description'
+        | 'materialKind'
+        | 'unit'
+        | 'expectedQty'
+        | 'receivedQty'
+        | 'remarks'
+      >
+    >,
+  ): Promise<InwardLineRow | undefined> => {
+    const rows = await db.orm
+      .update(inwardLines)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(
+        and(
+          eq(inwardLines.id, lineId),
+          eq(inwardLines.inwardId, inwardId),
+          eq(inwardLines.orgId, orgId),
+        ),
+      )
+      .returning();
+    return rows[0];
+  },
+
+  /**
+   * Create a manual receipt at `expected` with its expected lines, in ONE transaction — number
+   * allocation included, so a failure spends no number and the org's series stays gap-free, and
+   * a receipt whose lines failed halfway never exists to be counted against.
+   *
+   * The three enums are written here rather than passed in: they are what makes this function
+   * the manual path, and a caller able to vary them would make the name a lie.
+   *
+   *  - `source: 'manual'` is also what PERMITS `createdByMembershipId` to be set at all —
+   *    `inwards_dispatch_has_no_author` reserves a null author for the dispatch trigger, so
+   *    writing 'dispatch' here would make every row this function inserts illegal.
+   *  - `kind: 'purchase'` because `free_issue` needs the project link this path does not take
+   *    (`inwards_free_issue_has_project`).
+   */
+  create: async (
+    values: NewInward,
+    lines: NewInwardLine[],
+  ): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> =>
+    db.transaction(async (tx) => {
+      const inwardNumber = await allocateInwardNumber(tx, values.orgId);
+
+      const [inward] = await tx.orm
+        .insert(inwards)
+        .values({
+          ...values,
+          inwardNumber,
+          // Generated numbers are already normalized, but the key is derived the same way a
+          // user-supplied one would be, so the two paths cannot disagree about what the
+          // uniqueness is computed from.
+          inwardNumberKey: inwardNumber.trim().toLowerCase(),
+          source: 'manual',
+          status: 'expected',
+          kind: 'purchase',
+        })
+        .returning();
+
+      // Numbered from the array's position, 1-based to satisfy `inward_lines_line_no_positive`.
+      // Assigned here rather than accepted, so the `(inward_id, line_no)` unique cannot be hit
+      // by a body that repeats a number — and a line added at the gate later continues the
+      // series from MAX(line_no) rather than colliding with it.
+      const created = lines.length
+        ? await tx.orm
+            .insert(inwardLines)
+            .values(
+              lines.map((line, index) => ({
+                ...line,
+                inwardId: inward.id,
+                orgId: inward.orgId,
+                lineNo: index + 1,
+              })),
+            )
+            .returning()
+        : [];
+
+      return { inward, lines: created };
+    }),
+});
+
+export type InwardRepository = ReturnType<typeof createInwardRepository>;

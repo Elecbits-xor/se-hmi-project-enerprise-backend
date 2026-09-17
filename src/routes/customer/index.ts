@@ -10,6 +10,8 @@ import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
+import { grnRoutes } from '../../features/grn/index.js';
+import { inwardRoutes } from '../../features/inward/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -117,6 +119,13 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// The receiving dock — deliveries the org expects, what turned up, and the transitions between.
+// Customer tree only for now, though `inwards` is scoped by org_id with no portal_type, so the
+// vendor face can mount it whenever something there needs to receive.
+orgScoped.use('/inwards', inwardRoutes);
+// The GRN document — its own feature, with its own tables, number series and lifecycle. Mounted
+// alongside rather than under /inwards because it is read and transitioned by its own number.
+orgScoped.use('/grns', grnRoutes);
 orgScoped.use('/payments', paymentRoutes);
 // The goods view of the same orders payments creates: where each one stands, what has shipped.
 // Its own mount rather than a path under /payments, because "what did I buy and where is it"

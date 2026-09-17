@@ -1,0 +1,136 @@
+import type { Request, Response } from 'express';
+import createError from 'http-errors';
+import { isUuid } from '../../shared/helpers/helpers.js';
+import { createGrnRepository } from './grn.repository.js';
+import type {
+  AddGrnLineInput,
+  CancelGrnInput,
+  CreateGrnInput,
+  ListGrnsQuery,
+  UpdateGrnLineInput,
+} from './grn.schema.js';
+import { createGrnService } from './grn.service.js';
+import { createInwardRepository } from '../inward/inward.repository.js';
+
+/** Composition root: the GRN service needs both repositories, since creating a document depends
+ *  on the parent row's state. */
+const service = (req: Request) =>
+  createGrnService({
+    repo: createGrnRepository(req.db),
+    inwardRepo: createInwardRepository(req.db),
+  });
+
+const uuidParam = (req: Request, name: string): string => {
+  const value = req.params[name];
+  if (!isUuid(value)) throw createError(400, `Invalid ${name}`);
+  return value;
+};
+
+const context = (req: Request): { orgId: string; membershipId: string } => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  return { orgId: req.membership.orgId, membershipId: req.membership.membershipId };
+};
+
+/** HTTP layer for GRNs. Authentication, membership and body validation have already run. */
+export const grnController = {
+  /** Mounted under the parent resource, so the id comes from the path rather than the body. */
+  create: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const data: CreateGrnInput = req.body;
+    const inwardId = uuidParam(req, 'id');
+
+    const grn = await service(req).create(orgId, inwardId, data, membershipId);
+
+    req.log.info(
+      {
+        orgId,
+        inwardId,
+        grnId: grn.id,
+        grnNumber: grn.grnNumber,
+        lines: grn.lines.length,
+      },
+      'grn created',
+    );
+
+    res.status(201).json(grn);
+  },
+
+  list: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const query: ListGrnsQuery = res.locals.query;
+    res.json(await service(req).list(orgId, query));
+  },
+
+  get: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    res.json(await service(req).get(orgId, uuidParam(req, 'id')));
+  },
+
+  issue: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const id = uuidParam(req, 'id');
+
+    const grn = await service(req).issue(orgId, id);
+
+    req.log.info({ orgId, grnId: id, grnNumber: grn.grnNumber }, 'grn issued');
+    res.json(grn);
+  },
+
+  updateLine: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const data: UpdateGrnLineInput = req.body;
+    const id = uuidParam(req, 'id');
+    const lineId = uuidParam(req, 'lineId');
+
+    const line = await service(req).updateLine(orgId, id, lineId, data);
+
+    req.log.info(
+      // Which fields changed, not their values: a lot number is the supplier's data.
+      { orgId, grnId: id, grnLineId: lineId, fields: Object.keys(data) },
+      'grn carton updated',
+    );
+
+    res.json(line);
+  },
+
+  addLine: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const data: AddGrnLineInput = req.body;
+    const id = uuidParam(req, 'id');
+
+    const line = await service(req).addLine(orgId, id, data, membershipId);
+
+    req.log.info(
+      { orgId, grnId: id, grnLineId: line.id, lineNo: line.lineNo },
+      'grn carton added',
+    );
+
+    res.status(201).json(line);
+  },
+
+  removeLine: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const id = uuidParam(req, 'id');
+    const lineId = uuidParam(req, 'lineId');
+
+    await service(req).removeLine(orgId, id, lineId);
+
+    req.log.info({ orgId, grnId: id, grnLineId: lineId }, 'grn carton removed');
+    res.status(204).send();
+  },
+
+  cancel: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const data: CancelGrnInput = req.body;
+    const id = uuidParam(req, 'id');
+
+    const grn = await service(req).cancel(orgId, id, data);
+
+    req.log.info(
+      { orgId, grnId: id, grnNumber: grn.grnNumber, previousStatus: grn.status },
+      'grn cancelled',
+    );
+
+    res.json(grn);
+  },
+};

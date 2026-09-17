@@ -1,0 +1,310 @@
+import createError from 'http-errors';
+import { toGrn, toGrnLine, toGrnList } from './grn.dto.js';
+import { grnConflictOf } from './grn.repository.js';
+import type { GrnRefusal, GrnRepository } from './grn.repository.js';
+import type {
+  AddGrnLineInput,
+  CancelGrnInput,
+  CreateGrnInput,
+  ListGrnsQuery,
+  UpdateGrnLineInput,
+} from './grn.schema.js';
+import type { InwardRepository } from '../inward/inward.repository.js';
+import type { Grn, GrnLine, GrnList } from './grn.types.js';
+
+/** A date-only bound means the whole day; which instant depends on which end of the range it is. */
+const boundary = (value: string, end: 'from' | 'to'): Date =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}${end === 'from' ? 'T00:00:00.000Z' : 'T23:59:59.999Z'}`)
+    : new Date(value);
+
+/** Turn a repository refusal into the HTTP answer for it. The reasons are computed inside the
+ *  locked transaction, so the mapping is the only part that belongs up here. */
+const refusalError = (refusal: GrnRefusal) => {
+  switch (refusal.reason) {
+    case 'lines_not_on_inward':
+      return createError(400, `Not lines of this inward: ${refusal.ids.join(', ')}`, {
+        code: 'GRN_LINES_NOT_ON_INWARD',
+        details: refusal.ids,
+      });
+    case 'already_has_grn':
+      return createError(
+        409,
+        `This inward already has ${refusal.grnNumber} (${refusal.status}). Cancel it before creating another.`,
+        { code: 'GRN_ALREADY_EXISTS', details: refusal },
+      );
+  }
+};
+
+/**
+ * GRN business logic. Factory + DI, like every other service here.
+ *
+ * Takes the inward repository as well as its own: creating a document requires the parent row's
+ * state, and reading it through the same seam keeps that check in one place.
+ */
+export const createGrnService = (deps: {
+  repo: GrnRepository;
+  inwardRepo: InwardRepository;
+}) => {
+  const { repo, inwardRepo } = deps;
+
+  /**
+   * Create a document against a receipt.
+   *
+   * The document lands as a draft and moves no stock — see `issue`, which is where inventory
+   * changes. Deliberately does NOT advance the receipt's status either: several documents may be
+   * created against one receipt, so marking it terminal here would prevent the second.
+   */
+  const create = async (
+    orgId: string,
+    inwardId: string,
+    data: CreateGrnInput,
+    membershipId: string,
+  ): Promise<Grn> => {
+    const inward = await inwardRepo.findById(orgId, inwardId);
+    if (!inward) throw createError(404, 'Inward not found', { code: 'INWARD_NOT_FOUND' });
+    if (inward.status === 'cancelled') {
+      throw createError(409, 'Cannot create a GRN against a cancelled inward', {
+        code: 'INWARD_CANCELLED',
+      });
+    }
+
+    let result;
+    try {
+      result = await repo.create(
+        orgId,
+        inwardId,
+        { remarks: data.remarks ?? null, createdByMembershipId: membershipId },
+        data.lines.map((line) => ({
+          inwardLineId: line.inwardLineId,
+          lotNumber: line.lotNumber ?? null,
+          packaging: line.packaging ?? null,
+          receivedQty: line.receivedQty,
+        })),
+      );
+    } catch (err) {
+      // Should be unreachable — the counter only moves forward and no endpoint accepts a number.
+      // Named rather than swallowed so the one case that can produce it, a counter rolled back by a
+      // restore, reads as a conflict instead of a 500. Same treatment as the receipt number.
+      if (grnConflictOf(err) === 'grnNumber') {
+        throw createError(409, 'GRN number already in use', {
+          code: 'GRN_NUMBER_CONFLICT',
+        });
+      }
+      throw err;
+    }
+
+    if ('reason' in result) throw refusalError(result);
+
+    // Re-read through the join so the response carries the receipt's number and the part identity
+    // that the insert's `returning()` cannot supply. `notStockedLineNos` is empty here by
+    // definition: a draft has credited nothing yet.
+    return get(orgId, result.grn.id);
+  };
+
+  const get = async (orgId: string, id: string): Promise<Grn> => {
+    const row = await repo.findById(orgId, id);
+    if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+    return toGrn(row, await repo.findLines(orgId, id));
+  };
+
+  const list = async (orgId: string, query: ListGrnsQuery): Promise<GrnList> => {
+    const { rows, total } = await repo.list(orgId, {
+      q: query.q,
+      status: query.status,
+      inwardId: query.inwardId,
+      createdFrom: query.createdFrom ? boundary(query.createdFrom, 'from') : undefined,
+      createdTo: query.createdTo ? boundary(query.createdTo, 'to') : undefined,
+      sort: query.sort,
+      limit: query.limit,
+      offset: query.offset,
+    });
+
+    return toGrnList(rows, { total, limit: query.limit, offset: query.offset });
+  };
+
+  /**
+   * Move a draft to `issued`, which is also what credits its packages to stock.
+   *
+   * The repository makes the status part of its WHERE, so a null result means the row is either
+   * absent or not a draft. The two are separated here by re-reading, so the caller is told which.
+   */
+  const issue = async (orgId: string, id: string): Promise<Grn> => {
+    const existing = await repo.findById(orgId, id);
+    if (!existing) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+    if (existing.status !== 'draft') {
+      throw createError(
+        409,
+        `This GRN is ${existing.status}; only a draft can be issued`,
+        {
+          code: 'GRN_NOT_DRAFT',
+        },
+      );
+    }
+
+    const openDiscrepancies = await inwardRepo.findOpenDiscrepancies(
+      orgId,
+      existing.inwardId,
+    );
+    if (openDiscrepancies.length > 0) {
+      throw createError(
+        409,
+        `Cannot issue GRN to stock: inward has unresolved discrepancies (${openDiscrepancies.join(', ')}). Resolve them before posting to inventory.`,
+        {
+          code: 'UNRESOLVED_DISCREPANCIES',
+          details: { openDiscrepancies },
+        },
+      );
+    }
+
+    const result = await repo.issue(orgId, id);
+
+    if (result) {
+      const row = await repo.findById(orgId, id);
+      if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+      // Carried across from the write: only that moment knows which packages were skipped.
+      return toGrn(row, await repo.findLines(orgId, id), result.notStocked);
+    }
+
+    throw createError(409, `Failed to issue GRN`, { code: 'GRN_ISSUE_FAILED' });
+  };
+
+  /**
+   * Record the accepted/rejected split on one package.
+   *
+   * Validated against the merged row rather than the payload: sending one field leaves the other
+   * as stored, so whether the pair exceeds what arrived depends on both. The DB CHECK would refuse
+   * it too, but as a constraint name the caller cannot act on.
+   */
+  const updateLine = async (
+    orgId: string,
+    grnId: string,
+    lineId: string,
+    data: UpdateGrnLineInput,
+  ): Promise<GrnLine> => {
+    /**
+     * State first, content second.
+     *
+     * Validating the body before checking that the document is a draft answers the wrong question: a
+     * quantity that no longer fits the recorded verdict reports "verdict exceeds the carton" when the
+     * real reason is that the document is issued and nothing about it may change. The write still
+     * carries its own draft check in its WHERE, which is what makes this race-safe rather than
+     * merely well-ordered.
+     */
+    const document = await repo.findById(orgId, grnId);
+    if (!document) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+    if (document.status !== 'draft') throw await notDraftError(orgId, grnId, 'edited');
+
+    const current = await repo.findLine(orgId, grnId, lineId);
+    if (!current)
+      throw createError(404, 'GRN line not found', { code: 'GRN_LINE_NOT_FOUND' });
+
+    // Validated against the merged row: sending one field leaves the others stored, so whether the
+    // pair fits inside what arrived depends on all three.
+    const received = data.receivedQty ?? current.receivedQty;
+    const accepted =
+      data.acceptedQty === undefined ? current.acceptedQty : data.acceptedQty;
+    const rejected =
+      data.rejectedQty === undefined ? current.rejectedQty : data.rejectedQty;
+
+    if ((accepted ?? 0) + (rejected ?? 0) > received) {
+      throw createError(
+        400,
+        `Accepted plus rejected (${accepted ?? 0} + ${rejected ?? 0}) exceeds the ${received} in this carton`,
+        { code: 'GRN_VERDICT_EXCEEDS_RECEIVED' },
+      );
+    }
+
+    const updated = await repo.updateLine(orgId, grnId, lineId, {
+      ...(data.lotNumber === undefined ? {} : { lotNumber: data.lotNumber }),
+      ...(data.packaging === undefined ? {} : { packaging: data.packaging }),
+      ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
+      ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
+      ...(data.rejectedQty === undefined ? {} : { rejectedQty: data.rejectedQty }),
+    });
+    if (!updated) throw await notDraftError(orgId, grnId, 'edited');
+
+    return lineOf(orgId, grnId, lineId);
+  };
+
+  /** Add a carton to a draft. */
+  const addLine = async (
+    orgId: string,
+    grnId: string,
+    data: AddGrnLineInput,
+    membershipId: string,
+  ): Promise<GrnLine> => {
+    const result = await repo.addLine(orgId, grnId, {
+      inwardLineId: data.inwardLineId,
+      lotNumber: data.lotNumber ?? null,
+      packaging: data.packaging ?? null,
+      receivedQty: data.receivedQty,
+      createdByMembershipId: membershipId,
+    });
+
+    if (!result) throw await notDraftError(orgId, grnId, 'added to');
+    if ('reason' in result) {
+      throw createError(400, "That line is not on this GRN's inward", {
+        code: 'GRN_LINE_NOT_ON_INWARD',
+      });
+    }
+
+    return lineOf(orgId, grnId, result.id);
+  };
+
+  /** Remove a carton from a draft. */
+  const removeLine = async (
+    orgId: string,
+    grnId: string,
+    lineId: string,
+  ): Promise<void> => {
+    const result = await repo.deleteLine(orgId, grnId, lineId);
+    if (!result) throw await notDraftError(orgId, grnId, 'edited');
+  };
+
+  /** Void a document, reversing whatever stock it credited. */
+  const cancel = async (
+    orgId: string,
+    id: string,
+    data: CancelGrnInput,
+  ): Promise<Grn> => {
+    const reason = data.reason;
+    const cancelled = await repo.cancel(orgId, id, reason);
+    if (cancelled) return get(orgId, id);
+
+    const existing = await repo.findById(orgId, id);
+    if (!existing) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+    throw createError(409, 'This GRN is already cancelled', {
+      code: 'GRN_ALREADY_CANCELLED',
+    });
+  };
+
+  /** One carton, read back through the join so it carries the part identity. */
+  const lineOf = async (
+    orgId: string,
+    grnId: string,
+    lineId: string,
+  ): Promise<GrnLine> => {
+    const line = (await repo.findLines(orgId, grnId)).find((row) => row.id === lineId);
+    if (!line)
+      throw createError(404, 'GRN line not found', { code: 'GRN_LINE_NOT_FOUND' });
+    return toGrnLine(line);
+  };
+
+  /** Separate "no such document" from "not a draft", which a conditional write cannot. */
+  const notDraftError = async (orgId: string, grnId: string, verb: string) => {
+    const existing = await repo.findById(orgId, grnId);
+    if (!existing) return createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+    return createError(
+      409,
+      `This GRN is ${existing.status}; only a draft can be ${verb}`,
+      {
+        code: 'GRN_NOT_DRAFT',
+      },
+    );
+  };
+
+  return { create, get, list, issue, updateLine, addLine, removeLine, cancel };
+};
+
+export type GrnService = ReturnType<typeof createGrnService>;

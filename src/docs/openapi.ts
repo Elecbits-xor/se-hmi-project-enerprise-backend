@@ -16,6 +16,8 @@ import { registerDocumentsDocs } from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
 import { registerInventoryDocs } from "../features/inventory/index.js";
+import { registerGrnDocs } from "../features/grn/index.js";
+import { registerInwardDocs } from "../features/inward/index.js";
 import { registerInvitationsDocs } from "../features/invitations/invitations.docs.js";
 import { registerMeDocs } from "../features/me/me.docs.js";
 import { registerMembersDocs } from "../features/members/index.js";
@@ -72,6 +74,8 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildFilesDocs(registry);
   registerBoxBuildReviewsDocs(registry);
   registerInventoryDocs(registry);
+  registerInwardDocs(registry);
+  registerGrnDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);

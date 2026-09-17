@@ -746,6 +746,30 @@ export type InwardKind = (typeof INWARD_KINDS)[number];
 export const DEFAULT_INWARD_KIND: InwardKind = 'purchase';
 
 /**
+ * Categories of discrepancy that can be flagged during receipt unloading (Gate) or
+ * item counting & verification (Store).
+ */
+export const INWARD_DISCREPANCY_CATEGORIES = [
+  'shortage',
+  'excess',
+  'damage',
+  'mpn_mismatch',
+  'mislabeled',
+  'doc_mismatch',
+] as const;
+export type InwardDiscrepancyCategory = (typeof INWARD_DISCREPANCY_CATEGORIES)[number];
+
+/**
+ * Lifecycle status of an inward discrepancy note.
+ *   open     active issue recorded during receiving; blocks GRN issue to stock.
+ *   resolved issue investigated, acknowledged or reconciled; clears block.
+ */
+export const INWARD_DISCREPANCY_STATUSES = ['open', 'resolved'] as const;
+export type InwardDiscrepancyStatus = (typeof INWARD_DISCREPANCY_STATUSES)[number];
+
+export const DEFAULT_INWARD_DISCREPANCY_STATUS: InwardDiscrepancyStatus = 'open';
+
+/**
  * WHAT a received line physically is. Lives on the LINE, not on the receipt, because one
  * consignment routinely holds bare boards and the parts that go on them — a header-level
  * material type would be wrong the first time a vendor packs a mixed carton.

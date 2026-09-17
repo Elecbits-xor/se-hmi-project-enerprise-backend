@@ -126,6 +126,9 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // company's stock either way, so this is shared data like billing below, not a face-specific
 // table. `inventory_items` carries no portal_type precisely because none is wanted here.
 orgScoped.use('/inventory', inventoryRoutes);
+// No /inwards here: receiving is mounted on the customer tree only, because nothing on this
+// face creates a receipt yet (see features/inward/inward.routes.ts). It will belong here when
+// the factory-side IQC flow or free-issue material lands.
 // Billing profiles + shipping addresses (/billing-profiles, /addresses). Org-level, one legal
 // identity per company (one GSTIN), so it's the SAME shared data as the customer face — the
 // vendor needs it to supply its seller tax id on the PI. Mounted on both trees for that reason.

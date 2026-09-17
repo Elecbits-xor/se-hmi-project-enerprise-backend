@@ -33,6 +33,13 @@ export const INVENTORY_EVENTS = {
   packagingAdded: 'packaging_added',
   packagingUpdated: 'packaging_updated',
   packagingRemoved: 'packaging_removed',
+  // Written by receiving when an accepted package is credited to stock. `event_type` is TEXT, not
+  // a pg enum, so adding a member is code-only — which is what the note above anticipated.
+  stockReceived: 'stock_received',
+  // The counterpart, written when a receiving document is voided. A reversal is its own event
+  // rather than a negative `stock_received`, so a ledger reads as two facts instead of one that
+  // has to be interpreted by sign.
+  stockReversed: 'stock_reversed',
 } as const;
 
 export type InventoryEventType = (typeof INVENTORY_EVENTS)[keyof typeof INVENTORY_EVENTS];
