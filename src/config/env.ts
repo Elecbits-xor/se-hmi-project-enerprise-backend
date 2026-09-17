@@ -252,6 +252,16 @@ export const env = {
     apiKey: process.env.TAVILY_API_KEY || undefined,
   },
 
+  // --- FX rates (nightly USD -> INR refresh) ---------------------------------
+  // Only the nightly worker calls this; everything else reads the stored rate. The default is
+  // Frankfurter, which republishes the European Central Bank's daily reference rates and needs
+  // no key, so a deployment that configures nothing still gets real rates instead of the
+  // committed seed. Public, non-sensitive host, hence a default (contrast gerberParser).
+  // Request tuning lives with the client that owns it (features/fx/fx.provider.ts).
+  fx: {
+    baseUrl: process.env.FX_API_BASE_URL ?? 'https://api.frankfurter.app',
+  },
+
   // --- Razorpay payments
   // Powers checkout/verify/webhook for POST …/checkout. Optional — checkout 503s when
   // unconfigured. The webhook secret verifies inbound webhook signatures (the raw body

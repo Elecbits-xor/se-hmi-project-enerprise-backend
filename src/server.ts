@@ -6,6 +6,8 @@ import { closeComponentsDb } from './db/componentsClient.js';
 import { db } from './db/index.js';
 import { createEnrichmentWorker } from './features/component-sourcing/component-sourcing.enrichment.worker.js';
 import { getConfiguredProviders } from './features/component-sourcing/providers/index.js';
+import { createFxRateCron } from './cron/fxRate.cron.js';
+import { registerCron, startCrons, stopCrons } from './cron/index.js';
 import { createReconciliationWorker } from './features/payments/payment.reconciliation.worker.js';
 import { registerWorker, startWorkers, stopWorkers } from './workers/index.js';
 
@@ -83,6 +85,11 @@ async function start(): Promise<void> {
 
   startWorkers();
 
+  // Scheduled jobs — work that runs at a TIME rather than on a poll loop. The nightly USD -> INR
+  // refresh (23:45 IST) is the only one today.
+  registerCron(createFxRateCron(db));
+  startCrons();
+
   registerShutdown(server);
 }
 
@@ -115,6 +122,12 @@ function registerShutdown(server: Server): void {
         await stopWorkers();
       } catch (workerErr) {
         logger.error({ err: workerErr }, 'Error stopping workers');
+      }
+      // Scheduled jobs hold timers, so they keep the event loop alive until torn down.
+      try {
+        await stopCrons();
+      } catch (cronErr) {
+        logger.error({ err: cronErr }, 'Error stopping cron jobs');
       }
       try {
         await db.close();

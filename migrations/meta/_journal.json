@@ -631,6 +631,13 @@
       "when": 1789559359487,
       "tag": "0088_narrow_mathemanic",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1789620198946,
+      "tag": "0089_add-fx-rates",
+      "breakpoints": true
     }
   ]
 }
