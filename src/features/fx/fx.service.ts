@@ -34,6 +34,14 @@ export const FX_TO_CURRENCY = DEFAULT_PAYMENT_CURRENCY;
  *  declaration of the same six fields is a second thing to keep in step (CLAUDE.md §14). */
 export type FxRate = FxRateDto;
 
+/** Decimal places a published rate carries — the scale of `fx_rates.rate`, so a derived rate never
+ *  claims precision the stored one does not have. Not a display choice: two places would make a
+ *  small INR->USD rate wrong by a fifth of a percent. */
+const RATE_DECIMALS = 8;
+
+const roundTo = (value: number, decimals: number): number =>
+  Number(value.toFixed(decimals));
+
 const daysBetween = (fromIsoDate: string, toIsoDate: string): number =>
   Math.round(
     (Date.parse(`${toIsoDate}T00:00:00Z`) - Date.parse(`${fromIsoDate}T00:00:00Z`)) /
@@ -100,7 +108,11 @@ export const createFxService = (deps: { repo: FxRepository }) => {
       return {
         fromCurrency: from,
         toCurrency: to,
-        rate: inverted ? 1 / stored : stored,
+        // The stored direction is published as stored. The inverted one is a division, which in
+        // floating point runs to ~17 significant digits — precision we do not have, for a number
+        // we know to 8. Rounding it to the column's own scale stops the API claiming more than it
+        // knows; the residue is 1 part in 100 million, far below anything a screen can show.
+        rate: inverted ? roundTo(1 / stored, RATE_DECIMALS) : stored,
         asOf: row.asOf,
         source: row.source,
         isStale: daysBetween(row.asOf, onOrBefore) > FX_RATE_STALE_AFTER_DAYS,
