@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authLookupRoutes } from '../../features/auth/index.js';
+import { fxRoutes } from '../../features/fx/index.js';
 import { mfaRoutes } from '../../features/mfa/index.js';
 import { mpnRoutes } from '../../features/mpn/index.js';
 import { inviteInboxRoutes } from '../../features/org-invites/index.js';
@@ -16,6 +17,9 @@ import { inviteInboxRoutes } from '../../features/org-invites/index.js';
  *   /auth   pre-login questions asked BEFORE a front door is chosen (email lookup).
  *   /mpn    a lookup against the shared components catalog — authenticated but not
  *           org-scoped and not portal-specific, so both customer and platform call it.
+ *   /fx     today's exchange rates, for showing a price in another currency. Not tenant
+ *           data and not portal-specific — the customer converts for display, the vendor sees
+ *           what its quote looks like to the buyer, and both read the same number.
  *   /mfa    TOTP two-factor auth for the caller's own account — self-scoped (a user
  *           can only touch their own MFA), so it belongs to every front door equally
  *           rather than to one portal.
@@ -27,5 +31,6 @@ export const neutralRoutes = Router();
 
 neutralRoutes.use('/auth', authLookupRoutes);
 neutralRoutes.use('/mpn', mpnRoutes);
+neutralRoutes.use('/fx', fxRoutes);
 neutralRoutes.use('/mfa', mfaRoutes);
 neutralRoutes.use('/invites', inviteInboxRoutes);

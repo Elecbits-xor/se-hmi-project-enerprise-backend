@@ -15,6 +15,7 @@ export * from './fab-quotes.js';
 export * from './gerber.js';
 export * from './grn.js';
 export * from './hsn.js';
+export * from './fx.js';
 export * from './identity.js';
 export * from './inventory.js';
 export * from './inward.js';
