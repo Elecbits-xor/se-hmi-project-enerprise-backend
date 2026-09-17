@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import {
   BOXBUILD_SECTIONS,
   gerberFilesFrom,
@@ -12,6 +13,7 @@ import {
 } from './boxbuild-sections/index.js';
 import { referencedDocumentIds } from './boxbuild-sections/common.schema.js';
 import { toBoxBuildProject, toBoxBuildSection } from './boxbuild.dto.js';
+import type { BoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type { BoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
@@ -68,8 +70,11 @@ const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
 export const createBoxBuildService = (deps: {
   repo: BoxBuildRepository;
   reviews: BoxBuildReviewsRepository;
+  /** Narrowed to the one read the section lock needs: has this project accepted a quote. */
+  quotes: Pick<BoxBuildQuotesRepository, 'findSheet'>;
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
 }) => {
-  const { repo, reviews } = deps;
+  const { repo, reviews, quotes, poPi } = deps;
 
   /**
    * The project every handler below starts from, loaded ONCE per request and passed down.
@@ -101,6 +106,46 @@ export const createBoxBuildService = (deps: {
   };
 
   /**
+   * The commercial half of the section lock, and the half that OUTRANKS a vendor's reopen.
+   *
+   * A reopened section says the requirements can still move; an accepted quote says they
+   * cannot, because a price was agreed against the spec as written — and a PO/PI was raised
+   * against that price. Without this, one vendor's outstanding `changes_requested` keeps its
+   * section writable indefinitely, including after a DIFFERENT vendor's quote was accepted,
+   * and the agreement ends up describing a spec that no longer exists.
+   *
+   * Both reads in parallel. An active PO/PI implies an accepted quote today, but only because
+   * the accept endpoint refuses to clear under one — an application rule in another file, not
+   * a database constraint — so this asks both questions rather than leaning on it.
+   *
+   * PO/PI wins when both apply: it is the state with no way out, and telling a customer under
+   * a live agreement to clear their acceptance is advice the accept endpoint would refuse.
+   */
+  const assertNoCommercialLock = async (project: BoxBuildProjectRow): Promise<void> => {
+    const [sheet, agreement] = await Promise.all([
+      quotes.findSheet(project.orgId, project.id),
+      // `boxbuild_projects.id` IS `projects.id` (composite FK), so the project id is also
+      // the agreement's project id.
+      poPi.findActiveByProject(project.id),
+    ]);
+
+    if (agreement) {
+      throw createError(
+        409,
+        'A PO/PI is in progress for this project; the requirements it was raised against can no longer be changed',
+        { code: 'PO_PI_ACTIVE' },
+      );
+    }
+    if (sheet?.acceptedOrgSelectionId) {
+      throw createError(
+        409,
+        'You have accepted a quote for this project; clear the acceptance before changing the requirements it was priced against',
+        { code: 'BOXBUILD_QUOTE_ACCEPTED_LOCKED' },
+      );
+    }
+  };
+
+  /**
    * The gate for saving ONE section, which is looser than `assertOpen` above: a submitted
    * project reopens a section — and only that section — once a vendor reviewing the RFQ has
    * asked for changes on it or rejected it.
@@ -113,6 +158,11 @@ export const createBoxBuildService = (deps: {
    * Narrow on purpose in the other direction too: a section that was never saved cannot be
    * created after submission, however many vendors are asking, because the required-section set
    * was fixed and checked at submit time.
+   *
+   * Narrower still once the project is committed — see `assertNoCommercialLock`. A vendor who
+   * asks for changes after the customer accepted someone else's quote leaves the customer
+   * unable to comply until that acceptance is cleared, and unable to comply at all under a live
+   * PO/PI, where the spec is part of an agreement both sides signed.
    */
   const assertSectionWritable = async (
     project: BoxBuildProjectRow,
@@ -120,6 +170,11 @@ export const createBoxBuildService = (deps: {
     boardIndex: number | null,
   ): Promise<void> => {
     if (project.phase !== 'REQUIREMENTS_SUBMITTED') return;
+
+    // Before the reopen check below, never after: money outranks a request for changes. Safe
+    // to skip on a draft — a quote sheet exists only once a vendor has offered, which needs
+    // the RFQ, which needs submission, and `phase` never reverts.
+    await assertNoCommercialLock(project);
 
     const existing = await repo.findSection(
       project.orgId,

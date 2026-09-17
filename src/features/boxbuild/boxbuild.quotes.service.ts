@@ -460,8 +460,10 @@ export const createBoxBuildQuotesService = (deps: {
   ): Promise<BoxBuildCustomerQuoteList> => {
     const project = await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);
 
-    // Checked before the accept's transaction, as assembly and fab do. A box build PO/PI cannot
-    // be raised yet, so today there is nothing for this check to race.
+    // Checked before the accept's transaction, as assembly and fab do. Box build PO/PIs are
+    // live now that `po-pi.quote-source.ts` resolves this kind, so this is a real race to
+    // lose — and the section lock in boxbuild.service.ts reads the same fact from the other
+    // side, to keep the spec still while an agreement stands on it.
     if (await poPi.findActiveByProject(project.id)) {
       throw createError(
         409,

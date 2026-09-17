@@ -71,7 +71,12 @@ const SECTION_LOCK_NOTE =
   'exactly that section. Which those are is `reopenedSections` on GET ' +
   '/customer/orgs/{orgId}/boxbuild/projects/{projectId}/reviews. A section that was never saved ' +
   'still cannot be created after submission, however many vendors are asking: the required set ' +
-  'was fixed and checked at submit time.';
+  'was fixed and checked at submit time. A reopen does not survive a commitment: once you have ' +
+  'accepted a quote the section is locked again (409, BOXBUILD_QUOTE_ACCEPTED_LOCKED) until you ' +
+  'clear that acceptance, and once a PO/PI is live it is locked outright (409, PO_PI_ACTIVE) ' +
+  'with no way to reopen it — the requirements are part of an agreement both sides signed. ' +
+  'Note that `reopenedSections` reflects vendor verdicts ONLY, so a section can appear there ' +
+  'and still be refused for either of those two reasons.';
 
 const SECTION_SCOPE_NOTE =
   'Three of the eight sections describe a BOARD ' +
@@ -240,7 +245,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       404: errorResponse('Unknown section, or project not found'),
       409: errorResponse(
         'Requirements are submitted and no vendor has asked for changes on this section ' +
-          '(BOXBUILD_SECTION_LOCKED)',
+          '(BOXBUILD_SECTION_LOCKED), a quote has been accepted for this project ' +
+          '(BOXBUILD_QUOTE_ACCEPTED_LOCKED), or a PO/PI is in progress (PO_PI_ACTIVE)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -278,8 +284,10 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Unknown section, or project not found'),
       409: errorResponse(
-        'Board not selected for firmware, or requirements are submitted and no vendor has ' +
-          'asked for changes on this section (BOXBUILD_SECTION_LOCKED)',
+        'Board not selected for firmware, requirements are submitted and no vendor has ' +
+          'asked for changes on this section (BOXBUILD_SECTION_LOCKED), a quote has been ' +
+          'accepted for this project (BOXBUILD_QUOTE_ACCEPTED_LOCKED), or a PO/PI is in ' +
+          'progress (PO_PI_ACTIVE)',
       ),
       default: errorResponse('Unexpected error'),
     },

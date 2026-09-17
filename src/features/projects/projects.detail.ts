@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyRepository } from '../assembly/assembly.repository.js';
 import { createAssemblyService } from '../assembly/assembly.service.js';
+import { createBoxBuildQuotesRepository } from '../boxbuild/boxbuild.quotes.repository.js';
 import { createBoxBuildRepository } from '../boxbuild/boxbuild.repository.js';
 import { createBoxBuildReviewsRepository } from '../boxbuild/boxbuild.reviews.repository.js';
 import { createBoxBuildService } from '../boxbuild/boxbuild.service.js';
@@ -74,12 +75,15 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     });
   },
   boxbuild: (db) => {
-    // `reviews` is only consulted when a SAVE has to decide whether a vendor reopened the
-    // section; this path only reads. Wired from the same db anyway, because a dep that's
+    // `reviews`, `quotes` and `poPi` are only consulted when a SAVE has to decide whether a
+    // vendor reopened the section and whether an accepted quote or live PO/PI has since locked
+    // it again; this path only reads. Wired from the same db anyway, because a dep that's
     // optional-in-practice invites the next caller to leave it out on a write path too.
     const service = createBoxBuildService({
       repo: createBoxBuildRepository(db),
       reviews: createBoxBuildReviewsRepository(db),
+      quotes: createBoxBuildQuotesRepository(db),
+      poPi: createPoPiRepository(db),
     });
     // No row -> response mapping here any more: the service returns the DTO, built in
     // boxbuild.dto.ts. This used to narrow the jsonb columns and stringify the dates

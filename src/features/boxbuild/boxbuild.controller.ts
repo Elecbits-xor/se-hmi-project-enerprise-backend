@@ -1,7 +1,9 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
+import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
@@ -12,11 +14,15 @@ import type {
 import { createBoxBuildService } from './boxbuild.service.js';
 
 /** Composition root. The reviews repository comes along because a section save has to know
- *  whether a vendor has reopened that section — the one write that outlives submission. */
+ *  whether a vendor has reopened that section — the one write that outlives submission — and
+ *  the quotes + PO/PI lookups because an accepted quote or a live agreement outranks that
+ *  reopen: the spec a price was agreed against does not move. */
 const service = (req: Request) =>
   createBoxBuildService({
     repo: createBoxBuildRepository(req.db),
     reviews: createBoxBuildReviewsRepository(req.db),
+    quotes: createBoxBuildQuotesRepository(req.db),
+    poPi: createPoPiRepository(req.db),
   });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
