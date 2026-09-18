@@ -12,6 +12,7 @@ import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
+import { iqcRoutes } from '../../features/iqc/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -142,6 +143,8 @@ orgScoped.use('/inwards', inwardRoutes);
 // The GRN document — its own feature, with its own tables, number series and lifecycle. Mounted
 // alongside rather than under /inwards because it is read and transitioned by its own number.
 orgScoped.use('/grns', grnRoutes);
+// Incoming Quality Control (IQC) — settings, sampling plans, checklists, and defect catalog.
+orgScoped.use('/iqc', iqcRoutes);
 orgScoped.use('/payments', paymentRoutes);
 // The goods view of the same orders payments creates: where each one stands, what has shipped.
 // Its own mount rather than a path under /payments, because "what did I buy and where is it"
