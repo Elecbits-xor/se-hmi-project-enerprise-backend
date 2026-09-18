@@ -15,12 +15,11 @@ import type { RouteMap } from './permissions.dto.js';
  */
 
 /**
- * Group keys left out of the hierarchy tree entirely.
+ * Group keys the access editor must not show as folders.
  *
- * `standard-access` is the backfill vehicle — a flat bundle of every non-owner permission,
- * granted when an owner picks nothing (see `STANDARD_ACCESS_GROUP_KEY`). Showing it would
- * offer "everything" as a single tick beside the curated groups, and unticking it would look
- * like a way to revoke access it does not actually own.
+ * `standard-access` is still in the hierarchy payload so a member who holds it expands to
+ * ticks on the real folders (Documents, RFQ, …). Hiding the folder itself avoids a second
+ * "everything" checkbox beside those groups.
  */
 export const HIDDEN_GROUP_KEYS: ReadonlySet<string> = new Set(['standard-access']);
 

@@ -33,7 +33,10 @@ export interface HierarchyInput {
   groupPermissions: readonly { groupId: string; permissionId: string }[];
   dependencies: readonly { permissionId: string; dependsOnPermissionId: string }[];
   routes: RouteMap;
-  /** Group keys to leave out of the tree entirely (see `HIDDEN_GROUP_KEYS`). */
+  /**
+   * Groups still built into the forest (so a held `standard-access` expands to ticks) but the
+   * client must not render them as folders — see `HIDDEN_GROUP_KEYS`.
+   */
   hiddenGroupKeys: ReadonlySet<string>;
 }
 
@@ -78,8 +81,11 @@ const titleCase = (slug: string): string =>
 export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
   const { groups, permissions, groupChildren, groupPermissions, dependencies } = input;
 
-  const visibleGroups = groups.filter((g) => !input.hiddenGroupKeys.has(g.key));
-  const groupById = new Map(visibleGroups.map((g) => [g.id, g]));
+  // Hidden groups stay in the map so a member who holds Standard Access still expands to
+  // ticks. They are omitted from the top-level forest; the client indexes them from
+  // `groups` if present. We keep them IN the returned roots so the editor can expand a
+  // stored `standard-access` id, and the UI filters them from checkboxes.
+  const groupById = new Map(groups.map((g) => [g.id, g]));
   const permissionById = new Map(permissions.map((p) => [p.id, p]));
 
   // Dependency edges are stored by id but exposed as KEYS: the UI matches them against the
@@ -96,10 +102,11 @@ export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
   const childIdsByGroup = new Map<string, string[]>();
   const nestedGroupIds = new Set<string>();
   for (const { parentGroupId, childGroupId } of groupChildren) {
-    // An edge to or from a hidden group is dropped with it, so hiding a group can't strand a
-    // child or make it look nested when nothing visible includes it.
     const parent = groupById.get(parentGroupId);
     if (!parent || !groupById.has(childGroupId)) continue;
+    // Hidden parents must not swallow catalogue folders (Standard Access is a flat bundle of
+    // permissions, not a parent of Documents). Skip nesting from a hidden group.
+    if (input.hiddenGroupKeys.has(parent.key)) continue;
     // Only a SYSTEM parent takes a group off the top level. A custom group (a role template)
     // including `BOM` is a bundle an owner made, not the catalogue's structure — letting it
     // nest `BOM` would make the catalogue's own section disappear the moment a template used it.
@@ -145,7 +152,7 @@ export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
     };
   };
 
-  return visibleGroups
+  return groups
     .filter((g) => !nestedGroupIds.has(g.id))
     .map((g) => buildNode(g, new Set()));
 };

@@ -103,7 +103,7 @@ export const registerPermissionsDocs = (registry: OpenAPIRegistry): void => {
       description:
         'A full replace, not a merge. Send the smallest set of fully selected group ids plus ' +
         'any permissions ticked on top; dependencies are implied at resolve time and must not ' +
-        "be sent. An empty selection falls back to the portal's Standard Access group. Ids " +
+        'be sent. An empty selection stores nothing (no Standard Access fallback). Ids ' +
         'that are unknown, on the other face, or owned by another org are a 400 rather than ' +
         'being dropped.',
       security: [{ bearerAuth: [] }],

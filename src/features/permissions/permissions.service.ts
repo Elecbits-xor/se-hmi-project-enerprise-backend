@@ -144,6 +144,38 @@ export const createPermissionsService = (deps: {
     return member;
   };
 
+  /**
+   * Standard Access is a hidden bundle. The editor cannot tick that folder, so a stored id
+   * for it looks like "nothing picked" and Save would not change the gate. Expand it to the
+   * permission ids it holds so the visible folders show as checked and a PUT can drop it.
+   */
+  const explodeHiddenGroups = async (
+    selection: { groupIds: string[]; permissionIds: string[] },
+    portalType: OrgFace,
+  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+    const hiddenIds = (
+      await Promise.all(
+        [...HIDDEN_GROUP_KEYS].map((key) => repo.findStandardAccessGroupId(key, portalType)),
+      )
+    ).filter((id): id is string => Boolean(id));
+    const hidden = new Set(hiddenIds);
+    const keptGroupIds = selection.groupIds.filter((id) => !hidden.has(id));
+    const explodedGroupIds = selection.groupIds.filter((id) => hidden.has(id));
+    if (explodedGroupIds.length === 0) {
+      return {
+        groupIds: [...new Set(keptGroupIds)],
+        permissionIds: [...new Set(selection.permissionIds)],
+      };
+    }
+    const held = await repo.listGroupPermissions(explodedGroupIds);
+    return {
+      groupIds: [...new Set(keptGroupIds)],
+      permissionIds: [
+        ...new Set([...selection.permissionIds, ...held.map((row) => row.permissionId)]),
+      ],
+    };
+  };
+
   /** A member's STORED access — what was ticked, which is what a PUT echoes back. */
   const getMemberAccess = async (
     orgId: string,
@@ -151,7 +183,10 @@ export const createPermissionsService = (deps: {
     membershipId: string,
   ): Promise<MemberAccess> => {
     const member = await requireMember(orgId, portalType, membershipId);
-    const access = await repo.findMembershipAccess(membershipId);
+    const access = await explodeHiddenGroups(
+      await repo.findMembershipAccess(membershipId),
+      portalType,
+    );
     return {
       membershipId,
       role: member.role,
@@ -184,8 +219,11 @@ export const createPermissionsService = (deps: {
     const member = await requireMember(orgId, portalType, membershipId);
     if (isOwnerRole(member.role)) throw memberIsOwner();
 
-    const { groupIds, permissionIds } = await resolveSelection(
-      selection,
+    // Empty means empty: the editor's "nothing picked" is not Standard Access. That default
+    // is only for invites that skip the access step. Hidden bundles are exploded first so
+    // Save cannot keep Standard Access while the tree looks like a subset.
+    const { groupIds, permissionIds } = await validateSelection(
+      await explodeHiddenGroups(selection, portalType),
       orgId,
       portalType,
     );
