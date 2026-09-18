@@ -1,12 +1,17 @@
 import type { DocumentRow, ShareRow, SharedDocumentRow } from './documents.repository.js';
-import type { Document, DocumentDetail, DocumentShare } from './documents.schema.js';
+import type {
+  Document,
+  DocumentDetail,
+  DocumentShare,
+  DocumentSharedWith,
+} from './documents.schema.js';
 
 /**
  * Pure row -> response mappers for the documents feature. Each return type is the
  * `z.infer<>` DTO, so a schema change fails to compile here until the mapper is updated —
  * the response can't silently drift from what's documented.
  */
-export const toDocument = (r: DocumentRow): Document => ({
+const toDocumentBase = (r: DocumentRow): Omit<Document, 'sharedWith'> => ({
   id: r.id,
   // Always null: a library row has no project of its own. The link is a `document_shares`
   // row, so a file's project only exists relative to a viewer, and this mapper has no
@@ -29,6 +34,22 @@ export const toDocument = (r: DocumentRow): Document => ({
 });
 
 /**
+ * A list row: the base plus its audience preview.
+ *
+ * `sharedWith` is passed in rather than derived — building it is a query, and mappers stay
+ * pure. The caller decides: an owned row gets its audience (possibly an empty one), a row
+ * shared IN gets null, because someone else's audience is not ours to enumerate.
+ *
+ * The download route uses `toDocumentBase` instead, so it cannot pick the field up by
+ * accident: there is no detail screen behind it, and a preview nothing renders is a query
+ * per download.
+ */
+export const toDocument = (
+  r: DocumentRow,
+  sharedWith: DocumentSharedWith | null,
+): Document => ({ ...toDocumentBase(r), sharedWith });
+
+/**
  * The same document as seen through a share: identical shape, but the project comes from the
  * share row rather than the file, because that is where it now lives. Kept as a separate
  * mapper rather than a branch inside `toDocument` so each one takes exactly the row type it
@@ -36,19 +57,26 @@ export const toDocument = (r: DocumentRow): Document => ({
  *
  * `projectName` is always set when a share exists (every project has a named detail row), so
  * `?? ''` never triggers in practice.
+ *
+ * `sharedWith` is still the caller's to decide, because this mapper serves both project-room
+ * lists: your OWN files on a project carry their audience, files shared IN carry null.
  */
-export const toSharedDocument = (r: SharedDocumentRow): Document => ({
-  ...toDocument(r),
+export const toSharedDocument = (
+  r: SharedDocumentRow,
+  sharedWith: DocumentSharedWith | null,
+): Document => ({
+  ...toDocument(r, sharedWith),
   project: { id: r.projectId, name: r.projectName ?? '' },
 });
 
-/** The same document plus the download link the detail route mints. The URL is passed in
- *  rather than derived here: presigning is I/O, and mappers stay pure. */
+/** The same document plus the download link the route mints. The URL is passed in rather than
+ *  derived here: presigning is I/O, and mappers stay pure. Built from the BASE, so the audience
+ *  preview is absent rather than null — see `documentDetailSchema`. */
 export const toDocumentDetail = (
   r: DocumentRow,
   downloadUrl: string,
 ): DocumentDetail => ({
-  ...toDocument(r),
+  ...toDocumentBase(r),
   downloadUrl,
 });
 
@@ -63,12 +91,13 @@ export const toShare = (r: ShareRow): DocumentShare => ({
   createdAt: r.createdAt.toISOString(),
 });
 
-/** The shared-in counterpart of `toDocumentDetail`: same download link, but the project and
- *  the sharer come from the share row. */
+/** The shared-in counterpart of `toDocumentDetail`: same download link, but the project comes
+ *  from the share row. Also base-shaped, so neither download path carries an audience. */
 export const toSharedDocumentDetail = (
   r: SharedDocumentRow,
   downloadUrl: string,
 ): DocumentDetail => ({
-  ...toSharedDocument(r),
+  ...toDocumentBase(r),
+  project: { id: r.projectId, name: r.projectName ?? '' },
   downloadUrl,
 });
