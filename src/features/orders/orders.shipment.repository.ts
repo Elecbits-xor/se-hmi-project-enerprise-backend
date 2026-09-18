@@ -15,6 +15,11 @@ import {
 // a shared counter table would be a second source of document numbers. `shipments.ts` specifies
 // the shipment number comes from here "exactly as an order number is".
 import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
+// A dispatch is the buyer's advance ship notice, so it writes their expected receipt. Called
+// across the feature boundary the way the project-create transactions call `createShares`: this
+// file owns the shipment and order tables and does the reading, that one owns the receipt tables
+// and does the writing, and both land in the transaction opened here.
+import { createDispatchReceipt } from '../inward/inward.dispatch.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
   CLOCK_GRACE_MS,
@@ -464,6 +469,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           amountPaid: orders.amountPaid,
           heldAt: orders.heldAt,
           holdReason: orders.holdReason,
+          // The nearest thing to a PO number, stamped on the receipt a dispatch creates.
+          orderNumber: orders.orderNumber,
         })
         .from(orders)
         .where(eq(orders.id, input.orderId))
@@ -479,6 +486,12 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           // Read for the chronology check below: a delivery or a return cannot predate the
           // dispatch it followed.
           dispatchedAt: shipments.dispatchedAt,
+          // The two parties and the promised date, for the receipt a dispatch creates. Added to
+          // this projection rather than read separately: the row is already locked here, so
+          // widening the SELECT costs nothing and takes no second lock.
+          orgId: shipments.orgId,
+          sellerOrgId: shipments.sellerOrgId,
+          expectedDeliveryAt: shipments.expectedDeliveryAt,
         })
         .from(shipments)
         .where(eq(shipments.id, input.shipmentId))
@@ -665,6 +678,43 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         occurredAt: at,
         actorMembershipId: input.membershipId,
       });
+
+      // The buyer's expected receipt, in this same transaction — the vendor dispatching IS the
+      // advance ship notice, and until now it went nowhere: the customer typed the whole delivery
+      // in again when the truck arrived. Dispatch is the right moment because it is the first
+      // irreversible one; a `ready_to_dispatch` consignment can still be edited or cancelled, and
+      // the receipt would have to be deleted again.
+      //
+      // Reading stays here (these are the orders tables) and writing happens there (those are the
+      // receipt tables). It cannot fail the dispatch — see `createDispatchReceipt`.
+      if (input.action === 'dispatch') {
+        const dispatched = await tx.orm
+          .select({
+            shipmentItemId: shipmentItems.id,
+            orderItemId: shipmentItems.orderItemId,
+            quantity: shipmentItems.quantity,
+            shippedMpn: shipmentItems.shippedMpn,
+            manufacturer: shipmentItems.manufacturer,
+            name: orderItems.name,
+            serviceType: orderItems.serviceType,
+          })
+          .from(shipmentItems)
+          .innerJoin(orderItems, eq(orderItems.id, shipmentItems.orderItemId))
+          .where(eq(shipmentItems.shipmentId, input.shipmentId))
+          .orderBy(asc(shipmentItems.createdAt), asc(shipmentItems.id));
+
+        await createDispatchReceipt(tx, {
+          orgId: shipment.orgId,
+          vendorOrgId: shipment.sellerOrgId,
+          shipmentId: input.shipmentId,
+          orderId: input.orderId,
+          orderNumber: order?.orderNumber ?? null,
+          // The date just promised, falling back to whatever the consignment already carried.
+          expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
+          expectedCartonCount: cartonCountOf(shipment.packages),
+          lines: dispatched,
+        });
+      }
 
       await recomputeFulfilment(tx, input.orderId);
     }),
@@ -929,6 +979,21 @@ const notBeforeDispatch = (
     code,
     details: { dispatchedAt: dispatchedAt.toISOString(), given: at.toISOString() },
   });
+};
+
+/**
+ * How many cartons the vendor declared, for the gate to check the truck against.
+ *
+ * `shipments.packages` is jsonb and therefore `unknown` — a shipment dispatched before the
+ * packages shape existed, or one whose vendor filled in weights but no count, are both ordinary.
+ * A missing or unusable count reads as null: the receipt still gets created, and the gate types
+ * the number it actually sees.
+ */
+const cartonCountOf = (packages: unknown): number | null => {
+  const count = (packages as { count?: unknown } | null)?.count;
+  return typeof count === 'number' && Number.isInteger(count) && count >= 0
+    ? count
+    : null;
 };
 
 /** What each action is called in a sentence — "a delivery cannot be…", not "a deliver cannot be…". */
