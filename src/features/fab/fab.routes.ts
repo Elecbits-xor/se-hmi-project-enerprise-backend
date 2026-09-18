@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { fabController } from './fab.controller.js';
 import { fabQuotesController } from './fab.quote.controller.js';
@@ -25,14 +26,14 @@ fabRoutes.use(authenticate, loadMembership);
 
 fabRoutes.post(
   '/projects',
-  checkPermission('fab-project:create'),
+  checkPermission(PERMISSIONS.FAB_PROJECT.CREATE),
   validateBody(createFabProjectSchema),
   fabController.createProject,
 );
 
 fabRoutes.get(
   '/projects/:id',
-  checkPermission('fab-project:view'),
+  checkPermission(PERMISSIONS.FAB_PROJECT.VIEW),
   fabController.getProject,
 );
 
@@ -40,7 +41,7 @@ fabRoutes.get(
 // of the customer org may read it.
 fabRoutes.get(
   '/projects/:projectId/quotes',
-  checkPermission('fab-quote:view'),
+  checkPermission(PERMISSIONS.FAB_QUOTE.VIEW),
   fabQuotesController.listForwardedOffersForCustomer,
 );
 
@@ -48,7 +49,7 @@ fabRoutes.get(
 // checkout charges.
 fabRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission('fab-quote:accept', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.FAB_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
   validateBody(setFabAcceptedQuoteSchema),
   fabQuotesController.setAcceptedQuoteForCustomer,
 );

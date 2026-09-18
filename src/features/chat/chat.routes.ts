@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { chatController } from './chat.controller.js';
@@ -39,28 +40,28 @@ customerChatRoutes.use(authenticate, loadMembership);
 
 customerChatRoutes.get(
   '/threads',
-  checkPermission('chat:view'),
+  checkPermission(PERMISSIONS.CHAT.VIEW),
   chatController.listThreads,
 );
 customerChatRoutes.get(
   '/threads/:threadId/messages',
-  checkPermission('chat:view'),
+  checkPermission(PERMISSIONS.CHAT.VIEW),
   validateQuery(chatListQuerySchema),
   chatController.getMessages,
 );
 customerChatRoutes.post(
   '/threads/:threadId/read',
-  checkPermission('chat:view'),
+  checkPermission(PERMISSIONS.CHAT.VIEW),
   chatController.markRead,
 );
 customerChatRoutes.post(
   '/messages',
-  checkPermission('chat:send'),
+  checkPermission(PERMISSIONS.CHAT.SEND),
   validateBody(sendCustomerChatMessageSchema),
   chatController.sendAsCustomer,
 );
 customerChatRoutes.get(
   '/unread-count',
-  checkPermission('chat:view'),
+  checkPermission(PERMISSIONS.CHAT.VIEW),
   chatController.unreadCount,
 );

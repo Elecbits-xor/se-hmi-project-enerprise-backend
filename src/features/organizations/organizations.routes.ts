@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { organizationsController } from './organizations.controller.js';
 import { createOrgSchema, updateOrgProfileSchema } from './organizations.schema.js';
@@ -30,14 +31,14 @@ orgProfileRoutes.get(
   '/',
   authenticate,
   loadMembership,
-  checkPermission('organization:view'),
+  checkPermission(PERMISSIONS.ORGANIZATION.VIEW),
   organizationsController.getOrg,
 );
 orgProfileRoutes.patch(
   '/',
   authenticate,
   loadMembership,
-  checkPermission('organization:update', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ORGANIZATION.UPDATE, { legacyOwnerOnly: true }),
   validateBody(updateOrgProfileSchema),
   organizationsController.updateOrg,
 );
@@ -76,6 +77,6 @@ enableVendorFaceRoutes.post(
   '/enable-vendor-face',
   authenticate,
   loadMembership,
-  checkPermission('organization:enable-face', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ORGANIZATION.ENABLE_FACE, { legacyOwnerOnly: true }),
   organizationsController.enableVendorFace,
 );

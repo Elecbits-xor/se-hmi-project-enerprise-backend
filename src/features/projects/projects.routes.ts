@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { projectsController } from './projects.controller.js';
 import { listProjectsQuerySchema } from './projects.schema.js';
@@ -21,7 +22,7 @@ projectsRoutes.use(authenticate, loadMembership);
 
 projectsRoutes.get(
   '/',
-  checkPermission('project:view'),
+  checkPermission(PERMISSIONS.PROJECT.VIEW),
   validateQuery(listProjectsQuerySchema),
   projectsController.listProjects,
 );

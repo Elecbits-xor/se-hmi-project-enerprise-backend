@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { organizationsController } from './organizations.controller.js';
 
 /**
@@ -20,6 +21,6 @@ enableCustomerFaceRoutes.post(
   '/enable-customer-face',
   authenticate,
   loadMembership,
-  checkPermission('organization:enable-face', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ORGANIZATION.ENABLE_FACE, { legacyOwnerOnly: true }),
   organizationsController.enableCustomerFace,
 );

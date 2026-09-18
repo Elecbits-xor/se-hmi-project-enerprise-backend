@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { documentsController } from './documents.controller.js';
@@ -34,13 +35,13 @@ vendorDocumentsRoutes.use(authenticate, loadMembership);
 
 vendorDocumentsRoutes.get(
   '/',
-  checkPermission('document:view'),
+  checkPermission(PERMISSIONS.DOCUMENT.VIEW),
   validateQuery(listDocumentsQuerySchema),
   documentsController.listDocuments,
 );
 vendorDocumentsRoutes.get(
   '/:id',
-  checkPermission('document:view'),
+  checkPermission(PERMISSIONS.DOCUMENT.VIEW),
   documentsController.getDocument,
 );
 
@@ -50,17 +51,17 @@ vendorDocumentsRoutes.get(
 // per file would stall ordinary work. The service still refuses anything else (docs/26 §6.2).
 vendorDocumentsRoutes.post(
   '/:id/shares',
-  checkPermission('document:share'),
+  checkPermission(PERMISSIONS.DOCUMENT.SHARE),
   validateBody(createDocumentSharesSchema),
   documentsController.shareDocument,
 );
 vendorDocumentsRoutes.get(
   '/:id/shares',
-  checkPermission('document:share'),
+  checkPermission(PERMISSIONS.DOCUMENT.SHARE),
   documentsController.listDocumentShares,
 );
 vendorDocumentsRoutes.delete(
   '/:id/shares/:shareId',
-  checkPermission('document:revoke-share'),
+  checkPermission(PERMISSIONS.DOCUMENT.REVOKE_SHARE),
   documentsController.revokeShare,
 );

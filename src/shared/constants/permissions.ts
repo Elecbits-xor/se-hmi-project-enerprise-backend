@@ -1,0 +1,215 @@
+/**
+ * Every permission key in the catalogue, as `PERMISSIONS.<RESOURCE>.<ACTION>`.
+ *
+ * Route files gate on these rather than string literals, so a typo is a compile error and not
+ * a key that silently grants nothing. Mirrors `features/permissions/seed/permission-seed.json`;
+ * `npm run validate:permissions` fails if the two drift apart.
+ */
+export const PERMISSIONS = {
+  ADDRESS: {
+    CREATE: 'address:create',
+    DELETE: 'address:delete',
+    UPDATE: 'address:update',
+    VIEW: 'address:view',
+  },
+  ASSEMBLY_PROJECT: {
+    CREATE: 'assembly-project:create',
+    VIEW: 'assembly-project:view',
+  },
+  ASSEMBLY_QUOTE: {
+    ACCEPT: 'assembly-quote:accept',
+    CREATE: 'assembly-quote:create',
+    FORWARD: 'assembly-quote:forward',
+    UPDATE: 'assembly-quote:update',
+    VIEW: 'assembly-quote:view',
+  },
+  BILLING_PROFILE: {
+    CREATE: 'billing-profile:create',
+    DELETE: 'billing-profile:delete',
+    UPDATE: 'billing-profile:update',
+    VIEW: 'billing-profile:view',
+  },
+  BOM_FILE: {
+    UPDATE: 'bom-file:update',
+    VIEW: 'bom-file:view',
+  },
+  BOXBUILD_PROJECT: {
+    CREATE: 'boxbuild-project:create',
+    VIEW: 'boxbuild-project:view',
+  },
+  BOXBUILD_QUOTE: {
+    ACCEPT: 'boxbuild-quote:accept',
+    CREATE: 'boxbuild-quote:create',
+    FORWARD: 'boxbuild-quote:forward',
+    UPDATE: 'boxbuild-quote:update',
+    VIEW: 'boxbuild-quote:view',
+  },
+  BOXBUILD_REQUIREMENT: {
+    SUBMIT: 'boxbuild-requirement:submit',
+    UPDATE: 'boxbuild-requirement:update',
+    VIEW: 'boxbuild-requirement:view',
+  },
+  BOXBUILD_REVIEW: {
+    APPROVE: 'boxbuild-review:approve',
+    REJECT: 'boxbuild-review:reject',
+    REQUEST_CHANGES: 'boxbuild-review:request-changes',
+    RESET: 'boxbuild-review:reset',
+    VIEW: 'boxbuild-review:view',
+  },
+  CHAT: {
+    SEND: 'chat:send',
+    VIEW: 'chat:view',
+  },
+  CUSTOMER_LINK: {
+    VIEW: 'customer-link:view',
+  },
+  DOCUMENT: {
+    REVOKE_SHARE: 'document:revoke-share',
+    SHARE: 'document:share',
+    VIEW: 'document:view',
+  },
+  FAB_PROJECT: {
+    CREATE: 'fab-project:create',
+    VIEW: 'fab-project:view',
+  },
+  FAB_QUOTE: {
+    ACCEPT: 'fab-quote:accept',
+    CREATE: 'fab-quote:create',
+    FORWARD: 'fab-quote:forward',
+    UPDATE: 'fab-quote:update',
+    VIEW: 'fab-quote:view',
+  },
+  FX_RATE: {
+    VIEW: 'fx-rate:view',
+  },
+  GERBER_FILE: {
+    VIEW: 'gerber-file:view',
+  },
+  GRN: {
+    CANCEL: 'grn:cancel',
+    CREATE: 'grn:create',
+    ISSUE: 'grn:issue',
+    UPDATE: 'grn:update',
+    VIEW: 'grn:view',
+  },
+  INCOMING_INVITE: {
+    ACCEPT: 'incoming-invite:accept',
+    DECLINE: 'incoming-invite:decline',
+    VIEW: 'incoming-invite:view',
+  },
+  INVENTORY_ITEM: {
+    CREATE: 'inventory-item:create',
+    UPDATE: 'inventory-item:update',
+    VIEW: 'inventory-item:view',
+  },
+  INVENTORY_PACKAGING: {
+    CREATE: 'inventory-packaging:create',
+    DELETE: 'inventory-packaging:delete',
+    UPDATE: 'inventory-packaging:update',
+  },
+  INWARD: {
+    CREATE: 'inward:create',
+    GATE_ENTRY: 'inward:gate-entry',
+    UPDATE: 'inward:update',
+    VERIFY: 'inward:verify',
+    VIEW: 'inward:view',
+  },
+  INWARD_DISCREPANCY: {
+    CREATE: 'inward-discrepancy:create',
+    UPDATE: 'inward-discrepancy:update',
+    VIEW: 'inward-discrepancy:view',
+  },
+  MEMBER: {
+    REMOVE: 'member:remove',
+    UPDATE: 'member:update',
+    VIEW: 'member:view',
+  },
+  MEMBER_INVITATION: {
+    CREATE: 'member-invitation:create',
+    REVOKE: 'member-invitation:revoke',
+    VIEW: 'member-invitation:view',
+  },
+  MPN: {
+    LOOKUP: 'mpn:lookup',
+  },
+  ORDER: {
+    VIEW: 'order:view',
+  },
+  ORGANIZATION: {
+    ENABLE_FACE: 'organization:enable-face',
+    UPDATE: 'organization:update',
+    VIEW: 'organization:view',
+  },
+  PARTNER_INVITE: {
+    CREATE: 'partner-invite:create',
+    REVOKE: 'partner-invite:revoke',
+    VIEW: 'partner-invite:view',
+  },
+  PAYMENT: {
+    CREATE: 'payment:create',
+    VIEW: 'payment:view',
+  },
+  PI: {
+    CREATE: 'pi:create',
+    RESPOND: 'pi:respond',
+  },
+  PNP_FILE: {
+    UPDATE: 'pnp-file:update',
+    VIEW: 'pnp-file:view',
+  },
+  PO: {
+    CREATE: 'po:create',
+    RESPOND: 'po:respond',
+    VIEW: 'po:view',
+  },
+  PROJECT: {
+    VIEW: 'project:view',
+  },
+  RECEIPT: {
+    VIEW: 'receipt:view',
+  },
+  RFQ: {
+    SEND: 'rfq:send',
+    VIEW: 'rfq:view',
+  },
+  SHIPMENT: {
+    CREATE: 'shipment:create',
+    TRANSITION: 'shipment:transition',
+    UPDATE: 'shipment:update',
+    VIEW: 'shipment:view',
+  },
+  SOURCING_PROJECT: {
+    CREATE: 'sourcing-project:create',
+    VIEW: 'sourcing-project:view',
+  },
+  SOURCING_QUOTE: {
+    ACCEPT: 'sourcing-quote:accept',
+    CREATE: 'sourcing-quote:create',
+    FORWARD: 'sourcing-quote:forward',
+    UPDATE: 'sourcing-quote:update',
+    VIEW: 'sourcing-quote:view',
+  },
+  SUBMISSION: {
+    CREATE: 'submission:create',
+  },
+  UPLOAD: {
+    DELETE: 'upload:delete',
+    UPLOAD: 'upload:upload',
+  },
+  VENDOR_LINK: {
+    REMOVE: 'vendor-link:remove',
+    VIEW: 'vendor-link:view',
+  },
+  VENDOR_PROFILE: {
+    CREATE: 'vendor-profile:create',
+    UPDATE: 'vendor-profile:update',
+    VIEW: 'vendor-profile:view',
+  },
+} as const;
+
+type ValuesOf<T> = T[keyof T];
+
+/** A catalogue permission key, e.g. `'assembly-quote:create'`. */
+export type PermissionKey = ValuesOf<{
+  [R in keyof typeof PERMISSIONS]: ValuesOf<(typeof PERMISSIONS)[R]>;
+}>;

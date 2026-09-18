@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { billingController } from './billing.controller.js';
@@ -29,58 +30,58 @@ billingRoutes.use(authenticate, loadMembership);
 // Billing profiles
 billingRoutes.post(
   '/billing-profiles',
-  checkPermission('billing-profile:create'),
+  checkPermission(PERMISSIONS.BILLING_PROFILE.CREATE),
   validateBody(createBillingProfileSchema),
   billingController.createBillingProfile,
 );
 billingRoutes.get(
   '/billing-profiles',
-  checkPermission('billing-profile:view'),
+  checkPermission(PERMISSIONS.BILLING_PROFILE.VIEW),
   billingController.listBillingProfiles,
 );
 billingRoutes.get(
   '/billing-profiles/:id',
-  checkPermission('billing-profile:view'),
+  checkPermission(PERMISSIONS.BILLING_PROFILE.VIEW),
   billingController.getBillingProfile,
 );
 billingRoutes.patch(
   '/billing-profiles/:id',
-  checkPermission('billing-profile:update'),
+  checkPermission(PERMISSIONS.BILLING_PROFILE.UPDATE),
   validateBody(updateBillingProfileSchema),
   billingController.updateBillingProfile,
 );
 billingRoutes.delete(
   '/billing-profiles/:id',
-  checkPermission('billing-profile:delete'),
+  checkPermission(PERMISSIONS.BILLING_PROFILE.DELETE),
   billingController.deleteBillingProfile,
 );
 
 // Shipping addresses
 billingRoutes.post(
   '/addresses',
-  checkPermission('address:create'),
+  checkPermission(PERMISSIONS.ADDRESS.CREATE),
   validateBody(createAddressSchema),
   billingController.createAddress,
 );
 billingRoutes.get(
   '/addresses',
-  checkPermission('address:view'),
+  checkPermission(PERMISSIONS.ADDRESS.VIEW),
   validateQuery(listAddressesQuerySchema),
   billingController.listAddresses,
 );
 billingRoutes.get(
   '/addresses/:id',
-  checkPermission('address:view'),
+  checkPermission(PERMISSIONS.ADDRESS.VIEW),
   billingController.getAddress,
 );
 billingRoutes.patch(
   '/addresses/:id',
-  checkPermission('address:update'),
+  checkPermission(PERMISSIONS.ADDRESS.UPDATE),
   validateBody(updateAddressSchema),
   billingController.updateAddress,
 );
 billingRoutes.delete(
   '/addresses/:id',
-  checkPermission('address:delete'),
+  checkPermission(PERMISSIONS.ADDRESS.DELETE),
   billingController.deleteAddress,
 );

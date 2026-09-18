@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { routeMapFor } from '../features/permissions/permissions.constants.js';
 import { permissionSeed } from '../features/permissions/seed/permission-seed.js';
 import { ORG_FACES, STANDARD_ACCESS_GROUP_KEY } from '../shared/constants/constants.js';
+import { PERMISSIONS } from '../shared/constants/permissions.js';
 
 /**
  * CLI: check the route files against the permission catalogue.
@@ -50,8 +51,13 @@ const UNGATED_ROUTERS = [
 const UNGATED_ROUTES = new Set(['organizations/organizations.routes.ts POST /']);
 
 const ROUTE_CALL = /\w+\.(get|post|put|patch|delete)\(\s*'([^']*)'/g;
+// Routes name keys through the PERMISSIONS constant, so the match captures the member path
+// (`ASSEMBLY_QUOTE.CREATE`) and `keyOf` resolves it against the real object below.
 const PERMISSION_CALL =
-  /checkPermission\(\s*'([^']+)'\s*(,\s*\{\s*legacyOwnerOnly:\s*true\s*\})?/g;
+  /checkPermission\(\s*PERMISSIONS\.(\w+)\.(\w+)\s*(,\s*\{\s*legacyOwnerOnly:\s*true\s*\})?/g;
+
+const keyOf = (resource: string, action: string): string | undefined =>
+  (PERMISSIONS as Record<string, Record<string, string> | undefined>)[resource]?.[action];
 
 const listRouteFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -97,7 +103,12 @@ for (const file of listRouteFiles(featuresDir)) {
       );
       continue;
     }
-    const [, key, legacyOwnerOnly] = gates[0];
+    const [, resource, action, legacyOwnerOnly] = gates[0];
+    const key = keyOf(resource, action);
+    if (!key) {
+      errors.push(`${label}: PERMISSIONS.${resource}.${action} is not a defined key`);
+      continue;
+    }
     usedKeys.add(key);
     if (!legacyOwnerOnly) openKeys.add(key);
   }
@@ -148,6 +159,18 @@ for (const face of ORG_FACES) {
 const allCatalogueKeys = new Set(permissionSeed.permissions.map((p) => p.key));
 for (const key of usedKeys) {
   if (!allCatalogueKeys.has(key)) errors.push(`route names unknown key ${key}`);
+}
+
+// PERMISSIONS is hand-kept beside the seed JSON, so check both directions: a constant with no
+// catalogue row gates on a key nobody can be granted, and a row with no constant can't be used.
+const constantKeys = new Set<string>(
+  Object.values(PERMISSIONS).flatMap((actions) => Object.values(actions)),
+);
+for (const key of constantKeys) {
+  if (!allCatalogueKeys.has(key)) errors.push(`PERMISSIONS names unknown key ${key}`);
+}
+for (const key of allCatalogueKeys) {
+  if (!constantKeys.has(key)) errors.push(`PERMISSIONS is missing catalogue key ${key}`);
 }
 for (const face of ORG_FACES) {
   for (const key of routeMapFor(face).keys()) {

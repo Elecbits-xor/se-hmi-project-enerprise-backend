@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { receiveFiles } from '../../middleware/fileUpload.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { uploadController } from './upload.controller.js';
@@ -32,13 +33,13 @@ vendorUploadRoutes.use(authenticate, loadMembership);
 
 vendorUploadRoutes.post(
   '/:fileType',
-  checkPermission('upload:upload'),
+  checkPermission(PERMISSIONS.UPLOAD.UPLOAD),
   receiveFiles,
   uploadController.upload,
 );
 vendorUploadRoutes.delete(
   '/:fileType',
-  checkPermission('upload:delete'),
+  checkPermission(PERMISSIONS.UPLOAD.DELETE),
   validateBody(deleteFilesSchema),
   uploadController.remove,
 );

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { grnController } from './grn.controller.js';
@@ -36,20 +37,20 @@ grnRoutes.use(authenticate, loadMembership);
 
 grnRoutes.get(
   '/',
-  checkPermission('grn:view'),
+  checkPermission(PERMISSIONS.GRN.VIEW),
   validateQuery(listGrnsQuerySchema),
   grnController.list,
 );
-grnRoutes.get('/:id', checkPermission('grn:view'), grnController.get);
+grnRoutes.get('/:id', checkPermission(PERMISSIONS.GRN.VIEW), grnController.get);
 grnRoutes.post(
   '/:id/issue',
-  checkPermission('grn:issue'),
+  checkPermission(PERMISSIONS.GRN.ISSUE),
   validateBody(issueGrnSchema),
   grnController.issue,
 );
 grnRoutes.post(
   '/:id/cancel',
-  checkPermission('grn:cancel'),
+  checkPermission(PERMISSIONS.GRN.CANCEL),
   validateBody(cancelGrnSchema),
   grnController.cancel,
 );
@@ -58,18 +59,18 @@ grnRoutes.post(
 // and the stock has moved, so a correction is a cancellation and a new document.
 grnRoutes.post(
   '/:id/lines',
-  checkPermission('grn:update'),
+  checkPermission(PERMISSIONS.GRN.UPDATE),
   validateBody(addGrnLineSchema),
   grnController.addLine,
 );
 grnRoutes.patch(
   '/:id/lines/:lineId',
-  checkPermission('grn:update'),
+  checkPermission(PERMISSIONS.GRN.UPDATE),
   validateBody(updateGrnLineSchema),
   grnController.updateLine,
 );
 grnRoutes.delete(
   '/:id/lines/:lineId',
-  checkPermission('grn:update'),
+  checkPermission(PERMISSIONS.GRN.UPDATE),
   grnController.removeLine,
 );

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { poPiController } from './po-pi.controller.js';
@@ -24,24 +25,24 @@ vendorPoPiRoutes.use(authenticate, loadMembership);
 
 vendorPoPiRoutes.get(
   '/',
-  checkPermission('po:view'),
+  checkPermission(PERMISSIONS.PO.VIEW),
   validateQuery(poPiListQuerySchema),
   poPiController.listForVendor,
 );
 vendorPoPiRoutes.get(
   '/projects/:projectId',
-  checkPermission('po:view'),
+  checkPermission(PERMISSIONS.PO.VIEW),
   poPiController.getForVendor,
 );
 vendorPoPiRoutes.post(
   '/projects/:projectId/po-response',
-  checkPermission('po:respond', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PO.RESPOND, { legacyOwnerOnly: true }),
   validateBody(poResponseSchema),
   poPiController.respondToPo,
 );
 vendorPoPiRoutes.post(
   '/projects/:projectId/pi',
-  checkPermission('pi:create', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PI.CREATE, { legacyOwnerOnly: true }),
   validateBody(issuePiSchema),
   poPiController.issuePi,
 );

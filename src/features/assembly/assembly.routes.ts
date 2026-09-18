@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyController } from './assembly.controller.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
@@ -26,14 +27,14 @@ assemblyRoutes.use(authenticate, loadMembership);
 
 assemblyRoutes.post(
   '/projects',
-  checkPermission('assembly-project:create'),
+  checkPermission(PERMISSIONS.ASSEMBLY_PROJECT.CREATE),
   validateBody(createAssemblyProjectSchema),
   assemblyController.createProject,
 );
 
 assemblyRoutes.get(
   '/projects/:id',
-  checkPermission('assembly-project:view'),
+  checkPermission(PERMISSIONS.ASSEMBLY_PROJECT.VIEW),
   assemblyController.getProject,
 );
 
@@ -41,7 +42,7 @@ assemblyRoutes.get(
 // of the customer org may read it.
 assemblyRoutes.get(
   '/projects/:projectId/quotes',
-  checkPermission('assembly-quote:view'),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.VIEW),
   assemblyQuotesController.listForwardedOffersForCustomer,
 );
 
@@ -49,7 +50,7 @@ assemblyRoutes.get(
 // checkout charges.
 assemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission('assembly-quote:accept', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
   validateBody(setAcceptedQuoteSchema),
   assemblyQuotesController.setAcceptedQuoteForCustomer,
 );

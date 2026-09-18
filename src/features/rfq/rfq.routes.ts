@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { rfqController } from './rfq.controller.js';
 import { sendRfqSchema } from './rfq.schema.js';
@@ -23,13 +24,13 @@ customerRfqRoutes.use(authenticate, loadMembership);
 
 customerRfqRoutes.post(
   '/projects/:projectId/recipients',
-  checkPermission('rfq:send', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.RFQ.SEND, { legacyOwnerOnly: true }),
   validateBody(sendRfqSchema),
   rfqController.sendRfq,
 );
 
 customerRfqRoutes.get(
   '/projects/:projectId/recipients',
-  checkPermission('rfq:view'),
+  checkPermission(PERMISSIONS.RFQ.VIEW),
   rfqController.listRecipients,
 );

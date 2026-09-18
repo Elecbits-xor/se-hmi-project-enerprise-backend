@@ -6,6 +6,7 @@ import { createPermissionsRepository } from '../features/permissions/permissions
 import { portalOf } from './portal.js';
 import { env } from '../config/env.js';
 import { isOwnerRole } from '../shared/constants/constants.js';
+import type { PermissionKey } from '../shared/constants/permissions.js';
 import { isUuid } from '../shared/helpers/helpers.js';
 
 /**
@@ -96,7 +97,7 @@ export const requireOwner: RequestHandler = (req, _res, next) => {
  * is what lets an owner delegate those actions at all.
  */
 export const checkPermission =
-  (key: string, options: { legacyOwnerOnly?: boolean } = {}): RequestHandler =>
+  (key: PermissionKey, options: { legacyOwnerOnly?: boolean } = {}): RequestHandler =>
   async (req, _res, next) => {
     if (!req.membership) throw createError(403, 'No organization membership');
 

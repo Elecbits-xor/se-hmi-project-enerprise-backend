@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
 import {
@@ -30,13 +31,13 @@ vendorAssemblyRoutes.use(authenticate, loadMembership);
 // to forward.
 vendorAssemblyRoutes.get(
   '/projects/:projectId/quotes',
-  checkPermission('assembly-quote:view'),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.VIEW),
   assemblyQuotesController.listOffersAsVendor,
 );
 
 vendorAssemblyRoutes.post(
   '/projects/:projectId/quotes',
-  checkPermission('assembly-quote:create'),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.CREATE),
   validateBody(addAssemblyQuoteSchema),
   assemblyQuotesController.addOfferAsVendor,
 );
@@ -45,7 +46,7 @@ vendorAssemblyRoutes.post(
 // admins/owners. `offerId: null` un-forwards.
 vendorAssemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission('assembly-quote:forward', { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.FORWARD, { legacyOwnerOnly: true }),
   validateBody(setForwardedOfferSchema),
   assemblyQuotesController.setForwardedOfferAsVendor,
 );
@@ -54,7 +55,7 @@ vendorAssemblyRoutes.put(
 // Registered AFTER /quotes/forward so that literal path isn't captured by `:offerId`.
 vendorAssemblyRoutes.put(
   '/projects/:projectId/quotes/:offerId',
-  checkPermission('assembly-quote:update'),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.UPDATE),
   validateBody(addAssemblyQuoteSchema),
   assemblyQuotesController.updateOfferAsVendor,
 );

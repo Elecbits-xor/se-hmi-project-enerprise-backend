@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { inwardController } from './inward.controller.js';
@@ -65,29 +66,29 @@ inwardRoutes.use(authenticate, loadMembership);
 
 inwardRoutes.get(
   '/',
-  checkPermission('inward:view'),
+  checkPermission(PERMISSIONS.INWARD.VIEW),
   validateQuery(listInwardsQuerySchema),
   inwardController.list,
 );
 inwardRoutes.post(
   '/',
-  checkPermission('inward:create'),
+  checkPermission(PERMISSIONS.INWARD.CREATE),
   validateBody(createInwardSchema),
   inwardController.create,
 );
-inwardRoutes.get('/:id', checkPermission('inward:view'), inwardController.get);
+inwardRoutes.get('/:id', checkPermission(PERMISSIONS.INWARD.VIEW), inwardController.get);
 
 // Lines are nested under their receipt because a line exists only against one: `:id` is what the
 // write is scoped and numbered against, not decoration.
 inwardRoutes.post(
   '/:id/lines',
-  checkPermission('inward:update'),
+  checkPermission(PERMISSIONS.INWARD.UPDATE),
   validateBody(addInwardLineSchema),
   inwardController.addLine,
 );
 inwardRoutes.patch(
   '/:id/lines/:lineId',
-  checkPermission('inward:update'),
+  checkPermission(PERMISSIONS.INWARD.UPDATE),
   validateBody(updateInwardLineSchema),
   inwardController.updateLine,
 );
@@ -96,13 +97,13 @@ inwardRoutes.patch(
 // own payload and its own permitted source states.
 inwardRoutes.patch(
   '/:id/gate-entry',
-  checkPermission('inward:gate-entry'),
+  checkPermission(PERMISSIONS.INWARD.GATE_ENTRY),
   validateBody(gateEntrySchema),
   inwardController.gateEntry,
 );
 inwardRoutes.post(
   '/:id/verify',
-  checkPermission('inward:verify'),
+  checkPermission(PERMISSIONS.INWARD.VERIFY),
   validateBody(verifyInwardSchema),
   inwardController.verify,
 );
@@ -110,18 +111,18 @@ inwardRoutes.post(
 // Discrepancy notes nested under their receipt.
 inwardRoutes.post(
   '/:id/discrepancies',
-  checkPermission('inward-discrepancy:create'),
+  checkPermission(PERMISSIONS.INWARD_DISCREPANCY.CREATE),
   validateBody(createInwardDiscrepancySchema),
   inwardController.addDiscrepancy,
 );
 inwardRoutes.get(
   '/:id/discrepancies',
-  checkPermission('inward-discrepancy:view'),
+  checkPermission(PERMISSIONS.INWARD_DISCREPANCY.VIEW),
   inwardController.listDiscrepancies,
 );
 inwardRoutes.patch(
   '/:id/discrepancies/:discrepancyId',
-  checkPermission('inward-discrepancy:update'),
+  checkPermission(PERMISSIONS.INWARD_DISCREPANCY.UPDATE),
   validateBody(updateInwardDiscrepancySchema),
   inwardController.updateDiscrepancy,
 );
@@ -130,7 +131,7 @@ inwardRoutes.patch(
 // against. Reading one afterwards goes through the router below, keyed by its own id.
 inwardRoutes.post(
   '/:id/grns',
-  checkPermission('grn:create'),
+  checkPermission(PERMISSIONS.GRN.CREATE),
   validateBody(createGrnSchema),
   grnController.create,
 );

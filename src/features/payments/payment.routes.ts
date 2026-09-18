@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { paymentController } from './payment.controller.js';
 import { requirePaymentsConfigured } from './payment.middleware.js';
@@ -32,31 +33,35 @@ paymentRoutes.use(authenticate, loadMembership, requirePaymentsConfigured);
 
 paymentRoutes.post(
   '/checkout',
-  checkPermission('payment:create'),
+  checkPermission(PERMISSIONS.PAYMENT.CREATE),
   validateBody(checkoutSchema),
   paymentController.checkout,
 );
 paymentRoutes.post(
   '/installments/:installmentId/pay',
-  checkPermission('payment:create'),
+  checkPermission(PERMISSIONS.PAYMENT.CREATE),
   validateBody(payInstallmentSchema),
   paymentController.payInstallment,
 );
 paymentRoutes.post(
   '/verify',
-  checkPermission('payment:create'),
+  checkPermission(PERMISSIONS.PAYMENT.CREATE),
   validateBody(verifyPaymentSchema),
   paymentController.verify,
 );
 // More specific paths first so they aren't shadowed by the single-segment /:id route.
 paymentRoutes.get(
   '/project/:projectId',
-  checkPermission('payment:view'),
+  checkPermission(PERMISSIONS.PAYMENT.VIEW),
   paymentController.getProjectPaymentSummary,
 );
 paymentRoutes.get(
   '/receipts/:id',
-  checkPermission('receipt:view'),
+  checkPermission(PERMISSIONS.RECEIPT.VIEW),
   paymentController.getReceipt,
 );
-paymentRoutes.get('/:id', checkPermission('payment:view'), paymentController.getPayment);
+paymentRoutes.get(
+  '/:id',
+  checkPermission(PERMISSIONS.PAYMENT.VIEW),
+  paymentController.getPayment,
+);
