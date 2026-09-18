@@ -1,6 +1,7 @@
 # 26 — Project document sharing (`document_shares`)
 
-**Status:** plan, not implemented. No code written.
+**Status:** built and merged. Migrations `0076`–`0078` are applied — `document_shares` exists,
+`documents.project_id` is gone. The platform endpoints (11–13) remain deferred to v2 (D7).
 **Supersedes the attachment model described in** `docs/15-documents-and-uploads.md`.
 
 ---
@@ -83,7 +84,7 @@ guarantee moves to a service gate (§6.2).
 | ------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | **new table** | `document_shares`       | see below                                                                                                                                   |
 | **drop**      | `documents_project_fk`  | metadata-only, instant, no rewrite                                                                                                          |
-| **drop**      | `documents.project_id`  | same migration; no backfill, existing links are discarded (§7)                                                                             |
+| **drop**      | `documents.project_id`  | same migration; existing links are backfilled as self-shares first (`0077`) — the plan said discard, see §7.1                                |
 | **drop**      | `idx_documents_project` | goes with the column                                                                                                                        |
 | **keep**      | `uq_documents_id_org`   | `bom_files`, `gerber_files`, `pnp_files` point composite FKs at it (`bom.ts:61`, `gerber.ts:56`, `pnp.ts:60`) — untouched                     |
 
@@ -193,7 +194,7 @@ now works at all, where the database used to reject it.
 
 | Endpoint                                                                   | Status  | What changed for a client                                                                                              |
 | -------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/vendor/orgs/{orgId}/documents`                                | CHANGED | With `projectId`, returns the RFQ project's file room — **previously always empty**, since a vendor-owned row could never carry a customer's project id. `source` and the two new row fields as above. |
+| `GET /api/v1/vendor/orgs/{orgId}/documents`                                | CHANGED | With `projectId`, returns the RFQ project's file room — **previously always empty**, since a vendor-owned row could never carry a customer's project id. `source` and the new `ownerOrg` row field as above. |
 | `GET /api/v1/vendor/orgs/{orgId}/documents/{id}`                           | CHANGED | Resolves a file the customer shared in, with its `downloadUrl`.                                                          |
 | `POST /api/v1/vendor/orgs/{orgId}/documents/{id}/shares`                   | **NEW** | Share onto a project the vendor holds the RFQ for. Audience may be itself or the customer — naming another vendor is 403. |
 | `GET /api/v1/vendor/orgs/{orgId}/documents/{id}/shares`                    | **NEW** | Who currently has this file.                                                                                             |
@@ -221,9 +222,9 @@ now works at all, where the database used to reject it.
 
 | #   | Endpoint                                                              | What changes                                                                                                                                                                                                                                              | Breaking?                    |
 | --- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| 1   | `GET /api/v1/customer/orgs/{orgId}/documents?projectId=`              | project mode reads `document_shares` instead of `documents.project_id`. Existing links are not backfilled, so a project's list starts empty and fills as files are uploaded or shared — now including vendor and platform files. Rows gain `ownerOrg`.                                    | No (additive)                |
+| 1   | `GET /api/v1/customer/orgs/{orgId}/documents?projectId=`              | project mode reads `document_shares` instead of `documents.project_id`. Existing links are backfilled as self-shares (`0077`), so a project's list carries on showing what it showed before, and now also holds files a vendor or platform put there. Rows gain `ownerOrg`.                                    | No (additive)                |
 | 2   | `GET /api/v1/vendor/orgs/{orgId}/documents?projectId=`                | today this can only ever return an empty list — the FK made a vendor-owned row with a customer `project_id` impossible. It starts returning the RFQ file room.                                                                                              | No (purely new capability)   |
-| 3   | `GET /api/v1/{customer\|vendor}/orgs/{orgId}/documents` (no projectId) | default (`source=owned`) keeps today's library predicate exactly. `source=received` is a new mode — every inbound share across every project, otherwise unreachable. Response gains the two new fields.                             | No (default unchanged)       |
+| 3   | `GET /api/v1/{customer\|vendor}/orgs/{orgId}/documents` (no projectId) | default (`source=owned`) keeps today's library predicate exactly. `source=received` is a new mode — every inbound share across every project, otherwise unreachable. Rows gain `ownerOrg`.                             | No (default unchanged)       |
 | 4   | `GET /api/v1/{customer\|vendor}/orgs/{orgId}/documents/{id}`          | download gate widens from "owned by my org" to "owned by my org **OR** shared with my org on a project I can reach"                                                                                                                                        | No                           |
 | 5   | `POST /api/v1/{customer\|vendor}/orgs/{orgId}/uploads/document`       | the optional `projectId` form field now writes a `documents` row **and** a share row in one transaction, behind the new access gate. Today the field is only uuid-checked (`upload.controller.ts:54`) and the database is the sole gate — see §6.2.          | No                           |
 | 6   | `POST /api/v1/platform/organizations/{orgId}/uploads/document`        | same, and `projectId` starts being usable at all                                                                                                                                                                                                          | No                           |
@@ -240,7 +241,9 @@ direction to be wrong in.
   every project, otherwise unreachable: those rows belong to the sharing org and never
   match the library's `org_id = me`.
 
-New response fields on 1–4: `ownerOrg: { id, name }` (never null).
+New response fields on 1–4: `ownerOrg: { id, name }` (never null). The **list** rows (1–3) also
+carry `sharedWith: { orgs: [{ id, name }], total } | null`, the capped audience preview,
+non-null only on rows this org owns (D12); the download route (4) does not.
 `project: { id, name } | null` keeps its current shape and meaning.
 
 ### 5.2 New
@@ -340,12 +343,20 @@ branch, after this merges.
 
 ### 6.6 Frontend
 
-- Customer project file list: same endpoint, two new fields, but **it starts empty** — no
-  backfill, so previously attached files fall back to the org library until re-shared.
-  Needs a "shared by" label and probably the `source` filter.
+- Customer project file list: same endpoint, two new fields (`ownerOrg`, `sharedWith`), and it
+  keeps the files it already showed — `0077` backfills them as self-shares (§7.1). Needs a
+  "shared by" label and the `source` tabs.
+- **The list is two tabs, not one list with a filter** — "my drive" (`source` omitted or
+  `owned`) and "shared with me" (`received`), each with its own project filter. They are
+  disjoint, so nothing needs de-duplicating client-side (D8, §4.1).
+- Rows carry a capped recipient preview, `sharedWith` (D12): up to three orgs plus a total, so
+  a row can show who has the file without a call per row. It is **null on every received row**,
+  and endpoint 10 — the full list behind "Manage access" — is **owner-only** and answers 404
+  for a non-owner. So no recipients column and no manage-access action on the second tab.
 - Vendor: a project file room where there was none.
 - Sharing UI (endpoints 8–10) is new work on both portals.
-- Platform: new list and project-room screens (12, 13).
+- Platform: new list and project-room screens (12, 13) — v2, D7.
+- The frontend-facing write-up of all this is note 45 in the notes folder, not this file.
 
 ### 6.7 A fabrication bug fixed on the way through
 
@@ -374,8 +385,8 @@ before the change counts as done.
 
 ## 7. Migration and rollout
 
-**Decided: no backfill.** Existing project↔file links are disposable at this stage, so the
-staged plan collapses to one release:
+**Planned as: no backfill. Shipped with one** — see §7.1, which is the record of that
+reversal. Still one release, no dual-write phase and no rollback window to hold open:
 
 1. **Generate the migration** — create `document_shares`; drop `documents_project_fk`,
    `documents.project_id`, `idx_documents_project`. Commit the SQL. **Do not apply it.**
@@ -383,8 +394,10 @@ staged plan collapses to one release:
    add endpoints 8–13, register Swagger.
 3. **Apply the migration last**, immediately before push or merge — see §7.3.
 
-No `INSERT … SELECT`, no dual-write phase, no split releases, no rollback window to hold
-open. The DDL is reviewed before `db:generate` runs.
+As shipped, step 1 became three files so the data move could sit between the two DDL halves:
+`0076_add-document-shares`, `0077_backfill-document-shares`, `0078_drop-documents-project-id`.
+The DDL was reviewed before `db:generate` ran; the backfill is hand-written, as drizzle-kit
+generates no data moves.
 
 ### 7.3 Why `db:migrate` runs last, not first
 
@@ -401,22 +414,35 @@ _run_ against the database until then: `document_shares` does not exist yet and
 `documents.project_id` still does. That is why every step needing a live database sits in
 Phase 3 of §9.
 
-### 7.1 What "no backfill" actually costs
+### 7.1 The backfill: rejected, then written (`0077`)
 
-Dropping `project_id` **does not delete any documents**. It forgets which project each file
-was on. Every file stays in its owner's library, still listed by the unchanged library
-query and still downloadable by key. Existing project file lists come back empty until
-someone re-uploads or re-shares. Deleting the files themselves is a separate `DELETE` plus
-an S3 sweep and is not part of this change.
+**What "no backfill" would have cost.** Dropping `project_id` deletes no documents — it
+forgets which project each file was on. Every file stays in its owner's library, still listed
+and still downloadable by key, but **every project's file list comes back empty** until
+someone re-uploads or re-shares. That is what tipped the decision: an empty file room on a
+live project reads as data loss to the person looking at it, whatever the rows say.
 
-### 7.2 The backfill that was rejected — kept for reference
+It was cheap because the old constraint made it unambiguous: `documents_project_fk`
+guaranteed `org_id` **is** the project's customer org, so every attached row maps to exactly
+one self-share — `shared_by_org_id = shared_with_org_id = org_id`,
+`shared_with_portal = portal_type`, for every `documents` row with `project_id IS NOT NULL`.
+That is statement 1.
 
-Had the links needed preserving, it would have been one statement, and unambiguous: because
-`documents_project_fk` guaranteed `org_id` **is** the project's customer org, every attached
-row maps to exactly one self-share —
-`shared_by_org_id = shared_with_org_id = org_id`, `shared_with_portal = portal_type`,
-for every `documents` row with `project_id IS NOT NULL`. Recorded here so the option can be
-taken back up cheaply if production data turns out to matter after all.
+**Statement 2 was not foreseen here.** Box build requirement attachments never used
+`project_id` at all — a file is uploaded before the section naming it is saved, so the
+section's JSON payload was the only link. Those files would have fallen off their projects
+even though nothing about them was "an existing `project_id` link". The migration walks the
+payloads with a recursive jsonpath (`$.**.documentId`) and self-shares what it finds, skipping
+any reference to a document that is missing, another org's, or filed under another face.
+
+Both statements are idempotent —
+`ON CONFLICT ON CONSTRAINT uq_document_shares_document_project_audience DO NOTHING` — so a
+re-run, or a file both statements find, is a no-op. Neither shares anything **with a vendor**:
+no link that existed before this change ever granted a vendor sight of a file, and inventing
+one would be a disclosure the customer never made.
+
+The general lesson: "the column is the only link" was true of the schema and false of the
+product. A second link was living in a JSON payload, and only looking for it found it.
 
 ---
 
@@ -576,6 +602,44 @@ belongs to.
 Worth deciding there, not here: whether revoking such a share should be possible at all while
 the message it belongs to still exists.
 
+### D12 — The list carries a capped audience preview, on owned rows only. **Settled.**
+
+A row needs to show who has the file. Without it a client renders the list and then calls
+`GET /documents/{id}/shares` once per row — twenty calls for one screen — so the preview is
+built server-side, in **one query per page** keyed on the page's ids.
+
+Shape: `sharedWith: { orgs: [{ id, name }], total } | null`, nested rather than two flat
+fields so the preview and its count cannot be read apart — a client that has one without the
+other renders "+undefined".
+
+Five calls, each of which someone will otherwise re-litigate:
+
+| Question | Answer | Why |
+| -------- | ------ | --- |
+| How many? | **3**, `SHARE_PREVIEW_LIMIT` | Three chips fit a row at phone width; `total` carries the rest. Raising it later is additive, lowering it is a client-visible break. |
+| Scoped to the project in project mode? | **Yes** | A file on two projects would otherwise show project B's vendor on project A's screen. That reads as a leak to whoever is looking at it, even though it is not one. |
+| Same org on several projects? | **One slot, counted once** | The row names companies, not grants. `total` is a distinct-org count. |
+| On a `received` row? | **`null`** | Who else holds someone else's file is not this org's to enumerate — the same answer endpoint 10 gives a non-owner by 404ing. `null`, not `[]`: an empty array claims nobody has it. An owned file nobody has yet is `{ orgs: [], total: 0 }`. |
+| Self-shares? | **Excluded**, as in endpoint 10 | Placing a file on your own project grants it to yourself; listing that puts the viewer's own name in every chip row. |
+
+It does not replace endpoint 10, which stays the full, uncapped list carrying the project,
+the note and the `shareId` a revoke needs — none of which belong in a label.
+
+**List only, not the download route.** `GET /documents/{id}` exists to mint a presigned URL;
+there is no detail screen behind it, so a preview there would be a query per download for a
+field nothing renders. It is left off the schema rather than returned as `null`, because on a
+list `null` already means "someone else's file, not yours to ask about" — reusing it for "we
+did not look" would make the field mean two different things.
+
+**Implementation note.** The query groups by `(document_id, shared_with_org_id)` and windows
+over the *grouped* result, so `count(*) over (partition by document_id)` counts distinct orgs
+rather than share rows. Built with the query builder — a `.as('ranked')` subquery with the two
+windows as `sql` fragments, filtered on `rn` one level up because a window cannot appear in
+`WHERE`. It was first written as raw SQL through the `db.query` escape hatch; the builder
+version is a few lines longer but keeps the column references typed, so a rename in
+`src/db/schema/` breaks the build here instead of at runtime. No new index:
+`idx_document_shares_document` already covers the `document_id in (…)` lookup.
+
 ---
 
 ## 9. Implementation checklist
@@ -583,28 +647,31 @@ the message it belongs to still exists.
 Work top to bottom. Phase 1 is one migration and stops; Phase 2 is the code. Nothing in
 Phase 2 compiles until step 3 lands, so the order is not optional.
 
-**Progress:** 1–3, 6–10, 11a and 12a done; step 4 reviewed but not committed. **The branch
-typechecks clean.** Everything the schema change broke is repaired, and the customer and
-vendor project file rooms already read from `document_shares`.
+**Progress: built, migrated and merged.** Steps 1–28 are done, except those marked ⊘ (the
+platform endpoints, deferred to v2 by D7). The migration is applied — `document_shares` holds
+live rows and `documents.project_id` is gone. Steps 29–31 are the post-merge pass and are left
+unticked here: they are checks against a running server, not work in this repo.
 
 **The checklist order was wrong from 11 onward.** Steps 11 and 12 each split in two: the
 half that only had to survive the schema change is done, but the half that adds new
 endpoints cannot be written before the Zod schemas of step 13 exist, because every response
-type is a `z.infer<>` of them (CLAUDE.md §14). Real order from here: **13 → 14 → 11b → 12b
-→ 15**.
+type is a `z.infer<>` of them (CLAUDE.md §14). The order actually followed was **13 → 14 →
+11b → 12b → 15**.
 
-### Phase 1 — schema, generated but NOT applied
+### Phase 1 — schema (generated first, applied last — see §7.3)
 
 | #   | Step                                                                                                                                | Touches                                        | ☐   |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --- |
 | 1   | Add the `document_shares` table exactly as §3 defines it — the composite to `uq_documents_id_org`, 2 plain FKs, 1 unique, 3 indexes. It lives **below `documents` in the same file**: it needs `documents`, `projects`, `organizations`, `memberships` and `portalType`, all of which that file already imports, and the barrel re-exports it for free | `src/db/schema/documents.ts`                   | ☑   |
 | 2   | Remove `projectId`, `documents_project_fk`, `idx_documents_project`. **Keep `uq_documents_id_org`** — `bom_files`/`gerber_files`/`pnp_files` point composite FKs at it | `src/db/schema/documents.ts`                   | ☑   |
 | 3   | `npm run db:generate -- --name add-document-shares`                                                                                  | `migrations/`                                  | ☑   |
-| 4   | **Review the generated SQL**: one `CREATE TABLE`, one `DROP CONSTRAINT`, one `DROP COLUMN`, one `DROP INDEX`, and nothing else. Commit the `*.sql` and the `meta/` journal together | `migrations/*.sql` + `meta/`                   | ☐   |
+| 4   | **Review the generated SQL**: one `CREATE TABLE`, one `DROP CONSTRAINT`, one `DROP COLUMN`, one `DROP INDEX`, and nothing else. Commit the `*.sql` and the `meta/` journal together | `migrations/*.sql` + `meta/`                   | ☑   |
 
-> **Stop here. Do not run `npm run db:migrate`.** The database is shared; dropping
-> `documents.project_id` breaks every other branch and deployment on contact (§7.3). It is
-> applied in Phase 3, once the API work is done.
+> **This is why the migration was held back to Phase 3.** The database is shared; dropping
+> `documents.project_id` breaks every other branch and deployment on contact (§7.3), so it
+> was applied only once the API work was done. It landed as three files rather than one:
+> `0076` creates the table, `0077` backfills the existing links, `0078` drops the column —
+> the backfill §7 had ruled out, and then reinstated. See §7.1.
 
 ### Phase 2 — the access gate (before anything can write a share)
 
@@ -646,7 +713,7 @@ type is a `z.infer<>` of them (CLAUDE.md §14). Real order from here: **13 → 1
 | 11a | Service: `recordUpload` writes the document **and** its self-share; `listDocuments` covers all three modes of §4.1 — library, project room, and the cross-project inbox — the project branch gated | `documents.service.ts`         | ☑   |
 | 11b | Service: `shareDocument` / `revokeShare` / `listDocumentShares`, all behind `assertOwnedDocument`. Share returns the file’s whole audience, not just the new rows | `documents.service.ts`         | ☑   |
 | 12a | DTO: `toDocument` (library, project always null) + new `toSharedDocument` (project from the share). Pure, no I/O — CLAUDE.md §3            | `documents.dto.ts`             | ☑   |
-| 12b | DTO: `ownerOrg` + `source` on both mappers, plus `toShare`. `toSharedDocument` takes `viewerOrgId` — `source` is relative to who asks | `documents.dto.ts`             | ☑   |
+| 12b | DTO: `ownerOrg` on both mappers, plus `toShare`. **No per-row `source`** and no `viewerOrgId` argument — see the note below | `documents.dto.ts`             | ☑   |
 | 13  | Schemas: `source` enum (`owned \| received` only, D8) on the list query; `ownerOrg` on the document (no per-row `source`); request + response for endpoints 8–10, `.openapi()`-tagged | `documents.schema.ts`          | ☑   |
 | 14  | ~~Types in `documents.types.ts`~~ — **folded into 13**: this feature has no such file, its response types are already `z.infer<>` beside the schemas | `documents.schema.ts`          | ☑   |
 
@@ -662,9 +729,12 @@ type is a `z.infer<>` of them (CLAUDE.md §14). Real order from here: **13 → 1
 > nothing wants a mixed list, and building it means a `UNION` of two differently-shaped
 > queries paged as one. `owned` and `received` stay single predicates.
 >
-> _`source` is not stored._ Whether a row is the viewer's own is `ownerOrgId ===
-> viewerOrgId`, derived in the DTO — so the repository never has to know who is asking in
-> order to shape a row.
+> _`source` is a query parameter only, and appears on no row._ It was to have been derived
+> per row in the DTO (`ownerOrgId === viewerOrgId`), which is why step 12b once passed the
+> DTO a `viewerOrgId`. D8 removed the need: a list is never mixed, so the tab that asked
+> already knows which kind it holds, and a per-row copy would only restate the query back to
+> the caller. The repository never learns who is asking in order to shape a row, and the DTO
+> takes no viewer — `ownerOrg` alone carries everything the second tab needs to label a file.
 
 > **Step 11a note — what the upload path does now.** `recordUpload` runs the gate *before*
 > the insert, so an upload naming a project the caller cannot reach fails without leaving an
@@ -717,7 +787,7 @@ branches and deployments pointing at this database lose `documents.project_id` (
 
 | #   | Step                                                                                                                                                                                   | Touches | ☐   |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --- |
-| 28  | `npm run db:migrate`                                                                                                                                                                     | —       | ☐   |
+| 28  | `npm run db:migrate` — **applied.** Verified against the database, not the journal (`db:migrate` reports success while skipping): `document_shares` exists and carries live rows, `documents.project_id` is gone | —       | ☑   |
 | 29  | `/docs.json`: **pre-verified at step 22** by building the document directly — six paths, plus `DocumentShare`/`DocumentShareList` components. Re-confirm on the running server | —       | ☐   |
 | 30  | Manual pass: customer self-share → vendor sees it; vendor share → customer sees it; **vendor B sees neither**; `source=received` with no `projectId`; KYC still lists with no share row | —       | ☐   |
 | 31  | Redeploy anything else running against this database before handing the branch over                                                                                                      | —       | ☐   |
@@ -775,3 +845,33 @@ which gets it right.
 
 The general lesson: when a resource is addressed by its own id rather than by its parent's,
 the scoping that the parent's path enforced has to be re-established deliberately.
+
+---
+
+## 10. Follow-up: the audience preview (D12)
+
+Built after the branch merged, on `feat/document-share-preview`. No schema change, no
+migration — one query, one response field.
+
+| #   | Step                                                                                                                                                 | Touches                     | ☐   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- | --- |
+| 32  | `sharedWith` on the document shape, nullable, with its own `orgs`/`total` object. `DocumentSharedWith` exported for the mappers                        | `documents.schema.ts`       | ☑   |
+| 33  | `listSharePreviews` + `SHARE_PREVIEW_LIMIT = 3`: a `.as('ranked')` subquery with both windows as `sql` fragments, one query per page, keyed on the page's ids | `documents.repository.ts`   | ☑   |
+| 34  | `sharedWithFor` builds the `Map` once per page; `listDocuments` passes it on the owned paths and withholds it on `received`. `getDocument` is untouched — the download route carries no preview | `documents.service.ts`      | ☑   |
+| 35  | `toDocumentBase` (no preview) under `toDocument` (list) and `toDocumentDetail` (download), so the download paths cannot pick the field up by accident | `documents.dto.ts`          | ☑   |
+| 36  | List and detail descriptions: the cap, the project scoping, and why `null` ≠ `[]`                                                                     | `documents.docs.ts`         | ☑   |
+| 37  | `npm run typecheck` + `npm run build` clean; `prettier --write` on the five touched files                                                             | —                           | ☑   |
+| 38  | Live read-only pass: totals matched a distinct-org count per row, ordering, received rows null, detail consistent with the row                        | —                           | ☑   |
+| 39  | Seeded pass inside a rolled-back transaction — the cap, the ordering, the dedupe and the self-share exclusion, none of which the live data exercises  | —                           | ☑   |
+
+**What the seeded pass caught that the live data could not.** The database holds one outward
+grant in total, so every assertion about *more than one* audience — the cap, "newest first",
+one-slot-per-org — passed vacuously against real rows. Seeding four audiences on one project,
+the same org again on a second, and a self-share alongside them is what actually exercised the
+`GROUP BY` and the `row_number()`. Same lesson as the C2 read paths: the zero case exercises
+none of the logic the feature exists for.
+
+**And one thing it proved about the feature rather than the code.** A file appears in your own
+project room only through your own self-share, so the preview is only ever asked for on rows
+that already have one. A project the owner has not self-shared onto returns nothing at all —
+not a row with an empty audience.
