@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import {
@@ -126,6 +126,22 @@ const sharedDocumentSelection = {
   sharedAt: documentShares.createdAt,
 };
 
+/**
+ * How many audience orgs a list row carries. Three fits the chip row a client renders at
+ * phone width, and `total` covers whatever is past it — so raising this later is additive,
+ * while lowering it is a visible break. Named because the number appears in the query, in the
+ * response contract and in the docs, and they must not drift.
+ */
+export const SHARE_PREVIEW_LIMIT = 3;
+
+/** One audience org on one document, with that document's whole audience count beside it. */
+export type SharePreviewRow = {
+  documentId: string;
+  orgId: string;
+  orgName: string;
+  total: number;
+};
+
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally, not as wildcards
  *  (`\` is Postgres's default ILIKE escape char). Same helper the org/vendor lists use. */
 const likePattern = (term: string): string =>
@@ -179,6 +195,85 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .where(scope),
     ]);
     return { rows, total };
+  },
+
+  /**
+   * Who the given owned documents are currently shared with, capped at `SHARE_PREVIEW_LIMIT`
+   * per document — the whole page in ONE query, not one per row.
+   *
+   * Takes the page's ids rather than re-running the list's filters: the caller already has
+   * the rows, and keying on ids means this cannot disagree with the page it decorates.
+   *
+   * `sharedByOrgId` is the owner, which on an owned list is the caller — `document_shares_document_fk`
+   * pairs a document with its owning org, so the sharer of a file can only ever be its owner.
+   * A document with no grants simply has no rows here; the caller supplies the empty preview.
+   *
+   * Three things about the shape are worth stating, because none of them is obvious from the
+   * builder calls:
+   *
+   * - Grouping by (document, audience org) collapses an org holding the same file on several
+   *   projects into ONE entry — the preview names companies, not grants. `max(createdAt)` is
+   *   then that org's most recent grant, which is what orders it.
+   * - The window functions are evaluated AFTER the grouping, so `count(*) over (partition by
+   *   document_id)` counts distinct ORGS rather than share rows. That is the "+4" the client
+   *   renders.
+   * - `row_number()` must be filtered one level up: a window cannot appear in `WHERE`. Hence
+   *   the subquery, and hence the explicit `orderBy` on it — the outer select has no ordering
+   *   of its own, and "newest first" is a promise the response makes.
+   *
+   * Self-shares are dropped exactly as `listSharesForDocument` drops them: placing a file on
+   * your own project grants it to yourself, and showing that would put the viewer's own name
+   * in every row. `projectId` scopes the preview in project mode, so a file shared on two
+   * projects does not show project B's vendor on project A's screen.
+   */
+  listSharePreviews: async (opts: {
+    sharedByOrgId: string;
+    documentIds: string[];
+    projectId?: string;
+  }): Promise<SharePreviewRow[]> => {
+    if (opts.documentIds.length === 0) return [];
+
+    const ranked = db.orm
+      .select({
+        documentId: documentShares.documentId,
+        orgId: documentShares.sharedWithOrgId,
+        // Aggregated rather than grouped on: the name is functionally dependent on the org
+        // id, and `max()` is the cheapest way to say so without widening the GROUP BY.
+        orgName: sql<string>`max(${organizations.name})`.as('orgName'),
+        total: sql<number>`count(*) over (partition by ${documentShares.documentId})`.as(
+          'total',
+        ),
+        // `max(id::text)` only has to break ties stably; Postgres has no `max(uuid)`.
+        rn: sql<number>`row_number() over (
+          partition by ${documentShares.documentId}
+          order by max(${documentShares.createdAt}) desc, max(${documentShares.id}::text) desc
+        )`.as('rn'),
+      })
+      .from(documentShares)
+      .innerJoin(organizations, eq(organizations.id, documentShares.sharedWithOrgId))
+      .where(
+        and(
+          eq(documentShares.sharedByOrgId, opts.sharedByOrgId),
+          ne(documentShares.sharedWithOrgId, opts.sharedByOrgId),
+          inArray(documentShares.documentId, opts.documentIds),
+          opts.projectId ? eq(documentShares.projectId, opts.projectId) : undefined,
+        ),
+      )
+      .groupBy(documentShares.documentId, documentShares.sharedWithOrgId)
+      .as('ranked');
+
+    return db.orm
+      .select({
+        documentId: ranked.documentId,
+        orgId: ranked.orgId,
+        orgName: ranked.orgName,
+        // `count()` comes back as a bigint, which the driver hands over as a string — the
+        // cast is what keeps `total` a number rather than a silent `"7"`.
+        total: sql<number>`${ranked.total}::int`,
+      })
+      .from(ranked)
+      .where(lte(ranked.rn, SHARE_PREVIEW_LIMIT))
+      .orderBy(ranked.documentId, ranked.rn);
   },
 
   /** One document the org OWNS, scoped to its face, with the uploader's name for the

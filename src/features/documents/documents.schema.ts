@@ -46,12 +46,28 @@ export const listDocumentsQuerySchema = z.object({
 
 export type ListDocumentsQuery = z.infer<typeof listDocumentsQuerySchema>;
 
+/**
+ * Who this org has put the file in front of, as a row-sized preview: the most recently
+ * granted audience orgs, capped, plus `total` so a client can render "+4 more" without
+ * having to wonder whether the list was cut short. One org appears once however many
+ * projects it holds the file on — the chip row names companies, not grants.
+ *
+ * The authoritative list stays `GET /documents/{id}/shares`: it carries the project, the
+ * note and the share id a revoke needs, none of which belong in a label.
+ */
+const sharedWithSchema = z.object({
+  orgs: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  total: z.number().int(),
+});
+
+export type DocumentSharedWith = z.infer<typeof sharedWithSchema>;
+
 // The stored facts about one document. `filekey` is exposed because the batch delete on the
 // generic upload route is keyed by it; the bytes themselves are only ever reachable through
 // a presigned URL, never this key. `project` and `uploadedByMembership` are resolved to
 // `{ id, name }` so the client can render a label without a second lookup — both nullable
 // (a document may be org-level with no project, and its uploader's membership may be gone).
-const documentShape = {
+const documentBaseShape = {
   id: z.string().uuid(),
   project: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   kind: z.string().nullable(),
@@ -74,13 +90,33 @@ const documentShape = {
   updatedAt: z.string().datetime(),
 };
 
+/**
+ * A LIST row: the base plus its audience preview.
+ *
+ * `sharedWith` is present only on a file this org OWNS, and **null on a file shared IN** —
+ * who else holds someone else's document is not this org's to enumerate, which is the same
+ * answer `GET /documents/{id}/shares` gives by 404ing for a non-owner. Null rather than `[]`
+ * because an empty array is a claim ("nobody has it") and this is a refusal to answer.
+ */
+const documentShape = {
+  ...documentBaseShape,
+  sharedWith: sharedWithSchema.nullable(),
+};
+
 export const documentSchema = z.object(documentShape).openapi('Document');
 
 export type Document = z.infer<typeof documentSchema>;
 
-/** One document plus a short-lived download link, minted per request by the detail route. */
+/**
+ * One document plus a short-lived download link.
+ *
+ * Deliberately the BASE shape, without `sharedWith`: this route exists to mint a download URL
+ * — there is no detail screen behind it — so computing an audience preview here would be a
+ * query per download for a field nothing renders. Its absence is also honest, where a `null`
+ * would have to mean "we did not look" on the very rows where it means "not yours" in a list.
+ */
 export const documentDetailSchema = z
-  .object({ ...documentShape, downloadUrl: z.string().url() })
+  .object({ ...documentBaseShape, downloadUrl: z.string().url() })
   .openapi('DocumentDetail');
 
 export type DocumentDetail = z.infer<typeof documentDetailSchema>;
