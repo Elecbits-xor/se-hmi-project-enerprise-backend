@@ -26,9 +26,9 @@ export const orgMemberSchema = z
 
 export type OrgMember = z.infer<typeof orgMemberSchema>;
 
-/** Rename a member's role. The name is a label only, so this changes nothing about their
- *  access — that is `PUT .../access`. `owner` is rejected: it is reachable only through the
- *  make-owner action, and the last-owner guard is enforced server-side. */
+/** Change a member's role to `admin`, `member` or a custom label. The name is a label only,
+ *  so this changes nothing about their access — that is `PUT .../access`. `owner` is rejected:
+ *  it is reachable only through the make-owner (transfer) action. */
 export const updateMemberRoleSchema = z
   .object({ role: roleNameSchema })
   .strict()

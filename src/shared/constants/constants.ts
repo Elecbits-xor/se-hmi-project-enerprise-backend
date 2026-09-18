@@ -17,29 +17,39 @@ export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly Port
 export type OrgFace = (typeof ORG_FACES)[number];
 
 /**
- * Membership roles are now FREE TEXT — a label an owner types (`Procurement Lead`), not a
- * capability. Access comes from permission groups and inline grants, never from this string.
+ * Membership roles are FREE TEXT — a label (`Procurement Lead`, `Buyer`), not a capability.
+ * Access comes from permission groups and inline grants, never from this string.
  *
- * `owner` is the sole exception and stays reserved: it is the one role the system reads, and
- * it is reachable only through the make-owner action, never by typing a role name. That is
- * what stops "rename yourself to owner" being a privilege escalation.
+ * Three names are built in: `owner`, `admin` and `member`. They are always stored lower-case
+ * (the `memberships_role_chk` constraint enforces it), so `Admin` typed in the UI is saved as
+ * `admin`. Anything else is kept as typed.
+ *
+ * `owner` is the only role the system reads: owners bypass every permission check, and there
+ * is exactly one per org face (`memberships_one_owner_uq`). It is reachable only through the
+ * make-owner (ownership transfer) action, never by typing a role name. That is what stops
+ * "rename yourself to owner" being a privilege escalation. `admin`, `member` and custom roles
+ * carry no access of their own.
  */
 export const OWNER_ROLE = 'owner';
+export const ADMIN_ROLE = 'admin';
+export const MEMBER_ROLE = 'member';
+
+/** The built-in role names, in their canonical (stored) spelling. */
+export const BUILT_IN_ROLES = [OWNER_ROLE, ADMIN_ROLE, MEMBER_ROLE] as const;
 
 /** A role name. Kept as a named alias so the intent reads at call sites (not just `string`). */
 export type RoleName = string;
 
-export const DEFAULT_ROLE_NAME = 'Member';
-
 /**
- * The value `memberships.role` defaults to at the DB level, and what every row written before
- * the permission model carries. Kept lower-case and separate from `DEFAULT_ROLE_NAME` because
- * it must keep matching migration 0090's `SET DEFAULT 'member'` — changing it here without a
- * migration would silently drift the schema.
+ * The role a member gets when none is named — also `memberships.role`'s DB default, so it must
+ * keep matching the migrations' `SET DEFAULT 'member'`.
  */
-export const LEGACY_DEFAULT_ROLE = 'member';
+export const DEFAULT_ROLE_NAME = MEMBER_ROLE;
 
-// Bounds for a typed role name; the same rule the `memberships.role` length check enforces.
+/** What a former owner becomes when ownership is transferred to someone else. */
+export const FORMER_OWNER_ROLE = ADMIN_ROLE;
+
+// Bounds for a typed role name; the same rule the `memberships.role` check enforces.
 export const ROLE_NAME_MIN_LENGTH = 1;
 export const ROLE_NAME_MAX_LENGTH = 50;
 
@@ -47,6 +57,16 @@ export const ROLE_NAME_MAX_LENGTH = 50;
  *  `OWNER` and `owner` are all refused as typed role names. */
 export const isOwnerRole = (name: string): boolean =>
   name.trim().toLowerCase() === OWNER_ROLE;
+
+/**
+ * Canonical spelling of a role name: trimmed, inner whitespace collapsed, and a built-in name
+ * (any case) lower-cased. Custom names keep the casing the owner typed.
+ */
+export const normaliseRoleName = (name: string): RoleName => {
+  const collapsed = name.trim().replace(/\s+/g, ' ');
+  const lower = collapsed.toLowerCase();
+  return (BUILT_IN_ROLES as readonly string[]).includes(lower) ? lower : collapsed;
+};
 
 /**
  * The permission rollout modes, in the order they are adopted. See `env.permissionsMode`

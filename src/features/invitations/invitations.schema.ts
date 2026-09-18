@@ -1,4 +1,8 @@
-import { INVITATION_STATUSES, PORTAL_TYPES } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_ROLE_NAME,
+  INVITATION_STATUSES,
+  PORTAL_TYPES,
+} from '../../shared/constants/constants.js';
 import {
   accessSelectionSchema,
   roleNameSchema,
@@ -19,7 +23,8 @@ import { z } from '../../shared/zod.js';
  */
 export const createInvitationSchema = accessSelectionSchema.extend({
   email: z.string().trim().toLowerCase().email(),
-  role: roleNameSchema,
+  // `member` when omitted — the same default `memberships.role` has.
+  role: roleNameSchema.default(DEFAULT_ROLE_NAME),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
 

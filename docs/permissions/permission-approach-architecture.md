@@ -136,12 +136,14 @@ If the owner picks no groups or permissions, the new member gets the portal's `S
 **Role name rules:**
 
 - Trim spaces and collapse repeated spaces. Length is 1 to 50 characters.
-- `owner` is reserved. Any case or spacing variant (`Owner`, ` OWNER `) is rejected in invitations and in custom role names.
-- A member becomes owner only through the dedicated "make owner" action, which stores exactly `owner`. The last-owner guard still applies.
+- Built-in names `owner`, `admin` and `member` are stored lower-case whatever case was typed (`Admin` → `admin`). Custom names keep their casing.
+- `owner` is reserved. Any case or spacing variant (`Owner`, ` OWNER `) is rejected in invitations and in role changes.
+- A member becomes owner only through the dedicated "make owner" action, which **transfers** ownership: it stores exactly `owner` on the target and demotes the current owner to `admin` with Standard Access.
+- There is **one owner per org face** (`memberships_one_owner_uq`, migration 0095). The owner cannot be renamed or removed until ownership is transferred.
 
 ### Owner role
 
-`owner` is the one reserved role name. **Owners skip the permission check completely**, so they can call every API without any groups or inline permissions.
+`owner` is the one reserved role name. **Owners skip the permission check completely**, so they can call every API without any groups or inline permissions. `admin`, `member` and custom roles get no special treatment: their access comes only from groups and permissions.
 
 ---
 
@@ -184,6 +186,15 @@ ALTER TABLE memberships ADD CONSTRAINT memberships_role_len_chk
 ALTER TABLE invitations ALTER COLUMN role TYPE text USING role::text;
 
 DROP TYPE role_type;
+
+-- Migration 0095: built-in names lower-case, one owner per org face.
+-- (Replaces memberships_role_len_chk; existing duplicate owners are demoted to admin first.)
+ALTER TABLE memberships ADD CONSTRAINT memberships_role_chk CHECK (
+  char_length(role) BETWEEN 1 AND 50
+  AND role = btrim(role)
+  AND (lower(role) NOT IN ('owner', 'admin', 'member') OR role IN ('owner', 'admin', 'member'))
+);
+CREATE UNIQUE INDEX memberships_one_owner_uq ON memberships (org_id, portal_type) WHERE role = 'owner';
 ```
 
 ### `invitations` (existing, updated)

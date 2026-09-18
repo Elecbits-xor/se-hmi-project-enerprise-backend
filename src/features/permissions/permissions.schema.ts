@@ -3,6 +3,7 @@ import {
   ROLE_NAME_MAX_LENGTH,
   ROLE_NAME_MIN_LENGTH,
   isOwnerRole,
+  normaliseRoleName,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
@@ -15,18 +16,17 @@ import { z } from '../../shared/zod.js';
  */
 
 /**
- * A role name an owner may type. The one rule is that it may not be `owner`: that role is
- * reachable only through the make-owner action, so accepting it here would turn "rename
- * yourself" into a privilege escalation. Case-insensitive, because `Owner` would escalate
- * just as well as `owner`.
+ * A role name an owner may type: `admin`, `member`, or any custom label (`Buyer`). The one rule
+ * is that it may not be `owner`: that role is reachable only through the make-owner action, so
+ * accepting it here would turn "rename yourself" into a privilege escalation. Case-insensitive,
+ * because `Owner` would escalate just as well as `owner`.
  *
- * Trimmed and space-collapsed before the length check so ` Buyer ` and `Buyer  Lead` can't
- * smuggle in a name the DB's own length constraint would then reject.
+ * Normalised first (trimmed, spaces collapsed, built-in names lower-cased) so ` Buyer ` can't
+ * smuggle in a name the DB's role check would then reject, and `Admin` is stored as `admin`.
  */
 export const roleNameSchema = z
   .string()
-  .trim()
-  .transform((name) => name.replace(/\s+/g, ' '))
+  .transform(normaliseRoleName)
   .refine((name) => name.length >= ROLE_NAME_MIN_LENGTH, {
     message: 'Role name is required',
   })
@@ -34,7 +34,7 @@ export const roleNameSchema = z
     message: `Role name must be at most ${ROLE_NAME_MAX_LENGTH} characters`,
   })
   .refine((name) => !isOwnerRole(name), {
-    message: 'The owner role cannot be assigned by name',
+    message: 'The owner role cannot be assigned by name; transfer ownership instead',
   });
 
 /** The access ids an owner picks — group ids plus the inline permissions they add on top. */

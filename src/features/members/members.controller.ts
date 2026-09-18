@@ -51,7 +51,7 @@ export const membersController = {
       membershipId,
     );
     // Ownership is the one grant that bypasses every permission check, so who handed it to whom
-    // is worth a durable line of its own.
+    // is worth a durable line of its own. The caller was the owner and is now `admin`.
     req.log.info(
       {
         orgId: req.membership.orgId,
@@ -59,7 +59,7 @@ export const membersController = {
         byMembershipId: req.membership.membershipId,
         membershipId,
       },
-      'member made owner',
+      'ownership transferred',
     );
     res.json(member);
   },

@@ -37,6 +37,10 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
       path: `${base}/{membershipId}`,
       tags,
       summary: "Change a member's role (owner only)",
+      description:
+        'Sets the role to `admin`, `member` or any custom label (`Buyer`). Built-in names are ' +
+        'stored lower-case. The role is a label only — it grants no access. `owner` is refused; ' +
+        'use the transfer endpoint.',
       security: [{ bearerAuth: [] }],
       request: { params: memberParam, body: jsonBody(updateMemberRoleSchema) },
       responses: {
@@ -45,7 +49,7 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
         401: errorResponse('Not authenticated'),
         403: errorResponse('Not the org owner'),
         404: errorResponse('Member not found'),
-        409: errorResponse('Cannot demote the last owner'),
+        409: errorResponse('The member is the owner; transfer ownership first'),
         default: errorResponse('Unexpected error'),
       },
     });
@@ -54,10 +58,12 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
       method: 'post',
       path: `${base}/{membershipId}/owner`,
       tags,
-      summary: 'Make a member an owner (owner only)',
+      summary: 'Transfer ownership to a member (owner only)',
       description:
-        'The only way to grant the owner role — PATCH refuses it by name. Clears the stored ' +
-        'groups and permissions of the member, since an owner is not permission-resolved. Idempotent.',
+        'The only way to grant the owner role — PATCH refuses it by name. There is one owner per ' +
+        'org face, so the current owner becomes `admin` with Standard Access. Clears the stored ' +
+        'groups and permissions of the new owner, since an owner is not permission-resolved. ' +
+        'Idempotent.',
       security: [{ bearerAuth: [] }],
       request: { params: memberParam },
       responses: {
@@ -66,6 +72,7 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
         401: errorResponse('Not authenticated'),
         403: errorResponse('Not the org owner'),
         404: errorResponse('Member not found'),
+        500: errorResponse('The Standard Access group is missing (seeding failure)'),
         default: errorResponse('Unexpected error'),
       },
     });
@@ -83,7 +90,7 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
         401: errorResponse('Not authenticated'),
         403: errorResponse('Not the org owner'),
         404: errorResponse('Member not found'),
-        409: errorResponse('Cannot remove the last owner'),
+        409: errorResponse('The member is the owner; transfer ownership first'),
         default: errorResponse('Unexpected error'),
       },
     });
