@@ -4,7 +4,6 @@ import { createIdentityRepository } from '../features/auth/identity.repository.j
 import { createOrganizationsRepository } from '../features/organizations/organizations.repository.js';
 import { createPermissionsRepository } from '../features/permissions/permissions.repository.js';
 import { portalOf } from './portal.js';
-import { env } from '../config/env.js';
 import { isOwnerRole } from '../shared/constants/constants.js';
 import type { PermissionKey } from '../shared/constants/permissions.js';
 import { isUuid } from '../shared/helpers/helpers.js';
@@ -73,16 +72,8 @@ export const requireOwner: RequestHandler = (req, _res, next) => {
 };
 
 /**
- * Permission gate. Allows the request when the caller's effective set contains `key`.
- *
- * Behaviour follows `PERMISSIONS_MODE`, which is what makes this deployable before the data
- * is ready:
- *  - `off`     — no resolution, no check. Only `legacyOwnerOnly` routes still refuse
- *                non-owners, so authorization is exactly what it was before this middleware.
- *  - `shadow`  — resolve and evaluate, log what WOULD be denied, then allow. This is how we
- *                learn whether the route-to-permission map and the backfill agree with how
- *                the product is actually used, without locking anyone out to find out.
- *  - `enforce` — a missing permission is a 403.
+ * Permission gate. Allows the request when the caller's effective set contains `key`, and
+ * otherwise answers 403. Always enforced — there is no rollout switch.
  *
  * The resolved set is memoised on the request (`req.permissions`), so a route carrying several
  * gates, or a controller that re-reads them, costs one recursive query rather than one per
@@ -90,14 +81,13 @@ export const requireOwner: RequestHandler = (req, _res, next) => {
  * nothing" — they must not be conflated, or an owner (who resolves to nothing because the
  * check is skipped) would look like a cache miss on every gate.
  *
- * `legacyOwnerOnly` marks a route that was `requireOwner` before permissions existed. Until
- * the mode reaches `enforce`, such a route keeps its owner gate: `off` and `shadow` must not
- * change who gets through, and without this a non-owner would reach every formerly owner-only
- * route the moment the key replaced the gate. In `enforce` the permission alone decides, which
- * is what lets an owner delegate those actions at all.
+ * `legacyOwnerOnly` has no effect at runtime: the permission alone decides, which is what lets
+ * an owner delegate these actions at all. It marks a route that was `requireOwner` before
+ * permissions existed, so `validate:permissions` can check `standard-access` doesn't grant its
+ * key by default.
  */
 export const checkPermission =
-  (key: PermissionKey, options: { legacyOwnerOnly?: boolean } = {}): RequestHandler =>
+  (key: PermissionKey, _options: { legacyOwnerOnly?: boolean } = {}): RequestHandler =>
   async (req, _res, next) => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
@@ -105,27 +95,23 @@ export const checkPermission =
     // whose answer is ignored.
     if (req.membership.isOwner) return next();
 
-    const mode = env.permissionsMode;
-    if (options.legacyOwnerOnly && mode !== 'enforce') {
-      if (mode === 'shadow') {
-        // Still worth the shadow log: it shows whether the grant would have let them in once
-        // the owner gate lifts, which is exactly what reviewing shadow is for.
-        await resolveInto(req);
-        if (!req.permissions?.has(key)) logShadowDenial(req, key);
-      }
-      throw createError(403, 'Only an owner can do this');
-    }
-
-    if (mode === 'off') return next();
-
     await resolveInto(req);
     if (req.permissions?.has(key)) return next();
 
-    if (mode === 'shadow') {
-      logShadowDenial(req, key);
-      return next();
-    }
-
+    // warn, not error: a denial is a normal 4xx, but the key and member make a wrong route
+    // map distinguishable from a member who genuinely lacks access.
+    req.log.warn(
+      {
+        requiredPermission: key,
+        membershipId: req.membership.membershipId,
+        orgId: req.membership.orgId,
+        portalType: req.membership.portalType,
+        role: req.membership.role,
+        method: req.method,
+        path: req.originalUrl,
+      },
+      'permission check denied',
+    );
     throw createError(403, 'You do not have permission for this action');
   };
 
@@ -139,26 +125,6 @@ const resolveInto = async (req: Request): Promise<void> => {
   const { membershipId, portalType } = req.membership;
   req.permissions = new Set(
     await createPermissionsRepository(req.db).resolveKeys(membershipId, portalType),
-  );
-};
-
-/**
- * Only would-be denials are logged: an allow is the normal case and would bury them. Enough
- * context to answer "which route, which key, which member" — the whole point of shadow is
- * telling a wrong route map apart from a member who genuinely lacks access.
- */
-const logShadowDenial = (req: Request, key: string): void => {
-  req.log.warn(
-    {
-      requiredPermission: key,
-      membershipId: req.membership?.membershipId,
-      orgId: req.membership?.orgId,
-      portalType: req.membership?.portalType,
-      role: req.membership?.role,
-      method: req.method,
-      path: req.originalUrl,
-    },
-    'permission check would deny (shadow mode)',
   );
 };
 

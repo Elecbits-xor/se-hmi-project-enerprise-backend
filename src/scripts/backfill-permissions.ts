@@ -13,10 +13,10 @@ import {
  *
  * Before this model, a `member` or `admin` could do everything except the owner-only routes.
  * The seeded `standard-access` group is exactly that set (checked by
- * `npm run validate:permissions`), so granting it keeps today's access unchanged — which is what
- * lets `PERMISSIONS_MODE` move to `shadow` and show no denials for these users.
+ * `npm run validate:permissions`), so granting it keeps today's access unchanged under the
+ * always-on permission checks.
  *
- * Run AFTER `db:seed-permissions` (the group must exist) and BEFORE moving to `shadow`.
+ * Run AFTER `db:seed-permissions` (the group must exist).
  *
  * Idempotent and conservative: only memberships holding NO groups and NO inline permissions are
  * touched. Anyone an owner has already given access through the editor, or who joined through an

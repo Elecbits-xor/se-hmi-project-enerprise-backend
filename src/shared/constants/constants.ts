@@ -68,16 +68,6 @@ export const normaliseRoleName = (name: string): RoleName => {
   return (BUILT_IN_ROLES as readonly string[]).includes(lower) ? lower : collapsed;
 };
 
-/**
- * The permission rollout modes, in the order they are adopted. See `env.permissionsMode`
- * and `middleware/authorize.ts`.
- */
-export const PERMISSIONS_MODES = ['off', 'shadow', 'enforce'] as const;
-export type PermissionsMode = (typeof PERMISSIONS_MODES)[number];
-
-export const isPermissionsMode = (value: string): value is PermissionsMode =>
-  (PERMISSIONS_MODES as readonly string[]).includes(value);
-
 /** The system group every new member falls back to when no access was chosen for them. */
 export const STANDARD_ACCESS_GROUP_KEY = 'standard-access';
 
