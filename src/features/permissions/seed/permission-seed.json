@@ -1303,6 +1303,198 @@
       "action": "lookup",
       "portalType": "vendor",
       "description": "Search the manufacturer part-number catalogue."
+    },
+    {
+      "id": "perm_customer_iqc_setting_view",
+      "key": "iqc-setting:view",
+      "resource": "iqc-setting",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View IQC settings."
+    },
+    {
+      "id": "perm_customer_iqc_setting_update",
+      "key": "iqc-setting:update",
+      "resource": "iqc-setting",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit IQC settings."
+    },
+    {
+      "id": "perm_customer_iqc_aql_plan_view",
+      "key": "iqc-aql-plan:view",
+      "resource": "iqc-aql-plan",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View IQC AQL plans."
+    },
+    {
+      "id": "perm_customer_iqc_aql_plan_create",
+      "key": "iqc-aql-plan:create",
+      "resource": "iqc-aql-plan",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create IQC AQL plans."
+    },
+    {
+      "id": "perm_customer_iqc_aql_plan_update",
+      "key": "iqc-aql-plan:update",
+      "resource": "iqc-aql-plan",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit IQC AQL plans."
+    },
+    {
+      "id": "perm_customer_iqc_aql_plan_delete",
+      "key": "iqc-aql-plan:delete",
+      "resource": "iqc-aql-plan",
+      "action": "delete",
+      "portalType": "customer",
+      "description": "Delete IQC AQL plans."
+    },
+    {
+      "id": "perm_customer_iqc_checklist_view",
+      "key": "iqc-checklist:view",
+      "resource": "iqc-checklist",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View IQC checklists."
+    },
+    {
+      "id": "perm_customer_iqc_checklist_create",
+      "key": "iqc-checklist:create",
+      "resource": "iqc-checklist",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create IQC checklists."
+    },
+    {
+      "id": "perm_customer_iqc_checklist_update",
+      "key": "iqc-checklist:update",
+      "resource": "iqc-checklist",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit IQC checklists."
+    },
+    {
+      "id": "perm_customer_iqc_checklist_delete",
+      "key": "iqc-checklist:delete",
+      "resource": "iqc-checklist",
+      "action": "delete",
+      "portalType": "customer",
+      "description": "Delete IQC checklists."
+    },
+    {
+      "id": "perm_customer_iqc_checklist_publish",
+      "key": "iqc-checklist:publish",
+      "resource": "iqc-checklist",
+      "action": "publish",
+      "portalType": "customer",
+      "description": "Publish IQC checklists."
+    },
+    {
+      "id": "perm_customer_iqc_failure_reason_view",
+      "key": "iqc-failure-reason:view",
+      "resource": "iqc-failure-reason",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View IQC failure reasons."
+    },
+    {
+      "id": "perm_customer_iqc_failure_reason_create",
+      "key": "iqc-failure-reason:create",
+      "resource": "iqc-failure-reason",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create IQC failure reasons."
+    },
+    {
+      "id": "perm_customer_iqc_failure_reason_update",
+      "key": "iqc-failure-reason:update",
+      "resource": "iqc-failure-reason",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit IQC failure reasons."
+    },
+    {
+      "id": "perm_customer_iqc_failure_reason_delete",
+      "key": "iqc-failure-reason:delete",
+      "resource": "iqc-failure-reason",
+      "action": "delete",
+      "portalType": "customer",
+      "description": "Delete IQC failure reasons."
+    },
+    {
+      "id": "perm_customer_iqc_audit_log_view",
+      "key": "iqc-audit-log:view",
+      "resource": "iqc-audit-log",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View IQC audit logs."
+    },
+    {
+      "id": "perm_customer_iqc_task_view",
+      "key": "iqc-task:view",
+      "resource": "iqc-task",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_create",
+      "key": "iqc-task:create",
+      "resource": "iqc-task",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_assign",
+      "key": "iqc-task:assign",
+      "resource": "iqc-task",
+      "action": "assign",
+      "portalType": "customer",
+      "description": "Assign IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_start",
+      "key": "iqc-task:start",
+      "resource": "iqc-task",
+      "action": "start",
+      "portalType": "customer",
+      "description": "Start IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_submit",
+      "key": "iqc-task:submit",
+      "resource": "iqc-task",
+      "action": "submit",
+      "portalType": "customer",
+      "description": "Submit IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_approve",
+      "key": "iqc-task:approve",
+      "resource": "iqc-task",
+      "action": "approve",
+      "portalType": "customer",
+      "description": "Approve IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_reject",
+      "key": "iqc-task:reject",
+      "resource": "iqc-task",
+      "action": "reject",
+      "portalType": "customer",
+      "description": "Reject IQC tasks."
+    },
+    {
+      "id": "perm_customer_iqc_task_request_reinspection",
+      "key": "iqc-task:request-reinspection",
+      "resource": "iqc-task",
+      "action": "request-reinspection",
+      "portalType": "customer",
+      "description": "Request reinspection IQC tasks."
     }
   ],
   "permissionGroups": [
@@ -1953,6 +2145,62 @@
       "portalType": "vendor",
       "orgId": null,
       "description": "Everything a member could do before per-permission access existed: every capability except the ones that were owner-only. The default when an invitation names no access."
+    },
+    {
+      "id": "grp_customer_iqc",
+      "key": "customer-iqc",
+      "name": "Quality Control (IQC)",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Incoming quality control: settings, sampling plans, checklists, failure reasons and inspection tasks."
+    },
+    {
+      "id": "grp_customer_iqc_setting",
+      "key": "customer-iqc-setting",
+      "name": "Settings",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View and edit IQC settings."
+    },
+    {
+      "id": "grp_customer_iqc_aql_plan",
+      "key": "customer-iqc-aql-plan",
+      "name": "AQL Plans",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create, edit and delete IQC AQL plans."
+    },
+    {
+      "id": "grp_customer_iqc_checklist",
+      "key": "customer-iqc-checklist",
+      "name": "Checklists",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create, edit, delete and publish IQC checklists."
+    },
+    {
+      "id": "grp_customer_iqc_failure_reason",
+      "key": "customer-iqc-failure-reason",
+      "name": "Failure Reasons",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create, edit and delete IQC failure reasons."
+    },
+    {
+      "id": "grp_customer_iqc_audit_log",
+      "key": "customer-iqc-audit-log",
+      "name": "Audit Logs",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View IQC audit logs."
+    },
+    {
+      "id": "grp_customer_iqc_task",
+      "key": "customer-iqc-task",
+      "name": "Tasks",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create, assign, start, submit, approve, reject and request reinspection IQC tasks."
     }
   ],
   "permissionGroupChildren": [
@@ -2135,6 +2383,34 @@
     {
       "parentGroupId": "grp_vendor_customer_network",
       "childGroupId": "grp_vendor_incoming_invites"
+    },
+    {
+      "parentGroupId": "grp_customer_receiving",
+      "childGroupId": "grp_customer_iqc"
+    },
+    {
+      "parentGroupId": "grp_customer_iqc",
+      "childGroupId": "grp_customer_iqc_setting"
+    },
+    {
+      "parentGroupId": "grp_customer_iqc",
+      "childGroupId": "grp_customer_iqc_aql_plan"
+    },
+    {
+      "parentGroupId": "grp_customer_iqc",
+      "childGroupId": "grp_customer_iqc_checklist"
+    },
+    {
+      "parentGroupId": "grp_customer_iqc",
+      "childGroupId": "grp_customer_iqc_failure_reason"
+    },
+    {
+      "parentGroupId": "grp_customer_iqc",
+      "childGroupId": "grp_customer_iqc_audit_log"
+    },
+    {
+      "parentGroupId": "grp_customer_iqc",
+      "childGroupId": "grp_customer_iqc_task"
     }
   ],
   "permissionGroupPermissions": [
@@ -3281,6 +3557,198 @@
     {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_mpn_lookup"
+    },
+    {
+      "groupId": "grp_customer_iqc_setting",
+      "permissionId": "perm_customer_iqc_setting_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_setting_view"
+    },
+    {
+      "groupId": "grp_customer_iqc_setting",
+      "permissionId": "perm_customer_iqc_setting_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_setting_update"
+    },
+    {
+      "groupId": "grp_customer_iqc_aql_plan",
+      "permissionId": "perm_customer_iqc_aql_plan_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_aql_plan_view"
+    },
+    {
+      "groupId": "grp_customer_iqc_aql_plan",
+      "permissionId": "perm_customer_iqc_aql_plan_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_aql_plan_create"
+    },
+    {
+      "groupId": "grp_customer_iqc_aql_plan",
+      "permissionId": "perm_customer_iqc_aql_plan_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_aql_plan_update"
+    },
+    {
+      "groupId": "grp_customer_iqc_aql_plan",
+      "permissionId": "perm_customer_iqc_aql_plan_delete"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_aql_plan_delete"
+    },
+    {
+      "groupId": "grp_customer_iqc_checklist",
+      "permissionId": "perm_customer_iqc_checklist_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_checklist_view"
+    },
+    {
+      "groupId": "grp_customer_iqc_checklist",
+      "permissionId": "perm_customer_iqc_checklist_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_checklist_create"
+    },
+    {
+      "groupId": "grp_customer_iqc_checklist",
+      "permissionId": "perm_customer_iqc_checklist_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_checklist_update"
+    },
+    {
+      "groupId": "grp_customer_iqc_checklist",
+      "permissionId": "perm_customer_iqc_checklist_delete"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_checklist_delete"
+    },
+    {
+      "groupId": "grp_customer_iqc_checklist",
+      "permissionId": "perm_customer_iqc_checklist_publish"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_checklist_publish"
+    },
+    {
+      "groupId": "grp_customer_iqc_failure_reason",
+      "permissionId": "perm_customer_iqc_failure_reason_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_failure_reason_view"
+    },
+    {
+      "groupId": "grp_customer_iqc_failure_reason",
+      "permissionId": "perm_customer_iqc_failure_reason_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_failure_reason_create"
+    },
+    {
+      "groupId": "grp_customer_iqc_failure_reason",
+      "permissionId": "perm_customer_iqc_failure_reason_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_failure_reason_update"
+    },
+    {
+      "groupId": "grp_customer_iqc_failure_reason",
+      "permissionId": "perm_customer_iqc_failure_reason_delete"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_failure_reason_delete"
+    },
+    {
+      "groupId": "grp_customer_iqc_audit_log",
+      "permissionId": "perm_customer_iqc_audit_log_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_audit_log_view"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_create"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_assign"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_assign"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_start"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_start"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_submit"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_submit"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_approve"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_approve"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_reject"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_reject"
+    },
+    {
+      "groupId": "grp_customer_iqc_task",
+      "permissionId": "perm_customer_iqc_task_request_reinspection"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_iqc_task_request_reinspection"
     }
   ],
   "permissionDependencies": [
@@ -3691,6 +4159,78 @@
     {
       "permissionId": "perm_vendor_incoming_invite_decline",
       "dependsOnPermissionId": "perm_vendor_incoming_invite_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_setting_update",
+      "dependsOnPermissionId": "perm_customer_iqc_setting_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_aql_plan_create",
+      "dependsOnPermissionId": "perm_customer_iqc_aql_plan_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_aql_plan_update",
+      "dependsOnPermissionId": "perm_customer_iqc_aql_plan_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_aql_plan_delete",
+      "dependsOnPermissionId": "perm_customer_iqc_aql_plan_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_checklist_create",
+      "dependsOnPermissionId": "perm_customer_iqc_checklist_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_checklist_update",
+      "dependsOnPermissionId": "perm_customer_iqc_checklist_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_checklist_delete",
+      "dependsOnPermissionId": "perm_customer_iqc_checklist_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_checklist_publish",
+      "dependsOnPermissionId": "perm_customer_iqc_checklist_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_failure_reason_create",
+      "dependsOnPermissionId": "perm_customer_iqc_failure_reason_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_failure_reason_update",
+      "dependsOnPermissionId": "perm_customer_iqc_failure_reason_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_failure_reason_delete",
+      "dependsOnPermissionId": "perm_customer_iqc_failure_reason_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_create",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_assign",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_start",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_submit",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_approve",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_reject",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_iqc_task_request_reinspection",
+      "dependsOnPermissionId": "perm_customer_iqc_task_view"
     }
   ]
 }

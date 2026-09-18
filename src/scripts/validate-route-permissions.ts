@@ -1,10 +1,16 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { routeMapFor } from '../features/permissions/permissions.constants.js';
 import { permissionSeed } from '../features/permissions/seed/permission-seed.js';
 import { ORG_FACES, STANDARD_ACCESS_GROUP_KEY } from '../shared/constants/constants.js';
 import { PERMISSIONS } from '../shared/constants/permissions.js';
+import {
+  PERMISSION_CALL,
+  UNGATED_ROUTES,
+  callBody,
+  featureRelative,
+  isUngatedRouter,
+  listRouteFiles,
+} from './lib/route-scan.js';
 
 /**
  * CLI: check the route files against the permission catalogue.
@@ -22,68 +28,24 @@ import { PERMISSIONS } from '../shared/constants/permissions.js';
  *  3. `standard-access` holds exactly the keys of routes that were NOT owner-only, which is the
  *     promise the backfill makes to existing members: same access as before, no more.
  *
- * It reads the route SOURCE rather than walking the Express stack, because a router doesn't
- * expose its middleware's arguments — the key is only visible in the call site.
+ * The route-file scanning (which routers are ungated, how a gate is recognised) is shared with
+ * `sync:permissions` through `lib/route-scan.ts`, so the two can't disagree about a route.
  */
-
-const featuresDir = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../features',
-);
-
-// Routers with no org in context (account-level, public, webhooks) or on the platform tree,
-// where `checkPermission` must never appear. Matched against the path relative to features/.
-const UNGATED_ROUTERS = [
-  /^auth\//,
-  /^me\//,
-  /^mfa\//,
-  /^fx\//,
-  /^mpn\//,
-  /\.platform\.routes\.ts$/,
-  /^org-invites\/org-invites\.neutral\.routes\.ts$/,
-  /^payments\/payment\.webhook\.routes\.ts$/,
-  // The permission APIs gate themselves: any member for the catalogue, requireOwner per route
-  // for access editing — a permission key there would let access be granted to grant access.
-  /^permissions\//,
-];
-
-// Individual account-level routes that share a file with org-scoped ones.
-const UNGATED_ROUTES = new Set(['organizations/organizations.routes.ts POST /']);
-
-const ROUTE_CALL = /\w+\.(get|post|put|patch|delete)\(\s*'([^']*)'/g;
-// Routes name keys through the PERMISSIONS constant, so the match captures the member path
-// (`ASSEMBLY_QUOTE.CREATE`) and `keyOf` resolves it against the real object below.
-const PERMISSION_CALL =
-  /checkPermission\(\s*PERMISSIONS\.(\w+)\.(\w+)\s*(,\s*\{\s*legacyOwnerOnly:\s*true\s*\})?/g;
 
 const keyOf = (resource: string, action: string): string | undefined =>
   (PERMISSIONS as Record<string, Record<string, string> | undefined>)[resource]?.[action];
-
-const listRouteFiles = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return listRouteFiles(full);
-    return entry.name.endsWith('.routes.ts') ? [full] : [];
-  });
-
-/** The source of one call, from its name to the matching close paren. */
-const callBody = (source: string, start: number): string => {
-  let depth = 0;
-  for (let i = source.indexOf('(', start); i < source.length; i++) {
-    if (source[i] === '(') depth++;
-    else if (source[i] === ')' && --depth === 0) return source.slice(start, i + 1);
-  }
-  return source.slice(start);
-};
 
 const errors: string[] = [];
 const usedKeys = new Set<string>();
 // A key is owner-only when every route naming it was owner-only before permissions existed.
 const openKeys = new Set<string>();
 
-for (const file of listRouteFiles(featuresDir)) {
-  const relative = path.relative(featuresDir, file).split(path.sep).join('/');
-  if (UNGATED_ROUTERS.some((pattern) => pattern.test(relative))) continue;
+// Only the method and path are needed here; the shared ROUTE_CALL also captures the router.
+const ROUTE_CALL = /\w+\.(get|post|put|patch|delete)\(\s*'([^']*)'/g;
+
+for (const file of listRouteFiles()) {
+  const relative = featureRelative(file);
+  if (isUngatedRouter(relative)) continue;
 
   const source = readFileSync(file, 'utf8');
   const ownerRouter = /\.use\([^)]*\brequireOwner\b/.test(source);

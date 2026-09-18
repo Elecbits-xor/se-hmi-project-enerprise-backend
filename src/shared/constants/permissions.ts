@@ -119,6 +119,42 @@ export const PERMISSIONS = {
     UPDATE: 'inward-discrepancy:update',
     VIEW: 'inward-discrepancy:view',
   },
+  IQC_AQL_PLAN: {
+    CREATE: 'iqc-aql-plan:create',
+    DELETE: 'iqc-aql-plan:delete',
+    UPDATE: 'iqc-aql-plan:update',
+    VIEW: 'iqc-aql-plan:view',
+  },
+  IQC_AUDIT_LOG: {
+    VIEW: 'iqc-audit-log:view',
+  },
+  IQC_CHECKLIST: {
+    CREATE: 'iqc-checklist:create',
+    DELETE: 'iqc-checklist:delete',
+    PUBLISH: 'iqc-checklist:publish',
+    UPDATE: 'iqc-checklist:update',
+    VIEW: 'iqc-checklist:view',
+  },
+  IQC_FAILURE_REASON: {
+    CREATE: 'iqc-failure-reason:create',
+    DELETE: 'iqc-failure-reason:delete',
+    UPDATE: 'iqc-failure-reason:update',
+    VIEW: 'iqc-failure-reason:view',
+  },
+  IQC_SETTING: {
+    UPDATE: 'iqc-setting:update',
+    VIEW: 'iqc-setting:view',
+  },
+  IQC_TASK: {
+    APPROVE: 'iqc-task:approve',
+    ASSIGN: 'iqc-task:assign',
+    CREATE: 'iqc-task:create',
+    REJECT: 'iqc-task:reject',
+    REQUEST_REINSPECTION: 'iqc-task:request-reinspection',
+    START: 'iqc-task:start',
+    SUBMIT: 'iqc-task:submit',
+    VIEW: 'iqc-task:view',
+  },
   MEMBER: {
     REMOVE: 'member:remove',
     UPDATE: 'member:update',
