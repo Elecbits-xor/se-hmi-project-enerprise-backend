@@ -15,6 +15,10 @@ import {
   type QuoteCostLine,
 } from '../../db/schema/index.js';
 import type { BoxBuildLineKind } from '../../shared/constants/constants.js';
+import {
+  createPoPiRepository,
+  lockProjectCommercials,
+} from '../po-pi/po-pi.repository.js';
 import { setRecipientStatusTx } from '../rfq/rfq.repository.js';
 
 /** An offer row with the quoting org's name and the author's name (via membership -> user).
@@ -125,9 +129,12 @@ export type BoxBuildCustomerQuoteRow = BoxBuildQuoteOfferRow & {
   orgName: string;
 };
 
-/** The service's rule for an accept, applied under the sheet's row lock. It may throw, which
- *  rolls the accept back. */
+/** The service's rules for an accept, applied under the project's commercial lock and the sheet's
+ *  row lock. Either may throw, which rolls the accept back. `assertNotLocked` runs for a clear as
+ *  well as an accept — an agreement freezes both — while `assertAcceptable` runs only when a
+ *  selection is being accepted. */
 export interface AcceptRules {
+  assertNotLocked: (hasActiveAgreement: boolean) => void;
   assertAcceptable: (selection: { selectedOfferId: string | null }) => void;
 }
 
@@ -676,9 +683,14 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
    * Accept one vendor org's forward — point the sheet's `accepted_org_selection_id` at it — or
    * clear the accept with null.
    *
-   * Locks the quote SHEET, the same lock a vendor's forward or withdraw takes first. A vendor
-   * therefore cannot withdraw between the check that the selection still carries an offer and
-   * the accept landing, and once the accept lands the vendor's own check sees it and refuses.
+   * Takes the project's commercial lock first — the one issuing a PO takes — so the check for a
+   * live PO/PI and the write below cannot be split by a PO landing between them; the active
+   * agreement is read under it, on this transaction. Then locks the quote SHEET, the same lock a
+   * vendor's forward or withdraw takes first. A vendor therefore cannot withdraw between the check
+   * that the selection still carries an offer and the accept landing, and once the accept lands
+   * the vendor's own check sees it and refuses. Always commercial lock then sheet, and the vendor's
+   * forward takes only the sheet, so the two paths cannot deadlock.
+   *
    * The RFQ status is left alone: a vendor becomes `accepted` only when the PO→PI handshake
    * completes, not when the customer picks its quote.
    *
@@ -690,6 +702,8 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
     rules: AcceptRules,
   ): Promise<{ previousSelectionId: string | null } | undefined> =>
     db.transaction(async (tx) => {
+      await lockProjectCommercials(tx, values.projectId);
+
       const [sheet] = await tx.orm
         .select({
           id: boxbuildQuotes.id,
@@ -706,6 +720,13 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
       if (!sheet) {
         return values.selectionId === null ? { previousSelectionId: null } : undefined;
       }
+
+      // No sheet means no accepted quote, and so no PO — which is why this can sit after the
+      // early return rather than before it.
+      rules.assertNotLocked(
+        (await createPoPiRepository(tx).findActiveByProject(values.projectId)) !==
+          undefined,
+      );
 
       if (values.selectionId !== null) {
         const [selection] = await tx.orm

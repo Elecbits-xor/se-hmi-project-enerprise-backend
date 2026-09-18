@@ -6,7 +6,6 @@ import {
   type BoxBuildLineKind,
   type Role,
 } from '../../shared/constants/constants.js';
-import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   missingLineKinds,
@@ -68,10 +67,9 @@ const groupLinesByOffer = (
 export const createBoxBuildQuotesService = (deps: {
   repo: BoxBuildQuotesRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
-  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
   log: Logger;
 }) => {
-  const { repo, rfq, poPi, log } = deps;
+  const { repo, rfq, log } = deps;
 
   /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
    *  a project of any other kind is a 404 here, since the share alone does not make it one. */
@@ -460,18 +458,6 @@ export const createBoxBuildQuotesService = (deps: {
   ): Promise<BoxBuildCustomerQuoteList> => {
     const project = await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);
 
-    // Checked before the accept's transaction, as assembly and fab do. Box build PO/PIs are
-    // live now that `po-pi.quote-source.ts` resolves this kind, so this is a real race to
-    // lose — and the section lock in boxbuild.service.ts reads the same fact from the other
-    // side, to keep the spec still while an agreement stands on it.
-    if (await poPi.findActiveByProject(project.id)) {
-      throw createError(
-        409,
-        'A PO/PI is in progress for this project; the accepted quote is locked',
-        { code: 'PO_PI_ACTIVE' },
-      );
-    }
-
     const result = await repo.setAcceptedSelection(
       {
         projectId: project.id,
@@ -479,6 +465,19 @@ export const createBoxBuildQuotesService = (deps: {
         selectionId: input.selectionId,
       },
       {
+        // Evaluated inside the accept's transaction, under the project's commercial lock — the
+        // lock issuing a PO takes too. Checked before the transaction instead (as assembly and
+        // fab still do), a PO landing in between would be missed and the accept would move away
+        // from the vendor it was just raised against.
+        assertNotLocked: (hasActiveAgreement) => {
+          if (hasActiveAgreement) {
+            throw createError(
+              409,
+              'A PO/PI is in progress for this project; the accepted quote is locked',
+              { code: 'PO_PI_ACTIVE' },
+            );
+          }
+        },
         assertAcceptable: ({ selectedOfferId }) => {
           if (!selectedOfferId) {
             throw createError(
