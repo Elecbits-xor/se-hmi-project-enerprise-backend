@@ -105,14 +105,6 @@ export const permissionsController = {
     );
   },
 
-  /** The audit view: every effective key with the groups, ticks and dependencies behind it. */
-  effectivePermissions: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, portalType } = orgMembership(req);
-    res.json(
-      await service(req).getEffectivePermissions(orgId, portalType, membershipIdOf(req)),
-    );
-  },
-
   /** Applies a role template to a member: access becomes that group, role becomes its name. */
   assignFromGroup: async (req: Request, res: Response): Promise<void> => {
     const { orgId, portalType } = orgMembership(req);

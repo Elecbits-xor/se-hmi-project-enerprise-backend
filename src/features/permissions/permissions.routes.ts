@@ -38,10 +38,8 @@ permissionsRoutes.get('/me', permissionsController.me);
  *   GET /:membershipId/access                  -> 200 MemberAccess  (what was ticked)
  *   PUT /:membershipId/access   { groupIds, permissionIds }  -> 200 MemberAccess
  *   POST /:membershipId/access/from-group   { groupId }   -> 200 MemberAccess
- *   GET /:membershipId/effective-permissions   -> 200 EffectivePermissions
  *
- * Owner-only: handing out access is the owner's job, and the effective view names the groups
- * behind every key, which is a map of the org's whole access model.
+ * Owner-only: handing out access is the owner's job.
  *
  * Auth is attached PER ROUTE rather than with `router.use`, and this router is mounted BEFORE
  * `membersRoutes`, for the reason organizations.routes.ts gives: sharing a prefix means a
@@ -78,13 +76,6 @@ memberAccessRoutes.post(
   requireOwner,
   validateBody(assignFromGroupSchema),
   permissionsController.assignFromGroup,
-);
-memberAccessRoutes.get(
-  '/:membershipId/effective-permissions',
-  authenticate,
-  loadMembership,
-  requireOwner,
-  permissionsController.effectivePermissions,
 );
 
 /**

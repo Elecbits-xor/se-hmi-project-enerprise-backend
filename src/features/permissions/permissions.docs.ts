@@ -6,7 +6,6 @@ import {
   accessSelectionSchema,
   assignFromGroupSchema,
   createPermissionGroupSchema,
-  effectivePermissionsSchema,
   memberAccessSchema,
   myPermissionsSchema,
   permissionGroupListSchema,
@@ -116,27 +115,6 @@ export const registerPermissionsDocs = (registry: OpenAPIRegistry): void => {
         404: errorResponse('Member not found'),
         409: errorResponse('The member is an owner and already has full access'),
         500: errorResponse('The default access group is missing (seeding failure)'),
-        default: errorResponse('Unexpected error'),
-      },
-    });
-
-    registry.registerPath({
-      method: 'get',
-      path: `${members}/{membershipId}/effective-permissions`,
-      tags,
-      summary: 'Every permission a member holds, with why (owner only)',
-      description:
-        'The audit view: each key with its sources — a group the membership holds, an inline ' +
-        'tick, or another permission that requires it. One key can have several. An owner ' +
-        'returns `isOwner: true` and an empty list, as `/permissions/me` does.',
-      security: [{ bearerAuth: [] }],
-      request: { params: memberParam },
-      responses: {
-        200: jsonResponse('The effective permissions', effectivePermissionsSchema),
-        400: errorResponse('Invalid id'),
-        401: errorResponse('Not authenticated'),
-        403: errorResponse('Not the org owner'),
-        404: errorResponse('Member not found'),
         default: errorResponse('Unexpected error'),
       },
     });

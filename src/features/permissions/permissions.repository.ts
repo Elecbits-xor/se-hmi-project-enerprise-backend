@@ -22,7 +22,7 @@ import type { OrgFace, PortalType } from '../../shared/constants/constants.js';
  * never existed. It is also on the hot path of every gated request.
  */
 
-/** A permission row as the hierarchy and effective-permission views need it. */
+/** A permission row as the hierarchy view needs it. */
 export interface PermissionDetailRow {
   id: string;
   key: string;
@@ -38,20 +38,6 @@ export interface GroupRow {
   name: string;
   orgId: string | null;
   description: string | null;
-}
-
-/** Why a membership holds a permission — the answer to "why does this user have access?". */
-export interface PermissionSourceRow {
-  permissionId: string;
-  key: string;
-  /** `direct` is an inline grant, `group` came from a (possibly nested) group, `dependency`
-   *  was implied by another permission the membership holds. */
-  source: 'direct' | 'group' | 'dependency';
-  /** The group it came through, when `source` is `group`. */
-  viaGroupId: string | null;
-  viaGroupName: string | null;
-  /** The permission that pulled it in, when `source` is `dependency`. */
-  viaPermissionId: string | null;
 }
 
 /**
@@ -102,52 +88,6 @@ const RESOLVE_PERMISSIONS_SQL = `
   WHERE p.portal_type = $2::portal_type
 `;
 
-/**
- * The same closure, but reporting WHERE each permission came from, for the
- * effective-permissions view an owner reads when auditing someone's access.
- *
- * Deliberately a second query rather than a widened first one: attribution needs the
- * recursion to carry provenance columns, which makes the `UNION` dedupe per-source instead of
- * per-permission — correct here (one permission legitimately has several reasons) but wrong
- * for the gate, which only asks whether the key is present at all.
- */
-const RESOLVE_SOURCES_SQL = `
-  WITH RECURSIVE reachable_groups AS (
-    SELECT group_id, group_id AS root_group_id FROM membership_groups WHERE membership_id = $1
-    UNION
-    SELECT pgc.child_group_id, rg.root_group_id
-    FROM permission_group_children pgc
-    JOIN reachable_groups rg ON rg.group_id = pgc.parent_group_id
-  ),
-  granted AS (
-    SELECT pgp.permission_id, 'group'::text AS source, rg.root_group_id AS via_group_id,
-           NULL::text AS via_permission_id
-    FROM permission_group_permissions pgp
-    JOIN reachable_groups rg ON rg.group_id = pgp.group_id
-    UNION
-    SELECT permission_id, 'direct'::text, NULL::text, NULL::text
-    FROM membership_permissions WHERE membership_id = $1
-  ),
-  closed AS (
-    SELECT permission_id, source, via_group_id, via_permission_id FROM granted
-    UNION
-    SELECT pd.depends_on_permission_id, 'dependency'::text, NULL::text, c.permission_id
-    FROM permission_dependencies pd
-    JOIN closed c ON c.permission_id = pd.permission_id
-  )
-  SELECT c.permission_id      AS "permissionId",
-         p.key                AS "key",
-         c.source             AS "source",
-         c.via_group_id       AS "viaGroupId",
-         g.name               AS "viaGroupName",
-         c.via_permission_id  AS "viaPermissionId"
-  FROM closed c
-  JOIN permissions p ON p.id = c.permission_id
-  LEFT JOIN permission_groups g ON g.id = c.via_group_id
-  WHERE p.portal_type = $2::portal_type
-  ORDER BY p.key, c.source
-`;
-
 export const createPermissionsRepository = (db: DbClient) => ({
   /**
    * The membership's effective permission KEYS. The gate's only read, so it returns the
@@ -163,13 +103,6 @@ export const createPermissionsRepository = (db: DbClient) => ({
     ]);
     return rows.map((r) => r.key);
   },
-
-  /** The same set, with each permission's provenance. Owner-facing audit view. */
-  resolveSources: async (
-    membershipId: string,
-    portalType: PortalType,
-  ): Promise<PermissionSourceRow[]> =>
-    db.query<PermissionSourceRow>(RESOLVE_SOURCES_SQL, [membershipId, portalType]),
 
   /** Every permission on a portal — the leaves of the hierarchy tree. */
   listPermissions: async (portalType: OrgFace): Promise<PermissionDetailRow[]> =>

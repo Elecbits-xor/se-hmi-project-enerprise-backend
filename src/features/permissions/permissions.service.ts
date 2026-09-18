@@ -9,7 +9,6 @@ import {
 import type { MembersRepository } from '../members/members.repository.js';
 import {
   buildHierarchy,
-  toEffectivePermissions,
   toPermissionGroup,
 } from './permissions.dto.js';
 import { HIDDEN_GROUP_KEYS, routeMapFor } from './permissions.constants.js';
@@ -20,7 +19,6 @@ import type {
   UpdatePermissionGroupInput,
 } from './permissions.schema.js';
 import type {
-  EffectivePermissions,
   MemberAccess,
   MyPermissions,
   PermissionGroup,
@@ -528,38 +526,6 @@ export const createPermissionsService = (deps: {
     return { groupIds: [standardAccessId], permissionIds: [] };
   };
 
-  /**
-   * The audit view an owner reads to answer "why does this member have this?".
-   *
-   * Informational only — the gate reads the flat key set, not this. An owner's is empty for
-   * the same reason `getMyPermissions` is: there is nothing to attribute when the check is
-   * skipped.
-   */
-  const getEffectivePermissions = async (
-    orgId: string,
-    portalType: OrgFace,
-    membershipId: string,
-  ): Promise<EffectivePermissions> => {
-    const member = await requireMember(orgId, portalType, membershipId);
-    const isOwner = isOwnerRole(member.role);
-    if (isOwner) return { membershipId, isOwner: true, permissions: [] };
-
-    const [rows, permissions] = await Promise.all([
-      repo.resolveSources(membershipId, portalType),
-      // The dependency rows name the permission that pulled each one in by ID; the response
-      // exposes keys, so the catalogue is loaded to translate. Not a join in the CTE: the
-      // provenance query already unions four ways and this is a flat lookup.
-      repo.listPermissions(portalType),
-    ]);
-
-    return toEffectivePermissions(
-      membershipId,
-      false,
-      rows,
-      new Map(permissions.map((p) => [p.id, p.key])),
-    );
-  };
-
   /** The role names in use plus every role template's, for the invite dialog's suggestions. */
   const listRoleNames = async (
     orgId: string,
@@ -576,7 +542,6 @@ export const createPermissionsService = (deps: {
     assignFromGroup,
     resolveSelection,
     resolveAcceptedAccess,
-    getEffectivePermissions,
     listRoleNames,
     listPermissionGroups,
     getPermissionGroup,

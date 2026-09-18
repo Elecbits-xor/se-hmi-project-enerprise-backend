@@ -148,38 +148,6 @@ export const memberAccessSchema = z
 
 export type MemberAccess = z.infer<typeof memberAccessSchema>;
 
-/** Why a membership holds one permission. Several sources can grant the same key. */
-export const permissionSourceSchema = z
-  .discriminatedUnion('type', [
-    // Reached through a group the membership holds, possibly nested below it.
-    z.object({
-      type: z.literal('group'),
-      groupId: z.string(),
-      groupName: z.string(),
-    }),
-    // Ticked directly on this membership.
-    z.object({ type: z.literal('inline') }),
-    // Implied by another permission the membership holds; `requiredBy` is that key.
-    z.object({ type: z.literal('dependency'), requiredBy: z.string() }),
-  ])
-  .openapi('PermissionSource');
-
-/**
- * The audit view: every effective permission with its provenance. Informational — the gate
- * reads the resolved key set, not this.
- */
-export const effectivePermissionsSchema = z
-  .object({
-    membershipId: z.string().uuid(),
-    isOwner: z.boolean(),
-    permissions: z.array(
-      z.object({ key: z.string(), sources: z.array(permissionSourceSchema) }),
-    ),
-  })
-  .openapi('EffectivePermissions');
-
-export type EffectivePermissions = z.infer<typeof effectivePermissionsSchema>;
-
 /** The role names already in use on this (org, portal), for the invite dialog's suggestions. */
 export const roleNamesSchema = z
   .object({ roles: z.array(z.string()) })

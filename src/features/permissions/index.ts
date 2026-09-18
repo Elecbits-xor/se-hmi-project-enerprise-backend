@@ -16,7 +16,6 @@ export {
 } from './permissions.routes.js';
 export { registerPermissionsDocs } from './permissions.docs.js';
 export type {
-  EffectivePermissions,
   MemberAccess,
   MyPermissions,
   PermissionGroup,

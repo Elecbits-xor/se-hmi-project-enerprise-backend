@@ -1,10 +1,8 @@
 import type {
   GroupRow,
   PermissionDetailRow,
-  PermissionSourceRow,
 } from './permissions.repository.js';
 import type {
-  EffectivePermissions,
   GroupNode,
   PermissionGroup,
   PermissionNode,
@@ -178,47 +176,3 @@ export const toPermissionGroup = (
     .filter((held) => held.groupId === group.id)
     .map((held) => held.permissionId),
 });
-
-/**
- * Folds the provenance rows into one entry per permission key.
- *
- * The SQL returns a row per (permission, source) because one key legitimately has several
- * reasons — a group AND a dependency, or two groups. Merging happens here rather than in SQL
- * so the response shape stays a list of keys with their reasons, which is what the admin UI
- * renders.
- */
-export const toEffectivePermissions = (
-  membershipId: string,
-  isOwner: boolean,
-  rows: readonly PermissionSourceRow[],
-  permissionKeyById: ReadonlyMap<string, string>,
-): EffectivePermissions => {
-  const byKey = new Map<string, EffectivePermissions['permissions'][number]>();
-
-  for (const row of rows) {
-    let entry = byKey.get(row.key);
-    if (!entry) {
-      entry = { key: row.key, sources: [] };
-      byKey.set(row.key, entry);
-    }
-
-    if (row.source === 'group' && row.viaGroupId) {
-      entry.sources.push({
-        type: 'group',
-        groupId: row.viaGroupId,
-        // The group is the one the MEMBERSHIP holds, not the nested group that happens to
-        // carry the permission: that is the row an owner can actually untick.
-        groupName: row.viaGroupName ?? row.viaGroupId,
-      });
-    } else if (row.source === 'direct') {
-      entry.sources.push({ type: 'inline' });
-    } else if (row.source === 'dependency' && row.viaPermissionId) {
-      // `requiredBy` is a KEY, matching how `dependsOn` reads in the hierarchy. An id here
-      // would make the UI join two shapes to say the same thing.
-      const requiredBy = permissionKeyById.get(row.viaPermissionId);
-      if (requiredBy) entry.sources.push({ type: 'dependency', requiredBy });
-    }
-  }
-
-  return { membershipId, isOwner, permissions: [...byKey.values()] };
-};
