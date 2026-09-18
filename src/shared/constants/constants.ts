@@ -871,18 +871,6 @@ export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
 // Money is stored in integer minor units (paise); this is the default currency.
 export const DEFAULT_PAYMENT_CURRENCY = 'INR';
 
-// FX rates INTO the settlement currency (INR): multiply a `from`-currency amount by its
-// rate to get INR. A TEMPORARY config stand-in — DigiKey/Mouser price in USD, so checkout
-// must convert before billing. TODO: replace with an `fx_rates` table refreshed by a
-// scheduled job (a committed rate goes stale); `fxRateToInr` in shared/helpers is where that
-// swap happens. Keyed by ISO currency code; INR is the base (1). Add every currency your
-// sources can quote in — an offer priced in a currency NOT listed here is rejected at
-// checkout (fxRateToInr throws) rather than billed at a wrong rate.
-export const FX_RATES_TO_INR: Record<string, number> = {
-  INR: 1,
-  USD: 95.21, // placeholder — set from your accounting/remittance rate until the job lands
-};
-
 // The currency an offer's price is assumed to be in when the source didn't record one —
 // our distributors (DigiKey/Mouser) quote in USD by default.
 export const DEFAULT_OFFER_CURRENCY = 'USD';

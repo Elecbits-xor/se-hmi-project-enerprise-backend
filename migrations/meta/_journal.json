@@ -635,29 +635,36 @@
     {
       "idx": 89,
       "version": "7",
-      "when": 1789638079734,
-      "tag": "0089_add-iqc-settings-and-masters",
+      "when": 1789620198946,
+      "tag": "0089_add-fx-rates",
       "breakpoints": true
     },
     {
       "idx": 90,
       "version": "7",
-      "when": 1789642000000,
-      "tag": "0090_add-iqc-number-sequences",
+      "when": 1789638079734,
+      "tag": "0090_add-iqc-settings-and-masters",
       "breakpoints": true
     },
     {
       "idx": 91,
       "version": "7",
-      "when": 1789645000000,
-      "tag": "0091_add-iqc-tasks",
+      "when": 1789642000000,
+      "tag": "0091_add-iqc-number-sequences",
       "breakpoints": true
     },
     {
       "idx": 92,
       "version": "7",
+      "when": 1789645000000,
+      "tag": "0092_add-iqc-tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
       "when": 1789650000000,
-      "tag": "0092_optimize-iqc-indexes",
+      "tag": "0093_optimize-iqc-indexes",
       "breakpoints": true
     }
   ]

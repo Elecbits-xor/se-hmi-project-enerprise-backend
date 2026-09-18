@@ -19,6 +19,26 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
     tags: ['Payments'],
     summary:
       'Start a checkout (create the order + the provider order for the first part)',
+    description:
+      'Freezes the accepted quote into an order and opens the first payment.\n\n' +
+      '**The order is billed in INR.** Every service converts its accepted quote from the ' +
+      'vendor’s own currency on the stored rate of the day, and that rate, its date and its ' +
+      'source are recorded on each order line so the charge can be explained later. Five ' +
+      'refusals guard the conversion, because each alternative is a wrong amount billed ' +
+      'silently:\n\n' +
+      '- `422 OFFER_CURRENCY_MISSING` — an offer carries no currency, so there is nothing to ' +
+      'convert from. Previously assumed USD, which billed an unmarked rupee price at ~95x.\n' +
+      '- `409 CHECKOUT_CURRENCY_MIXED` — the basket mixes currencies. A vendor quotes a project ' +
+      'in one currency and the PO/PI refuses to total a mixture, so billing one would state a ' +
+      'number the signed document does not.\n' +
+      '- `422 CURRENCY_NOT_SUPPORTED` — the quote is priced in a currency this platform cannot ' +
+      'bill (only `INR` and `USD` today). Reachable where a provider quotes in its own ' +
+      'currency.\n' +
+      '- `422 FX_RATE_MISSING` — no rate is stored for that currency yet (see ' +
+      '`GET /api/v1/fx/rates`).\n' +
+      '- `422 FX_RATE_STALE` — the newest stored rate is more than three days old, so the ' +
+      'nightly refresh has stopped. A screen may show an old rate and label it; an invoice may ' +
+      'not.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid() }),
@@ -32,7 +52,13 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
       404: errorResponse(
         'Billing profile / shipping address / referenced item not found',
       ),
-      409: errorResponse('A referenced offer is no longer purchasable'),
+      409: errorResponse(
+        'A referenced offer is no longer purchasable, or the basket mixes currencies',
+      ),
+      422: errorResponse(
+        'An offer has no currency or an unsupported one, the FX rate is missing or too old to ' +
+          'bill on, or the quote does not add up',
+      ),
       503: errorResponse('Payments are not configured'),
       default: errorResponse('Unexpected error'),
     },

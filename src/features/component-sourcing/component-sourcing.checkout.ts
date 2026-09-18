@@ -7,13 +7,9 @@ import type {
   // FulfilmentHandler, // PHASE 2 (fulfilment)
   OrderItemDraft,
 } from '../payments/checkout.types.js';
-import {
-  DEFAULT_OFFER_CURRENCY,
-  DEFAULT_PAYMENT_CURRENCY,
-  MAX_CHECKOUT_LINES,
-} from '../../shared/constants/constants.js';
-import { fxRateToInr } from '../../shared/helpers/helpers.js';
+import { MAX_CHECKOUT_LINES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { createCheckoutMoney } from '../payments/checkout.money.js';
 import { createCsCheckoutRepository } from './component-sourcing.checkout.repository.js';
 
 /**
@@ -38,19 +34,60 @@ const csCheckoutPayloadSchema = z.object({
     }),
 });
 
-/** A price (decimal string in the offer's currency) × its FX rate -> integer minor units of
- *  the settlement currency (INR paise). Rounded per unit, matching how it's displayed. */
-const toMinorUnits = (price: string | null, fxRate: number): number =>
-  Math.round(Number(price ?? '0') * fxRate * 100);
-
 export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const repo = createCsCheckoutRepository(db);
+  const money = createCheckoutMoney(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
     const { offerIds } = csCheckoutPayloadSchema.parse(ctx.payload);
 
     const offers = await repo.findOffers(ctx.orgId, ctx.vendorOrgId, offerIds);
     const byId = new Map(offers.map((o) => [o.offerId, o]));
+
+    // What currency is this basket in? Answered ONCE, before any line is built, and refused
+    // rather than guessed.
+    //
+    // **A missing currency is refused, not assumed.** It used to fall back to USD, reasoning that
+    // an unmarked offer came from a distributor and distributors quote dollars. The cost of being
+    // wrong is not symmetric: an INR offer saved without its code would be multiplied by the
+    // dollar rate and billed at roughly 95x, silently, with nothing in the response to show it.
+    // Every priced offer carries a currency — the quote write path requires one — so this refuses
+    // a row that should not have been payable in the first place.
+    //
+    // **Mixed currencies in one basket are refused too.** A vendor quotes one project in one
+    // currency (docs/23 §16), and the PO/PI refuses to total a mixed basket — which is the
+    // document the customer signed. Converting a mixture here would bill a number that document
+    // never states.
+    const currencies = new Set<string>();
+    for (const offerId of offerIds) {
+      // Normalised before comparing: the value comes straight from a distributor payload, so
+      // 'usd' and 'USD' are the same currency and must not read as a mixed basket. A MISSING one
+      // is refused by the converter below, which owns that rule for every service.
+      const currency = byId.get(offerId)?.currency?.trim().toUpperCase();
+      if (!currency) {
+        throw createError(
+          422,
+          `Offer ${offerId} has no currency, so it cannot be billed`,
+          { code: 'OFFER_CURRENCY_MISSING' },
+        );
+      }
+      currencies.add(currency);
+    }
+    if (currencies.size > 1) {
+      throw createError(
+        409,
+        `This checkout mixes currencies (${[...currencies].sort().join(', ')}); one vendor's basket is billed in one currency`,
+        {
+          code: 'CHECKOUT_CURRENCY_MIXED',
+          details: { currencies: [...currencies].sort() },
+        },
+      );
+    }
+
+    // One currency, so one rate, resolved once — the converter caches per checkout, so every line
+    // is billed on the same number and the basket costs one rate query rather than one per line.
+    // It refuses a currency we cannot bill and a rate too old to bill on.
+    const rate = await money.rateFor([...currencies][0]);
 
     return offerIds.map((offerId) => {
       const offer = byId.get(offerId);
@@ -70,11 +107,11 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
 
       const quantity = offer.adjustedQty ?? offer.quantity; // qty actually ordered/priced
       // Convert the offer's price from its own currency (DigiKey/Mouser price in USD) into
-      // the settlement currency before billing — never charge a USD amount as INR. An offer
-      // in a currency without a configured rate is rejected here (fxRateToInr throws 422).
-      const fxRate = fxRateToInr(offer.currency ?? DEFAULT_OFFER_CURRENCY);
-      const unitAmount = toMinorUnits(offer.unitPrice, fxRate);
-      const gross = unitAmount * quantity;
+      // the settlement currency before billing — never charge a USD amount as INR.
+      // The LINE is the billed figure and is rounded once; the unit amount is derived from it for
+      // display, so `unitAmount × quantity` can be a paisa or two off `lineTotal` by design.
+      const gross = money.toMinorUnits(offer.unitPrice, rate, quantity);
+      const unitAmount = Math.round(gross / quantity);
 
       return {
         lineType: 'service',
@@ -102,10 +139,10 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
           offerId,
           source: offer.source,
           packaging: offer.packaging,
-          currency: offer.currency, // original offer currency
-          unitPrice: offer.unitPrice, // original per-unit price (offer currency)
-          fxRate, // rate applied to convert into the settlement currency
-          settlementCurrency: DEFAULT_PAYMENT_CURRENCY,
+          // The original price and how it became a rupee figure: currency, amount, rate, the day
+          // that rate belongs to and who published it. Same block on every service's lines.
+          ...money.provenance(offer.unitPrice, rate, 'unit'),
+          unitPrice: offer.unitPrice, // kept under its own name: this one is PER UNIT
         },
       } satisfies OrderItemDraft;
     });
