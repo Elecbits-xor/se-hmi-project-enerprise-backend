@@ -9,19 +9,14 @@ import {
   grns,
   inventoryItemEvents,
   inventoryItemPackagings,
-  inventoryItems,
   inwardLines,
   inwards,
 } from '../../db/schema/index.js';
-import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
   ComponentPackagingType,
   GrnStatus,
 } from '../../shared/constants/constants.js';
-import {
-  allocateInternalPartNumber,
-  recordEvent,
-} from '../inventory/inventory.repository.js';
+import { recordEvent } from '../inventory/inventory.repository.js';
 
 /**
  * GRN data access — the only place this feature touches the DB.
@@ -108,17 +103,6 @@ const allocateGrnNumber = async (tx: DbClient, orgId: string): Promise<string> =
 };
 
 /**
- * The packaging form stock is credited to when the source does not record one.
- *
- * Receiving knows a UNIT (pieces, panels), not a packaging form, and the two answer different
- * questions — `component_packaging` describes how material is supplied, not how much of it there
- * is. `bulk` is the honest member for "arrived without a declared form"; a later flow that captures
- * reel or tray can credit the right one and the two rows sit side by side, which is exactly what
- * the per-form grain is for.
- */
-const RECEIVED_PACKAGING = 'bulk' as const;
-
-/**
  * Recompute a receipt line's received total from the cartons recorded against it.
  *
  * The count is DERIVED, not entered separately. A carton is the unit somebody physically opens and
@@ -148,129 +132,6 @@ const syncReceivedQty = async (
       updatedAt: new Date(),
     })
     .where(and(eq(inwardLines.orgId, orgId), inArray(inwardLines.id, inwardLineIds)));
-};
-
-/**
- * Credit one package's quantity to stock, creating the part and its form if this is the first time
- * the org has seen them.
- *
- * Returns null when the line cannot be stocked. Stock is keyed by MPN — `inventory_items.mpn` and
- * `mpn_key` are both NOT NULL — so material identified only by a description has nothing to key on.
- * Inventing a key from free text would merge every unlabelled bag into one part, so those are
- * skipped and reported instead.
- *
- * Runs inside the caller's transaction, so a failure anywhere rolls back the document too: a GRN
- * that exists without its stock movement, or the reverse, is worse than neither.
- */
-const postToStock = async (
-  tx: DbClient,
-  args: {
-    orgId: string;
-    line: {
-      id: string;
-      mpn: string | null;
-      manufacturer: string | null;
-      componentId: string | null;
-    };
-    packaging?: ComponentPackagingType | null;
-    quantity: number;
-    membershipId: string;
-    trace: {
-      grnId: string;
-      grnNumber: string;
-      grnLineId: string;
-      lotNumber: string | null;
-    };
-  },
-): Promise<string | null> => {
-  const { orgId, line, packaging: inputPackaging, quantity, membershipId, trace } = args;
-  if (!line.mpn) return null;
-
-  const packaging = inputPackaging ?? RECEIVED_PACKAGING;
-  const mpnKey = normalizeMpn(line.mpn);
-
-  /**
-   * The part, found or created.
-   *
-   * Looked up FIRST, and a number allocated only when one has to be inserted. Allocating up front
-   * and letting the upsert discard it on conflict burns a number from the org's counter on every
-   * receipt of a part it already stocks — the counter runs ahead of the parts that exist, and the
-   * series stops being the gap-free thing it claims to be.
-   *
-   * The upsert is still an upsert, because look-then-insert races another transaction receiving the
-   * same MPN. That case discards one number, which is rare; the previous shape did it every time.
-   */
-  const [existing] = await tx.orm
-    .select({ id: inventoryItems.id })
-    .from(inventoryItems)
-    .where(and(eq(inventoryItems.orgId, orgId), eq(inventoryItems.mpnKey, mpnKey)))
-    .limit(1);
-
-  let item = existing;
-  if (!item) {
-    const internalPartNumber = await allocateInternalPartNumber(tx, orgId);
-    [item] = await tx.orm
-      .insert(inventoryItems)
-      .values({
-        orgId,
-        mpnKey,
-        mpn: line.mpn,
-        manufacturer: line.manufacturer,
-        componentId: line.componentId,
-        internalPartNumber,
-        internalPartNumberKey: internalPartNumber.trim().toLowerCase(),
-        createdByMembershipId: membershipId,
-      })
-      .onConflictDoUpdate({
-        target: [inventoryItems.orgId, inventoryItems.mpnKey],
-        set: { updatedAt: new Date() },
-      })
-      .returning({ id: inventoryItems.id });
-  }
-
-  // `currency` and `price_breaks` are NOT NULL but receiving knows no price. A single rung at zero
-  // is the sanctioned way to say that here — the inventory schema allows `unitPrice: 0` precisely
-  // so nobody has to invent a figure for stock that arrived without one.
-  await tx.orm
-    .insert(inventoryItemPackagings)
-    .values({
-      inventoryItemId: item.id,
-      orgId,
-      packaging,
-      stock: quantity,
-      currency: 'INR',
-      priceBreaks: [{ qty: 1, unitPrice: 0 }],
-    })
-    .onConflictDoUpdate({
-      target: [
-        inventoryItemPackagings.inventoryItemId,
-        inventoryItemPackagings.packaging,
-      ],
-      // Incremented in SQL, not read-then-written: the addition happens in the database so two
-      // concurrent credits cannot both start from the same figure.
-      set: {
-        stock: sql`${inventoryItemPackagings.stock} + ${quantity}`,
-        updatedAt: new Date(),
-      },
-    });
-
-  // Traceability goes in `details` because `inventory_item_events` has no column for it. Weaker
-  // than a foreign key — nothing stops the referenced row being deleted — and the reason a
-  // `grn_line_id` column is the next additive migration this flow wants.
-  await recordEvent(tx, {
-    inventoryItemId: item.id,
-    orgId,
-    eventType: 'stock_received',
-    createdByMembershipId: membershipId,
-    details: {
-      quantity,
-      packaging,
-      inwardLineId: line.id,
-      ...trace,
-    },
-  });
-
-  return item.id;
 };
 
 export const createGrnRepository = (db: DbClient) => ({
@@ -772,64 +633,10 @@ export const createGrnRepository = (db: DbClient) => ({
 
       if (!grn) return undefined;
 
-      // The part identity lives on the receipt line, which is why the packages carry no copy of it.
-      const packages = await tx.orm
-        .select({
-          lineNo: grnLines.lineNo,
-          grnLineId: grnLines.id,
-          lotNumber: grnLines.lotNumber,
-          packaging: grnLines.packaging,
-          receivedQty: grnLines.receivedQty,
-          acceptedQty: grnLines.acceptedQty,
-          rejectedQty: grnLines.rejectedQty,
-          inwardLineId: inwardLines.id,
-          mpn: inwardLines.mpn,
-          manufacturer: inwardLines.manufacturer,
-          componentId: inwardLines.componentId,
-        })
-        .from(grnLines)
-        .innerJoin(inwardLines, eq(inwardLines.id, grnLines.inwardLineId))
-        .where(and(eq(grnLines.grnId, grn.id), eq(grnLines.orgId, orgId)))
-        .orderBy(asc(grnLines.lineNo));
-
-      const notStocked: number[] = [];
-      for (const row of packages) {
-        // What posts is accepted_qty, never received_qty (docs/28 §Accepted, not received).
-        // If acceptedQty is recorded, use it (even if 0). If rejectedQty was recorded alone,
-        // accepted is receivedQty - rejectedQty. If uninspected (both null), default to receivedQty.
-        const quantity =
-          row.acceptedQty !== null
-            ? row.acceptedQty
-            : row.rejectedQty !== null
-              ? Math.max(0, row.receivedQty - row.rejectedQty)
-              : row.receivedQty;
-
-        if (quantity <= 0) {
-          continue;
-        }
-
-        const itemId = await postToStock(tx, {
-          orgId,
-          line: {
-            id: row.inwardLineId,
-            mpn: row.mpn,
-            manufacturer: row.manufacturer,
-            componentId: row.componentId,
-          },
-          packaging: row.packaging,
-          quantity,
-          membershipId: grn.createdByMembershipId ?? '',
-          trace: {
-            grnId: grn.id,
-            grnNumber: grn.grnNumber,
-            grnLineId: row.grnLineId,
-            lotNumber: row.lotNumber,
-          },
-        });
-        if (!itemId) notStocked.push(row.lineNo);
-      }
-
-      return { grn, notStocked };
+      // Note: With IQC Phase 2 enabled, issuing a GRN transitions materials to Quality Hold in
+      // Quarantine awaiting bench inspection tasks. Posting to usable warehouse inventory
+      // is performed upon QC Manager electronic sign-off.
+      return { grn, notStocked: [] };
     }),
 });
 

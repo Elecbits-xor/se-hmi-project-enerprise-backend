@@ -785,7 +785,7 @@ export const DEFAULT_INWARD_DISCREPANCY_STATUS: InwardDiscrepancyStatus = 'open'
  * nothing tests. Until one of those flows exists they arrive as NULL, which is honest
  * (unclassified) rather than mislabelled, and adding a value later is one ALTER TYPE.
  */
-export const MATERIAL_KINDS = ['component', 'pcb'] as const;
+export const MATERIAL_KINDS = ['component', 'pcb', 'solder_paste'] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
 
 /**
@@ -961,3 +961,79 @@ export const CONSULT_CATEGORIES = [
   'engineering',
 ] as const;
 export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];
+
+// --- Incoming Quality Control (IQC) -----------------------------------------
+export const IQC_INSPECTION_METHODS = ['sample_based', '100_percent'] as const;
+export type IqcInspectionMethod = (typeof IQC_INSPECTION_METHODS)[number];
+
+export const IQC_PARAMETER_TYPES = [
+  'pass_fail',
+  'numeric_measurement',
+  'text_result',
+  'document_verification',
+] as const;
+export type IqcParameterType = (typeof IQC_PARAMETER_TYPES)[number];
+
+export const IQC_PARAMETER_APPLIES_TO = ['all', 'resistor', 'capacitor'] as const;
+export type IqcParameterAppliesTo = (typeof IQC_PARAMETER_APPLIES_TO)[number];
+
+export const IQC_SEVERITY_CLASSES = ['critical', 'major', 'minor'] as const;
+export type IqcSeverityClass = (typeof IQC_SEVERITY_CLASSES)[number];
+
+export const IQC_INSPECTION_LEVELS = [
+  'I',
+  'II',
+  'III',
+  'S-1',
+  'S-2',
+  'S-3',
+  'S-4',
+] as const;
+export type IqcInspectionLevel = (typeof IQC_INSPECTION_LEVELS)[number];
+
+export const IQC_TASK_STATUSES = [
+  'awaiting_iqc',
+  'in_progress',
+  'pending_approval',
+  'reinspection_requested',
+  'approved',
+  'rejected',
+] as const;
+export type IqcTaskStatus = (typeof IQC_TASK_STATUSES)[number];
+
+export const IQC_ENTITY_TYPES = [
+  'setting',
+  'checklist',
+  'aql_plan',
+  'failure_reason',
+  'task',
+] as const;
+export type IqcEntityType = (typeof IQC_ENTITY_TYPES)[number];
+
+export const IQC_AUDIT_EVENT_TYPES = [
+  'setting_updated',
+  'checklist_created',
+  'checklist_updated',
+  'checklist_published',
+  'checklist_deactivated',
+  'checklist_reactivated',
+  'checklist_deleted',
+  'aql_plan_created',
+  'aql_plan_updated',
+  'aql_plan_deactivated',
+  'aql_plan_reactivated',
+  'aql_plan_deleted',
+  'failure_reason_created',
+  'failure_reason_updated',
+  'failure_reason_deactivated',
+  'failure_reason_reactivated',
+  'failure_reason_deleted',
+  'task_created',
+  'task_assigned',
+  'task_started',
+  'task_submitted',
+  'task_approved',
+  'task_rejected',
+  'task_reinspection_requested',
+] as const;
+export type IqcAuditEventType = (typeof IQC_AUDIT_EVENT_TYPES)[number];

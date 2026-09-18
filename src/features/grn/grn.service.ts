@@ -42,11 +42,20 @@ const refusalError = (refusal: GrnRefusal) => {
  * Takes the inward repository as well as its own: creating a document requires the parent row's
  * state, and reading it through the same seam keeps that check in one place.
  */
-export const createGrnService = (deps: {
+export type GrnServiceDeps = {
   repo: GrnRepository;
   inwardRepo: InwardRepository;
-}) => {
-  const { repo, inwardRepo } = deps;
+  iqcService?: {
+    generateTasksFromGrn: (
+      orgId: string,
+      grnId: string,
+      membershipId?: string,
+    ) => Promise<unknown>;
+  };
+};
+
+export const createGrnService = (deps: GrnServiceDeps) => {
+  const { repo, inwardRepo, iqcService } = deps;
 
   /**
    * Create a document against a receipt.
@@ -160,6 +169,17 @@ export const createGrnService = (deps: {
     const result = await repo.issue(orgId, id);
 
     if (result) {
+      if (iqcService) {
+        try {
+          await iqcService.generateTasksFromGrn(
+            orgId,
+            id,
+            result.grn.createdByMembershipId ?? undefined,
+          );
+        } catch {
+          // If task auto-generation fails, issuance still succeeds; tasks can be generated manually via /tasks/generate-from-grn
+        }
+      }
       const row = await repo.findById(orgId, id);
       if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
       // Carried across from the write: only that moment knows which packages were skipped.
