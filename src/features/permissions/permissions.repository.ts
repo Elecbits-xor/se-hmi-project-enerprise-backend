@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
+import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
   membershipGroups,
   membershipPermissions,
+  memberships,
   permissionDependencies,
   permissionGroupChildren,
   permissionGroupPermissions,
@@ -360,9 +362,10 @@ export const createPermissionsRepository = (db: DbClient) => ({
   },
 
   /**
-   * The distinct role names in use on an (org, portal), for the invite dialog's suggestions.
-   * `owner` is excluded: it is not a name an owner may type, so offering it would suggest
-   * otherwise.
+   * The distinct role names on an (org, portal), for the invite dialog's suggestions: the names
+   * members hold, plus every role template's name — a template nobody holds yet still has to be
+   * pickable, or it could never be handed out by name. `owner` is excluded: it is not a name an
+   * owner may type, so offering it would suggest otherwise.
    */
   listRoleNamesInUse: async (
     orgId: string,
@@ -370,9 +373,14 @@ export const createPermissionsRepository = (db: DbClient) => ({
     ownerRole: string,
   ): Promise<string[]> => {
     const rows = await db.query<{ role: string }>(
-      `SELECT DISTINCT role FROM memberships
-        WHERE org_id = $1 AND portal_type = $2::portal_type AND lower(role) <> $3
-        ORDER BY role`,
+      `SELECT role FROM (
+         SELECT role FROM memberships
+          WHERE org_id = $1 AND portal_type = $2::portal_type AND lower(role) <> $3
+         UNION
+         SELECT name AS role FROM permission_groups
+          WHERE org_id = $1 AND portal_type = $2::portal_type AND lower(name) <> $3
+       ) names
+       ORDER BY role`,
       [orgId, portalType, ownerRole],
     );
     return rows.map((r) => r.role);
@@ -386,6 +394,308 @@ export const createPermissionsRepository = (db: DbClient) => ({
       .where(eq(membershipGroups.groupId, groupId));
     return rows[0]?.count ?? 0;
   },
+
+  /**
+   * This org's custom groups on one portal — its role templates. Never a system group and never
+   * another org's: both halves of the `and` are the tenant boundary for the template routes.
+   */
+  listCustomGroups: async (orgId: string, portalType: OrgFace): Promise<GroupRow[]> =>
+    db.orm
+      .select(groupFields)
+      .from(permissionGroups)
+      .where(
+        and(
+          eq(permissionGroups.portalType, portalType),
+          eq(permissionGroups.orgId, orgId),
+        ),
+      )
+      .orderBy(asc(permissionGroups.name)),
+
+  /** One of this org's custom groups, or undefined — system and foreign groups read as missing. */
+  findCustomGroup: async (
+    orgId: string,
+    portalType: OrgFace,
+    groupId: string,
+  ): Promise<GroupRow | undefined> => {
+    const rows = await db.orm
+      .select(groupFields)
+      .from(permissionGroups)
+      .where(
+        and(
+          eq(permissionGroups.id, groupId),
+          eq(permissionGroups.portalType, portalType),
+          eq(permissionGroups.orgId, orgId),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Whether another of this org's templates already carries `name`, case-insensitively.
+   *
+   * The key's unique index catches most clashes, but not all: a name with nothing sluggable in
+   * it gets a random key, so names are compared as well — two templates that read the same
+   * would be one role label pointing at two access sets.
+   */
+  isCustomGroupNameTaken: async (
+    orgId: string,
+    portalType: OrgFace,
+    name: string,
+    exceptGroupId?: string,
+  ): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: permissionGroups.id })
+      .from(permissionGroups)
+      .where(
+        and(
+          eq(permissionGroups.portalType, portalType),
+          eq(permissionGroups.orgId, orgId),
+          sql`lower(${permissionGroups.name}) = lower(${name})`,
+          exceptGroupId ? ne(permissionGroups.id, exceptGroupId) : undefined,
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  },
+
+  /**
+   * Whether `targetGroupId` is reachable from any of `fromGroupIds` (or is one of them).
+   *
+   * Asked before making `fromGroupIds` children of the target: if the target already sits below
+   * one of them, the new edge closes a cycle. The resolver and the tree builder both survive a
+   * cycle, but the template would then contain itself, and what it grants would depend on where
+   * you entered the loop.
+   */
+  reachesGroup: async (
+    fromGroupIds: string[],
+    targetGroupId: string,
+  ): Promise<boolean> => {
+    if (fromGroupIds.length === 0) return false;
+    const rows = await db.query<{ found: number }>(
+      `WITH RECURSIVE reach AS (
+         SELECT unnest($1::text[]) AS group_id
+         UNION
+         SELECT pgc.child_group_id
+         FROM permission_group_children pgc
+         JOIN reach r ON r.group_id = pgc.parent_group_id
+       )
+       SELECT 1 AS found FROM reach WHERE group_id = $2 LIMIT 1`,
+      [fromGroupIds, targetGroupId],
+    );
+    return rows.length > 0;
+  },
+
+  /**
+   * Creates an org-owned group with its ticked children and permissions, in one transaction so
+   * a template never exists half-filled. `key_taken` is the `(key, portal, org)` unique index
+   * firing — another template already slugs to the same key.
+   */
+  createCustomGroup: async (input: {
+    key: string;
+    name: string;
+    description: string | null;
+    orgId: string;
+    portalType: OrgFace;
+    groupIds: string[];
+    permissionIds: string[];
+  }): Promise<{ id: string } | { reason: 'key_taken' }> => {
+    try {
+      return await db.transaction(async (tx) => {
+        const [row] = await tx.orm
+          .insert(permissionGroups)
+          .values({
+            key: input.key,
+            name: input.name,
+            description: input.description,
+            orgId: input.orgId,
+            portalType: input.portalType,
+          })
+          .returning({ id: permissionGroups.id });
+        if (!row) throw new Error('permission group insert returned no row');
+        await writeGroupContents(tx, row.id, input.groupIds, input.permissionIds);
+        return { id: row.id };
+      });
+    } catch (err) {
+      if (pgErrorOf(err)?.code === UNIQUE_VIOLATION) return { reason: 'key_taken' };
+      throw err;
+    }
+  },
+
+  /**
+   * Renames and/or replaces a custom group's contents. `contents` undefined leaves them alone;
+   * defined, it is the full new set (delete-then-insert, as for a member's access).
+   *
+   * A rename carries the role label along for members who hold this template AND still wear its
+   * old name — the template gave them that name, so leaving it behind would show a label that
+   * matches nothing in the picker. Anyone renamed by hand since is left alone, and `owner` is
+   * never touched.
+   */
+  updateCustomGroup: async (
+    groupId: string,
+    input: {
+      name?: { from: string; to: string; key: string };
+      description?: string | null;
+      contents?: { groupIds: string[]; permissionIds: string[] };
+      ownerRole: string;
+    },
+  ): Promise<{ ok: true } | { reason: 'key_taken' }> => {
+    try {
+      return await db.transaction(async (tx) => {
+        const set: { name?: string; key?: string; description?: string | null } = {};
+        if (input.name) {
+          set.name = input.name.to;
+          set.key = input.name.key;
+        }
+        if (input.description !== undefined) set.description = input.description;
+        if (Object.keys(set).length > 0) {
+          await tx.orm
+            .update(permissionGroups)
+            .set(set)
+            .where(eq(permissionGroups.id, groupId));
+        }
+
+        if (input.name && input.name.from !== input.name.to) {
+          await tx.query(
+            `UPDATE memberships SET role = $1, updated_at = now()
+              WHERE role = $2 AND lower(role) <> $3
+                AND id IN (SELECT membership_id FROM membership_groups WHERE group_id = $4)`,
+            [input.name.to, input.name.from, input.ownerRole, groupId],
+          );
+        }
+
+        if (input.contents) {
+          await tx.orm
+            .delete(permissionGroupChildren)
+            .where(eq(permissionGroupChildren.parentGroupId, groupId));
+          await tx.orm
+            .delete(permissionGroupPermissions)
+            .where(eq(permissionGroupPermissions.groupId, groupId));
+          await writeGroupContents(
+            tx,
+            groupId,
+            input.contents.groupIds,
+            input.contents.permissionIds,
+          );
+        }
+        return { ok: true as const };
+      });
+    } catch (err) {
+      if (pgErrorOf(err)?.code === UNIQUE_VIOLATION) return { reason: 'key_taken' };
+      throw err;
+    }
+  },
+
+  /**
+   * Deletes one of this org's custom groups, unless a membership holds it.
+   *
+   * The count and the delete share a transaction with the group row locked `FOR UPDATE`: an
+   * assignment inserting a `membership_groups` row takes a key-share lock on the same row
+   * through its foreign key, so the two serialize. Without the lock an assignment landing
+   * between count and delete would be cascaded away — someone silently losing their access.
+   *
+   * The `org_id = $2` filter is what makes a system group (NULL) undeletable here.
+   */
+  deleteCustomGroup: async (
+    orgId: string,
+    portalType: OrgFace,
+    groupId: string,
+  ): Promise<
+    { ok: true } | { reason: 'not_found' } | { reason: 'in_use'; count: number }
+  > =>
+    db.transaction(async (tx) => {
+      const locked = await tx.query<{ id: string }>(
+        `SELECT id FROM permission_groups
+          WHERE id = $1 AND org_id = $2 AND portal_type = $3::portal_type
+          FOR UPDATE`,
+        [groupId, orgId, portalType],
+      );
+      if (locked.length === 0) return { reason: 'not_found' as const };
+
+      const [counted] = await tx.orm
+        .select({ count: sql<number>`count(*)::int` })
+        .from(membershipGroups)
+        .where(eq(membershipGroups.groupId, groupId));
+      const count = counted?.count ?? 0;
+      if (count > 0) return { reason: 'in_use' as const, count };
+
+      await tx.orm
+        .delete(permissionGroups)
+        .where(and(eq(permissionGroups.id, groupId), eq(permissionGroups.orgId, orgId)));
+      return { ok: true as const };
+    }),
+
+  /**
+   * Makes a role template a member's whole access, and its name their role label, together.
+   *
+   * One transaction, so the label and the access can't disagree. The role update is guarded on
+   * `lower(role) <> owner` in the same statement rather than trusted from an earlier read: an
+   * ownership transfer landing between the service's check and this write would otherwise have
+   * the new owner renamed out of ownership, leaving the org with none. `false` means that race
+   * was lost and nothing was written.
+   */
+  assignGroupAsRole: async (
+    membershipId: string,
+    groupId: string,
+    role: string,
+    ownerRole: string,
+  ): Promise<boolean> =>
+    db.transaction(async (tx) => {
+      const updated = await tx.orm
+        .update(memberships)
+        .set({ role, updatedAt: new Date() })
+        .where(
+          and(
+            eq(memberships.id, membershipId),
+            sql`lower(${memberships.role}) <> ${ownerRole}`,
+          ),
+        )
+        .returning({ id: memberships.id });
+      if (updated.length === 0) return false;
+
+      await tx.orm
+        .delete(membershipGroups)
+        .where(eq(membershipGroups.membershipId, membershipId));
+      await tx.orm
+        .delete(membershipPermissions)
+        .where(eq(membershipPermissions.membershipId, membershipId));
+      await tx.orm.insert(membershipGroups).values({ membershipId, groupId });
+      return true;
+    }),
 });
+
+/** The group columns every read above selects, as `GroupRow`. */
+const groupFields = {
+  id: permissionGroups.id,
+  key: permissionGroups.key,
+  name: permissionGroups.name,
+  orgId: permissionGroups.orgId,
+  description: permissionGroups.description,
+};
+
+/**
+ * Writes a group's direct contents: ticked groups as hierarchy edges, ticked permissions as
+ * direct holdings. Roots only — nothing is expanded, so a template that includes a system group
+ * follows that group when a release changes it.
+ */
+const writeGroupContents = async (
+  tx: DbClient,
+  groupId: string,
+  childGroupIds: string[],
+  permissionIds: string[],
+): Promise<void> => {
+  if (childGroupIds.length > 0) {
+    await tx.orm
+      .insert(permissionGroupChildren)
+      .values(
+        childGroupIds.map((childGroupId) => ({ parentGroupId: groupId, childGroupId })),
+      );
+  }
+  if (permissionIds.length > 0) {
+    await tx.orm
+      .insert(permissionGroupPermissions)
+      .values(permissionIds.map((permissionId) => ({ groupId, permissionId })));
+  }
+};
 
 export type PermissionsRepository = ReturnType<typeof createPermissionsRepository>;

@@ -186,3 +186,70 @@ export const roleNamesSchema = z
   .openapi('RoleNames');
 
 export type RoleNames = z.infer<typeof roleNamesSchema>;
+
+/**
+ * Create a role template: an org-scoped custom group, assigned to nobody yet.
+ *
+ * The name goes through `roleNameSchema` because the template's name IS the role label a member
+ * gets when it is applied to them — so it obeys the same rules, `owner` included. The selection
+ * is the member-access one verbatim; an empty one is kept empty (a template with no access yet),
+ * not replaced with Standard Access, which is a default for people, not for templates.
+ */
+export const createPermissionGroupSchema = accessSelectionSchema
+  .extend({
+    name: roleNameSchema,
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export type CreatePermissionGroupInput = z.infer<typeof createPermissionGroupSchema>;
+
+/**
+ * Edit a role template. Every field is optional, but the two selection arrays travel together:
+ * the PATCH replaces the template's contents in full, like `PUT /members/:id/access`, so half a
+ * selection would silently clear the other half.
+ */
+export const updatePermissionGroupSchema = z
+  .object({
+    name: roleNameSchema.optional(),
+    description: z.string().trim().max(500).optional(),
+    groupIds: z.array(z.string().min(1)).optional(),
+    permissionIds: z.array(z.string().min(1)).optional(),
+  })
+  .strict()
+  .refine(
+    (body) => (body.groupIds === undefined) === (body.permissionIds === undefined),
+    {
+      message: 'groupIds and permissionIds must be sent together',
+    },
+  );
+
+export type UpdatePermissionGroupInput = z.infer<typeof updatePermissionGroupSchema>;
+
+/** Apply a role template to a member: their access becomes exactly that group, by reference. */
+export const assignFromGroupSchema = z.object({ groupId: z.string().min(1) }).strict();
+
+export type AssignFromGroupInput = z.infer<typeof assignFromGroupSchema>;
+
+/**
+ * A role template as an owner edits it: the group plus its STORED selection (ticked roots only,
+ * the same shape a member's access reads back in).
+ */
+export const permissionGroupSchema = z
+  .object({
+    id: z.string(),
+    key: z.string(),
+    name: z.string(),
+    description: z.string(),
+    groupIds: z.array(z.string()),
+    permissionIds: z.array(z.string()),
+  })
+  .openapi('PermissionGroup');
+
+export type PermissionGroup = z.infer<typeof permissionGroupSchema>;
+
+export const permissionGroupListSchema = z
+  .object({ groups: z.array(permissionGroupSchema) })
+  .openapi('PermissionGroupList');
+
+export type PermissionGroupList = z.infer<typeof permissionGroupListSchema>;

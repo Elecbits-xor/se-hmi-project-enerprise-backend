@@ -6,6 +6,7 @@ import type {
 import type {
   EffectivePermissions,
   GroupNode,
+  PermissionGroup,
   PermissionNode,
 } from './permissions.schema.js';
 
@@ -64,8 +65,9 @@ const titleCase = (slug: string): string =>
 /**
  * Builds the nested group forest an owner picks access from.
  *
- * Top-level means "not a child of any group we loaded" — a group nested under another appears
- * only inside its parent. A child shared by several parents is emitted under each of them, so
+ * Top-level means "not a child of any system group we loaded" — a group nested under a system
+ * group appears only inside its parent. Custom groups are always top-level too, with what they
+ * include shown inside them as well as in its usual place. A child shared by several parents is emitted under each of them, so
  * the result is a tree even though the underlying graph is a DAG; the UI needs somewhere to
  * show it under every parent that includes it.
  *
@@ -96,8 +98,12 @@ export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
   for (const { parentGroupId, childGroupId } of groupChildren) {
     // An edge to or from a hidden group is dropped with it, so hiding a group can't strand a
     // child or make it look nested when nothing visible includes it.
-    if (!groupById.has(parentGroupId) || !groupById.has(childGroupId)) continue;
-    nestedGroupIds.add(childGroupId);
+    const parent = groupById.get(parentGroupId);
+    if (!parent || !groupById.has(childGroupId)) continue;
+    // Only a SYSTEM parent takes a group off the top level. A custom group (a role template)
+    // including `BOM` is a bundle an owner made, not the catalogue's structure — letting it
+    // nest `BOM` would make the catalogue's own section disappear the moment a template used it.
+    if (parent.orgId === null) nestedGroupIds.add(childGroupId);
     const existing = childIdsByGroup.get(parentGroupId);
     if (existing) existing.push(childGroupId);
     else childIdsByGroup.set(parentGroupId, [childGroupId]);
@@ -143,6 +149,28 @@ export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
     .filter((g) => !nestedGroupIds.has(g.id))
     .map((g) => buildNode(g, new Set()));
 };
+
+/**
+ * A role template with its STORED selection: the groups and permissions it holds directly,
+ * taken from the edge rows loaded for a batch of groups. Nothing below the first level is
+ * expanded — that is what a PATCH sends back, and what the editor's tree re-derives from.
+ */
+export const toPermissionGroup = (
+  group: GroupRow,
+  groupChildren: readonly { parentGroupId: string; childGroupId: string }[],
+  groupPermissions: readonly { groupId: string; permissionId: string }[],
+): PermissionGroup => ({
+  id: group.id,
+  key: group.key,
+  name: group.name,
+  description: group.description ?? '',
+  groupIds: groupChildren
+    .filter((edge) => edge.parentGroupId === group.id)
+    .map((edge) => edge.childGroupId),
+  permissionIds: groupPermissions
+    .filter((held) => held.groupId === group.id)
+    .map((held) => held.permissionId),
+});
 
 /**
  * Folds the provenance rows into one entry per permission key.

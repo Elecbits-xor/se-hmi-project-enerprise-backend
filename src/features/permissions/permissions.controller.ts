@@ -4,7 +4,12 @@ import type { OrgFace } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createMembersRepository } from '../members/members.repository.js';
 import { createPermissionsRepository } from './permissions.repository.js';
-import type { AccessSelectionInput } from './permissions.schema.js';
+import type {
+  AccessSelectionInput,
+  AssignFromGroupInput,
+  CreatePermissionGroupInput,
+  UpdatePermissionGroupInput,
+} from './permissions.schema.js';
 import { createPermissionsService } from './permissions.service.js';
 
 /** Composition root: the permissions service over the request-scoped db. */
@@ -49,6 +54,16 @@ const membershipIdOf = (req: Request): string => {
     throw createError(400, 'Invalid membership id');
   }
   return membershipId;
+};
+
+/**
+ * `:groupId` as given. Group ids are text (`grp_…`), not uuids, so there is no cast to fail —
+ * an unknown id simply finds no row and the service 404s.
+ */
+const groupIdOf = (req: Request): string => {
+  const { groupId } = req.params;
+  if (!groupId) throw createError(400, 'Invalid group id');
+  return groupId;
 };
 
 /**
@@ -98,9 +113,72 @@ export const permissionsController = {
     );
   },
 
-  /** The role names already in use on this (org, face), for the invite dialog's suggestions. */
+  /** Applies a role template to a member: access becomes that group, role becomes its name. */
+  assignFromGroup: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = orgMembership(req);
+    const { groupId }: AssignFromGroupInput = req.body;
+    const membershipId = membershipIdOf(req);
+    const access = await service(req).assignFromGroup(
+      orgId,
+      portalType,
+      membershipId,
+      groupId,
+    );
+    req.log.info({ orgId, portalType, membershipId, groupId }, 'role template assigned');
+    res.json(access);
+  },
+
+  /** The role names in use plus the org's role templates, for the invite dialog's picker. */
   roleNames: async (req: Request, res: Response): Promise<void> => {
     const { orgId, portalType } = orgMembership(req);
     res.json(await service(req).listRoleNames(orgId, portalType));
+  },
+
+  /** This org's role templates on this face, each with its stored selection. */
+  listGroups: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = orgMembership(req);
+    res.json(await service(req).listPermissionGroups(orgId, portalType));
+  },
+
+  getGroup: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = orgMembership(req);
+    res.json(await service(req).getPermissionGroup(orgId, portalType, groupIdOf(req)));
+  },
+
+  createGroup: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = orgMembership(req);
+    const input: CreatePermissionGroupInput = req.body;
+    const group = await service(req).createPermissionGroup(orgId, portalType, input);
+    req.log.info({ orgId, portalType, groupId: group.id }, 'role template created');
+    res.status(201).json(group);
+  },
+
+  /**
+   * Edits a template. Logged because it is a grant change for everyone holding the template at
+   * once, without any of their memberships being touched.
+   */
+  updateGroup: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = orgMembership(req);
+    const input: UpdatePermissionGroupInput = req.body;
+    const groupId = groupIdOf(req);
+    const group = await service(req).updatePermissionGroup(
+      orgId,
+      portalType,
+      groupId,
+      input,
+    );
+    req.log.info(
+      { orgId, portalType, groupId, isContentChanged: input.groupIds !== undefined },
+      'role template updated',
+    );
+    res.json(group);
+  },
+
+  deleteGroup: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = orgMembership(req);
+    const groupId = groupIdOf(req);
+    await service(req).deletePermissionGroup(orgId, portalType, groupId);
+    req.log.info({ orgId, portalType, groupId }, 'role template deleted');
+    res.status(204).end();
   },
 };

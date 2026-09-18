@@ -10,6 +10,7 @@
  */
 export {
   memberAccessRoutes,
+  permissionGroupsRoutes,
   permissionsRoutes,
   roleNamesRoutes,
 } from './permissions.routes.js';
@@ -18,6 +19,8 @@ export type {
   EffectivePermissions,
   MemberAccess,
   MyPermissions,
+  PermissionGroup,
+  PermissionGroupList,
   PermissionHierarchy,
   RoleNames,
 } from './permissions.schema.js';

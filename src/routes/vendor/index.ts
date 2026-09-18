@@ -15,6 +15,7 @@ import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import {
   memberAccessRoutes,
+  permissionGroupsRoutes,
   permissionsRoutes,
   roleNamesRoutes,
 } from '../../features/permissions/index.js';
@@ -113,6 +114,8 @@ orgScoped.use('/permissions', permissionsRoutes);
 // Role names in use, for the invite dialog's suggestions. Its own path because a role label is
 // not a permission.
 orgScoped.use('/roles', roleNamesRoutes);
+// Role templates: this org's custom permission groups, built once and assigned by reference.
+orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
 orgScoped.use(enableCustomerFaceRoutes);
 // Partner invites this org sends — the mirror of the customer tree's /vendor-invites, sharing

@@ -3,7 +3,12 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { loadMembership, requireOwner } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { permissionsController } from './permissions.controller.js';
-import { accessSelectionSchema } from './permissions.schema.js';
+import {
+  accessSelectionSchema,
+  assignFromGroupSchema,
+  createPermissionGroupSchema,
+  updatePermissionGroupSchema,
+} from './permissions.schema.js';
 
 /**
  * The permission catalogue, mounted at /api/v1/{portal}/orgs/:orgId/permissions.
@@ -32,6 +37,7 @@ permissionsRoutes.get('/me', permissionsController.me);
  *
  *   GET /:membershipId/access                  -> 200 MemberAccess  (what was ticked)
  *   PUT /:membershipId/access   { groupIds, permissionIds }  -> 200 MemberAccess
+ *   POST /:membershipId/access/from-group   { groupId }   -> 200 MemberAccess
  *   GET /:membershipId/effective-permissions   -> 200 EffectivePermissions
  *
  * Owner-only: handing out access is the owner's job, and the effective view names the groups
@@ -62,6 +68,17 @@ memberAccessRoutes.put(
   validateBody(accessSelectionSchema),
   permissionsController.replaceMemberAccess,
 );
+// Apply a role template: access becomes `{ groupIds: [groupId] }` and the role label becomes
+// the template's name, in one write. `PUT .../access` with the same id grants the same access
+// but leaves the label alone.
+memberAccessRoutes.post(
+  '/:membershipId/access/from-group',
+  authenticate,
+  loadMembership,
+  requireOwner,
+  validateBody(assignFromGroupSchema),
+  permissionsController.assignFromGroup,
+);
 memberAccessRoutes.get(
   '/:membershipId/effective-permissions',
   authenticate,
@@ -89,3 +106,38 @@ roleNamesRoutes.get(
   requireOwner,
   permissionsController.roleNames,
 );
+
+/**
+ * Role templates — this org's custom permission groups — mounted at
+ * /api/v1/{portal}/orgs/:orgId/permission-groups.
+ *
+ *   GET    /           -> 200 PermissionGroupList
+ *   POST   /           { name, description?, groupIds, permissionIds }  -> 201 PermissionGroup
+ *   GET    /:groupId   -> 200 PermissionGroup
+ *   PATCH  /:groupId   { name?, description?, groupIds?, permissionIds? } -> 200 PermissionGroup
+ *   DELETE /:groupId   -> 204, or 409 ROLE_TEMPLATE_IN_USE while anyone holds it
+ *
+ * A template is a named bundle an owner builds once and hands out many times. Members hold it
+ * by reference (`membership_groups`), so editing it here changes access for everyone who has it.
+ * System groups are never reachable through these routes — they read as 404.
+ *
+ * Owner-only, like every other write to the access model. Router-level `use` is fine here: the
+ * prefix is this router's alone, so nothing falls through it.
+ */
+export const permissionGroupsRoutes = Router({ mergeParams: true });
+
+permissionGroupsRoutes.use(authenticate, loadMembership, requireOwner);
+
+permissionGroupsRoutes.get('/', permissionsController.listGroups);
+permissionGroupsRoutes.post(
+  '/',
+  validateBody(createPermissionGroupSchema),
+  permissionsController.createGroup,
+);
+permissionGroupsRoutes.get('/:groupId', permissionsController.getGroup);
+permissionGroupsRoutes.patch(
+  '/:groupId',
+  validateBody(updatePermissionGroupSchema),
+  permissionsController.updateGroup,
+);
+permissionGroupsRoutes.delete('/:groupId', permissionsController.deleteGroup);
