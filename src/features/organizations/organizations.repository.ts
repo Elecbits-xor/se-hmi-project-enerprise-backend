@@ -2,13 +2,13 @@ import { asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { memberships, organizations } from '../../db/schema/index.js';
-import type { PortalType, Role } from '../../shared/constants/constants.js';
+import type { PortalType, RoleName } from '../../shared/constants/constants.js';
 import { connectDefaultVendor } from '../relationships/relationships.repository.js';
 import type { UpdateOrgProfileInput } from './organizations.schema.js';
 
 /** The result of enabling a second face — the new membership, or that it already exists. */
 export type EnableFaceOutcome =
-  | { ok: true; membership: { membershipId: string; portalType: PortalType; role: Role } }
+  | { ok: true; membership: { membershipId: string; portalType: PortalType; role: RoleName } }
   | { reason: 'exists' };
 
 /**

@@ -16,15 +16,60 @@ export type PortalType = (typeof PORTAL_TYPES)[number];
 export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly PortalType[];
 export type OrgFace = (typeof ORG_FACES)[number];
 
-// Membership roles
-export const ROLES = ['member', 'admin', 'owner'] as const;
-export type Role = (typeof ROLES)[number];
+/**
+ * Membership roles are FREE TEXT — a label (`Procurement Lead`, `Buyer`), not a capability.
+ * Access comes from permission groups and inline grants, never from this string.
+ *
+ * Three names are built in: `owner`, `admin` and `member`. They are always stored lower-case
+ * (the `memberships_role_chk` constraint enforces it), so `Admin` typed in the UI is saved as
+ * `admin`. Anything else is kept as typed.
+ *
+ * `owner` is the only role the system reads: owners bypass every permission check, and there
+ * is exactly one per org face (`memberships_one_owner_uq`). It is reachable only through the
+ * make-owner (ownership transfer) action, never by typing a role name. That is what stops
+ * "rename yourself to owner" being a privilege escalation. `admin`, `member` and custom roles
+ * carry no access of their own.
+ */
+export const OWNER_ROLE = 'owner';
+export const ADMIN_ROLE = 'admin';
+export const MEMBER_ROLE = 'member';
 
-export const DEFAULT_ROLE: Role = 'member';
+/** The built-in role names, in their canonical (stored) spelling. */
+export const BUILT_IN_ROLES = [OWNER_ROLE, ADMIN_ROLE, MEMBER_ROLE] as const;
 
-// Roles an owner may assign when inviting someone (never 'owner').
-export const INVITABLE_ROLES = ['member', 'admin'] as const;
-export type InvitableRole = (typeof INVITABLE_ROLES)[number];
+/** A role name. Kept as a named alias so the intent reads at call sites (not just `string`). */
+export type RoleName = string;
+
+/**
+ * The role a member gets when none is named — also `memberships.role`'s DB default, so it must
+ * keep matching the migrations' `SET DEFAULT 'member'`.
+ */
+export const DEFAULT_ROLE_NAME = MEMBER_ROLE;
+
+/** What a former owner becomes when ownership is transferred to someone else. */
+export const FORMER_OWNER_ROLE = ADMIN_ROLE;
+
+// Bounds for a typed role name; the same rule the `memberships.role` check enforces.
+export const ROLE_NAME_MIN_LENGTH = 1;
+export const ROLE_NAME_MAX_LENGTH = 50;
+
+/** True when `name` is the reserved owner role, compared case-insensitively so `Owner`,
+ *  `OWNER` and `owner` are all refused as typed role names. */
+export const isOwnerRole = (name: string): boolean =>
+  name.trim().toLowerCase() === OWNER_ROLE;
+
+/**
+ * Canonical spelling of a role name: trimmed, inner whitespace collapsed, and a built-in name
+ * (any case) lower-cased. Custom names keep the casing the owner typed.
+ */
+export const normaliseRoleName = (name: string): RoleName => {
+  const collapsed = name.trim().replace(/\s+/g, ' ');
+  const lower = collapsed.toLowerCase();
+  return (BUILT_IN_ROLES as readonly string[]).includes(lower) ? lower : collapsed;
+};
+
+/** The system group every new member falls back to when no access was chosen for them. */
+export const STANDARD_ACCESS_GROUP_KEY = 'standard-access';
 
 // Lifecycle of a member-join invitation (the `invitations` table). Expiry is derived from
 // expiresAt, not a status.

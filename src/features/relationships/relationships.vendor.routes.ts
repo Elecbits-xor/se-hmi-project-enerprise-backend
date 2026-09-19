@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { relationshipsController } from './relationships.controller.js';
 import { listPartnersQuerySchema } from './relationships.schema.js';
@@ -27,6 +28,7 @@ vendorCustomerRoutes.use(authenticate, loadMembership);
 
 vendorCustomerRoutes.get(
   '/',
+  checkPermission(PERMISSIONS.CUSTOMER_LINK.VIEW),
   validateQuery(listPartnersQuerySchema),
   relationshipsController.listCustomers,
 );

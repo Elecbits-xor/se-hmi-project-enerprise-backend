@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { inventoryController } from './inventory.controller.js';
@@ -44,43 +45,54 @@ inventoryRoutes.use(authenticate, loadMembership);
 
 inventoryRoutes.post(
   '/items',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.CREATE),
   validateBody(createInventoryItemSchema),
   inventoryController.createItem,
 );
 
 inventoryRoutes.get(
   '/items',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.VIEW),
   validateQuery(listInventoryQuerySchema),
   inventoryController.listItems,
 );
 
-inventoryRoutes.get('/items/:id', inventoryController.getItem);
+inventoryRoutes.get(
+  '/items/:id',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.VIEW),
+  inventoryController.getItem,
+);
 
 inventoryRoutes.patch(
   '/items/:id',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.UPDATE),
   validateBody(updateInventoryItemSchema),
   inventoryController.updateItem,
 );
 
 inventoryRoutes.get(
   '/items/:id/events',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.VIEW),
   validateQuery(listEventsQuerySchema),
   inventoryController.listEvents,
 );
 
 inventoryRoutes.post(
   '/items/:itemId/packagings',
+  checkPermission(PERMISSIONS.INVENTORY_PACKAGING.CREATE),
   validateBody(createPackagingSchema),
   inventoryController.addPackaging,
 );
 
 inventoryRoutes.patch(
   '/items/:itemId/packagings/:packagingId',
+  checkPermission(PERMISSIONS.INVENTORY_PACKAGING.UPDATE),
   validateBody(updatePackagingSchema),
   inventoryController.updatePackaging,
 );
 
 inventoryRoutes.delete(
   '/items/:itemId/packagings/:packagingId',
+  checkPermission(PERMISSIONS.INVENTORY_PACKAGING.DELETE),
   inventoryController.removePackaging,
 );

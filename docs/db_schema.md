@@ -135,6 +135,8 @@ Two **catalog** tables (what *exists*) and two **grant** tables (who *gets* what
 
 ## 4. `modules`
 
+> **Superseded.** Sections 4–7 (`modules`, `module_actions`, `role_permissions`, `membership_permission_overrides`, the `full_access` wildcard and the `role_type` enum) describe a design that never shipped. Permissions are `resource:action` keys filed in a group hierarchy with dependencies, granted per membership through groups and inline grants; roles are free-text labels and only `owner` carries meaning. See `docs/permissions/permission-approach-architecture.md` (model) and `docs/permissions/route-permission-map.md` (which key gates which route). Kept for history.
+
 **What it is.** The functional areas of the product — Component Sourcing, PCB Fabrication, PCB Assembly, Box Build, and any future ones.
 
 **Why it exists.** Permissions are scoped per module. Storing modules as rows rather than hardcoding them means adding "Box Build" or any new module later is a single insert — no schema change, no deploy. First half of what makes the permission system future-proof.

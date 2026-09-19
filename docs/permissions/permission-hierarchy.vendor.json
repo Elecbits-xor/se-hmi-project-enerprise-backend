@@ -1,0 +1,1432 @@
+{
+  "api": {
+    "method": "GET",
+    "endpoint": "/api/v1/permissions/hierarchy?portalType=vendor"
+  },
+  "portalType": "vendor",
+  "groups": [
+    {
+      "id": "grp_vendor_component_sourcing",
+      "key": "vendor-component-sourcing",
+      "name": "Component Sourcing",
+      "type": "group",
+      "description": "Quote on customer component-sourcing requests.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_sourcing_quotes",
+          "key": "vendor-sourcing-quotes",
+          "name": "Sourcing Quotes",
+          "type": "group",
+          "description": "Build, revise and forward component-sourcing offers.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_sourcing_quote_view",
+              "key": "sourcing-quote:view",
+              "name": "View Sourcing Quotes",
+              "type": "permission",
+              "resource": "sourcing-quote",
+              "action": "view",
+              "description": "Read the component-sourcing offers this org has built.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_sourcing_quote_create",
+              "key": "sourcing-quote:create",
+              "name": "Build a Sourcing Quote",
+              "type": "permission",
+              "resource": "sourcing-quote",
+              "action": "create",
+              "description": "Price a customer BOM request.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes"
+              ],
+              "dependsOn": [
+                "rfq:view",
+                "sourcing-quote:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_sourcing_quote_update",
+              "key": "sourcing-quote:update",
+              "name": "Revise a Sourcing Quote",
+              "type": "permission",
+              "resource": "sourcing-quote",
+              "action": "update",
+              "description": "Change an offer before it is forwarded.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes/:offerId"
+              ],
+              "dependsOn": [
+                "sourcing-quote:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_sourcing_quote_forward",
+              "key": "sourcing-quote:forward",
+              "name": "Forward a Sourcing Quote",
+              "type": "permission",
+              "resource": "sourcing-quote",
+              "action": "forward",
+              "description": "Choose which offer the customer sees.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes/selection"
+              ],
+              "dependsOn": [
+                "sourcing-quote:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_pcb_fabrication",
+      "key": "vendor-pcb-fabrication",
+      "name": "PCB Fabrication",
+      "type": "group",
+      "description": "Quote on bare-board fabrication requests.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_fab_quotes",
+          "key": "vendor-fab-quotes",
+          "name": "Fabrication Quotes",
+          "type": "group",
+          "description": "Build, revise and forward fabrication offers.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_fab_quote_view",
+              "key": "fab-quote:view",
+              "name": "View Fabrication Quotes",
+              "type": "permission",
+              "resource": "fab-quote",
+              "action": "view",
+              "description": "Read the fabrication offers this org has built.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_fab_quote_create",
+              "key": "fab-quote:create",
+              "name": "Build a Fabrication Quote",
+              "type": "permission",
+              "resource": "fab-quote",
+              "action": "create",
+              "description": "Price a fabrication request.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes"
+              ],
+              "dependsOn": [
+                "fab-quote:view",
+                "rfq:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_fab_quote_update",
+              "key": "fab-quote:update",
+              "name": "Revise a Fabrication Quote",
+              "type": "permission",
+              "resource": "fab-quote",
+              "action": "update",
+              "description": "Change an offer before it is forwarded.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes/:offerId"
+              ],
+              "dependsOn": [
+                "fab-quote:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_fab_quote_forward",
+              "key": "fab-quote:forward",
+              "name": "Forward a Fabrication Quote",
+              "type": "permission",
+              "resource": "fab-quote",
+              "action": "forward",
+              "description": "Choose which offer the customer sees.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes/selection"
+              ],
+              "dependsOn": [
+                "fab-quote:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_pcb_assembly",
+      "key": "vendor-pcb-assembly",
+      "name": "PCB Assembly",
+      "type": "group",
+      "description": "Quote on assembly requests.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_assembly_quotes",
+          "key": "vendor-assembly-quotes",
+          "name": "Assembly Quotes",
+          "type": "group",
+          "description": "Build, revise and forward assembly offers.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_assembly_quote_view",
+              "key": "assembly-quote:view",
+              "name": "View Assembly Quotes",
+              "type": "permission",
+              "resource": "assembly-quote",
+              "action": "view",
+              "description": "Read the assembly offers this org has built.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/assembly/projects/:projectId/quotes"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_assembly_quote_create",
+              "key": "assembly-quote:create",
+              "name": "Build an Assembly Quote",
+              "type": "permission",
+              "resource": "assembly-quote",
+              "action": "create",
+              "description": "Price an assembly request.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/assembly/projects/:projectId/quotes"
+              ],
+              "dependsOn": [
+                "assembly-quote:view",
+                "rfq:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_assembly_quote_update",
+              "key": "assembly-quote:update",
+              "name": "Revise an Assembly Quote",
+              "type": "permission",
+              "resource": "assembly-quote",
+              "action": "update",
+              "description": "Change an offer before it is forwarded.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/assembly/projects/:projectId/quotes/:offerId"
+              ],
+              "dependsOn": [
+                "assembly-quote:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_assembly_quote_forward",
+              "key": "assembly-quote:forward",
+              "name": "Forward an Assembly Quote",
+              "type": "permission",
+              "resource": "assembly-quote",
+              "action": "forward",
+              "description": "Choose which offer the customer sees.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/assembly/projects/:projectId/quotes/selection"
+              ],
+              "dependsOn": [
+                "assembly-quote:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_box_build",
+      "key": "vendor-box-build",
+      "name": "Box Build",
+      "type": "group",
+      "description": "Quote on box-build projects and review customer requirements.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_boxbuild_projects",
+          "key": "vendor-boxbuild-projects",
+          "name": "Box Build Projects",
+          "type": "group",
+          "description": "Open a customer box-build project.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_boxbuild_project_view",
+              "key": "boxbuild-project:view",
+              "name": "View Box Build Projects",
+              "type": "permission",
+              "resource": "boxbuild-project",
+              "action": "view",
+              "description": "Open a customer box-build project.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/files/:documentId"
+              ],
+              "dependsOn": []
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_boxbuild_quotes",
+          "key": "vendor-boxbuild-quotes",
+          "name": "Box Build Quotes",
+          "type": "group",
+          "description": "Build, revise and forward box-build offers.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_boxbuild_quote_view",
+              "key": "boxbuild-quote:view",
+              "name": "View Box Build Quotes",
+              "type": "permission",
+              "resource": "boxbuild-quote",
+              "action": "view",
+              "description": "Read the box-build offers this org has built.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_boxbuild_quote_create",
+              "key": "boxbuild-quote:create",
+              "name": "Build a Box Build Quote",
+              "type": "permission",
+              "resource": "boxbuild-quote",
+              "action": "create",
+              "description": "Price a box-build request.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes"
+              ],
+              "dependsOn": [
+                "boxbuild-quote:view",
+                "rfq:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_boxbuild_quote_update",
+              "key": "boxbuild-quote:update",
+              "name": "Revise a Box Build Quote",
+              "type": "permission",
+              "resource": "boxbuild-quote",
+              "action": "update",
+              "description": "Change an offer before it is forwarded.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/:offerId",
+                "PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/:offerId/lines/:lineKind"
+              ],
+              "dependsOn": [
+                "boxbuild-quote:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_boxbuild_quote_forward",
+              "key": "boxbuild-quote:forward",
+              "name": "Forward a Box Build Quote",
+              "type": "permission",
+              "resource": "boxbuild-quote",
+              "action": "forward",
+              "description": "Choose which offer the customer sees.",
+              "routes": [
+                "PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection"
+              ],
+              "dependsOn": [
+                "boxbuild-quote:view"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_boxbuild_reviews",
+          "key": "vendor-boxbuild-reviews",
+          "name": "Requirement Reviews",
+          "type": "group",
+          "description": "Approve, reject or send back submitted requirement sections.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_boxbuild_review_view",
+              "key": "boxbuild-review:view",
+              "name": "View Requirement Reviews",
+              "type": "permission",
+              "resource": "boxbuild-review",
+              "action": "view",
+              "description": "Read submitted requirement sections awaiting review.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/review"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_boxbuild_review_approve",
+              "key": "boxbuild-review:approve",
+              "name": "Approve Requirements",
+              "type": "permission",
+              "resource": "boxbuild-review",
+              "action": "approve",
+              "description": "Mark a submitted requirement section as accepted.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/review/approve-all",
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/approve"
+              ],
+              "dependsOn": [
+                "boxbuild-review:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_boxbuild_review_reject",
+              "key": "boxbuild-review:reject",
+              "name": "Reject Requirements",
+              "type": "permission",
+              "resource": "boxbuild-review",
+              "action": "reject",
+              "description": "Reject a submitted requirement section.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/reject"
+              ],
+              "dependsOn": [
+                "boxbuild-review:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_boxbuild_review_request_changes",
+              "key": "boxbuild-review:request-changes",
+              "name": "Request Requirement Changes",
+              "type": "permission",
+              "resource": "boxbuild-review",
+              "action": "request-changes",
+              "description": "Send a requirement section back to the customer with comments.",
+              "routes": [
+                "DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/change-requests/:requestId",
+                "PATCH /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/change-requests/:requestId",
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/review/send-all-back",
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/request-changes"
+              ],
+              "dependsOn": [
+                "boxbuild-review:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_boxbuild_review_reset",
+              "key": "boxbuild-review:reset",
+              "name": "Reset a Requirement Review",
+              "type": "permission",
+              "resource": "boxbuild-review",
+              "action": "reset",
+              "description": "Clear a review verdict so the section can be re-reviewed.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/reset"
+              ],
+              "dependsOn": [
+                "boxbuild-review:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_project_chat",
+      "key": "vendor-project-chat",
+      "name": "Project Chat",
+      "type": "group",
+      "description": "Read and post messages on a project thread.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_chat_view",
+          "key": "chat:view",
+          "name": "View Project Chat",
+          "type": "permission",
+          "resource": "chat",
+          "action": "view",
+          "description": "Read the message threads on a project.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/threads",
+            "GET /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/threads/:threadId/messages",
+            "GET /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/unread-count",
+            "POST /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/threads/:threadId/read"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_chat_send",
+          "key": "chat:send",
+          "name": "Send a Chat Message",
+          "type": "permission",
+          "resource": "chat",
+          "action": "send",
+          "description": "Post a message to a project thread.",
+          "routes": [
+            "POST /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/messages"
+          ],
+          "dependsOn": [
+            "chat:view"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_rfq",
+      "key": "vendor-rfq",
+      "name": "RFQ",
+      "type": "group",
+      "description": "The inbox of requests customers have sent to this vendor.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_rfq_view",
+          "key": "rfq:view",
+          "name": "View RFQ Inbox",
+          "type": "permission",
+          "resource": "rfq",
+          "action": "view",
+          "description": "Read the quote requests customers have sent to this vendor.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/rfq",
+            "GET /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId"
+          ],
+          "dependsOn": []
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_purchase_orders",
+      "key": "vendor-purchase-orders",
+      "name": "Purchase Orders",
+      "type": "group",
+      "description": "Respond to customer purchase orders and issue proforma invoices.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_po_view",
+          "key": "po:view",
+          "name": "View Purchase Orders",
+          "type": "permission",
+          "resource": "po",
+          "action": "view",
+          "description": "Read purchase orders customers issued to this vendor.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/po",
+            "GET /api/v1/vendor/orgs/:orgId/po/projects/:projectId"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_po_respond",
+          "key": "po:respond",
+          "name": "Respond to a Purchase Order",
+          "type": "permission",
+          "resource": "po",
+          "action": "respond",
+          "description": "Accept or reject a customer purchase order.",
+          "routes": [
+            "POST /api/v1/vendor/orgs/:orgId/po/projects/:projectId/po-response"
+          ],
+          "dependsOn": [
+            "po:view"
+          ]
+        },
+        {
+          "id": "perm_vendor_pi_create",
+          "key": "pi:create",
+          "name": "Issue a Proforma Invoice",
+          "type": "permission",
+          "resource": "pi",
+          "action": "create",
+          "description": "Raise a proforma invoice against a purchase order.",
+          "routes": [
+            "POST /api/v1/vendor/orgs/:orgId/po/projects/:projectId/pi"
+          ],
+          "dependsOn": [
+            "po:view"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_finance",
+      "key": "vendor-finance",
+      "name": "Finance",
+      "type": "group",
+      "description": "Billing identity, addresses and FX reference rates.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_billing_profiles",
+          "key": "vendor-billing-profiles",
+          "name": "Billing Profiles",
+          "type": "group",
+          "description": "Manage the legal/GST identities invoices are raised from.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_billing_profile_view",
+              "key": "billing-profile:view",
+              "name": "View Billing Profiles",
+              "type": "permission",
+              "resource": "billing-profile",
+              "action": "view",
+              "description": "Read the legal/GST identities on file.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/billing-profiles",
+                "GET /api/v1/vendor/orgs/:orgId/billing-profiles/:id"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_billing_profile_create",
+              "key": "billing-profile:create",
+              "name": "Add a Billing Profile",
+              "type": "permission",
+              "resource": "billing-profile",
+              "action": "create",
+              "description": "Register a new legal/GST identity.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/billing-profiles"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_billing_profile_update",
+              "key": "billing-profile:update",
+              "name": "Edit a Billing Profile",
+              "type": "permission",
+              "resource": "billing-profile",
+              "action": "update",
+              "description": "Change an existing billing profile.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/billing-profiles/:id"
+              ],
+              "dependsOn": [
+                "billing-profile:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_billing_profile_delete",
+              "key": "billing-profile:delete",
+              "name": "Delete a Billing Profile",
+              "type": "permission",
+              "resource": "billing-profile",
+              "action": "delete",
+              "description": "Remove a billing profile.",
+              "routes": [
+                "DELETE /api/v1/vendor/orgs/:orgId/billing-profiles/:id"
+              ],
+              "dependsOn": [
+                "billing-profile:view"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_addresses",
+          "key": "vendor-addresses",
+          "name": "Addresses",
+          "type": "group",
+          "description": "Manage billing and dispatch addresses.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_address_view",
+              "key": "address:view",
+              "name": "View Addresses",
+              "type": "permission",
+              "resource": "address",
+              "action": "view",
+              "description": "Read the billing and shipping addresses on file.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/addresses",
+                "GET /api/v1/vendor/orgs/:orgId/addresses/:id"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_address_create",
+              "key": "address:create",
+              "name": "Add an Address",
+              "type": "permission",
+              "resource": "address",
+              "action": "create",
+              "description": "Add a new billing or shipping address.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/addresses"
+              ],
+              "dependsOn": [
+                "address:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_address_update",
+              "key": "address:update",
+              "name": "Edit an Address",
+              "type": "permission",
+              "resource": "address",
+              "action": "update",
+              "description": "Change an existing address.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/addresses/:id"
+              ],
+              "dependsOn": [
+                "address:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_address_delete",
+              "key": "address:delete",
+              "name": "Delete an Address",
+              "type": "permission",
+              "resource": "address",
+              "action": "delete",
+              "description": "Remove an address from the organization.",
+              "routes": [
+                "DELETE /api/v1/vendor/orgs/:orgId/addresses/:id"
+              ],
+              "dependsOn": [
+                "address:view"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_fx",
+          "key": "vendor-fx",
+          "name": "FX Rates",
+          "type": "group",
+          "description": "Read the reference exchange rates used to price quotes.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_fx_rate_view",
+              "key": "fx-rate:view",
+              "name": "View FX Rates",
+              "type": "permission",
+              "resource": "fx-rate",
+              "action": "view",
+              "description": "Read the reference exchange rates used to price quotes.",
+              "routes": [
+                "GET /api/v1/fx/rates"
+              ],
+              "dependsOn": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_orders",
+      "key": "vendor-orders",
+      "name": "Orders & Dispatch",
+      "type": "group",
+      "description": "Orders this vendor must fulfil, and the shipments that fulfil them.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_order_view",
+          "key": "order:view",
+          "name": "View Orders",
+          "type": "permission",
+          "resource": "order",
+          "action": "view",
+          "description": "Read orders and their line items.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/orders",
+            "GET /api/v1/vendor/orgs/:orgId/orders/:orderId"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "grp_vendor_shipments",
+          "key": "vendor-shipments",
+          "name": "Shipments",
+          "type": "group",
+          "description": "Create shipments, edit them and move them through dispatch states.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_shipment_view",
+              "key": "shipment:view",
+              "name": "View Shipments",
+              "type": "permission",
+              "resource": "shipment",
+              "action": "view",
+              "description": "Read shipments and their tracking state.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_shipment_create",
+              "key": "shipment:create",
+              "name": "Create a Shipment",
+              "type": "permission",
+              "resource": "shipment",
+              "action": "create",
+              "description": "Open a shipment against an order to be fulfilled.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments"
+              ],
+              "dependsOn": [
+                "order:view",
+                "shipment:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_shipment_update",
+              "key": "shipment:update",
+              "name": "Edit a Shipment",
+              "type": "permission",
+              "resource": "shipment",
+              "action": "update",
+              "description": "Change shipment contents, tracking or packing details.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId",
+                "PATCH /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/tracking",
+                "POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/events"
+              ],
+              "dependsOn": [
+                "shipment:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_shipment_transition",
+              "key": "shipment:transition",
+              "name": "Advance a Shipment",
+              "type": "permission",
+              "resource": "shipment",
+              "action": "transition",
+              "description": "Move a shipment to its next dispatch state.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/transition"
+              ],
+              "dependsOn": [
+                "shipment:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_inventory",
+      "key": "vendor-inventory",
+      "name": "Inventory",
+      "type": "group",
+      "description": "Stocked parts and their packaging definitions.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_inventory_items",
+          "key": "vendor-inventory-items",
+          "name": "Inventory Items",
+          "type": "group",
+          "description": "Create, read and edit stocked parts.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_inventory_item_view",
+              "key": "inventory-item:view",
+              "name": "View Inventory",
+              "type": "permission",
+              "resource": "inventory-item",
+              "action": "view",
+              "description": "Read stocked parts and their quantities.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/inventory/items",
+                "GET /api/v1/vendor/orgs/:orgId/inventory/items/:id",
+                "GET /api/v1/vendor/orgs/:orgId/inventory/items/:id/events"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_inventory_item_create",
+              "key": "inventory-item:create",
+              "name": "Add an Inventory Item",
+              "type": "permission",
+              "resource": "inventory-item",
+              "action": "create",
+              "description": "Register a new stocked part.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/inventory/items"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_inventory_item_update",
+              "key": "inventory-item:update",
+              "name": "Edit an Inventory Item",
+              "type": "permission",
+              "resource": "inventory-item",
+              "action": "update",
+              "description": "Change a stocked part.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/inventory/items/:id"
+              ],
+              "dependsOn": [
+                "inventory-item:view"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_inventory_packaging",
+          "key": "vendor-inventory-packaging",
+          "name": "Packaging",
+          "type": "group",
+          "description": "Define how a stocked part is packaged.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_inventory_packaging_create",
+              "key": "inventory-packaging:create",
+              "name": "Add Packaging",
+              "type": "permission",
+              "resource": "inventory-packaging",
+              "action": "create",
+              "description": "Define a packaging option for a stocked part.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings"
+              ],
+              "dependsOn": [
+                "inventory-item:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_inventory_packaging_update",
+              "key": "inventory-packaging:update",
+              "name": "Edit Packaging",
+              "type": "permission",
+              "resource": "inventory-packaging",
+              "action": "update",
+              "description": "Change a packaging definition.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId"
+              ],
+              "dependsOn": [
+                "inventory-item:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_inventory_packaging_delete",
+              "key": "inventory-packaging:delete",
+              "name": "Delete Packaging",
+              "type": "permission",
+              "resource": "inventory-packaging",
+              "action": "delete",
+              "description": "Remove a packaging definition.",
+              "routes": [
+                "DELETE /api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId"
+              ],
+              "dependsOn": [
+                "inventory-item:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_documents",
+      "key": "vendor-documents",
+      "name": "Documents",
+      "type": "group",
+      "description": "Project documents and who they are shared with.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_document_view",
+          "key": "document:view",
+          "name": "View Documents",
+          "type": "permission",
+          "resource": "document",
+          "action": "view",
+          "description": "Read project documents and their download links.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/documents",
+            "GET /api/v1/vendor/orgs/:orgId/documents/:id"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_document_share",
+          "key": "document:share",
+          "name": "Share a Document",
+          "type": "permission",
+          "resource": "document",
+          "action": "share",
+          "description": "Grant the counterparty access to a document.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/documents/:id/shares",
+            "POST /api/v1/vendor/orgs/:orgId/documents/:id/shares"
+          ],
+          "dependsOn": [
+            "document:view"
+          ]
+        },
+        {
+          "id": "perm_vendor_document_revoke_share",
+          "key": "document:revoke-share",
+          "name": "Revoke Document Sharing",
+          "type": "permission",
+          "resource": "document",
+          "action": "revoke-share",
+          "description": "Withdraw a document share.",
+          "routes": [
+            "DELETE /api/v1/vendor/orgs/:orgId/documents/:id/shares/:shareId"
+          ],
+          "dependsOn": [
+            "document:share",
+            "document:view"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_uploads",
+      "key": "vendor-uploads",
+      "name": "Uploads",
+      "type": "group",
+      "description": "Put files into and remove files from object storage.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_upload_upload",
+          "key": "upload:upload",
+          "name": "Upload a File",
+          "type": "permission",
+          "resource": "upload",
+          "action": "upload",
+          "description": "Put a file into object storage.",
+          "routes": [
+            "POST /api/v1/vendor/orgs/:orgId/uploads/:fileType"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_upload_delete",
+          "key": "upload:delete",
+          "name": "Delete an Upload",
+          "type": "permission",
+          "resource": "upload",
+          "action": "delete",
+          "description": "Remove an uploaded file.",
+          "routes": [
+            "DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType"
+          ],
+          "dependsOn": [
+            "upload:upload"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_profile",
+      "key": "vendor-profile",
+      "name": "Vendor Profile",
+      "type": "group",
+      "description": "The public capability profile customers browse.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_vendor_profile_view",
+          "key": "vendor-profile:view",
+          "name": "View Vendor Profile",
+          "type": "permission",
+          "resource": "vendor-profile",
+          "action": "view",
+          "description": "Read this organization public capability profile.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId/profile"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_vendor_profile_create",
+          "key": "vendor-profile:create",
+          "name": "Create Vendor Profile",
+          "type": "permission",
+          "resource": "vendor-profile",
+          "action": "create",
+          "description": "Publish the capability profile customers browse.",
+          "routes": [
+            "POST /api/v1/vendor/orgs/:orgId/profile"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_vendor_profile_update",
+          "key": "vendor-profile:update",
+          "name": "Edit Vendor Profile",
+          "type": "permission",
+          "resource": "vendor-profile",
+          "action": "update",
+          "description": "Change the published capability profile.",
+          "routes": [
+            "PUT /api/v1/vendor/orgs/:orgId/profile"
+          ],
+          "dependsOn": [
+            "vendor-profile:view"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_organization",
+      "key": "vendor-organization",
+      "name": "Organization",
+      "type": "group",
+      "description": "The org profile, its roster and its pending member invitations.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_organization_view",
+          "key": "organization:view",
+          "name": "View Organization",
+          "type": "permission",
+          "resource": "organization",
+          "action": "view",
+          "description": "Read the organization profile.",
+          "routes": [
+            "GET /api/v1/vendor/orgs/:orgId"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "perm_vendor_organization_update",
+          "key": "organization:update",
+          "name": "Edit Organization",
+          "type": "permission",
+          "resource": "organization",
+          "action": "update",
+          "description": "Change the organization profile.",
+          "routes": [
+            "PATCH /api/v1/vendor/orgs/:orgId"
+          ],
+          "dependsOn": [
+            "organization:view"
+          ]
+        },
+        {
+          "id": "perm_vendor_organization_enable_face",
+          "key": "organization:enable-face",
+          "name": "Enable the Other Portal",
+          "type": "permission",
+          "resource": "organization",
+          "action": "enable-face",
+          "description": "Turn on this organization second face so it can also trade from the other side.",
+          "routes": [
+            "POST /api/v1/vendor/orgs/:orgId/enable-customer-face"
+          ],
+          "dependsOn": [
+            "organization:view"
+          ]
+        },
+        {
+          "id": "grp_vendor_members",
+          "key": "vendor-members",
+          "name": "Members",
+          "type": "group",
+          "description": "Read the roster, change roles and remove members.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_member_view",
+              "key": "member:view",
+              "name": "View Members",
+              "type": "permission",
+              "resource": "member",
+              "action": "view",
+              "description": "Read the organization roster.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/members"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_member_update",
+              "key": "member:update",
+              "name": "Change a Member Role",
+              "type": "permission",
+              "resource": "member",
+              "action": "update",
+              "description": "Change the role a member holds.",
+              "routes": [
+                "PATCH /api/v1/vendor/orgs/:orgId/members/:membershipId"
+              ],
+              "dependsOn": [
+                "member:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_member_remove",
+              "key": "member:remove",
+              "name": "Remove a Member",
+              "type": "permission",
+              "resource": "member",
+              "action": "remove",
+              "description": "Revoke a member access to this organization.",
+              "routes": [
+                "DELETE /api/v1/vendor/orgs/:orgId/members/:membershipId"
+              ],
+              "dependsOn": [
+                "member:view"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_member_invitations",
+          "key": "vendor-member-invitations",
+          "name": "Member Invitations",
+          "type": "group",
+          "description": "Invite people into this org and revoke pending invitations.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_member_invitation_view",
+              "key": "member-invitation:view",
+              "name": "View Member Invitations",
+              "type": "permission",
+              "resource": "member-invitation",
+              "action": "view",
+              "description": "Read pending invitations to join this org.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/invitations"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_member_invitation_create",
+              "key": "member-invitation:create",
+              "name": "Invite a Member",
+              "type": "permission",
+              "resource": "member-invitation",
+              "action": "create",
+              "description": "Send an invitation to join this organization.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/invitations"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_member_invitation_revoke",
+              "key": "member-invitation:revoke",
+              "name": "Revoke a Member Invitation",
+              "type": "permission",
+              "resource": "member-invitation",
+              "action": "revoke",
+              "description": "Cancel a pending member invitation.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/invitations/:id/revoke"
+              ],
+              "dependsOn": [
+                "member-invitation:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_customer_network",
+      "key": "vendor-customer-network",
+      "name": "Customer Network",
+      "type": "group",
+      "description": "Linked customers and the invitations that create those links.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "grp_vendor_customer_links",
+          "key": "vendor-customer-links",
+          "name": "Customer Links",
+          "type": "group",
+          "description": "Read established customer relationships.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_customer_link_view",
+              "key": "customer-link:view",
+              "name": "View Customers",
+              "type": "permission",
+              "resource": "customer-link",
+              "action": "view",
+              "description": "Read the customers this organization is linked to.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/customers"
+              ],
+              "dependsOn": []
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_customer_invites",
+          "key": "vendor-customer-invites",
+          "name": "Customer Invitations",
+          "type": "group",
+          "description": "Invite a customer org and revoke a pending invitation.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_partner_invite_view",
+              "key": "partner-invite:view",
+              "name": "View Customer Invitations",
+              "type": "permission",
+              "resource": "partner-invite",
+              "action": "view",
+              "description": "Read invitations sent to prospective customers.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/customer-invites"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_partner_invite_create",
+              "key": "partner-invite:create",
+              "name": "Invite a Customer",
+              "type": "permission",
+              "resource": "partner-invite",
+              "action": "create",
+              "description": "Invite a customer organization to connect.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/customer-invites"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_partner_invite_revoke",
+              "key": "partner-invite:revoke",
+              "name": "Revoke a Customer Invitation",
+              "type": "permission",
+              "resource": "partner-invite",
+              "action": "revoke",
+              "description": "Cancel a pending customer invitation.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/customer-invites/:id/revoke"
+              ],
+              "dependsOn": [
+                "partner-invite:view"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "grp_vendor_incoming_invites",
+          "key": "vendor-incoming-invites",
+          "name": "Incoming Invitations",
+          "type": "group",
+          "description": "Act on partnership invitations sent to this org.",
+          "scope": "system",
+          "orgId": null,
+          "children": [
+            {
+              "id": "perm_vendor_incoming_invite_view",
+              "key": "incoming-invite:view",
+              "name": "View Incoming Invitations",
+              "type": "permission",
+              "resource": "incoming-invite",
+              "action": "view",
+              "description": "Read partnership invitations sent to this org.",
+              "routes": [
+                "GET /api/v1/vendor/orgs/:orgId/incoming-invites"
+              ],
+              "dependsOn": []
+            },
+            {
+              "id": "perm_vendor_incoming_invite_accept",
+              "key": "incoming-invite:accept",
+              "name": "Accept an Invitation",
+              "type": "permission",
+              "resource": "incoming-invite",
+              "action": "accept",
+              "description": "Accept a partnership invitation.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/incoming-invites/:id/finalize"
+              ],
+              "dependsOn": [
+                "incoming-invite:view"
+              ]
+            },
+            {
+              "id": "perm_vendor_incoming_invite_decline",
+              "key": "incoming-invite:decline",
+              "name": "Decline an Invitation",
+              "type": "permission",
+              "resource": "incoming-invite",
+              "action": "decline",
+              "description": "Decline a partnership invitation.",
+              "routes": [
+                "POST /api/v1/vendor/orgs/:orgId/incoming-invites/:id/decline"
+              ],
+              "dependsOn": [
+                "incoming-invite:view"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grp_vendor_reference_data",
+      "key": "vendor-reference-data",
+      "name": "Reference Data",
+      "type": "group",
+      "description": "Read-only catalogue lookups.",
+      "scope": "system",
+      "orgId": null,
+      "children": [
+        {
+          "id": "perm_vendor_mpn_lookup",
+          "key": "mpn:lookup",
+          "name": "Look Up a Part",
+          "type": "permission",
+          "resource": "mpn",
+          "action": "lookup",
+          "description": "Search the manufacturer part-number catalogue.",
+          "routes": [
+            "POST /api/v1/mpn/lookup"
+          ],
+          "dependsOn": []
+        }
+      ]
+    }
+  ]
+}

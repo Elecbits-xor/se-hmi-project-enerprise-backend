@@ -39,7 +39,6 @@ import {
   // REFUND_STATUSES, // PHASE 2
   RELATIONSHIP_STATUSES,
   RFQ_RECIPIENT_STATUSES,
-  ROLES,
   SERVICE_TYPES,
   SHIPMENT_EVENT_SOURCES,
   SHIPMENT_ITEM_RESOLUTIONS,
@@ -57,7 +56,6 @@ import {
 // Type and column share the name (`portal_type portal_type NOT NULL`) — legal, and
 // it keeps the column named for what it is.
 export const portalType = pgEnum('portal_type', PORTAL_TYPES);
-export const roleType = pgEnum('role_type', ROLES);
 export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);

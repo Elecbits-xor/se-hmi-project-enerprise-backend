@@ -3,7 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import {
   loadPlatformMembership,
   loadTargetOrg,
-  requireRole,
+  requireOwner,
 } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { assemblyController } from './assembly.controller.js';
@@ -48,7 +48,7 @@ platformAssemblyRoutes.post(
 // null` un-forwards.
 platformAssemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  requireOwner,
   validateBody(setForwardedOfferSchema),
   assemblyQuotesController.setForwardedOffer,
 );

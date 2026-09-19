@@ -1,15 +1,17 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   pgTable,
   text,
   timestamp,
   uuid,
   unique,
+  uniqueIndex,
   index,
 } from 'drizzle-orm/pg-core';
-import { portalType, roleType } from './enums.js';
-import { DEFAULT_ROLE } from '../../shared/constants/constants.js';
+import { portalType } from './enums.js';
+import { DEFAULT_ROLE_NAME } from '../../shared/constants/constants.js';
 
 // organizations — one row per company; the tenant boundary.
 export const organizations = pgTable(
@@ -67,7 +69,12 @@ export const memberships = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     portalType: portalType('portal_type').notNull(),
-    role: roleType('role').notNull().default(DEFAULT_ROLE),
+    // Free text, not an enum: `owner`, `admin`, `member`, or any custom label the owner types
+    // (`Procurement Lead`), so the set is open and a new one must not need a migration. It is a
+    // LABEL — access comes from membership_groups / membership_permissions, never from this
+    // string. 'owner' is the one reserved value: it bypasses every permission check, and only
+    // one membership per org face may hold it (`memberships_one_owner_uq`).
+    role: text('role').notNull().default(DEFAULT_ROLE_NAME),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -75,6 +82,19 @@ export const memberships = pgTable(
     // One per face, not per org. Every ON CONFLICT here must name all three columns
     // or Postgres matches no constraint.
     unique('memberships_user_org_portal_uq').on(t.userId, t.orgId, t.portalType),
+    // Free text still has to be a role name and not a paragraph, an empty string or padded
+    // with spaces. The built-in names (owner/admin/member) must be stored lower-case, so
+    // `Owner` can never sit beside `owner` as a second, differently-spelled owner. Any other
+    // text is allowed. The Zod schema normalises first; this is the backstop for any writer.
+    check(
+      'memberships_role_chk',
+      sql`char_length(${t.role}) BETWEEN 1 AND 50 AND ${t.role} = btrim(${t.role}) AND (lower(${t.role}) NOT IN ('owner', 'admin', 'member') OR ${t.role} IN ('owner', 'admin', 'member'))`,
+    ),
+    // Exactly one owner per org face. Ownership moves only through the transfer action, which
+    // demotes the old owner before promoting the new one inside one transaction.
+    uniqueIndex('memberships_one_owner_uq')
+      .on(t.orgId, t.portalType)
+      .where(sql`${t.role} = 'owner'`),
     // Serves "the customer-side admins of org X".
     index('idx_memberships_org_portal').on(t.orgId, t.portalType),
     index('idx_memberships_user').on(t.userId),

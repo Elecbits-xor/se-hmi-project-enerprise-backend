@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { documentsController } from './documents.controller.js';
@@ -37,10 +38,15 @@ documentsRoutes.use(authenticate, loadMembership);
 
 documentsRoutes.get(
   '/',
+  checkPermission(PERMISSIONS.DOCUMENT.VIEW),
   validateQuery(listDocumentsQuerySchema),
   documentsController.listDocuments,
 );
-documentsRoutes.get('/:id', documentsController.getDocument);
+documentsRoutes.get(
+  '/:id',
+  checkPermission(PERMISSIONS.DOCUMENT.VIEW),
+  documentsController.getDocument,
+);
 
 // The audience of a file, not the file itself. Open to any member, like the reads and the
 // uploads above it: the vendors reachable here are the ones already on the project's RFQ, so
@@ -48,8 +54,17 @@ documentsRoutes.get('/:id', documentsController.getDocument);
 // per file would stall ordinary work. The service still refuses anything else (docs/26 §6.2).
 documentsRoutes.post(
   '/:id/shares',
+  checkPermission(PERMISSIONS.DOCUMENT.SHARE),
   validateBody(createDocumentSharesSchema),
   documentsController.shareDocument,
 );
-documentsRoutes.get('/:id/shares', documentsController.listDocumentShares);
-documentsRoutes.delete('/:id/shares/:shareId', documentsController.revokeShare);
+documentsRoutes.get(
+  '/:id/shares',
+  checkPermission(PERMISSIONS.DOCUMENT.SHARE),
+  documentsController.listDocumentShares,
+);
+documentsRoutes.delete(
+  '/:id/shares/:shareId',
+  checkPermission(PERMISSIONS.DOCUMENT.REVOKE_SHARE),
+  documentsController.revokeShare,
+);

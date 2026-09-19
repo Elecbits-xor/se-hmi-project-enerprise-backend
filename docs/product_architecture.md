@@ -98,6 +98,8 @@ Two ways a person becomes part of an org:
 
 # Roles and the permission system
 
+> **Superseded.** The module × action matrix, role baselines, per-member overrides and `full_access` below describe a design that never shipped. Permissions are `resource:action` keys filed in a group hierarchy with dependencies, granted per membership through groups and inline grants; roles are free-text labels and only `owner` carries meaning. See `docs/permissions/permission-approach-architecture.md` (model) and `docs/permissions/route-permission-map.md` (which key gates which route). Kept for history.
+
 There are three roles inside any org-portal:
 
 - Member

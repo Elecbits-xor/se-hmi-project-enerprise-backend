@@ -28,6 +28,7 @@ import { registerMpnDocs } from "../features/mpn/mpn.docs.js";
 import { registerOrdersDocs } from "../features/orders/index.js";
 import { registerOrgInvitesDocs } from "../features/org-invites/index.js";
 import { registerOrganizationsDocs } from "../features/organizations/index.js";
+import { registerPermissionsDocs } from "../features/permissions/index.js";
 import { registerPaymentDocs } from "../features/payments/payment.docs.js";
 import { registerPnpDocs } from "../features/pnp/pnp.docs.js";
 import { registerProjectsDocs } from "../features/projects/projects.docs.js";
@@ -65,6 +66,7 @@ export const buildOpenApiDocument = () => {
   registerAuthDocs(registry);
   registerMeDocs(registry);
   registerMembersDocs(registry);
+  registerPermissionsDocs(registry);
   registerMfaDocs(registry);
   registerBillingDocs(registry);
   registerProjectsDocs(registry);

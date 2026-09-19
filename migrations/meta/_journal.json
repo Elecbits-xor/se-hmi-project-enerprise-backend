@@ -666,6 +666,20 @@
       "when": 1789650000000,
       "tag": "0093_optimize-iqc-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1789650000001,
+      "tag": "0094_add-permission-tables-and-dynamic-roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1789711206499,
+      "tag": "0095_single-owner-and-role-check",
+      "breakpoints": true
     }
   ]
 }

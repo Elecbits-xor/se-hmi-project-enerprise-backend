@@ -1,5 +1,5 @@
 import { z } from '../../shared/zod.js';
-import { PORTAL_TYPES, ROLES } from '../../shared/constants/constants.js';
+import { PORTAL_TYPES } from '../../shared/constants/constants.js';
 
 /**
  * `/me` response schemas (Zod). Single source for the OpenAPI docs and the TS
@@ -13,7 +13,9 @@ export const membershipSummarySchema = z
     orgId: z.string().uuid(),
     orgName: z.string(),
     portalType: z.enum(PORTAL_TYPES),
-    role: z.enum(ROLES),
+    // The membership's role LABEL, free text. It is not a capability — the client asks
+    // `/permissions/me` what this member may actually do.
+    role: z.string(),
     // Vendor-only: `vendor_profiles.vendor_verified` for this org, so the client can keep an
     // unverified vendor on the onboarding page. Present only on vendor faces (absent for
     // customer/platform), and false for a vendor that has no profile row yet.

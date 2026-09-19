@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { pnpController } from './pnp.controller.js';
 import { updatePnpSchema } from './pnp.schema.js';
@@ -16,5 +17,14 @@ import { updatePnpSchema } from './pnp.schema.js';
  */
 export const pnpRoutes = Router({ mergeParams: true });
 pnpRoutes.use(authenticate, loadMembership);
-pnpRoutes.get('/:id', pnpController.getPnpFile);
-pnpRoutes.patch('/:id', validateBody(updatePnpSchema), pnpController.updatePnp);
+pnpRoutes.get(
+  '/:id',
+  checkPermission(PERMISSIONS.PNP_FILE.VIEW),
+  pnpController.getPnpFile,
+);
+pnpRoutes.patch(
+  '/:id',
+  checkPermission(PERMISSIONS.PNP_FILE.UPDATE),
+  validateBody(updatePnpSchema),
+  pnpController.updatePnp,
+);

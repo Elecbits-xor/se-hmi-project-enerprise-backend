@@ -1,11 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import createError from 'http-errors';
 import { env } from '../../config/env.js';
-import type { PortalType } from '../../shared/constants/constants.js';
+import type { OrgFace, PortalType } from '../../shared/constants/constants.js';
 import { cognitoConfirmSignUp, cognitoSignUp } from '../../shared/cognito.js';
 import { sendEmail } from '../../shared/email.js';
+import type { PermissionsService } from '../permissions/permissions.service.js';
 import { toInvitation } from './invitations.dto.js';
-import type { InvitationRow, InvitationsRepository } from './invitations.repository.js';
+import type {
+  InvitationRow,
+  InvitationsRepository,
+  MembershipAccess,
+} from './invitations.repository.js';
 import type {
   CreateInvitationInput,
   InvitationConfirmInput,
@@ -23,13 +28,33 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** sha256 of the raw token — only the hash is ever stored. */
 const hashToken = (raw: string): string => createHash('sha256').update(raw).digest('hex');
 
+/** The invite's face as an org face. Invitations are only mounted on the org trees, so a
+ *  platform invite is our bug, not the caller's — there is no catalogue to grant from. */
+const orgFaceOf = (portalType: PortalType): OrgFace => {
+  if (portalType === 'platform') {
+    throw createError(500, 'Invitations are not supported on the platform portal');
+  }
+  return portalType;
+};
+
 /**
  * Invitations business logic. Owners create/list/revoke invitations for their
  * org; invitees accept via a tokenized link (existing users log in and accept;
  * new users sign up + confirm, which also joins them). Factory function + DI.
  */
-export const createInvitationsService = (deps: { repo: InvitationsRepository }) => {
-  const { repo } = deps;
+export const createInvitationsService = (deps: {
+  repo: InvitationsRepository;
+  permissions: PermissionsService;
+}) => {
+  const { repo, permissions } = deps;
+
+  /** What accepting this invitation grants, re-resolved now rather than trusted from send time. */
+  const accessFor = (inv: InvitationRow): Promise<MembershipAccess> =>
+    permissions.resolveAcceptedAccess(
+      { groupIds: inv.groupIds, permissionIds: inv.permissionIds },
+      inv.orgId,
+      orgFaceOf(inv.portalType),
+    );
 
   // A token is only actionable while pending and unexpired.
   const requireUsable = (inv: InvitationRow | undefined): InvitationRow => {
@@ -72,6 +97,13 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
         code: 'ALREADY_MEMBER',
       });
     }
+    // The access is validated NOW, while the owner who chose it can still be told a group is
+    // gone. What is stored is their selection as sent — an empty one stays empty and becomes
+    // Standard Access at accept — so the invite records the choice, not today's expansion of it.
+    if (input.groupIds.length > 0 || input.permissionIds.length > 0) {
+      await permissions.resolveSelection(input, ctx.orgId, orgFaceOf(ctx.portalType));
+    }
+
     // Re-inviting replaces any outstanding pending invite on this face; the revoke + insert
     // are atomic and retried on a unique-violation race (see insertReplacingPending).
     const rawToken = randomBytes(32).toString('base64url');
@@ -79,6 +111,8 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
       orgId: ctx.orgId,
       email: input.email,
       role: input.role,
+      groupIds: [...new Set(input.groupIds)],
+      permissionIds: [...new Set(input.permissionIds)],
       portalType: ctx.portalType,
       tokenHash: hashToken(rawToken),
       invitedByMembershipId: ctx.invitedByMembershipId,
@@ -142,7 +176,11 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
     if (authUser.email.toLowerCase() !== inv.email.toLowerCase()) {
       throw createError(403, 'This invitation was sent to a different email address');
     }
-    await repo.acceptExisting({ invitation: inv, userId: authUser.userId });
+    await repo.acceptExisting({
+      invitation: inv,
+      userId: authUser.userId,
+      access: await accessFor(inv),
+    });
     return { orgId: inv.orgId, role: inv.role, joined: true };
   };
 
@@ -181,7 +219,11 @@ export const createInvitationsService = (deps: { repo: InvitationsRepository }) 
     await cognitoConfirmSignUp(inv.email, input.code);
     const user = await repo.findUserByEmail(inv.email);
     if (!user) throw createError(400, 'Complete signup before confirming');
-    await repo.confirmNewUser({ invitation: inv, userId: user.id });
+    await repo.confirmNewUser({
+      invitation: inv,
+      userId: user.id,
+      access: await accessFor(inv),
+    });
     return { orgId: inv.orgId, role: inv.role, joined: true };
   };
 

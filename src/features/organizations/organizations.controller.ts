@@ -49,7 +49,7 @@ export const organizationsController = {
     res.status(201).json(org);
   },
 
-  // Enable a second face on the org the caller owns. `loadMembership` + `requireRole('owner')`
+  // Enable a second face on the org the caller owns. `loadMembership` + `requireOwner`
   // proved they own the CURRENT face; the target face is fixed by the route (opposite of it).
   enableVendorFace: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth || !req.membership)
