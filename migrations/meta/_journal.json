@@ -701,6 +701,13 @@
       "when": 1789973972076,
       "tag": "0098_backfill-po-numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1789984256074,
+      "tag": "0099_add-ncr-capa-and-inward-quality-fields",
+      "breakpoints": true
     }
   ]
 }

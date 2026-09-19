@@ -13,6 +13,8 @@ import { inventoryRoutes } from '../../features/inventory/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
 import { iqcRoutes } from '../../features/iqc/index.js';
+import { ncrRoutes } from '../../features/ncr/index.js';
+import { capaRoutes } from '../../features/capa/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -148,6 +150,10 @@ orgScoped.use('/inwards', inwardRoutes);
 orgScoped.use('/grns', grnRoutes);
 // Incoming Quality Control (IQC) — settings, sampling plans, checklists, and defect catalog.
 orgScoped.use('/iqc', iqcRoutes);
+// Non-Conformance Reports (NCR) — material defects, quarantine holds, and dispositions
+orgScoped.use('/ncrs', ncrRoutes);
+// Corrective and Preventive Actions (CAPA) — root cause 5-Why, containment, and action plans
+orgScoped.use('/capas', capaRoutes);
 orgScoped.use('/payments', paymentRoutes);
 // The goods view of the same orders payments creates: where each one stands, what has shipped.
 // Its own mount rather than a path under /payments, because "what did I buy and where is it"

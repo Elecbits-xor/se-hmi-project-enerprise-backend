@@ -9,6 +9,7 @@ import {
   grns,
   inventoryItemEvents,
   inventoryItemPackagings,
+  inventoryItems,
   inwardLines,
   inwards,
 } from '../../db/schema/index.js';
@@ -39,6 +40,10 @@ export type GrnLineWithPart = GrnLineRow & {
   mpn: string | null;
   manufacturer: string | null;
   description: string | null;
+  cpn?: string | null;
+  msl?: string | null;
+  rohsStatus?: string | null;
+  materialCode?: string | null;
 };
 
 /** A list row plus the roll-ups the table renders, computed in SQL. */
@@ -53,6 +58,11 @@ export type NewGrnLine = {
   lotNumber: string | null;
   packaging?: ComponentPackagingType | null;
   receivedQty: number;
+  shelfLifeApplicable?: boolean;
+  shelfLifeDuration?: number | null;
+  shelfLifeUnit?: string | null;
+  manufacturingDate?: Date | null;
+  expiryDate?: Date | null;
 };
 
 /**
@@ -237,6 +247,11 @@ export const createGrnRepository = (db: DbClient) => ({
             lotNumber: line.lotNumber,
             packaging: line.packaging ?? null,
             receivedQty: line.receivedQty,
+            shelfLifeApplicable: line.shelfLifeApplicable ?? false,
+            shelfLifeDuration: line.shelfLifeDuration ?? null,
+            shelfLifeUnit: line.shelfLifeUnit ?? null,
+            manufacturingDate: line.manufacturingDate ?? null,
+            expiryDate: line.expiryDate ?? null,
             createdByMembershipId: values.createdByMembershipId,
           })),
         )
@@ -285,15 +300,31 @@ export const createGrnRepository = (db: DbClient) => ({
         receivedQty: grnLines.receivedQty,
         acceptedQty: grnLines.acceptedQty,
         rejectedQty: grnLines.rejectedQty,
+        shelfLifeApplicable: grnLines.shelfLifeApplicable,
+        shelfLifeDuration: grnLines.shelfLifeDuration,
+        shelfLifeUnit: grnLines.shelfLifeUnit,
+        manufacturingDate: grnLines.manufacturingDate,
+        expiryDate: grnLines.expiryDate,
         createdByMembershipId: grnLines.createdByMembershipId,
         createdAt: grnLines.createdAt,
         updatedAt: grnLines.updatedAt,
         mpn: inwardLines.mpn,
         manufacturer: inwardLines.manufacturer,
         description: inwardLines.description,
+        cpn: inwardLines.cpn,
+        msl: inwardLines.msl,
+        rohsStatus: inwardLines.rohsStatus,
+        materialCode: inventoryItems.internalPartNumber,
       })
       .from(grnLines)
       .innerJoin(inwardLines, eq(inwardLines.id, grnLines.inwardLineId))
+      .leftJoin(
+        inventoryItems,
+        and(
+          eq(inventoryItems.orgId, grnLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+        ),
+      )
       .where(and(eq(grnLines.grnId, grnId), eq(grnLines.orgId, orgId)))
       .orderBy(asc(grnLines.lineNo)),
 
@@ -337,6 +368,11 @@ export const createGrnRepository = (db: DbClient) => ({
       receivedQty?: number;
       acceptedQty?: number | null;
       rejectedQty?: number | null;
+      shelfLifeApplicable?: boolean;
+      shelfLifeDuration?: number | null;
+      shelfLifeUnit?: string | null;
+      manufacturingDate?: Date | null;
+      expiryDate?: Date | null;
     },
   ): Promise<GrnLineRow | undefined> =>
     db.transaction(async (tx) => {
@@ -412,6 +448,11 @@ export const createGrnRepository = (db: DbClient) => ({
           lotNumber: values.lotNumber,
           packaging: values.packaging ?? null,
           receivedQty: values.receivedQty,
+          shelfLifeApplicable: values.shelfLifeApplicable ?? false,
+          shelfLifeDuration: values.shelfLifeDuration ?? null,
+          shelfLifeUnit: values.shelfLifeUnit ?? null,
+          manufacturingDate: values.manufacturingDate ?? null,
+          expiryDate: values.expiryDate ?? null,
           createdByMembershipId: values.createdByMembershipId,
         })
         .returning();

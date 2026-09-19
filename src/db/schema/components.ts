@@ -57,6 +57,7 @@ export const components = pgTable(
     // Compliance / trade classification — part-intrinsic, not tenant-specific.
     rohsStatus: text('rohs_status'),
     reachStatus: text('reach_status'),
+    msl: text('msl'),
     eccn: text('eccn'), // US export control number, e.g. "EAR99"
     htsusCode: text('htsus_code'), // US HTS classification, e.g. "8541.29.0055"
     // Indian HSN tariff code, resolved by the classifier from the description at
