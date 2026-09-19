@@ -18,6 +18,7 @@ import {
   type InwardDiscrepancyRow,
   type InwardLineRow,
   type InwardRow,
+  components,
   grns,
   inwardDiscrepancies,
   inwardDiscrepancyNumberSequences,
@@ -25,6 +26,7 @@ import {
   inwardNumberSequences,
   inwards,
 } from '../../db/schema/index.js';
+import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
   GrnStatus,
   InwardDiscrepancyCategory,
@@ -100,6 +102,51 @@ export type NewInwardLine = Pick<
   | 'expectedQty'
   | 'remarks'
   | 'createdByMembershipId'
+>;
+
+/**
+ * What the DISPATCH path supplies — the columns a manual receipt may not set, and none of the
+ * ones it sets for itself.
+ *
+ * The mirror image of `NewInward` above: this path knows the consignment, the order and the
+ * sender because it is reading them off the shipment being dispatched, and it knows nothing a
+ * person would type (challan, remarks). `createdByMembershipId` is absent because
+ * `inwards_dispatch_has_no_author` requires it to be null — a null author is what MEANS "the
+ * system did this", and letting the caller pass the dispatching member's id would erase the
+ * distinction between a receipt that appeared and one somebody typed.
+ */
+export type NewDispatchInward = Pick<
+  typeof inwards.$inferInsert,
+  | 'orgId'
+  | 'vendorOrgId'
+  | 'shipmentId'
+  | 'orderId'
+  | 'poNumber'
+  | 'expectedDeliveryAt'
+  | 'expectedCartonCount'
+>;
+
+/**
+ * One expected line from a dispatch. Wider than `NewInwardLine` by exactly the links a manual
+ * line cannot have: which shipment item and which order line it came from, and the catalogue
+ * row it resolved to. Those links are what later lets the count be reported back to the vendor.
+ *
+ * `receivedQty` is absent for the same reason it is absent from `NewInwardLine` — this records
+ * an expectation, and what was in the carton is the gate's to write.
+ */
+export type NewDispatchInwardLine = Pick<
+  typeof inwardLines.$inferInsert,
+  | 'shipmentId'
+  | 'shipmentItemId'
+  | 'orderId'
+  | 'orderItemId'
+  | 'componentId'
+  | 'mpn'
+  | 'manufacturer'
+  | 'description'
+  | 'materialKind'
+  | 'unit'
+  | 'expectedQty'
 >;
 
 /** How many digits a generated receipt number is padded to — INW-000001. Six carries an org
@@ -686,6 +733,99 @@ export const createInwardRepository = (db: DbClient) => ({
 
       return { inward, lines: created };
     }),
+
+  /**
+   * The receipt already written for a consignment, if any. `uq_inwards_shipment` makes this at
+   * most one row — one receipt per shipment, ever.
+   *
+   * Deliberately unscoped by org: the caller is the dispatch path, which holds the shipment and
+   * not yet a receipt, and the question being asked is "does a row exist for this shipment"
+   * rather than "may this org see it". A hit means the work is already done.
+   */
+  findIdByShipment: async (shipmentId: string): Promise<string | undefined> => {
+    const [row] = await db.orm
+      .select({ id: inwards.id })
+      .from(inwards)
+      .where(eq(inwards.shipmentId, shipmentId))
+      .limit(1);
+    return row?.id;
+  },
+
+  /**
+   * Catalogue ids for the given MPNs, keyed by the MPN exactly as it was passed in.
+   *
+   * `components.mpn_key` is the normalized form and carries the unique, so the lookup matches on
+   * that while the returned map is keyed on the caller's own string — the caller holds the
+   * shipped MPN, not its normalized twin, and should not have to normalize twice to read its
+   * own answer back.
+   *
+   * A missing part is simply absent from the map. Receiving must never block on the catalogue.
+   */
+  findComponentIdsByMpn: async (mpns: string[]): Promise<Map<string, string>> => {
+    const wanted = new Map(mpns.map((mpn) => [normalizeMpn(mpn), mpn]));
+    if (wanted.size === 0) return new Map();
+
+    const rows = await db.orm
+      .select({ id: components.id, mpnKey: components.mpnKey })
+      .from(components)
+      .where(inArray(components.mpnKey, [...wanted.keys()]));
+
+    return new Map(
+      rows.flatMap((row) => {
+        const original = wanted.get(row.mpnKey);
+        return original ? [[original, row.id] as [string, string]] : [];
+      }),
+    );
+  },
+
+  /**
+   * The expected receipt for a dispatch: one `inwards` row and its lines, in the CALLER's
+   * transaction.
+   *
+   * No `db.transaction` of its own — unlike `create` above. This runs inside the transaction
+   * that is flipping the shipment to `dispatched`, which is the whole point: the dispatch and
+   * the receipt it implies commit together or not at all.
+   *
+   * `source: 'dispatch'` and a null author are what make this row self-describing. Every CHECK
+   * on the table keys off that pair: a dispatch receipt must carry a shipment, must name a
+   * vendor org, and must have no author.
+   */
+  createFromDispatch: async (
+    values: NewDispatchInward,
+    lines: NewDispatchInwardLine[],
+  ): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> => {
+    const inwardNumber = await allocateInwardNumber(db, values.orgId);
+
+    const [inward] = await db.orm
+      .insert(inwards)
+      .values({
+        ...values,
+        inwardNumber,
+        inwardNumberKey: inwardNumber.trim().toLowerCase(),
+        source: 'dispatch',
+        status: 'expected',
+        kind: 'purchase',
+        // Required null — see `NewDispatchInward`.
+        createdByMembershipId: null,
+      })
+      .returning();
+
+    const created = lines.length
+      ? await db.orm
+          .insert(inwardLines)
+          .values(
+            lines.map((line, index) => ({
+              ...line,
+              inwardId: inward.id,
+              orgId: inward.orgId,
+              lineNo: index + 1,
+            })),
+          )
+          .returning()
+      : [];
+
+    return { inward, lines: created };
+  },
 });
 
 export type InwardRepository = ReturnType<typeof createInwardRepository>;
