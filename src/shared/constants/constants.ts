@@ -892,10 +892,15 @@ export const DEFAULT_GRN_STATUS: GrnStatus = 'draft';
 
 // The kinds of address an org keeps in the `addresses` table: 'registered' is the
 // company's legal/registered office (one per org), 'shipping' is a delivery address
-// (many). The registered BILLING address is separate — it lives on billing_profiles.
-// Type-specific extras live in the `details` jsonb; a new kind (e.g. 'vendor') is a
-// new value, no migration.
-export const ADDRESS_TYPES = ['registered', 'shipping'] as const;
+// (many), 'facility' is where a site or a building physically stands — a plant gate is
+// not a ship-to by nature, and filing it as one would put it in every delivery picker.
+// The registered BILLING address is separate — it lives on billing_profiles.
+// Type-specific extras live in the `details` jsonb. The value names the address's role,
+// not who points at it: which plant an address belongs to is `plants.address_id`, and a
+// factory that is also the GST place of business is legitimately 'registered'.
+// Adding a kind is a generated `ALTER TYPE … ADD VALUE` migration, so it is cheap but
+// not free — which is the reason there is no catch-all 'other' to sweep them into.
+export const ADDRESS_TYPES = ['registered', 'shipping', 'facility'] as const;
 export type AddressType = (typeof ADDRESS_TYPES)[number];
 
 // Document number series — each an independent, gap-free counter in number_sequences.
@@ -912,6 +917,89 @@ export const NUMBER_SEQUENCE_KINDS = [
   // 'credit_note',
 ] as const;
 export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
+
+// --- Facilities: plants, warehouses and the storage tree (docs/32) ---
+
+/**
+ * The things an org numbers for ITSELF, each an independent per-org counter in
+ * `org_code_sequences`. Distinct from NUMBER_SEQUENCE_KINDS above, which are the documents
+ * the platform issues as the seller: those are one series shared by everyone, these start
+ * at 1 inside every org and mean nothing outside it.
+ *
+ * One kind PER LEVEL, not one for "storage location": each level is numbered in its own
+ * series, so a site reads BIN-000412 rather than LOC-000412 and a storekeeper can tell from
+ * the code alone what kind of thing a label names.
+ */
+export const ORG_CODE_SEQUENCE_KINDS = [
+  'plant',
+  'warehouse',
+  'zone',
+  'aisle',
+  'rack',
+  'shelf',
+  'bin',
+] as const;
+export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
+
+/**
+ * The prefix a kind's first allocation writes onto its counter row. Only ever read when a
+ * series is created: afterwards the stored prefix wins, so an org that renames its scheme
+ * keeps the codes already printed on its walls.
+ */
+export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
+  plant: 'PLT-',
+  warehouse: 'WH-',
+  zone: 'ZN-',
+  aisle: 'AI-',
+  rack: 'RK-',
+  shelf: 'SH-',
+  bin: 'BIN-',
+};
+
+/** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
+export const ORG_CODE_PAD_WIDTH = 3;
+
+/**
+ * Lifecycle of a plant, and of a warehouse. Two values today, and an enum rather than a
+ * boolean because a site's state is not binary: `commissioning`, `mothballed` and `closed`
+ * are real states these will have to carry, and each is one value added here instead of a
+ * second flag column nobody remembers to read.
+ *
+ * Neither is ever deleted — stock, GRNs and audit rows reference a facility forever — so
+ * this status is the ONLY retirement mechanism.
+ *
+ * Separate enums for the two on purpose: their lifecycles will diverge (a plant may be
+ * `commissioning`; a building inside one has no such state), and sharing a single type
+ * would force every future plant state onto warehouses.
+ */
+export const PLANT_STATUSES = ['active', 'disabled'] as const;
+export type PlantStatus = (typeof PLANT_STATUSES)[number];
+
+export const DEFAULT_PLANT_STATUS: PlantStatus = 'active';
+
+export const WAREHOUSE_STATUSES = ['active', 'disabled'] as const;
+export type WarehouseStatus = (typeof WAREHOUSE_STATUSES)[number];
+
+export const DEFAULT_WAREHOUSE_STATUS: WarehouseStatus = 'active';
+
+// No warehouse-nesting depth ceiling here, because warehouses do not nest yet: a building
+// stands in a plant or in no plant of ours, full stop. Nesting one store inside another is
+// designed in docs/32 §3.5 but not confirmed, and the constant only means something once the
+// column and the service rules that bound it exist.
+
+/**
+ * Retirement for anything in the storage grid — a zone, an aisle, a rack, a shelf, a bin. ONE
+ * status shared by all five tables, because they retire for the same reason and in the same
+ * way: a crushed rack or a bin behind a new partition wall is taken OUT OF SERVICE, never
+ * deleted, since stock history and printed labels name it forever.
+ *
+ * `disabled` has to mean "nothing new may be put here", which is a service rule on every
+ * put-away path rather than a filter on a list — the same open question as a disabled plant.
+ */
+export const STORAGE_LOCATION_STATUSES = ['active', 'disabled'] as const;
+export type StorageLocationStatus = (typeof STORAGE_LOCATION_STATUSES)[number];
+
+export const DEFAULT_STORAGE_LOCATION_STATUS: StorageLocationStatus = 'active';
 
 // Money is stored in integer minor units (paise); this is the default currency.
 export const DEFAULT_PAYMENT_CURRENCY = 'INR';

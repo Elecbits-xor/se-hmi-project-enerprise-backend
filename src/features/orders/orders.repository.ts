@@ -490,9 +490,14 @@ export const createOrdersRepository = (db: DbClient) => ({
    * `shipFrom`, read live rather than frozen, since nothing is snapshotted until a consignment
    * exists.
    *
-   * No address type means "dispatch origin" yet (`ADDRESS_TYPES` is registered / shipping only),
-   * so this picks the closest thing an org has recorded: its default `shipping` address — the
-   * warehouse, for a vendor — and failing that its `registered` office. Null when it has neither.
+   * No address type means "dispatch origin", so this picks the closest thing an org has
+   * recorded: its default `shipping` address — the warehouse, for a vendor — and failing that
+   * its `registered` office. Null when it has neither.
+   *
+   * Deliberately NOT widened to the `facility` addresses a warehouse now carries: those are
+   * where a building stands, and several of them are, so there is nothing there that says which
+   * one a consignment leaves from. A real dispatch origin belongs on the warehouse a
+   * consignment is picked from, not inferred from the address table.
    *
    * Keyed on the org alone. The caller passes the seller of an order the header read has already
    * proved the caller is a party to, so this only ever reaches that order's vendor's addresses.

@@ -20,6 +20,7 @@ import {
   LINE_TYPES,
   MATERIAL_KINDS,
   NUMBER_SEQUENCE_KINDS,
+  ORG_CODE_SEQUENCE_KINDS,
   OFFER_FLAGS,
   ORG_INVITE_ROLES,
   ORG_INVITE_STATUSES,
@@ -31,6 +32,7 @@ import {
   ORDER_RELEASE_RULES,
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
+  PLANT_STATUSES,
   PAYMENT_STATUSES,
   PORTAL_TYPES,
   PO_PI_STATUSES,
@@ -45,8 +47,10 @@ import {
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
   SUBMISSION_KINDS,
+  STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
+  WAREHOUSE_STATUSES,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -177,3 +181,29 @@ export const grnStatus = pgEnum('grn_status', GRN_STATUSES);
 // --- Submissions (consult / feedback) ---
 export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
 export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);
+
+// --- Facilities (plants, warehouses) ---
+// Which per-org series a counter row belongs to — one per level of the storage tree, so a
+// label's prefix says what kind of thing it names (docs/32 §2.1).
+export const orgCodeSequenceKind = pgEnum(
+  'org_code_sequence_kind',
+  ORG_CODE_SEQUENCE_KINDS,
+);
+// Retirement, not deletion: a facility is referenced by stock and receiving history forever,
+// so `disabled` is how a site leaves service. Two enums rather than one shared type because
+// the two lifecycles will diverge — see PLANT_STATUSES.
+export const plantStatus = pgEnum('plant_status', PLANT_STATUSES);
+export const warehouseStatus = pgEnum('warehouse_status', WAREHOUSE_STATUSES);
+
+// --- Storage grid (inside a warehouse) ---
+// There is no `storage_location_level` enum: the level IS the table (zones, aisles, racks,
+// shelves, bins), so which parents are legal is a set of real foreign keys rather than a
+// value the service has to compare. See docs/32 §4.
+//
+// Retirement for a shelf or a bin — a damaged rack is taken out of service, never deleted,
+// because stock history names it. One type across all five tables, since they all retire the
+// same way.
+export const storageLocationStatus = pgEnum(
+  'storage_location_status',
+  STORAGE_LOCATION_STATUSES,
+);

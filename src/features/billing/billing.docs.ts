@@ -120,10 +120,14 @@ const registerBillingPortalDocs = (
     method: 'post',
     path: `${base}/addresses`,
     tags: ['Billing'],
-    summary: 'Create an address (shipping by default, or registered)',
+    summary: 'Create an address (shipping by default, or registered / facility)',
     description:
       "`type` defaults to 'shipping' (many allowed). 'registered' is the org's one " +
-      'legal address — a second returns 409.',
+      "legal address — a second returns 409. 'facility' is where a site or a building " +
+      'physically stands, which is what a plant or warehouse points at: many allowed, and ' +
+      'kept apart from shipping so a plant gate does not turn up in a delivery-address ' +
+      'picker. A factory that is also the GST place of business is the exception — record ' +
+      "that one as 'registered'.",
     security: [{ bearerAuth: [] }],
     request: { params: orgParam, body: jsonBody(createAddressSchema) },
     responses: {

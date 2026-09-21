@@ -5,6 +5,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
 import {
@@ -145,6 +146,14 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // company's stock either way, so this is shared data like billing below, not a face-specific
 // table. `inventory_items` carries no portal_type precisely because none is wanted here.
 orgScoped.use('/inventory', inventoryRoutes);
+// The org's sites and buildings — the SAME router the customer tree mounts, and shared for the
+// same reason as inventory above: a vendor's warehouse and a customer's warehouse are one
+// company's building, and `plants`/`warehouses` carry no portal_type because none is wanted.
+orgScoped.use('/facilities', facilitiesRoutes);
+// The storage grid inside those buildings (zone → aisle → rack → shelf → bin) — again the SAME
+// router the customer tree mounts. A vendor picks and packs out of the same bins the customer
+// face counts, and none of the five tables carries a portal_type.
+orgScoped.use('/storage', storageRoutes);
 // No /inwards here: receiving is mounted on the customer tree only, because nothing on this
 // face creates a receipt yet (see features/inward/inward.routes.ts). It will belong here when
 // the factory-side IQC flow or free-issue material lands.

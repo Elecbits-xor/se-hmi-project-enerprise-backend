@@ -8,6 +8,7 @@ import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
+import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
@@ -139,6 +140,14 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// The org's physical geography: the sites it operates and the buildings in them. Shared for the
+// same reason as inventory — a plant is a plant whichever face is looking at it, and neither
+// table carries a portal_type — so the vendor tree mounts this same router.
+orgScoped.use('/facilities', facilitiesRoutes);
+// The grid inside a building: zone → aisle → rack → shelf → bin. Mounted beside /facilities
+// rather than under it because a zone is addressed by its own id, not by walking down from the
+// warehouse in the path — and shared with the vendor tree for the same reason /facilities is.
+orgScoped.use('/storage', storageRoutes);
 // The receiving dock — deliveries the org expects, what turned up, and the transitions between.
 // Customer tree only for now, though `inwards` is scoped by org_id with no portal_type, so the
 // vendor face can mount it whenever something there needs to receive.

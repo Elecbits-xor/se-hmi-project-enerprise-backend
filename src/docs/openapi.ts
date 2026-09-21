@@ -14,6 +14,10 @@ import { registerChatDocs } from "../features/chat/index.js";
 import { registerComponentSourcingDocs } from "../features/component-sourcing/component-sourcing.docs.js";
 import { registerDocumentsDocs } from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
+import {
+  registerFacilitiesDocs,
+  registerStorageDocs,
+} from "../features/facilities/index.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
 import { registerInventoryDocs } from "../features/inventory/index.js";
 import { registerGrnDocs } from "../features/grn/index.js";
@@ -78,6 +82,8 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildFilesDocs(registry);
   registerBoxBuildReviewsDocs(registry);
   registerInventoryDocs(registry);
+  registerFacilitiesDocs(registry);
+  registerStorageDocs(registry);
   registerInwardDocs(registry);
   registerGrnDocs(registry);
   registerIqcDocs(registry);
