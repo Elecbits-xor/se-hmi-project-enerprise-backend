@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:status": "tsx src/scripts/db-status.ts",
     "db:seed-hsn": "tsx src/scripts/seed-hsn.ts",
     "db:seed-permissions": "tsx src/scripts/seed-permissions.ts",
     "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",

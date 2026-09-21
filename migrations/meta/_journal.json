@@ -680,6 +680,13 @@
       "when": 1789711206499,
       "tag": "0095_single-owner-and-role-check",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1789968450573,
+      "tag": "0096_relax-shipment-item-inspection-check",
+      "breakpoints": true
     }
   ]
 }
