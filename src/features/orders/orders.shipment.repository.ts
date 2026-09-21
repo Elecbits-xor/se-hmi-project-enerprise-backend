@@ -486,9 +486,11 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           packages: shipments.packages,
           shipmentNumber: shipments.shipmentNumber,
-          // Read for the chronology check below: a delivery or a return cannot predate the
-          // dispatch it followed.
+          // Read for the chronology checks below: a delivery or a return cannot predate the
+          // dispatch it followed, and no milestone can predate the consignment itself.
           dispatchedAt: shipments.dispatchedAt,
+          createdAt: shipments.createdAt,
+          readyAt: shipments.readyAt,
           // The two parties and the promised date, for the receipt a dispatch creates. Added to
           // this projection rather than read separately: the row is already locked here, so
           // widening the SELECT costs nothing and takes no second lock.
@@ -542,6 +544,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           { code: 'TRANSITION_TIME_IN_FUTURE' },
         );
       }
+      // …and nothing may predate the consignment itself. Only a CLIENT-supplied stamp can: the
+      // server's own `now` is later than the row by construction.
+      if (input.occurredAt) notBeforeShipment(rawAt, shipment, ACTION_NOUN[input.action]);
+
       const at =
         input.action === 'deliver' || input.action === 'return'
           ? notBeforeDispatch(
@@ -998,6 +1004,48 @@ const describesPackaging = (packages: unknown): boolean => {
 const dbNow = async (tx: DbClient): Promise<Date> => {
   const [row] = await tx.query<{ now: Date }>('select now() as now');
   return row.now;
+};
+
+/**
+ * Refuse a milestone the consignment's own history contradicts: one stamped before the
+ * consignment existed, or before it was packed.
+ *
+ * The two guards beside this one leave a hole between them. "Not in the future" passes anything
+ * in the past, and `notBeforeDispatch` only constrains what follows a dispatch — nothing
+ * constrains the DISPATCH. So a vendor could record a consignment as having left at 11:59 while
+ * the row itself was created at 17:28 and packed at 17:29: shipped five hours before it was
+ * drafted, accepted without a word.
+ *
+ * That is not cosmetic. `dispatched_at` is the floor every later milestone is measured against,
+ * so a dispatch stamped too early silently widens the window in which a bogus delivery time is
+ * accepted as valid.
+ *
+ * REFUSED rather than clamped, unlike a stamp that lands a few seconds before the dispatch. That
+ * one is a clock rounding artefact worth absorbing; this is a claim about the past that the
+ * record itself contradicts, and quietly moving it would hide a vendor's mistake — or a
+ * back-dating they meant to get away with — behind a timestamp we invented.
+ */
+const notBeforeShipment = (
+  at: Date,
+  shipment: { createdAt: Date; readyAt: Date | null },
+  noun: string,
+): void => {
+  // `ready_at` where it exists, since a consignment cannot leave before it was packed; the
+  // creation instant otherwise, which is the earliest anything about it can be true.
+  const floor = shipment.readyAt ?? shipment.createdAt;
+  if (at >= floor) return;
+  throw createError(
+    400,
+    `A ${noun} cannot be earlier than the consignment itself (${floor.toISOString()})`,
+    {
+      code: 'TRANSITION_BEFORE_SHIPMENT',
+      details: {
+        given: at.toISOString(),
+        shipmentCreatedAt: shipment.createdAt.toISOString(),
+        readyAt: shipment.readyAt?.toISOString() ?? null,
+      },
+    },
+  );
 };
 
 const notBeforeDispatch = (
