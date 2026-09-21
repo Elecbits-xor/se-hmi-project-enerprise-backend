@@ -715,6 +715,13 @@
       "when": 1789991046021,
       "tag": "0100_rename-shipment-event-recorded-at",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1789993837254,
+      "tag": "0101_add-plant-to-bin-locations",
+      "breakpoints": true
     }
   ]
 }
