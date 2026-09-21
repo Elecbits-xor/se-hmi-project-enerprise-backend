@@ -38,12 +38,23 @@ export type DispatchedLine = {
 export type DispatchReceiptInput = {
   /** The BUYER — `shipments.org_id`. The receipt belongs to whoever is receiving. */
   orgId: string;
-  /** The SELLER — `shipments.seller_org_id`. A real org, so `vendor_name` stays null. */
+  /** The SELLER — `shipments.seller_org_id`. Its name is read and stamped onto the receipt. */
   vendorOrgId: string;
   shipmentId: string;
   orderId: string;
-  /** The nearest thing we have to a purchase order number. */
-  orderNumber: string | null;
+  /**
+   * The buyer's PO number for this order, frozen on the order at checkout, and the reference the
+   * gate matches the delivery against.
+   *
+   * The order number is deliberately NOT a fallback. One column that holds a PO on some rows and
+   * an order number on others is a column a gate clerk cannot read: they cannot tell whether the
+   * string in front of them is a PO to look up in their own system or an id of ours. The receipt
+   * already stores `order_id`, so the order number is one join away whenever a screen wants it.
+   *
+   * Null therefore means the order genuinely has no PO — an anomaly worth seeing, and nearly
+   * unreachable since every order was backfilled and checkout stamps every new one.
+   */
+  poNumber: string | null;
   expectedDeliveryAt: Date | null;
   expectedCartonCount: number | null;
   lines: DispatchedLine[];
@@ -111,13 +122,20 @@ export const createDispatchReceipt = async (
   const repo = createInwardRepository(tx);
   if (await repo.findIdByShipment(input.shipmentId)) return undefined;
 
-  // The catalogue link, resolved once for the whole consignment. Nothing has ever set
-  // `component_id` on a receipt line, so every part receiving creates is orphaned from the
-  // global catalogue and matched on MPN text alone. A miss leaves it null — receiving must
-  // never block on the catalogue.
-  const componentIds = await repo.findComponentIdsByMpn(
-    input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
-  );
+  // Two lookups the receipt needs, run together:
+  //
+  //   - the sender's NAME, stamped beside its id. A receipt is a document about a delivery that
+  //     happened, so it should read back the name the goods arrived under without a join, and
+  //     without changing meaning the day that org renames itself.
+  //   - the CATALOGUE link for each shipped MPN. Nothing has ever set `component_id` on a receipt
+  //     line, so every part receiving creates is orphaned from the global catalogue and matched
+  //     on MPN text alone. A miss leaves it null — receiving must never block on the catalogue.
+  const [vendorName, componentIds] = await Promise.all([
+    repo.findOrgName(input.vendorOrgId),
+    repo.findComponentIdsByMpn(
+      input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
+    ),
+  ]);
 
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => ({
     shipmentId: input.shipmentId,
@@ -141,9 +159,10 @@ export const createDispatchReceipt = async (
       {
         orgId: input.orgId,
         vendorOrgId: input.vendorOrgId,
+        vendorName,
         shipmentId: input.shipmentId,
         orderId: input.orderId,
-        poNumber: input.orderNumber,
+        poNumber: input.poNumber,
         expectedDeliveryAt: input.expectedDeliveryAt,
         expectedCartonCount: input.expectedCartonCount,
       },

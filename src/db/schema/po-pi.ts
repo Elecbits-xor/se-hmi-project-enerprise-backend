@@ -1,4 +1,5 @@
 import {
+  bigint,
   foreignKey,
   index,
   jsonb,
@@ -11,6 +12,36 @@ import {
 import { poPiStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
+
+/**
+ * po_number_sequences — the buyer's own PO counter, one series per financial year.
+ *
+ * Per ORG rather than in the platform-wide `number_sequences`, for the reason that table's own
+ * comment gives for leaving receipts out: those series are for documents the platform issues as
+ * seller, and a purchase order is issued by the CUSTOMER. A shared series would also tell every
+ * customer how many POs the others have raised, since the numbers are printed on the document.
+ *
+ * Keyed by `(org_id, series)` like the discrepancy counter, because the number carries its
+ * financial year — PO/2026-27/0001 restarts at 1 each April, which is what Indian buyers and
+ * their auditors expect of a document series.
+ */
+export const poNumberSequences = pgTable(
+  'po_number_sequences',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    // The financial year the series belongs to, e.g. "2026-27".
+    series: text('series').notNull(),
+    // Last value handed out; allocation bumps then returns, so numbers start at 1.
+    nextValue: bigint('next_value', { mode: 'number' }).notNull().default(0),
+    // Set on first allocation and left alone: changing it mid-year would make two POs from the
+    // same year look unrelated. Per-org so a buyer with their own scheme can have one.
+    prefix: text('prefix').notNull().default('PO/'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('uq_po_number_sequences_org_series').on(t.orgId, t.series)],
+);
 
 /**
  * po_pi_agreements — the PO→PI commercial handshake between a customer and the vendor whose quote
@@ -36,6 +67,24 @@ export const poPiAgreements = pgTable(
     vendorOrgId: uuid('vendor_org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
+
+    /**
+     * The purchase order's own number — `PO/2026-27/0001` — allocated from the BUYER's counter
+     * when the PO is issued, and never reallocated. A rejected PO that is raised again keeps it:
+     * it is the same commitment revised, and a new number would strand the reference the
+     * customer has already quoted to their vendor and their own finance team.
+     *
+     * Per customer org, not platform-wide, because the buyer issues this document — the same
+     * rule `inwards` follows for receipts. A shared series would also tell every customer how
+     * many POs the others have raised.
+     *
+     * Nullable only in principle: migration 0098 numbered the agreements raised before this
+     * column existed, in the order they were actually issued, per buyer and financial year.
+     */
+    poNumber: text('po_number'),
+    // The uniqueness key: `po_number` lowercased and trimmed, so two numbers that differ only in
+    // case or padding cannot both exist. Stored rather than computed so the unique index is plain.
+    poNumberKey: text('po_number_key'),
 
     // Progression: po_issued → po_accepted → pi_issued → pi_accepted. Terminal: po_rejected /
     // pi_rejected (both release the accepted offer) and cancelled (deferred cancel-PO).
@@ -102,6 +151,10 @@ export const poPiAgreements = pgTable(
     // One agreement per (project, vendor). A terminal row for the pair is reset + re-issued rather
     // than duplicated; the single-non-terminal-per-project rule is enforced in the service.
     unique('uq_po_pi_project_vendor').on(t.projectId, t.vendorOrgId),
+    // Per buyer, not global: PO/2026-27/0001 is this customer's first PO of the year, and two
+    // customers both holding that number is correct. NULLs are distinct, so the agreements
+    // raised before numbering existed are unconstrained.
+    unique('uq_po_pi_org_po_number').on(t.customerOrgId, t.poNumberKey),
     // The vendor's "POs sent to me" inbox.
     index('idx_po_pi_vendor').on(t.vendorOrgId),
     index('idx_po_pi_project').on(t.projectId),

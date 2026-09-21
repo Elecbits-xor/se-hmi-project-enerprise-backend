@@ -72,6 +72,21 @@ export const orders = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'restrict' }),
     orderNumber: text('order_number').notNull().unique(), // from number_sequences (kind=order)
+
+    /**
+     * The buyer's purchase order number, frozen here from the `po_pi_agreements` row this order
+     * was checked out against — PO/2026-27/0001.
+     *
+     * A copy, and deliberately so: the two are joinable through `(project_id, seller_org_id)`,
+     * but every document downstream of an order quotes the PO, and a receipt or an invoice that
+     * reads it live would show today's value against yesterday's delivery. It is also what makes
+     * a three-way match possible without every reader reaching back to the agreement.
+     *
+     * Nullable only in principle: migration 0098 backfilled every existing order from its
+     * agreement, and checkout has stamped it since. A null now means an order whose agreement
+     * somehow has no number — worth noticing rather than papering over.
+     */
+    poNumber: text('po_number'),
     // THREE axes, because an order answers three separate questions and only the first can end
     // it (docs/28 §3.3). `status` is the lifecycle, and the `order_status` type now holds those
     // five values ONLY — the money values it used to carry were removed by rebuilding the type,

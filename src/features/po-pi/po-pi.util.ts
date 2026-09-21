@@ -5,6 +5,20 @@ import type { PoPiStatus } from '../../shared/constants/constants.js';
  */
 
 /**
+ * India financial year for a date, e.g. Aug 2026 -> "2026-27" (FY starts in April).
+ *
+ * Duplicated from `orders.util.ts` / `payment.util.ts` rather than imported, for the reason
+ * stated there: five lines of date arithmetic are cheaper to repeat than a dependency between
+ * planes. What must agree is the series FORMAT — `2026-27` — and these comments are the
+ * agreement. A PO number carries the year a buyer's auditor expects to see.
+ */
+export const financialYear = (d: Date): string => {
+  const y = d.getUTCFullYear();
+  const start = d.getUTCMonth() >= 3 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+};
+
+/**
  * Why checkout is blocked, given the project's active PO/PI agreement status (or null when none is
  * in flight) — a specific reason naming the pending step, so the customer knows what to do next.
  * `pi_accepted` is the only unblocked state, so it isn't represented here.

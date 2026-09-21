@@ -154,6 +154,28 @@ resolver) to bolt on a feature.
 
   **Never** hand-edit generated SQL or use `drizzle-kit push`.
 
+- **Migrations are generated and applied, never written.** The rules below are not style —
+  each one is a failure this repository has already had:
+
+  - **Run `npm run db:status` before generating and after applying.** It reports what
+    `db:generate` and `db:migrate` do not: applied rows the journal does not know about, and
+    migrations committed without their snapshot. It is read-only.
+  - **Commit `migrations/*.sql`, `migrations/meta/<n>_snapshot.json` and
+    `migrations/meta/_journal.json` in the SAME commit.** A migration whose snapshot is missing
+    makes the next `db:generate` diff against an older schema and re-emit tables that already
+    exist — output that cannot be salvaged by trimming it.
+  - **If generated SQL looks wrong, fix the cause and regenerate.** Trimming the file by hand
+    leaves the snapshot describing a schema that was never created.
+  - **Do not edit `when` in `_journal.json`.** Drizzle applies a migration only when its `when`
+    is newer than the newest applied row, so an edited timestamp can make a migration
+    unapplicable — silently, while `db:migrate` reports success.
+  - **Apply only when the branch is about to merge.** Applying from a branch that is later
+    dropped leaves a row recorded for a migration that exists nowhere, and its timestamp then
+    hides every migration created before it.
+  - **Verify against the database, not the log line** — does the table, column or constraint
+    actually exist? `db:migrate` now reports how many migrations it applied, which is the
+    quickest first check.
+
 - **Migrations apply under a Postgres advisory lock** so concurrent instances on boot
   can't double-apply. Commit the generated `*.sql` and the `meta/` journal together.
 - **Parameterize every query.** Use bound params (`$1`) or the query builder. Never

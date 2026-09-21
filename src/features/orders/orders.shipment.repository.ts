@@ -470,7 +470,9 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           heldAt: orders.heldAt,
           holdReason: orders.holdReason,
           // The nearest thing to a PO number, stamped on the receipt a dispatch creates.
-          orderNumber: orders.orderNumber,
+          // The buyer's PO for this order, frozen at checkout. It is what the gate matches the
+          // delivery against, so the receipt carries it — and nothing else stands in for it.
+          poNumber: orders.poNumber,
         })
         .from(orders)
         .where(eq(orders.id, input.orderId))
@@ -708,7 +710,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           vendorOrgId: shipment.sellerOrgId,
           shipmentId: input.shipmentId,
           orderId: input.orderId,
-          orderNumber: order?.orderNumber ?? null,
+          poNumber: order?.poNumber ?? null,
           // The date just promised, falling back to whatever the consignment already carried.
           expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
           expectedCartonCount: cartonCountOf(shipment.packages),

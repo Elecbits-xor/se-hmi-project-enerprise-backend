@@ -95,6 +95,8 @@ const likePattern = (term: string): string =>
 export type OrderSummaryRow = {
   id: string;
   orderNumber: string;
+  /** The buyer's PO for this order, frozen at checkout from the agreement. */
+  poNumber: string | null;
   projectId: string;
   projectName: string | null;
   buyerOrgId: string;
@@ -382,6 +384,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         .select({
           id: orders.id,
           orderNumber: orders.orderNumber,
+          poNumber: orders.poNumber,
           projectId: orders.projectId,
           // The supertype has no name — it lives in whichever detail table matches the kind, and
           // box build calls the column `project_name` rather than `name`. Exactly one arm can be
@@ -445,6 +448,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .select({
         id: orders.id,
         orderNumber: orders.orderNumber,
+        poNumber: orders.poNumber,
         projectId: orders.projectId,
         // Same four-way coalesce as list(): the supertype has no name, and box build spells the
         // column `project_name`.
@@ -672,6 +676,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         shipmentNumber: shipments.shipmentNumber,
         orderId: shipments.orderId,
         orderNumber: orders.orderNumber,
+        poNumber: orders.poNumber,
         projectId: shipments.projectId,
         buyerOrgId: shipments.orgId,
         buyerOrgName: buyerOrg.name,
