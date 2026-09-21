@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -222,6 +223,8 @@ export const inwards = pgTable(
     poNumber: text('po_number'), // Customer PO reference (external or manual)
     challanNumber: text('challan_number'), // Vendor delivery challan / DC number
     challanDate: timestamp('challan_date', { withTimezone: true }), // Date of delivery challan
+    // Whether vendor delivery paperwork matches the consignment. False triggers a doc_mismatch discrepancy.
+    documentMatched: boolean('document_matched').default(true),
 
     /**
      * Cartons promised vs cartons counted at the gate — the same expected/actual pair as the
@@ -491,6 +494,12 @@ export const inwardLines = pgTable(
     // The org's own words about THIS line — "loose parts, no reel label". Not the catalog's
     // description, for the same reason `inventory_items.description` is not.
     description: text('description'),
+    // Customer Part Number (customer drawing or proprietary BOM number)
+    cpn: text('cpn'),
+    // Moisture Sensitivity Level (e.g. 'MSL 1', 'MSL 3')
+    msl: text('msl'),
+    // RoHS compliance classification (e.g. 'Compliant', 'Non-Compliant', 'Exempt')
+    rohsStatus: text('rohs_status'),
 
     /**
      * What kind of material this is. NULLABLE for two reasons, and the second is the one that
@@ -702,6 +711,9 @@ export const inwardDiscrepancies = pgTable(
       .default(DEFAULT_INWARD_DISCREPANCY_STATUS),
     affectedQty: integer('affected_qty'),
     remarks: text('remarks'),
+    immediateActionTaken: text('immediate_action_taken'),
+    disposition: text('disposition'),
+    resolutionRemarks: text('resolution_remarks'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolvedByMembershipId: uuid('resolved_by_membership_id').references(
       () => memberships.id,

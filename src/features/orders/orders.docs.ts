@@ -252,7 +252,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'you receive it**, and null is meaningful: it is "not yet inspected", not "nothing ' +
       'accepted".\n\n' +
       "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
-      'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
+      'learned of them (`createdAt`) — scans arrive late and out of order. `actor` is null for ' +
       'carrier and system events, because nobody clicked anything. The **newest 50** are ' +
       'returned, and there is no separate events endpoint — nothing today produces more.\n\n' +
       "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +

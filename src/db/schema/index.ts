@@ -21,6 +21,8 @@ export * from './identity.js';
 export * from './inventory.js';
 export * from './inward.js';
 export * from './iqc.js';
+export * from './ncr.js';
+export * from './capa.js';
 export * from './invitations.js';
 export * from './invoices.js';
 export * from './orders.js';

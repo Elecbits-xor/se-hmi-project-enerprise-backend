@@ -359,6 +359,8 @@ export const submitInspectionSchema = z.object({
   failedQty: z.number().int().min(0, 'Failed quantity cannot be negative'),
   parameterResults: z.array(parameterResultItemSchema),
   defectSummary: z.array(defectSummaryItemSchema).default([]),
+  componentPhotos: z.array(iqcAttachmentSchema).default([]),
+  attachments: z.array(iqcAttachmentSchema).default([]),
 });
 export type SubmitInspectionInput = z.infer<typeof submitInspectionSchema>;
 
@@ -383,6 +385,19 @@ export const generateTasksFromGrnSchema = z.object({
 });
 export type GenerateTasksFromGrnInput = z.infer<typeof generateTasksFromGrnSchema>;
 
+export const updateTaskSampleSchema = z.object({
+  inspectionMethod: z.enum(['sample_based', '100_percent', 'custom_sample']).optional(),
+  aqlPlanId: z.string().uuid().nullable().optional(),
+  sampleSize: z.number().int().min(1, 'Sample size must be at least 1').optional(),
+  requiredInspQty: z
+    .number()
+    .int()
+    .min(1, 'Required inspection quantity must be at least 1')
+    .optional(),
+  notes: z.string().trim().optional(),
+});
+export type UpdateTaskSampleInput = z.infer<typeof updateTaskSampleSchema>;
+
 export const iqcTimelineItemSchema = z.object({
   id: z.string().uuid(),
   eventType: z.string(),
@@ -404,8 +419,74 @@ export const iqcTaskResponseSchema = z
     grnLineId: z.string().uuid(),
     lineNo: z.number().int(),
     lotNumber: z.string().nullable(),
+    manufacturingDate: z.string().nullable().optional(),
+    expiryDate: z.string().nullable().optional(),
     packaging: z.string().nullable(),
     receivedQty: z.number().int(),
+    acceptedQty: z.number().int().nullable().optional(),
+    rejectedQty: z.number().int().nullable().optional(),
+    mpn: z.string(),
+    manufacturer: z.string().nullable(),
+    materialKind: z.string(),
+    vendorName: z.string().nullable(),
+    poNumber: z.string().nullable(),
+    checklistId: z.string().uuid(),
+    checklistCode: z.string(),
+    checklistName: z.string(),
+    aqlPlanId: z.string().uuid().nullable(),
+    aqlPlanCode: z.string().nullable(),
+    aqlPlanName: z.string().nullable().optional(),
+    aqlPlanStandard: z.string().nullable().optional(),
+    aqlPlanInspectionLevel: z.string().nullable().optional(),
+    aqlPlanBrackets: z.array(z.unknown()).nullable().optional(),
+    aqlPlanNotes: z.string().nullable().optional(),
+    inspectionMethod: z.string(),
+    sampleSize: z.number().int().nullable(),
+    requiredInspQty: z.number().int(),
+    inspectedQty: z.number().int(),
+    passedQty: z.number().int(),
+    failedQty: z.number().int(),
+    status: z.enum(IQC_TASK_STATUSES),
+    qualityHold: z.boolean(),
+    assignedInspectorMembershipId: z.string().uuid().nullable(),
+    assignedInspectorName: z.string().nullable(),
+    dueDate: z.string().nullable(),
+    inspectedByMembershipId: z.string().uuid().nullable(),
+    inspectedByName: z.string().nullable(),
+    inspectedAt: z.string().nullable(),
+    managerApprovedByMembershipId: z.string().uuid().nullable(),
+    managerApprovedByName: z.string().nullable(),
+    managerApprovedAt: z.string().nullable(),
+    managerNotes: z.string().nullable(),
+    reinspectionCount: z.number().int(),
+    reinspectionDirective: z.string().nullable().optional(),
+    reinspectionHistory: z.array(z.unknown()).optional(),
+    parameterResults: z.array(z.unknown()).optional(),
+    defectSummary: z.array(z.unknown()).optional(),
+    checklistItems: z.array(z.unknown()).optional(),
+    timeline: z.array(iqcTimelineItemSchema).optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi('IqcTaskResponse');
+export type IqcTaskResponse = z.infer<typeof iqcTaskResponseSchema>;
+
+export const iqcTaskListItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    orgId: z.string().uuid(),
+    taskNumber: z.string(),
+    grnId: z.string().uuid(),
+    grnNumber: z.string(),
+    grnLineId: z.string().uuid(),
+    lineNo: z.number().int(),
+    lotNumber: z.string().nullable(),
+    manufacturingDate: z.string().nullable().optional(),
+    expiryDate: z.string().nullable().optional(),
+    packaging: z.string().nullable(),
+    receivedQty: z.number().int(),
+    acceptedQty: z.number().int().nullable().optional(),
+    rejectedQty: z.number().int().nullable().optional(),
     mpn: z.string(),
     manufacturer: z.string().nullable(),
     materialKind: z.string(),
@@ -435,17 +516,11 @@ export const iqcTaskResponseSchema = z
     managerApprovedAt: z.string().nullable(),
     managerNotes: z.string().nullable(),
     reinspectionCount: z.number().int(),
-    reinspectionDirective: z.string().nullable(),
-    reinspectionHistory: z.array(z.unknown()),
-    parameterResults: z.array(z.unknown()),
-    defectSummary: z.array(z.unknown()),
-    checklistItems: z.array(z.unknown()).optional(),
-    timeline: z.array(iqcTimelineItemSchema).optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
-  .openapi('IqcTaskResponse');
-export type IqcTaskResponse = z.infer<typeof iqcTaskResponseSchema>;
+  .openapi('IqcTaskListItem');
+export type IqcTaskListItem = z.infer<typeof iqcTaskListItemSchema>;
 
 export const iqcTaskTimelineResponseSchema = z
   .object({
@@ -458,7 +533,7 @@ export type IqcTaskTimelineResponse = z.infer<typeof iqcTaskTimelineResponseSche
 
 export const iqcTaskListResponseSchema = z
   .object({
-    items: z.array(iqcTaskResponseSchema),
+    items: z.array(iqcTaskListItemSchema),
     total: z.number().int(),
   })
   .openapi('IqcTaskListResponse');

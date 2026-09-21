@@ -242,7 +242,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
 
       // The timeline's first entry. `occurredAt` is set explicitly rather than defaulted because
       // the column records when the thing HAPPENED — for a vendor action that is now, but the
-      // distinction from `recordedAt` is the one carrier scans depend on, so it is never implicit.
+      // distinction from `createdAt` is the one carrier scans depend on, so it is never implicit.
+      // Taken from the DATABASE's clock so it cannot land before the row it describes (`dbNow`).
       await tx.orm.insert(shipmentEvents).values({
         shipmentId: shipment.id,
         code: 'created',
@@ -250,7 +251,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         description: `Consignment drafted with ${input.items.length} line${
           input.items.length === 1 ? '' : 's'
         }`,
-        occurredAt: new Date(),
+        occurredAt: await dbNow(tx),
         actorMembershipId: input.membershipId,
       });
 
@@ -419,7 +420,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
               input.items.length === 1 ? '' : 's'
             } allocated`
           : 'Consignment details updated',
-        occurredAt: new Date(),
+        occurredAt: await dbNow(tx),
         actorMembershipId: input.membershipId,
       });
     }),
@@ -515,15 +516,26 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         );
       }
 
-      const rawAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
+      // ONE instant for this whole transition, from the DATABASE's clock — the column, the event
+      // and `updated_at` all carry it, and the guards below measure against it.
+      //
+      // It replaces `new Date()`, which read the app host's clock while `created_at` read the
+      // database's. Two clocks that disagree produce a timeline nobody can explain: on this
+      // deployment a `ready` event has landed 15 seconds before the request that caused it was
+      // recorded. A vendor-supplied stamp is still honoured — that is what back-dating a dispatch
+      // means — it is only the "now" case that stops guessing whose clock to believe.
+      const now = await dbNow(tx);
+      const rawAt = input.occurredAt ? new Date(input.occurredAt) : now;
 
       // These timestamps are the timeline's ORDER and, once stored, what every later milestone is
       // measured against, so both ways of making them nonsense are handled here, under the same
       // lock that reads `dispatched_at`: a future stamp is refused outright, while one that lands
       // just before the dispatch is clamped to it (see `notBeforeDispatch`).
       //
-      // A caller that sends nothing gets `new Date()` above, which passes both by construction.
-      if (rawAt.getTime() > Date.now() + CLOCK_GRACE_MS) {
+      // A caller that sends nothing gets the database's `now` above, which passes both by
+      // construction. A caller that DOES send one is measured against that same clock, so a
+      // drifting app host can no longer refuse an honest timestamp as "in the future".
+      if (rawAt.getTime() > now.getTime() + CLOCK_GRACE_MS) {
         throw createError(
           400,
           `A ${ACTION_NOUN[input.action]} cannot be recorded in the future`,
@@ -544,7 +556,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       // a mistyped column name or a stale enum value would compile and then fail at runtime. This
       // is the one place that writes seven status and timestamp columns across five actions, so it
       // is the last place to give that up. Same shape `payment.order.repository` uses.
-      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: new Date() };
+      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: now };
 
       switch (input.action) {
         case 'ready': {
@@ -932,7 +944,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         code: 'tracking_updated',
         source: 'vendor',
         description: `Carrier details corrected — ${changes.join('; ')}`,
-        occurredAt: new Date(),
+        occurredAt: await dbNow(tx),
         actorMembershipId: input.membershipId,
       });
     }),
@@ -969,6 +981,25 @@ const describesPackaging = (packages: unknown): boolean => {
  * and keeps the timeline in order. Beyond that the value is a different day or a different job, so
  * it is refused with the caller's own code and both times to compare.
  */
+/**
+ * The DATABASE's clock, read once per transaction and used for everything that happened "now".
+ *
+ * `created_at` defaults to `now()`, so it has always been the database's. Every `occurred_at`
+ * this file stamps used to be `new Date()` — the APP HOST's. When the two hosts disagree, and on
+ * this deployment they have disagreed by as much as 15 seconds, the timeline reads as nonsense:
+ * a consignment whose `created` event happened 15 seconds before the consignment row existed.
+ *
+ * Reading it once also makes a transaction internally consistent — the column, the event and
+ * `updated_at` all carry the same instant instead of three successive readings.
+ *
+ * `tx.query` rather than the builder: `select now()` has no table to build against, and this is a
+ * clock reading rather than a query over data.
+ */
+const dbNow = async (tx: DbClient): Promise<Date> => {
+  const [row] = await tx.query<{ now: Date }>('select now() as now');
+  return row.now;
+};
+
 const notBeforeDispatch = (
   at: Date,
   dispatchedAt: Date | null,

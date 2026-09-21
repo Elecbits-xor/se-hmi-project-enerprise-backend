@@ -1,0 +1,74 @@
+import type { Request, Response } from 'express';
+import createError from 'http-errors';
+import { isUuid } from '../../shared/helpers/helpers.js';
+import { createNcrRepository } from '../ncr/ncr.repository.js';
+import { createCapaRepository } from './capa.repository.js';
+import { createCapaService } from './capa.service.js';
+
+/**
+ * Composition root: instantiates request-scoped CAPA service with injected repositories.
+ */
+const service = (req: Request) =>
+  createCapaService({
+    repo: createCapaRepository(req.db),
+    ncrRepo: createNcrRepository(req.db),
+  });
+
+const context = (req: Request): { orgId: string; userName: string } => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  const userName =
+    (req.auth as any)?.email?.split('@')[0] || req.membership.role || 'Quality Engineer';
+  return { orgId: req.membership.orgId, userName };
+};
+
+const uuidParam = (req: Request, name: string): string => {
+  const value = req.params[name];
+  if (!isUuid(value)) throw createError(400, `Invalid ${name}`);
+  return value;
+};
+
+/**
+ * HTTP controller for Corrective & Preventive Actions (CAPA).
+ *
+ * Thin HTTP layer: extracts authenticated context, validated parameters and inputs,
+ * calls service, logs significant domain mutations, and returns JSON.
+ */
+export const capaController = {
+  listCapas: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const result = await service(req).listCapas(orgId, req.query as any);
+    res.json(result);
+  },
+
+  createCapa: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const result = await service(req).createCapa(orgId, req.body);
+    req.log.info(
+      { orgId, capaId: result.id, capaNumber: result.capaNumber, ncrId: result.ncrId },
+      'capa created',
+    );
+    res.status(201).json(result);
+  },
+
+  getCapa: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const result = await service(req).getCapa(orgId, uuidParam(req, 'id'));
+    res.json(result);
+  },
+
+  updateCapa: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const id = uuidParam(req, 'id');
+    const result = await service(req).updateCapa(orgId, id, req.body);
+    req.log.info({ orgId, capaId: id, status: result.status }, 'capa updated');
+    res.json(result);
+  },
+
+  closeCapa: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, userName } = context(req);
+    const id = uuidParam(req, 'id');
+    const result = await service(req).closeCapa(orgId, id, userName);
+    req.log.info({ orgId, capaId: id }, 'capa closed');
+    res.json(result);
+  },
+};

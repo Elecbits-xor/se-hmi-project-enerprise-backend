@@ -21,13 +21,23 @@ import type {
  * to the client would serialize the same way while typechecking as something else.
  */
 
-export const toInwardLine = (row: InwardLineRow): InwardLine => ({
+export const toInwardLine = (
+  row: InwardLineRow & { materialCode?: string | null },
+): InwardLine => ({
   id: row.id,
   lineNo: row.lineNo,
   componentId: row.componentId,
+  orderId: row.orderId,
+  orderItemId: row.orderItemId,
+  shipmentId: row.shipmentId,
+  shipmentItemId: row.shipmentItemId,
   mpn: row.mpn,
   manufacturer: row.manufacturer,
   description: row.description,
+  cpn: row.cpn,
+  msl: row.msl,
+  rohsStatus: row.rohsStatus,
+  materialCode: row.materialCode ?? null,
   materialKind: row.materialKind,
   unit: row.unit,
   expectedQty: row.expectedQty,
@@ -47,6 +57,9 @@ export const toInwardDiscrepancy = (row: InwardDiscrepancyRow): InwardDiscrepanc
   status: row.status,
   affectedQty: row.affectedQty,
   remarks: row.remarks,
+  immediateActionTaken: row.immediateActionTaken ?? null,
+  disposition: row.disposition ?? null,
+  resolutionRemarks: row.resolutionRemarks ?? null,
   resolvedAt: row.resolvedAt?.toISOString() ?? null,
   resolvedByMembershipId: row.resolvedByMembershipId,
   createdByMembershipId: row.createdByMembershipId,
@@ -56,7 +69,7 @@ export const toInwardDiscrepancy = (row: InwardDiscrepancyRow): InwardDiscrepanc
 
 export const toInward = (
   row: InwardRow,
-  lines: InwardLineRow[],
+  lines: (InwardLineRow & { materialCode?: string | null })[],
   discrepancies: InwardDiscrepancyRow[] = [],
 ): Inward => ({
   id: row.id,
@@ -72,6 +85,7 @@ export const toInward = (
   challanDate: row.challanDate?.toISOString() ?? null,
   vehicleNumber: row.vehicleNumber,
   arrivedAt: row.arrivedAt?.toISOString() ?? null,
+  documentMatched: row.documentMatched ?? true,
   receivedCartonCount: row.receivedCartonCount,
   shipmentId: row.shipmentId,
   orderId: row.orderId,
@@ -102,10 +116,13 @@ export const toInwardSummary = (row: InwardSummaryRow): InwardSummary => ({
   vendorOrgId: row.vendorOrgId,
   vendorName: row.vendorName,
   poNumber: row.poNumber,
+  orderId: row.orderId,
+  shipmentId: row.shipmentId,
   challanNumber: row.challanNumber,
   challanDate: row.challanDate?.toISOString() ?? null,
   expectedDeliveryAt: row.expectedDeliveryAt?.toISOString() ?? null,
   expectedCartonCount: row.expectedCartonCount,
+  documentMatched: row.documentMatched ?? true,
   lineCount: row.lineCount,
   expectedQtyTotal: row.expectedQtyTotal,
   discrepancyCount: row.discrepancyCount ?? 0,

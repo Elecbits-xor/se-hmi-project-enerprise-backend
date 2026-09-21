@@ -61,6 +61,28 @@ export const inwardController = {
     res.status(201).json(inward);
   },
 
+  createFromOrder: async (req: Request, res: Response): Promise<void> => {
+    const ctx = context(req);
+    const orderId = uuidParam(req, 'orderId');
+    const data = req.body;
+
+    const inward = await service(req).createFromOrder(orderId, data, ctx);
+
+    req.log.info(
+      {
+        orgId: ctx.orgId,
+        orderId,
+        inwardId: inward.id,
+        inwardNumber: inward.inwardNumber,
+        vendorName: inward.vendorName,
+        lines: inward.lines.length,
+      },
+      'inward created from order',
+    );
+
+    res.status(201).json(inward);
+  },
+
   list: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
     // Parsed, coerced and defaulted by validateQuery, which stashes it here rather than on
@@ -108,11 +130,11 @@ export const inwardController = {
   },
 
   gateEntry: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = context(req);
+    const { orgId, membershipId } = context(req);
     const data: GateEntryInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const inward = await service(req).gateEntry(orgId, id, data);
+    const inward = await service(req).gateEntry(orgId, id, data, membershipId);
 
     req.log.info(
       {

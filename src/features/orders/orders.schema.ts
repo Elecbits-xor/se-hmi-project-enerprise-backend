@@ -313,7 +313,7 @@ export type ShipmentItem = z.infer<typeof shipmentItemSchema>;
  * One entry in a consignment's timeline.
  *
  * Two timestamps, because they genuinely differ: `occurredAt` is when it happened by the carrier's
- * clock, `recordedAt` when we learned of it — scans arrive late and out of order.
+ * clock, `createdAt` when we learned of it — scans arrive late and out of order.
  *
  * `actor` is null for carrier and system events: nobody clicked anything (docs/28 §5.2).
  */
@@ -325,7 +325,7 @@ export const shipmentEventSchema = z
     description: z.string(),
     location: z.string().nullable(),
     occurredAt: z.string().datetime(),
-    recordedAt: z.string().datetime(),
+    createdAt: z.string().datetime(),
     actor: z
       .object({ membershipId: z.string().uuid(), name: z.string().nullable() })
       .nullable(),

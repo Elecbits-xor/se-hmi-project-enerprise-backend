@@ -24,6 +24,7 @@ import {
   updateChecklistSchema,
   updateFailureReasonSchema,
   updateIqcSettingsSchema,
+  updateTaskSampleSchema,
 } from './iqc.schema.js';
 
 /**
@@ -194,6 +195,12 @@ iqcRoutes.post(
   checkPermission(PERMISSIONS.IQC_TASK.ASSIGN),
   validateBody(assignTaskSchema),
   iqcController.assignTask,
+);
+iqcRoutes.patch(
+  '/tasks/:id/sample',
+  checkPermission(PERMISSIONS.IQC_TASK.START),
+  validateBody(updateTaskSampleSchema),
+  iqcController.updateTaskSample,
 );
 iqcRoutes.post(
   '/tasks/:id/start',

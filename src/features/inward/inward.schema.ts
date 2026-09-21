@@ -42,6 +42,10 @@ const lineIdentityShape = {
   mpn: z.string().trim().min(1).max(200).optional(),
   manufacturer: z.string().trim().max(200).optional(),
   description: z.string().trim().max(2000).optional(),
+  cpn: z.string().trim().max(200).nullish(),
+  msl: z.string().trim().max(100).nullish(),
+  rohsStatus: z.string().trim().max(100).nullish(),
+  orderItemId: z.string().uuid().optional(),
   materialKind: z.enum(MATERIAL_KINDS).optional(),
   unit: z.enum(UNITS_OF_MEASURE).optional(),
   remarks: z.string().trim().max(2000).optional(),
@@ -145,6 +149,9 @@ export const updateInwardLineSchema = z
     mpn: z.string().trim().min(1).max(200).nullish(),
     manufacturer: z.string().trim().max(200).nullish(),
     description: z.string().trim().max(2000).nullish(),
+    cpn: z.string().trim().max(200).nullish(),
+    msl: z.string().trim().max(100).nullish(),
+    rohsStatus: z.string().trim().max(100).nullish(),
     materialKind: z.enum(MATERIAL_KINDS).nullish(),
     unit: z.enum(UNITS_OF_MEASURE).nullish(),
     expectedQty: z.number().int().positive().nullish(),
@@ -172,13 +179,32 @@ export type UpdateInwardLineInput = z.infer<typeof updateInwardLineSchema>;
 export const gateEntrySchema = z
   .object({
     arrivedAt: z.string().datetime().optional(),
-    vehicleNumber: z.string().trim().min(1).max(100).optional(),
+    vehicleNumber: z
+      .string()
+      .trim()
+      .min(1, 'Vehicle number is required')
+      .max(100)
+      .transform((v) => v.toUpperCase()),
     // Zero is legal: a truck arriving with the paperwork and none of the goods is a discrepancy
     // worth recording, not a write worth refusing. Mirrors `inwards_carton_counts_non_negative`.
     receivedCartonCount: z.number().int().min(0).optional(),
+    documentMatched: z.boolean().default(true),
+    documentMismatchReason: z.string().trim().max(2000).optional(),
     remarks: z.string().trim().max(2000).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (
+      val.documentMatched === false &&
+      (!val.documentMismatchReason || !val.documentMismatchReason.trim())
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['documentMismatchReason'],
+        message: 'Reason is required when documents do not match',
+      });
+    }
+  });
 
 export type GateEntryInput = z.infer<typeof gateEntrySchema>;
 
@@ -199,6 +225,7 @@ export const createInwardDiscrepancySchema = z
     category: z.enum(INWARD_DISCREPANCY_CATEGORIES),
     affectedQty: z.number().int().positive().optional(),
     remarks: z.string().trim().max(2000).optional(),
+    immediateActionTaken: z.string().trim().max(2000).optional(),
   })
   .strict();
 
@@ -211,6 +238,8 @@ export const updateInwardDiscrepancySchema = z
   .object({
     status: z.enum(INWARD_DISCREPANCY_STATUSES).optional(),
     remarks: z.string().trim().max(2000).optional(),
+    disposition: z.string().trim().max(2000).optional(),
+    resolutionRemarks: z.string().trim().max(2000).optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -250,6 +279,8 @@ export const createInwardSchema = z
     // Required, because it is now the only thing naming the sender — the one fact
     // `inwards_has_sender` insists a receipt cannot be without.
     vendorName: z.string().trim().min(1).max(200),
+    vendorOrgId: z.string().uuid().optional(),
+    orderId: z.string().uuid().optional(),
     poNumber: z.string().trim().min(1).max(100),
     challanNumber: z.string().trim().min(1).max(100).optional(),
     challanDate: z.string().datetime().optional(),
@@ -362,9 +393,17 @@ export const inwardLineSchema = z
     // The catalog link, null until a path that resolves one exists. Kept in the shape so a
     // client can already tell a catalogued part from a hand-typed one.
     componentId: z.string().uuid().nullable(),
+    orderId: z.string().uuid().nullable().optional(),
+    orderItemId: z.string().uuid().nullable().optional(),
+    shipmentId: z.string().uuid().nullable().optional(),
+    shipmentItemId: z.string().uuid().nullable().optional(),
     mpn: z.string().nullable(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
+    cpn: z.string().nullable().optional(),
+    msl: z.string().nullable().optional(),
+    rohsStatus: z.string().nullable().optional(),
+    materialCode: z.string().nullable().optional(),
     materialKind: z.enum(MATERIAL_KINDS).nullable(),
     unit: z.enum(UNITS_OF_MEASURE).nullable(),
     // What was promised, and what was found. `receivedQty` is null until the gate counts —
@@ -389,6 +428,9 @@ export const inwardDiscrepancySchema = z
     status: z.enum(INWARD_DISCREPANCY_STATUSES),
     affectedQty: z.number().int().nullable(),
     remarks: z.string().nullable(),
+    immediateActionTaken: z.string().nullable().optional(),
+    disposition: z.string().nullable().optional(),
+    resolutionRemarks: z.string().nullable().optional(),
     resolvedAt: z.string().datetime().nullable(),
     resolvedByMembershipId: z.string().uuid().nullable(),
     createdByMembershipId: z.string().uuid().nullable(),
@@ -417,6 +459,7 @@ export const inwardSchema = z
     challanDate: z.string().datetime().nullable(),
     vehicleNumber: z.string().nullable(),
     arrivedAt: z.string().datetime().nullable(),
+    documentMatched: z.boolean().nullable().optional(),
     receivedCartonCount: z.number().int().nullable(),
     // The three links a manual receipt never has. Present in the shape anyway because the
     // dispatch path fills them, and a response whose keys changed per path would make every
@@ -440,6 +483,18 @@ export const inwardSchema = z
   })
   .openapi('Inward');
 
+export const createInwardFromOrderSchema = z
+  .object({
+    challanNumber: z.string().trim().max(100).optional().nullable(),
+    challanDate: z.string().datetime({ offset: true }).optional().nullable(),
+    expectedDeliveryAt: z.string().datetime({ offset: true }).optional().nullable(),
+    expectedCartonCount: z.number().int().positive().optional().nullable(),
+    remarks: z.string().trim().max(2000).optional().nullable(),
+  })
+  .optional();
+
+export type CreateInwardFromOrderInput = z.infer<typeof createInwardFromOrderSchema>;
+
 /**
  * One row of the receipts list.
  *
@@ -457,10 +512,13 @@ export const inwardSummarySchema = z
     vendorOrgId: z.string().uuid().nullable(),
     vendorName: z.string().nullable(),
     poNumber: z.string().nullable(),
+    orderId: z.string().uuid().nullable().optional(),
+    shipmentId: z.string().uuid().nullable().optional(),
     challanNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
     expectedDeliveryAt: z.string().datetime().nullable(),
     expectedCartonCount: z.number().int().nullable(),
+    documentMatched: z.boolean().nullable().optional(),
     lineCount: z.number().int(),
     expectedQtyTotal: z.number().int(),
     discrepancyCount: z.number().int(),

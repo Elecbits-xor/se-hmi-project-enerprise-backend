@@ -20,11 +20,14 @@ import {
   type InwardRow,
   components,
   grns,
+  inventoryItems,
   inwardDiscrepancies,
   inwardDiscrepancyNumberSequences,
   inwardLines,
   inwardNumberSequences,
   inwards,
+  orders,
+  orderItems,
   organizations,
 } from '../../db/schema/index.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
@@ -73,6 +76,10 @@ export type NewInward = Pick<
   typeof inwards.$inferInsert,
   | 'orgId'
   | 'vendorName'
+  | 'vendorOrgId'
+  | 'orderId'
+  | 'shipmentId'
+  | 'projectId'
   | 'poNumber'
   | 'challanNumber'
   | 'challanDate'
@@ -80,7 +87,10 @@ export type NewInward = Pick<
   | 'expectedCartonCount'
   | 'remarks'
   | 'createdByMembershipId'
->;
+> & {
+  source?: InwardSource;
+  kind?: InwardKind;
+};
 
 /**
  * What the service supplies for one expected line. Same `Pick` discipline as above.
@@ -98,9 +108,16 @@ export type NewInwardLine = Pick<
   | 'mpn'
   | 'manufacturer'
   | 'description'
+  | 'cpn'
+  | 'msl'
+  | 'rohsStatus'
   | 'materialKind'
   | 'unit'
   | 'expectedQty'
+  | 'orderId'
+  | 'orderItemId'
+  | 'shipmentId'
+  | 'shipmentItemId'
   | 'remarks'
   | 'createdByMembershipId'
 >;
@@ -370,6 +387,7 @@ export const createInwardRepository = (db: DbClient) => ({
       arrivedAt: Date;
       vehicleNumber?: string | null;
       receivedCartonCount?: number | null;
+      documentMatched?: boolean | null;
       remarks?: string | null;
     },
   ): Promise<InwardRow | undefined> => {
@@ -418,6 +436,26 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /**
+   * Update the documentMatched flag directly (used to auto-resolve receipt mismatch when
+   * discrepancy notes are resolved).
+   */
+  setDocumentMatched: async (
+    orgId: string,
+    id: string,
+    documentMatched: boolean,
+  ): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .update(inwards)
+      .set({
+        documentMatched,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(inwards.id, id), eq(inwards.orgId, orgId)))
+      .returning();
+    return rows[0];
+  },
+
+  /**
    * The receipt's live document, if it has one.
    *
    * "Live" means not cancelled. Used to decide whether the receipt's own lines may still change: once
@@ -452,22 +490,51 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /** A receipt's lines, in the order a person counts them. */
-  findLines: async (orgId: string, inwardId: string): Promise<InwardLineRow[]> =>
-    db.orm
-      .select()
+  findLines: async (
+    orgId: string,
+    inwardId: string,
+  ): Promise<(InwardLineRow & { materialCode?: string | null })[]> => {
+    const rows = await db.orm
+      .select({
+        line: inwardLines,
+        materialCode: inventoryItems.internalPartNumber,
+      })
       .from(inwardLines)
+      .leftJoin(
+        inventoryItems,
+        and(
+          eq(inventoryItems.orgId, inwardLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+        ),
+      )
       .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)))
-      .orderBy(asc(inwardLines.lineNo)),
+      .orderBy(asc(inwardLines.lineNo));
+
+    return rows.map((r) => ({
+      ...r.line,
+      materialCode: r.materialCode ?? null,
+    }));
+  },
 
   /** One line of a receipt the org owns, or undefined. */
   findLine: async (
     orgId: string,
     inwardId: string,
     lineId: string,
-  ): Promise<InwardLineRow | undefined> => {
+  ): Promise<(InwardLineRow & { materialCode?: string | null }) | undefined> => {
     const rows = await db.orm
-      .select()
+      .select({
+        line: inwardLines,
+        materialCode: inventoryItems.internalPartNumber,
+      })
       .from(inwardLines)
+      .leftJoin(
+        inventoryItems,
+        and(
+          eq(inventoryItems.orgId, inwardLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+        ),
+      )
       .where(
         and(
           eq(inwardLines.id, lineId),
@@ -476,7 +543,12 @@ export const createInwardRepository = (db: DbClient) => ({
         ),
       )
       .limit(1);
-    return rows[0];
+
+    if (rows.length === 0) return undefined;
+    return {
+      ...rows[0].line,
+      materialCode: rows[0].materialCode ?? null,
+    };
   },
 
   /** A receipt's discrepancies, in chronological order. */
@@ -539,6 +611,7 @@ export const createInwardRepository = (db: DbClient) => ({
       category: InwardDiscrepancyCategory;
       affectedQty?: number | null;
       remarks?: string | null;
+      immediateActionTaken?: string | null;
       createdByMembershipId?: string | null;
     },
   ): Promise<InwardDiscrepancyRow> =>
@@ -555,6 +628,7 @@ export const createInwardRepository = (db: DbClient) => ({
           status: 'open',
           affectedQty: data.affectedQty ?? null,
           remarks: data.remarks ?? null,
+          immediateActionTaken: data.immediateActionTaken ?? null,
           createdByMembershipId: data.createdByMembershipId ?? null,
         })
         .returning();
@@ -569,6 +643,8 @@ export const createInwardRepository = (db: DbClient) => ({
     patch: {
       status?: InwardDiscrepancyStatus;
       remarks?: string | null;
+      disposition?: string | null;
+      resolutionRemarks?: string | null;
       resolvedByMembershipId?: string | null;
     },
   ): Promise<InwardDiscrepancyRow | undefined> => {
@@ -577,6 +653,12 @@ export const createInwardRepository = (db: DbClient) => ({
     };
     if (patch.remarks !== undefined) {
       setValues.remarks = patch.remarks;
+    }
+    if (patch.disposition !== undefined) {
+      setValues.disposition = patch.disposition;
+    }
+    if (patch.resolutionRemarks !== undefined) {
+      setValues.resolutionRemarks = patch.resolutionRemarks;
     }
     if (patch.status !== undefined) {
       setValues.status = patch.status;
@@ -657,6 +739,9 @@ export const createInwardRepository = (db: DbClient) => ({
         | 'mpn'
         | 'manufacturer'
         | 'description'
+        | 'cpn'
+        | 'msl'
+        | 'rohsStatus'
         | 'materialKind'
         | 'unit'
         | 'expectedQty'
@@ -699,6 +784,7 @@ export const createInwardRepository = (db: DbClient) => ({
   ): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> =>
     db.transaction(async (tx) => {
       const inwardNumber = await allocateInwardNumber(tx, values.orgId);
+      const isDispatch = values.source === 'dispatch';
 
       const [inward] = await tx.orm
         .insert(inwards)
@@ -709,9 +795,12 @@ export const createInwardRepository = (db: DbClient) => ({
           // user-supplied one would be, so the two paths cannot disagree about what the
           // uniqueness is computed from.
           inwardNumberKey: inwardNumber.trim().toLowerCase(),
-          source: 'manual',
+          source: values.source ?? 'manual',
           status: 'expected',
-          kind: 'purchase',
+          kind: values.kind ?? 'purchase',
+          createdByMembershipId: isDispatch
+            ? null
+            : (values.createdByMembershipId ?? null),
         })
         .returning();
 
@@ -728,6 +817,9 @@ export const createInwardRepository = (db: DbClient) => ({
                 inwardId: inward.id,
                 orgId: inward.orgId,
                 lineNo: index + 1,
+                createdByMembershipId: isDispatch
+                  ? null
+                  : (line.createdByMembershipId ?? null),
               })),
             )
             .returning()
@@ -844,6 +936,49 @@ export const createInwardRepository = (db: DbClient) => ({
       : [];
 
     return { inward, lines: created };
+  },
+
+  findOrderForInward: async (
+    orgId: string,
+    orderId: string,
+  ): Promise<typeof orders.$inferSelect | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  findOrg: async (orgId: string): Promise<{ id: string; name: string } | undefined> => {
+    const rows = await db.orm
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return rows[0];
+  },
+
+  findOrderItemsForInward: async (
+    orderId: string,
+  ): Promise<(typeof orderItems.$inferSelect)[]> => {
+    return db.orm
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.createdAt), asc(orderItems.id));
+  },
+
+  findByShipmentId: async (
+    orgId: string,
+    shipmentId: string,
+  ): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(inwards)
+      .where(and(eq(inwards.orgId, orgId), eq(inwards.shipmentId, shipmentId)))
+      .limit(1);
+    return rows[0];
   },
 });
 

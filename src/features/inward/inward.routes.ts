@@ -10,6 +10,7 @@ import { createGrnSchema } from '../grn/grn.schema.js';
 import {
   addInwardLineSchema,
   createInwardDiscrepancySchema,
+  createInwardFromOrderSchema,
   createInwardSchema,
   gateEntrySchema,
   listInwardsQuerySchema,
@@ -75,6 +76,12 @@ inwardRoutes.post(
   checkPermission(PERMISSIONS.INWARD.CREATE),
   validateBody(createInwardSchema),
   inwardController.create,
+);
+inwardRoutes.post(
+  '/from-order/:orderId',
+  checkPermission(PERMISSIONS.INWARD.CREATE),
+  validateBody(createInwardFromOrderSchema),
+  inwardController.createFromOrder,
 );
 inwardRoutes.get('/:id', checkPermission(PERMISSIONS.INWARD.VIEW), inwardController.get);
 

@@ -113,12 +113,27 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
       const gross = money.toMinorUnits(offer.unitPrice, rate, quantity);
       const unitAmount = Math.round(gross / quantity);
 
+      // The catalogue's MPN, or what the customer typed on the BOM line — and nothing else.
+      //
+      // This used to fall back to the literal 'Component', which is how a vendor-won basket came
+      // to bill lines that named no part: the placeholder made an unidentifiable line look like a
+      // billable one, and it travelled onto the invoice and into the receipt at the goods-in gate,
+      // where it told nobody what had arrived. `bom_line_items.raw_mpn` is NOT NULL, so a line
+      // that reaches this refusal has lost its BOM line entirely — a broken row, not a nameless
+      // part, and the one case where stopping beats guessing.
+      const name = offer.mpn ?? offer.rawMpn;
+      if (!name) {
+        throw createError(422, `Offer ${offerId} has no part to bill against`, {
+          code: 'OFFER_LINE_UNIDENTIFIED',
+        });
+      }
+
       return {
         lineType: 'service',
         serviceType: 'component_sourcing',
         refType: 'bom_quote_offer',
         refId: offerId,
-        name: offer.mpn ?? 'Component',
+        name,
         // Fall back to the long-form spec when the short description is missing.
         description: offer.description ?? offer.detailedDescription,
         taxCode: offer.hsnCode ?? null,
