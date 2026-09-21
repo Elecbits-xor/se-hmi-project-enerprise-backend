@@ -35,6 +35,7 @@ import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
+import { uomRoutes } from '../../features/uom/index.js';
 import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -146,6 +147,10 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // company's stock either way, so this is shared data like billing below, not a face-specific
 // table. `inventory_items` carries no portal_type precisely because none is wanted here.
 orgScoped.use('/inventory', inventoryRoutes);
+// The org's units of measure — the SAME router the customer tree mounts. A unit is a dimension,
+// not a face: the reel a vendor ships parts on is the reel the customer receives them on, and
+// `uoms` carries no portal_type for that reason.
+orgScoped.use('/uoms', uomRoutes);
 // The org's sites and buildings — the SAME router the customer tree mounts, and shared for the
 // same reason as inventory above: a vendor's warehouse and a customer's warehouse are one
 // company's building, and `plants`/`warehouses` carry no portal_type because none is wanted.

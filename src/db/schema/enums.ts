@@ -50,6 +50,8 @@ import {
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
+  UOM_CATEGORIES,
+  UOM_STATUSES,
   WAREHOUSE_STATUSES,
 } from '../../shared/constants/constants.js';
 
@@ -207,3 +209,12 @@ export const storageLocationStatus = pgEnum(
   'storage_location_status',
   STORAGE_LOCATION_STATUSES,
 );
+
+// --- Units of measure (the per-org UOM master) ---
+// The DIMENSION a unit measures, which is what decides whether two units are even comparable —
+// see UOM_CATEGORIES. Distinct from `unit_of_measure` above: that enum is the closed set of units
+// the material chain currently counts in, this classifies rows in the master that supersedes it.
+export const uomCategory = pgEnum('uom_category', UOM_CATEGORIES);
+// Retirement, not deletion: a unit is named by orders, invoices and receipts forever, so
+// `disabled` only stops NEW references.
+export const uomStatus = pgEnum('uom_status', UOM_STATUSES);

@@ -39,4 +39,5 @@ export * from './sequences.js';
 export * from './shipments.js';
 export * from './storage.js';
 export * from './submissions.js';
+export * from './uom.js';
 export * from './vendor.js';

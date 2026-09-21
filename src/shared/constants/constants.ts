@@ -1001,6 +1001,90 @@ export type StorageLocationStatus = (typeof STORAGE_LOCATION_STATUSES)[number];
 
 export const DEFAULT_STORAGE_LOCATION_STATUS: StorageLocationStatus = 'active';
 
+// --- Units of measure: the per-org UOM master ---
+
+/**
+ * What DIMENSION a unit measures. An enum rather than free text because this column is the only
+ * thing that can ever answer "may this quantity become that one": `g` and `kg` share a
+ * dimension, `g` and `pcs` do not, so a conversion table added later pairs rows BY CATEGORY
+ * instead of re-deriving the pairing from symbols nobody validated.
+ *
+ * `packaging` is the uncomfortable member and it is here deliberately. A reel, a tray and a tube
+ * are how material ARRIVES, and UNITS_OF_MEASURE above argues at length that they must never be
+ * a stock quantity — two reels of 5,000 is `10000 pcs` with packaging `reel`, never `2 reel`, or
+ * the piece count a BOM needs disappears behind a box count. The category exists so a
+ * COMMERCIAL line ("we buy 2 reels") can name one, and so the rule that a receiving or stock
+ * quantity may NOT is a check on `category` rather than a hard-coded list of code strings each
+ * flow has to keep in step.
+ *
+ * `set` and `assembly` stay separate rather than collapsing into one grouping value: a set is a
+ * bundle sold together with no structure, an assembly has a BOM beneath it, and a report that
+ * adds the two together is wrong in a way nobody notices.
+ *
+ * `area` and `time` are additions to what the UOM form first drew, and both are things this
+ * business already sells in. Bare fabrication is priced per square decimetre or square inch, and
+ * laminate, stencil foil and solder mask are bought by area — without the dimension those units
+ * would have to file themselves under `length`, which is exactly the pairing a conversion must
+ * never make. `time` covers the hours that `order_items.unit` and `invoice_items.unit` already
+ * name in their own comments (engineering, NRE, rework, machine time) and the days or months
+ * `grn_packages.shelf_life_unit` records as free text.
+ *
+ * Deliberately NOT members: `currency` (money is its own system — integer minor units plus a
+ * currency code, never a UOM), `temperature` and `percent` (neither is a quantity OF anything, so
+ * nothing is ever ordered, received or invoiced in them).
+ */
+export const UOM_CATEGORIES = [
+  'quantity',
+  'weight',
+  'length',
+  'area',
+  'volume',
+  'time',
+  'packaging',
+  'set',
+  'assembly',
+  'service',
+] as const;
+export type UomCategory = (typeof UOM_CATEGORIES)[number];
+
+/**
+ * Retirement for a unit — and the reason the form's "Active" checkbox is stored as an enum. A
+ * UOM is named by order lines, invoices and receipts forever, so it is never deleted: disabling
+ * one stops NEW references and leaves every historical line reading exactly as it was printed.
+ * An enum rather than a boolean for the usual reason: `deprecated` (still readable, warn on
+ * pick) is the next state this will need, and that is one value here instead of a second flag.
+ */
+export const UOM_STATUSES = ['active', 'disabled'] as const;
+export type UomStatus = (typeof UOM_STATUSES)[number];
+
+export const DEFAULT_UOM_STATUS: UomStatus = 'active';
+
+/**
+ * A UOM's code is DERIVED from its name, never typed: 'Nos' becomes `uom-nos`, 'Square Feet'
+ * becomes `uom-square-feet`. Lower-case and slugged, so the same unit entered by two people
+ * cannot land as `NOS` and `uom-nos`, and the prefix is what keeps the value self-describing in
+ * the places it ends up bare — a CSV column, a label, a log line.
+ *
+ * Derivation is one-way. The code is a primary key other rows will point at, so it is frozen at
+ * creation and does NOT follow a later rename (see `uoms.code`).
+ */
+export const UOM_CODE_PREFIX = 'uom-';
+
+/** How much of a long name the slug keeps. Bounded so the code stays printable and indexable,
+ *  which matters more than round-tripping a name nobody types in full. */
+export const UOM_CODE_SLUG_MAX_LENGTH = 48;
+
+/** Bounds shared by the request schemas and the table's CHECK constraints, so the database
+ *  cannot reject a value the boundary accepted. */
+export const UOM_NAME_MAX_LENGTH = 60;
+export const UOM_SYMBOL_MAX_LENGTH = 16;
+export const UOM_DESCRIPTION_MAX_LENGTH = 500;
+
+// No `decimal_precision` here, and none on the table. Every quantity column in the system is an
+// `integer` today (`order_items.quantity`, `invoice_items.quantity`, the inward and GRN lines),
+// so the only value it could hold is 0 — it would be a promise the database cannot keep, and the
+// column belongs in the change that makes those quantities `numeric`, not before it.
+
 // Money is stored in integer minor units (paise); this is the default currency.
 export const DEFAULT_PAYMENT_CURRENCY = 'INR';
 

@@ -45,6 +45,7 @@ import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
 import { submissionsRoutes } from '../../features/submissions/index.js';
+import { uomRoutes } from '../../features/uom/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -142,6 +143,10 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// The units the org counts, weighs and bills in — the master every quantity on an order, an
+// invoice or a stock line draws from. Shared with the vendor tree for the same reason as
+// inventory: a reel is a reel whichever face is looking at it, and `uoms` carries no portal_type.
+orgScoped.use('/uoms', uomRoutes);
 // The org's physical geography: the sites it operates and the buildings in them. Shared for the
 // same reason as inventory — a plant is a plant whichever face is looking at it, and neither
 // table carries a portal_type — so the vendor tree mounts this same router.
