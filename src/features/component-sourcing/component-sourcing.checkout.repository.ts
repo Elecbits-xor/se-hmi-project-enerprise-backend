@@ -1,6 +1,11 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { bomQuoteOffers, components } from '../../db/schema/index.js';
+import {
+  bomLineItems,
+  bomQuoteLines,
+  bomQuoteOffers,
+  components,
+} from '../../db/schema/index.js';
 import type { OfferReason } from '../../shared/constants/constants.js';
 
 /**
@@ -23,6 +28,8 @@ export interface CheckoutOfferRow {
   description: string | null;
   detailedDescription: string | null; // long-form spec, fallback when description is null
   hsnCode: string | null;
+  /** What the customer typed on the BOM line — the last-resort identity when nothing resolved. */
+  rawMpn: string | null;
 }
 
 export const createCsCheckoutRepository = (db: DbClient) => ({
@@ -33,35 +40,54 @@ export const createCsCheckoutRepository = (db: DbClient) => ({
     offerIds: string[],
   ): Promise<CheckoutOfferRow[]> => {
     if (offerIds.length === 0) return [];
-    return db.orm
-      .select({
-        offerId: bomQuoteOffers.id,
-        quoteLineId: bomQuoteOffers.quoteLineId,
-        reason: bomQuoteOffers.reason,
-        currency: bomQuoteOffers.currency,
-        unitPrice: bomQuoteOffers.unitPrice,
-        quantity: bomQuoteOffers.quantity,
-        adjustedQty: bomQuoteOffers.adjustedQty,
-        source: bomQuoteOffers.source,
-        packaging: bomQuoteOffers.packaging,
-        mpn: components.mpn,
-        description: components.description,
-        detailedDescription: components.detailedDescription,
-        hsnCode: components.hsnCode,
-      })
-      .from(bomQuoteOffers)
-      .leftJoin(components, eq(components.id, bomQuoteOffers.componentId))
-      .where(
-        and(
-          eq(bomQuoteOffers.orgId, orgId),
-          // Scoped to the vendor being paid: an order carries ONE seller_org_id, so billing
-          // another vendor's offer under it would produce lines that contradict the order's own
-          // seller. An offer belonging to a different vendor simply isn't found, and the
-          // contributor 404s it (docs/23 §17).
-          eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
-          inArray(bomQuoteOffers.id, offerIds),
-        ),
-      );
+    return (
+      db.orm
+        .select({
+          offerId: bomQuoteOffers.id,
+          quoteLineId: bomQuoteOffers.quoteLineId,
+          reason: bomQuoteOffers.reason,
+          currency: bomQuoteOffers.currency,
+          unitPrice: bomQuoteOffers.unitPrice,
+          quantity: bomQuoteOffers.quantity,
+          adjustedQty: bomQuoteOffers.adjustedQty,
+          source: bomQuoteOffers.source,
+          packaging: bomQuoteOffers.packaging,
+          mpn: components.mpn,
+          description: components.description,
+          detailedDescription: components.detailedDescription,
+          hsnCode: components.hsnCode,
+          rawMpn: bomLineItems.rawMpn,
+        })
+        .from(bomQuoteOffers)
+        // The identity is resolved through the offer's component FIRST and the BOM LINE's second.
+        //
+        // Only the offer used to be consulted, and no vendor-quoted offer has ever carried a
+        // `component_id`: the enrichment worker sets it on the distributor offers it creates, while
+        // a vendor quoting a price writes against the LINE. So every vendor-won basket billed lines
+        // named 'Component' with no description — and the receipt created from such a line inherited
+        // that name at the gate — while the mouser offer on the same line knew the part perfectly
+        // well. Coalescing reads the identity the project already has.
+        .leftJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+        .leftJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+        .leftJoin(
+          components,
+          eq(
+            components.id,
+            sql`coalesce(${bomQuoteOffers.componentId}, ${bomLineItems.componentId})`,
+          ),
+        )
+        .where(
+          and(
+            eq(bomQuoteOffers.orgId, orgId),
+            // Scoped to the vendor being paid: an order carries ONE seller_org_id, so billing
+            // another vendor's offer under it would produce lines that contradict the order's own
+            // seller. An offer belonging to a different vendor simply isn't found, and the
+            // contributor 404s it (docs/23 §17).
+            eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+            inArray(bomQuoteOffers.id, offerIds),
+          ),
+        )
+    );
   },
 });
 

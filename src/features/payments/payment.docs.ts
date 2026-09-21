@@ -38,7 +38,10 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
       '`GET /api/v1/fx/rates`).\n' +
       '- `422 FX_RATE_STALE` — the newest stored rate is more than three days old, so the ' +
       'nightly refresh has stopped. A screen may show an old rate and label it; an invoice may ' +
-      'not.',
+      'not.\n' +
+      '- `422 OFFER_LINE_UNIDENTIFIED` — a sourcing offer resolves to no part at all, neither ' +
+      'through the catalogue nor through the BOM line it was quoted against. It used to bill as ' +
+      '“Component”, which reached the invoice and the goods-in receipt naming nothing.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid() }),
