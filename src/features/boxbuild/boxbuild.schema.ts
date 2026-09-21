@@ -283,3 +283,48 @@ export const boxbuildSectionPayloadSchema = z
     packagingAndLogisticsSchema,
   ])
   .openapi('BoxBuildSectionPayload');
+
+/**
+ * The body of saving ONE vendor's copy of a section, as the route validates it.
+ *
+ * `data` is left open here for the same reason the plain section save is: which of the eight
+ * payload schemas applies depends on the `:section` path parameter, and middleware is built
+ * before the request exists — the service resolves it. `vendorOrgId` is the vendor whose change
+ * request this answers; one vendor per call, because every vendor's copy has its own version.
+ */
+export const vendorSpecSaveSchema = z.object({
+  vendorOrgId: z.string().uuid(),
+  data: z.unknown(),
+});
+
+export type VendorSpecSaveInput = z.infer<typeof vendorSpecSaveSchema>;
+
+/** The same body, for the docs: `data` is the section payload union, so Swagger shows the real
+ *  field list for each section. Never used to parse — see `vendorSpecSaveSchema`. */
+export const vendorSpecSaveDocsSchema = z
+  .object({
+    vendorOrgId: z.string().uuid(),
+    data: boxbuildSectionPayloadSchema,
+  })
+  .openapi('BoxBuildVendorSpecSave');
+
+/**
+ * What saving a vendor's copy did. `version` is the copy's new version — one above the original's
+ * the first time, then one higher on each save — and `forwardWithdrawn` says whether the vendor's
+ * forwarded quote was pulled back because it was priced against the spec that just changed.
+ */
+export const boxbuildVendorSpecSaveResultSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    section: z.enum(BOXBUILD_SECTIONS),
+    boardIndex: z.number().int().nullable(),
+    vendorOrgId: z.string().uuid(),
+    originalVersion: z.number().int(),
+    version: z.number().int(),
+    forwardWithdrawn: z.boolean(),
+  })
+  .openapi('BoxBuildVendorSpecSaveResult');
+
+export type BoxBuildVendorSpecSaveResult = z.infer<
+  typeof boxbuildVendorSpecSaveResultSchema
+>;

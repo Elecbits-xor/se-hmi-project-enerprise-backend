@@ -395,6 +395,18 @@ export const createBoxBuildQuotesService = (deps: {
             );
           }
         },
+        // A quote sent against a spec the org has not re-confirmed is the failure this exists to
+        // prevent: the customer changed a section for this org, and its verdict still describes
+        // the old one. Re-reviewing the section is the way through, so the message says so.
+        assertReviewsCurrent: (staleVerdicts) => {
+          if (staleVerdicts > 0) {
+            throw createError(
+              409,
+              `The customer has changed ${staleVerdicts} section(s) since you reviewed them; review them again before forwarding a quote`,
+              { code: 'BOXBUILD_REVIEW_STALE', details: { stale: staleVerdicts } },
+            );
+          }
+        },
       },
     );
     if (!result) {

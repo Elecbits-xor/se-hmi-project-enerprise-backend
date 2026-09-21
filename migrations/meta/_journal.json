@@ -638,6 +638,20 @@
       "when": 1789620198946,
       "tag": "0089_add-fx-rates",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1790012937179,
+      "tag": "0090_add-boxbuild-section-vendor-specs-and-reviewed-version",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1790012945982,
+      "tag": "0091_backfill-boxbuild-reviewed-version",
+      "breakpoints": true
     }
   ]
 }

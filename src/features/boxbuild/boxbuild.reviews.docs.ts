@@ -37,8 +37,9 @@ const changeRequestParams = sectionParams.extend({
  * The model in one paragraph, since every path below depends on it: a box build RFQ is shared
  * with SEVERAL vendors at once (elecbits is added the moment requirements are submitted), and
  * each of them reviews the SAME requirement set independently. A verdict is therefore held per
- * (vendor, section) — the section payload is never copied per vendor, so one customer edit
- * reaches every vendor and no vendor is left quoting a spec that has since changed.
+ * (vendor, section). The original spec is frozen at submission and only changes for a vendor when
+ * the customer answers THAT vendor's change request with a copy of its own, so one vendor asking
+ * for a change never invalidates another vendor's verdict or forwarded quote.
  */
 const MODEL_NOTE =
   "One verdict per (vendor, section). Every vendor holding this project's RFQ reviews the same " +
@@ -47,9 +48,15 @@ const MODEL_NOTE =
   'state is derived from the absence of a row, so a vendor invited late owes no backfill.';
 
 const REOPEN_NOTE =
-  'Requesting changes (or rejecting) is what REOPENS the section for the customer, whose ' +
-  'requirements are otherwise frozen after submission. They may then re-save that section — and ' +
-  'only that section — which is the whole point of the flow.';
+  'Requesting changes (or rejecting) is what lets the customer answer this vendor: the ' +
+  'requirements are frozen after submission, so they save a copy of that section for THIS vendor ' +
+  'only. The verdict then reads as out of date (`sectionChangedSinceReview`) until the vendor ' +
+  'reviews the section again.';
+
+const VERSION_NOTE =
+  'The verdict is stamped with `reviewedVersion`, the version of this vendor’s spec it was given ' +
+  'against — its own copy’s if the customer has answered one of its change requests, otherwise ' +
+  'the original’s.';
 
 export const registerBoxBuildReviewsDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
@@ -64,7 +71,11 @@ export const registerBoxBuildReviewsDocs = (registry: OpenAPIRegistry): void => 
       'could show a verdict against a payload that has since been re-saved. Files named inside ' +
       `a payload are opened with GET ${VENDOR_BASE}/projects/{projectId}/files/{documentId}. ` +
       'Readable as soon as the project is shared; the write paths additionally require the ' +
-      'requirements to have been submitted.',
+      'requirements to have been submitted. `data` and `version` are THIS vendor’s spec: its own ' +
+      'copy where the customer has answered one of its change requests (`hasOwnCopy`), the ' +
+      'original otherwise. With a copy, `originalData` carries the original so the screen can show ' +
+      'what changed. `review.sectionChangedSinceReview` is true when the spec has moved since the ' +
+      'vendor last gave a verdict on it.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorParams },
     responses: {
@@ -146,7 +157,7 @@ export const registerBoxBuildReviewsDocs = (registry: OpenAPIRegistry): void => 
       'Records one change request against the section and moves this vendor’s verdict to ' +
       `\`changes_requested\`. Both in one transaction: a status with no note tells the customer ` +
       'to fix something without saying what, and a note with no status never reaches them. ' +
-      `${REOPEN_NOTE} Call it again to add a second ask — the list is what the customer works ` +
+      `${REOPEN_NOTE} ${VERSION_NOTE} Call it again to add a second ask — the list is what the customer works ` +
       'through, and each entry is settled independently with the PATCH below.',
     security: [{ bearerAuth: [] }],
     request: { params: sectionParams, body: jsonBody(sectionReviewNoteSchema) },
@@ -264,7 +275,8 @@ export const registerBoxBuildReviewsDocs = (registry: OpenAPIRegistry): void => 
       'Sets this vendor’s verdict to `approved` on every section the customer has saved, and ' +
       'returns the whole review as GET .../review would. Unlike the single-section approve this ' +
       'does NOT refuse on open change requests — it is the explicit "all of this is fine" ' +
-      'gesture, and the asks it passes over stay in the list for the record.',
+      'gesture, and the asks it passes over stay in the list for the record. Each row is stamped ' +
+      'with the version of this vendor’s spec it is being approved against.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorParams },
     responses: {
@@ -291,7 +303,8 @@ export const registerBoxBuildReviewsDocs = (registry: OpenAPIRegistry): void => 
       'Sets this vendor’s verdict to `changes_requested` on every saved section, reopening the ' +
       'whole form for the customer. Carries no note on purpose: it is the "this needs another ' +
       'pass" gesture, and one sentence attached to thirteen unrelated sections would say ' +
-      'nothing useful under any of them. Per-section asks are what request-changes is for.',
+      'nothing useful under any of them. Per-section asks are what request-changes is for. ' +
+      'Only THIS vendor is affected: the customer answers it with copies of its own.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorParams },
     responses: {
@@ -321,11 +334,16 @@ export const registerBoxBuildReviewsDocs = (registry: OpenAPIRegistry): void => 
       'One entry per vendor holding this project’s RFQ — elecbits included — each carrying that ' +
       `vendor's verdict on every saved section, its change requests, and where it stands on the ` +
       `RFQ itself. ${MODEL_NOTE} That is why the customer's requirement editor is per vendor: ` +
-      '"which sections must I fix" only has an answer once a vendor is named. The section ' +
-      'PAYLOADS are not repeated here — the customer already has them from GET .../sections. ' +
-      '`reopenedSections` is the cross-vendor roll-up: a section is editable again after ' +
-      'submission when ANY vendor has asked for changes on it or rejected it, which is the same ' +
-      'rule the save path enforces, so the form cannot unlock a field the save would refuse.',
+      '"which sections must I fix" only has an answer once a vendor is named. The response ' +
+      'carries the ORIGINAL spec once, in `sections`, and each vendor’s `spec` laid over it: ' +
+      '`spec.data` is that vendor’s own copy when the customer has answered one of its change ' +
+      'requests (`hasOwnCopy`), and null when the vendor simply reads the original — so the ' +
+      'payload is never repeated per vendor. `review.sectionChangedSinceReview` is true when a ' +
+      'vendor’s spec has moved since it gave its verdict. Each vendor’s `reopenedSections` are ' +
+      'the ones it is asking about, and are answered with PATCH ' +
+      `${CUSTOMER_BASE}/projects/{projectId}/sections/{section}/vendor-specs (or the per-board ` +
+      'twin) naming that vendor; the top-level `reopenedSections` is the union across vendors, ' +
+      'kept for existing clients.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),

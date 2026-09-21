@@ -72,7 +72,9 @@ export const boxbuildSections = pgTable(
     data: jsonb('data').notNull(),
     status: text('status').notNull().default('draft'),
     // Bumped on every overwrite. The customer edits a section repeatedly before
-    // submitting, and a reviewer needs to know the form moved under them.
+    // submitting, and a reviewer needs to know the form moved under them. After submission
+    // this row is the ORIGINAL spec and is frozen: a change a vendor asked for is saved as
+    // that vendor's own copy in `boxbuild_section_vendor_specs`, at a higher version.
     version: integer('version').notNull().default(1),
     updatedByMembershipId: uuid('updated_by_membership_id').references(
       () => memberships.id,
@@ -120,6 +122,72 @@ export const boxbuildSections = pgTable(
 );
 
 /**
+ * boxbuild_section_vendor_specs — one VENDOR's own copy of one section, saved when the customer
+ * changes that section in answer to this vendor's request.
+ *
+ * `boxbuild_sections` holds the ORIGINAL spec the customer submitted and never moves after
+ * submission. A vendor with no row here reads the original; a vendor with a row reads this. That
+ * "no row means same as the original" rule is deliberate: nothing is copied at submit, a vendor
+ * added late needs no backfill, and a row exists only where a vendor's spec really differs.
+ *
+ * The point of the split is isolation. One vendor asking for a change reopens ITS copy only, so
+ * another vendor's approval and forwarded quote — priced against a spec that did not change for
+ * them — stay valid. The cost is that specs are allowed to drift apart per vendor; the spec of
+ * record is whichever vendor's version the customer ends up accepting.
+ *
+ * `version` starts one above the original's and rises by one per save, so it is a single sequence
+ * per vendor and can be compared directly with `boxbuild_section_reviews.reviewed_version`.
+ */
+export const boxbuildSectionVendorSpecs = pgTable(
+  'boxbuild_section_vendor_specs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // The section this copy changes. Cascades: a firmware section dropped when its board is
+    // deselected takes its vendor copies with it.
+    sectionId: uuid('section_id')
+      .notNull()
+      .references(() => boxbuildSections.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    // The CUSTOMER org, denormalised for scoped reads and kept honest by the composite FK below.
+    orgId: uuid('org_id').notNull(),
+    vendorOrgId: uuid('vendor_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    // Same meaning as on the section: lifted out of `data` so it stays a flat, filterable fact.
+    handledBy: text('handled_by').notNull(),
+    data: jsonb('data').notNull(),
+    version: integer('version').notNull(),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [boxbuildProjects.id, boxbuildProjects.orgId],
+      name: 'boxbuild_section_vendor_specs_project_fk',
+    }).onDelete('cascade'),
+    // A copy only makes sense for a vendor that holds the project's RFQ — the same rule the
+    // review rows live under, enforced here so a copy can never outlive or precede the share.
+    foreignKey({
+      columns: [t.projectId, t.vendorOrgId],
+      foreignColumns: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+      name: 'boxbuild_section_vendor_specs_recipient_fk',
+    }).onDelete('cascade'),
+    // One copy per vendor per section — the upsert's conflict target.
+    unique('uq_boxbuild_section_vendor_specs_vendor_section').on(
+      t.vendorOrgId,
+      t.sectionId,
+    ),
+    // The customer's project-wide read: every vendor's copies of one project.
+    index('idx_boxbuild_section_vendor_specs_project').on(t.projectId, t.vendorOrgId),
+  ],
+);
+
+/**
  * boxbuild_section_reviews — one VENDOR's verdict on one saved requirement section.
  *
  * A box build RFQ is shared with several vendors at once (Elecbits is seeded as one of them
@@ -128,10 +196,12 @@ export const boxbuildSections = pgTable(
  * (vendor, section), not a column on `boxbuild_sections` — that column could only ever hold
  * one opinion, and whichever vendor wrote last would erase the others.
  *
- * The section PAYLOAD is deliberately not copied per vendor. There is one authoritative
- * requirement set; a review row is a lens over it. Copying would let each vendor hold a
- * divergent spec, and a customer edit made for vendor A would silently never reach vendor B
- * — which is the opposite of what "the vendor asked me to change this" means.
+ * The section PAYLOAD is not copied per vendor up front. There is one original requirement
+ * set, and a review row is a lens over it. A vendor gets its own copy
+ * (`boxbuild_section_vendor_specs`) only when the customer changes the spec in answer to that
+ * vendor's request, so one vendor's change request never rewrites what another vendor approved
+ * and priced. `reviewed_version` records which version of the vendor's effective spec each
+ * verdict was given against.
  */
 export const boxbuildSectionReviews = pgTable(
   'boxbuild_section_reviews',
@@ -166,6 +236,10 @@ export const boxbuildSectionReviews = pgTable(
     ),
     // When the status last moved. Distinct from `updated_at`, which any write touches.
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    // The version of this vendor's EFFECTIVE spec (its own copy, else the original) the verdict
+    // was given against. A verdict whose value differs from the current effective version is
+    // out of date. Null only on a row written before versioning existed and not yet backfilled.
+    reviewedVersion: integer('reviewed_version'),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

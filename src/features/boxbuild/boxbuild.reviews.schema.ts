@@ -58,6 +58,11 @@ export const boxbuildSectionReviewSchema = z
     // can never sit under a section that has since been approved.
     rejectionNote: z.string().nullable(),
     reviewedAt: z.string().datetime().nullable(),
+    // The version of the vendor's effective spec this verdict was given against; null while
+    // `pending_review`. `sectionChangedSinceReview` is the answer the client actually wants: the
+    // spec moved after the vendor spoke, so the verdict describes something that no longer exists.
+    reviewedVersion: z.number().int().nullable(),
+    sectionChangedSinceReview: z.boolean(),
     changeRequests: z.array(boxbuildChangeRequestSchema),
     // The count that gates approving: a section with an OPEN ask cannot be approved until
     // the vendor settles it, so the client can disable the button for the same reason the
@@ -95,7 +100,16 @@ export const boxbuildReviewSummarySchema = z
  */
 export const boxbuildSectionUnderReviewSchema = boxbuildSectionSchema
   .omit({ updatedByMembershipId: true })
-  .extend({ review: boxbuildSectionReviewSchema })
+  .extend({
+    review: boxbuildSectionReviewSchema,
+    // `data` and `version` above are this vendor's EFFECTIVE spec. When the customer has answered
+    // one of its change requests the vendor has its own copy, and these say so and give the
+    // original alongside it so the screen can show what changed. `originalData` is null when
+    // there is no copy, because `data` already is the original.
+    hasOwnCopy: z.boolean(),
+    originalVersion: z.number().int(),
+    originalData: z.unknown().nullable(),
+  })
   .openapi('BoxBuildSectionUnderReview');
 
 export type BoxBuildSectionUnderReview = z.infer<typeof boxbuildSectionUnderReviewSchema>;
@@ -121,11 +135,32 @@ export const boxbuildSectionAddressSchema = z
   })
   .openapi('BoxBuildSectionAddress');
 
-/** One vendor's verdict on one section, as the CUSTOMER's per-vendor view lists it. The
- *  payload is NOT repeated here — the customer already has it from GET .../sections. */
+/**
+ * One vendor's spec of one section, laid over the original the customer submitted.
+ *
+ * `data` is null when the vendor has no copy of its own — its spec is the original, which the
+ * response carries once in `sections` rather than repeating it for every vendor. When the
+ * customer has answered one of this vendor's change requests, `data` is that copy.
+ */
+export const boxbuildVendorSpecViewSchema = z
+  .object({
+    hasOwnCopy: z.boolean(),
+    // The copy's version, or the original's when there is none — the number a verdict's
+    // `reviewedVersion` is compared with.
+    version: z.number().int(),
+    updatedAt: z.string().datetime().nullable(),
+    data: z.unknown().nullable(),
+  })
+  .openapi('BoxBuildVendorSpecView');
+
+export type BoxBuildVendorSpecView = z.infer<typeof boxbuildVendorSpecViewSchema>;
+
+/** One vendor's verdict on one section, as the CUSTOMER's per-vendor view lists it, with the spec
+ *  that verdict is about. The original payload is not repeated per vendor — see `spec`. */
 export const boxbuildCustomerSectionReviewSchema = boxbuildSectionAddressSchema
   .extend({
     sectionId: z.string().uuid(),
+    spec: boxbuildVendorSpecViewSchema,
     review: boxbuildSectionReviewSchema,
   })
   .openapi('BoxBuildCustomerSectionReview');
@@ -151,20 +186,24 @@ export const boxbuildVendorReviewLensSchema = z
     recipientStatus: z.enum(RFQ_RECIPIENT_STATUSES),
     summary: boxbuildReviewSummarySchema,
     sections: z.array(boxbuildCustomerSectionReviewSchema),
+    // The sections THIS vendor is asking the customer to change or has rejected — the ones the
+    // customer answers with a copy for this vendor.
+    reopenedSections: z.array(boxbuildSectionAddressSchema),
   })
   .openapi('BoxBuildVendorReviewLens');
 
 /**
  * Every vendor's review of one project, for the customer.
  *
- * `reopenedSections` is the cross-vendor answer the editor actually needs: a section is
- * editable again after submission when ANY vendor has asked for changes on it or rejected
- * it. Derived server-side because it is the same rule the save path enforces, and two copies
- * of it would eventually disagree about which fields the form should unlock.
+ * `reopenedSections` is the union across vendors of the sections any vendor is asking to change or
+ * has rejected; each vendor's own list is on its lens, and that is the one that says which vendor's
+ * copy the customer answers. Derived server-side so the rule has one home.
  */
 export const boxbuildProjectReviewsSchema = z
   .object({
     projectId: z.string().uuid(),
+    // The ORIGINAL spec, frozen at submission. Each vendor's `spec` is laid over it.
+    sections: z.array(boxbuildSectionSchema),
     vendors: z.array(boxbuildVendorReviewLensSchema),
     reopenedSections: z.array(boxbuildSectionAddressSchema),
   })

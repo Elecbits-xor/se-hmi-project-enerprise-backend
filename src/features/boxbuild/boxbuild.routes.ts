@@ -10,6 +10,7 @@ import {
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
   submitRequirementsSchema,
+  vendorSpecSaveSchema,
 } from './boxbuild.schema.js';
 
 /**
@@ -28,6 +29,12 @@ import {
  *
  *   PATCH  /projects/:projectId/sections/:section                     project-scoped
  *   PATCH  /projects/:projectId/boards/:boardIndex/sections/:section  per-board
+ *
+ * After submission both saves refuse (the original spec is frozen). A customer answers a vendor's
+ * change request with that vendor's own copy of the section, one vendor per call:
+ *
+ *   PATCH  /projects/:projectId/sections/:section/vendor-specs
+ *   PATCH  /projects/:projectId/boards/:boardIndex/sections/:section/vendor-specs
  *
  * PATCH rather than PUT on both: the resource the caller is building is the project's
  * requirement set, and one save fills in a named part of it. The part itself is still
@@ -99,6 +106,15 @@ boxbuildRoutes.patch(
   boxbuildController.saveSection,
 );
 
+// The customer's answer to ONE vendor's change request, saved as that vendor's own copy — the only
+// way a section changes after submission, when the plain saves above refuse. `vendorOrgId` is
+// validated here; `data` is resolved per `:section` in the service, as the plain saves do.
+boxbuildRoutes.patch(
+  '/projects/:projectId/sections/:section/vendor-specs',
+  validateBody(vendorSpecSaveSchema),
+  boxbuildController.saveVendorSpec,
+);
+
 boxbuildRoutes.get(
   '/projects/:projectId/boards/:boardIndex/sections/:section',
   boxbuildController.getBoardSection,
@@ -106,6 +122,12 @@ boxbuildRoutes.get(
 boxbuildRoutes.patch(
   '/projects/:projectId/boards/:boardIndex/sections/:section',
   boxbuildController.saveBoardSection,
+);
+
+boxbuildRoutes.patch(
+  '/projects/:projectId/boards/:boardIndex/sections/:section/vendor-specs',
+  validateBody(vendorSpecSaveSchema),
+  boxbuildController.saveBoardVendorSpec,
 );
 
 boxbuildRoutes.post(
