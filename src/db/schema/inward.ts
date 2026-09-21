@@ -120,12 +120,18 @@ export const inwards = pgTable(
       onDelete: 'restrict',
     }),
     /**
-     * Who it came from when that is not an org — the name as written on the carton.
+     * The sender's name as the paperwork records it, and a SNAPSHOT: whatever the sender was
+     * called when the goods arrived, not whatever they are called now.
      *
-     * A fallback, not an alternative: exactly one of these two identifies the sender (see the
-     * CHECK below), and a receipt against a name is a receipt whose rejections cannot roll up
-     * into supplier quality rating. Reconciling it to a real `vendor_org_id` once the supplier
-     * is onboarded is the intended follow-up, which is why it is not `notNull` once set.
+     * Two things write it. For a supplier who is not on the platform it is the only identity
+     * there is, and a receipt against a bare name is one whose rejections cannot roll up into
+     * supplier quality rating — reconciling it to a real `vendor_org_id` once that supplier is
+     * onboarded is the intended follow-up, which is why it is not `notNull` once set. For a
+     * dispatch, it is stamped from the selling org alongside its id, so the receipt reads back
+     * without a join and a later rename cannot rewrite what a past delivery says. The id
+     * remains the identity everything else keys on.
+     *
+     * The CHECK below therefore requires at least one of the two, not exactly one.
      */
     vendorName: text('vendor_name'),
 

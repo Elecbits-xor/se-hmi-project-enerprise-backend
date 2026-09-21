@@ -115,9 +115,18 @@ export const createDispatchReceipt = async (
   // `component_id` on a receipt line, so every part receiving creates is orphaned from the
   // global catalogue and matched on MPN text alone. A miss leaves it null — receiving must
   // never block on the catalogue.
-  const componentIds = await repo.findComponentIdsByMpn(
-    input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
-  );
+  // The sender's name AND its org id. `vendor_name` began as the fallback for a supplier who is
+  // not on the platform, but a receipt is a document about a delivery that happened, so it should
+  // read back the name the goods arrived under without a join — and without changing meaning the
+  // day that org renames itself. The id stays the identity everything else keys on; the name is
+  // the snapshot beside it. Null only if the org vanished between dispatch and this read, which
+  // the FK makes impossible.
+  const [vendorName, componentIds] = await Promise.all([
+    repo.findOrgName(input.vendorOrgId),
+    repo.findComponentIdsByMpn(
+      input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
+    ),
+  ]);
 
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => ({
     shipmentId: input.shipmentId,
@@ -141,6 +150,7 @@ export const createDispatchReceipt = async (
       {
         orgId: input.orgId,
         vendorOrgId: input.vendorOrgId,
+        vendorName,
         shipmentId: input.shipmentId,
         orderId: input.orderId,
         poNumber: input.orderNumber,

@@ -25,6 +25,7 @@ import {
   inwardLines,
   inwardNumberSequences,
   inwards,
+  organizations,
 } from '../../db/schema/index.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
@@ -119,6 +120,7 @@ export type NewDispatchInward = Pick<
   typeof inwards.$inferInsert,
   | 'orgId'
   | 'vendorOrgId'
+  | 'vendorName'
   | 'shipmentId'
   | 'orderId'
   | 'poNumber'
@@ -749,6 +751,23 @@ export const createInwardRepository = (db: DbClient) => ({
       .where(eq(inwards.shipmentId, shipmentId))
       .limit(1);
     return row?.id;
+  },
+
+  /**
+   * An organization's current name, for stamping onto a receipt as the sender.
+   *
+   * Read once at dispatch and STORED, rather than joined on every read: the name then says who
+   * sent this consignment at the time it was sent, which is what a receiving document should
+   * say — the same reason an order freezes its party snapshot. A later rename leaves history
+   * alone instead of rewriting it.
+   */
+  findOrgName: async (orgId: string): Promise<string | null> => {
+    const [row] = await db.orm
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return row?.name ?? null;
   },
 
   /**
