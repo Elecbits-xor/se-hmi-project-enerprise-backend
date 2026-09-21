@@ -241,7 +241,7 @@ interface ShipmentEvent {
   id: string; code: ShipmentEventCode; source: 'vendor' | 'carrier' | 'customer' | 'platform';
   description: string; location: string | null;
   occurredAt: string;  // when it happened (the carrier's scan time)
-  recordedAt: string;  // when we learned of it
+  createdAt: string;  // when we learned of it
   actor: ActorRef | null; // null for carrier and system events
 }
 
@@ -1057,11 +1057,11 @@ Shipment 1 of the V2 order, in transit, as the customer sees it:
     }
   ],
   "events": [
-    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b44", "code": "in_transit", "source": "carrier", "description": "Arrived at hub", "location": "Bhiwandi Hub, MH", "occurredAt": "2026-09-13T02:14:00.000Z", "recordedAt": "2026-09-13T02:20:11.000Z", "actor": null },
-    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b43", "code": "picked_up", "source": "carrier", "description": "Shipment picked up", "location": "Bhiwandi, MH", "occurredAt": "2026-09-12T14:05:00.000Z", "recordedAt": "2026-09-12T14:30:02.000Z", "actor": null },
-    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b42", "code": "dispatched", "source": "vendor", "description": "Handed to Delhivery, AWB 1234567890123", "location": null, "occurredAt": "2026-09-12T10:30:00.000Z", "recordedAt": "2026-09-12T10:31:40.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } },
-    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b41", "code": "ready", "source": "vendor", "description": "Packed — 2 boxes, 14.5 kg", "location": null, "occurredAt": "2026-09-12T09:10:00.000Z", "recordedAt": "2026-09-12T09:10:00.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } },
-    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b40", "code": "created", "source": "vendor", "description": "Shipment created — 2 lines, 20,600 pcs", "location": null, "occurredAt": "2026-09-11T16:40:00.000Z", "recordedAt": "2026-09-11T16:40:00.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } }
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b44", "code": "in_transit", "source": "carrier", "description": "Arrived at hub", "location": "Bhiwandi Hub, MH", "occurredAt": "2026-09-13T02:14:00.000Z", "createdAt": "2026-09-13T02:20:11.000Z", "actor": null },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b43", "code": "picked_up", "source": "carrier", "description": "Shipment picked up", "location": "Bhiwandi, MH", "occurredAt": "2026-09-12T14:05:00.000Z", "createdAt": "2026-09-12T14:30:02.000Z", "actor": null },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b42", "code": "dispatched", "source": "vendor", "description": "Handed to Delhivery, AWB 1234567890123", "location": null, "occurredAt": "2026-09-12T10:30:00.000Z", "createdAt": "2026-09-12T10:31:40.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b41", "code": "ready", "source": "vendor", "description": "Packed — 2 boxes, 14.5 kg", "location": null, "occurredAt": "2026-09-12T09:10:00.000Z", "createdAt": "2026-09-12T09:10:00.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } },
+    { "id": "e9c1b2a3-4d5e-4f6a-8b7c-9d0e1f2a3b40", "code": "created", "source": "vendor", "description": "Shipment created — 2 lines, 20,600 pcs", "location": null, "occurredAt": "2026-09-11T16:40:00.000Z", "createdAt": "2026-09-11T16:40:00.000Z", "actor": { "membershipId": "8a2c4e6f-1b3d-4a5c-9e7f-0b2d4f6a8c13", "name": "Rahul Verma" } }
   ],
   "documents": [
     { "documentId": "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f21", "kind": "packing_list", "filename": "PL-SHP-2026-000045.pdf", "attachedAt": "2026-09-12T09:01:40.000Z" },

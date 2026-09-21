@@ -1,0 +1,1 @@
+ALTER TABLE "shipment_events" RENAME COLUMN "recorded_at" TO "created_at";
