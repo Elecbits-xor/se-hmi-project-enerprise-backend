@@ -42,6 +42,7 @@ import type {
   UpdateChecklistInput,
   UpdateFailureReasonInput,
   UpdateIqcSettingsInput,
+  UpdateTaskSampleInput,
 } from './iqc.schema.js';
 
 const validateBrackets = (brackets: AqlBracket[]): void => {
@@ -897,6 +898,114 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     return toIqcTaskDto(refreshed!);
   };
 
+  const updateTaskSample = async (
+    orgId: string,
+    taskId: string,
+    input: UpdateTaskSampleInput,
+    membershipId: string,
+  ): Promise<IqcTaskResponse> => {
+    const task = await repo.findTaskRowById(orgId, taskId);
+    if (!task) {
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    }
+
+    if (task.status !== 'awaiting_iqc' || task.inspectedQty > 0) {
+      throw createError(
+        409,
+        `Sample parameters can only be edited before physical inspection starts (current status: ${task.status})`,
+        { code: 'INSPECTION_ALREADY_STARTED' },
+      );
+    }
+
+    const taskWithDetails = await repo.findTaskById(orgId, taskId);
+    if (!taskWithDetails) {
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    }
+
+    const lotInspectionQty =
+      taskWithDetails.acceptedQty !== null && taskWithDetails.acceptedQty !== undefined
+        ? taskWithDetails.acceptedQty
+        : taskWithDetails.receivedQty;
+
+    let inspectionMethod = input.inspectionMethod ?? task.inspectionMethod;
+    let aqlPlanId = input.aqlPlanId !== undefined ? input.aqlPlanId : task.aqlPlanId;
+    let sampleSize: number | null = task.sampleSize;
+    let requiredInspQty: number = task.requiredInspQty;
+
+    if (inspectionMethod === '100_percent') {
+      sampleSize = lotInspectionQty;
+      requiredInspQty = lotInspectionQty;
+      aqlPlanId = null;
+    } else if (inspectionMethod === 'custom_sample') {
+      if (!input.sampleSize && !input.requiredInspQty) {
+        throw createError(422, 'Sample size is required for custom sampling', {
+          code: 'SAMPLE_SIZE_REQUIRED',
+        });
+      }
+      const chosenSize = input.sampleSize ?? input.requiredInspQty!;
+      if (chosenSize > lotInspectionQty) {
+        throw createError(
+          422,
+          `Sample size (${chosenSize}) cannot exceed lot quantity (${lotInspectionQty})`,
+          { code: 'SAMPLE_SIZE_EXCEEDS_LOT' },
+        );
+      }
+      sampleSize = chosenSize;
+      requiredInspQty = chosenSize;
+    } else {
+      inspectionMethod = 'sample_based';
+      if (input.sampleSize && input.sampleSize > 0) {
+        sampleSize = Math.min(input.sampleSize, lotInspectionQty);
+        requiredInspQty = sampleSize;
+      } else if (aqlPlanId) {
+        const plan = await repo.findAqlPlanById(orgId, aqlPlanId);
+        if (plan && Array.isArray(plan.brackets)) {
+          const brackets = plan.brackets as AqlBracket[];
+          const matched =
+            brackets.find(
+              (b) => lotInspectionQty >= b.min && lotInspectionQty <= b.max,
+            ) || brackets[brackets.length - 1];
+          if (matched) {
+            sampleSize = Math.min(matched.sample, lotInspectionQty);
+            requiredInspQty = sampleSize;
+          }
+        }
+      }
+    }
+
+    const updated = await repo.updateTask(orgId, taskId, {
+      inspectionMethod,
+      aqlPlanId,
+      sampleSize,
+      requiredInspQty,
+    });
+
+    if (!updated) {
+      throw createError(500, 'Failed to update IQC task sample configuration');
+    }
+
+    await repo.insertAuditLog(orgId, {
+      eventType: 'sample_updated',
+      entityType: 'task',
+      entityId: task.taskNumber,
+      createdByMembershipId: membershipId,
+      details: {
+        previousMethod: task.inspectionMethod,
+        newMethod: inspectionMethod,
+        previousSampleSize: task.sampleSize,
+        newSampleSize: sampleSize,
+        previousRequiredInspQty: task.requiredInspQty,
+        newRequiredInspQty: requiredInspQty,
+        aqlPlanId,
+        notes: input.notes,
+      },
+      note: `Sampling method updated to ${inspectionMethod} (${requiredInspQty} pcs required) before inspection start.`,
+    });
+
+    const refreshed = await repo.findTaskById(orgId, taskId);
+    return toIqcTaskDto(refreshed!);
+  };
+
   const startTask = async (
     orgId: string,
     taskId: string,
@@ -1429,6 +1538,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     getTask,
     getTaskTimeline,
     assignTask,
+    updateTaskSample,
     startTask,
     submitInspection,
     approveTask,

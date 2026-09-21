@@ -33,6 +33,7 @@ import {
   updateChecklistSchema,
   updateFailureReasonSchema,
   updateIqcSettingsSchema,
+  updateTaskSampleSchema,
 } from './iqc.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
@@ -475,6 +476,31 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('Assigned IQC task', iqcTaskResponseSchema),
       404: errorResponse('Task not found'),
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/customer/orgs/{orgId}/iqc/tasks/{id}/sample',
+    tags: ['IQC Tasks & Bench Execution'],
+    summary: 'Update IQC task sampling parameters',
+    description:
+      'Updates sampling plan/method (100% inspection, custom sample size, or AQL plan) before physical bench inspection begins. Recomputes sampleSize and requiredInspQty.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: itemParam,
+      body: jsonBody(updateTaskSampleSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'Updated IQC task with new sampling parameters',
+        iqcTaskResponseSchema,
+      ),
+      404: errorResponse('Task not found'),
+      409: errorResponse(
+        'Sample parameters can only be edited before physical inspection starts',
+      ),
       ...commonErrors,
     },
   });

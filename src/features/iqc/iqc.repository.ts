@@ -86,6 +86,11 @@ export type IqcTaskWithDetails = Omit<
   checklistName: string;
   checklistItems?: unknown[];
   aqlPlanCode: string | null;
+  aqlPlanName?: string | null;
+  aqlPlanStandard?: string | null;
+  aqlPlanInspectionLevel?: string | null;
+  aqlPlanBrackets?: unknown[] | null;
+  aqlPlanNotes?: string | null;
   assignedInspectorName: string | null;
   inspectedByName: string | null;
   managerApprovedByName: string | null;
@@ -1058,6 +1063,11 @@ export const createIqcRepository = (db: DbClient) => {
           checklistName: iqcChecklists.name,
           checklistItems: iqcChecklists.items,
           aqlPlanCode: iqcAqlPlans.code,
+          aqlPlanName: iqcAqlPlans.name,
+          aqlPlanStandard: iqcAqlPlans.standard,
+          aqlPlanInspectionLevel: iqcAqlPlans.inspectionLevel,
+          aqlPlanBrackets: iqcAqlPlans.brackets,
+          aqlPlanNotes: iqcAqlPlans.notes,
           assignedInspectorName: inspectorUser.fullName,
           inspectedByName: operatorUser.fullName,
           managerApprovedByName: managerUser.fullName,
@@ -1326,6 +1336,8 @@ export const createIqcRepository = (db: DbClient) => {
       orgId: string,
       taskId: string,
       patch: Partial<{
+        inspectionMethod: string;
+        aqlPlanId: string | null;
         sampleSize: number | null;
         requiredInspQty: number;
         status: string;

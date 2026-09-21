@@ -223,6 +223,17 @@ export const iqcController = {
     res.json(result);
   },
 
+  updateTaskSample: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const result = await service(req).updateTaskSample(
+      orgId,
+      uuidParam(req, 'id'),
+      req.body,
+      membershipId,
+    );
+    res.json(result);
+  },
+
   startTask: async (req: Request, res: Response): Promise<void> => {
     const { orgId, membershipId } = context(req);
     const result = await service(req).startTask(

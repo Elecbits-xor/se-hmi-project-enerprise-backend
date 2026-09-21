@@ -385,6 +385,19 @@ export const generateTasksFromGrnSchema = z.object({
 });
 export type GenerateTasksFromGrnInput = z.infer<typeof generateTasksFromGrnSchema>;
 
+export const updateTaskSampleSchema = z.object({
+  inspectionMethod: z.enum(['sample_based', '100_percent', 'custom_sample']).optional(),
+  aqlPlanId: z.string().uuid().nullable().optional(),
+  sampleSize: z.number().int().min(1, 'Sample size must be at least 1').optional(),
+  requiredInspQty: z
+    .number()
+    .int()
+    .min(1, 'Required inspection quantity must be at least 1')
+    .optional(),
+  notes: z.string().trim().optional(),
+});
+export type UpdateTaskSampleInput = z.infer<typeof updateTaskSampleSchema>;
+
 export const iqcTimelineItemSchema = z.object({
   id: z.string().uuid(),
   eventType: z.string(),
@@ -420,6 +433,11 @@ export const iqcTaskResponseSchema = z
     checklistName: z.string(),
     aqlPlanId: z.string().uuid().nullable(),
     aqlPlanCode: z.string().nullable(),
+    aqlPlanName: z.string().nullable().optional(),
+    aqlPlanStandard: z.string().nullable().optional(),
+    aqlPlanInspectionLevel: z.string().nullable().optional(),
+    aqlPlanBrackets: z.array(z.unknown()).nullable().optional(),
+    aqlPlanNotes: z.string().nullable().optional(),
     inspectionMethod: z.string(),
     sampleSize: z.number().int().nullable(),
     requiredInspQty: z.number().int(),

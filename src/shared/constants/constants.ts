@@ -1068,5 +1068,6 @@ export const IQC_AUDIT_EVENT_TYPES = [
   'task_approved',
   'task_rejected',
   'task_reinspection_requested',
+  'sample_updated',
 ] as const;
 export type IqcAuditEventType = (typeof IQC_AUDIT_EVENT_TYPES)[number];
