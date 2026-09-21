@@ -6,6 +6,7 @@ import {
   toIqcAuditLogDto,
   toIqcSettingsDto,
   toIqcTaskDto,
+  toIqcTaskListItemDto,
 } from './iqc.dto.js';
 import type { AqlBracket, ChecklistItem, MaterialKind } from './iqc.types.js';
 import type { IqcAqlPlanRow, IqcChecklistRow } from '../../db/schema/iqc.js';
@@ -41,6 +42,7 @@ import type {
   UpdateChecklistInput,
   UpdateFailureReasonInput,
   UpdateIqcSettingsInput,
+  UpdateTaskSampleInput,
 } from './iqc.schema.js';
 
 const validateBrackets = (brackets: AqlBracket[]): void => {
@@ -733,7 +735,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
       offset: query.offset,
     });
     return {
-      items: rows.map(toIqcTaskDto),
+      items: rows.map(toIqcTaskListItemDto),
       total,
     };
   };
@@ -896,6 +898,114 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     return toIqcTaskDto(refreshed!);
   };
 
+  const updateTaskSample = async (
+    orgId: string,
+    taskId: string,
+    input: UpdateTaskSampleInput,
+    membershipId: string,
+  ): Promise<IqcTaskResponse> => {
+    const task = await repo.findTaskRowById(orgId, taskId);
+    if (!task) {
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    }
+
+    if (task.status !== 'awaiting_iqc' || task.inspectedQty > 0) {
+      throw createError(
+        409,
+        `Sample parameters can only be edited before physical inspection starts (current status: ${task.status})`,
+        { code: 'INSPECTION_ALREADY_STARTED' },
+      );
+    }
+
+    const taskWithDetails = await repo.findTaskById(orgId, taskId);
+    if (!taskWithDetails) {
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    }
+
+    const lotInspectionQty =
+      taskWithDetails.acceptedQty !== null && taskWithDetails.acceptedQty !== undefined
+        ? taskWithDetails.acceptedQty
+        : taskWithDetails.receivedQty;
+
+    let inspectionMethod = input.inspectionMethod ?? task.inspectionMethod;
+    let aqlPlanId = input.aqlPlanId !== undefined ? input.aqlPlanId : task.aqlPlanId;
+    let sampleSize: number | null = task.sampleSize;
+    let requiredInspQty: number = task.requiredInspQty;
+
+    if (inspectionMethod === '100_percent') {
+      sampleSize = lotInspectionQty;
+      requiredInspQty = lotInspectionQty;
+      aqlPlanId = null;
+    } else if (inspectionMethod === 'custom_sample') {
+      if (!input.sampleSize && !input.requiredInspQty) {
+        throw createError(422, 'Sample size is required for custom sampling', {
+          code: 'SAMPLE_SIZE_REQUIRED',
+        });
+      }
+      const chosenSize = input.sampleSize ?? input.requiredInspQty!;
+      if (chosenSize > lotInspectionQty) {
+        throw createError(
+          422,
+          `Sample size (${chosenSize}) cannot exceed lot quantity (${lotInspectionQty})`,
+          { code: 'SAMPLE_SIZE_EXCEEDS_LOT' },
+        );
+      }
+      sampleSize = chosenSize;
+      requiredInspQty = chosenSize;
+    } else {
+      inspectionMethod = 'sample_based';
+      if (input.sampleSize && input.sampleSize > 0) {
+        sampleSize = Math.min(input.sampleSize, lotInspectionQty);
+        requiredInspQty = sampleSize;
+      } else if (aqlPlanId) {
+        const plan = await repo.findAqlPlanById(orgId, aqlPlanId);
+        if (plan && Array.isArray(plan.brackets)) {
+          const brackets = plan.brackets as AqlBracket[];
+          const matched =
+            brackets.find(
+              (b) => lotInspectionQty >= b.min && lotInspectionQty <= b.max,
+            ) || brackets[brackets.length - 1];
+          if (matched) {
+            sampleSize = Math.min(matched.sample, lotInspectionQty);
+            requiredInspQty = sampleSize;
+          }
+        }
+      }
+    }
+
+    const updated = await repo.updateTask(orgId, taskId, {
+      inspectionMethod,
+      aqlPlanId,
+      sampleSize,
+      requiredInspQty,
+    });
+
+    if (!updated) {
+      throw createError(500, 'Failed to update IQC task sample configuration');
+    }
+
+    await repo.insertAuditLog(orgId, {
+      eventType: 'sample_updated',
+      entityType: 'task',
+      entityId: task.taskNumber,
+      createdByMembershipId: membershipId,
+      details: {
+        previousMethod: task.inspectionMethod,
+        newMethod: inspectionMethod,
+        previousSampleSize: task.sampleSize,
+        newSampleSize: sampleSize,
+        previousRequiredInspQty: task.requiredInspQty,
+        newRequiredInspQty: requiredInspQty,
+        aqlPlanId,
+        notes: input.notes,
+      },
+      note: `Sampling method updated to ${inspectionMethod} (${requiredInspQty} pcs required) before inspection start.`,
+    });
+
+    const refreshed = await repo.findTaskById(orgId, taskId);
+    return toIqcTaskDto(refreshed!);
+  };
+
   const startTask = async (
     orgId: string,
     taskId: string,
@@ -966,6 +1076,58 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
       );
     }
 
+    // One list: `attachments` is the older field. Deduping by documentId so a client that
+    // still sends the same files on both keys cannot store the lot photo four times.
+    const seenPhotoIds = new Set<string>();
+    const componentPhotos = [
+      ...(input.componentPhotos ?? []),
+      ...(input.attachments ?? []),
+    ].filter((photo) => {
+      if (!photo.documentId || seenPhotoIds.has(photo.documentId)) return false;
+      seenPhotoIds.add(photo.documentId);
+      return true;
+    });
+    const paramPhotosCount = input.parameterResults.reduce(
+      (acc, p) =>
+        acc +
+        (p.photos?.length ?? 0) +
+        (p.attachments?.length ?? 0) +
+        (p.photoUrl?.trim() ? 1 : 0) +
+        (p.documentId ? 1 : 0) +
+        (p.attachment?.documentId ? 1 : 0),
+      0,
+    );
+    const defectPhotosCount = input.defectSummary.reduce(
+      (acc, d) =>
+        acc +
+        (d.photos?.length ?? 0) +
+        (d.attachments?.length ?? 0) +
+        (d.photoUrl?.trim() ? 1 : 0) +
+        (d.documentId ? 1 : 0) +
+        (d.attachment?.documentId ? 1 : 0),
+      0,
+    );
+
+    const totalPhotos = componentPhotos.length + paramPhotosCount + defectPhotosCount;
+
+    if (totalPhotos === 0) {
+      throw createError(
+        422,
+        'Component inspection photo required: inspector must upload at least one physical component or packaging photo before submitting inspection',
+        { code: 'EVIDENCE_PHOTO_REQUIRED' },
+      );
+    }
+
+    const finalParameterResults: unknown[] = [...input.parameterResults];
+    if (componentPhotos.length > 0) {
+      finalParameterResults.unshift({
+        parameterId: 'COMPONENT_INSPECTION_PHOTO',
+        name: 'Component & Physical Packaging Inspection Photos',
+        status: 'pass',
+        photos: componentPhotos,
+      });
+    }
+
     const settings = await repo.getSettings(orgId);
     const hasDefects = input.failedQty > 0;
 
@@ -984,7 +1146,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
       inspectedQty: input.inspectedQty,
       passedQty: input.passedQty,
       failedQty: input.failedQty,
-      parameterResults: input.parameterResults,
+      parameterResults: finalParameterResults,
       defectSummary: input.defectSummary,
       inspectedByMembershipId: membershipId,
       inspectedAt: new Date(),
@@ -1226,7 +1388,18 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
 
     for (const line of lines) {
       const existing = await repo.findTaskByGrnLineId(orgId, line.grnLineId);
-      if (existing) {
+
+      // Inspect ONLY accepted quantities if judged. If unjudged (null), fallback to receivedQty.
+      const lotInspectionQty =
+        line.acceptedQty !== null && line.acceptedQty !== undefined
+          ? line.acceptedQty
+          : line.receivedQty;
+
+      // If nothing accepted to inspect (e.g. acceptedQty === 0 because all rejected):
+      if (lotInspectionQty <= 0) {
+        if (existing && existing.status === 'awaiting_iqc') {
+          await repo.deleteTask(orgId, existing.id);
+        }
         continue;
       }
 
@@ -1246,7 +1419,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
 
       const is100Percent = checklist.inspectionMethod === '100_percent';
       let sampleSize: number | null = null;
-      let requiredInspQty = line.receivedQty;
+      let requiredInspQty = lotInspectionQty;
 
       if (!is100Percent) {
         let aqlPlan: IqcAqlPlanRow | null = null;
@@ -1267,13 +1440,30 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
           const brackets = aqlPlan.brackets as AqlBracket[];
           const matched =
             brackets.find(
-              (b) => line.receivedQty >= b.min && line.receivedQty <= b.max,
+              (b) => lotInspectionQty >= b.min && lotInspectionQty <= b.max,
             ) || brackets[brackets.length - 1];
           if (matched) {
-            sampleSize = Math.min(matched.sample, line.receivedQty);
+            sampleSize = Math.min(matched.sample, lotInspectionQty);
             requiredInspQty = sampleSize;
           }
         }
+      }
+
+      if (existing) {
+        // If task already exists and is still awaiting inspection, synchronize sample size
+        // and required inspection quantity with the accepted carton quantity.
+        if (existing.status === 'awaiting_iqc') {
+          if (
+            existing.sampleSize !== sampleSize ||
+            existing.requiredInspQty !== requiredInspQty
+          ) {
+            await repo.updateTask(orgId, existing.id, {
+              sampleSize,
+              requiredInspQty,
+            });
+          }
+        }
+        continue;
       }
 
       const taskNumber = await repo.allocateTaskNumber(orgId);
@@ -1300,10 +1490,12 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
           grnLineId: line.grnLineId,
           mpn: line.mpn,
           receivedQty: line.receivedQty,
+          acceptedQty: line.acceptedQty,
+          lotInspectionQty,
           requiredInspQty,
           inspectionMethod: checklist.inspectionMethod,
         },
-        note: `Created IQC task ${newTask.taskNumber} for MPN ${line.mpn} (Lot: ${line.lotNumber ?? 'N/A'})`,
+        note: `Created IQC task ${newTask.taskNumber} for MPN ${line.mpn} (Lot: ${line.lotNumber ?? 'N/A'}, Accepted: ${lotInspectionQty} pcs)`,
       });
     }
 
@@ -1315,7 +1507,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     });
 
     return {
-      items: allGrnTasks.rows.map(toIqcTaskDto),
+      items: allGrnTasks.rows.map(toIqcTaskListItemDto),
       total: allGrnTasks.total,
     };
   };
@@ -1346,6 +1538,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     getTask,
     getTaskTimeline,
     assignTask,
+    updateTaskSample,
     startTask,
     submitInspection,
     approveTask,

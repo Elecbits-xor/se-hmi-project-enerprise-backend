@@ -89,6 +89,13 @@ export const createGrnService = (deps: GrnServiceDeps) => {
           lotNumber: line.lotNumber ?? null,
           packaging: line.packaging ?? null,
           receivedQty: line.receivedQty,
+          shelfLifeApplicable: line.shelfLifeApplicable ?? false,
+          shelfLifeDuration: line.shelfLifeDuration ?? null,
+          shelfLifeUnit: line.shelfLifeUnit ?? null,
+          manufacturingDate: line.manufacturingDate
+            ? new Date(line.manufacturingDate)
+            : null,
+          expiryDate: line.expiryDate ? new Date(line.expiryDate) : null,
         })),
       );
     } catch (err) {
@@ -241,6 +248,23 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
       ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
       ...(data.rejectedQty === undefined ? {} : { rejectedQty: data.rejectedQty }),
+      ...(data.shelfLifeApplicable === undefined
+        ? {}
+        : { shelfLifeApplicable: Boolean(data.shelfLifeApplicable) }),
+      ...(data.shelfLifeDuration === undefined
+        ? {}
+        : { shelfLifeDuration: data.shelfLifeDuration }),
+      ...(data.shelfLifeUnit === undefined ? {} : { shelfLifeUnit: data.shelfLifeUnit }),
+      ...(data.manufacturingDate === undefined
+        ? {}
+        : {
+            manufacturingDate: data.manufacturingDate
+              ? new Date(data.manufacturingDate)
+              : null,
+          }),
+      ...(data.expiryDate === undefined
+        ? {}
+        : { expiryDate: data.expiryDate ? new Date(data.expiryDate) : null }),
     });
     if (!updated) throw await notDraftError(orgId, grnId, 'edited');
 
@@ -259,6 +283,11 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       lotNumber: data.lotNumber ?? null,
       packaging: data.packaging ?? null,
       receivedQty: data.receivedQty,
+      shelfLifeApplicable: data.shelfLifeApplicable ?? false,
+      shelfLifeDuration: data.shelfLifeDuration ?? null,
+      shelfLifeUnit: data.shelfLifeUnit ?? null,
+      manufacturingDate: data.manufacturingDate ? new Date(data.manufacturingDate) : null,
+      expiryDate: data.expiryDate ? new Date(data.expiryDate) : null,
       createdByMembershipId: membershipId,
     });
 

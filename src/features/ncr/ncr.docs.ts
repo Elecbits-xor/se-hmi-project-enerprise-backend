@@ -1,0 +1,154 @@
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { z } from '../../shared/zod.js';
+import {
+  approveDispositionSchema,
+  createNcrSchema,
+  listNcrsQuerySchema,
+  ncrListResponseSchema,
+  ncrResponseSchema,
+  ncrSummaryResponseSchema,
+  updateNcrSchema,
+} from './ncr.schema.js';
+
+export function registerNcrDocs(registry: OpenAPIRegistry): void {
+  const orgParam = z.object({
+    orgId: z.string().uuid().openapi({ description: 'Organization UUID' }),
+  });
+
+  const itemParam = orgParam.extend({
+    id: z.string().uuid().openapi({ description: 'NCR UUID' }),
+  });
+
+  const iqcParam = orgParam.extend({
+    iqcTaskId: z.string().uuid().openapi({ description: 'IQC Task UUID' }),
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/ncrs',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'List NCRs',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listNcrsQuerySchema },
+    responses: {
+      200: {
+        description: 'List of NCRs',
+        content: { 'application/json': { schema: ncrListResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/ncrs/summary',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Get NCR status counters',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam },
+    responses: {
+      200: {
+        description: 'NCR summary counters',
+        content: { 'application/json': { schema: ncrSummaryResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/ncrs',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Create manual NCR',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: orgParam,
+      body: { content: { 'application/json': { schema: createNcrSchema } } },
+    },
+    responses: {
+      201: {
+        description: 'Created NCR',
+        content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/ncrs/from-iqc/{iqcTaskId}',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Create prefilled NCR from failed IQC task',
+    security: [{ bearerAuth: [] }],
+    request: { params: iqcParam },
+    responses: {
+      201: {
+        description: 'Created NCR from IQC defect findings',
+        content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/ncrs/{id}',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Get NCR details',
+    security: [{ bearerAuth: [] }],
+    request: { params: itemParam },
+    responses: {
+      200: {
+        description: 'NCR details',
+        content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/customer/orgs/{orgId}/ncrs/{id}',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Update NCR details or bump revision',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: itemParam,
+      body: { content: { 'application/json': { schema: updateNcrSchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Updated NCR',
+        content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/ncrs/{id}/disposition',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Approve material disposition',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: itemParam,
+      body: { content: { 'application/json': { schema: approveDispositionSchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Disposition approved',
+        content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/ncrs/{id}/close',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Close NCR after disposition execution',
+    security: [{ bearerAuth: [] }],
+    request: { params: itemParam },
+    responses: {
+      200: {
+        description: 'Closed NCR',
+        content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+}

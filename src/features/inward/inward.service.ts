@@ -10,12 +10,14 @@ import type { InwardRepository } from './inward.repository.js';
 import type {
   AddInwardLineInput,
   CreateInwardDiscrepancyInput,
+  CreateInwardFromOrderInput,
   CreateInwardInput,
   GateEntryInput,
   ListInwardsQuery,
   UpdateInwardDiscrepancyInput,
   UpdateInwardLineInput,
 } from './inward.schema.js';
+import { UNITS_OF_MEASURE } from '../../shared/constants/constants.js';
 import type {
   Inward,
   InwardDiscrepancy,
@@ -63,6 +65,8 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
         {
           orgId: ctx.orgId,
           vendorName: data.vendorName,
+          vendorOrgId: data.vendorOrgId ?? null,
+          orderId: data.orderId ?? null,
           poNumber: data.poNumber ?? null,
           challanNumber: data.challanNumber ?? null,
           challanDate: data.challanDate ? new Date(data.challanDate) : null,
@@ -81,9 +85,14 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
           mpn: line.mpn ?? null,
           manufacturer: line.manufacturer ?? null,
           description: line.description ?? null,
+          cpn: line.cpn ?? null,
+          msl: line.msl ?? null,
+          rohsStatus: line.rohsStatus ?? null,
           materialKind: line.materialKind ?? null,
           unit: line.unit ?? null,
           expectedQty: line.expectedQty,
+          orderId: data.orderId ?? null,
+          orderItemId: line.orderItemId ?? null,
           remarks: line.remarks ?? null,
           // Stamped per line, not just on the receipt: the gate will append lines of its own,
           // and "who wrote this line" is then a different answer from "who raised the receipt".
@@ -102,6 +111,76 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       }
       throw err;
     }
+  };
+
+  /**
+   * Create an expected Inward receipt automatically from an existing Purchase Order.
+   */
+  const createFromOrder = async (
+    orderId: string,
+    input: CreateInwardFromOrderInput | undefined,
+    ctx: { orgId: string; membershipId: string },
+  ): Promise<Inward> => {
+    const order = await repo.findOrderForInward(ctx.orgId, orderId);
+    if (!order) {
+      throw createError(404, 'Purchase order not found', { code: 'ORDER_NOT_FOUND' });
+    }
+
+    const seller = await repo.findOrg(order.sellerOrgId);
+    const items = await repo.findOrderItemsForInward(orderId);
+    if (!items.length) {
+      throw createError(400, 'Purchase order has no items to receive', {
+        code: 'ORDER_HAS_NO_ITEMS',
+      });
+    }
+
+    const { inward, lines } = await repo.create(
+      {
+        orgId: ctx.orgId,
+        vendorOrgId: order.sellerOrgId,
+        vendorName: seller?.name ?? 'Vendor',
+        orderId: order.id,
+        projectId: order.projectId ?? null,
+        poNumber: order.orderNumber,
+        challanNumber: input?.challanNumber ?? null,
+        challanDate: input?.challanDate ? new Date(input.challanDate) : null,
+        expectedDeliveryAt: input?.expectedDeliveryAt
+          ? new Date(input.expectedDeliveryAt)
+          : order.expiresAt
+            ? new Date(order.expiresAt)
+            : null,
+        expectedCartonCount: input?.expectedCartonCount ?? null,
+        remarks: input?.remarks ?? null,
+        createdByMembershipId: ctx.membershipId,
+        source: 'manual',
+        kind: 'purchase',
+      },
+      items
+        .filter((item) => item.quantity - item.cancelledQuantity > 0)
+        .map((item) => {
+          const metadata = (item.metadata as Record<string, any>) || {};
+          return {
+            orderId: order.id,
+            orderItemId: item.id,
+            mpn: metadata.mpn || item.name || null,
+            manufacturer: metadata.manufacturer || null,
+            description: item.description || item.name || null,
+            cpn: metadata.cpn || null,
+            msl: metadata.msl || null,
+            rohsStatus: metadata.rohsStatus || null,
+            materialKind: 'component',
+            unit: (item.unit &&
+            (UNITS_OF_MEASURE as readonly string[]).includes(item.unit)
+              ? item.unit
+              : 'pcs') as any,
+            expectedQty: item.quantity - item.cancelledQuantity,
+            remarks: null,
+            createdByMembershipId: ctx.membershipId,
+          };
+        }),
+    );
+
+    return toInward(inward, lines, []);
   };
 
   /**
@@ -136,12 +215,25 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
   /** One receipt with its lines and discrepancies. A cross-org id is a 404: the endpoint must not confirm that a
    *  row it will not return exists. */
   const get = async (orgId: string, id: string): Promise<Inward> => {
-    const row = await repo.findById(orgId, id);
+    let row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Inward not found', { code: 'INWARD_NOT_FOUND' });
     const [lines, discrepancies] = await Promise.all([
       repo.findLines(orgId, id),
       repo.findDiscrepancies(orgId, id),
     ]);
+
+    // If receipt was flagged as document mismatched, but has no open doc_mismatch discrepancies,
+    // heal and update documentMatched to true
+    if (row.documentMatched === false) {
+      const hasOpenDocMismatch = discrepancies.some(
+        (d) => d.category === 'doc_mismatch' && d.status === 'open',
+      );
+      if (!hasOpenDocMismatch) {
+        const updated = await repo.setDocumentMatched(orgId, id, true);
+        if (updated) row = updated;
+      }
+    }
+
     return toInward(row, lines, discrepancies);
   };
 
@@ -194,10 +286,14 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       mpn: data.mpn ?? null,
       manufacturer: data.manufacturer ?? null,
       description: data.description ?? null,
+      cpn: data.cpn ?? null,
+      msl: data.msl ?? null,
+      rohsStatus: data.rohsStatus ?? null,
       materialKind: data.materialKind ?? null,
       unit: data.unit ?? null,
       expectedQty: data.expectedQty ?? null,
       receivedQty: data.receivedQty ?? null,
+      orderItemId: data.orderItemId ?? null,
       remarks: data.remarks ?? null,
       createdByMembershipId: membershipId,
     });
@@ -228,7 +324,13 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
 
     // `undefined` means "not in the body"; `null` means "clear it". Only keys actually sent are
     // merged, so an absent key keeps the stored value.
-    const merged = { ...current, ...pickSent(data) };
+    const sent = pickSent(data);
+
+    // Part identity (materialKind, mpn, manufacturer) and expectedQty are immutable once an inward line is created.
+    // Any such fields sent in payload are ignored so callers cannot overwrite what was promised.
+    const { mpn, manufacturer, materialKind, expectedQty, ...updatable } = sent;
+
+    const merged = { ...current, ...updatable };
 
     if (merged.materialKind === 'pcb') {
       if (merged.mpn) {
@@ -255,7 +357,7 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       });
     }
 
-    const updated = await repo.updateLine(orgId, id, lineId, pickSent(data));
+    const updated = await repo.updateLine(orgId, id, lineId, updatable);
     if (!updated)
       throw createError(404, 'Inward line not found', { code: 'LINE_NOT_FOUND' });
 
@@ -272,18 +374,29 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     orgId: string,
     id: string,
     data: GateEntryInput,
+    membershipId?: string,
   ): Promise<Inward> => {
     const updated = await repo.gateEntry(orgId, id, {
       // Server time by default: a client clock can be minutes out, and this timestamp is evidence.
       arrivedAt: data.arrivedAt ? new Date(data.arrivedAt) : new Date(),
-      ...(data.vehicleNumber === undefined ? {} : { vehicleNumber: data.vehicleNumber }),
+      vehicleNumber: data.vehicleNumber.trim().toUpperCase(),
       ...(data.receivedCartonCount === undefined
         ? {}
         : { receivedCartonCount: data.receivedCartonCount }),
+      documentMatched: data.documentMatched ?? true,
       ...(data.remarks === undefined ? {} : { remarks: data.remarks }),
     });
 
     if (updated) {
+      if (data.documentMatched === false && data.documentMismatchReason) {
+        await repo.createDiscrepancy(orgId, id, {
+          category: 'doc_mismatch',
+          affectedQty: null,
+          remarks: data.documentMismatchReason,
+          createdByMembershipId: membershipId ?? null,
+        });
+      }
+
       const [lines, discrepancies] = await Promise.all([
         repo.findLines(orgId, id),
         repo.findDiscrepancies(orgId, id),
@@ -343,6 +456,7 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       category: data.category,
       affectedQty: data.affectedQty,
       remarks: data.remarks,
+      immediateActionTaken: data.immediateActionTaken,
       createdByMembershipId: ctx.membershipId,
     });
 
@@ -386,8 +500,20 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     const updated = await repo.updateDiscrepancy(ctx.orgId, inwardId, discrepancyId, {
       status: data.status,
       remarks: data.remarks,
+      disposition: data.disposition,
+      resolutionRemarks: data.resolutionRemarks,
       resolvedByMembershipId: ctx.membershipId,
     });
+
+    if (data.status === 'resolved') {
+      const discrepancies = await repo.findDiscrepancies(ctx.orgId, inwardId);
+      const hasOpenDocMismatch = discrepancies.some(
+        (d) => d.category === 'doc_mismatch' && d.status === 'open',
+      );
+      if (!hasOpenDocMismatch && inward.documentMatched === false) {
+        await repo.setDocumentMatched(ctx.orgId, inwardId, true);
+      }
+    }
 
     return toInwardDiscrepancy(updated!);
   };
@@ -403,6 +529,7 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
 
   return {
     create,
+    createFromOrder,
     list,
     get,
     addLine,

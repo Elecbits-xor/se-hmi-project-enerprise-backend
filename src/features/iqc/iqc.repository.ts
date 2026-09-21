@@ -61,13 +61,22 @@ export type IqcChecklistWithDetails = IqcChecklistRow & {
 export type IqcAuditLogWithUser = IqcAuditLogRow & {
   actorName: string | null;
 };
-export type IqcTaskWithDetails = IqcTaskRow & {
+export type IqcTaskWithDetails = Omit<
+  IqcTaskRow,
+  'reinspectionDirective' | 'reinspectionHistory' | 'parameterResults' | 'defectSummary'
+> & {
+  reinspectionDirective?: string | null;
+  reinspectionHistory?: unknown[];
+  parameterResults?: unknown[];
+  defectSummary?: unknown[];
   grnNumber: string;
   grnId: string;
   lineNo: number;
   lotNumber: string | null;
   packaging: string | null;
   receivedQty: number;
+  acceptedQty?: number | null;
+  rejectedQty?: number | null;
   mpn: string;
   manufacturer: string | null;
   materialKind: string;
@@ -77,6 +86,11 @@ export type IqcTaskWithDetails = IqcTaskRow & {
   checklistName: string;
   checklistItems?: unknown[];
   aqlPlanCode: string | null;
+  aqlPlanName?: string | null;
+  aqlPlanStandard?: string | null;
+  aqlPlanInspectionLevel?: string | null;
+  aqlPlanBrackets?: unknown[] | null;
+  aqlPlanNotes?: string | null;
   assignedInspectorName: string | null;
   inspectedByName: string | null;
   managerApprovedByName: string | null;
@@ -1038,6 +1052,8 @@ export const createIqcRepository = (db: DbClient) => {
           lotNumber: grnLines.lotNumber,
           packaging: grnLines.packaging,
           receivedQty: grnLines.receivedQty,
+          acceptedQty: grnLines.acceptedQty,
+          rejectedQty: grnLines.rejectedQty,
           mpn: sql<string>`coalesce(${inwardLines.mpn}, '')`,
           manufacturer: inwardLines.manufacturer,
           materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
@@ -1047,6 +1063,11 @@ export const createIqcRepository = (db: DbClient) => {
           checklistName: iqcChecklists.name,
           checklistItems: iqcChecklists.items,
           aqlPlanCode: iqcAqlPlans.code,
+          aqlPlanName: iqcAqlPlans.name,
+          aqlPlanStandard: iqcAqlPlans.standard,
+          aqlPlanInspectionLevel: iqcAqlPlans.inspectionLevel,
+          aqlPlanBrackets: iqcAqlPlans.brackets,
+          aqlPlanNotes: iqcAqlPlans.notes,
           assignedInspectorName: inspectorUser.fullName,
           inspectedByName: operatorUser.fullName,
           managerApprovedByName: managerUser.fullName,
@@ -1179,10 +1200,6 @@ export const createIqcRepository = (db: DbClient) => {
             managerApprovedAt: iqcTasks.managerApprovedAt,
             managerNotes: iqcTasks.managerNotes,
             reinspectionCount: iqcTasks.reinspectionCount,
-            reinspectionDirective: iqcTasks.reinspectionDirective,
-            reinspectionHistory: iqcTasks.reinspectionHistory,
-            parameterResults: iqcTasks.parameterResults,
-            defectSummary: iqcTasks.defectSummary,
             createdAt: iqcTasks.createdAt,
             updatedAt: iqcTasks.updatedAt,
             grnNumber: grns.grnNumber,
@@ -1191,6 +1208,8 @@ export const createIqcRepository = (db: DbClient) => {
             lotNumber: grnLines.lotNumber,
             packaging: grnLines.packaging,
             receivedQty: grnLines.receivedQty,
+            acceptedQty: grnLines.acceptedQty,
+            rejectedQty: grnLines.rejectedQty,
             mpn: sql<string>`coalesce(${inwardLines.mpn}, '')`,
             manufacturer: inwardLines.manufacturer,
             materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
@@ -1198,7 +1217,6 @@ export const createIqcRepository = (db: DbClient) => {
             poNumber: inwards.poNumber,
             checklistCode: iqcChecklists.code,
             checklistName: iqcChecklists.name,
-            checklistItems: iqcChecklists.items,
             aqlPlanCode: iqcAqlPlans.code,
             assignedInspectorName: inspectorUser.fullName,
             inspectedByName: operatorUser.fullName,
@@ -1318,6 +1336,10 @@ export const createIqcRepository = (db: DbClient) => {
       orgId: string,
       taskId: string,
       patch: Partial<{
+        inspectionMethod: string;
+        aqlPlanId: string | null;
+        sampleSize: number | null;
+        requiredInspQty: number;
         status: string;
         qualityHold: boolean;
         assignedInspectorMembershipId: string | null;
@@ -1347,6 +1369,13 @@ export const createIqcRepository = (db: DbClient) => {
         .where(and(eq(iqcTasks.id, taskId), eq(iqcTasks.orgId, orgId)))
         .returning();
       return updated ?? null;
+    },
+
+    deleteTask: async (orgId: string, taskId: string): Promise<boolean> => {
+      await db.orm
+        .delete(iqcTasks)
+        .where(and(eq(iqcTasks.id, taskId), eq(iqcTasks.orgId, orgId)));
+      return true;
     },
 
     findDefaultChecklistForKind: async (
@@ -1458,6 +1487,8 @@ export const createIqcRepository = (db: DbClient) => {
           lotNumber: grnLines.lotNumber,
           packaging: grnLines.packaging,
           receivedQty: grnLines.receivedQty,
+          acceptedQty: grnLines.acceptedQty,
+          rejectedQty: grnLines.rejectedQty,
           mpn: inwardLines.mpn,
           materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
           inwardLineId: inwardLines.id,
@@ -1584,7 +1615,7 @@ export const createIqcRepository = (db: DbClient) => {
           .update(grnLines)
           .set({
             acceptedQty: taskWithDetails.passedQty,
-            rejectedQty: taskWithDetails.failedQty,
+            rejectedQty: (taskWithDetails.rejectedQty ?? 0) + taskWithDetails.failedQty,
             updatedAt: new Date(),
           })
           .where(
