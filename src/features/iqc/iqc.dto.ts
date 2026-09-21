@@ -123,6 +123,10 @@ export const toIqcTaskDto = (
   grnLineId: task.grnLineId,
   lineNo: task.lineNo,
   lotNumber: task.lotNumber,
+  manufacturingDate: task.manufacturingDate
+    ? new Date(task.manufacturingDate).toISOString()
+    : null,
+  expiryDate: task.expiryDate ? new Date(task.expiryDate).toISOString() : null,
   packaging: task.packaging,
   receivedQty: task.receivedQty,
   acceptedQty: task.acceptedQty ?? null,
@@ -180,6 +184,10 @@ export const toIqcTaskListItemDto = (task: IqcTaskWithDetails): IqcTaskListItem 
   grnLineId: task.grnLineId,
   lineNo: task.lineNo,
   lotNumber: task.lotNumber,
+  manufacturingDate: task.manufacturingDate
+    ? new Date(task.manufacturingDate).toISOString()
+    : null,
+  expiryDate: task.expiryDate ? new Date(task.expiryDate).toISOString() : null,
   packaging: task.packaging,
   receivedQty: task.receivedQty,
   acceptedQty: task.acceptedQty ?? null,

@@ -73,6 +73,8 @@ export type IqcTaskWithDetails = Omit<
   grnId: string;
   lineNo: number;
   lotNumber: string | null;
+  manufacturingDate?: Date | null;
+  expiryDate?: Date | null;
   packaging: string | null;
   receivedQty: number;
   acceptedQty?: number | null;
@@ -1050,6 +1052,8 @@ export const createIqcRepository = (db: DbClient) => {
           grnId: grns.id,
           lineNo: grnLines.lineNo,
           lotNumber: grnLines.lotNumber,
+          manufacturingDate: grnLines.manufacturingDate,
+          expiryDate: grnLines.expiryDate,
           packaging: grnLines.packaging,
           receivedQty: grnLines.receivedQty,
           acceptedQty: grnLines.acceptedQty,
@@ -1206,6 +1210,8 @@ export const createIqcRepository = (db: DbClient) => {
             grnId: grns.id,
             lineNo: grnLines.lineNo,
             lotNumber: grnLines.lotNumber,
+            manufacturingDate: grnLines.manufacturingDate,
+            expiryDate: grnLines.expiryDate,
             packaging: grnLines.packaging,
             receivedQty: grnLines.receivedQty,
             acceptedQty: grnLines.acceptedQty,
@@ -1538,7 +1544,18 @@ export const createIqcRepository = (db: DbClient) => {
           .where(and(eq(iqcTasks.id, taskId), eq(iqcTasks.orgId, orgId)))
           .returning();
 
-        if (taskWithDetails.passedQty > 0 && taskWithDetails.mpn) {
+        const lotQty =
+          taskWithDetails.acceptedQty !== null &&
+          taskWithDetails.acceptedQty !== undefined
+            ? taskWithDetails.acceptedQty
+            : taskWithDetails.receivedQty;
+
+        const releasedQty =
+          taskWithDetails.inspectionMethod === '100_percent'
+            ? taskWithDetails.passedQty
+            : Math.max(0, lotQty - taskWithDetails.failedQty);
+
+        if (releasedQty > 0 && taskWithDetails.mpn) {
           const mpnKey = normalizeMpn(taskWithDetails.mpn);
           const packaging = taskWithDetails.packaging ?? 'bulk';
 
@@ -1577,7 +1594,7 @@ export const createIqcRepository = (db: DbClient) => {
               inventoryItemId: item.id,
               orgId,
               packaging: packaging as any,
-              stock: taskWithDetails.passedQty,
+              stock: releasedQty,
               currency: 'INR',
               priceBreaks: [{ qty: 1, unitPrice: 0 }],
             })
@@ -1587,7 +1604,7 @@ export const createIqcRepository = (db: DbClient) => {
                 inventoryItemPackagings.packaging,
               ],
               set: {
-                stock: sql`${inventoryItemPackagings.stock} + ${taskWithDetails.passedQty}`,
+                stock: sql`${inventoryItemPackagings.stock} + ${releasedQty}`,
                 updatedAt: new Date(),
               },
             });
@@ -1598,7 +1615,9 @@ export const createIqcRepository = (db: DbClient) => {
             eventType: 'stock_received',
             createdByMembershipId: membershipId,
             details: {
-              quantity: taskWithDetails.passedQty,
+              quantity: releasedQty,
+              samplePassedQty: taskWithDetails.passedQty,
+              sampleFailedQty: taskWithDetails.failedQty,
               packaging,
               iqcTaskId: taskWithDetails.id,
               taskNumber: taskWithDetails.taskNumber,
@@ -1606,6 +1625,12 @@ export const createIqcRepository = (db: DbClient) => {
               grnNumber: taskWithDetails.grnNumber,
               grnLineId: taskWithDetails.grnLineId,
               lotNumber: taskWithDetails.lotNumber,
+              manufacturingDate: taskWithDetails.manufacturingDate
+                ? taskWithDetails.manufacturingDate.toISOString()
+                : null,
+              expiryDate: taskWithDetails.expiryDate
+                ? taskWithDetails.expiryDate.toISOString()
+                : null,
               source: 'iqc_release',
             },
           });
@@ -1614,7 +1639,7 @@ export const createIqcRepository = (db: DbClient) => {
         await tx.orm
           .update(grnLines)
           .set({
-            acceptedQty: taskWithDetails.passedQty,
+            acceptedQty: releasedQty,
             rejectedQty: (taskWithDetails.rejectedQty ?? 0) + taskWithDetails.failedQty,
             updatedAt: new Date(),
           })
