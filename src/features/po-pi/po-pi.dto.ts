@@ -15,6 +15,7 @@ export const toPoPiAgreement = (
   projectId: row.projectId,
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
   vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
+  poNumber: row.poNumber,
   status: row.status,
   poRejectionNote: row.poRejectionNote,
   piRejectionNote: row.piRejectionNote,

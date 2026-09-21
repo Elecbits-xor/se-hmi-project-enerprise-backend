@@ -73,6 +73,9 @@ export const orderSummarySchema = z
   .object({
     id: z.string().uuid(),
     orderNumber: z.string(),
+    // The buyer's PO for this order, frozen at checkout. Null only on an order whose agreement
+    // has no number — every existing one was backfilled and checkout stamps each new one.
+    poNumber: z.string().nullable(),
     projectId: z.string().uuid(),
     projectName: z.string().nullable(),
     buyerOrg: orgRefSchema,

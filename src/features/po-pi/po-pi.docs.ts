@@ -47,7 +47,11 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       'Requires an accepted offer on the project and no other active agreement. The buyer ' +
       'selects a billing profile (+ optional shipping address), which is validated and frozen ' +
       'onto the agreement. Issuing a PO locks the offer (it can no longer be un-selected until ' +
-      'the agreement goes terminal).',
+      'the agreement goes terminal).\n\n' +
+      'The PO is numbered from the **buyer’s own series** — `PO/2026-27/0001`, restarting each ' +
+      'financial year. A PO that was rejected and is raised again **keeps its number**: it is ' +
+      'the same commitment revised, and a new one would strand the reference already quoted to ' +
+      'the vendor.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePoSchema) },
     responses: {

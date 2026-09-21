@@ -216,6 +216,11 @@ export const createCheckoutService = (deps: {
         // behind the `sellerTaxId` copied a few lines down. Always present: no agreement, no
         // checkout.
         sellerOrgId: agreement.vendorOrgId,
+        // The PO this order is being placed under, copied from the agreement the gate just
+        // required. Frozen like the tax identities beside it: every document downstream — the
+        // receipt at the buyer's gate, an invoice, a three-way match — quotes the PO, and
+        // reading it live would show today's value against a delivery made months ago.
+        poNumber: agreement.poNumber,
         // Lifecycle and money are separate axes now (docs/28 §3.1). An order is born LIVE and
         // unpaid: `open` says the agreement is running, `payment_status` carries the money. The
         // single `awaiting_payment` this replaces conflated the two, which is why an order that

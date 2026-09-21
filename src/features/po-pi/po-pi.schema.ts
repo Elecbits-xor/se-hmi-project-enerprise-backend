@@ -126,6 +126,9 @@ export const poPiAgreementSchema = z
     // customer and vendor views without its meaning flipping per face.
     customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    // The PO's own number — `PO/2026-27/0001` — allocated from the BUYER's series when the PO is
+    // issued, and kept when a rejected PO is raised again.
+    poNumber: z.string().nullable(),
     status: z.enum(PO_PI_STATUSES),
     poRejectionNote: z.string().nullable(),
     piRejectionNote: z.string().nullable(),

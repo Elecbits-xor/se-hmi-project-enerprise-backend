@@ -35,6 +35,7 @@ import type {
 export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
   id: row.id,
   orderNumber: row.orderNumber,
+  poNumber: row.poNumber,
   projectId: row.projectId,
   projectName: row.projectName,
   buyerOrg: { id: row.buyerOrgId, name: row.buyerOrgName },
