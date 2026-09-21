@@ -395,7 +395,7 @@ export const shipmentItems = pgTable(
  * second insert into a no-op. It is the `payment_events.dedupe_key` idea, scoped per shipment
  * because two carriers can hand out the same scan id.
  *
- * `occurred_at` (when it happened, per the carrier) is separate from `recorded_at` (when we
+ * `occurred_at` (when it happened, per the carrier) is separate from `created_at` (when we
  * learned of it): scans arrive late and out of order, and the tracking status must follow the
  * newest EVENT, not the newest insert.
  */
@@ -413,7 +413,13 @@ export const shipmentEvents = pgTable(
     location: text('location'),
 
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
-    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+    // When WE learned of it — the row's creation instant, and never written by hand. Named
+    // `created_at` like every other table rather than `created_at`: it is the conventional
+    // column, and the pairing that matters is stated by `occurred_at` beside it.
+    //
+    // Note it is `now()`, which in Postgres is TRANSACTION START, so every event written by one
+    // request shares it to the millisecond. Order a timeline by `occurred_at`, not by this.
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 
     // NULL for carrier and system events — the same idiom `inventory_item_events` uses to tell
     // a person's entry from an automatic one.
