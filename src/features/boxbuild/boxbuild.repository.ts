@@ -297,14 +297,19 @@ export const createBoxBuildRepository = (db: DbClient) => ({
         .limit(1);
       if (!original) return undefined;
 
-      const [agreement, sheet, review] = await Promise.all([
-        createPoPiRepository(tx).findActiveByProject(values.projectId),
-        createBoxBuildQuotesRepository(tx).findSheet(values.orgId, values.projectId),
-        createBoxBuildReviewsRepository(tx).findByVendorSection(
-          values.vendorOrgId,
-          values.sectionId,
-        ),
-      ]);
+      // One after another, not `Promise.all`: these run on the transaction's single connection,
+      // and `pg` deprecates issuing a query while another is still in flight on the same client.
+      const agreement = await createPoPiRepository(tx).findActiveByProject(
+        values.projectId,
+      );
+      const sheet = await createBoxBuildQuotesRepository(tx).findSheet(
+        values.orgId,
+        values.projectId,
+      );
+      const review = await createBoxBuildReviewsRepository(tx).findByVendorSection(
+        values.vendorOrgId,
+        values.sectionId,
+      );
       rules.assertNotLocked({
         hasActiveAgreement: agreement !== undefined,
         quoteAccepted: sheet?.acceptedOrgSelectionId != null,
