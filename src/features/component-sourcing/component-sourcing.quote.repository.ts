@@ -5,6 +5,7 @@ import {
   bomQuoteLines,
   bomQuoteOffers,
   bomQuoteOrgSelections,
+  components,
   organizations,
 } from '../../db/schema/index.js';
 import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
@@ -136,28 +137,53 @@ const syncAcceptedRecipients = async (tx: DbClient, projectId: string): Promise<
 
 export const createQuoteRepository = (db: DbClient) => ({
   /**
-   * What one vendor's ACCEPTED lines on a project come to — the figure a PO is raised against.
+   * Every BOM line one vendor won on a project, in BOM order — the ONE read behind a sourcing
+   * PO's currency, total and cost breakdown.
    *
-   * Component sourcing has no single accepted offer, so this is a sum over the lines whose
-   * acceptance points at that vendor's forward.
+   * Component sourcing has no single accepted offer, so a PO is raised against the lines whose
+   * acceptance points at that vendor's forward. This replaced an aggregate that returned a sum
+   * per currency: with the lines as the only source, the total and the breakdown are derived from
+   * the same rows and cannot disagree, where two queries sharing joins could only agree by being
+   * kept in step.
    *
-   * Returns one row PER CURRENCY, never a single total. Summing across currencies is meaningless,
-   * so the shape makes it impossible rather than leaving it to the caller to remember: an empty
-   * array means nothing is accepted, one row is the normal case, and more than one is a
-   * mixed-currency acceptance the caller must refuse (docs/23 §15, §17).
+   * Each line carries its own currency so the caller can REFUSE a mixed basket rather than sum
+   * across currencies into a meaningless number (docs/23 §15, §17).
+   *
+   * The part is resolved through the offer first and the BOM line second: a vendor-quoted offer
+   * did not carry a component until recently and still does not for the offers already stored.
+   * The customer's own MPN is the last resort, and is never null.
    */
-  findAcceptedTotalForVendor: async (
+  findAcceptedLinesForVendor: async (
     customerOrgId: string,
     projectId: string,
     vendorOrgId: string,
-  ): Promise<{ currency: string; total: string; lineCount: number }[]> => {
+  ): Promise<
+    {
+      mpn: string;
+      currency: string | null;
+      unitPrice: string;
+      quantity: number;
+      packaging: string | null;
+      lifecycleStatus: string | null;
+      rohsStatus: string | null;
+      reachStatus: string | null;
+    }[]
+  > => {
     const rows = await db.orm
       .select({
+        mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn})`,
         currency: bomQuoteOffers.currency,
-        // unit_price x the qty actually priced — the same basis the grid and the auto-forward
-        // use, so a PO total can never disagree with the cell the customer accepted.
-        amount: sql<string>`sum(${bomQuoteOffers.unitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}))`,
-        lineCount: count(),
+        unitPrice: bomQuoteOffers.unitPrice,
+        // The qty actually priced — the same basis the grid and the auto-forward use, so a PO
+        // can never disagree with the cell the customer accepted.
+        quantity: sql<number>`coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity})::int`,
+        // What the buyer is committing to beyond price. Packaging is the OFFER's — the same part
+        // ships on a reel from one source and cut tape from another. The statuses are the PART's,
+        // from the catalogue, so they are null for a line nothing ever resolved.
+        packaging: bomQuoteOffers.packaging,
+        lifecycleStatus: components.lifecycleStatus,
+        rohsStatus: components.rohsStatus,
+        reachStatus: components.reachStatus,
       })
       .from(bomLineItems)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
@@ -169,6 +195,13 @@ export const createQuoteRepository = (db: DbClient) => ({
         bomQuoteOffers,
         eq(bomQuoteOffers.id, bomQuoteOrgSelections.selectedOfferId),
       )
+      .leftJoin(
+        components,
+        eq(
+          components.id,
+          sql`coalesce(${bomQuoteOffers.componentId}, ${bomLineItems.componentId})`,
+        ),
+      )
       .where(
         and(
           eq(bomLineItems.projectId, projectId),
@@ -176,14 +209,17 @@ export const createQuoteRepository = (db: DbClient) => ({
           eq(bomQuoteOrgSelections.quotedByOrgId, vendorOrgId),
         ),
       )
-      // Grouped by currency so a mixed-currency acceptance is VISIBLE to the caller as more than
-      // one row, instead of being silently summed across currencies into a meaningless number.
-      .groupBy(bomQuoteOffers.currency);
+      .orderBy(asc(bomLineItems.position), asc(bomLineItems.id));
 
     return rows.map((r) => ({
-      currency: r.currency ?? '',
-      total: Number(r.amount).toFixed(2),
-      lineCount: r.lineCount,
+      mpn: r.mpn,
+      currency: r.currency,
+      unitPrice: r.unitPrice ?? '0',
+      quantity: r.quantity,
+      packaging: r.packaging,
+      lifecycleStatus: r.lifecycleStatus,
+      rohsStatus: r.rohsStatus,
+      reachStatus: r.reachStatus,
     }));
   },
 
