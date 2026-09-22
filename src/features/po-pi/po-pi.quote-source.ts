@@ -1,3 +1,4 @@
+import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
@@ -80,30 +81,85 @@ const RESOLVER_FACTORIES: {
     const repo = createCsQuoteRepository(db);
     return {
       forVendor: async (orgId, projectId, vendorOrgId) => {
-        const rows = await repo.findAcceptedTotalForVendor(orgId, projectId, vendorOrgId);
+        // ONE read: the lines this vendor won. The currency, the total and the breakdown are all
+        // derived from these rows, so none of them can disagree with another.
+        const lines = await repo.findAcceptedLinesForVendor(
+          orgId,
+          projectId,
+          vendorOrgId,
+        );
+        if (lines.length === 0) return null; // nothing accepted from this vendor
 
-        // Empty = nothing accepted. More than one row = a mixed-currency acceptance, refused
-        // rather than converted: a PO is a signed commitment, so an absent total the customer
-        // must resolve beats a confident one computed on the hardcoded FX rate (docs/23 §15).
+        // One vendor quotes a project in ONE currency (docs/23 §16), so a basket that mixes them
+        // is REFUSED rather than summed or converted. A PO is a signed commitment: a total added
+        // across currencies is a meaningless number, and a converted one bills on a rate nobody
+        // agreed to. Normalised first, so 'usd' and 'USD' are not mistaken for two currencies.
         //
-        // The mixed case should be unreachable — a vendor's offers on a project are held to one
-        // currency (docs/23 §16) — but enrichment writes offers WITHOUT passing that guard, so this stays
-        // as a backstop rather than an assertion.
-        if (rows.length !== 1) return null;
-        const [{ currency, total }] = rows;
+        // Should be unreachable — the vendor quote path holds a vendor to one currency — but
+        // enrichment writes distributor offers WITHOUT passing that guard, so it is enforced here
+        // rather than assumed.
+        const currencies = [
+          ...new Set(lines.map((l) => l.currency?.trim().toUpperCase() ?? null)),
+        ];
+        if (currencies.length > 1 || currencies[0] === null) {
+          throw createError(
+            409,
+            currencies.includes(null)
+              ? 'This vendor has an accepted line with no currency; a PO is raised in one'
+              : 'This vendor quoted the project in more than one currency; a PO is raised in one',
+            {
+              code: 'QUOTE_CURRENCY_MIXED',
+              details: { vendorOrgId, currencies },
+            },
+          );
+        }
+        const [currency] = currencies as [string];
+
+        // Summed in JavaScript now that there is no aggregate query, then rounded once to the
+        // cent. Float error at this scale is around 1e-15 and never survives `toFixed(2)`.
+        const total = Number(
+          lines.reduce((sum, l) => sum + l.quantity * Number(l.unitPrice), 0).toFixed(2),
+        );
+
+        // The accepted lines themselves, in BOM order. This used to be null on the reasoning
+        // that fabrication's cost parameters mean nothing for a per-line basket — true, but it
+        // left a PO for a sourcing project as a single number with nothing behind it, when a
+        // basket is the one kind whose breakdown is exactly its lines.
+        //
+        // The same five fields box build and assembly return, so those three kinds share one
+        // table: `quantity × unitCost` is the line's amount in all of them. (Fabrication still
+        // returns its keyed cost object — the client handles both.)
+        const costBreakdown = lines.map((l) => ({
+          unitType: 'component',
+          label: l.mpn,
+          quantity: l.quantity,
+          unitCost: Number(l.unitPrice),
+          amortization: false,
+          // Beyond the five shared fields, what a buyer checks before signing for a part: how it
+          // ships (the offer's packaging) and whether it can legally and sensibly be built into a
+          // product — lifecycle, RoHS and REACH, from the catalogue. Null where the line never
+          // resolved to a catalogue part. Only component sourcing carries these; the table the
+          // other kinds share is unaffected by extra columns a row happens to have.
+          packaging: l.packaging,
+          lifecycleStatus: l.lifecycleStatus,
+          rohsStatus: l.rohsStatus,
+          reachStatus: l.reachStatus,
+        }));
 
         return {
-          // No single offer: this vendor's quote is `lineCount` accepted lines summed.
+          // Always null here, by design. `offerId` identifies THE accepted offer, which only
+          // exists for the single-acceptance kinds: fabrication, assembly and box build each accept
+          // one offer row, so the quote IS that offer. Component sourcing accepts per BOM line —
+          // this vendor's quote is several offer rows, one per line it won — so there is no single
+          // id to return, and any one we picked would misrepresent the rest.
           offerId: null,
           vendorOrgId,
           currency,
           // Identical by design — component sourcing has no tax pass yet (checkout snapshots
           // taxRateBps 0), so reporting a distinct subtotal would be inventing one.
-          subtotalAmount: Number(total),
-          totalAmount: Number(total),
-          // Fabrication's fixed cost parameters (pcbCost / freight / margin) have no meaning
-          // for a per-line basket.
-          costBreakdown: null,
+          subtotalAmount: total,
+          totalAmount: total,
+          costBreakdown,
         };
       },
     };
