@@ -347,12 +347,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
     ],
     'submission:create': ['POST /api/v1/customer/orgs/:orgId/submissions'],
-    'uom:create': ['POST /api/v1/customer/orgs/:orgId/uoms'],
-    'uom:update': ['PATCH /api/v1/customer/orgs/:orgId/uoms/:code'],
-    'uom:view': [
-      'GET /api/v1/customer/orgs/:orgId/uoms',
-      'GET /api/v1/customer/orgs/:orgId/uoms/:code',
-    ],
     'upload:delete': ['DELETE /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'vendor-link:remove': ['POST /api/v1/customer/orgs/:orgId/vendors/:id/remove'],
@@ -576,12 +570,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'sourcing-quote:view': [
       'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
-    ],
-    'uom:create': ['POST /api/v1/vendor/orgs/:orgId/uoms'],
-    'uom:update': ['PATCH /api/v1/vendor/orgs/:orgId/uoms/:code'],
-    'uom:view': [
-      'GET /api/v1/vendor/orgs/:orgId/uoms',
-      'GET /api/v1/vendor/orgs/:orgId/uoms/:code',
     ],
     'upload:delete': ['DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/vendor/orgs/:orgId/uploads/:fileType'],

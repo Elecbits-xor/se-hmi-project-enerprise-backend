@@ -26,6 +26,9 @@ export const UNGATED_ROUTERS = [
   /^mpn\//,
   /\.platform\.routes\.ts$/,
   /^org-invites\/org-invites\.neutral\.routes\.ts$/,
+  // The UOM list is read by any signed-in user and a unit is requested by any member of the org,
+  // through either face — permissions are per face, and these routes have none (see the file).
+  /^uom\/uom\.neutral\.routes\.ts$/,
   /^payments\/payment\.webhook\.routes\.ts$/,
   // The permission APIs gate themselves: any member for the catalogue, requireOwner per route
   // for access editing — a permission key there would let access be granted to grant access.
