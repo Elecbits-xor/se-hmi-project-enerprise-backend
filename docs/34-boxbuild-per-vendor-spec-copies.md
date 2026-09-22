@@ -35,7 +35,7 @@ so it cannot even notice that an approval has gone out of date.
 
 If the customer has already **accepted** a quote, or a purchase order is in progress,
 section edits are already blocked (commit `59eada7`, see
-[`32-boxbuild-section-commercial-lock.md`](./32-boxbuild-section-commercial-lock.md)).
+[`32-boxbuild-changes.md`](./32-boxbuild-changes.md)).
 
 What is still open is everything **before** acceptance: approvals from other vendors that
 go stale, and quotes that were forwarded but not yet accepted.
