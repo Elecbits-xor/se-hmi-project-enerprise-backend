@@ -750,6 +750,13 @@
       "when": 1790055772020,
       "tag": "0105_add-note-to-plants-and-warehouses",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1790077153484,
+      "tag": "0106_add-challan-to-shipments",
+      "breakpoints": true
     }
   ]
 }

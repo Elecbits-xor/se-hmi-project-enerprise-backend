@@ -395,6 +395,9 @@ export const createOrdersService = (deps: {
       trackingNumber: input.action === 'dispatch' ? input.trackingNumber : undefined,
       trackingUrl: input.action === 'dispatch' ? (input.trackingUrl ?? null) : undefined,
       eWayBill: input.action === 'dispatch' ? (input.eWayBill ?? null) : undefined,
+      challanNumber:
+        input.action === 'dispatch' ? (input.challanNumber ?? null) : undefined,
+      challanDate: input.action === 'dispatch' ? (input.challanDate ?? null) : undefined,
       expectedDeliveryAt:
         input.action === 'dispatch' ? (input.expectedDeliveryAt ?? null) : undefined,
       receivedByName:
