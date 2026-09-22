@@ -6,7 +6,6 @@ import {
   type BoxBuildLineKind,
   type RoleName,
 } from '../../shared/constants/constants.js';
-import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   missingLineKinds,
@@ -68,10 +67,9 @@ const groupLinesByOffer = (
 export const createBoxBuildQuotesService = (deps: {
   repo: BoxBuildQuotesRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
-  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
   log: Logger;
 }) => {
-  const { repo, rfq, poPi, log } = deps;
+  const { repo, rfq, log } = deps;
 
   /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
    *  a project of any other kind is a 404 here, since the share alone does not make it one. */
@@ -397,6 +395,18 @@ export const createBoxBuildQuotesService = (deps: {
             );
           }
         },
+        // A quote sent against a spec the org has not re-confirmed is the failure this exists to
+        // prevent: the customer changed a section for this org, and its verdict still describes
+        // the old one. Re-reviewing the section is the way through, so the message says so.
+        assertReviewsCurrent: (staleVerdicts) => {
+          if (staleVerdicts > 0) {
+            throw createError(
+              409,
+              `The customer has changed ${staleVerdicts} section(s) since you reviewed them; review them again before forwarding a quote`,
+              { code: 'BOXBUILD_REVIEW_STALE', details: { stale: staleVerdicts } },
+            );
+          }
+        },
       },
     );
     if (!result) {
@@ -460,16 +470,6 @@ export const createBoxBuildQuotesService = (deps: {
   ): Promise<BoxBuildCustomerQuoteList> => {
     const project = await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);
 
-    // Checked before the accept's transaction, as assembly and fab do. A box build PO/PI cannot
-    // be raised yet, so today there is nothing for this check to race.
-    if (await poPi.findActiveByProject(project.id)) {
-      throw createError(
-        409,
-        'A PO/PI is in progress for this project; the accepted quote is locked',
-        { code: 'PO_PI_ACTIVE' },
-      );
-    }
-
     const result = await repo.setAcceptedSelection(
       {
         projectId: project.id,
@@ -477,6 +477,19 @@ export const createBoxBuildQuotesService = (deps: {
         selectionId: input.selectionId,
       },
       {
+        // Evaluated inside the accept's transaction, under the project's commercial lock — the
+        // lock issuing a PO takes too. Checked before the transaction instead (as assembly and
+        // fab still do), a PO landing in between would be missed and the accept would move away
+        // from the vendor it was just raised against.
+        assertNotLocked: (hasActiveAgreement) => {
+          if (hasActiveAgreement) {
+            throw createError(
+              409,
+              'A PO/PI is in progress for this project; the accepted quote is locked',
+              { code: 'PO_PI_ACTIVE' },
+            );
+          }
+        },
         assertAcceptable: ({ selectedOfferId }) => {
           if (!selectedOfferId) {
             throw createError(

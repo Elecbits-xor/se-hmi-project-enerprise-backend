@@ -105,7 +105,11 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       "counts), otherwise 400 with `details.missing`. Forwarding sets the org's RFQ status to " +
       '`submitted` and locks the offer against edits; withdrawing sets it back to `pending` and ' +
       'unlocks it. Once the customer has accepted the forward it can be neither switched nor ' +
-      "withdrawn. Returns the org's quote list, as GET does.",
+      "withdrawn. Forwarding is refused while any of the org's verdicts is out of date — the " +
+      'customer changed a section for this org since it last reviewed it — so it must review ' +
+      'those sections again first. Also withdrawn for the org, without this call, when the customer ' +
+      'answers one of its change requests: that quote was priced against the old spec. Returns the ' +
+      "org's quote list, as GET does.",
     security: [{ bearerAuth: [] }],
     request: {
       params: vendorProjectParams,
@@ -127,7 +131,8 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
         'Project not shared or not a box build, or offer not found on this project for this org (BOXBUILD_QUOTE_NOT_FOUND)',
       ),
       409: errorResponse(
-        "The customer has accepted the org's forward (BOXBUILD_QUOTE_ACCEPTED_LOCKED)",
+        "The customer has accepted the org's forward (BOXBUILD_QUOTE_ACCEPTED_LOCKED), or one or " +
+          'more of its verdicts are out of date (BOXBUILD_REVIEW_STALE, with details.stale)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -250,7 +255,8 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       'accept to it if another was accepted; `null` clears. Once accepted, the vendor can neither ' +
       'edit, switch nor withdraw that quote. The vendor RFQ status is not changed — it becomes ' +
       '`accepted` only when the PO/PI handshake completes. Locked while a PO/PI is in progress. ' +
-      'Returns the compare list, as GET does.',
+      "The spec of record is the accepted vendor's own: its copy of any section the customer " +
+      'changed for it, the original everywhere else. Returns the compare list, as GET does.',
     security: [{ bearerAuth: [] }],
     request: {
       params: vendorProjectParams,

@@ -14,9 +14,11 @@ import {
   boxbuildSectionListSchema,
   boxbuildSectionPayloadSchema,
   boxbuildSectionSchema,
+  boxbuildVendorSpecSaveResultSchema,
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
   submitRequirementsSchema,
+  vendorSpecSaveDocsSchema,
 } from './boxbuild.schema.js';
 
 const BASE = '/customer/orgs/{orgId}/boxbuild';
@@ -57,7 +59,8 @@ const BOM_SCOPE_NOTE =
   'array of electronics + electro-mechanical pairs (plus the HYBRID customer half): ' +
   'one set covers every board; the customer adds another set when a board has its ' +
   'own. Saving that section writes the pairs onto the project row in the same ' +
-  'transaction, which is why GET project also returns `bomSets`.';
+  'transaction, which is why GET project also returns `bomSets`. That mirror always holds the ' +
+  "ORIGINAL spec: a vendor's own copy of the section (see the vendor-specs paths) never writes it.";
 
 const FIRMWARE_OPT_IN_NOTE =
   '`firmware` is the one OPT-IN board section: it is owed only for the boards in the ' +
@@ -66,12 +69,28 @@ const FIRMWARE_OPT_IN_NOTE =
   'the Gerber uploaded on its pcbFabrication form, and saved with the PUT beside it.';
 
 const SECTION_LOCK_NOTE =
-  'After submission a section is locked (409, BOXBUILD_SECTION_LOCKED) — with one exception: a ' +
-  'section that a vendor reviewing the RFQ has asked changes on, or rejected, is reopened for ' +
-  'exactly that section. Which those are is `reopenedSections` on GET ' +
-  '/customer/orgs/{orgId}/boxbuild/projects/{projectId}/reviews. A section that was never saved ' +
-  'still cannot be created after submission, however many vendors are asking: the required set ' +
-  'was fixed and checked at submit time.';
+  'Before submission a section is edited here directly. Submitting FREEZES it as the original ' +
+  'spec every vendor was handed and quoted against: after that this path always refuses (409, ' +
+  'BOXBUILD_SECTION_FROZEN), whether or not a vendor has asked for changes. A change a vendor ' +
+  "asked for is instead saved as that vendor's OWN copy, one vendor at a time, at PATCH " +
+  `${BASE}/projects/{projectId}/sections/{section}/vendor-specs (or its per-board twin) — ` +
+  "so it never disturbs another vendor's approval or forwarded quote. Which sections each " +
+  `vendor is asking about is \`vendors[].reopenedSections\` on GET ${BASE}/projects/{projectId}/reviews.`;
+
+const VENDOR_SPEC_NOTE =
+  "Answers ONE vendor's request for changes: the body is the whole section as that vendor should " +
+  'now read it, saved as its own copy. The original spec is left untouched, and so is every other ' +
+  "vendor's spec, verdict and forwarded quote — none of them were priced against what changed. " +
+  'The copy starts one version above the original and rises by one on every save; the vendor ' +
+  'sees it, and its earlier verdict is then reported as out of date (`sectionChangedSinceReview`) ' +
+  'until it reviews the section again. Only a vendor whose verdict on the section is ' +
+  '`changes_requested` or `rejected` can be answered (400, BOXBUILD_VENDOR_NOT_ASKING). ' +
+  'If that vendor has forwarded a quote it is WITHDRAWN in the same transaction — it was priced ' +
+  'against the old spec — and only an owner may do that (409, BOXBUILD_FORWARD_LOCKED for a ' +
+  'member); `forwardWithdrawn` in the response says whether it happened. Refused once a quote is ' +
+  'accepted (409, BOXBUILD_QUOTE_ACCEPTED_LOCKED) or a PO/PI is live (409, PO_PI_ACTIVE), and ' +
+  'before submission (409, BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), when the section is edited ' +
+  'directly instead.';
 
 const SECTION_SCOPE_NOTE =
   'Three of the eight sections describe a BOARD ' +
@@ -116,7 +135,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'The project row, including the requirement state that lives on it rather than in ' +
       'any section: `firmwareBoardIndexes` (which boards carry firmware) and `bomSets` ' +
       '(the BOM pairs mirrored from the Component Sourcing save). Neither is reachable ' +
-      'through a path of its own, so a client rebuilding the form reads them from here.',
+      'through a path of its own, so a client rebuilding the form reads them from here. ' +
+      '`bomSets` is the ORIGINAL spec; a vendor-specific copy never changes it.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ ...orgParam, id: z.string().uuid() }),
@@ -239,8 +259,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Unknown section, or project not found'),
       409: errorResponse(
-        'Requirements are submitted and no vendor has asked for changes on this section ' +
-          '(BOXBUILD_SECTION_LOCKED)',
+        'Requirements are submitted, so the original spec is frozen (BOXBUILD_SECTION_FROZEN); ' +
+          "save the vendor's copy at the vendor-specs path instead",
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -278,8 +298,86 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Unknown section, or project not found'),
       409: errorResponse(
-        'Board not selected for firmware, or requirements are submitted and no vendor has ' +
-          'asked for changes on this section (BOXBUILD_SECTION_LOCKED)',
+        'Board not selected for firmware, or requirements are submitted so the original ' +
+          'spec is frozen (BOXBUILD_SECTION_FROZEN); save the vendor’s copy at the ' +
+          'vendor-specs path instead',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: `${BASE}/projects/{projectId}/sections/{section}/vendor-specs`,
+    tags: ['Box Build'],
+    summary: "Answer a vendor's change request on a project-level section",
+    description: `${SECTION_SCOPE_NOTE} ${VENDOR_SPEC_NOTE} ${BOM_SCOPE_NOTE}`,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        ...orgParam,
+        projectId: z.string().uuid(),
+        section: projectSectionParam,
+      }),
+      body: jsonBody(vendorSpecSaveDocsSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        "The vendor's copy, as saved",
+        boxbuildVendorSpecSaveResultSchema,
+      ),
+      400: errorResponse(
+        'Payload failed the section schema, a per-board section sent to this path, the vendor ' +
+          'has not asked for changes on this section (BOXBUILD_VENDOR_NOT_ASKING), or a file ' +
+          "reference names a document that is not this organization's (BOXBUILD_FILE_NOT_FOUND)",
+      ),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Unknown section, project not found, or section not saved yet'),
+      409: errorResponse(
+        'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), a quote is ' +
+          'accepted (BOXBUILD_QUOTE_ACCEPTED_LOCKED), a PO/PI is in progress (PO_PI_ACTIVE), or ' +
+          'the vendor has a forwarded quote and the caller is not an owner (BOXBUILD_FORWARD_LOCKED)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: `${BASE}/projects/{projectId}/boards/{boardIndex}/sections/{section}/vendor-specs`,
+    tags: ['Box Build'],
+    summary: "Answer a vendor's change request on a board section",
+    description: `${SECTION_SCOPE_NOTE} ${VENDOR_SPEC_NOTE} ${FIRMWARE_OPT_IN_NOTE}`,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        ...orgParam,
+        projectId: z.string().uuid(),
+        boardIndex: boardIndexParam,
+        section: boardSectionParam,
+      }),
+      body: jsonBody(vendorSpecSaveDocsSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        "The vendor's copy, as saved",
+        boxbuildVendorSpecSaveResultSchema,
+      ),
+      400: errorResponse(
+        'Payload failed the section schema, boardIndex out of range, a project-level section ' +
+          'sent here, the vendor has not asked for changes on this section ' +
+          '(BOXBUILD_VENDOR_NOT_ASKING), or a file reference names a document that is not this ' +
+          "organization's (BOXBUILD_FILE_NOT_FOUND)",
+      ),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Unknown section, project not found, or section not saved yet'),
+      409: errorResponse(
+        'Board not selected for firmware, requirements not submitted yet ' +
+          '(BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), a quote is accepted ' +
+          '(BOXBUILD_QUOTE_ACCEPTED_LOCKED), a PO/PI is in progress (PO_PI_ACTIVE), or the vendor ' +
+          'has a forwarded quote and the caller is not an owner (BOXBUILD_FORWARD_LOCKED)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -361,7 +459,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'recipient in the same transaction, so the project reaches its inbox with no further ' +
       'call — later than the other services, which seed it at project creation, because a ' +
       'box build project is a shell until its sections are filled. Sharing with additional ' +
-      "vendors is the customer's own POST /customer/orgs/{orgId}/rfq/projects/{projectId}/recipients.",
+      "vendors is the customer's own POST /customer/orgs/{orgId}/rfq/projects/{projectId}/recipients.\n\n" +
+      'Submitting also FREEZES the sections as the original spec: from here they can no longer be ' +
+      "saved directly, and a change a vendor asks for is saved as that vendor's own copy instead.",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ ...orgParam, projectId: z.string().uuid() }),

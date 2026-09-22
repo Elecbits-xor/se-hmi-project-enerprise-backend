@@ -5,7 +5,6 @@ import {
   type BoxBuildLineKind,
 } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
@@ -19,12 +18,12 @@ import type {
 import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
 
 /** Composition root: the quotes service with a request-scoped repository, the RFQ service that
- *  gates vendor access, the PO/PI lookup that freezes an accept, and the request logger. */
+ *  gates vendor access, and the request logger. The PO/PI check that freezes an accept lives in
+ *  the repository now, inside the accept's transaction. */
 const service = (req: Request) =>
   createBoxBuildQuotesService({
     repo: createBoxBuildQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    poPi: createPoPiRepository(req.db),
     log: req.log,
   });
 

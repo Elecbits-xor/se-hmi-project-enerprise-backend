@@ -729,6 +729,20 @@
       "when": 1790000711400,
       "tag": "0102_add-uom-master",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1790053438667,
+      "tag": "0103_add-boxbuild-section-vendor-specs-and-reviewed-version",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1790053455623,
+      "tag": "0104_backfill-boxbuild-reviewed-version",
+      "breakpoints": true
     }
   ]
 }

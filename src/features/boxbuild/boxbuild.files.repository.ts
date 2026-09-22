@@ -1,6 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { boxbuildSections, documentShares, documents } from '../../db/schema/index.js';
+import {
+  boxbuildSections,
+  boxbuildSectionVendorSpecs,
+  documentShares,
+  documents,
+} from '../../db/schema/index.js';
 
 /** The stored facts about a requirement file the vendor download needs. */
 export type BoxBuildRequirementFileRow = Pick<
@@ -19,9 +24,11 @@ export const createBoxBuildFilesRepository = (db: DbClient) => ({
    *   - the customer owns it, under its customer face;
    *   - the customer's own self-share places it on THIS project, which a section save writes
    *     for every file the section names;
-   *   - a saved section of this project still names it. A self-share outlives the edit that
-   *     removed the file from the form, and a file the customer took back out is not part of
-   *     what vendors are pricing.
+   *   - a saved section of this project, AS THIS VENDOR READS IT, still names it. That is the
+   *     vendor's own copy where the customer has answered one of its change requests and the
+   *     original otherwise, so a file only in another vendor's copy is not served to this one.
+   *     A self-share outlives the edit that removed the file from the form, and a file the
+   *     customer took back out is not part of what vendors are pricing.
    *
    * Undefined otherwise, without saying which condition failed — a vendor learns nothing
    * about files it was not meant to see.
@@ -30,6 +37,7 @@ export const createBoxBuildFilesRepository = (db: DbClient) => ({
     customerOrgId: string,
     projectId: string,
     documentId: string,
+    vendorOrgId: string,
   ): Promise<BoxBuildRequirementFileRow | undefined> => {
     const rows = await db.orm
       .select({
@@ -62,10 +70,13 @@ export const createBoxBuildFilesRepository = (db: DbClient) => ({
           // whose `documentId` is this one — the same rule `referencedDocumentIds` applies in TS.
           sql`exists (
             select 1 from ${boxbuildSections}
+              left join ${boxbuildSectionVendorSpecs}
+                on ${boxbuildSectionVendorSpecs.sectionId} = ${boxbuildSections.id}
+               and ${boxbuildSectionVendorSpecs.vendorOrgId} = ${vendorOrgId}
              where ${boxbuildSections.projectId} = ${projectId}
                and ${boxbuildSections.orgId} = ${customerOrgId}
                and jsonb_path_exists(
-                     ${boxbuildSections.data},
+                     coalesce(${boxbuildSectionVendorSpecs.data}, ${boxbuildSections.data}),
                      'lax $.** ? (@.documentId == $id)',
                      jsonb_build_object('id', ${documentId}::text)
                    )

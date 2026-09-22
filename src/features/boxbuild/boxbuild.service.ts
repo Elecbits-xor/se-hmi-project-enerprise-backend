@@ -11,15 +11,19 @@ import {
   type ComponentProcurementInput,
 } from './boxbuild-sections/index.js';
 import { referencedDocumentIds } from './boxbuild-sections/common.schema.js';
-import { toBoxBuildProject, toBoxBuildSection } from './boxbuild.dto.js';
+import {
+  toBoxBuildProject,
+  toBoxBuildSection,
+  toBoxBuildVendorSpecSaveResult,
+} from './boxbuild.dto.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
-import type { BoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
   BoxBuildProject,
   BoxBuildSection,
   BoxBuildSectionList,
+  BoxBuildVendorSpecSaveResult,
   CreateBoxBuildProjectInput,
 } from './boxbuild.schema.js';
 
@@ -34,6 +38,11 @@ const pathFor = (scope: BoxBuildSectionScope, section: string): string =>
   scope === 'board'
     ? `PATCH /projects/:projectId/boards/:boardIndex/sections/${section}`
     : `PATCH /projects/:projectId/sections/${section}`;
+
+/** Where a vendor's copy of a section of this scope is saved, quoted back in the 409 a frozen
+ *  section returns so the caller is told where the change now goes. */
+const vendorSpecPathFor = (scope: BoxBuildSectionScope, section: string): string =>
+  `${pathFor(scope, section)}/vendor-specs`;
 
 const addressKey = (address: SectionAddress): string =>
   `${address.section}#${address.boardIndex ?? 'project'}`;
@@ -65,11 +74,8 @@ const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
   return required;
 };
 
-export const createBoxBuildService = (deps: {
-  repo: BoxBuildRepository;
-  reviews: BoxBuildReviewsRepository;
-}) => {
-  const { repo, reviews } = deps;
+export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
+  const { repo } = deps;
 
   /**
    * The project every handler below starts from, loaded ONCE per request and passed down.
@@ -98,45 +104,6 @@ export const createBoxBuildService = (deps: {
         'Requirements have already been submitted for this project and can no longer be changed',
       );
     }
-  };
-
-  /**
-   * The gate for saving ONE section, which is looser than `assertOpen` above: a submitted
-   * project reopens a section — and only that section — once a vendor reviewing the RFQ has
-   * asked for changes on it or rejected it.
-   *
-   * This is the customer's half of the review loop. Without it the vendor's "please change the
-   * enclosure tolerance" would be an instruction the customer is forbidden from following, and
-   * the only way out would be to reopen the whole form — which would also let them quietly
-   * rewrite the twelve sections nobody asked about, under quotes already priced against them.
-   *
-   * Narrow on purpose in the other direction too: a section that was never saved cannot be
-   * created after submission, however many vendors are asking, because the required-section set
-   * was fixed and checked at submit time.
-   */
-  const assertSectionWritable = async (
-    project: BoxBuildProjectRow,
-    section: BoxBuildSectionKey,
-    boardIndex: number | null,
-  ): Promise<void> => {
-    if (project.phase !== 'REQUIREMENTS_SUBMITTED') return;
-
-    const existing = await repo.findSection(
-      project.orgId,
-      project.id,
-      section,
-      boardIndex,
-    );
-    if (existing) {
-      const askedBy = await reviews.findReopeningVendorIds(existing.id);
-      if (askedBy.length > 0) return;
-    }
-
-    throw createError(
-      409,
-      'Requirements have already been submitted. Only a section a vendor has asked you to change can still be edited',
-      { code: 'BOXBUILD_SECTION_LOCKED' },
-    );
   };
 
   /**
@@ -303,6 +270,29 @@ export const createBoxBuildService = (deps: {
     return toBoxBuildSection(row);
   };
 
+  /**
+   * Every file the payload names must be this org's own document, filed under its customer
+   * face. The save places each one on the project with a self-share, and that share is what lets
+   * the vendors quoting the project open it — so a reference to a file the customer does not own
+   * is refused here rather than shared onward. Returns the ids, for the share.
+   */
+  const assertOwnedDocuments = async (
+    orgId: string,
+    data: BoxBuildSectionPayload,
+  ): Promise<string[]> => {
+    const documentIds = referencedDocumentIds(data);
+    const owned = await repo.findOwnedDocumentIds(orgId, documentIds);
+    const missing = documentIds.filter((id) => !owned.has(id));
+    if (missing.length > 0) {
+      throw createError(
+        400,
+        `${missing.length} attached file(s) are not among this organization's documents`,
+        { code: 'BOXBUILD_FILE_NOT_FOUND', details: { missing } },
+      );
+    }
+    return documentIds;
+  };
+
   const saveSection = async (input: {
     orgId: string;
     projectId: string;
@@ -313,26 +303,22 @@ export const createBoxBuildService = (deps: {
   }): Promise<BoxBuildSection> => {
     const project = await loadProject(input.orgId, input.projectId);
 
-    // Resolved before the lock check, because the check needs the board to find the row.
     const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
-    await assertSectionWritable(project, input.section, boardIndex);
+
+    // Submitting freezes the ORIGINAL spec. Every vendor was handed the same one and quoted
+    // against it, so it must not move under any of them; what a vendor asks for after that is
+    // answered with a copy for that vendor alone, saved at the path named below.
+    if (project.phase === 'REQUIREMENTS_SUBMITTED') {
+      throw createError(
+        409,
+        `Requirements have been submitted and this section can no longer be edited directly. To answer a vendor's change request, save that vendor's copy at ${vendorSpecPathFor(sectionScope(input.section), input.section)}`,
+        { code: 'BOXBUILD_SECTION_FROZEN' },
+      );
+    }
 
     const data = parseSectionData(input.section, input.body);
 
-    // Every file the payload names must be this org's own document, filed under its
-    // customer face. The save places each one on the project with a self-share, and that
-    // share is what lets the vendors quoting the project open it — so a reference to a file
-    // the customer does not own is refused here rather than shared onward.
-    const documentIds = referencedDocumentIds(data);
-    const owned = await repo.findOwnedDocumentIds(input.orgId, documentIds);
-    const missing = documentIds.filter((id) => !owned.has(id));
-    if (missing.length > 0) {
-      throw createError(
-        400,
-        `${missing.length} attached file(s) are not among this organization's documents`,
-        { code: 'BOXBUILD_FILE_NOT_FOUND', details: { missing } },
-      );
-    }
+    const documentIds = await assertOwnedDocuments(input.orgId, data);
 
     const row = await repo.upsertSection({
       projectId: project.id,
@@ -355,6 +341,116 @@ export const createBoxBuildService = (deps: {
     });
 
     return toBoxBuildSection(row);
+  };
+
+  /**
+   * Answer ONE vendor's change request: save the customer's edit as that vendor's own copy of the
+   * section, leaving the original — and every other vendor's spec, verdict and quote — alone.
+   *
+   * The rules live here and are applied by the repository inside its transaction, under the
+   * project's commercial lock, so each is checked against committed state:
+   *
+   *  - Money outranks a request for changes. An accepted quote, or a live PO/PI, means a price
+   *    was agreed against a spec; `PO_PI_ACTIVE` wins when both apply, as it has no way out.
+   *  - Only a vendor that is asking (`changes_requested` / `rejected`) gets a copy — nobody's spec
+   *    changes unprompted.
+   *  - Saving pulls back that vendor's forwarded quote, since it was priced against the old spec,
+   *    and only an owner may do that: it discards work the vendor already sent. A member may
+   *    still edit freely until the vendor has forwarded.
+   */
+  const saveVendorSpec = async (input: {
+    orgId: string;
+    projectId: string;
+    section: BoxBuildSectionKey;
+    boardIndex: number | null;
+    vendorOrgId: string;
+    body: unknown;
+    membershipId: string;
+    callerIsOwner: boolean;
+  }): Promise<BoxBuildVendorSpecSaveResult> => {
+    const project = await loadProject(input.orgId, input.projectId);
+
+    if (project.phase !== 'REQUIREMENTS_SUBMITTED') {
+      throw createError(
+        409,
+        'Requirements have not been submitted yet. Until they are, edit the section directly',
+        { code: 'BOXBUILD_REQUIREMENTS_NOT_SUBMITTED' },
+      );
+    }
+
+    const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
+    const data = parseSectionData(input.section, input.body);
+    const documentIds = await assertOwnedDocuments(input.orgId, data);
+
+    const original = await repo.findSection(
+      input.orgId,
+      project.id,
+      input.section,
+      boardIndex,
+    );
+    if (!original) throw createError(404, 'Section not saved yet');
+
+    const saved = await repo.saveVendorSpecs(
+      {
+        projectId: project.id,
+        orgId: input.orgId,
+        sectionId: original.id,
+        vendorOrgId: input.vendorOrgId,
+        handledBy: handledByFrom(data.stageHandledBy),
+        data,
+        membershipId: input.membershipId,
+        documentIds,
+      },
+      {
+        assertNotLocked: ({ hasActiveAgreement, quoteAccepted }) => {
+          if (hasActiveAgreement) {
+            throw createError(
+              409,
+              'A PO/PI is in progress for this project; the requirements it was raised against can no longer be changed',
+              { code: 'PO_PI_ACTIVE' },
+            );
+          }
+          if (quoteAccepted) {
+            throw createError(
+              409,
+              'You have accepted a quote for this project; clear the acceptance before changing the requirements it was priced against',
+              { code: 'BOXBUILD_QUOTE_ACCEPTED_LOCKED' },
+            );
+          }
+        },
+        assertVendorAsking: (status) => {
+          if (status !== 'changes_requested' && status !== 'rejected') {
+            throw createError(
+              400,
+              'This vendor has not asked for changes to this section, so there is nothing to answer',
+              { code: 'BOXBUILD_VENDOR_NOT_ASKING' },
+            );
+          }
+        },
+        assertMayWithdraw: (hadLiveForward) => {
+          if (hadLiveForward && !input.callerIsOwner) {
+            throw createError(
+              409,
+              'This vendor has forwarded a quote against the current requirements. Changing them withdraws it, which only an owner can do',
+              { code: 'BOXBUILD_FORWARD_LOCKED' },
+            );
+          }
+        },
+      },
+    );
+    // The original was deleted between the read above and the transaction (firmware board
+    // deselected) — the same answer as never having been saved.
+    if (!saved) throw createError(404, 'Section not saved yet');
+
+    return toBoxBuildVendorSpecSaveResult(
+      {
+        projectId: project.id,
+        section: input.section,
+        boardIndex,
+        vendorOrgId: input.vendorOrgId,
+      },
+      saved,
+    );
   };
 
   /**
@@ -502,6 +598,7 @@ export const createBoxBuildService = (deps: {
     listSections,
     getSection,
     saveSection,
+    saveVendorSpec,
     listFirmwareBoards,
     replaceFirmwareBoards,
     submitRequirements,

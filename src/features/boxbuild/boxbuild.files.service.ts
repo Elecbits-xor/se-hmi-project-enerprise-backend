@@ -59,6 +59,7 @@ export const createBoxBuildFilesService = (deps: {
       customerOrgId,
       project.id,
       ctx.documentId,
+      ctx.vendorOrgId,
     );
     if (!file) {
       throw createError(404, 'File not found on this project', {

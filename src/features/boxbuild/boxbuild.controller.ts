@@ -3,21 +3,19 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
-import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
   CreateBoxBuildProjectInput,
   FirmwareBoardSelectionInput,
   SubmitRequirementsInput,
+  VendorSpecSaveInput,
 } from './boxbuild.schema.js';
 import { createBoxBuildService } from './boxbuild.service.js';
 
-/** Composition root. The reviews repository comes along because a section save has to know
- *  whether a vendor has reopened that section — the one write that outlives submission. */
+/** Composition root. Everything a save has to decide beyond the section itself — a vendor's
+ *  verdict, an accepted quote, a live PO/PI — is read by the repository inside its own
+ *  transaction, so the service needs only the box build repository. */
 const service = (req: Request) =>
-  createBoxBuildService({
-    repo: createBoxBuildRepository(req.db),
-    reviews: createBoxBuildReviewsRepository(req.db),
-  });
+  createBoxBuildService({ repo: createBoxBuildRepository(req.db) });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
 const orgIdOf = (req: Request): string => {
@@ -119,6 +117,14 @@ export const boxbuildController = {
     await saveSectionRequest(req, res, boardIndexOf(req));
   },
 
+  saveVendorSpec: async (req: Request, res: Response): Promise<void> => {
+    await saveVendorSpecRequest(req, res, null);
+  },
+
+  saveBoardVendorSpec: async (req: Request, res: Response): Promise<void> => {
+    await saveVendorSpecRequest(req, res, boardIndexOf(req));
+  },
+
   listFirmwareBoards: async (req: Request, res: Response): Promise<void> => {
     const orgId = orgIdOf(req);
     res.json(await service(req).listFirmwareBoards(orgId, projectIdOf(req)));
@@ -210,4 +216,44 @@ const saveSectionRequest = async (
   );
 
   res.json(section);
+};
+
+/**
+ * Shared body for the two vendor-copy handlers, split by board scope exactly as the plain save
+ * handlers are. `role` decides only whether the caller may pull back a forwarded quote, which is
+ * an owner's call; the service applies it under the lock.
+ */
+const saveVendorSpecRequest = async (
+  req: Request,
+  res: Response,
+  boardIndex: number | null,
+): Promise<void> => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+
+  const { vendorOrgId, data }: VendorSpecSaveInput = req.body;
+  const result = await service(req).saveVendorSpec({
+    orgId: req.membership.orgId,
+    projectId: projectIdOf(req),
+    section: sectionOf(req),
+    boardIndex,
+    vendorOrgId,
+    body: data,
+    membershipId: req.membership.membershipId,
+    callerIsOwner: req.membership.role === 'owner',
+  });
+
+  req.log.info(
+    {
+      orgId: req.membership.orgId,
+      projectId: result.projectId,
+      section: result.section,
+      boardIndex: result.boardIndex,
+      vendorOrgId: result.vendorOrgId,
+      version: result.version,
+      forwardWithdrawn: result.forwardWithdrawn,
+    },
+    'boxbuild vendor spec saved',
+  );
+
+  res.json(result);
 };

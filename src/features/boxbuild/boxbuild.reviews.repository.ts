@@ -4,6 +4,7 @@ import {
   boxbuildSectionChangeRequests,
   boxbuildSectionReviews,
   boxbuildSections,
+  boxbuildSectionVendorSpecs,
   organizations,
 } from '../../db/schema/index.js';
 import type {
@@ -51,12 +52,29 @@ const reviewSelection = {
   rejectionNote: boxbuildSectionReviews.rejectionNote,
   reviewedByMembershipId: boxbuildSectionReviews.reviewedByMembershipId,
   reviewedAt: boxbuildSectionReviews.reviewedAt,
+  reviewedVersion: boxbuildSectionReviews.reviewedVersion,
   createdAt: boxbuildSectionReviews.createdAt,
   updatedAt: boxbuildSectionReviews.updatedAt,
   section: boxbuildSections.section,
   boardIndex: boxbuildSections.boardIndex,
   sectionVersion: boxbuildSections.version,
 };
+
+/**
+ * The version of a section as ONE vendor reads it — its own copy's, else the original's — as a
+ * subquery. Written into the same statement as the verdict rather than read first and passed in,
+ * so a customer saving a copy between the read and the write cannot leave a verdict stamped with
+ * a version it was not given against.
+ */
+const effectiveVersionSql = (
+  vendorOrgId: string,
+  sectionId: string,
+) => sql<number>`coalesce(
+  (select ${boxbuildSectionVendorSpecs.version} from ${boxbuildSectionVendorSpecs}
+    where ${boxbuildSectionVendorSpecs.vendorOrgId} = ${vendorOrgId}
+      and ${boxbuildSectionVendorSpecs.sectionId} = ${sectionId}),
+  (select ${boxbuildSections.version} from ${boxbuildSections}
+    where ${boxbuildSections.id} = ${sectionId}))`;
 
 /**
  * Data access for the per-vendor requirement review: `boxbuild_section_reviews` and the
@@ -145,6 +163,36 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
   },
 
   /**
+   * How many of this vendor's verdicts on the project were given against a version of its spec
+   * that has since moved on. `IS DISTINCT FROM` rather than `<`, so a copy that later goes away
+   * cannot hide a change, and so a legacy NULL reads as stale rather than as current.
+   */
+  countStaleVerdicts: async (projectId: string, vendorOrgId: string): Promise<number> => {
+    const [row] = await db.orm
+      .select({ stale: sql<number>`count(*)::int` })
+      .from(boxbuildSectionReviews)
+      .innerJoin(
+        boxbuildSections,
+        eq(boxbuildSections.id, boxbuildSectionReviews.sectionId),
+      )
+      .leftJoin(
+        boxbuildSectionVendorSpecs,
+        and(
+          eq(boxbuildSectionVendorSpecs.sectionId, boxbuildSections.id),
+          eq(boxbuildSectionVendorSpecs.vendorOrgId, boxbuildSectionReviews.vendorOrgId),
+        ),
+      )
+      .where(
+        and(
+          eq(boxbuildSectionReviews.projectId, projectId),
+          eq(boxbuildSectionReviews.vendorOrgId, vendorOrgId),
+          sql`${boxbuildSectionReviews.reviewedVersion} is distinct from coalesce(${boxbuildSectionVendorSpecs.version}, ${boxbuildSections.version})`,
+        ),
+      );
+    return row?.stale ?? 0;
+  },
+
+  /**
    * Write one vendor's verdict on one section, creating the row if this is their first
    * action on it. `reviewed_at` moves with every write because every write here IS a
    * review decision — unlike `updated_at`, which a change-request edit also touches.
@@ -161,6 +209,7 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
         rejectionNote: values.rejectionNote,
         reviewedByMembershipId: values.membershipId,
         reviewedAt: new Date(),
+        reviewedVersion: effectiveVersionSql(values.vendorOrgId, values.sectionId),
       })
       .onConflictDoUpdate({
         target: [boxbuildSectionReviews.vendorOrgId, boxbuildSectionReviews.sectionId],
@@ -169,6 +218,7 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
           rejectionNote: values.rejectionNote,
           reviewedByMembershipId: values.membershipId,
           reviewedAt: new Date(),
+          reviewedVersion: effectiveVersionSql(values.vendorOrgId, values.sectionId),
           updatedAt: new Date(),
         },
       })
@@ -189,9 +239,21 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
     values: Omit<SaveReviewValues, 'sectionId'>,
   ): Promise<number> =>
     db.transaction(async (tx) => {
+      // Each section's version as THIS vendor reads it, so every row is stamped with the version
+      // it is being reviewed against — a copy's for a section the vendor has its own copy of.
       const sections = await tx.orm
-        .select({ id: boxbuildSections.id })
+        .select({
+          id: boxbuildSections.id,
+          version: sql<number>`coalesce(${boxbuildSectionVendorSpecs.version}, ${boxbuildSections.version})`,
+        })
         .from(boxbuildSections)
+        .leftJoin(
+          boxbuildSectionVendorSpecs,
+          and(
+            eq(boxbuildSectionVendorSpecs.sectionId, boxbuildSections.id),
+            eq(boxbuildSectionVendorSpecs.vendorOrgId, values.vendorOrgId),
+          ),
+        )
         .where(
           and(
             eq(boxbuildSections.projectId, values.projectId),
@@ -213,6 +275,7 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
             rejectionNote: values.rejectionNote,
             reviewedByMembershipId: values.membershipId,
             reviewedAt: now,
+            reviewedVersion: section.version,
           })),
         )
         .onConflictDoUpdate({
@@ -222,6 +285,8 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
             rejectionNote: values.rejectionNote,
             reviewedByMembershipId: values.membershipId,
             reviewedAt: now,
+            // Per row: a multi-row upsert carries each row's own version in `excluded`.
+            reviewedVersion: sql`excluded.reviewed_version`,
             updatedAt: now,
           },
         });
@@ -285,6 +350,7 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
           rejectionNote: values.rejectionNote,
           reviewedByMembershipId: values.membershipId,
           reviewedAt: now,
+          reviewedVersion: effectiveVersionSql(values.vendorOrgId, values.sectionId),
         })
         .onConflictDoUpdate({
           target: [boxbuildSectionReviews.vendorOrgId, boxbuildSectionReviews.sectionId],
@@ -293,6 +359,7 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
             rejectionNote: values.rejectionNote,
             reviewedByMembershipId: values.membershipId,
             reviewedAt: now,
+            reviewedVersion: effectiveVersionSql(values.vendorOrgId, values.sectionId),
             updatedAt: now,
           },
         })

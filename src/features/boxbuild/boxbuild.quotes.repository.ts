@@ -15,7 +15,12 @@ import {
   type QuoteCostLine,
 } from '../../db/schema/index.js';
 import type { BoxBuildLineKind } from '../../shared/constants/constants.js';
+import {
+  createPoPiRepository,
+  lockProjectCommercials,
+} from '../po-pi/po-pi.repository.js';
 import { setRecipientStatusTx } from '../rfq/rfq.repository.js';
+import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 
 /** An offer row with the quoting org's name and the author's name (via membership -> user).
  *  `memberName` is null when the author's membership is gone or their name is unset. */
@@ -110,12 +115,19 @@ export interface LockedForwardState {
 
 /**
  * The service's rules for a forward or withdraw, applied under the sheet's row lock:
- * `assertChangeable` decides whether the org's pick may move at all, and `assertForwardable`
- * whether the offer being forwarded is complete. Either may throw, which rolls the change back.
+ * `assertChangeable` decides whether the org's pick may move at all, `assertForwardable`
+ * whether the offer being forwarded is complete, and `assertReviewsCurrent` whether every verdict
+ * the org holds still stands against its spec. Any may throw, which rolls the change back.
+ *
+ * `assertReviewsCurrent` is counted HERE, under the sheet lock, rather than before the
+ * transaction: a customer saving the org's copy of a section takes that same lock, so a count made
+ * outside it could pass just before the copy lands and let a quote go out against a spec the org
+ * has not re-confirmed.
  */
 export interface ForwardRules {
   assertChangeable: (state: LockedForwardState) => void;
   assertForwardable: (savedLineKinds: BoxBuildLineKind[]) => void;
+  assertReviewsCurrent: (staleVerdicts: number) => void;
 }
 
 /** A forwarded offer as the customer's compare list reads it: the offer, the vendor org's
@@ -125,9 +137,12 @@ export type BoxBuildCustomerQuoteRow = BoxBuildQuoteOfferRow & {
   orgName: string;
 };
 
-/** The service's rule for an accept, applied under the sheet's row lock. It may throw, which
- *  rolls the accept back. */
+/** The service's rules for an accept, applied under the project's commercial lock and the sheet's
+ *  row lock. Either may throw, which rolls the accept back. `assertNotLocked` runs for a clear as
+ *  well as an accept — an agreement freezes both — while `assertAcceptable` runs only when a
+ *  selection is being accepted. */
 export interface AcceptRules {
+  assertNotLocked: (hasActiveAgreement: boolean) => void;
   assertAcceptable: (selection: { selectedOfferId: string | null }) => void;
 }
 
@@ -191,6 +206,74 @@ const lockOffer = async (
     accepted = sheet?.acceptedOrgSelectionId === selection.id;
   }
   return { offer, forwarded, accepted };
+};
+
+/** The service's rule for a customer withdrawing one vendor's forward, applied under the sheet's
+ *  row lock so a vendor cannot forward between the check and the withdraw. May throw, which rolls
+ *  the whole surrounding transaction back. */
+export interface WithdrawForwardRules {
+  assertMayWithdraw: (hadLiveForward: boolean) => void;
+}
+
+/**
+ * Withdraw ONE vendor org's forwarded offer on the customer's behalf and put its RFQ status back
+ * to `pending` — the effect of the vendor withdrawing it themselves. Returns whether there was a
+ * live forward to withdraw.
+ *
+ * Used when the customer changes a vendor's spec: a quote priced against the old spec must not
+ * stay on the table. Only that vendor's forward moves; every other vendor's quote was priced
+ * against a spec that did not change for them.
+ *
+ * Locks the quote SHEET first, the same lock a vendor's own forward or withdraw takes, so the two
+ * cannot interleave. Must run inside a transaction that already holds the project's commercial
+ * lock: that is what keeps a customer's accept out, and it is why this does not re-check for an
+ * accepted quote — the caller refused one before getting here.
+ */
+export const withdrawForwardTx = async (
+  tx: DbClient,
+  values: { projectId: string; customerOrgId: string; vendorOrgId: string },
+  rules: WithdrawForwardRules,
+): Promise<boolean> => {
+  const [sheet] = await tx.orm
+    .select({ id: boxbuildQuotes.id })
+    .from(boxbuildQuotes)
+    .where(
+      and(
+        eq(boxbuildQuotes.projectId, values.projectId),
+        eq(boxbuildQuotes.orgId, values.customerOrgId),
+      ),
+    )
+    .for('update');
+  // No sheet: nobody has ever offered on this project, so there is nothing to withdraw.
+  if (!sheet) {
+    rules.assertMayWithdraw(false);
+    return false;
+  }
+
+  const [selection] = await tx.orm
+    .select({
+      id: boxbuildQuoteOrgSelections.id,
+      selectedOfferId: boxbuildQuoteOrgSelections.selectedOfferId,
+    })
+    .from(boxbuildQuoteOrgSelections)
+    .where(
+      and(
+        eq(boxbuildQuoteOrgSelections.boxbuildQuoteId, sheet.id),
+        eq(boxbuildQuoteOrgSelections.quotedByOrgId, values.vendorOrgId),
+      ),
+    )
+    .limit(1);
+
+  const hadLiveForward = selection?.selectedOfferId != null;
+  rules.assertMayWithdraw(hadLiveForward);
+  if (!selection || !hadLiveForward) return false;
+
+  await tx.orm
+    .update(boxbuildQuoteOrgSelections)
+    .set({ selectedOfferId: null, updatedAt: new Date() })
+    .where(eq(boxbuildQuoteOrgSelections.id, selection.id));
+  await setRecipientStatusTx(tx, values.projectId, values.vendorOrgId, 'pending');
+  return true;
 };
 
 /** The total of every category saved on an offer — what its sheet totals derive from. */
@@ -552,6 +635,12 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
           .from(boxbuildQuoteLines)
           .where(eq(boxbuildQuoteLines.offerId, offer.id));
         rules.assertForwardable(saved.map((row) => row.lineKind));
+        rules.assertReviewsCurrent(
+          await createBoxBuildReviewsRepository(tx).countStaleVerdicts(
+            values.projectId,
+            values.quotedByOrgId,
+          ),
+        );
       }
 
       // `uq_boxbuild_quote_org_selection` keeps one pick per org, so switching the forward
@@ -676,9 +765,14 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
    * Accept one vendor org's forward — point the sheet's `accepted_org_selection_id` at it — or
    * clear the accept with null.
    *
-   * Locks the quote SHEET, the same lock a vendor's forward or withdraw takes first. A vendor
-   * therefore cannot withdraw between the check that the selection still carries an offer and
-   * the accept landing, and once the accept lands the vendor's own check sees it and refuses.
+   * Takes the project's commercial lock first — the one issuing a PO takes — so the check for a
+   * live PO/PI and the write below cannot be split by a PO landing between them; the active
+   * agreement is read under it, on this transaction. Then locks the quote SHEET, the same lock a
+   * vendor's forward or withdraw takes first. A vendor therefore cannot withdraw between the check
+   * that the selection still carries an offer and the accept landing, and once the accept lands
+   * the vendor's own check sees it and refuses. Always commercial lock then sheet, and the vendor's
+   * forward takes only the sheet, so the two paths cannot deadlock.
+   *
    * The RFQ status is left alone: a vendor becomes `accepted` only when the PO→PI handshake
    * completes, not when the customer picks its quote.
    *
@@ -690,6 +784,8 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
     rules: AcceptRules,
   ): Promise<{ previousSelectionId: string | null } | undefined> =>
     db.transaction(async (tx) => {
+      await lockProjectCommercials(tx, values.projectId);
+
       const [sheet] = await tx.orm
         .select({
           id: boxbuildQuotes.id,
@@ -706,6 +802,13 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
       if (!sheet) {
         return values.selectionId === null ? { previousSelectionId: null } : undefined;
       }
+
+      // No sheet means no accepted quote, and so no PO — which is why this can sit after the
+      // early return rather than before it.
+      rules.assertNotLocked(
+        (await createPoPiRepository(tx).findActiveByProject(values.projectId)) !==
+          undefined,
+      );
 
       if (values.selectionId !== null) {
         const [selection] = await tx.orm

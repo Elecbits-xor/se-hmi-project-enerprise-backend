@@ -5,7 +5,9 @@ import {
   type BoxBuildSectionReviewStatus,
 } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
+import { toBoxBuildSection } from './boxbuild.dto.js';
 import type {
+  BoxBuildEffectiveSectionRow,
   BoxBuildProjectRow,
   BoxBuildRepository,
   BoxBuildSectionRow,
@@ -15,6 +17,7 @@ import {
   toBoxBuildReviewSummary,
   toBoxBuildSectionReview,
   toBoxBuildSectionUnderReview,
+  toBoxBuildVendorSpecView,
 } from './boxbuild.reviews.dto.js';
 import type {
   BoxBuildChangeRequestRow,
@@ -58,10 +61,12 @@ const groupRequestsByReview = (
  * independently. So a verdict is a row per (vendor, section) — never a column on the section —
  * and the section payload is never copied per vendor.
  *
- * That last part is the deliberate decision. One authoritative requirement set with per-vendor
- * verdicts over it means a customer edit reaches every vendor at once, and "vendor A asked me
- * to change this" cannot leave vendor B quoting a spec that no longer exists. Copying the
- * sections per vendor would give each of them a private, silently diverging spec.
+ * That last part is the deliberate decision, refined once a spec can change after submission. The
+ * original is frozen, and a vendor gets its OWN copy only when the customer answers that vendor's
+ * change request. So "vendor A asked me to change this" cannot leave vendor B quoting a spec that
+ * moved under it: B keeps reading the original, and its verdict keeps standing. Every verdict is
+ * stamped with the version of the spec it was given against, so a verdict the spec has since
+ * outrun is visible rather than silently stale.
  *
  * The vendor side addresses sections by `sectionId` rather than by `(section, boardIndex)`:
  * a reviewer works from the list it just fetched, so it has the ids, and the alternative would
@@ -153,7 +158,7 @@ export const createBoxBuildReviewsService = (deps: {
   /** Attach this vendor's verdicts to a project's sections, filling `pending_review` in for
    *  the ones it has not acted on. Shared by both portals' read paths. */
   const attachReviews = async (
-    sections: BoxBuildSectionRow[],
+    sections: BoxBuildEffectiveSectionRow[],
     reviewRows: BoxBuildSectionReviewRow[],
   ): Promise<Map<string, BoxBuildSectionReview>> => {
     const requests = groupRequestsByReview(
@@ -165,7 +170,11 @@ export const createBoxBuildReviewsService = (deps: {
         const review = bySection.get(section.id);
         return [
           section.id,
-          toBoxBuildSectionReview(review, review ? (requests.get(review.id) ?? []) : []),
+          toBoxBuildSectionReview(
+            review,
+            review ? (requests.get(review.id) ?? []) : [],
+            section.version,
+          ),
         ];
       }),
     );
@@ -184,7 +193,9 @@ export const createBoxBuildReviewsService = (deps: {
   ): Promise<BoxBuildVendorReview> => {
     const { customerOrgId } = await resolveVendorProject(ctx);
     const [sections, reviewRows] = await Promise.all([
-      repo.listSections(customerOrgId, ctx.projectId),
+      // This vendor's own view of the spec: its copy where the customer has answered one of its
+      // change requests, the original everywhere else.
+      repo.listEffectiveSections(customerOrgId, ctx.projectId, ctx.vendorOrgId),
       reviews.listByVendor(ctx.projectId, ctx.vendorOrgId),
     ]);
 
@@ -231,12 +242,18 @@ export const createBoxBuildReviewsService = (deps: {
         section: section.section,
         boardIndex: section.boardIndex,
         status,
+        reviewedVersion: review.reviewedVersion,
       },
       'boxbuild section review status set',
     );
 
     const requests = await reviews.listChangeRequests([review.id]);
-    return toBoxBuildSectionReview(review, requests);
+    // Just stamped with the effective version, so it is current by construction.
+    return toBoxBuildSectionReview(
+      review,
+      requests,
+      review.reviewedVersion ?? section.version,
+    );
   };
 
   /**
@@ -325,11 +342,16 @@ export const createBoxBuildReviewsService = (deps: {
         projectId: ctx.projectId,
         section: section.section,
         boardIndex: section.boardIndex,
+        reviewedVersion: review.reviewedVersion,
       },
       'boxbuild section changes requested',
     );
 
-    return toBoxBuildSectionReview(review, await reviews.listChangeRequests([review.id]));
+    return toBoxBuildSectionReview(
+      review,
+      await reviews.listChangeRequests([review.id]),
+      review.reviewedVersion ?? section.version,
+    );
   };
 
   /** Reword one of this vendor's asks, settle it (`approved` / `rejected`), or both. */
@@ -421,15 +443,25 @@ export const createBoxBuildReviewsService = (deps: {
     const project = await repo.findById(orgId, projectId);
     if (!project) throw createError(404, 'Project not found');
 
-    const [sections, reviewRows, recipients] = await Promise.all([
+    const [sections, reviewRows, recipients, copies] = await Promise.all([
       repo.listSections(orgId, projectId),
       reviews.listByProject(orgId, projectId),
       rfq.listRecipients(orgId, projectId),
+      repo.listVendorCopiesByProject(orgId, projectId),
     ]);
 
     const requests = groupRequestsByReview(
       await reviews.listChangeRequests(reviewRows.map((row) => row.id)),
     );
+    const copyByVendorSection = new Map(
+      copies.map((copy) => [`${copy.vendorOrgId}:${copy.sectionId}`, copy]),
+    );
+
+    type SectionAddress = BoxBuildProjectReviews['reopenedSections'][number];
+    const addressOf = (section: BoxBuildSectionRow): SectionAddress => ({
+      section: section.section as SectionAddress['section'],
+      boardIndex: section.boardIndex,
+    });
 
     const vendors = recipients.recipients.map((recipient) => {
       const own = reviewRows.filter((row) => row.vendorOrgId === recipient.vendorOrg.id);
@@ -437,17 +469,33 @@ export const createBoxBuildReviewsService = (deps: {
 
       const items = sections.map((section) => {
         const review = bySection.get(section.id);
+        // The spec THIS vendor reads: its own copy if the customer has answered a change request
+        // for it, otherwise the original — and the verdict is judged against that same version.
+        const spec = toBoxBuildVendorSpecView(
+          section,
+          copyByVendorSection.get(`${recipient.vendorOrg.id}:${section.id}`),
+        );
         return {
           sectionId: section.id,
-          section:
-            section.section as BoxBuildProjectReviews['reopenedSections'][number]['section'],
-          boardIndex: section.boardIndex,
+          ...addressOf(section),
+          spec,
           review: toBoxBuildSectionReview(
             review,
             review ? (requests.get(review.id) ?? []) : [],
+            spec.version,
           ),
         };
       });
+
+      const asking = new Set(
+        items
+          .filter(
+            (item) =>
+              item.review.status === 'changes_requested' ||
+              item.review.status === 'rejected',
+          )
+          .map((item) => item.sectionId),
+      );
 
       return {
         vendorOrgId: recipient.vendorOrg.id,
@@ -455,10 +503,14 @@ export const createBoxBuildReviewsService = (deps: {
         recipientStatus: recipient.status,
         summary: toBoxBuildReviewSummary(items.map((item) => item.review)),
         sections: items,
+        reopenedSections: sections
+          .filter((section) => asking.has(section.id))
+          .map(addressOf),
       };
     });
 
-    // A section is editable again when ANY vendor has asked for changes on it or rejected it.
+    // Kept for one release: the union across vendors, which is what this field meant before each
+    // vendor carried its own list.
     const reopened = new Set(
       reviewRows
         .filter((row) => row.status === 'changes_requested' || row.status === 'rejected')
@@ -467,14 +519,11 @@ export const createBoxBuildReviewsService = (deps: {
 
     return {
       projectId,
+      sections: sections.map(toBoxBuildSection),
       vendors,
       reopenedSections: sections
         .filter((section) => reopened.has(section.id))
-        .map((section) => ({
-          section:
-            section.section as BoxBuildProjectReviews['reopenedSections'][number]['section'],
-          boardIndex: section.boardIndex,
-        })),
+        .map(addressOf),
     };
   };
 

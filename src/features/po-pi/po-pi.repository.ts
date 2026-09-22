@@ -146,6 +146,32 @@ const allocatePoNumber = async (
   return `${row.prefix}${series}/${String(row.value).padStart(PO_NUMBER_PAD, '0')}`;
 };
 
+/**
+ * Serialise the writes that commit a project commercially — accepting a quote and issuing a PO —
+ * so each checks and writes against the other's COMMITTED state. Without it, an accept can pass
+ * its "no PO yet" check a moment before a PO lands and then move the accept away from the vendor
+ * that PO was raised against.
+ *
+ * An advisory lock rather than a row lock because the two writers share no row: the accept writes
+ * the kind's quote sheet, the PO writes `po_pi_agreements`. Keyed on the project, so it is the same
+ * lock for every project kind. Transaction-scoped — released at commit, which is what guarantees
+ * the second writer sees the first one's write. Must run inside a transaction.
+ */
+export const lockProjectCommercials = async (
+  tx: DbClient,
+  projectId: string,
+): Promise<void> => {
+  await tx.orm.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`${projectId}:commercial`}))`,
+  );
+};
+
+/** The service's preconditions for issuing a PO, run under `lockProjectCommercials`. May throw,
+ *  which rolls the issue back. */
+export interface IssuePoRules {
+  assertIssuable: () => Promise<void>;
+}
+
 export const createPoPiRepository = (db: DbClient) => ({
   /** The agreement for a (project, vendor) pair, if any. */
   findByProjectVendor: async (
@@ -269,22 +295,33 @@ export const createPoPiRepository = (db: DbClient) => ({
   /**
    * Issue a PO: insert `po_issued`, or RESET an existing terminal row for the pair (a prior
    * reject/cancel) back to `po_issued` — clearing every responder/PI field and stamping a fresh
-   * `po_issued_at`, so the prior attempt isn't mistaken for the new one. The service guarantees no
-   * other active agreement exists before calling this.
+   * `po_issued_at`, so the prior attempt isn't mistaken for the new one.
+   *
+   * The service's preconditions — the vendor still holds the accepted quote, and no agreement for
+   * the pair is live — run under `lockProjectCommercials`, not before it. The upsert below has no
+   * status condition, so it would reset a LIVE agreement just as readily as a terminal one; the
+   * preconditions are only safe against a concurrent accept or a second PO if nothing can land
+   * between them and the write.
    */
-  issuePo: async (input: {
-    projectId: string;
-    customerOrgId: string;
-    vendorOrgId: string;
-    membershipId: string;
-    // Buyer snapshot frozen at PO-issue.
-    billingSnapshot: unknown;
-    shippingSnapshot: unknown;
-    placeOfSupply: string | null;
-    buyerTaxId: string | null;
-    buyerTaxIdType: string | null;
-  }): Promise<PoPiAgreementRow> =>
+  issuePo: async (
+    input: {
+      projectId: string;
+      customerOrgId: string;
+      vendorOrgId: string;
+      membershipId: string;
+      // Buyer snapshot frozen at PO-issue.
+      billingSnapshot: unknown;
+      shippingSnapshot: unknown;
+      placeOfSupply: string | null;
+      buyerTaxId: string | null;
+      buyerTaxIdType: string | null;
+    },
+    rules: IssuePoRules,
+  ): Promise<PoPiAgreementRow> =>
     db.transaction(async (tx) => {
+      await lockProjectCommercials(tx, input.projectId);
+      await rules.assertIssuable();
+
       const now = new Date();
       const buyer = {
         billingSnapshot: input.billingSnapshot,
