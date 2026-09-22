@@ -60,7 +60,9 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner of the organization'),
       404: errorResponse('Project not found'),
-      409: errorResponse('No accepted quote, or a PO/PI is already active'),
+      409: errorResponse(
+        'No accepted quote, a PO/PI is already active, or QUOTE_CURRENCY_MIXED — the vendor quoted in more than one currency',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -81,6 +83,9 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Project not found'),
+      409: errorResponse(
+        'QUOTE_CURRENCY_MIXED — a component-sourcing vendor quoted this project in more than one currency',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -138,6 +143,9 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('The project is no longer shared with your organization'),
       404: errorResponse('No PO/PI for this project / not shared with this vendor'),
+      409: errorResponse(
+        'QUOTE_CURRENCY_MIXED — a component-sourcing vendor quoted this project in more than one currency',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
