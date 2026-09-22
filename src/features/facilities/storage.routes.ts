@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { storageController } from './storage.controller.js';
@@ -54,96 +55,135 @@ storageRoutes.use(authenticate, loadMembership);
 
 storageRoutes.post(
   '/zones',
+  checkPermission(PERMISSIONS.FACILITY_ZONE.CREATE),
   validateBody(createZoneSchema),
   storageController.createZone,
 );
 
 storageRoutes.get(
   '/zones',
+  checkPermission(PERMISSIONS.FACILITY_ZONE.VIEW),
   validateQuery(listZonesQuerySchema),
   storageController.listZones,
 );
 
-storageRoutes.get('/zones/:id', storageController.getZone);
+storageRoutes.get(
+  '/zones/:id',
+  checkPermission(PERMISSIONS.FACILITY_ZONE.VIEW),
+  storageController.getZone,
+);
 
 storageRoutes.patch(
   '/zones/:id',
+  checkPermission(PERMISSIONS.FACILITY_ZONE.UPDATE),
   validateBody(updateZoneSchema),
   storageController.updateZone,
 );
 
 storageRoutes.post(
   '/aisles',
+  checkPermission(PERMISSIONS.FACILITY_AISLE.CREATE),
   validateBody(createAisleSchema),
   storageController.createAisle,
 );
 
 storageRoutes.get(
   '/aisles',
+  checkPermission(PERMISSIONS.FACILITY_AISLE.VIEW),
   validateQuery(listAislesQuerySchema),
   storageController.listAisles,
 );
 
-storageRoutes.get('/aisles/:id', storageController.getAisle);
+storageRoutes.get(
+  '/aisles/:id',
+  checkPermission(PERMISSIONS.FACILITY_AISLE.VIEW),
+  storageController.getAisle,
+);
 
 storageRoutes.patch(
   '/aisles/:id',
+  checkPermission(PERMISSIONS.FACILITY_AISLE.UPDATE),
   validateBody(updateAisleSchema),
   storageController.updateAisle,
 );
 
 storageRoutes.post(
   '/racks',
+  checkPermission(PERMISSIONS.FACILITY_RACK.CREATE),
   validateBody(createRackSchema),
   storageController.createRack,
 );
 
 storageRoutes.get(
   '/racks',
+  checkPermission(PERMISSIONS.FACILITY_RACK.VIEW),
   validateQuery(listRacksQuerySchema),
   storageController.listRacks,
 );
 
-storageRoutes.get('/racks/:id', storageController.getRack);
+storageRoutes.get(
+  '/racks/:id',
+  checkPermission(PERMISSIONS.FACILITY_RACK.VIEW),
+  storageController.getRack,
+);
 
 storageRoutes.patch(
   '/racks/:id',
+  checkPermission(PERMISSIONS.FACILITY_RACK.UPDATE),
   validateBody(updateRackSchema),
   storageController.updateRack,
 );
 
 storageRoutes.post(
   '/shelves',
+  checkPermission(PERMISSIONS.FACILITY_SHELVE.CREATE),
   validateBody(createShelfSchema),
   storageController.createShelf,
 );
 
 storageRoutes.get(
   '/shelves',
+  checkPermission(PERMISSIONS.FACILITY_SHELVE.VIEW),
   validateQuery(listShelvesQuerySchema),
   storageController.listShelves,
 );
 
-storageRoutes.get('/shelves/:id', storageController.getShelf);
+storageRoutes.get(
+  '/shelves/:id',
+  checkPermission(PERMISSIONS.FACILITY_SHELVE.VIEW),
+  storageController.getShelf,
+);
 
 storageRoutes.patch(
   '/shelves/:id',
+  checkPermission(PERMISSIONS.FACILITY_SHELVE.UPDATE),
   validateBody(updateShelfSchema),
   storageController.updateShelf,
 );
 
-storageRoutes.post('/bins', validateBody(createBinSchema), storageController.createBin);
+storageRoutes.post(
+  '/bins',
+  checkPermission(PERMISSIONS.FACILITY_BIN.CREATE),
+  validateBody(createBinSchema),
+  storageController.createBin,
+);
 
 storageRoutes.get(
   '/bins',
+  checkPermission(PERMISSIONS.FACILITY_BIN.VIEW),
   validateQuery(listBinsQuerySchema),
   storageController.listBins,
 );
 
-storageRoutes.get('/bins/:id', storageController.getBin);
+storageRoutes.get(
+  '/bins/:id',
+  checkPermission(PERMISSIONS.FACILITY_BIN.VIEW),
+  storageController.getBin,
+);
 
 storageRoutes.patch(
   '/bins/:id',
+  checkPermission(PERMISSIONS.FACILITY_BIN.UPDATE),
   validateBody(updateBinSchema),
   storageController.updateBin,
 );

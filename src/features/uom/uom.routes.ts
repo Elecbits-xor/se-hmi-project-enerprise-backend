@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { uomController } from './uom.controller.js';
@@ -32,10 +33,25 @@ export const uomRoutes = Router({ mergeParams: true });
 
 uomRoutes.use(authenticate, loadMembership);
 
-uomRoutes.post('/', validateBody(createUomSchema), uomController.create);
+uomRoutes.post(
+  '/',
+  checkPermission(PERMISSIONS.UOM.CREATE),
+  validateBody(createUomSchema),
+  uomController.create,
+);
 
-uomRoutes.get('/', validateQuery(listUomsQuerySchema), uomController.list);
+uomRoutes.get(
+  '/',
+  checkPermission(PERMISSIONS.UOM.VIEW),
+  validateQuery(listUomsQuerySchema),
+  uomController.list,
+);
 
-uomRoutes.get('/:code', uomController.get);
+uomRoutes.get('/:code', checkPermission(PERMISSIONS.UOM.VIEW), uomController.get);
 
-uomRoutes.patch('/:code', validateBody(updateUomSchema), uomController.update);
+uomRoutes.patch(
+  '/:code',
+  checkPermission(PERMISSIONS.UOM.UPDATE),
+  validateBody(updateUomSchema),
+  uomController.update,
+);

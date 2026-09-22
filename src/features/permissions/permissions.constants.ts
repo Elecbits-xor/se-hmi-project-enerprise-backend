@@ -60,6 +60,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'bom-file:update': ['PATCH /api/v1/customer/orgs/:orgId/bom-files/:id'],
     'bom-file:view': ['GET /api/v1/customer/orgs/:orgId/bom-files/:id'],
     'boxbuild-project:create': ['POST /api/v1/customer/orgs/:orgId/boxbuild/projects'],
+    'boxbuild-project:vendor-specs': [
+      'PATCH /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/boards/:boardIndex/sections/:section/vendor-specs',
+      'PATCH /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/sections/:section/vendor-specs',
+    ],
     'boxbuild-project:view': ['GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:id'],
     'boxbuild-quote:accept': [
       'PUT /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection',
@@ -83,6 +87,13 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'boxbuild-review:view': [
       'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/reviews',
+    ],
+    'capa:close': ['POST /api/v1/customer/orgs/:orgId/capas/:id/close'],
+    'capa:create': ['POST /api/v1/customer/orgs/:orgId/capas'],
+    'capa:update': ['PATCH /api/v1/customer/orgs/:orgId/capas/:id'],
+    'capa:view': [
+      'GET /api/v1/customer/orgs/:orgId/capas',
+      'GET /api/v1/customer/orgs/:orgId/capas/:id',
     ],
     'chat:send': ['POST /api/v1/customer/orgs/:orgId/projects/:projectId/chat/messages'],
     'chat:view': [
@@ -108,6 +119,52 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PUT /api/v1/customer/orgs/:orgId/fab/projects/:projectId/quotes/selection',
     ],
     'fab-quote:view': ['GET /api/v1/customer/orgs/:orgId/fab/projects/:projectId/quotes'],
+    'facility-aisle:create': ['POST /api/v1/customer/orgs/:orgId/storage/aisles'],
+    'facility-aisle:update': ['PATCH /api/v1/customer/orgs/:orgId/storage/aisles/:id'],
+    'facility-aisle:view': [
+      'GET /api/v1/customer/orgs/:orgId/storage/aisles',
+      'GET /api/v1/customer/orgs/:orgId/storage/aisles/:id',
+    ],
+    'facility-bin:create': ['POST /api/v1/customer/orgs/:orgId/storage/bins'],
+    'facility-bin:update': ['PATCH /api/v1/customer/orgs/:orgId/storage/bins/:id'],
+    'facility-bin:view': [
+      'GET /api/v1/customer/orgs/:orgId/storage/bins',
+      'GET /api/v1/customer/orgs/:orgId/storage/bins/:id',
+    ],
+    'facility-plant:create': ['POST /api/v1/customer/orgs/:orgId/facilities/plants'],
+    'facility-plant:update': ['PATCH /api/v1/customer/orgs/:orgId/facilities/plants/:id'],
+    'facility-plant:view': [
+      'GET /api/v1/customer/orgs/:orgId/facilities/plants',
+      'GET /api/v1/customer/orgs/:orgId/facilities/plants/:id',
+    ],
+    'facility-rack:create': ['POST /api/v1/customer/orgs/:orgId/storage/racks'],
+    'facility-rack:update': ['PATCH /api/v1/customer/orgs/:orgId/storage/racks/:id'],
+    'facility-rack:view': [
+      'GET /api/v1/customer/orgs/:orgId/storage/racks',
+      'GET /api/v1/customer/orgs/:orgId/storage/racks/:id',
+    ],
+    'facility-shelve:create': ['POST /api/v1/customer/orgs/:orgId/storage/shelves'],
+    'facility-shelve:update': ['PATCH /api/v1/customer/orgs/:orgId/storage/shelves/:id'],
+    'facility-shelve:view': [
+      'GET /api/v1/customer/orgs/:orgId/storage/shelves',
+      'GET /api/v1/customer/orgs/:orgId/storage/shelves/:id',
+    ],
+    'facility-warehouse:create': [
+      'POST /api/v1/customer/orgs/:orgId/facilities/warehouses',
+    ],
+    'facility-warehouse:update': [
+      'PATCH /api/v1/customer/orgs/:orgId/facilities/warehouses/:id',
+    ],
+    'facility-warehouse:view': [
+      'GET /api/v1/customer/orgs/:orgId/facilities/warehouses',
+      'GET /api/v1/customer/orgs/:orgId/facilities/warehouses/:id',
+    ],
+    'facility-zone:create': ['POST /api/v1/customer/orgs/:orgId/storage/zones'],
+    'facility-zone:update': ['PATCH /api/v1/customer/orgs/:orgId/storage/zones/:id'],
+    'facility-zone:view': [
+      'GET /api/v1/customer/orgs/:orgId/storage/zones',
+      'GET /api/v1/customer/orgs/:orgId/storage/zones/:id',
+    ],
     'fx-rate:view': ['GET /api/v1/fx/rates'],
     'gerber-file:view': ['GET /api/v1/customer/orgs/:orgId/gerber-files/:id'],
     'grn:cancel': ['POST /api/v1/customer/orgs/:orgId/grns/:id/cancel'],
@@ -154,7 +211,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'inward-discrepancy:view': [
       'GET /api/v1/customer/orgs/:orgId/inwards/:id/discrepancies',
     ],
-    'inward:create': ['POST /api/v1/customer/orgs/:orgId/inwards'],
+    'inward:create': [
+      'POST /api/v1/customer/orgs/:orgId/inwards',
+      'POST /api/v1/customer/orgs/:orgId/inwards/from-order/:orderId',
+    ],
     'inward:gate-entry': ['PATCH /api/v1/customer/orgs/:orgId/inwards/:id/gate-entry'],
     'inward:update': [
       'PATCH /api/v1/customer/orgs/:orgId/inwards/:id/lines/:lineId',
@@ -205,7 +265,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'iqc-task:request-reinspection': [
       'POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/request-reinspection',
     ],
-    'iqc-task:start': ['POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/start'],
+    'iqc-task:start': [
+      'PATCH /api/v1/customer/orgs/:orgId/iqc/tasks/:id/sample',
+      'POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/start',
+    ],
     'iqc-task:submit': ['POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/submit'],
     'iqc-task:view': [
       'GET /api/v1/customer/orgs/:orgId/iqc/tasks',
@@ -222,6 +285,16 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'member:update': ['PATCH /api/v1/customer/orgs/:orgId/members/:membershipId'],
     'member:view': ['GET /api/v1/customer/orgs/:orgId/members'],
     'mpn:lookup': ['POST /api/v1/mpn/lookup'],
+    'ncr-from-iqc:create': ['POST /api/v1/customer/orgs/:orgId/ncrs/from-iqc/:iqcTaskId'],
+    'ncr-summary:view': ['GET /api/v1/customer/orgs/:orgId/ncrs/summary'],
+    'ncr:close': ['POST /api/v1/customer/orgs/:orgId/ncrs/:id/close'],
+    'ncr:create': ['POST /api/v1/customer/orgs/:orgId/ncrs'],
+    'ncr:disposition': ['POST /api/v1/customer/orgs/:orgId/ncrs/:id/disposition'],
+    'ncr:update': ['PATCH /api/v1/customer/orgs/:orgId/ncrs/:id'],
+    'ncr:view': [
+      'GET /api/v1/customer/orgs/:orgId/ncrs',
+      'GET /api/v1/customer/orgs/:orgId/ncrs/:id',
+    ],
     'order:view': [
       'GET /api/v1/customer/orgs/:orgId/orders',
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId',
@@ -274,6 +347,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
     ],
     'submission:create': ['POST /api/v1/customer/orgs/:orgId/submissions'],
+    'uom:create': ['POST /api/v1/customer/orgs/:orgId/uoms'],
+    'uom:update': ['PATCH /api/v1/customer/orgs/:orgId/uoms/:code'],
+    'uom:view': [
+      'GET /api/v1/customer/orgs/:orgId/uoms',
+      'GET /api/v1/customer/orgs/:orgId/uoms/:code',
+    ],
     'upload:delete': ['DELETE /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'vendor-link:remove': ['POST /api/v1/customer/orgs/:orgId/vendors/:id/remove'],
@@ -373,6 +452,52 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PUT /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes/:offerId',
     ],
     'fab-quote:view': ['GET /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes'],
+    'facility-aisle:create': ['POST /api/v1/vendor/orgs/:orgId/storage/aisles'],
+    'facility-aisle:update': ['PATCH /api/v1/vendor/orgs/:orgId/storage/aisles/:id'],
+    'facility-aisle:view': [
+      'GET /api/v1/vendor/orgs/:orgId/storage/aisles',
+      'GET /api/v1/vendor/orgs/:orgId/storage/aisles/:id',
+    ],
+    'facility-bin:create': ['POST /api/v1/vendor/orgs/:orgId/storage/bins'],
+    'facility-bin:update': ['PATCH /api/v1/vendor/orgs/:orgId/storage/bins/:id'],
+    'facility-bin:view': [
+      'GET /api/v1/vendor/orgs/:orgId/storage/bins',
+      'GET /api/v1/vendor/orgs/:orgId/storage/bins/:id',
+    ],
+    'facility-plant:create': ['POST /api/v1/vendor/orgs/:orgId/facilities/plants'],
+    'facility-plant:update': ['PATCH /api/v1/vendor/orgs/:orgId/facilities/plants/:id'],
+    'facility-plant:view': [
+      'GET /api/v1/vendor/orgs/:orgId/facilities/plants',
+      'GET /api/v1/vendor/orgs/:orgId/facilities/plants/:id',
+    ],
+    'facility-rack:create': ['POST /api/v1/vendor/orgs/:orgId/storage/racks'],
+    'facility-rack:update': ['PATCH /api/v1/vendor/orgs/:orgId/storage/racks/:id'],
+    'facility-rack:view': [
+      'GET /api/v1/vendor/orgs/:orgId/storage/racks',
+      'GET /api/v1/vendor/orgs/:orgId/storage/racks/:id',
+    ],
+    'facility-shelve:create': ['POST /api/v1/vendor/orgs/:orgId/storage/shelves'],
+    'facility-shelve:update': ['PATCH /api/v1/vendor/orgs/:orgId/storage/shelves/:id'],
+    'facility-shelve:view': [
+      'GET /api/v1/vendor/orgs/:orgId/storage/shelves',
+      'GET /api/v1/vendor/orgs/:orgId/storage/shelves/:id',
+    ],
+    'facility-warehouse:create': [
+      'POST /api/v1/vendor/orgs/:orgId/facilities/warehouses',
+    ],
+    'facility-warehouse:update': [
+      'PATCH /api/v1/vendor/orgs/:orgId/facilities/warehouses/:id',
+    ],
+    'facility-warehouse:view': [
+      'GET /api/v1/vendor/orgs/:orgId/facilities/warehouses',
+      'GET /api/v1/vendor/orgs/:orgId/facilities/warehouses/:id',
+    ],
+    'facility-zone:create': ['POST /api/v1/vendor/orgs/:orgId/storage/zones'],
+    'facility-zone:update': ['PATCH /api/v1/vendor/orgs/:orgId/storage/zones/:id'],
+    'facility-zone:view': [
+      'GET /api/v1/vendor/orgs/:orgId/storage/zones',
+      'GET /api/v1/vendor/orgs/:orgId/storage/zones/:id',
+    ],
     'fx-rate:view': ['GET /api/v1/fx/rates'],
     'incoming-invite:accept': [
       'POST /api/v1/vendor/orgs/:orgId/incoming-invites/:id/finalize',
@@ -451,6 +576,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'sourcing-quote:view': [
       'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
+    ],
+    'uom:create': ['POST /api/v1/vendor/orgs/:orgId/uoms'],
+    'uom:update': ['PATCH /api/v1/vendor/orgs/:orgId/uoms/:code'],
+    'uom:view': [
+      'GET /api/v1/vendor/orgs/:orgId/uoms',
+      'GET /api/v1/vendor/orgs/:orgId/uoms/:code',
     ],
     'upload:delete': ['DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/vendor/orgs/:orgId/uploads/:fileType'],

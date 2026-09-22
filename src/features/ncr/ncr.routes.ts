@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { ncrController } from './ncr.controller.js';
@@ -29,15 +30,43 @@ export const ncrRoutes = Router({ mergeParams: true });
 
 ncrRoutes.use(authenticate, loadMembership);
 
-ncrRoutes.get('/', validateQuery(listNcrsQuerySchema), ncrController.listNcrs);
-ncrRoutes.get('/summary', ncrController.getNcrSummary);
-ncrRoutes.post('/', validateBody(createNcrSchema), ncrController.createNcr);
-ncrRoutes.post('/from-iqc/:iqcTaskId', ncrController.createNcrFromIqc);
-ncrRoutes.get('/:id', ncrController.getNcr);
-ncrRoutes.patch('/:id', validateBody(updateNcrSchema), ncrController.updateNcr);
+ncrRoutes.get(
+  '/',
+  checkPermission(PERMISSIONS.NCR.VIEW),
+  validateQuery(listNcrsQuerySchema),
+  ncrController.listNcrs,
+);
+ncrRoutes.get(
+  '/summary',
+  checkPermission(PERMISSIONS.NCR_SUMMARY.VIEW),
+  ncrController.getNcrSummary,
+);
+ncrRoutes.post(
+  '/',
+  checkPermission(PERMISSIONS.NCR.CREATE),
+  validateBody(createNcrSchema),
+  ncrController.createNcr,
+);
+ncrRoutes.post(
+  '/from-iqc/:iqcTaskId',
+  checkPermission(PERMISSIONS.NCR_FROM_IQC.CREATE),
+  ncrController.createNcrFromIqc,
+);
+ncrRoutes.get('/:id', checkPermission(PERMISSIONS.NCR.VIEW), ncrController.getNcr);
+ncrRoutes.patch(
+  '/:id',
+  checkPermission(PERMISSIONS.NCR.UPDATE),
+  validateBody(updateNcrSchema),
+  ncrController.updateNcr,
+);
 ncrRoutes.post(
   '/:id/disposition',
+  checkPermission(PERMISSIONS.NCR.DISPOSITION),
   validateBody(approveDispositionSchema),
   ncrController.approveDisposition,
 );
-ncrRoutes.post('/:id/close', ncrController.closeNcr);
+ncrRoutes.post(
+  '/:id/close',
+  checkPermission(PERMISSIONS.NCR.CLOSE),
+  ncrController.closeNcr,
+);

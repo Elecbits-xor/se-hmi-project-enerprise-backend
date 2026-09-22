@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { facilitiesController } from './facilities.controller.js';
@@ -42,40 +43,54 @@ facilitiesRoutes.use(authenticate, loadMembership);
 
 facilitiesRoutes.post(
   '/plants',
+  checkPermission(PERMISSIONS.FACILITY_PLANT.CREATE),
   validateBody(createPlantSchema),
   facilitiesController.createPlant,
 );
 
 facilitiesRoutes.get(
   '/plants',
+  checkPermission(PERMISSIONS.FACILITY_PLANT.VIEW),
   validateQuery(listPlantsQuerySchema),
   facilitiesController.listPlants,
 );
 
-facilitiesRoutes.get('/plants/:id', facilitiesController.getPlant);
+facilitiesRoutes.get(
+  '/plants/:id',
+  checkPermission(PERMISSIONS.FACILITY_PLANT.VIEW),
+  facilitiesController.getPlant,
+);
 
 facilitiesRoutes.patch(
   '/plants/:id',
+  checkPermission(PERMISSIONS.FACILITY_PLANT.UPDATE),
   validateBody(updatePlantSchema),
   facilitiesController.updatePlant,
 );
 
 facilitiesRoutes.post(
   '/warehouses',
+  checkPermission(PERMISSIONS.FACILITY_WAREHOUSE.CREATE),
   validateBody(createWarehouseSchema),
   facilitiesController.createWarehouse,
 );
 
 facilitiesRoutes.get(
   '/warehouses',
+  checkPermission(PERMISSIONS.FACILITY_WAREHOUSE.VIEW),
   validateQuery(listWarehousesQuerySchema),
   facilitiesController.listWarehouses,
 );
 
-facilitiesRoutes.get('/warehouses/:id', facilitiesController.getWarehouse);
+facilitiesRoutes.get(
+  '/warehouses/:id',
+  checkPermission(PERMISSIONS.FACILITY_WAREHOUSE.VIEW),
+  facilitiesController.getWarehouse,
+);
 
 facilitiesRoutes.patch(
   '/warehouses/:id',
+  checkPermission(PERMISSIONS.FACILITY_WAREHOUSE.UPDATE),
   validateBody(updateWarehouseSchema),
   facilitiesController.updateWarehouse,
 );
