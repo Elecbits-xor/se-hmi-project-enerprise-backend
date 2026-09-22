@@ -12,7 +12,6 @@ import type {
 } from './orders.schema.js';
 import { createOrdersService } from './orders.service.js';
 import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
-import { createInwardRepository } from '../inward/inward.repository.js';
 
 /**
  * HTTP layer for the order reads, on BOTH portals (org-scoped, authenticated). The route chain has
@@ -27,7 +26,6 @@ const ordersService = (req: Request) =>
   createOrdersService({
     repo: createOrdersRepository(req.db),
     shipmentRepo: createOrdersShipmentRepository(req.db),
-    inwardRepo: createInwardRepository(req.db),
   });
 
 /**

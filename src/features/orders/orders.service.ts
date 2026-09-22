@@ -30,8 +30,6 @@ import {
   type UpdateShipmentTrackingInput,
 } from './orders.schema.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
-import type { InwardRepository } from '../inward/inward.repository.js';
-import { UNITS_OF_MEASURE } from '../../shared/constants/constants.js';
 import { toStoredAddress } from './orders.util.js';
 
 /**
@@ -70,9 +68,8 @@ const MANUAL_EVENT_DEFAULT_DESCRIPTION: Record<
 export const createOrdersService = (deps: {
   repo: OrdersRepository;
   shipmentRepo: OrdersShipmentRepository;
-  inwardRepo?: InwardRepository;
 }) => {
-  const { repo, shipmentRepo, inwardRepo } = deps;
+  const { repo, shipmentRepo } = deps;
 
   /**
    * A page of the caller's orders, newest first.
@@ -416,60 +413,6 @@ export const createOrdersService = (deps: {
               ? input.returnedAt
               : undefined) ?? undefined,
     });
-
-    if (input.action === 'dispatch' && inwardRepo) {
-      try {
-        const existingInward = await inwardRepo.findByShipmentId(
-          existing.buyerOrgId,
-          shipmentId,
-        );
-        if (!existingInward) {
-          const shipmentItemsList = await repo.listShipmentItems(shipmentId);
-          const sellerOrg = await inwardRepo.findOrg(existing.sellerOrgId);
-
-          await inwardRepo.create(
-            {
-              orgId: existing.buyerOrgId,
-              vendorOrgId: existing.sellerOrgId,
-              vendorName: sellerOrg?.name ?? existing.sellerOrgName ?? 'Vendor',
-              orderId,
-              shipmentId,
-              projectId: existing.projectId,
-              poNumber: existing.orderNumber ?? null,
-              expectedDeliveryAt: input.expectedDeliveryAt
-                ? new Date(input.expectedDeliveryAt)
-                : existing.expectedDeliveryAt
-                  ? new Date(existing.expectedDeliveryAt)
-                  : null,
-              expectedCartonCount: Array.isArray(existing.packages)
-                ? existing.packages.length
-                : null,
-              source: 'dispatch',
-              kind: 'purchase',
-              createdByMembershipId: null,
-            },
-            shipmentItemsList.map((item) => ({
-              shipmentId,
-              shipmentItemId: item.id,
-              orderId,
-              orderItemId: item.orderItemId,
-              mpn: item.shippedMpn || item.name || null,
-              manufacturer: item.manufacturer || null,
-              description: item.name || null,
-              expectedQty: item.quantity,
-              unit: (item.unit &&
-              (UNITS_OF_MEASURE as readonly string[]).includes(item.unit)
-                ? item.unit
-                : 'pcs') as any,
-              materialKind: 'component',
-              createdByMembershipId: null,
-            })),
-          );
-        }
-      } catch (autoInwardErr) {
-        console.warn('[Dispatch Auto-Inward Creation Warning]:', autoInwardErr);
-      }
-    }
 
     return getShipment(scope, orderId, shipmentId);
   };
