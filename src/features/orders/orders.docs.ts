@@ -385,7 +385,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '| `action` | From | To | Body |\n' +
       '| --- | --- | --- | --- |\n' +
       '| `ready` | `draft` | `ready_to_dispatch` | `packages`, unless already set by an edit |\n' +
-      '| `dispatch` | `ready_to_dispatch` | `dispatched` | `carrier`, `trackingNumber`, optional `trackingUrl` / `eWayBill` / `expectedDeliveryAt` |\n' +
+      '| `dispatch` | `ready_to_dispatch` | `dispatched` | `carrier`, `trackingNumber`, optional `trackingUrl` / `eWayBill` / `challanNumber` / `challanDate` / `expectedDeliveryAt` |\n' +
       '| `deliver` | `dispatched` | `delivered` | optional `deliveredAt`, `receivedByName` |\n' +
       '| `return` | `dispatched` | `returned` | `reason` |\n' +
       '| `cancel` | `draft` · `ready_to_dispatch` | `cancelled` | `reason` |\n\n' +
@@ -424,7 +424,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
       'number nobody has agreed would block real shipments. But when you do send `eWayBill`, both ' +
       '`number` and `validUntil` are required — every generated bill carries a validity, and the ' +
-      'pair is stored as a unit.',
+      'pair is stored as a unit.\n\n' +
+      '**The delivery challan is optional too.** `challanNumber` and `challanDate` are the ' +
+      "vendor's DC, and each may be sent without the other. They are copied onto the buyer's " +
+      'expected receipt, so the gate checks the paper against them instead of typing them in.',
     security: [{ bearerAuth: [] }],
     request: {
       params: shipmentParam,

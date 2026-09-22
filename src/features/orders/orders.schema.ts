@@ -396,6 +396,8 @@ export const shipmentDetailSchema = shipmentSummarySchema
     eWayBill: z
       .object({ number: z.string(), validUntil: z.string().datetime().nullable() })
       .nullable(),
+    challanNumber: z.string().nullable(),
+    challanDate: z.string().datetime().nullable(),
     packages: z
       .object({
         count: z.number().int().nullable(),
@@ -804,6 +806,10 @@ export const transitionShipmentSchema = z
       trackingNumber: z.string().trim().min(1).max(64),
       trackingUrl: trackingUrlSchema.nullish(),
       eWayBill: eWayBillInputSchema.nullish(),
+      // The vendor's delivery challan. Optional, and each half on its own: a challan number with
+      // no date is still worth carrying to the gate.
+      challanNumber: z.string().trim().min(1).max(100).nullish(),
+      challanDate: inboundTimestamp.nullish(),
       dispatchedAt: inboundTimestamp.nullish(),
       expectedDeliveryAt: inboundTimestamp.nullish(),
     }),

@@ -128,9 +128,11 @@ export type NewInwardLine = Pick<
  *
  * The mirror image of `NewInward` above: this path knows the consignment, the order and the
  * sender because it is reading them off the shipment being dispatched, and it knows nothing a
- * person would type (challan, remarks). `createdByMembershipId` is absent because
- * `inwards_dispatch_has_no_author` requires it to be null — a null author is what MEANS "the
- * system did this", and letting the caller pass the dispatching member's id would erase the
+ * person at the gate would type (remarks). The challan is not an exception: it is the VENDOR's
+ * paper, recorded by the vendor at dispatch, so it arrives with the shipment like the PO number.
+ *
+ * `createdByMembershipId` is absent because `inwards_dispatch_has_no_author` requires it to be
+ * null — a null author is what MEANS "the system did this", and letting the caller pass the dispatching member's id would erase the
  * distinction between a receipt that appeared and one somebody typed.
  */
 export type NewDispatchInward = Pick<
@@ -141,6 +143,8 @@ export type NewDispatchInward = Pick<
   | 'shipmentId'
   | 'orderId'
   | 'poNumber'
+  | 'challanNumber'
+  | 'challanDate'
   | 'expectedDeliveryAt'
   | 'expectedCartonCount'
 >;
@@ -163,10 +167,14 @@ export type NewDispatchInwardLine = Pick<
   | 'mpn'
   | 'manufacturer'
   | 'description'
+  | 'rohsStatus'
   | 'materialKind'
   | 'unit'
   | 'expectedQty'
 >;
+
+/** What the catalogue knows about a shipped MPN, for the receipt line it lands on. */
+export type CatalogueMatch = { id: string; rohsStatus: string | null };
 
 /** How many digits a generated receipt number is padded to — INW-000001. Six carries an org
  *  to a million receipts before the width changes, and a fixed width is what makes the
@@ -863,7 +871,8 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /**
-   * Catalogue ids for the given MPNs, keyed by the MPN exactly as it was passed in.
+   * Catalogue matches for the given MPNs — the id, and the RoHS status the receipt line carries
+   * forward — keyed by the MPN exactly as it was passed in.
    *
    * `components.mpn_key` is the normalized form and carries the unique, so the lookup matches on
    * that while the returned map is keyed on the caller's own string — the caller holds the
@@ -872,19 +881,30 @@ export const createInwardRepository = (db: DbClient) => ({
    *
    * A missing part is simply absent from the map. Receiving must never block on the catalogue.
    */
-  findComponentIdsByMpn: async (mpns: string[]): Promise<Map<string, string>> => {
+  findComponentsByMpn: async (mpns: string[]): Promise<Map<string, CatalogueMatch>> => {
     const wanted = new Map(mpns.map((mpn) => [normalizeMpn(mpn), mpn]));
     if (wanted.size === 0) return new Map();
 
     const rows = await db.orm
-      .select({ id: components.id, mpnKey: components.mpnKey })
+      .select({
+        id: components.id,
+        mpnKey: components.mpnKey,
+        rohsStatus: components.rohsStatus,
+      })
       .from(components)
       .where(inArray(components.mpnKey, [...wanted.keys()]));
 
     return new Map(
       rows.flatMap((row) => {
         const original = wanted.get(row.mpnKey);
-        return original ? [[original, row.id] as [string, string]] : [];
+        return original
+          ? [
+              [original, { id: row.id, rohsStatus: row.rohsStatus }] as [
+                string,
+                CatalogueMatch,
+              ],
+            ]
+          : [];
       }),
     );
   },

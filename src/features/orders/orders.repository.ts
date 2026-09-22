@@ -192,6 +192,8 @@ export type ShipmentDetailRow = {
   shipToSnapshot: unknown;
   eWayBillNumber: string | null;
   eWayBillValidUntil: Date | null;
+  challanNumber: string | null;
+  challanDate: Date | null;
   packages: unknown;
   readyAt: Date | null;
   expectedDeliveryAt: Date | null;
@@ -699,6 +701,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         shipToSnapshot: shipments.shipToSnapshot,
         eWayBillNumber: shipments.eWayBillNumber,
         eWayBillValidUntil: shipments.eWayBillValidUntil,
+        challanNumber: shipments.challanNumber,
+        challanDate: shipments.challanDate,
         packages: shipments.packages,
         readyAt: shipments.readyAt,
         expectedDeliveryAt: shipments.expectedDeliveryAt,
