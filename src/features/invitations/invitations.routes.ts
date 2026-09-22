@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { loadMembership, requireOwner } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { invitationsController } from './invitations.controller.js';
 import {
@@ -18,7 +18,7 @@ import {
  *   POST /:id/revoke                    -> 200 Invitation   (revoke a pending one)
  */
 export const invitationOwnerRoutes = Router({ mergeParams: true });
-invitationOwnerRoutes.use(authenticate, loadMembership, requireRole('owner'));
+invitationOwnerRoutes.use(authenticate, loadMembership, requireOwner);
 invitationOwnerRoutes.post(
   '/',
   validateBody(createInvitationSchema),

@@ -88,7 +88,7 @@ type InviterContext = {
 type InviteeContext = { userId: string; email: string };
 
 /** An owner acting for the org a member routed an invite to. `inviteeRole` here is the
- *  caller's OWN face (see `faceFor`), not its inverse. No role field: `requireRole('owner')`
+ *  caller's OWN face (see `faceFor`), not its inverse. No role field: `requireOwner`
  *  on the route has already proved it, so carrying it would only invite a second check that
  *  could disagree with the first. */
 type OwnerContext = {

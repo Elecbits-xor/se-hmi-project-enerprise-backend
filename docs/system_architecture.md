@@ -105,6 +105,8 @@ holds state. That's what lets ECS scale horizontally.
 
 **Authorization (the permission resolver).** Every protected route runs the same resolver, in this order:
 
+> **Superseded.** The resolver order below (super_admin, overrides, `full_access`, role default) describes a design that never shipped. Permissions are `resource:action` keys filed in a group hierarchy with dependencies, granted per membership through groups and inline grants; roles are free-text labels and only `owner` carries meaning. See `docs/permissions/permission-approach-architecture.md` (model) and `docs/permissions/route-permission-map.md` (which key gates which route). The live gate is `checkPermission(key)` in `src/middleware/authorize.ts`, behind `PERMISSIONS_MODE`. Kept for history.
+
 ```
 1. Elecbits platform member (org.is_platform_owner && portal='platform')  → ALLOW (any org)
 2. role == 'super_admin'                                                  → ALLOW (own org)

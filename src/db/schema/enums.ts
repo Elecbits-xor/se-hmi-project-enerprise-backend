@@ -20,6 +20,7 @@ import {
   LINE_TYPES,
   MATERIAL_KINDS,
   NUMBER_SEQUENCE_KINDS,
+  ORG_CODE_SEQUENCE_KINDS,
   OFFER_FLAGS,
   ORG_INVITE_ROLES,
   ORG_INVITE_STATUSES,
@@ -31,6 +32,7 @@ import {
   ORDER_RELEASE_RULES,
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
+  PLANT_STATUSES,
   PAYMENT_STATUSES,
   PORTAL_TYPES,
   PO_PI_STATUSES,
@@ -39,15 +41,18 @@ import {
   // REFUND_STATUSES, // PHASE 2
   RELATIONSHIP_STATUSES,
   RFQ_RECIPIENT_STATUSES,
-  ROLES,
   SERVICE_TYPES,
   SHIPMENT_EVENT_SOURCES,
   SHIPMENT_ITEM_RESOLUTIONS,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
   SUBMISSION_KINDS,
+  STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
+  UOM_CATEGORIES,
+  UOM_STATUSES,
+  WAREHOUSE_STATUSES,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -57,7 +62,6 @@ import {
 // Type and column share the name (`portal_type portal_type NOT NULL`) — legal, and
 // it keeps the column named for what it is.
 export const portalType = pgEnum('portal_type', PORTAL_TYPES);
-export const roleType = pgEnum('role_type', ROLES);
 export const projectType = pgEnum('project_type', PROJECT_TYPES);
 export const invitationStatus = pgEnum('invitation_status', INVITATION_STATUSES);
 export const relationshipStatus = pgEnum('relationship_status', RELATIONSHIP_STATUSES);
@@ -179,3 +183,38 @@ export const grnStatus = pgEnum('grn_status', GRN_STATUSES);
 // --- Submissions (consult / feedback) ---
 export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
 export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);
+
+// --- Facilities (plants, warehouses) ---
+// Which per-org series a counter row belongs to — one per level of the storage tree, so a
+// label's prefix says what kind of thing it names (docs/32 §2.1).
+export const orgCodeSequenceKind = pgEnum(
+  'org_code_sequence_kind',
+  ORG_CODE_SEQUENCE_KINDS,
+);
+// Retirement, not deletion: a facility is referenced by stock and receiving history forever,
+// so `disabled` is how a site leaves service. Two enums rather than one shared type because
+// the two lifecycles will diverge — see PLANT_STATUSES.
+export const plantStatus = pgEnum('plant_status', PLANT_STATUSES);
+export const warehouseStatus = pgEnum('warehouse_status', WAREHOUSE_STATUSES);
+
+// --- Storage grid (inside a warehouse) ---
+// There is no `storage_location_level` enum: the level IS the table (zones, aisles, racks,
+// shelves, bins), so which parents are legal is a set of real foreign keys rather than a
+// value the service has to compare. See docs/32 §4.
+//
+// Retirement for a shelf or a bin — a damaged rack is taken out of service, never deleted,
+// because stock history names it. One type across all five tables, since they all retire the
+// same way.
+export const storageLocationStatus = pgEnum(
+  'storage_location_status',
+  STORAGE_LOCATION_STATUSES,
+);
+
+// --- Units of measure (the per-org UOM master) ---
+// The DIMENSION a unit measures, which is what decides whether two units are even comparable —
+// see UOM_CATEGORIES. Distinct from `unit_of_measure` above: that enum is the closed set of units
+// the material chain currently counts in, this classifies rows in the master that supersedes it.
+export const uomCategory = pgEnum('uom_category', UOM_CATEGORIES);
+// Retirement, not deletion: a unit is named by orders, invoices and receipts forever, so
+// `disabled` only stops NEW references.
+export const uomStatus = pgEnum('uom_status', UOM_STATUSES);

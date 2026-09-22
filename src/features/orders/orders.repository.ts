@@ -95,6 +95,8 @@ const likePattern = (term: string): string =>
 export type OrderSummaryRow = {
   id: string;
   orderNumber: string;
+  /** The buyer's PO for this order, frozen at checkout from the agreement. */
+  poNumber: string | null;
   projectId: string;
   projectName: string | null;
   buyerOrgId: string;
@@ -229,7 +231,7 @@ export type ShipmentEventDetailRow = {
   description: string;
   location: string | null;
   occurredAt: Date;
-  recordedAt: Date;
+  createdAt: Date;
   actorMembershipId: string | null;
   actorName: string | null;
 };
@@ -267,8 +269,8 @@ export type OrderShipmentRow = {
  * for unread counts, and for the same reason: the alternative is a query per shipment, or dragging
  * back every scan of every consignment to keep one row of each.
  *
- * Ordered by `occurred_at`, the carrier's own clock, NOT `recorded_at`: scans arrive late and out
- * of order, and the newest thing that HAPPENED is what a timeline shows. `recorded_at` and `id`
+ * Ordered by `occurred_at`, the carrier's own clock, NOT `created_at`: scans arrive late and out
+ * of order, and the newest thing that HAPPENED is what a timeline shows. `created_at` and `id`
  * break ties so the result is deterministic.
  */
 const lastEventsFor = async (
@@ -292,7 +294,7 @@ const lastEventsFor = async (
     .orderBy(
       shipmentEvents.shipmentId,
       desc(shipmentEvents.occurredAt),
-      desc(shipmentEvents.recordedAt),
+      desc(shipmentEvents.createdAt),
       desc(shipmentEvents.id),
     );
 
@@ -382,6 +384,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         .select({
           id: orders.id,
           orderNumber: orders.orderNumber,
+          poNumber: orders.poNumber,
           projectId: orders.projectId,
           // The supertype has no name — it lives in whichever detail table matches the kind, and
           // box build calls the column `project_name` rather than `name`. Exactly one arm can be
@@ -445,6 +448,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .select({
         id: orders.id,
         orderNumber: orders.orderNumber,
+        poNumber: orders.poNumber,
         projectId: orders.projectId,
         // Same four-way coalesce as list(): the supertype has no name, and box build spells the
         // column `project_name`.
@@ -486,9 +490,14 @@ export const createOrdersRepository = (db: DbClient) => ({
    * `shipFrom`, read live rather than frozen, since nothing is snapshotted until a consignment
    * exists.
    *
-   * No address type means "dispatch origin" yet (`ADDRESS_TYPES` is registered / shipping only),
-   * so this picks the closest thing an org has recorded: its default `shipping` address — the
-   * warehouse, for a vendor — and failing that its `registered` office. Null when it has neither.
+   * No address type means "dispatch origin", so this picks the closest thing an org has
+   * recorded: its default `shipping` address — the warehouse, for a vendor — and failing that
+   * its `registered` office. Null when it has neither.
+   *
+   * Deliberately NOT widened to the `facility` addresses a warehouse now carries: those are
+   * where a building stands, and several of them are, so there is nothing there that says which
+   * one a consignment leaves from. A real dispatch origin belongs on the warehouse a
+   * consignment is picked from, not inferred from the address table.
    *
    * Keyed on the org alone. The caller passes the seller of an order the header read has already
    * proved the caller is a party to, so this only ever reaches that order's vendor's addresses.
@@ -672,6 +681,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         shipmentNumber: shipments.shipmentNumber,
         orderId: shipments.orderId,
         orderNumber: orders.orderNumber,
+        poNumber: orders.poNumber,
         projectId: shipments.projectId,
         buyerOrgId: shipments.orgId,
         buyerOrgName: buyerOrg.name,
@@ -754,7 +764,7 @@ export const createOrdersRepository = (db: DbClient) => ({
   /**
    * The whole timeline, newest first, with the actor's name resolved.
    *
-   * Ordered by `occurred_at` — the carrier's clock — not `recorded_at`, because a timeline shows
+   * Ordered by `occurred_at` — the carrier's clock — not `created_at`, because a timeline shows
    * when things HAPPENED and scans arrive late and out of order. The other two columns break ties.
    *
    * Capped at the newest `SHIPMENT_TIMELINE_LIMIT`, not paged: the timeline is part of the shipment
@@ -773,7 +783,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         description: shipmentEvents.description,
         location: shipmentEvents.location,
         occurredAt: shipmentEvents.occurredAt,
-        recordedAt: shipmentEvents.recordedAt,
+        createdAt: shipmentEvents.createdAt,
         actorMembershipId: shipmentEvents.actorMembershipId,
         actorName: users.fullName,
       })
@@ -783,7 +793,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .where(eq(shipmentEvents.shipmentId, shipmentId))
       .orderBy(
         desc(shipmentEvents.occurredAt),
-        desc(shipmentEvents.recordedAt),
+        desc(shipmentEvents.createdAt),
         desc(shipmentEvents.id),
       )
       .limit(SHIPMENT_TIMELINE_LIMIT),

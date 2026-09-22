@@ -31,7 +31,7 @@ import { chatListQuerySchema, sendChatMessageSchema } from './chat.schema.js';
  * member's OWN org, from their platform membership) — never from `:orgId`, which is the
  * counterparty, not the side. See chat.controller.ts's platform handlers.
  *
- * No `requireRole`, matching the other two chat trees: any staff member with platform access may
+ * No `requireOwner`, matching the other two chat trees: any staff member with platform access may
  * read and write.
  */
 export const platformChatRoutes = Router({ mergeParams: true });

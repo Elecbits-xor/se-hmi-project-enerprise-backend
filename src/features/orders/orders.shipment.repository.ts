@@ -15,6 +15,11 @@ import {
 // a shared counter table would be a second source of document numbers. `shipments.ts` specifies
 // the shipment number comes from here "exactly as an order number is".
 import { createNumberingRepository } from '../payments/payment.numbering.repository.js';
+// A dispatch is the buyer's advance ship notice, so it writes their expected receipt. Called
+// across the feature boundary the way the project-create transactions call `createShares`: this
+// file owns the shipment and order tables and does the reading, that one owns the receipt tables
+// and does the writing, and both land in the transaction opened here.
+import { createDispatchReceipt } from '../inward/inward.dispatch.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
   CLOCK_GRACE_MS,
@@ -237,7 +242,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
 
       // The timeline's first entry. `occurredAt` is set explicitly rather than defaulted because
       // the column records when the thing HAPPENED — for a vendor action that is now, but the
-      // distinction from `recordedAt` is the one carrier scans depend on, so it is never implicit.
+      // distinction from `createdAt` is the one carrier scans depend on, so it is never implicit.
+      // Taken from the DATABASE's clock so it cannot land before the row it describes (`dbNow`).
       await tx.orm.insert(shipmentEvents).values({
         shipmentId: shipment.id,
         code: 'created',
@@ -245,7 +251,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         description: `Consignment drafted with ${input.items.length} line${
           input.items.length === 1 ? '' : 's'
         }`,
-        occurredAt: new Date(),
+        occurredAt: await dbNow(tx),
         actorMembershipId: input.membershipId,
       });
 
@@ -414,7 +420,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
               input.items.length === 1 ? '' : 's'
             } allocated`
           : 'Consignment details updated',
-        occurredAt: new Date(),
+        occurredAt: await dbNow(tx),
         actorMembershipId: input.membershipId,
       });
     }),
@@ -464,6 +470,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           amountPaid: orders.amountPaid,
           heldAt: orders.heldAt,
           holdReason: orders.holdReason,
+          // The nearest thing to a PO number, stamped on the receipt a dispatch creates.
+          // The buyer's PO for this order, frozen at checkout. It is what the gate matches the
+          // delivery against, so the receipt carries it — and nothing else stands in for it.
+          poNumber: orders.poNumber,
         })
         .from(orders)
         .where(eq(orders.id, input.orderId))
@@ -476,9 +486,17 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           packages: shipments.packages,
           shipmentNumber: shipments.shipmentNumber,
-          // Read for the chronology check below: a delivery or a return cannot predate the
-          // dispatch it followed.
+          // Read for the chronology checks below: a delivery or a return cannot predate the
+          // dispatch it followed, and no milestone can predate the consignment itself.
           dispatchedAt: shipments.dispatchedAt,
+          createdAt: shipments.createdAt,
+          readyAt: shipments.readyAt,
+          // The two parties and the promised date, for the receipt a dispatch creates. Added to
+          // this projection rather than read separately: the row is already locked here, so
+          // widening the SELECT costs nothing and takes no second lock.
+          orgId: shipments.orgId,
+          sellerOrgId: shipments.sellerOrgId,
+          expectedDeliveryAt: shipments.expectedDeliveryAt,
         })
         .from(shipments)
         .where(eq(shipments.id, input.shipmentId))
@@ -500,21 +518,36 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         );
       }
 
-      const rawAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
+      // ONE instant for this whole transition, from the DATABASE's clock — the column, the event
+      // and `updated_at` all carry it, and the guards below measure against it.
+      //
+      // It replaces `new Date()`, which read the app host's clock while `created_at` read the
+      // database's. Two clocks that disagree produce a timeline nobody can explain: on this
+      // deployment a `ready` event has landed 15 seconds before the request that caused it was
+      // recorded. A vendor-supplied stamp is still honoured — that is what back-dating a dispatch
+      // means — it is only the "now" case that stops guessing whose clock to believe.
+      const now = await dbNow(tx);
+      const rawAt = input.occurredAt ? new Date(input.occurredAt) : now;
 
       // These timestamps are the timeline's ORDER and, once stored, what every later milestone is
       // measured against, so both ways of making them nonsense are handled here, under the same
       // lock that reads `dispatched_at`: a future stamp is refused outright, while one that lands
       // just before the dispatch is clamped to it (see `notBeforeDispatch`).
       //
-      // A caller that sends nothing gets `new Date()` above, which passes both by construction.
-      if (rawAt.getTime() > Date.now() + CLOCK_GRACE_MS) {
+      // A caller that sends nothing gets the database's `now` above, which passes both by
+      // construction. A caller that DOES send one is measured against that same clock, so a
+      // drifting app host can no longer refuse an honest timestamp as "in the future".
+      if (rawAt.getTime() > now.getTime() + CLOCK_GRACE_MS) {
         throw createError(
           400,
           `A ${ACTION_NOUN[input.action]} cannot be recorded in the future`,
           { code: 'TRANSITION_TIME_IN_FUTURE' },
         );
       }
+      // …and nothing may predate the consignment itself. Only a CLIENT-supplied stamp can: the
+      // server's own `now` is later than the row by construction.
+      if (input.occurredAt) notBeforeShipment(rawAt, shipment, ACTION_NOUN[input.action]);
+
       const at =
         input.action === 'deliver' || input.action === 'return'
           ? notBeforeDispatch(
@@ -529,7 +562,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       // a mistyped column name or a stale enum value would compile and then fail at runtime. This
       // is the one place that writes seven status and timestamp columns across five actions, so it
       // is the last place to give that up. Same shape `payment.order.repository` uses.
-      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: new Date() };
+      const patch: Partial<typeof shipments.$inferInsert> = { updatedAt: now };
 
       switch (input.action) {
         case 'ready': {
@@ -665,6 +698,43 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         occurredAt: at,
         actorMembershipId: input.membershipId,
       });
+
+      // The buyer's expected receipt, in this same transaction — the vendor dispatching IS the
+      // advance ship notice, and until now it went nowhere: the customer typed the whole delivery
+      // in again when the truck arrived. Dispatch is the right moment because it is the first
+      // irreversible one; a `ready_to_dispatch` consignment can still be edited or cancelled, and
+      // the receipt would have to be deleted again.
+      //
+      // Reading stays here (these are the orders tables) and writing happens there (those are the
+      // receipt tables). It cannot fail the dispatch — see `createDispatchReceipt`.
+      if (input.action === 'dispatch') {
+        const dispatched = await tx.orm
+          .select({
+            shipmentItemId: shipmentItems.id,
+            orderItemId: shipmentItems.orderItemId,
+            quantity: shipmentItems.quantity,
+            shippedMpn: shipmentItems.shippedMpn,
+            manufacturer: shipmentItems.manufacturer,
+            name: orderItems.name,
+            serviceType: orderItems.serviceType,
+          })
+          .from(shipmentItems)
+          .innerJoin(orderItems, eq(orderItems.id, shipmentItems.orderItemId))
+          .where(eq(shipmentItems.shipmentId, input.shipmentId))
+          .orderBy(asc(shipmentItems.createdAt), asc(shipmentItems.id));
+
+        await createDispatchReceipt(tx, {
+          orgId: shipment.orgId,
+          vendorOrgId: shipment.sellerOrgId,
+          shipmentId: input.shipmentId,
+          orderId: input.orderId,
+          poNumber: order?.poNumber ?? null,
+          // The date just promised, falling back to whatever the consignment already carried.
+          expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
+          expectedCartonCount: cartonCountOf(shipment.packages),
+          lines: dispatched,
+        });
+      }
 
       await recomputeFulfilment(tx, input.orderId);
     }),
@@ -880,7 +950,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         code: 'tracking_updated',
         source: 'vendor',
         description: `Carrier details corrected — ${changes.join('; ')}`,
-        occurredAt: new Date(),
+        occurredAt: await dbNow(tx),
         actorMembershipId: input.membershipId,
       });
     }),
@@ -917,6 +987,67 @@ const describesPackaging = (packages: unknown): boolean => {
  * and keeps the timeline in order. Beyond that the value is a different day or a different job, so
  * it is refused with the caller's own code and both times to compare.
  */
+/**
+ * The DATABASE's clock, read once per transaction and used for everything that happened "now".
+ *
+ * `created_at` defaults to `now()`, so it has always been the database's. Every `occurred_at`
+ * this file stamps used to be `new Date()` — the APP HOST's. When the two hosts disagree, and on
+ * this deployment they have disagreed by as much as 15 seconds, the timeline reads as nonsense:
+ * a consignment whose `created` event happened 15 seconds before the consignment row existed.
+ *
+ * Reading it once also makes a transaction internally consistent — the column, the event and
+ * `updated_at` all carry the same instant instead of three successive readings.
+ *
+ * `tx.query` rather than the builder: `select now()` has no table to build against, and this is a
+ * clock reading rather than a query over data.
+ */
+const dbNow = async (tx: DbClient): Promise<Date> => {
+  const [row] = await tx.query<{ now: Date }>('select now() as now');
+  return row.now;
+};
+
+/**
+ * Refuse a milestone the consignment's own history contradicts: one stamped before the
+ * consignment existed, or before it was packed.
+ *
+ * The two guards beside this one leave a hole between them. "Not in the future" passes anything
+ * in the past, and `notBeforeDispatch` only constrains what follows a dispatch — nothing
+ * constrains the DISPATCH. So a vendor could record a consignment as having left at 11:59 while
+ * the row itself was created at 17:28 and packed at 17:29: shipped five hours before it was
+ * drafted, accepted without a word.
+ *
+ * That is not cosmetic. `dispatched_at` is the floor every later milestone is measured against,
+ * so a dispatch stamped too early silently widens the window in which a bogus delivery time is
+ * accepted as valid.
+ *
+ * REFUSED rather than clamped, unlike a stamp that lands a few seconds before the dispatch. That
+ * one is a clock rounding artefact worth absorbing; this is a claim about the past that the
+ * record itself contradicts, and quietly moving it would hide a vendor's mistake — or a
+ * back-dating they meant to get away with — behind a timestamp we invented.
+ */
+const notBeforeShipment = (
+  at: Date,
+  shipment: { createdAt: Date; readyAt: Date | null },
+  noun: string,
+): void => {
+  // `ready_at` where it exists, since a consignment cannot leave before it was packed; the
+  // creation instant otherwise, which is the earliest anything about it can be true.
+  const floor = shipment.readyAt ?? shipment.createdAt;
+  if (at >= floor) return;
+  throw createError(
+    400,
+    `A ${noun} cannot be earlier than the consignment itself (${floor.toISOString()})`,
+    {
+      code: 'TRANSITION_BEFORE_SHIPMENT',
+      details: {
+        given: at.toISOString(),
+        shipmentCreatedAt: shipment.createdAt.toISOString(),
+        readyAt: shipment.readyAt?.toISOString() ?? null,
+      },
+    },
+  );
+};
+
 const notBeforeDispatch = (
   at: Date,
   dispatchedAt: Date | null,
@@ -929,6 +1060,21 @@ const notBeforeDispatch = (
     code,
     details: { dispatchedAt: dispatchedAt.toISOString(), given: at.toISOString() },
   });
+};
+
+/**
+ * How many cartons the vendor declared, for the gate to check the truck against.
+ *
+ * `shipments.packages` is jsonb and therefore `unknown` — a shipment dispatched before the
+ * packages shape existed, or one whose vendor filled in weights but no count, are both ordinary.
+ * A missing or unusable count reads as null: the receipt still gets created, and the gate types
+ * the number it actually sees.
+ */
+const cartonCountOf = (packages: unknown): number | null => {
+  const count = (packages as { count?: unknown } | null)?.count;
+  return typeof count === 'number' && Number.isInteger(count) && count >= 0
+    ? count
+    : null;
 };
 
 /** What each action is called in a sentence — "a delivery cannot be…", not "a deliver cannot be…". */

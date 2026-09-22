@@ -1,0 +1,190 @@
+import type { DbClient } from '../../db/client.js';
+import { logger } from '../../config/logger.js';
+import type {
+  MaterialKind,
+  ServiceType,
+  UnitOfMeasure,
+} from '../../shared/constants/constants.js';
+import {
+  createInwardRepository,
+  type NewDispatchInwardLine,
+} from './inward.repository.js';
+
+/**
+ * The bridge from a vendor's dispatch to the buyer's expected receipt.
+ *
+ * When a vendor dispatches, the buyer should already see the consignment coming — with the
+ * vendor's declared lines and quantities — instead of typing the whole delivery in by hand when
+ * the truck arrives. This module turns the shipment the OMS just dispatched into an `inwards`
+ * row in `expected`, inside the dispatch's own transaction.
+ *
+ * Its counterpart is `orders.shipment.repository.transitionShipment`, which owns the shipment and
+ * order tables and therefore does the reading; this module owns the receipt tables and does the
+ * writing. Neither reaches into the other's tables — the rows cross the boundary as plain data.
+ */
+
+/** One dispatched line, as the orders side reads it out of `shipment_items ⋈ order_items`. */
+export type DispatchedLine = {
+  shipmentItemId: string;
+  orderItemId: string;
+  quantity: number;
+  shippedMpn: string | null;
+  manufacturer: string | null;
+  /** The ordered line's title — the identity a board or a built product arrives under. */
+  name: string;
+  serviceType: ServiceType | null;
+};
+
+export type DispatchReceiptInput = {
+  /** The BUYER — `shipments.org_id`. The receipt belongs to whoever is receiving. */
+  orgId: string;
+  /** The SELLER — `shipments.seller_org_id`. Its name is read and stamped onto the receipt. */
+  vendorOrgId: string;
+  shipmentId: string;
+  orderId: string;
+  /**
+   * The buyer's PO number for this order, frozen on the order at checkout, and the reference the
+   * gate matches the delivery against.
+   *
+   * The order number is deliberately NOT a fallback. One column that holds a PO on some rows and
+   * an order number on others is a column a gate clerk cannot read: they cannot tell whether the
+   * string in front of them is a PO to look up in their own system or an id of ours. The receipt
+   * already stores `order_id`, so the order number is one join away whenever a screen wants it.
+   *
+   * Null therefore means the order genuinely has no PO — an anomaly worth seeing, and nearly
+   * unreachable since every order was backfilled and checkout stamps every new one.
+   */
+  poNumber: string | null;
+  expectedDeliveryAt: Date | null;
+  expectedCartonCount: number | null;
+  lines: DispatchedLine[];
+};
+
+/**
+ * The unit a received line is counted in.
+ *
+ * Checkout writes the literal `'NoS'` into `order_items.unit` on every path, and the receiving
+ * enum accepts only `pcs` and `panel` — so this cannot be a copy, and copying would fail the
+ * insert and roll the whole dispatch back.
+ *
+ * Everything maps to `pcs`, including fabrication. The quantity being carried across is
+ * `shipment_items.quantity`, which counts the same things the order line counts — boards, not
+ * panels — so labelling a fab line `panel` would describe the number as something it is not.
+ * `panel` stays for a receipt whose line is genuinely counted in panels, which today only a
+ * human entering a manual receipt can know.
+ */
+const RECEIVING_UNIT: UnitOfMeasure = 'pcs';
+
+/**
+ * What kind of material this is, for the inspection checklist that will be picked later.
+ *
+ * Nullable on purpose: assembly and box build are neither a component nor a bare board, and
+ * forcing them into one would put an assembled product in front of the wrong checklist. A null
+ * is the honest answer, and receiving must not block on a taxonomy.
+ */
+const materialKindFor = (serviceType: ServiceType | null): MaterialKind | null => {
+  if (serviceType === 'component_sourcing') return 'component';
+  if (serviceType === 'pcb_fabrication') return 'pcb';
+  return null;
+};
+
+/**
+ * Write the expected receipt for a dispatch. Returns the receipt's id, or undefined when none
+ * was written — which is not an error, and never fails the dispatch.
+ *
+ * **Runs inside the caller's transaction**, so the receipt and the dispatch land together: a
+ * receipt with no dispatch, or a dispatch with no receipt, are both states nothing can repair
+ * automatically.
+ *
+ * Which is exactly why the write is wrapped in a SAVEPOINT. In Postgres any failed statement
+ * poisons the whole transaction, so without one, a constraint this code got wrong would take the
+ * vendor's dispatch down with it — receiving breaking the outbound flow. With it, the receipt
+ * rolls back alone and the dispatch commits; the miss is loud in the log rather than fatal.
+ *
+ * Two cases resolve before the write and cost nothing:
+ *   - no lines — a dispatch with nothing in it is a bug upstream, and an empty receipt would
+ *     only be noise at the gate;
+ *   - a receipt already exists — `uq_inwards_shipment` makes that true at most once, and a
+ *     re-run is a no-op rather than a failure.
+ */
+export const createDispatchReceipt = async (
+  tx: DbClient,
+  input: DispatchReceiptInput,
+): Promise<string | undefined> => {
+  if (input.lines.length === 0) {
+    logger.warn(
+      { shipmentId: input.shipmentId, orderId: input.orderId },
+      'dispatch has no items — no receipt created',
+    );
+    return undefined;
+  }
+
+  const repo = createInwardRepository(tx);
+  if (await repo.findIdByShipment(input.shipmentId)) return undefined;
+
+  // Two lookups the receipt needs, run together:
+  //
+  //   - the sender's NAME, stamped beside its id. A receipt is a document about a delivery that
+  //     happened, so it should read back the name the goods arrived under without a join, and
+  //     without changing meaning the day that org renames itself.
+  //   - the CATALOGUE link for each shipped MPN. Nothing has ever set `component_id` on a receipt
+  //     line, so every part receiving creates is orphaned from the global catalogue and matched
+  //     on MPN text alone. A miss leaves it null — receiving must never block on the catalogue.
+  const [vendorName, componentIds] = await Promise.all([
+    repo.findOrgName(input.vendorOrgId),
+    repo.findComponentIdsByMpn(
+      input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
+    ),
+  ]);
+
+  const lines: NewDispatchInwardLine[] = input.lines.map((line) => ({
+    shipmentId: input.shipmentId,
+    shipmentItemId: line.shipmentItemId,
+    orderId: input.orderId,
+    orderItemId: line.orderItemId,
+    componentId: line.shippedMpn ? (componentIds.get(line.shippedMpn) ?? null) : null,
+    mpn: line.shippedMpn,
+    manufacturer: line.manufacturer,
+    // The identity a PCB or a built product arrives under, and the fallback for anything with
+    // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
+    description: line.name,
+    materialKind: materialKindFor(line.serviceType),
+    unit: RECEIVING_UNIT,
+    expectedQty: line.quantity,
+  }));
+
+  await tx.query('SAVEPOINT dispatch_receipt');
+  try {
+    const { inward } = await repo.createFromDispatch(
+      {
+        orgId: input.orgId,
+        vendorOrgId: input.vendorOrgId,
+        vendorName,
+        shipmentId: input.shipmentId,
+        orderId: input.orderId,
+        poNumber: input.poNumber,
+        expectedDeliveryAt: input.expectedDeliveryAt,
+        expectedCartonCount: input.expectedCartonCount,
+      },
+      lines,
+    );
+    await tx.query('RELEASE SAVEPOINT dispatch_receipt');
+    logger.info(
+      {
+        inwardId: inward.id,
+        inwardNumber: inward.inwardNumber,
+        shipmentId: input.shipmentId,
+        lineCount: lines.length,
+      },
+      'expected receipt created from dispatch',
+    );
+    return inward.id;
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT dispatch_receipt');
+    logger.error(
+      { err, shipmentId: input.shipmentId, orderId: input.orderId },
+      'could not create the expected receipt — the dispatch still stands',
+    );
+    return undefined;
+  }
+};

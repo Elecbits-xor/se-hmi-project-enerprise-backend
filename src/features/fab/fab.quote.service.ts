@@ -1,6 +1,6 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
-import type { Role } from '../../shared/constants/constants.js';
+import type { RoleName } from '../../shared/constants/constants.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
@@ -310,7 +310,7 @@ export const createFabQuoteService = (deps: {
       projectId: string;
       offerId: string;
       membershipId: string;
-      role: Role;
+      role: RoleName;
     },
     input: AddFabQuoteInput,
   ): Promise<FabQuoteOffer> => {

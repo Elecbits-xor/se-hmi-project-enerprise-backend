@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
@@ -68,19 +69,29 @@ boxbuildRoutes.use(authenticate, loadMembership);
 
 boxbuildRoutes.post(
   '/projects',
+  checkPermission(PERMISSIONS.BOXBUILD_PROJECT.CREATE),
   validateBody(createBoxBuildProjectSchema),
   boxbuildController.createProject,
 );
 
-boxbuildRoutes.get('/projects/:id', boxbuildController.getProject);
+boxbuildRoutes.get(
+  '/projects/:id',
+  checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VIEW),
+  boxbuildController.getProject,
+);
 
-boxbuildRoutes.get('/projects/:projectId/sections', boxbuildController.listSections);
+boxbuildRoutes.get(
+  '/projects/:projectId/sections',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
+  boxbuildController.listSections,
+);
 
 // What every vendor holding this project's RFQ says about the requirements, per vendor —
 // the read behind the "vendor X asked for these changes" editor. Registered before the two
 // `/sections/:section` paths only for readability; `reviews` collides with nothing.
 boxbuildRoutes.get(
   '/projects/:projectId/reviews',
+  checkPermission(PERMISSIONS.BOXBUILD_REVIEW.VIEW),
   boxbuildReviewsController.listReviewsForCustomer,
 );
 
@@ -89,20 +100,24 @@ boxbuildRoutes.get(
 // first is what stops a later `/projects/:projectId/:something` from swallowing it.
 boxbuildRoutes.get(
   '/projects/:projectId/firmware-boards',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
   boxbuildController.listFirmwareBoards,
 );
 boxbuildRoutes.put(
   '/projects/:projectId/firmware-boards',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
   validateBody(firmwareBoardSelectionSchema),
   boxbuildController.replaceFirmwareBoards,
 );
 
 boxbuildRoutes.get(
   '/projects/:projectId/sections/:section',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
   boxbuildController.getSection,
 );
 boxbuildRoutes.patch(
   '/projects/:projectId/sections/:section',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
   boxbuildController.saveSection,
 );
 
@@ -117,10 +132,12 @@ boxbuildRoutes.patch(
 
 boxbuildRoutes.get(
   '/projects/:projectId/boards/:boardIndex/sections/:section',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
   boxbuildController.getBoardSection,
 );
 boxbuildRoutes.patch(
   '/projects/:projectId/boards/:boardIndex/sections/:section',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
   boxbuildController.saveBoardSection,
 );
 
@@ -132,12 +149,14 @@ boxbuildRoutes.patch(
 
 boxbuildRoutes.post(
   '/projects/:projectId/submit-requirements',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.SUBMIT),
   validateBody(submitRequirementsSchema),
   boxbuildController.submitRequirements,
 );
 
 boxbuildRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
   boxbuildQuotesController.listForwardedQuotesForCustomer,
 );
 
@@ -145,7 +164,7 @@ boxbuildRoutes.get(
 // `selectionId: null` clears it.
 boxbuildRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
   validateBody(setBoxBuildAcceptedQuoteSchema),
   boxbuildQuotesController.setAcceptedQuoteForCustomer,
 );

@@ -71,6 +71,17 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
         'needs de-duplicating client-side. Every row carries `ownerOrg`, so the second tab ' +
         'can label who sent each file without a further call. There is no per-row `source`: ' +
         'a list is never mixed, so the tab that asked already knows.\n\n' +
+        '**`sharedWith` — who currently has each file, on the rows you own.** The most ' +
+        'recently granted audience orgs (at most three) plus `total`, so a row renders its ' +
+        'recipients and a "+4" without a call per file. One org appears once however many ' +
+        'projects it holds the file on, and your own self-shares are never listed. With ' +
+        '`projectId` the preview is scoped to THAT project, so a file sitting on two ' +
+        'projects does not show project B’s vendor on project A’s screen.\n\n' +
+        '`sharedWith` is **`null` on every `source=received` row** — who else holds someone ' +
+        "else's file is not yours to enumerate, which is the same answer " +
+        '`GET /documents/{id}/shares` gives a non-owner. Null rather than `[]`: an empty ' +
+        'array would claim nobody has it. An owned file nobody has yet is ' +
+        '`{ "orgs": [], "total": 0 }`.\n\n' +
         'Also filter by `kind` (`bom`, `gerber`, `pnp`, or whatever a document was uploaded ' +
         'as) or `search` over the original filename.\n\n' +
         'Scoped to the org AND to this face. One company can hold both, and its two sides ' +
@@ -101,6 +112,9 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
         'Resolves a file this org **owns**, or one **shared with it** on any project — a ' +
         'vendor can download what the customer put in front of it, and the reverse. ' +
         '`ownerOrg` says whose file it is.\n\n' +
+        'There is deliberately **no `sharedWith`** here — the list carries that preview, and ' +
+        'this route exists to mint a download link. Who currently has the file is ' +
+        '`GET /documents/{id}/shares`.\n\n' +
         'Revoking a share stops the NEXT request, not a link already handed out: a ' +
         'presigned URL lives until it expires and cannot be recalled.\n\n' +
         `A document belonging to the org's other face reads as **404**, not 403: from this ` +

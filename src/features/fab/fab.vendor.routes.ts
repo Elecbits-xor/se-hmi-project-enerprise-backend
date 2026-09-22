@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireRole } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { fabQuotesController } from './fab.quote.controller.js';
 import { addFabQuoteSchema, setFabForwardedOfferSchema } from './fab.quotes.schema.js';
@@ -26,11 +27,13 @@ vendorFabRoutes.use(authenticate, loadMembership);
 // to forward.
 vendorFabRoutes.get(
   '/projects/:projectId/quotes',
+  checkPermission(PERMISSIONS.FAB_QUOTE.VIEW),
   fabQuotesController.listOffersAsVendor,
 );
 
 vendorFabRoutes.post(
   '/projects/:projectId/quotes',
+  checkPermission(PERMISSIONS.FAB_QUOTE.CREATE),
   validateBody(addFabQuoteSchema),
   fabQuotesController.addOfferAsVendor,
 );
@@ -39,14 +42,15 @@ vendorFabRoutes.post(
 // null` un-forwards. Registered BEFORE /quotes/:offerId so the literal isn't captured.
 vendorFabRoutes.put(
   '/projects/:projectId/quotes/selection',
-  requireRole('owner'),
+  checkPermission(PERMISSIONS.FAB_QUOTE.FORWARD, { legacyOwnerOnly: true }),
   validateBody(setFabForwardedOfferSchema),
   fabQuotesController.setForwardedOfferAsVendor,
 );
 
-// Modify an offer — no requireRole; the service allows ONLY the offer's author (not owners).
+// Modify an offer — no requireOwner; the service allows ONLY the offer's author (not owners).
 vendorFabRoutes.put(
   '/projects/:projectId/quotes/:offerId',
+  checkPermission(PERMISSIONS.FAB_QUOTE.UPDATE),
   validateBody(addFabQuoteSchema),
   fabQuotesController.updateOfferAsVendor,
 );

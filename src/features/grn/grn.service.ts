@@ -42,11 +42,20 @@ const refusalError = (refusal: GrnRefusal) => {
  * Takes the inward repository as well as its own: creating a document requires the parent row's
  * state, and reading it through the same seam keeps that check in one place.
  */
-export const createGrnService = (deps: {
+export type GrnServiceDeps = {
   repo: GrnRepository;
   inwardRepo: InwardRepository;
-}) => {
-  const { repo, inwardRepo } = deps;
+  iqcService?: {
+    generateTasksFromGrn: (
+      orgId: string,
+      grnId: string,
+      membershipId?: string,
+    ) => Promise<unknown>;
+  };
+};
+
+export const createGrnService = (deps: GrnServiceDeps) => {
+  const { repo, inwardRepo, iqcService } = deps;
 
   /**
    * Create a document against a receipt.
@@ -80,6 +89,13 @@ export const createGrnService = (deps: {
           lotNumber: line.lotNumber ?? null,
           packaging: line.packaging ?? null,
           receivedQty: line.receivedQty,
+          shelfLifeApplicable: line.shelfLifeApplicable ?? false,
+          shelfLifeDuration: line.shelfLifeDuration ?? null,
+          shelfLifeUnit: line.shelfLifeUnit ?? null,
+          manufacturingDate: line.manufacturingDate
+            ? new Date(line.manufacturingDate)
+            : null,
+          expiryDate: line.expiryDate ? new Date(line.expiryDate) : null,
         })),
       );
     } catch (err) {
@@ -160,6 +176,17 @@ export const createGrnService = (deps: {
     const result = await repo.issue(orgId, id);
 
     if (result) {
+      if (iqcService) {
+        try {
+          await iqcService.generateTasksFromGrn(
+            orgId,
+            id,
+            result.grn.createdByMembershipId ?? undefined,
+          );
+        } catch {
+          // If task auto-generation fails, issuance still succeeds; tasks can be generated manually via /tasks/generate-from-grn
+        }
+      }
       const row = await repo.findById(orgId, id);
       if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
       // Carried across from the write: only that moment knows which packages were skipped.
@@ -221,6 +248,23 @@ export const createGrnService = (deps: {
       ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
       ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
       ...(data.rejectedQty === undefined ? {} : { rejectedQty: data.rejectedQty }),
+      ...(data.shelfLifeApplicable === undefined
+        ? {}
+        : { shelfLifeApplicable: Boolean(data.shelfLifeApplicable) }),
+      ...(data.shelfLifeDuration === undefined
+        ? {}
+        : { shelfLifeDuration: data.shelfLifeDuration }),
+      ...(data.shelfLifeUnit === undefined ? {} : { shelfLifeUnit: data.shelfLifeUnit }),
+      ...(data.manufacturingDate === undefined
+        ? {}
+        : {
+            manufacturingDate: data.manufacturingDate
+              ? new Date(data.manufacturingDate)
+              : null,
+          }),
+      ...(data.expiryDate === undefined
+        ? {}
+        : { expiryDate: data.expiryDate ? new Date(data.expiryDate) : null }),
     });
     if (!updated) throw await notDraftError(orgId, grnId, 'edited');
 
@@ -239,6 +283,11 @@ export const createGrnService = (deps: {
       lotNumber: data.lotNumber ?? null,
       packaging: data.packaging ?? null,
       receivedQty: data.receivedQty,
+      shelfLifeApplicable: data.shelfLifeApplicable ?? false,
+      shelfLifeDuration: data.shelfLifeDuration ?? null,
+      shelfLifeUnit: data.shelfLifeUnit ?? null,
+      manufacturingDate: data.manufacturingDate ? new Date(data.manufacturingDate) : null,
+      expiryDate: data.expiryDate ? new Date(data.expiryDate) : null,
       createdByMembershipId: membershipId,
     });
 

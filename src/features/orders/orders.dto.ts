@@ -35,6 +35,7 @@ import type {
 export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
   id: row.id,
   orderNumber: row.orderNumber,
+  poNumber: row.poNumber,
   projectId: row.projectId,
   projectName: row.projectName,
   buyerOrg: { id: row.buyerOrgId, name: row.buyerOrgName },
@@ -276,7 +277,7 @@ export const toShipmentEvent = (row: ShipmentEventDetailRow): ShipmentEvent => (
   description: row.description,
   location: row.location,
   occurredAt: row.occurredAt.toISOString(),
-  recordedAt: row.recordedAt.toISOString(),
+  createdAt: row.createdAt.toISOString(),
   // Null for carrier and system events — the absence of an actor is the fact, not missing data.
   actor: row.actorMembershipId
     ? { membershipId: row.actorMembershipId, name: row.actorName }

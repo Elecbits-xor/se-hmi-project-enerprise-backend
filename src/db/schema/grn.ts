@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -223,6 +224,15 @@ export const grnLines = pgTable(
      * Optional — if omitted, defaults to 'bulk' when posted to inventory.
      */
     packaging: componentPackaging('packaging'),
+
+    /**
+     * Shelf life applicability, duration, unit, and physical manufacturing / expiry dates.
+     */
+    shelfLifeApplicable: boolean('shelf_life_applicable').notNull().default(false),
+    shelfLifeDuration: integer('shelf_life_duration'),
+    shelfLifeUnit: text('shelf_life_unit'),
+    manufacturingDate: timestamp('manufacturing_date', { withTimezone: true }),
+    expiryDate: timestamp('expiry_date', { withTimezone: true }),
 
     /**
      * This package's quantity, and what became of it.

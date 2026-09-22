@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { gerberController } from './gerber.controller.js';
 
 /**
@@ -12,4 +13,8 @@ import { gerberController } from './gerber.controller.js';
  */
 export const gerberRoutes = Router({ mergeParams: true });
 gerberRoutes.use(authenticate, loadMembership);
-gerberRoutes.get('/:id', gerberController.getGerberFile);
+gerberRoutes.get(
+  '/:id',
+  checkPermission(PERMISSIONS.GERBER_FILE.VIEW),
+  gerberController.getGerberFile,
+);

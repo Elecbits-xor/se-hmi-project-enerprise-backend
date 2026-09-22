@@ -18,13 +18,19 @@ import {
   type InwardDiscrepancyRow,
   type InwardLineRow,
   type InwardRow,
+  components,
   grns,
+  inventoryItems,
   inwardDiscrepancies,
   inwardDiscrepancyNumberSequences,
   inwardLines,
   inwardNumberSequences,
   inwards,
+  orders,
+  orderItems,
+  organizations,
 } from '../../db/schema/index.js';
+import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
   GrnStatus,
   InwardDiscrepancyCategory,
@@ -70,6 +76,10 @@ export type NewInward = Pick<
   typeof inwards.$inferInsert,
   | 'orgId'
   | 'vendorName'
+  | 'vendorOrgId'
+  | 'orderId'
+  | 'shipmentId'
+  | 'projectId'
   | 'poNumber'
   | 'challanNumber'
   | 'challanDate'
@@ -77,7 +87,10 @@ export type NewInward = Pick<
   | 'expectedCartonCount'
   | 'remarks'
   | 'createdByMembershipId'
->;
+> & {
+  source?: InwardSource;
+  kind?: InwardKind;
+};
 
 /**
  * What the service supplies for one expected line. Same `Pick` discipline as above.
@@ -95,11 +108,64 @@ export type NewInwardLine = Pick<
   | 'mpn'
   | 'manufacturer'
   | 'description'
+  | 'cpn'
+  | 'msl'
+  | 'rohsStatus'
   | 'materialKind'
   | 'unit'
   | 'expectedQty'
+  | 'orderId'
+  | 'orderItemId'
+  | 'shipmentId'
+  | 'shipmentItemId'
   | 'remarks'
   | 'createdByMembershipId'
+>;
+
+/**
+ * What the DISPATCH path supplies — the columns a manual receipt may not set, and none of the
+ * ones it sets for itself.
+ *
+ * The mirror image of `NewInward` above: this path knows the consignment, the order and the
+ * sender because it is reading them off the shipment being dispatched, and it knows nothing a
+ * person would type (challan, remarks). `createdByMembershipId` is absent because
+ * `inwards_dispatch_has_no_author` requires it to be null — a null author is what MEANS "the
+ * system did this", and letting the caller pass the dispatching member's id would erase the
+ * distinction between a receipt that appeared and one somebody typed.
+ */
+export type NewDispatchInward = Pick<
+  typeof inwards.$inferInsert,
+  | 'orgId'
+  | 'vendorOrgId'
+  | 'vendorName'
+  | 'shipmentId'
+  | 'orderId'
+  | 'poNumber'
+  | 'expectedDeliveryAt'
+  | 'expectedCartonCount'
+>;
+
+/**
+ * One expected line from a dispatch. Wider than `NewInwardLine` by exactly the links a manual
+ * line cannot have: which shipment item and which order line it came from, and the catalogue
+ * row it resolved to. Those links are what later lets the count be reported back to the vendor.
+ *
+ * `receivedQty` is absent for the same reason it is absent from `NewInwardLine` — this records
+ * an expectation, and what was in the carton is the gate's to write.
+ */
+export type NewDispatchInwardLine = Pick<
+  typeof inwardLines.$inferInsert,
+  | 'shipmentId'
+  | 'shipmentItemId'
+  | 'orderId'
+  | 'orderItemId'
+  | 'componentId'
+  | 'mpn'
+  | 'manufacturer'
+  | 'description'
+  | 'materialKind'
+  | 'unit'
+  | 'expectedQty'
 >;
 
 /** How many digits a generated receipt number is padded to — INW-000001. Six carries an org
@@ -321,6 +387,7 @@ export const createInwardRepository = (db: DbClient) => ({
       arrivedAt: Date;
       vehicleNumber?: string | null;
       receivedCartonCount?: number | null;
+      documentMatched?: boolean | null;
       remarks?: string | null;
     },
   ): Promise<InwardRow | undefined> => {
@@ -369,6 +436,26 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /**
+   * Update the documentMatched flag directly (used to auto-resolve receipt mismatch when
+   * discrepancy notes are resolved).
+   */
+  setDocumentMatched: async (
+    orgId: string,
+    id: string,
+    documentMatched: boolean,
+  ): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .update(inwards)
+      .set({
+        documentMatched,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(inwards.id, id), eq(inwards.orgId, orgId)))
+      .returning();
+    return rows[0];
+  },
+
+  /**
    * The receipt's live document, if it has one.
    *
    * "Live" means not cancelled. Used to decide whether the receipt's own lines may still change: once
@@ -403,22 +490,51 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /** A receipt's lines, in the order a person counts them. */
-  findLines: async (orgId: string, inwardId: string): Promise<InwardLineRow[]> =>
-    db.orm
-      .select()
+  findLines: async (
+    orgId: string,
+    inwardId: string,
+  ): Promise<(InwardLineRow & { materialCode?: string | null })[]> => {
+    const rows = await db.orm
+      .select({
+        line: inwardLines,
+        materialCode: inventoryItems.internalPartNumber,
+      })
       .from(inwardLines)
+      .leftJoin(
+        inventoryItems,
+        and(
+          eq(inventoryItems.orgId, inwardLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+        ),
+      )
       .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)))
-      .orderBy(asc(inwardLines.lineNo)),
+      .orderBy(asc(inwardLines.lineNo));
+
+    return rows.map((r) => ({
+      ...r.line,
+      materialCode: r.materialCode ?? null,
+    }));
+  },
 
   /** One line of a receipt the org owns, or undefined. */
   findLine: async (
     orgId: string,
     inwardId: string,
     lineId: string,
-  ): Promise<InwardLineRow | undefined> => {
+  ): Promise<(InwardLineRow & { materialCode?: string | null }) | undefined> => {
     const rows = await db.orm
-      .select()
+      .select({
+        line: inwardLines,
+        materialCode: inventoryItems.internalPartNumber,
+      })
       .from(inwardLines)
+      .leftJoin(
+        inventoryItems,
+        and(
+          eq(inventoryItems.orgId, inwardLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+        ),
+      )
       .where(
         and(
           eq(inwardLines.id, lineId),
@@ -427,7 +543,12 @@ export const createInwardRepository = (db: DbClient) => ({
         ),
       )
       .limit(1);
-    return rows[0];
+
+    if (rows.length === 0) return undefined;
+    return {
+      ...rows[0].line,
+      materialCode: rows[0].materialCode ?? null,
+    };
   },
 
   /** A receipt's discrepancies, in chronological order. */
@@ -490,6 +611,7 @@ export const createInwardRepository = (db: DbClient) => ({
       category: InwardDiscrepancyCategory;
       affectedQty?: number | null;
       remarks?: string | null;
+      immediateActionTaken?: string | null;
       createdByMembershipId?: string | null;
     },
   ): Promise<InwardDiscrepancyRow> =>
@@ -506,6 +628,7 @@ export const createInwardRepository = (db: DbClient) => ({
           status: 'open',
           affectedQty: data.affectedQty ?? null,
           remarks: data.remarks ?? null,
+          immediateActionTaken: data.immediateActionTaken ?? null,
           createdByMembershipId: data.createdByMembershipId ?? null,
         })
         .returning();
@@ -520,6 +643,8 @@ export const createInwardRepository = (db: DbClient) => ({
     patch: {
       status?: InwardDiscrepancyStatus;
       remarks?: string | null;
+      disposition?: string | null;
+      resolutionRemarks?: string | null;
       resolvedByMembershipId?: string | null;
     },
   ): Promise<InwardDiscrepancyRow | undefined> => {
@@ -528,6 +653,12 @@ export const createInwardRepository = (db: DbClient) => ({
     };
     if (patch.remarks !== undefined) {
       setValues.remarks = patch.remarks;
+    }
+    if (patch.disposition !== undefined) {
+      setValues.disposition = patch.disposition;
+    }
+    if (patch.resolutionRemarks !== undefined) {
+      setValues.resolutionRemarks = patch.resolutionRemarks;
     }
     if (patch.status !== undefined) {
       setValues.status = patch.status;
@@ -608,6 +739,9 @@ export const createInwardRepository = (db: DbClient) => ({
         | 'mpn'
         | 'manufacturer'
         | 'description'
+        | 'cpn'
+        | 'msl'
+        | 'rohsStatus'
         | 'materialKind'
         | 'unit'
         | 'expectedQty'
@@ -650,6 +784,7 @@ export const createInwardRepository = (db: DbClient) => ({
   ): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> =>
     db.transaction(async (tx) => {
       const inwardNumber = await allocateInwardNumber(tx, values.orgId);
+      const isDispatch = values.source === 'dispatch';
 
       const [inward] = await tx.orm
         .insert(inwards)
@@ -660,9 +795,12 @@ export const createInwardRepository = (db: DbClient) => ({
           // user-supplied one would be, so the two paths cannot disagree about what the
           // uniqueness is computed from.
           inwardNumberKey: inwardNumber.trim().toLowerCase(),
-          source: 'manual',
+          source: values.source ?? 'manual',
           status: 'expected',
-          kind: 'purchase',
+          kind: values.kind ?? 'purchase',
+          createdByMembershipId: isDispatch
+            ? null
+            : (values.createdByMembershipId ?? null),
         })
         .returning();
 
@@ -679,6 +817,9 @@ export const createInwardRepository = (db: DbClient) => ({
                 inwardId: inward.id,
                 orgId: inward.orgId,
                 lineNo: index + 1,
+                createdByMembershipId: isDispatch
+                  ? null
+                  : (line.createdByMembershipId ?? null),
               })),
             )
             .returning()
@@ -686,6 +827,159 @@ export const createInwardRepository = (db: DbClient) => ({
 
       return { inward, lines: created };
     }),
+
+  /**
+   * The receipt already written for a consignment, if any. `uq_inwards_shipment` makes this at
+   * most one row — one receipt per shipment, ever.
+   *
+   * Deliberately unscoped by org: the caller is the dispatch path, which holds the shipment and
+   * not yet a receipt, and the question being asked is "does a row exist for this shipment"
+   * rather than "may this org see it". A hit means the work is already done.
+   */
+  findIdByShipment: async (shipmentId: string): Promise<string | undefined> => {
+    const [row] = await db.orm
+      .select({ id: inwards.id })
+      .from(inwards)
+      .where(eq(inwards.shipmentId, shipmentId))
+      .limit(1);
+    return row?.id;
+  },
+
+  /**
+   * An organization's current name, for stamping onto a receipt as the sender.
+   *
+   * Read once at dispatch and STORED, rather than joined on every read: the name then says who
+   * sent this consignment at the time it was sent, which is what a receiving document should
+   * say — the same reason an order freezes its party snapshot. A later rename leaves history
+   * alone instead of rewriting it.
+   */
+  findOrgName: async (orgId: string): Promise<string | null> => {
+    const [row] = await db.orm
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return row?.name ?? null;
+  },
+
+  /**
+   * Catalogue ids for the given MPNs, keyed by the MPN exactly as it was passed in.
+   *
+   * `components.mpn_key` is the normalized form and carries the unique, so the lookup matches on
+   * that while the returned map is keyed on the caller's own string — the caller holds the
+   * shipped MPN, not its normalized twin, and should not have to normalize twice to read its
+   * own answer back.
+   *
+   * A missing part is simply absent from the map. Receiving must never block on the catalogue.
+   */
+  findComponentIdsByMpn: async (mpns: string[]): Promise<Map<string, string>> => {
+    const wanted = new Map(mpns.map((mpn) => [normalizeMpn(mpn), mpn]));
+    if (wanted.size === 0) return new Map();
+
+    const rows = await db.orm
+      .select({ id: components.id, mpnKey: components.mpnKey })
+      .from(components)
+      .where(inArray(components.mpnKey, [...wanted.keys()]));
+
+    return new Map(
+      rows.flatMap((row) => {
+        const original = wanted.get(row.mpnKey);
+        return original ? [[original, row.id] as [string, string]] : [];
+      }),
+    );
+  },
+
+  /**
+   * The expected receipt for a dispatch: one `inwards` row and its lines, in the CALLER's
+   * transaction.
+   *
+   * No `db.transaction` of its own — unlike `create` above. This runs inside the transaction
+   * that is flipping the shipment to `dispatched`, which is the whole point: the dispatch and
+   * the receipt it implies commit together or not at all.
+   *
+   * `source: 'dispatch'` and a null author are what make this row self-describing. Every CHECK
+   * on the table keys off that pair: a dispatch receipt must carry a shipment, must name a
+   * vendor org, and must have no author.
+   */
+  createFromDispatch: async (
+    values: NewDispatchInward,
+    lines: NewDispatchInwardLine[],
+  ): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> => {
+    const inwardNumber = await allocateInwardNumber(db, values.orgId);
+
+    const [inward] = await db.orm
+      .insert(inwards)
+      .values({
+        ...values,
+        inwardNumber,
+        inwardNumberKey: inwardNumber.trim().toLowerCase(),
+        source: 'dispatch',
+        status: 'expected',
+        kind: 'purchase',
+        // Required null — see `NewDispatchInward`.
+        createdByMembershipId: null,
+      })
+      .returning();
+
+    const created = lines.length
+      ? await db.orm
+          .insert(inwardLines)
+          .values(
+            lines.map((line, index) => ({
+              ...line,
+              inwardId: inward.id,
+              orgId: inward.orgId,
+              lineNo: index + 1,
+            })),
+          )
+          .returning()
+      : [];
+
+    return { inward, lines: created };
+  },
+
+  findOrderForInward: async (
+    orgId: string,
+    orderId: string,
+  ): Promise<typeof orders.$inferSelect | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.orgId, orgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  findOrg: async (orgId: string): Promise<{ id: string; name: string } | undefined> => {
+    const rows = await db.orm
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return rows[0];
+  },
+
+  findOrderItemsForInward: async (
+    orderId: string,
+  ): Promise<(typeof orderItems.$inferSelect)[]> => {
+    return db.orm
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.createdAt), asc(orderItems.id));
+  },
+
+  findByShipmentId: async (
+    orgId: string,
+    shipmentId: string,
+  ): Promise<InwardRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(inwards)
+      .where(and(eq(inwards.orgId, orgId), eq(inwards.shipmentId, shipmentId)))
+      .limit(1);
+    return rows[0];
+  },
 });
 
 export type InwardRepository = ReturnType<typeof createInwardRepository>;

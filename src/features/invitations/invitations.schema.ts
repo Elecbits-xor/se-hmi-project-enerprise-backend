@@ -1,9 +1,12 @@
 import {
-  INVITABLE_ROLES,
+  DEFAULT_ROLE_NAME,
   INVITATION_STATUSES,
   PORTAL_TYPES,
-  ROLES,
 } from '../../shared/constants/constants.js';
+import {
+  accessSelectionSchema,
+  roleNameSchema,
+} from '../permissions/permissions.schema.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -13,9 +16,15 @@ import { z } from '../../shared/zod.js';
  */
 
 // --- Requests ---------------------------------------------------------------
-export const createInvitationSchema = z.object({
+/**
+ * Invite someone to the org. The role is a free-text label; the ACCESS is `groupIds` and
+ * `permissionIds`, carried on the invite so accepting creates the membership with its
+ * permissions in one step. Both default to empty, which means "give them Standard Access".
+ */
+export const createInvitationSchema = accessSelectionSchema.extend({
   email: z.string().trim().toLowerCase().email(),
-  role: z.enum(INVITABLE_ROLES), // member | admin — never owner
+  // `member` when omitted — the same default `memberships.role` has.
+  role: roleNameSchema.default(DEFAULT_ROLE_NAME),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
 
@@ -37,7 +46,7 @@ export const invitationSchema = z
     id: z.string().uuid(),
     orgId: z.string().uuid(),
     email: z.string().email(),
-    role: z.enum(ROLES),
+    role: z.string(),
     portalType: z.enum(PORTAL_TYPES), // the face this invite joins
     status: z.enum(INVITATION_STATUSES),
     expiresAt: z.string().datetime(),
@@ -51,7 +60,7 @@ export const invitationPreviewSchema = z
     orgId: z.string().uuid(),
     orgName: z.string(),
     email: z.string().email(),
-    role: z.enum(ROLES),
+    role: z.string(),
     // The face this invite joins — the client routes the accept to this portal's tree.
     portalType: z.enum(PORTAL_TYPES),
     status: z.enum(INVITATION_STATUSES),
@@ -65,7 +74,7 @@ export const invitationPreviewSchema = z
 export const invitationAcceptResultSchema = z
   .object({
     orgId: z.string().uuid(),
-    role: z.enum(ROLES),
+    role: z.string(),
     joined: z.boolean(),
   })
   .openapi('InvitationAcceptResult');

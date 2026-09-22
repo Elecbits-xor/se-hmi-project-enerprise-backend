@@ -352,11 +352,27 @@ export const shipmentItems = pgTable(
     index('idx_shipment_items_order_item').on(t.orderItemId),
     check('shipment_items_quantity_positive', sql`${t.quantity} > 0`),
 
-    // Either inspection hasn't started (all NULL), or inspection is complete for the recorded received quantity, where accepted + rejected = received,
-    // all values are non-negative, and you can't receive more than the shipped quantity.
+    // The three stages a consignment line passes through, and nothing in between:
+    //
+    //   nothing yet   — all three NULL. Dispatched, not yet counted.
+    //   counted       — `received_qty` alone. The buyer's gate counted the cartons and the
+    //                   receipt was verified; what is good and what is not is not yet known.
+    //   inspected     — all three, with accepted + rejected = received.
+    //
+    // The middle stage is why this is not simply all-or-nothing. Counting and inspecting are
+    // different acts, by different people, days apart: the gate counts on the dock, quality
+    // dispositions afterwards. Demanding a verdict at the moment of counting would mean either
+    // inventing one or telling the vendor nothing until inspection finished — and "your
+    // consignment arrived, 980 of 1,000 counted" is exactly what a vendor needs first.
+    //
+    // A verdict without a count stays impossible, and so does half a verdict: accepted and
+    // rejected are all-or-nothing together, because one without the other says nothing about
+    // what happened to the rest.
     check(
       'shipment_items_inspection_consistent',
       sql`(${t.receivedQty} IS NULL AND ${t.acceptedQty} IS NULL AND ${t.rejectedQty} IS NULL)
+          OR (${t.receivedQty} IS NOT NULL AND ${t.acceptedQty} IS NULL AND ${t.rejectedQty} IS NULL
+              AND ${t.receivedQty} >= 0 AND ${t.receivedQty} <= ${t.quantity})
           OR (${t.receivedQty} IS NOT NULL AND ${t.acceptedQty} IS NOT NULL AND ${t.rejectedQty} IS NOT NULL
               AND ${t.receivedQty} >= 0 AND ${t.acceptedQty} >= 0 AND ${t.rejectedQty} >= 0
               AND ${t.acceptedQty} + ${t.rejectedQty} = ${t.receivedQty}
@@ -379,7 +395,7 @@ export const shipmentItems = pgTable(
  * second insert into a no-op. It is the `payment_events.dedupe_key` idea, scoped per shipment
  * because two carriers can hand out the same scan id.
  *
- * `occurred_at` (when it happened, per the carrier) is separate from `recorded_at` (when we
+ * `occurred_at` (when it happened, per the carrier) is separate from `created_at` (when we
  * learned of it): scans arrive late and out of order, and the tracking status must follow the
  * newest EVENT, not the newest insert.
  */
@@ -397,7 +413,13 @@ export const shipmentEvents = pgTable(
     location: text('location'),
 
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
-    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+    // When WE learned of it — the row's creation instant, and never written by hand. Named
+    // `created_at` like every other table rather than `created_at`: it is the conventional
+    // column, and the pairing that matters is stated by `occurred_at` beside it.
+    //
+    // Note it is `now()`, which in Postgres is TRANSACTION START, so every event written by one
+    // request shares it to the millisecond. Order a timeline by `occurred_at`, not by this.
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 
     // NULL for carrier and system events — the same idiom `inventory_item_events` uses to tell
     // a person's entry from an automatic one.

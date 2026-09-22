@@ -32,6 +32,12 @@ const createGrnLineSchema = z
     // receipt line there is no "zero arrived" case to record. A package of nothing is not a
     // package.
     receivedQty: z.number().int().positive(),
+    // Shelf life fields
+    shelfLifeApplicable: z.boolean().optional(),
+    shelfLifeDuration: z.number().int().positive().nullish(),
+    shelfLifeUnit: z.string().trim().max(50).nullish(),
+    manufacturingDate: z.string().datetime().nullish(),
+    expiryDate: z.string().datetime().nullish(),
   })
   .strict();
 
@@ -84,6 +90,11 @@ export const updateGrnLineSchema = z
     receivedQty: z.number().int().positive().optional(),
     acceptedQty: z.number().int().min(0).nullish(),
     rejectedQty: z.number().int().min(0).nullish(),
+    shelfLifeApplicable: z.boolean().nullish(),
+    shelfLifeDuration: z.number().int().positive().nullish(),
+    shelfLifeUnit: z.string().trim().max(50).nullish(),
+    manufacturingDate: z.string().datetime().nullish(),
+    expiryDate: z.string().datetime().nullish(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -99,6 +110,11 @@ export const addGrnLineSchema = z
     lotNumber: z.string().trim().min(1).max(200).optional(),
     packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
     receivedQty: z.number().int().positive(),
+    shelfLifeApplicable: z.boolean().optional(),
+    shelfLifeDuration: z.number().int().positive().nullish(),
+    shelfLifeUnit: z.string().trim().max(50).nullish(),
+    manufacturingDate: z.string().datetime().nullish(),
+    expiryDate: z.string().datetime().nullish(),
   })
   .strict();
 
@@ -169,6 +185,10 @@ export const grnLineSchema = z
     mpn: z.string().nullable(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
+    cpn: z.string().nullable().optional(),
+    msl: z.string().nullable().optional(),
+    rohsStatus: z.string().nullable().optional(),
+    materialCode: z.string().nullable().optional(),
     lotNumber: z.string().nullable(),
     packaging: z.enum(COMPONENT_PACKAGING_TYPES).nullable(),
     receivedQty: z.number().int(),
@@ -176,6 +196,11 @@ export const grnLineSchema = z
     // zero accepted means the whole package was rejected.
     acceptedQty: z.number().int().nullable(),
     rejectedQty: z.number().int().nullable(),
+    shelfLifeApplicable: z.boolean().optional(),
+    shelfLifeDuration: z.number().int().nullable().optional(),
+    shelfLifeUnit: z.string().nullable().optional(),
+    manufacturingDate: z.string().datetime().nullable().optional(),
+    expiryDate: z.string().datetime().nullable().optional(),
     createdAt: z.string().datetime(),
   })
   .openapi('GrnLine');

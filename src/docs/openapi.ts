@@ -14,10 +14,17 @@ import { registerChatDocs } from "../features/chat/index.js";
 import { registerComponentSourcingDocs } from "../features/component-sourcing/component-sourcing.docs.js";
 import { registerDocumentsDocs } from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
+import {
+  registerFacilitiesDocs,
+  registerStorageDocs,
+} from "../features/facilities/index.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
 import { registerInventoryDocs } from "../features/inventory/index.js";
 import { registerGrnDocs } from "../features/grn/index.js";
 import { registerInwardDocs } from "../features/inward/index.js";
+import { registerIqcDocs } from "../features/iqc/index.js";
+import { registerNcrDocs } from "../features/ncr/index.js";
+import { registerCapaDocs } from "../features/capa/index.js";
 import { registerInvitationsDocs } from "../features/invitations/invitations.docs.js";
 import { registerMeDocs } from "../features/me/me.docs.js";
 import { registerMembersDocs } from "../features/members/index.js";
@@ -27,6 +34,7 @@ import { registerMpnDocs } from "../features/mpn/mpn.docs.js";
 import { registerOrdersDocs } from "../features/orders/index.js";
 import { registerOrgInvitesDocs } from "../features/org-invites/index.js";
 import { registerOrganizationsDocs } from "../features/organizations/index.js";
+import { registerPermissionsDocs } from "../features/permissions/index.js";
 import { registerPaymentDocs } from "../features/payments/payment.docs.js";
 import { registerPnpDocs } from "../features/pnp/pnp.docs.js";
 import { registerProjectsDocs } from "../features/projects/projects.docs.js";
@@ -34,6 +42,7 @@ import { registerPoPiDocs } from "../features/po-pi/index.js";
 import { registerRelationshipsDocs } from "../features/relationships/index.js";
 import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
+import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
 import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
 import { apiErrorSchema } from "./helpers.js";
@@ -64,6 +73,7 @@ export const buildOpenApiDocument = () => {
   registerAuthDocs(registry);
   registerMeDocs(registry);
   registerMembersDocs(registry);
+  registerPermissionsDocs(registry);
   registerMfaDocs(registry);
   registerBillingDocs(registry);
   registerProjectsDocs(registry);
@@ -75,8 +85,14 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildFilesDocs(registry);
   registerBoxBuildReviewsDocs(registry);
   registerInventoryDocs(registry);
+  registerUomDocs(registry);
+  registerFacilitiesDocs(registry);
+  registerStorageDocs(registry);
   registerInwardDocs(registry);
   registerGrnDocs(registry);
+  registerIqcDocs(registry);
+  registerNcrDocs(registry);
+  registerCapaDocs(registry);
   registerInvitationsDocs(registry);
   registerUploadDocs(registry);
   registerBomDocs(registry);

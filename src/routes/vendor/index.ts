@@ -5,6 +5,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
 import {
@@ -13,6 +14,12 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
+import {
+  memberAccessRoutes,
+  permissionGroupsRoutes,
+  permissionsRoutes,
+  roleNamesRoutes,
+} from '../../features/permissions/index.js';
 import {
   vendorCustomerInviteRoutes,
   vendorIncomingInviteRoutes,
@@ -28,6 +35,7 @@ import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
+import { uomRoutes } from '../../features/uom/index.js';
 import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -96,7 +104,20 @@ orgScoped.use('/orders', vendorOrdersRoutes);
 orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
+
+// Member access editing shares the /members prefix with the roster, so it mounts FIRST: its
+// auth is per-route, and matching the specific paths here keeps a roster request from running
+// loadMembership twice on its way through (see permissions.routes.ts).
+orgScoped.use('/members', memberAccessRoutes);
 orgScoped.use('/members', membersRoutes);
+// The catalogue and the caller's own keys. Any member, not owner-only — `/permissions/me` is
+// what the client's useCan reads on every page.
+orgScoped.use('/permissions', permissionsRoutes);
+// Role names in use, for the invite dialog's suggestions. Its own path because a role label is
+// not a permission.
+orgScoped.use('/roles', roleNamesRoutes);
+// Role templates: this org's custom permission groups, built once and assigned by reference.
+orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
 orgScoped.use(enableCustomerFaceRoutes);
 // Partner invites this org sends — the mirror of the customer tree's /vendor-invites, sharing
@@ -126,6 +147,18 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // company's stock either way, so this is shared data like billing below, not a face-specific
 // table. `inventory_items` carries no portal_type precisely because none is wanted here.
 orgScoped.use('/inventory', inventoryRoutes);
+// The org's units of measure — the SAME router the customer tree mounts. A unit is a dimension,
+// not a face: the reel a vendor ships parts on is the reel the customer receives them on, and
+// `uoms` carries no portal_type for that reason.
+orgScoped.use('/uoms', uomRoutes);
+// The org's sites and buildings — the SAME router the customer tree mounts, and shared for the
+// same reason as inventory above: a vendor's warehouse and a customer's warehouse are one
+// company's building, and `plants`/`warehouses` carry no portal_type because none is wanted.
+orgScoped.use('/facilities', facilitiesRoutes);
+// The storage grid inside those buildings (zone → aisle → rack → shelf → bin) — again the SAME
+// router the customer tree mounts. A vendor picks and packs out of the same bins the customer
+// face counts, and none of the five tables carries a portal_type.
+orgScoped.use('/storage', storageRoutes);
 // No /inwards here: receiving is mounted on the customer tree only, because nothing on this
 // face creates a receipt yet (see features/inward/inward.routes.ts). It will belong here when
 // the factory-side IQC flow or free-issue material lands.

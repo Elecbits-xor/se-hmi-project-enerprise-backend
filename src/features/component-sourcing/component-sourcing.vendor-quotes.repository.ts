@@ -247,6 +247,29 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         .where(inArray(bomQuoteLines.bomLineItemId, lineIds));
       const quoteLineIdByLine = new Map(quoteLines.map((r) => [r.lineId, r.id]));
 
+      // Which catalogue part each line resolved to, so the offer can carry it the way a
+      // distributor offer does.
+      //
+      // This was missing, and the asymmetry was invisible for a long time: the enrichment worker
+      // STARTS from a resolved component when it creates a distributor offer, so it has the id to
+      // hand, while a vendor types a price against a LINE and nothing copied the line's component
+      // down. Every read that mattered went through the line and resolved the part correctly —
+      // except checkout, which read it off the offer and therefore billed a vendor-won basket as
+      // 'Component'. Null stays null: a line enrichment never resolved has no part to copy, and
+      // pricing it is still legitimate.
+      const lineComponents = await tx.orm
+        .select({ id: bomLineItems.id, componentId: bomLineItems.componentId })
+        .from(bomLineItems)
+        // Scoped to the customer whose project is being quoted, not keyed on ids alone: a line
+        // id from another org would otherwise stamp THEIR resolved part onto this offer.
+        .where(
+          and(
+            inArray(bomLineItems.id, lineIds),
+            eq(bomLineItems.orgId, ctx.customerOrgId),
+          ),
+        );
+      const componentIdByLine = new Map(lineComponents.map((r) => [r.id, r.componentId]));
+
       const inserted = await tx.orm
         .insert(bomQuoteOffers)
         .values(
@@ -255,6 +278,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
             orgId: ctx.customerOrgId,
             quotedByOrgId: ctx.vendorOrgId,
             quotedByMembershipId: ctx.membershipId,
+            componentId: componentIdByLine.get(entry.lineId) ?? null,
             source: 'vendor' as const,
             reason: null, // a hand-entered price is a price; the reason codes are API outcomes
             quantity: entry.orderQuantity,
@@ -280,6 +304,10 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
             moq: sql`excluded.moq`,
             stock: sql`excluded.stock`,
             packaging: sql`excluded.packaging`,
+            // Re-stated on a revision: the line may have been re-sourced to a different part
+            // since this vendor first priced it, and the offer should follow rather than keep
+            // pointing at what the line used to be.
+            componentId: sql`excluded.component_id`,
             updatedAt: new Date(),
           },
         })

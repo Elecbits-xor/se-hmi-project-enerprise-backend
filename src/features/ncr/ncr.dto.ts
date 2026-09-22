@@ -1,0 +1,37 @@
+import type { NcrRow } from '../../db/schema/ncr.js';
+import type { NcrResponse } from './ncr.schema.js';
+
+/**
+ * Pure row -> DTO mapper for Non-Conformance Reports.
+ *
+ * Keeps serialization rules isolated from business logic so changes to response contracts fail to
+ * compile immediately if the mapper drifts.
+ */
+export const toNcrDto = (
+  row: NcrRow & { iqcTaskNumber?: string | null },
+): NcrResponse => ({
+  id: row.id,
+  orgId: row.orgId,
+  ncrNumber: row.ncrNumber,
+  revisionNumber: row.revisionNumber,
+  materialKind: row.materialKind,
+  mpn: row.mpn ?? null,
+  vendorName: row.vendorName ?? null,
+  iqcTaskId: row.iqcTaskId ?? null,
+  iqcTaskNumber: row.iqcTaskNumber ?? null,
+  severity: row.severity as NcrResponse['severity'],
+  description: row.description,
+  dueDate: row.dueDate ? String(row.dueDate) : null,
+  disposition: (row.disposition as NcrResponse['disposition']) ?? null,
+  dispositionNotes: row.dispositionNotes ?? null,
+  dispositionApprovedAt: row.dispositionApprovedAt
+    ? new Date(row.dispositionApprovedAt).toISOString()
+    : null,
+  dispositionApprovedByName: row.dispositionApprovedByName ?? null,
+  status: row.status as NcrResponse['status'],
+  issuedByName: row.issuedByName,
+  closedAt: row.closedAt ? new Date(row.closedAt).toISOString() : null,
+  closedByName: row.closedByName ?? null,
+  createdAt: new Date(row.createdAt).toISOString(),
+  updatedAt: new Date(row.updatedAt).toISOString(),
+});

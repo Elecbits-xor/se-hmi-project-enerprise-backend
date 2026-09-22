@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { ordersController } from './orders.controller.js';
@@ -48,19 +49,29 @@ vendorOrdersRoutes.use(authenticate, loadMembership);
 
 vendorOrdersRoutes.get(
   '/',
+  checkPermission(PERMISSIONS.ORDER.VIEW),
   validateQuery(listOrdersQuerySchema),
   ordersController.listOrders,
 );
 // The same document the customer reads, differing only in `allowedActions` — the screen a vendor
 // plans a consignment from, since `remainingQty` per line is what V3 may still allocate.
-vendorOrdersRoutes.get('/:orderId', ordersController.getOrder);
+vendorOrdersRoutes.get(
+  '/:orderId',
+  checkPermission(PERMISSIONS.ORDER.VIEW),
+  ordersController.getOrder,
+);
 // The same consignment document the customer reads (C5), with the vendor's own allowedActions.
-vendorOrdersRoutes.get('/:orderId/shipments/:shipmentId', ordersController.getShipment);
+vendorOrdersRoutes.get(
+  '/:orderId/shipments/:shipmentId',
+  checkPermission(PERMISSIONS.SHIPMENT.VIEW),
+  ordersController.getShipment,
+);
 // The first WRITE on this tree, and the only one the customer has no mirror of. Nested under the
 // order because a consignment exists only against one: `:orderId` is what the allocation is
 // checked against, not decoration.
 vendorOrdersRoutes.post(
   '/:orderId/shipments',
+  checkPermission(PERMISSIONS.SHIPMENT.CREATE),
   validateBody(createShipmentSchema),
   ordersController.createShipment,
 );
@@ -68,6 +79,7 @@ vendorOrdersRoutes.post(
 // would burn a shipment number and leave the customer looking at a cancelled consignment.
 vendorOrdersRoutes.patch(
   '/:orderId/shipments/:shipmentId',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
   validateBody(updateShipmentSchema),
   ordersController.updateShipment,
 );
@@ -76,6 +88,7 @@ vendorOrdersRoutes.patch(
 // the state machine leaking out of the server.
 vendorOrdersRoutes.post(
   '/:orderId/shipments/:shipmentId/transition',
+  checkPermission(PERMISSIONS.SHIPMENT.TRANSITION),
   validateBody(transitionShipmentSchema),
   ordersController.transitionShipment,
 );
@@ -84,6 +97,7 @@ vendorOrdersRoutes.post(
 // learns where the goods are between dispatch and delivery.
 vendorOrdersRoutes.post(
   '/:orderId/shipments/:shipmentId/events',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
   validateBody(addShipmentEventSchema),
   ordersController.addShipmentEvent,
 );
@@ -91,6 +105,7 @@ vendorOrdersRoutes.post(
 // is carried and opens at dispatch. Two windows, two endpoints, one button each.
 vendorOrdersRoutes.patch(
   '/:orderId/shipments/:shipmentId/tracking',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
   validateBody(updateShipmentTrackingSchema),
   ordersController.updateShipmentTracking,
 );

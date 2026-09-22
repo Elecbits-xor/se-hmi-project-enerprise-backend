@@ -252,7 +252,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'you receive it**, and null is meaningful: it is "not yet inspected", not "nothing ' +
       'accepted".\n\n' +
       "`events` are newest first, by the carrier's own clock (`occurredAt`) rather than when we " +
-      'learned of them (`recordedAt`) — scans arrive late and out of order. `actor` is null for ' +
+      'learned of them (`createdAt`) — scans arrive late and out of order. `actor` is null for ' +
       'carrier and system events, because nobody clicked anything. The **newest 50** are ' +
       'returned, and there is no separate events endpoint — nothing today produces more.\n\n' +
       "`orderPayment` is the **order's** money position, not this consignment's, so the screen " +
@@ -413,6 +413,13 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`deliveredAt` / `returnedAt` that falls **within those 5 minutes before** the recorded ' +
       'dispatch is taken as "just now" and stored as the dispatch time; earlier than that it is ' +
       '`TRANSITION_BEFORE_DISPATCH`, which carries both times in `details`.\n\n' +
+      '**And nothing may predate the consignment itself.** A timestamp earlier than when the ' +
+      'consignment was packed — or, if it never was, when it was created — is ' +
+      '`TRANSITION_BEFORE_SHIPMENT`, with the floor and the value you sent in `details`. This ' +
+      'catches the stamp that passes every other check: a dispatch recorded at 11:59 on a ' +
+      'consignment drafted at 17:28 is in the past, and follows no earlier dispatch, but says ' +
+      'the goods left five hours before anyone packed them. It is refused rather than adjusted, ' +
+      'because `dispatchedAt` is the floor every later milestone is measured against.\n\n' +
       '**An e-way bill is recorded when you send it and never demanded:** the threshold that ' +
       'would make it mandatory is not yet configured anywhere, and refusing a dispatch against a ' +
       'number nobody has agreed would block real shipments. But when you do send `eWayBill`, both ' +

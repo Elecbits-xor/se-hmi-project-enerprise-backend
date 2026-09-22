@@ -642,15 +642,113 @@
     {
       "idx": 90,
       "version": "7",
-      "when": 1790012937179,
-      "tag": "0090_add-boxbuild-section-vendor-specs-and-reviewed-version",
+      "when": 1789638079734,
+      "tag": "0090_add-iqc-settings-and-masters",
       "breakpoints": true
     },
     {
       "idx": 91,
       "version": "7",
-      "when": 1790012945982,
-      "tag": "0091_backfill-boxbuild-reviewed-version",
+      "when": 1789642000000,
+      "tag": "0091_add-iqc-number-sequences",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1789645000000,
+      "tag": "0092_add-iqc-tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1789650000000,
+      "tag": "0093_optimize-iqc-indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1789650000001,
+      "tag": "0094_add-permission-tables-and-dynamic-roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1789711206499,
+      "tag": "0095_single-owner-and-role-check",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1789968450573,
+      "tag": "0096_relax-shipment-item-inspection-check",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1789973962086,
+      "tag": "0097_add-po-number",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1789973972076,
+      "tag": "0098_backfill-po-numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1789984256074,
+      "tag": "0099_add-ncr-capa-and-inward-quality-fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1789991046021,
+      "tag": "0100_rename-shipment-event-recorded-at",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1789993837254,
+      "tag": "0101_add-plant-to-bin-locations",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1790000711400,
+      "tag": "0102_add-uom-master",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1790053438667,
+      "tag": "0103_add-boxbuild-section-vendor-specs-and-reviewed-version",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1790053455623,
+      "tag": "0104_backfill-boxbuild-reviewed-version",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1790055772020,
+      "tag": "0105_add-note-to-plants-and-warehouses",
       "breakpoints": true
     }
   ]

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { ordersController } from './orders.controller.js';
 import { listOrdersQuerySchema } from './orders.schema.js';
@@ -24,11 +25,24 @@ export const ordersRoutes = Router({ mergeParams: true });
 
 ordersRoutes.use(authenticate, loadMembership);
 
-ordersRoutes.get('/', validateQuery(listOrdersQuerySchema), ordersController.listOrders);
+ordersRoutes.get(
+  '/',
+  checkPermission(PERMISSIONS.ORDER.VIEW),
+  validateQuery(listOrdersQuerySchema),
+  ordersController.listOrders,
+);
 // No validateQuery: the detail takes no query parameters. The id is checked in the controller,
 // the way every other path param in this codebase is.
-ordersRoutes.get('/:orderId', ordersController.getOrder);
+ordersRoutes.get(
+  '/:orderId',
+  checkPermission(PERMISSIONS.ORDER.VIEW),
+  ordersController.getOrder,
+);
 // Nested under the order, because that is how a customer reaches it: orders → one order → its
 // shipments → one shipment. There is no flat /shipments list, so a consignment is never looked up
 // without the order that owns it — and `:orderId` scopes the lookup rather than decorating it.
-ordersRoutes.get('/:orderId/shipments/:shipmentId', ordersController.getShipment);
+ordersRoutes.get(
+  '/:orderId/shipments/:shipmentId',
+  checkPermission(PERMISSIONS.SHIPMENT.VIEW),
+  ordersController.getShipment,
+);

@@ -8,16 +8,26 @@ import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
+import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
+import { iqcRoutes } from '../../features/iqc/index.js';
+import { ncrRoutes } from '../../features/ncr/index.js';
+import { capaRoutes } from '../../features/capa/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
+import {
+  memberAccessRoutes,
+  permissionGroupsRoutes,
+  permissionsRoutes,
+  roleNamesRoutes,
+} from '../../features/permissions/index.js';
 import {
   customerIncomingInviteRoutes,
   customerVendorInviteRoutes,
@@ -35,6 +45,7 @@ import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
 import { submissionsRoutes } from '../../features/submissions/index.js';
+import { uomRoutes } from '../../features/uom/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -94,7 +105,20 @@ orgScoped.use('/rfq', customerRfqRoutes);
 // The PO→PI commercial handshake (customer side): issue PO, respond to PI, list.
 orgScoped.use('/po', customerPoPiRoutes);
 orgScoped.use('/invitations', invitationOwnerRoutes);
+
+// Member access editing shares the /members prefix with the roster, so it mounts FIRST: its
+// auth is per-route, and matching the specific paths here keeps a roster request from running
+// loadMembership twice on its way through (see permissions.routes.ts).
+orgScoped.use('/members', memberAccessRoutes);
 orgScoped.use('/members', membersRoutes);
+// The catalogue and the caller's own keys. Any member, not owner-only — `/permissions/me` is
+// what the client's useCan reads on every page.
+orgScoped.use('/permissions', permissionsRoutes);
+// Role names in use, for the invite dialog's suggestions. Its own path because a role label is
+// not a permission.
+orgScoped.use('/roles', roleNamesRoutes);
+// Role templates: this org's custom permission groups, built once and assigned by reference.
+orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).
 orgScoped.use(enableVendorFaceRoutes);
 // The live vendor links (list + remove). Adding one isn't here — see /vendor-invites.
@@ -119,6 +143,18 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// The units the org counts, weighs and bills in — the master every quantity on an order, an
+// invoice or a stock line draws from. Shared with the vendor tree for the same reason as
+// inventory: a reel is a reel whichever face is looking at it, and `uoms` carries no portal_type.
+orgScoped.use('/uoms', uomRoutes);
+// The org's physical geography: the sites it operates and the buildings in them. Shared for the
+// same reason as inventory — a plant is a plant whichever face is looking at it, and neither
+// table carries a portal_type — so the vendor tree mounts this same router.
+orgScoped.use('/facilities', facilitiesRoutes);
+// The grid inside a building: zone → aisle → rack → shelf → bin. Mounted beside /facilities
+// rather than under it because a zone is addressed by its own id, not by walking down from the
+// warehouse in the path — and shared with the vendor tree for the same reason /facilities is.
+orgScoped.use('/storage', storageRoutes);
 // The receiving dock — deliveries the org expects, what turned up, and the transitions between.
 // Customer tree only for now, though `inwards` is scoped by org_id with no portal_type, so the
 // vendor face can mount it whenever something there needs to receive.
@@ -126,6 +162,12 @@ orgScoped.use('/inwards', inwardRoutes);
 // The GRN document — its own feature, with its own tables, number series and lifecycle. Mounted
 // alongside rather than under /inwards because it is read and transitioned by its own number.
 orgScoped.use('/grns', grnRoutes);
+// Incoming Quality Control (IQC) — settings, sampling plans, checklists, and defect catalog.
+orgScoped.use('/iqc', iqcRoutes);
+// Non-Conformance Reports (NCR) — material defects, quarantine holds, and dispositions
+orgScoped.use('/ncrs', ncrRoutes);
+// Corrective and Preventive Actions (CAPA) — root cause 5-Why, containment, and action plans
+orgScoped.use('/capas', capaRoutes);
 orgScoped.use('/payments', paymentRoutes);
 // The goods view of the same orders payments creates: where each one stands, what has shipped.
 // Its own mount rather than a path under /payments, because "what did I buy and where is it"

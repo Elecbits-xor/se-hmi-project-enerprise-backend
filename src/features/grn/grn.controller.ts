@@ -11,13 +11,15 @@ import type {
 } from './grn.schema.js';
 import { createGrnService } from './grn.service.js';
 import { createInwardRepository } from '../inward/inward.repository.js';
+import { createIqcRepository } from '../iqc/iqc.repository.js';
+import { createIqcService } from '../iqc/iqc.service.js';
 
-/** Composition root: the GRN service needs both repositories, since creating a document depends
- *  on the parent row's state. */
+/** Composition root: the GRN service needs both repositories and IQC service for quality hold tasks */
 const service = (req: Request) =>
   createGrnService({
     repo: createGrnRepository(req.db),
     inwardRepo: createInwardRepository(req.db),
+    iqcService: createIqcService({ repo: createIqcRepository(req.db) }),
   });
 
 const uuidParam = (req: Request, name: string): string => {

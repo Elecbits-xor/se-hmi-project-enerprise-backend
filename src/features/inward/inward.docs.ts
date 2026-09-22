@@ -194,9 +194,10 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
     tags: ['Inward'],
     summary: 'Record the arrival',
     description:
-      'Stores the arrival details and moves the receipt from `expected` to `in_progress`. Every ' +
-      'field is optional; `arrivedAt` defaults to server time, because a client clock can be out ' +
-      'and this timestamp is evidence.\n\n' +
+      'Stores the arrival details and moves the receipt from `expected` to `in_progress`. Vehicle ' +
+      'number is mandatory; `arrivedAt` defaults to server time, because a client clock can be out ' +
+      'and this timestamp is evidence. If `documentMatched` is false, an open discrepancy note ' +
+      'is automatically recorded with category `doc_mismatch`.\n\n' +
       'Permitted from `expected` or `in_progress` — re-sending corrected values is the same ' +
       'operation. Any other state answers 409. `receivedCartonCount` may be zero.',
     security: [{ bearerAuth: [] }],

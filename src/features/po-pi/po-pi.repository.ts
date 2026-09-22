@@ -8,6 +8,7 @@ import {
   fabProjects,
   memberships,
   organizations,
+  poNumberSequences,
   poPiAgreements,
   projects,
   users,
@@ -15,6 +16,7 @@ import {
 import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
 import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
 import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
+import { financialYear } from './po-pi.util.js';
 
 // Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
 // (membership -> user). Module-level so the column refs and the joins share the same alias objects.
@@ -108,6 +110,41 @@ const projectName = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.
 const projectDescription = sql<
   string | null
 >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
+
+/** How many digits a PO's running number is padded to — PO/2026-27/0001. Four matches the
+ *  order and shipment series, which are allocated the same way. */
+const PO_NUMBER_PAD = 4;
+
+/**
+ * Allocate the buyer's next PO number — atomic, gap-free, concurrency-safe.
+ *
+ * Upserts the org's counter for this financial year, creating it at 1 on first use and bumping
+ * it under a row lock after, which serializes concurrent allocations for the same buyer. The
+ * series restarts each April because the year is part of the key, which is what a buyer's own
+ * numbering conventions expect.
+ *
+ * Takes the transaction rather than the pool: the number is allocated in the SAME transaction
+ * that writes the agreement, so a rollback releases it and the series gains no hole for a PO
+ * that was never issued.
+ */
+const allocatePoNumber = async (
+  tx: DbClient,
+  orgId: string,
+  now: Date,
+): Promise<string> => {
+  const series = financialYear(now);
+  const [row] = await tx.orm
+    .insert(poNumberSequences)
+    .values({ orgId, series, nextValue: 1 })
+    .onConflictDoUpdate({
+      target: [poNumberSequences.orgId, poNumberSequences.series],
+      // Keep the prefix set on first insert; just bump the counter.
+      set: { nextValue: sql`${poNumberSequences.nextValue} + 1`, updatedAt: now },
+    })
+    .returning({ value: poNumberSequences.nextValue, prefix: poNumberSequences.prefix });
+
+  return `${row.prefix}${series}/${String(row.value).padStart(PO_NUMBER_PAD, '0')}`;
+};
 
 /**
  * Serialise the writes that commit a project commercially — accepting a quote and issuing a PO —
@@ -293,6 +330,26 @@ export const createPoPiRepository = (db: DbClient) => ({
         buyerTaxId: input.buyerTaxId,
         buyerTaxIdType: input.buyerTaxIdType,
       };
+
+      // Does this pair already hold a number? A rejected PO raised again is the SAME commitment
+      // revised, so it keeps the number the customer has already quoted to their vendor and
+      // their own finance team. Read first rather than allocating unconditionally: the counter
+      // would otherwise advance on every re-issue and leave gaps in a document series that a
+      // buyer's auditor reads as missing paperwork.
+      const [existing] = await tx.orm
+        .select({ poNumber: poPiAgreements.poNumber })
+        .from(poPiAgreements)
+        .where(
+          and(
+            eq(poPiAgreements.projectId, input.projectId),
+            eq(poPiAgreements.vendorOrgId, input.vendorOrgId),
+          ),
+        )
+        .limit(1);
+
+      const poNumber =
+        existing?.poNumber ?? (await allocatePoNumber(tx, input.customerOrgId, now));
+
       const [row] = await tx.orm
         .insert(poPiAgreements)
         .values({
@@ -302,6 +359,8 @@ export const createPoPiRepository = (db: DbClient) => ({
           status: 'po_issued',
           issuedByMembershipId: input.membershipId,
           poIssuedAt: now,
+          poNumber,
+          poNumberKey: poNumber.trim().toLowerCase(),
           ...buyer,
         })
         .onConflictDoUpdate({
@@ -310,6 +369,11 @@ export const createPoPiRepository = (db: DbClient) => ({
             status: 'po_issued',
             issuedByMembershipId: input.membershipId,
             poIssuedAt: now,
+            // Keep whatever number the row already carries; only fill it when there is none,
+            // which is an agreement raised before numbering existed. `poNumber` here is the
+            // existing one on the re-issue path, so this is a no-op write in the normal case.
+            poNumber: sql`coalesce(${poPiAgreements.poNumber}, excluded.po_number)`,
+            poNumberKey: sql`coalesce(${poPiAgreements.poNumberKey}, excluded.po_number_key)`,
             ...buyer, // re-freeze the buyer snapshot from the current selection
             // Reset the prior attempt.
             poRespondedByMembershipId: null,

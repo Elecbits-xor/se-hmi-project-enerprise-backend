@@ -16,15 +16,60 @@ export type PortalType = (typeof PORTAL_TYPES)[number];
 export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly PortalType[];
 export type OrgFace = (typeof ORG_FACES)[number];
 
-// Membership roles
-export const ROLES = ['member', 'admin', 'owner'] as const;
-export type Role = (typeof ROLES)[number];
+/**
+ * Membership roles are FREE TEXT — a label (`Procurement Lead`, `Buyer`), not a capability.
+ * Access comes from permission groups and inline grants, never from this string.
+ *
+ * Three names are built in: `owner`, `admin` and `member`. They are always stored lower-case
+ * (the `memberships_role_chk` constraint enforces it), so `Admin` typed in the UI is saved as
+ * `admin`. Anything else is kept as typed.
+ *
+ * `owner` is the only role the system reads: owners bypass every permission check, and there
+ * is exactly one per org face (`memberships_one_owner_uq`). It is reachable only through the
+ * make-owner (ownership transfer) action, never by typing a role name. That is what stops
+ * "rename yourself to owner" being a privilege escalation. `admin`, `member` and custom roles
+ * carry no access of their own.
+ */
+export const OWNER_ROLE = 'owner';
+export const ADMIN_ROLE = 'admin';
+export const MEMBER_ROLE = 'member';
 
-export const DEFAULT_ROLE: Role = 'member';
+/** The built-in role names, in their canonical (stored) spelling. */
+export const BUILT_IN_ROLES = [OWNER_ROLE, ADMIN_ROLE, MEMBER_ROLE] as const;
 
-// Roles an owner may assign when inviting someone (never 'owner').
-export const INVITABLE_ROLES = ['member', 'admin'] as const;
-export type InvitableRole = (typeof INVITABLE_ROLES)[number];
+/** A role name. Kept as a named alias so the intent reads at call sites (not just `string`). */
+export type RoleName = string;
+
+/**
+ * The role a member gets when none is named — also `memberships.role`'s DB default, so it must
+ * keep matching the migrations' `SET DEFAULT 'member'`.
+ */
+export const DEFAULT_ROLE_NAME = MEMBER_ROLE;
+
+/** What a former owner becomes when ownership is transferred to someone else. */
+export const FORMER_OWNER_ROLE = ADMIN_ROLE;
+
+// Bounds for a typed role name; the same rule the `memberships.role` check enforces.
+export const ROLE_NAME_MIN_LENGTH = 1;
+export const ROLE_NAME_MAX_LENGTH = 50;
+
+/** True when `name` is the reserved owner role, compared case-insensitively so `Owner`,
+ *  `OWNER` and `owner` are all refused as typed role names. */
+export const isOwnerRole = (name: string): boolean =>
+  name.trim().toLowerCase() === OWNER_ROLE;
+
+/**
+ * Canonical spelling of a role name: trimmed, inner whitespace collapsed, and a built-in name
+ * (any case) lower-cased. Custom names keep the casing the owner typed.
+ */
+export const normaliseRoleName = (name: string): RoleName => {
+  const collapsed = name.trim().replace(/\s+/g, ' ');
+  const lower = collapsed.toLowerCase();
+  return (BUILT_IN_ROLES as readonly string[]).includes(lower) ? lower : collapsed;
+};
+
+/** The system group every new member falls back to when no access was chosen for them. */
+export const STANDARD_ACCESS_GROUP_KEY = 'standard-access';
 
 // Lifecycle of a member-join invitation (the `invitations` table). Expiry is derived from
 // expiresAt, not a status.
@@ -785,7 +830,7 @@ export const DEFAULT_INWARD_DISCREPANCY_STATUS: InwardDiscrepancyStatus = 'open'
  * nothing tests. Until one of those flows exists they arrive as NULL, which is honest
  * (unclassified) rather than mislabelled, and adding a value later is one ALTER TYPE.
  */
-export const MATERIAL_KINDS = ['component', 'pcb'] as const;
+export const MATERIAL_KINDS = ['component', 'pcb', 'solder_paste'] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
 
 /**
@@ -847,10 +892,15 @@ export const DEFAULT_GRN_STATUS: GrnStatus = 'draft';
 
 // The kinds of address an org keeps in the `addresses` table: 'registered' is the
 // company's legal/registered office (one per org), 'shipping' is a delivery address
-// (many). The registered BILLING address is separate — it lives on billing_profiles.
-// Type-specific extras live in the `details` jsonb; a new kind (e.g. 'vendor') is a
-// new value, no migration.
-export const ADDRESS_TYPES = ['registered', 'shipping'] as const;
+// (many), 'facility' is where a site or a building physically stands — a plant gate is
+// not a ship-to by nature, and filing it as one would put it in every delivery picker.
+// The registered BILLING address is separate — it lives on billing_profiles.
+// Type-specific extras live in the `details` jsonb. The value names the address's role,
+// not who points at it: which plant an address belongs to is `plants.address_id`, and a
+// factory that is also the GST place of business is legitimately 'registered'.
+// Adding a kind is a generated `ALTER TYPE … ADD VALUE` migration, so it is cheap but
+// not free — which is the reason there is no catch-all 'other' to sweep them into.
+export const ADDRESS_TYPES = ['registered', 'shipping', 'facility'] as const;
 export type AddressType = (typeof ADDRESS_TYPES)[number];
 
 // Document number series — each an independent, gap-free counter in number_sequences.
@@ -867,6 +917,173 @@ export const NUMBER_SEQUENCE_KINDS = [
   // 'credit_note',
 ] as const;
 export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
+
+// --- Facilities: plants, warehouses and the storage tree (docs/32) ---
+
+/**
+ * The things an org numbers for ITSELF, each an independent per-org counter in
+ * `org_code_sequences`. Distinct from NUMBER_SEQUENCE_KINDS above, which are the documents
+ * the platform issues as the seller: those are one series shared by everyone, these start
+ * at 1 inside every org and mean nothing outside it.
+ *
+ * One kind PER LEVEL, not one for "storage location": each level is numbered in its own
+ * series, so a site reads BIN-000412 rather than LOC-000412 and a storekeeper can tell from
+ * the code alone what kind of thing a label names.
+ */
+export const ORG_CODE_SEQUENCE_KINDS = [
+  'plant',
+  'warehouse',
+  'zone',
+  'aisle',
+  'rack',
+  'shelf',
+  'bin',
+] as const;
+export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
+
+/**
+ * The prefix a kind's first allocation writes onto its counter row. Only ever read when a
+ * series is created: afterwards the stored prefix wins, so an org that renames its scheme
+ * keeps the codes already printed on its walls.
+ */
+export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
+  plant: 'PLT-',
+  warehouse: 'WH-',
+  zone: 'ZN-',
+  aisle: 'AI-',
+  rack: 'RK-',
+  shelf: 'SH-',
+  bin: 'BIN-',
+};
+
+/** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
+export const ORG_CODE_PAD_WIDTH = 3;
+
+/**
+ * Lifecycle of a plant, and of a warehouse. Two values today, and an enum rather than a
+ * boolean because a site's state is not binary: `commissioning`, `mothballed` and `closed`
+ * are real states these will have to carry, and each is one value added here instead of a
+ * second flag column nobody remembers to read.
+ *
+ * Neither is ever deleted — stock, GRNs and audit rows reference a facility forever — so
+ * this status is the ONLY retirement mechanism.
+ *
+ * Separate enums for the two on purpose: their lifecycles will diverge (a plant may be
+ * `commissioning`; a building inside one has no such state), and sharing a single type
+ * would force every future plant state onto warehouses.
+ */
+export const PLANT_STATUSES = ['active', 'disabled'] as const;
+export type PlantStatus = (typeof PLANT_STATUSES)[number];
+
+export const DEFAULT_PLANT_STATUS: PlantStatus = 'active';
+
+export const WAREHOUSE_STATUSES = ['active', 'disabled'] as const;
+export type WarehouseStatus = (typeof WAREHOUSE_STATUSES)[number];
+
+export const DEFAULT_WAREHOUSE_STATUS: WarehouseStatus = 'active';
+
+// No warehouse-nesting depth ceiling here, because warehouses do not nest yet: a building
+// stands in a plant or in no plant of ours, full stop. Nesting one store inside another is
+// designed in docs/32 §3.5 but not confirmed, and the constant only means something once the
+// column and the service rules that bound it exist.
+
+/**
+ * Retirement for anything in the storage grid — a zone, an aisle, a rack, a shelf, a bin. ONE
+ * status shared by all five tables, because they retire for the same reason and in the same
+ * way: a crushed rack or a bin behind a new partition wall is taken OUT OF SERVICE, never
+ * deleted, since stock history and printed labels name it forever.
+ *
+ * `disabled` has to mean "nothing new may be put here", which is a service rule on every
+ * put-away path rather than a filter on a list — the same open question as a disabled plant.
+ */
+export const STORAGE_LOCATION_STATUSES = ['active', 'disabled'] as const;
+export type StorageLocationStatus = (typeof STORAGE_LOCATION_STATUSES)[number];
+
+export const DEFAULT_STORAGE_LOCATION_STATUS: StorageLocationStatus = 'active';
+
+// --- Units of measure: the per-org UOM master ---
+
+/**
+ * What DIMENSION a unit measures. An enum rather than free text because this column is the only
+ * thing that can ever answer "may this quantity become that one": `g` and `kg` share a
+ * dimension, `g` and `pcs` do not, so a conversion table added later pairs rows BY CATEGORY
+ * instead of re-deriving the pairing from symbols nobody validated.
+ *
+ * `packaging` is the uncomfortable member and it is here deliberately. A reel, a tray and a tube
+ * are how material ARRIVES, and UNITS_OF_MEASURE above argues at length that they must never be
+ * a stock quantity — two reels of 5,000 is `10000 pcs` with packaging `reel`, never `2 reel`, or
+ * the piece count a BOM needs disappears behind a box count. The category exists so a
+ * COMMERCIAL line ("we buy 2 reels") can name one, and so the rule that a receiving or stock
+ * quantity may NOT is a check on `category` rather than a hard-coded list of code strings each
+ * flow has to keep in step.
+ *
+ * `set` and `assembly` stay separate rather than collapsing into one grouping value: a set is a
+ * bundle sold together with no structure, an assembly has a BOM beneath it, and a report that
+ * adds the two together is wrong in a way nobody notices.
+ *
+ * `area` and `time` are additions to what the UOM form first drew, and both are things this
+ * business already sells in. Bare fabrication is priced per square decimetre or square inch, and
+ * laminate, stencil foil and solder mask are bought by area — without the dimension those units
+ * would have to file themselves under `length`, which is exactly the pairing a conversion must
+ * never make. `time` covers the hours that `order_items.unit` and `invoice_items.unit` already
+ * name in their own comments (engineering, NRE, rework, machine time) and the days or months
+ * `grn_packages.shelf_life_unit` records as free text.
+ *
+ * Deliberately NOT members: `currency` (money is its own system — integer minor units plus a
+ * currency code, never a UOM), `temperature` and `percent` (neither is a quantity OF anything, so
+ * nothing is ever ordered, received or invoiced in them).
+ */
+export const UOM_CATEGORIES = [
+  'quantity',
+  'weight',
+  'length',
+  'area',
+  'volume',
+  'time',
+  'packaging',
+  'set',
+  'assembly',
+  'service',
+] as const;
+export type UomCategory = (typeof UOM_CATEGORIES)[number];
+
+/**
+ * Retirement for a unit — and the reason the form's "Active" checkbox is stored as an enum. A
+ * UOM is named by order lines, invoices and receipts forever, so it is never deleted: disabling
+ * one stops NEW references and leaves every historical line reading exactly as it was printed.
+ * An enum rather than a boolean for the usual reason: `deprecated` (still readable, warn on
+ * pick) is the next state this will need, and that is one value here instead of a second flag.
+ */
+export const UOM_STATUSES = ['active', 'disabled'] as const;
+export type UomStatus = (typeof UOM_STATUSES)[number];
+
+export const DEFAULT_UOM_STATUS: UomStatus = 'active';
+
+/**
+ * A UOM's code is DERIVED from its name, never typed: 'Nos' becomes `uom-nos`, 'Square Feet'
+ * becomes `uom-square-feet`. Lower-case and slugged, so the same unit entered by two people
+ * cannot land as `NOS` and `uom-nos`, and the prefix is what keeps the value self-describing in
+ * the places it ends up bare — a CSV column, a label, a log line.
+ *
+ * Derivation is one-way. The code is a primary key other rows will point at, so it is frozen at
+ * creation and does NOT follow a later rename (see `uoms.code`).
+ */
+export const UOM_CODE_PREFIX = 'uom-';
+
+/** How much of a long name the slug keeps. Bounded so the code stays printable and indexable,
+ *  which matters more than round-tripping a name nobody types in full. */
+export const UOM_CODE_SLUG_MAX_LENGTH = 48;
+
+/** Bounds shared by the request schemas and the table's CHECK constraints, so the database
+ *  cannot reject a value the boundary accepted. */
+export const UOM_NAME_MAX_LENGTH = 60;
+export const UOM_SYMBOL_MAX_LENGTH = 16;
+export const UOM_DESCRIPTION_MAX_LENGTH = 500;
+
+// No `decimal_precision` here, and none on the table. Every quantity column in the system is an
+// `integer` today (`order_items.quantity`, `invoice_items.quantity`, the inward and GRN lines),
+// so the only value it could hold is 0 — it would be a promise the database cannot keep, and the
+// column belongs in the change that makes those quantities `numeric`, not before it.
 
 // Money is stored in integer minor units (paise); this is the default currency.
 export const DEFAULT_PAYMENT_CURRENCY = 'INR';
@@ -949,3 +1166,80 @@ export const CONSULT_CATEGORIES = [
   'engineering',
 ] as const;
 export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];
+
+// --- Incoming Quality Control (IQC) -----------------------------------------
+export const IQC_INSPECTION_METHODS = ['sample_based', '100_percent'] as const;
+export type IqcInspectionMethod = (typeof IQC_INSPECTION_METHODS)[number];
+
+export const IQC_PARAMETER_TYPES = [
+  'pass_fail',
+  'numeric_measurement',
+  'text_result',
+  'document_verification',
+] as const;
+export type IqcParameterType = (typeof IQC_PARAMETER_TYPES)[number];
+
+export const IQC_PARAMETER_APPLIES_TO = ['all', 'resistor', 'capacitor'] as const;
+export type IqcParameterAppliesTo = (typeof IQC_PARAMETER_APPLIES_TO)[number];
+
+export const IQC_SEVERITY_CLASSES = ['critical', 'major', 'minor'] as const;
+export type IqcSeverityClass = (typeof IQC_SEVERITY_CLASSES)[number];
+
+export const IQC_INSPECTION_LEVELS = [
+  'I',
+  'II',
+  'III',
+  'S-1',
+  'S-2',
+  'S-3',
+  'S-4',
+] as const;
+export type IqcInspectionLevel = (typeof IQC_INSPECTION_LEVELS)[number];
+
+export const IQC_TASK_STATUSES = [
+  'awaiting_iqc',
+  'in_progress',
+  'pending_approval',
+  'reinspection_requested',
+  'approved',
+  'rejected',
+] as const;
+export type IqcTaskStatus = (typeof IQC_TASK_STATUSES)[number];
+
+export const IQC_ENTITY_TYPES = [
+  'setting',
+  'checklist',
+  'aql_plan',
+  'failure_reason',
+  'task',
+] as const;
+export type IqcEntityType = (typeof IQC_ENTITY_TYPES)[number];
+
+export const IQC_AUDIT_EVENT_TYPES = [
+  'setting_updated',
+  'checklist_created',
+  'checklist_updated',
+  'checklist_published',
+  'checklist_deactivated',
+  'checklist_reactivated',
+  'checklist_deleted',
+  'aql_plan_created',
+  'aql_plan_updated',
+  'aql_plan_deactivated',
+  'aql_plan_reactivated',
+  'aql_plan_deleted',
+  'failure_reason_created',
+  'failure_reason_updated',
+  'failure_reason_deactivated',
+  'failure_reason_reactivated',
+  'failure_reason_deleted',
+  'task_created',
+  'task_assigned',
+  'task_started',
+  'task_submitted',
+  'task_approved',
+  'task_rejected',
+  'task_reinspection_requested',
+  'sample_updated',
+] as const;
+export type IqcAuditEventType = (typeof IQC_AUDIT_EVENT_TYPES)[number];

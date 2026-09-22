@@ -1,5 +1,5 @@
 import type { DbClient } from '../../db/client.js';
-import type { PortalType, Role } from '../constants/constants.js';
+import type { PortalType, RoleName } from '../constants/constants.js';
 
 /**
  * The authenticated caller — set by `authenticate` after verifying the Cognito
@@ -16,12 +16,16 @@ export interface AuthContext {
  * `loadMembership`. Authorization reads from here, never from the token, so neither
  * the role nor the portal can be spoofed. The portal is part of the membership's
  * identity: the same human can hold a different role on each face of one org.
+ *
+ * `role` is a free-text LABEL and grants nothing; `isOwner` is the only capability the
+ * role string carries, resolved once here so no caller re-implements the comparison.
  */
 export interface MembershipContext {
   membershipId: string;
   orgId: string;
   portalType: PortalType;
-  role: Role;
+  role: RoleName;
+  isOwner: boolean;
 }
 
 /**
@@ -32,6 +36,9 @@ export interface MembershipContext {
  *  - `portalType` : the portal tree this request arrived through (withPortal) —
  *    set from the route mount, never from anything the client sends.
  *  - `membership` : the caller's org + portal + role (loadMembership).
+ *  - `permissions`: the caller's resolved permission keys, memoised for the request by
+ *    `checkPermission` so several gates (or a controller re-reading them) cost one query.
+ *    A Set, because every consumer asks "does it contain this key".
  */
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -41,6 +48,7 @@ declare global {
       auth?: AuthContext;
       portalType?: PortalType;
       membership?: MembershipContext;
+      permissions?: ReadonlySet<string>;
     }
   }
 }

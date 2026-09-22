@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { chatController } from './chat.controller.js';
@@ -24,16 +25,30 @@ export const vendorChatRoutes = Router({ mergeParams: true });
 
 vendorChatRoutes.use(authenticate, loadMembership);
 
-vendorChatRoutes.get('/threads', chatController.listThreads);
+vendorChatRoutes.get(
+  '/threads',
+  checkPermission(PERMISSIONS.CHAT.VIEW),
+  chatController.listThreads,
+);
 vendorChatRoutes.get(
   '/threads/:threadId/messages',
+  checkPermission(PERMISSIONS.CHAT.VIEW),
   validateQuery(chatListQuerySchema),
   chatController.getMessages,
 );
-vendorChatRoutes.post('/threads/:threadId/read', chatController.markRead);
+vendorChatRoutes.post(
+  '/threads/:threadId/read',
+  checkPermission(PERMISSIONS.CHAT.VIEW),
+  chatController.markRead,
+);
 vendorChatRoutes.post(
   '/messages',
+  checkPermission(PERMISSIONS.CHAT.SEND),
   validateBody(sendChatMessageSchema),
   chatController.sendAsVendor,
 );
-vendorChatRoutes.get('/unread-count', chatController.unreadCount);
+vendorChatRoutes.get(
+  '/unread-count',
+  checkPermission(PERMISSIONS.CHAT.VIEW),
+  chatController.unreadCount,
+);

@@ -36,8 +36,29 @@ async function main() {
   const lock = await pool.connect();
   try {
     await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+
+    // Count the bookkeeping rows either side of the run and report the difference. `migrate()`
+    // returns nothing, so the old single "Migrations up to date" line said the same thing
+    // whether it had applied ten migrations or silently skipped them — and skipping is a real
+    // outcome here, since drizzle only applies entries newer than the newest applied row.
+    // Saying which it was is the difference between a log and a claim. `npm run db:status`
+    // explains the skip when this reports fewer than expected.
+    const countApplied = async (): Promise<number> => {
+      const { rows } = await lock.query<{ n: string }>(
+        `SELECT count(*) AS n FROM drizzle.__drizzle_migrations`,
+      );
+      return Number(rows[0]?.n ?? 0);
+    };
+    // Zero before the very first run, when the schema does not exist yet.
+    const before = await countApplied().catch(() => 0);
     await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
-    logger.info('Migrations up to date');
+    const after = await countApplied();
+
+    if (after > before) {
+      logger.info({ applied: after - before, total: after }, 'Migrations applied');
+    } else {
+      logger.info({ total: after }, 'No migrations to apply');
+    }
   } finally {
     await lock
       .query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY])

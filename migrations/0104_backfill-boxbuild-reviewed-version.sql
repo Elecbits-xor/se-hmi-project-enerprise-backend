@@ -1,6 +1,6 @@
 -- Stamp every existing section verdict with the version it stands against.
 --
--- 0090 added `reviewed_version` as a nullable column. Before versioning there were no vendor
+-- 0103 added `reviewed_version` as a nullable column. Before versioning there were no vendor
 -- copies, so every existing verdict was given against the section as it stands today: setting it
 -- to the section's current version makes none of them read as out of date the day this ships.
 --

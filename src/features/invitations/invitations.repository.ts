@@ -1,7 +1,14 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { invitations, memberships, organizations, users } from '../../db/schema/index.js';
-import type { PortalType, Role } from '../../shared/constants/constants.js';
+import {
+  invitations,
+  membershipGroups,
+  membershipPermissions,
+  memberships,
+  organizations,
+  users,
+} from '../../db/schema/index.js';
+import type { PortalType, RoleName } from '../../shared/constants/constants.js';
 
 /**
  * Invitations data access — the only place the feature touches the DB, always
@@ -12,25 +19,57 @@ export type InvitationRow = typeof invitations.$inferSelect;
 export type OrgRow = typeof organizations.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 
+/** The groups and inline permissions a new membership starts with, already resolved. */
+export interface MembershipAccess {
+  groupIds: string[];
+  permissionIds: string[];
+}
+
 export const createInvitationsRepository = (db: DbClient) => {
-  // Add a membership if the user isn't already on this face of the org (idempotent).
-  // The face comes from the invitation's own portal_type (set at create), so the invitee
-  // joins the face they were invited to regardless of which tree the accept arrived on.
-  // The conflict target must name all three columns of the unique index, or
+  // Add a membership if the user isn't already on this face of the org (idempotent), and
+  // grant it the invite's access. The face comes from the invitation's own portal_type (set at
+  // create), so the invitee joins the face they were invited to regardless of which tree the
+  // accept arrived on. The conflict target must name all three columns of the unique index, or
   // Postgres matches no constraint and rejects the statement.
+  //
+  // Access is written ONLY when this call created the membership. Someone who was already on
+  // this face keeps the access an owner gave them; an old invite being accepted late must not
+  // quietly widen or reset it.
   const ensureMembership = async (
     tx: DbClient,
     userId: string,
-    orgId: string,
-    portalType: PortalType,
-    role: Role,
+    invitation: InvitationRow,
+    access: MembershipAccess,
   ): Promise<void> => {
-    await tx.orm
+    const [created] = await tx.orm
       .insert(memberships)
-      .values({ userId, orgId, portalType, role })
+      .values({
+        userId,
+        orgId: invitation.orgId,
+        portalType: invitation.portalType,
+        role: invitation.role,
+      })
       .onConflictDoNothing({
         target: [memberships.userId, memberships.orgId, memberships.portalType],
-      });
+      })
+      .returning({ id: memberships.id });
+    if (!created) return;
+
+    if (access.groupIds.length > 0) {
+      await tx.orm
+        .insert(membershipGroups)
+        .values(
+          access.groupIds.map((groupId) => ({ membershipId: created.id, groupId })),
+        );
+    }
+    if (access.permissionIds.length > 0) {
+      await tx.orm.insert(membershipPermissions).values(
+        access.permissionIds.map((permissionId) => ({
+          membershipId: created.id,
+          permissionId,
+        })),
+      );
+    }
   };
 
   const markAccepted = async (tx: DbClient, invitationId: string): Promise<void> => {
@@ -108,7 +147,9 @@ export const createInvitationsRepository = (db: DbClient) => {
     insertReplacingPending: async (input: {
       orgId: string;
       email: string;
-      role: Role;
+      role: RoleName;
+      groupIds: string[];
+      permissionIds: string[];
       portalType: PortalType;
       tokenHash: string;
       invitedByMembershipId: string;
@@ -133,6 +174,8 @@ export const createInvitationsRepository = (db: DbClient) => {
               orgId: input.orgId,
               email: input.email,
               role: input.role,
+              groupIds: input.groupIds,
+              permissionIds: input.permissionIds,
               portalType: input.portalType,
               tokenHash: input.tokenHash,
               invitedByMembershipId: input.invitedByMembershipId,
@@ -192,19 +235,15 @@ export const createInvitationsRepository = (db: DbClient) => {
       return rows[0];
     },
 
-    /** Existing user accepts: create the membership (on the invite's face) and mark accepted. */
+    /** Existing user accepts: create the membership (on the invite's face) with its access,
+     *  and mark accepted. */
     acceptExisting: async (input: {
       invitation: InvitationRow;
       userId: string;
+      access: MembershipAccess;
     }): Promise<void> =>
       db.transaction(async (tx) => {
-        await ensureMembership(
-          tx,
-          input.userId,
-          input.invitation.orgId,
-          input.invitation.portalType,
-          input.invitation.role,
-        );
+        await ensureMembership(tx, input.userId, input.invitation, input.access);
         await markAccepted(tx, input.invitation.id);
       }),
 
@@ -212,19 +251,14 @@ export const createInvitationsRepository = (db: DbClient) => {
     confirmNewUser: async (input: {
       invitation: InvitationRow;
       userId: string;
+      access: MembershipAccess;
     }): Promise<void> =>
       db.transaction(async (tx) => {
         await tx.orm
           .update(users)
           .set({ emailVerifiedAt: new Date(), updatedAt: new Date() })
           .where(eq(users.id, input.userId));
-        await ensureMembership(
-          tx,
-          input.userId,
-          input.invitation.orgId,
-          input.invitation.portalType,
-          input.invitation.role,
-        );
+        await ensureMembership(tx, input.userId, input.invitation, input.access);
         await markAccepted(tx, input.invitation.id);
       }),
   };

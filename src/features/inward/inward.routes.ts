@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { inwardController } from './inward.controller.js';
@@ -9,6 +10,7 @@ import { createGrnSchema } from '../grn/grn.schema.js';
 import {
   addInwardLineSchema,
   createInwardDiscrepancySchema,
+  createInwardFromOrderSchema,
   createInwardSchema,
   gateEntrySchema,
   listInwardsQuerySchema,
@@ -51,9 +53,10 @@ import {
  * status it lands in. The gate person does not create receipts; they verify against one that
  * is already there, which is why no arrival field is accepted here.
  *
- * Gated on membership alone, not a role: `ROLES` is only member/admin/owner, and refusing a
- * member the ability to record an arriving delivery would push the work onto a shared admin
- * login — which costs the actor stamp that is this row's entire audit trail today.
+ * Gated per action by permission key, not by role: refusing a member the ability to record an
+ * arriving delivery would push the work onto a shared owner login — which costs the actor stamp
+ * that is this row's entire audit trail today. An owner grants `inward:gate-entry` to the
+ * person at the dock instead.
  *
  * Protected: the caller must present a valid Cognito access token and be a member of the org
  * in the path. `mergeParams` so `:orgId` from the parent mount reaches loadMembership.
@@ -62,19 +65,37 @@ export const inwardRoutes = Router({ mergeParams: true });
 
 inwardRoutes.use(authenticate, loadMembership);
 
-inwardRoutes.get('/', validateQuery(listInwardsQuerySchema), inwardController.list);
-inwardRoutes.post('/', validateBody(createInwardSchema), inwardController.create);
-inwardRoutes.get('/:id', inwardController.get);
+inwardRoutes.get(
+  '/',
+  checkPermission(PERMISSIONS.INWARD.VIEW),
+  validateQuery(listInwardsQuerySchema),
+  inwardController.list,
+);
+inwardRoutes.post(
+  '/',
+  checkPermission(PERMISSIONS.INWARD.CREATE),
+  validateBody(createInwardSchema),
+  inwardController.create,
+);
+inwardRoutes.post(
+  '/from-order/:orderId',
+  checkPermission(PERMISSIONS.INWARD.CREATE),
+  validateBody(createInwardFromOrderSchema),
+  inwardController.createFromOrder,
+);
+inwardRoutes.get('/:id', checkPermission(PERMISSIONS.INWARD.VIEW), inwardController.get);
 
 // Lines are nested under their receipt because a line exists only against one: `:id` is what the
 // write is scoped and numbered against, not decoration.
 inwardRoutes.post(
   '/:id/lines',
+  checkPermission(PERMISSIONS.INWARD.UPDATE),
   validateBody(addInwardLineSchema),
   inwardController.addLine,
 );
 inwardRoutes.patch(
   '/:id/lines/:lineId',
+  checkPermission(PERMISSIONS.INWARD.UPDATE),
   validateBody(updateInwardLineSchema),
   inwardController.updateLine,
 );
@@ -83,11 +104,13 @@ inwardRoutes.patch(
 // own payload and its own permitted source states.
 inwardRoutes.patch(
   '/:id/gate-entry',
+  checkPermission(PERMISSIONS.INWARD.GATE_ENTRY),
   validateBody(gateEntrySchema),
   inwardController.gateEntry,
 );
 inwardRoutes.post(
   '/:id/verify',
+  checkPermission(PERMISSIONS.INWARD.VERIFY),
   validateBody(verifyInwardSchema),
   inwardController.verify,
 );
@@ -95,16 +118,27 @@ inwardRoutes.post(
 // Discrepancy notes nested under their receipt.
 inwardRoutes.post(
   '/:id/discrepancies',
+  checkPermission(PERMISSIONS.INWARD_DISCREPANCY.CREATE),
   validateBody(createInwardDiscrepancySchema),
   inwardController.addDiscrepancy,
 );
-inwardRoutes.get('/:id/discrepancies', inwardController.listDiscrepancies);
+inwardRoutes.get(
+  '/:id/discrepancies',
+  checkPermission(PERMISSIONS.INWARD_DISCREPANCY.VIEW),
+  inwardController.listDiscrepancies,
+);
 inwardRoutes.patch(
   '/:id/discrepancies/:discrepancyId',
+  checkPermission(PERMISSIONS.INWARD_DISCREPANCY.UPDATE),
   validateBody(updateInwardDiscrepancySchema),
   inwardController.updateDiscrepancy,
 );
 
 // Nested: a GRN exists only against a receipt, so `:id` is what it is created and checked
 // against. Reading one afterwards goes through the router below, keyed by its own id.
-inwardRoutes.post('/:id/grns', validateBody(createGrnSchema), grnController.create);
+inwardRoutes.post(
+  '/:id/grns',
+  checkPermission(PERMISSIONS.GRN.CREATE),
+  validateBody(createGrnSchema),
+  grnController.create,
+);

@@ -14,6 +14,16 @@
 /** Postgres `unique_violation` — a write collided with a unique index. */
 export const UNIQUE_VIOLATION = '23505';
 
+/**
+ * Postgres `check_violation` — a write broke a CHECK constraint.
+ *
+ * Worth branching on for the rules a request schema cannot decide on its own: an update that
+ * sends one half of a pair is valid against what it sent and invalid against the value
+ * already in the row, and only the database sees both at once. Without this the caller's
+ * mistake leaves as a 500.
+ */
+export const CHECK_VIOLATION = '23514';
+
 /** How a Postgres error identifies itself, once unwrapped. Both fields are optional
  *  because what was thrown is only believed to be a driver error after `code` is found. */
 export type PgErrorInfo = {

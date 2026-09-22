@@ -16,6 +16,7 @@ import type {
   DocumentDetail,
   DocumentList,
   DocumentShareList,
+  DocumentSharedWith,
   ListDocumentsQuery,
 } from './documents.schema.js';
 
@@ -49,6 +50,42 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
   // dependency the service does not already hold, and stubbing the repo's two lookups is
   // still enough to test either of them.
   const access = createDocumentAccess({ repo });
+
+  /**
+   * The audience preview for a page of OWNED documents, as a lookup the mappers can read.
+   *
+   * One query for the whole page (`listSharePreviews`), not one per row — the alternative is
+   * an N+1 that grows with the page size, and the client's alternative is worse still: a call
+   * to `GET /{id}/shares` per row.
+   *
+   * Every id gets an entry, including the ones with no grants: a file nobody has yet is
+   * `{ orgs: [], total: 0 }`, which is a true statement about an owned file. Null is reserved
+   * for "not yours to ask about", and only the shared-in paths use it.
+   *
+   * `projectId` is passed through in project mode so the preview names only the orgs that
+   * hold the file ON that project — see `listSharePreviews`.
+   */
+  const sharedWithFor = async (
+    ownerOrgId: string,
+    documentIds: string[],
+    projectId?: string,
+  ): Promise<Map<string, DocumentSharedWith>> => {
+    const previews = await repo.listSharePreviews({
+      sharedByOrgId: ownerOrgId,
+      documentIds,
+      projectId,
+    });
+    const byDocument = new Map<string, DocumentSharedWith>(
+      documentIds.map((id) => [id, { orgs: [], total: 0 }]),
+    );
+    for (const row of previews) {
+      const entry = byDocument.get(row.documentId);
+      if (!entry) continue; // cannot happen: the query is keyed on these very ids
+      entry.orgs.push({ id: row.orgId, name: row.orgName });
+      entry.total = row.total;
+    }
+    return byDocument;
+  };
 
   /**
    * Record a stored object (called by the upload pipeline, inside the transaction that also
@@ -166,8 +203,19 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
         limit,
         offset,
       });
+      // The audience preview belongs to the owner, so it is built for `owned` and withheld
+      // on `received`. Scoped to this project: on a project's screen, "who has this file"
+      // means who has it HERE — naming a vendor from another project would read as a leak.
+      const sharedWith =
+        source === 'received'
+          ? undefined
+          : await sharedWithFor(
+              orgId,
+              rows.map((r) => r.id),
+              projectId,
+            );
       return {
-        documents: rows.map(toSharedDocument),
+        documents: rows.map((r) => toSharedDocument(r, sharedWith?.get(r.id) ?? null)),
         pagination: { total, limit, offset },
       };
     }
@@ -180,7 +228,16 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
       limit,
       offset,
     });
-    return { documents: rows.map(toDocument), pagination: { total, limit, offset } };
+    // Library mode: every row is this org's, so every row carries its audience. No project
+    // to scope by, so the preview spans every project the file sits on.
+    const sharedWith = await sharedWithFor(
+      orgId,
+      rows.map((r) => r.id),
+    );
+    return {
+      documents: rows.map((r) => toDocument(r, sharedWith.get(r.id) ?? null)),
+      pagination: { total, limit, offset },
+    };
   };
 
   /**

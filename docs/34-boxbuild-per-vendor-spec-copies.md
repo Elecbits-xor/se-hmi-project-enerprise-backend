@@ -1,6 +1,6 @@
 # Box build: giving each vendor its own copy of a changed spec
 
-**Status:** implemented on `fix/box-build` (migrations `0090`, `0091`). Sections 7, 8, 11 and 12 below
+**Status:** implemented on `fix/box-build` (migrations `0103`, `0104`). Sections 7, 8, 11 and 12 below
 reflect what was built; the deviations from the first proposal are listed at the end.
 **Who this is for:** anyone on the team, technical or not. Code names appear only where
 someone will need to find them.

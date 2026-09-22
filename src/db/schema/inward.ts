@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -120,12 +121,18 @@ export const inwards = pgTable(
       onDelete: 'restrict',
     }),
     /**
-     * Who it came from when that is not an org — the name as written on the carton.
+     * The sender's name as the paperwork records it, and a SNAPSHOT: whatever the sender was
+     * called when the goods arrived, not whatever they are called now.
      *
-     * A fallback, not an alternative: exactly one of these two identifies the sender (see the
-     * CHECK below), and a receipt against a name is a receipt whose rejections cannot roll up
-     * into supplier quality rating. Reconciling it to a real `vendor_org_id` once the supplier
-     * is onboarded is the intended follow-up, which is why it is not `notNull` once set.
+     * Two things write it. For a supplier who is not on the platform it is the only identity
+     * there is, and a receipt against a bare name is one whose rejections cannot roll up into
+     * supplier quality rating — reconciling it to a real `vendor_org_id` once that supplier is
+     * onboarded is the intended follow-up, which is why it is not `notNull` once set. For a
+     * dispatch, it is stamped from the selling org alongside its id, so the receipt reads back
+     * without a join and a later rename cannot rewrite what a past delivery says. The id
+     * remains the identity everything else keys on.
+     *
+     * The CHECK below therefore requires at least one of the two, not exactly one.
      */
     vendorName: text('vendor_name'),
 
@@ -216,6 +223,8 @@ export const inwards = pgTable(
     poNumber: text('po_number'), // Customer PO reference (external or manual)
     challanNumber: text('challan_number'), // Vendor delivery challan / DC number
     challanDate: timestamp('challan_date', { withTimezone: true }), // Date of delivery challan
+    // Whether vendor delivery paperwork matches the consignment. False triggers a doc_mismatch discrepancy.
+    documentMatched: boolean('document_matched').default(true),
 
     /**
      * Cartons promised vs cartons counted at the gate — the same expected/actual pair as the
@@ -485,6 +494,12 @@ export const inwardLines = pgTable(
     // The org's own words about THIS line — "loose parts, no reel label". Not the catalog's
     // description, for the same reason `inventory_items.description` is not.
     description: text('description'),
+    // Customer Part Number (customer drawing or proprietary BOM number)
+    cpn: text('cpn'),
+    // Moisture Sensitivity Level (e.g. 'MSL 1', 'MSL 3')
+    msl: text('msl'),
+    // RoHS compliance classification (e.g. 'Compliant', 'Non-Compliant', 'Exempt')
+    rohsStatus: text('rohs_status'),
 
     /**
      * What kind of material this is. NULLABLE for two reasons, and the second is the one that
@@ -696,6 +711,9 @@ export const inwardDiscrepancies = pgTable(
       .default(DEFAULT_INWARD_DISCREPANCY_STATUS),
     affectedQty: integer('affected_qty'),
     remarks: text('remarks'),
+    immediateActionTaken: text('immediate_action_taken'),
+    disposition: text('disposition'),
+    resolutionRemarks: text('resolution_remarks'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolvedByMembershipId: uuid('resolved_by_membership_id').references(
       () => memberships.id,

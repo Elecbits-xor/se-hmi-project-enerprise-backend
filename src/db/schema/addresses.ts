@@ -69,10 +69,12 @@ export const billingProfiles = pgTable(
 );
 
 /**
- * addresses — reusable NON-billing addresses (shipping today; e.g. vendor later). The
- * registered billing address lives on `billing_profiles`. Shared, must-query fields are
- * columns (`postal_code` for shipping); anything type-specific / variable lives in
- * `details` jsonb, validated per type by Zod. A new kind is a new `type` value + schema.
+ * addresses — reusable NON-billing addresses: where deliveries go ('shipping'), where the
+ * company is registered ('registered'), and where its sites and buildings stand
+ * ('facility', pointed at by `plants.address_id` / `warehouses.address_id`). The registered
+ * billing address lives on `billing_profiles`. Shared, must-query fields are columns
+ * (`postal_code` for shipping); anything type-specific / variable lives in `details` jsonb,
+ * validated per type by Zod. A new kind is a new `type` value + schema.
  */
 export const addresses = pgTable(
   'addresses',
