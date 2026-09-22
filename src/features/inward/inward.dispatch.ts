@@ -91,6 +91,10 @@ const materialKindFor = (serviceType: ServiceType | null): MaterialKind | null =
   return null;
 };
 
+/** The vendor's shipped MPN, with a blank or whitespace-only entry treated as none at all. */
+const shippedMpnOf = (line: DispatchedLine): string | null =>
+  line.shippedMpn?.trim() || null;
+
 /**
  * Write the expected receipt for a dispatch. Returns the receipt's id, or undefined when none
  * was written — which is not an error, and never fails the dispatch.
@@ -137,19 +141,28 @@ export const createDispatchReceipt = async (
   const [vendorName, catalogue] = await Promise.all([
     repo.findOrgName(input.vendorOrgId),
     repo.findComponentsByMpn(
-      input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
+      input.lines.flatMap((line) => {
+        const mpn = shippedMpnOf(line);
+        return mpn ? [mpn] : [];
+      }),
     ),
   ]);
 
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
-    const match = line.shippedMpn ? catalogue.get(line.shippedMpn) : undefined;
+    const shippedMpn = shippedMpnOf(line);
+    const match = shippedMpn ? catalogue.get(shippedMpn) : undefined;
     return {
       shipmentId: input.shipmentId,
       shipmentItemId: line.shipmentItemId,
       orderId: input.orderId,
       orderItemId: line.orderItemId,
       componentId: match?.id ?? null,
-      mpn: line.shippedMpn,
+      // Falls back to the ordered line's name when the vendor shipped no MPN — a board or a built
+      // product never has one, and a vendor may leave it blank. IQC posts accepted stock to
+      // inventory BY MPN and skips a line without one, so an empty MPN here is a delivery that
+      // passes inspection and never reaches stock. The catalogue match above still uses only a
+      // real shipped MPN, so a name can never be mistaken for a catalogue part.
+      mpn: shippedMpn ?? line.name,
       manufacturer: line.manufacturer,
       // The identity a PCB or a built product arrives under, and the fallback for anything with
       // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
