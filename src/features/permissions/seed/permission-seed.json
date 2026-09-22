@@ -1927,54 +1927,6 @@
       "action": "close",
       "portalType": "customer",
       "description": "Close ncrs."
-    },
-    {
-      "id": "perm_customer_uom_create",
-      "key": "uom:create",
-      "resource": "uom",
-      "action": "create",
-      "portalType": "customer",
-      "description": "Create uoms."
-    },
-    {
-      "id": "perm_vendor_uom_create",
-      "key": "uom:create",
-      "resource": "uom",
-      "action": "create",
-      "portalType": "vendor",
-      "description": "Create uoms."
-    },
-    {
-      "id": "perm_customer_uom_view",
-      "key": "uom:view",
-      "resource": "uom",
-      "action": "view",
-      "portalType": "customer",
-      "description": "View uoms."
-    },
-    {
-      "id": "perm_vendor_uom_view",
-      "key": "uom:view",
-      "resource": "uom",
-      "action": "view",
-      "portalType": "vendor",
-      "description": "View uoms."
-    },
-    {
-      "id": "perm_customer_uom_update",
-      "key": "uom:update",
-      "resource": "uom",
-      "action": "update",
-      "portalType": "customer",
-      "description": "Edit uoms."
-    },
-    {
-      "id": "perm_vendor_uom_update",
-      "key": "uom:update",
-      "resource": "uom",
-      "action": "update",
-      "portalType": "vendor",
-      "description": "Edit uoms."
     }
   ],
   "permissionGroups": [
@@ -2841,22 +2793,6 @@
       "portalType": "customer",
       "orgId": null,
       "description": "Create ncr from IQC."
-    },
-    {
-      "id": "grp_customer_uom",
-      "key": "customer-uom",
-      "name": "Uoms",
-      "portalType": "customer",
-      "orgId": null,
-      "description": "Create, view and edit uoms."
-    },
-    {
-      "id": "grp_vendor_uom",
-      "key": "vendor-uom",
-      "name": "Uoms",
-      "portalType": "vendor",
-      "orgId": null,
-      "description": "Create, view and edit uoms."
     }
   ],
   "permissionGroupChildren": [
@@ -4901,54 +4837,6 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_ncr_close"
-    },
-    {
-      "groupId": "grp_customer_uom",
-      "permissionId": "perm_customer_uom_create"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_uom_create"
-    },
-    {
-      "groupId": "grp_vendor_uom",
-      "permissionId": "perm_vendor_uom_create"
-    },
-    {
-      "groupId": "grp_vendor_standard_access",
-      "permissionId": "perm_vendor_uom_create"
-    },
-    {
-      "groupId": "grp_customer_uom",
-      "permissionId": "perm_customer_uom_view"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_uom_view"
-    },
-    {
-      "groupId": "grp_vendor_uom",
-      "permissionId": "perm_vendor_uom_view"
-    },
-    {
-      "groupId": "grp_vendor_standard_access",
-      "permissionId": "perm_vendor_uom_view"
-    },
-    {
-      "groupId": "grp_customer_uom",
-      "permissionId": "perm_customer_uom_update"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_uom_update"
-    },
-    {
-      "groupId": "grp_vendor_uom",
-      "permissionId": "perm_vendor_uom_update"
-    },
-    {
-      "groupId": "grp_vendor_standard_access",
-      "permissionId": "perm_vendor_uom_update"
     }
   ],
   "permissionDependencies": [
@@ -5575,22 +5463,6 @@
     {
       "permissionId": "perm_customer_ncr_close",
       "dependsOnPermissionId": "perm_customer_ncr_view"
-    },
-    {
-      "permissionId": "perm_customer_uom_create",
-      "dependsOnPermissionId": "perm_customer_uom_view"
-    },
-    {
-      "permissionId": "perm_vendor_uom_create",
-      "dependsOnPermissionId": "perm_vendor_uom_view"
-    },
-    {
-      "permissionId": "perm_customer_uom_update",
-      "dependsOnPermissionId": "perm_customer_uom_view"
-    },
-    {
-      "permissionId": "perm_vendor_uom_update",
-      "dependsOnPermissionId": "perm_vendor_uom_view"
     }
   ]
 }

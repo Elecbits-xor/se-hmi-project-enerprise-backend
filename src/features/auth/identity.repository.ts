@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { memberships, users } from '../../db/schema/index.js';
-import type { PortalType } from '../../shared/constants/constants.js';
+import { ORG_FACES, type PortalType } from '../../shared/constants/constants.js';
 
 /**
  * Identity lookups used by the auth middleware to resolve a request's caller and
@@ -51,6 +51,34 @@ export const createIdentityRepository = (db: DbClient) => ({
    * routes, which carry no `:orgId` to scope by. A platform user is XOR staff, so there's
    * at most one such row; no row means no platform access.
    */
+  /**
+   * The caller's membership in an org through EITHER of its faces — for the portal-neutral routes
+   * that act for an org without caring which door the caller uses (asking the platform for a unit).
+   *
+   * A user may hold both faces in one org. Ordering by portal makes the pick deterministic — a pg
+   * enum sorts in declaration order, which puts customer before vendor — so the same caller is
+   * recorded as the same membership every time.
+   * Platform memberships are excluded: staff act on the platform tree, not as an org member.
+   */
+  findOrgMembership: async (
+    userId: string,
+    orgId: string,
+  ): Promise<MembershipRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.userId, userId),
+          eq(memberships.orgId, orgId),
+          inArray(memberships.portalType, [...ORG_FACES]),
+        ),
+      )
+      .orderBy(asc(memberships.portalType))
+      .limit(1);
+    return rows[0];
+  },
+
   findPlatformMembership: async (userId: string): Promise<MembershipRow | undefined> => {
     const rows = await db.orm
       .select()

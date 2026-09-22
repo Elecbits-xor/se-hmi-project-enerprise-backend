@@ -10,6 +10,7 @@ import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
+import { platformUomRequestRoutes, platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -71,3 +72,8 @@ platformRoutes.use('/organizations', organizationsRoutes);
 
 // The staff inbox — submissions across all orgs (no org in the path).
 platformRoutes.use('/submissions', platformSubmissionsRoutes);
+
+// The platform-wide units of measure, and every org's requests for new ones. The platform is the
+// only writer of the list (no `:orgId` — the list belongs to no org).
+platformRoutes.use('/uoms', platformUomRoutes);
+platformRoutes.use('/uom-requests', platformUomRequestRoutes);

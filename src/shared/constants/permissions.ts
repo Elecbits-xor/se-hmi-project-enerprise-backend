@@ -283,11 +283,6 @@ export const PERMISSIONS = {
   SUBMISSION: {
     CREATE: 'submission:create',
   },
-  UOM: {
-    CREATE: 'uom:create',
-    UPDATE: 'uom:update',
-    VIEW: 'uom:view',
-  },
   UPLOAD: {
     DELETE: 'upload:delete',
     UPLOAD: 'upload:upload',

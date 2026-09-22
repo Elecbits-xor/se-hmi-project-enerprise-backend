@@ -4,6 +4,7 @@ import { fxRoutes } from '../../features/fx/index.js';
 import { mfaRoutes } from '../../features/mfa/index.js';
 import { mpnRoutes } from '../../features/mpn/index.js';
 import { inviteInboxRoutes } from '../../features/org-invites/index.js';
+import { uomRequestRoutes, uomRoutes } from '../../features/uom/index.js';
 
 /**
  * Composition root for the PORTAL-NEUTRAL routes — endpoints that bind no portal because they
@@ -26,6 +27,10 @@ import { inviteInboxRoutes } from '../../features/org-invites/index.js';
  *   /invites the caller's partner-invite inbox. Neutral by necessity: an invite is addressed
  *           to a PERSON, who may connect through any of their faces — or hold none yet, which
  *           is exactly the case a portal-scoped mount would lock out.
+ *   /uoms   the platform-wide list of units — the same list for every org and either face, so
+ *           no portal prefix could be right. Read-only here; the platform tree writes it.
+ *   /orgs/:orgId/uom-requests  an org asking the platform for a unit the list lacks. Org-scoped
+ *           but face-less: loadOrgMembership accepts the caller's membership through either face.
  */
 export const neutralRoutes = Router();
 
@@ -34,3 +39,5 @@ neutralRoutes.use('/mpn', mpnRoutes);
 neutralRoutes.use('/fx', fxRoutes);
 neutralRoutes.use('/mfa', mfaRoutes);
 neutralRoutes.use('/invites', inviteInboxRoutes);
+neutralRoutes.use('/uoms', uomRoutes);
+neutralRoutes.use('/orgs/:orgId/uom-requests', uomRequestRoutes);

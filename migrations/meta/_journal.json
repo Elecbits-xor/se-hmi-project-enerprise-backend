@@ -757,6 +757,20 @@
       "when": 1790077153484,
       "tag": "0106_add-challan-to-shipments",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1790083173437,
+      "tag": "0107_make-uoms-platform-wide",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1790083193985,
+      "tag": "0108_reset-and-seed-uoms",
+      "breakpoints": true
     }
   ]
 }

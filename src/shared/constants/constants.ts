@@ -1060,6 +1060,18 @@ export type UomStatus = (typeof UOM_STATUSES)[number];
 export const DEFAULT_UOM_STATUS: UomStatus = 'active';
 
 /**
+ * Where an organization's request for a new unit stands. The list is the platform's alone, so an
+ * org that needs a unit it does not see asks for it, and platform staff decide. `approved` means
+ * the unit now exists (the request names it); `rejected` carries the reason the org is shown.
+ * Neither is reversible — a rejected idea that comes back is a new request, with its own reason.
+ */
+export const UOM_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type UomRequestStatus = (typeof UOM_REQUEST_STATUSES)[number];
+
+/** Bound for the requester's reason and the platform's rejection reason — a sentence or two. */
+export const UOM_REQUEST_REASON_MAX_LENGTH = 500;
+
+/**
  * A UOM's code is DERIVED from its name, never typed: 'Nos' becomes `uom-nos`, 'Square Feet'
  * becomes `uom-square-feet`. Lower-case and slugged, so the same unit entered by two people
  * cannot land as `NOS` and `uom-nos`, and the prefix is what keeps the value self-describing in
