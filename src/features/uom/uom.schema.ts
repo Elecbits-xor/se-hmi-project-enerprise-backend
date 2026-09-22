@@ -137,6 +137,31 @@ const paginationSchema = z.object({
   offset: z.number().int(),
 });
 
+/**
+ * A one-line summary of the org's master, for the header above the list.
+ *
+ * Scoped by `search` and by NOTHING else — in particular not by the `status` or `category` filters,
+ * which are the very controls these numbers label: a breakdown narrowed by the current selection
+ * could only ever report that selection back, with no way to see that three disabled units exist. So
+ * `total` here counts every unit matching the search and DIFFERS from `pagination.total` whenever a
+ * status or category filter is applied: the page is the filtered slice, these are what there is to
+ * filter.
+ */
+export const uomCountsSchema = z
+  .object({
+    total: z.number().int(),
+    active: z.number().int(),
+    disabled: z.number().int(),
+    // How many DISTINCT categories the master actually uses, not how many the system defines — an
+    // org with only Nos, Kg and Reel reports 3, however many categories exist to choose from.
+    categories: z.number().int(),
+  })
+  .openapi('UomCounts');
+
 export const uomListSchema = z
-  .object({ uoms: z.array(uomSchema), pagination: paginationSchema })
+  .object({
+    uoms: z.array(uomSchema),
+    counts: uomCountsSchema,
+    pagination: paginationSchema,
+  })
   .openapi('UomList');

@@ -11,4 +11,4 @@ export { uomRoutes } from './uom.routes.js';
 export { registerUomDocs } from './uom.docs.js';
 export { createUomService } from './uom.service.js';
 export type { UomService } from './uom.service.js';
-export type { Uom, UomList } from './uom.types.js';
+export type { Uom, UomCounts, UomList } from './uom.types.js';

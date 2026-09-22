@@ -1,6 +1,6 @@
 import createError from 'http-errors';
 import { normalizeUomCode, uomCodeOf } from './uom.code.js';
-import { toUom } from './uom.dto.js';
+import { toUom, toUomCounts } from './uom.dto.js';
 import { uomConflictOf } from './uom.repository.js';
 import type { UomConflict, UomRepository } from './uom.repository.js';
 import type { CreateUomInput, ListUomsQuery, UpdateUomInput } from './uom.schema.js';
@@ -35,17 +35,25 @@ export const createUomService = (deps: { repo: UomRepository }) => {
     return toUom(row);
   };
 
+  /**
+   * A page of the org's master, plus a summary of it. The two are fetched in parallel because
+   * neither depends on the other, and the summary answers a different question from the page: not
+   * "what did you ask for" but "what is there to ask for" — so it ignores the status and category
+   * filters on purpose (see repo.countsByGroup).
+   */
   const list = async (orgId: string, query: ListUomsQuery): Promise<UomList> => {
     const { search, category, status, sort, limit, offset } = query;
-    const { rows, total } = await repo.list(orgId, {
-      search,
-      category,
-      status,
-      sort,
-      limit,
-      offset,
-    });
-    return { uoms: rows.map(toUom), pagination: { total, limit, offset } };
+
+    const [{ rows, total }, countRows] = await Promise.all([
+      repo.list(orgId, { search, category, status, sort, limit, offset }),
+      repo.countsByGroup(orgId, { search }),
+    ]);
+
+    return {
+      uoms: rows.map(toUom),
+      counts: toUomCounts(countRows),
+      pagination: { total, limit, offset },
+    };
   };
 
   /**

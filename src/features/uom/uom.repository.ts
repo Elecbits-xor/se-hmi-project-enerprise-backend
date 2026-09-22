@@ -71,9 +71,32 @@ export const uomConflictOf = (err: unknown): UomConflict | undefined => {
   }
 };
 
+/**
+ * One (status, category) bucket with its size — the grouped rows behind the list's counts. Left as
+ * buckets rather than summed here because turning them into the response's summary is shaping,
+ * which belongs in the DTO module (`toUomCounts`).
+ */
+export type UomCountRow = {
+  status: UomStatus;
+  category: UomCategory;
+  count: number;
+};
+
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally. */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/**
+ * What `search` matches: the code, the name or the symbol — whichever of the three the person has
+ * in front of them. Shared by the page and the counts so the two cannot come to disagree about
+ * which units a search term covers.
+ */
+const searchMatch = (term: string) =>
+  or(
+    ilike(uoms.name, likePattern(term)),
+    ilike(uoms.code, likePattern(term)),
+    ilike(uoms.symbol, likePattern(term)),
+  );
 
 const creatorMembership = alias(memberships, 'creator_membership');
 const creatorUser = alias(users, 'creator_user');
@@ -108,13 +131,7 @@ export const createUomRepository = (db: DbClient) => ({
 
     const scope = and(
       eq(uoms.orgId, orgId),
-      opts.search
-        ? or(
-            ilike(uoms.name, likePattern(opts.search)),
-            ilike(uoms.code, likePattern(opts.search)),
-            ilike(uoms.symbol, likePattern(opts.search)),
-          )
-        : undefined,
+      opts.search ? searchMatch(opts.search) : undefined,
       opts.category ? eq(uoms.category, opts.category) : undefined,
       opts.status ? eq(uoms.status, opts.status) : undefined,
     );
@@ -140,6 +157,35 @@ export const createUomRepository = (db: DbClient) => ({
 
     return { rows, total };
   },
+
+  /**
+   * How the org's master divides by status and by category, in one grouped pass.
+   *
+   * Scoped by `search` but deliberately NOT by the `status` or `category` filters: these counts are
+   * what a screen labels those very filters with, so narrowing them by the current selection would
+   * leave each control reporting only the choice already made — and no way to see that three
+   * disabled units exist. `search` does apply, because it is the subject the person asked about.
+   *
+   * Both axes are grouped together rather than counted by two queries: there are at most
+   * statuses x categories buckets, and every number the response carries — the status tallies and
+   * the count of distinct categories alike — is derivable from the same ones, so a second query
+   * would read the table again to learn what this one already knows.
+   */
+  countsByGroup: async (
+    orgId: string,
+    opts: { search?: string },
+  ): Promise<UomCountRow[]> =>
+    db.orm
+      .select({
+        status: uoms.status,
+        category: uoms.category,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(uoms)
+      .where(
+        and(eq(uoms.orgId, orgId), opts.search ? searchMatch(opts.search) : undefined),
+      )
+      .groupBy(uoms.status, uoms.category),
 
   create: async (values: NewUom): Promise<UomRow> => {
     const [uom] = await db.orm.insert(uoms).values(values).returning();

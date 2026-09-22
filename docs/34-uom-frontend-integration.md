@@ -51,7 +51,7 @@ one you call is decided by the portal your screen already lives in, never by the
 | Base path | `/api/v1/{portal}/orgs/{orgId}/uoms`, where `{portal}` is `customer` or `vendor` and `{orgId}` is the caller's own org. |
 | Auth | `Authorization: Bearer <access token>`. The membership for `{orgId}` is resolved server-side per request; a non-member gets `403` (`FORBIDDEN`, "Not a member of this organization"). |
 | Responses | The object itself, unwrapped — `{ "id": …, "code": … }`, not `{ "data": … }`. |
-| Lists | `{ "uoms": [...], "pagination": { "total", "limit", "offset" } }`. `limit` 1–200, **default 50**; `offset` default 0. Both differ from the locations API (1–100, default 20) — a unit picker wants the whole master in one call, and 50 is usually it. |
+| Lists | `{ "uoms": [...], "counts": { … }, "pagination": { "total", "limit", "offset" } }`. `limit` 1–200, **default 50**; `offset` default 0. Both differ from the locations API (1–100, default 20) — a unit picker wants the whole master in one call, and 50 is usually it. `counts` is the summary described in §6.8. |
 | Ordering | **By name ascending**, with `code` as the tiebreak. `?sort=desc` flips it. There is no sort-by-date: this list is a picker somebody scans with their eyes, and "which unit was added first" is not a question anyone asks of a catalogue. |
 | Creates | `201` with the created row, creator resolved. |
 | Updates | `PATCH` only, `200` with the updated row. **At least one field is required**; an empty body is a `400`, not a silent no-op. |
@@ -92,7 +92,8 @@ All filters combine.
 
 ## 4. Response types
 
-Copy these, or generate them from `/docs.json` — the components are `Uom` and `UomList`.
+Copy these, or generate them from `/docs.json` — the components are `Uom`, `UomCounts` and
+`UomList`.
 
 ```ts
 type Pagination = { total: number; limit: number; offset: number };
@@ -143,7 +144,23 @@ type Uom = {
   updatedAt: string;
 };
 
-type UomList = { uoms: Uom[]; pagination: Pagination };
+/**
+ * A summary of the org's master, enough for a header above the list without a second request.
+ * Narrowed by `search` and by NOTHING else: see §6.8, which also explains why `counts.total` and
+ * `pagination.total` legitimately disagree.
+ */
+type UomCounts = {
+  total: number;      // every unit matching `search`, whatever its status or category
+  active: number;
+  disabled: number;
+  /**
+   * How many DISTINCT categories the master uses — not how many exist to choose from. An org
+   * holding only Nos, Kg and Reel reports 3, never 10.
+   */
+  categories: number;
+};
+
+type UomList = { uoms: Uom[]; counts: UomCounts; pagination: Pagination };
 ```
 
 ---
@@ -311,6 +328,32 @@ and a form that sends every field on every save will overwrite things the user d
 
 All are trimmed server-side, and a value that is only whitespace fails the minimum.
 
+### 6.8 `counts` describes what there is to filter, not what you filtered
+
+Every `GET /uoms` carries a `counts` block, so the header above a settings table can be rendered
+from the same response that fills the table:
+
+```json
+"counts": { "total": 27, "active": 24, "disabled": 3, "categories": 6 }
+```
+
+`categories` is how many **distinct** categories the master actually uses, not how many the system
+offers. An org holding only Nos, Kg and Reel reports `3`; it never reports `10` just because ten
+categories exist. Read it as "this master spans 6 kinds of measurement".
+
+The one rule to internalise: **these counts honour `search` and ignore every other filter.** They
+are not narrowed by `status` or by `category`, because those are the very filters they label — a
+count narrowed by the current selection could only ever report that selection back, and a
+"Disabled (3)" label that reads "Disabled (0)" the moment you click "Active" is one you can never
+click your way out of. `limit` and `offset` are ignored too: the counts describe the master, not the
+page.
+
+So expect `counts.total` and `pagination.total` to disagree whenever a status or category filter is
+on. Neither number is wrong: `pagination.total` is how many rows match what you asked for,
+`counts.total` is how many there are to ask for. With `?status=active` against the example above you
+would see `pagination.total: 24` beside `counts.total: 27`. Use `pagination.total` for "showing
+1–50 of N" and the `counts` fields for the header; never substitute one for the other.
+
 ---
 
 ## 7. Worked flow: seeding a new org's master
@@ -373,6 +416,10 @@ on a line, so you will first meet it on an order or receipt form, not on this sc
   cannot hold both as separate units.
 - **A disabled unit still resolves by code.** Required: a document printed last March names it.
 - **The list shows disabled units.** No default filter — §6.5.
+- **`counts.total` disagrees with `pagination.total`.** Expected whenever a `status` or `category`
+  filter is on: the counts ignore those two filters by design — §6.8.
+- **`counts.categories` is 6 when there are ten categories.** It counts the ones this org's master
+  actually uses, not the ones it could use — §6.8.
 - **`createdByMembership.name` is null while `id` is set.** The user never set a full name. Key off
   `id`.
 - **`createdByMembership` is null entirely.** The membership was removed; the FK is `set null`

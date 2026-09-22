@@ -79,7 +79,16 @@ export const registerUomDocs = (registry: OpenAPIRegistry): void => {
         'which is what a quantity field on a form should do so a weight cannot be offered ' +
         'where a length belongs. There is deliberately NO default `status` filter: a picker ' +
         'passes `status=active` to hide withdrawn units, while a screen rendering a historical ' +
-        'line needs the disabled unit it names to still come back. All filters combine.',
+        'line needs the disabled unit it names to still come back. All filters combine.\n\n' +
+        'Alongside the page, `counts` summarises the master — `total`, `active`, `disabled`, and ' +
+        '`categories`, the number of DISTINCT categories in use (an org holding only Nos, Kg and ' +
+        'Reel reports 3, whatever the ten categories offer) — so a header can be rendered without ' +
+        'a second request. These counts are narrowed by `search` and by nothing else, ' +
+        'deliberately not by `status` or `category`: those are the very filters the numbers ' +
+        'label, and a count narrowed by the current selection could only ever report that ' +
+        'selection back. The consequence to expect: `counts.total` is every unit matching the ' +
+        'search and DIFFERS from `pagination.total` whenever a status or category filter is ' +
+        'applied. The page is the filtered slice; the counts are what there is to filter.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgParam,
