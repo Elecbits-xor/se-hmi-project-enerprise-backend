@@ -93,6 +93,7 @@ export const createFacilitiesService = (deps: { repo: FacilitiesRepository }) =>
         addressId: input.addressId,
         timezone: input.timezone,
         managerMembershipId: input.managerMembershipId,
+        note: input.note,
         createdByMembershipId: ctx.membershipId,
       }),
     );
@@ -177,6 +178,7 @@ export const createFacilitiesService = (deps: { repo: FacilitiesRepository }) =>
         name: input.name,
         addressId: input.addressId,
         managerMembershipId: input.managerMembershipId,
+        note: input.note,
         createdByMembershipId: ctx.membershipId,
       }),
     );
