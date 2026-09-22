@@ -1,6 +1,14 @@
 import type { BomSet } from './boxbuild-sections/index.js';
-import type { BoxBuildProjectRow, BoxBuildSectionRow } from './boxbuild.repository.js';
-import type { BoxBuildProject, BoxBuildSection } from './boxbuild.schema.js';
+import type {
+  BoxBuildProjectRow,
+  BoxBuildSectionRow,
+  SavedVendorSpec,
+} from './boxbuild.repository.js';
+import type {
+  BoxBuildProject,
+  BoxBuildSection,
+  BoxBuildVendorSpecSaveResult,
+} from './boxbuild.schema.js';
 
 /**
  * Row -> response DTO mappers for box build. Pure functions, no I/O — the one place a
@@ -54,4 +62,19 @@ export const toBoxBuildSection = (row: BoxBuildSectionRow): BoxBuildSection => (
   updatedByMembershipId: row.updatedByMembershipId,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+});
+
+export const toBoxBuildVendorSpecSaveResult = (
+  target: Pick<BoxBuildSection, 'projectId' | 'section' | 'boardIndex'> & {
+    vendorOrgId: string;
+  },
+  saved: SavedVendorSpec,
+): BoxBuildVendorSpecSaveResult => ({
+  projectId: target.projectId,
+  section: target.section,
+  boardIndex: target.boardIndex,
+  vendorOrgId: target.vendorOrgId,
+  originalVersion: saved.originalVersion,
+  version: saved.version,
+  forwardWithdrawn: saved.forwardWithdrawn,
 });

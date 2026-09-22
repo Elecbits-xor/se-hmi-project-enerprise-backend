@@ -99,33 +99,7 @@ export const createPoPiService = (deps: {
     input: IssuePoInput,
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
-
-    // Validating the named vendor and reading its quote are the same query: a vendor with nothing
-    // accepted resolves to null, which is exactly the case to refuse.
     const { vendorOrgId } = input;
-    const quote = await quoteForVendor(ctx.orgId, projectId, vendorOrgId, kind);
-    if (!quote) {
-      throw createError(
-        409,
-        'This vendor has no accepted quote on this project to raise a PO against',
-        { code: 'PO_PI_NO_ACCEPTED_QUOTE' },
-      );
-    }
-
-    // One live agreement per (project, VENDOR) — this vendor's PO can't be raised while their
-    // last one is still in flight. The message names the stage it's at (awaiting the vendor, PI
-    // issued, …).
-    //
-    // Scoped to the vendor, not the project: a project sourced from several vendors needs an
-    // agreement each, and `uq_po_pi_project_vendor` is already keyed that way. Asking whether the
-    // PROJECT had any live agreement blocked a PO for vendor B because vendor A had one, which
-    // defeats multi-vendor sourcing entirely (docs/23 §17).
-    const active = await repo.findActiveByProjectVendor(projectId, vendorOrgId);
-    if (active) {
-      throw createError(409, poPiActiveConflictReason(active.status), {
-        code: 'PO_PI_ALREADY_ACTIVE',
-      });
-    }
 
     // The buyer's billing identity + shipping — validated to belong to the customer and FROZEN onto
     // the agreement, since a PO is a formal document. Buyer tax id comes from the billing profile;
@@ -139,17 +113,52 @@ export const createPoPiService = (deps: {
     );
     if (!shipping) throw createError(404, 'Shipping address not found');
 
-    await repo.issuePo({
-      projectId,
-      customerOrgId: ctx.orgId,
-      vendorOrgId,
-      membershipId: ctx.membershipId,
-      billingSnapshot: { ...profile },
-      shippingSnapshot: { ...shipping },
-      placeOfSupply: shipping.stateCode ?? null,
-      buyerTaxId: profile.taxId ?? null,
-      buyerTaxIdType: profile.taxIdType ?? null,
-    });
+    await repo.issuePo(
+      {
+        projectId,
+        customerOrgId: ctx.orgId,
+        vendorOrgId,
+        membershipId: ctx.membershipId,
+        billingSnapshot: { ...profile },
+        shippingSnapshot: { ...shipping },
+        placeOfSupply: shipping.stateCode ?? null,
+        buyerTaxId: profile.taxId ?? null,
+        buyerTaxIdType: profile.taxIdType ?? null,
+      },
+      {
+        // Both run under the project's commercial lock (see the repository), so an accept that
+        // moves away from this vendor, or a second PO to it, cannot land between them and the
+        // write. The lock is released only at commit, so these reads see the other side's write
+        // even though they go through the request's connection rather than the transaction's.
+        assertIssuable: async () => {
+          // Validating the named vendor and reading its quote are the same query: a vendor with
+          // nothing accepted resolves to null, which is exactly the case to refuse.
+          const quote = await quoteForVendor(ctx.orgId, projectId, vendorOrgId, kind);
+          if (!quote) {
+            throw createError(
+              409,
+              'This vendor has no accepted quote on this project to raise a PO against',
+              { code: 'PO_PI_NO_ACCEPTED_QUOTE' },
+            );
+          }
+
+          // One live agreement per (project, VENDOR) — this vendor's PO can't be raised while
+          // their last one is still in flight. The message names the stage it's at (awaiting the
+          // vendor, PI issued, …).
+          //
+          // Scoped to the vendor, not the project: a project sourced from several vendors needs an
+          // agreement each, and `uq_po_pi_project_vendor` is already keyed that way. Asking whether
+          // the PROJECT had any live agreement blocked a PO for vendor B because vendor A had one,
+          // which defeats multi-vendor sourcing entirely (docs/23 §17).
+          const active = await repo.findActiveByProjectVendor(projectId, vendorOrgId);
+          if (active) {
+            throw createError(409, poPiActiveConflictReason(active.status), {
+              code: 'PO_PI_ALREADY_ACTIVE',
+            });
+          }
+        },
+      },
+    );
     return render(ctx.orgId, projectId, vendorOrgId, kind);
   };
 

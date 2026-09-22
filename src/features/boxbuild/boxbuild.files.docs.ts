@@ -15,7 +15,10 @@ export const registerBoxBuildFilesDocs = (registry: OpenAPIRegistry): void => {
       '`documentId` comes from a `{ documentId, filename, … }` file reference inside a ' +
       "requirement section. Served only while the vendor's RFQ share is live, once the customer " +
       'has submitted the requirements, and only for a file the customer attached to this ' +
-      'project that a saved section still names. Any vendor member of the org may call it.',
+      'project that a saved section still names, as THIS vendor reads it: its own copy of the ' +
+      'section where the customer has answered one of its change requests, the original ' +
+      "otherwise — so a file that only appears in another vendor's copy is a 404. Any vendor " +
+      'member of the org may call it.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({

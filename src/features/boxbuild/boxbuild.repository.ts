@@ -3,12 +3,24 @@ import type { DbClient } from '../../db/client.js';
 import {
   boxbuildProjects,
   boxbuildSections,
+  boxbuildSectionVendorSpecs,
   documents,
   projects,
 } from '../../db/schema/index.js';
+import type { BoxBuildSectionReviewStatus } from '../../shared/constants/constants.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
+import {
+  createPoPiRepository,
+  lockProjectCommercials,
+} from '../po-pi/po-pi.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 import { BOXBUILD_SECTIONS, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
+import {
+  createBoxBuildQuotesRepository,
+  withdrawForwardTx,
+  type WithdrawForwardRules,
+} from './boxbuild.quotes.repository.js';
+import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 
 export type BoxBuildProjectRow = typeof boxbuildProjects.$inferSelect;
 
@@ -18,6 +30,56 @@ export type NewBoxBuildProject = Omit<
 >;
 
 export type BoxBuildSectionRow = typeof boxbuildSections.$inferSelect;
+export type BoxBuildVendorSpecRow = typeof boxbuildSectionVendorSpecs.$inferSelect;
+
+/**
+ * A section as ONE vendor reads it: its own copy where it has one, otherwise the original.
+ * `data`, `handledBy`, `version`, `updatedAt` and `updatedByMembershipId` are the effective ones;
+ * `id` and `status` stay the original section's. `originalData` is filled only when a copy
+ * exists — when there is none, `data` already is the original and repeating it would only double
+ * the payload.
+ */
+export type BoxBuildEffectiveSectionRow = BoxBuildSectionRow & {
+  hasOwnCopy: boolean;
+  originalVersion: number;
+  originalData: unknown;
+};
+
+/** Everything one save of a vendor's copy writes. `sectionId` is the ORIGINAL section's id. */
+export interface SaveVendorSpecValues {
+  projectId: string;
+  orgId: string;
+  sectionId: string;
+  vendorOrgId: string;
+  handledBy: string;
+  data: unknown;
+  membershipId: string;
+  /** Every document the payload names, already checked to be the org's own. */
+  documentIds: readonly string[];
+}
+
+/**
+ * The service's rules for saving a vendor's copy, applied inside the transaction and under the
+ * project's commercial lock. Any may throw, which rolls the save back.
+ *
+ * `assertNotLocked` sees a live PO/PI and an accepted quote as read on the transaction, so an
+ * accept or a PO landing a moment earlier is seen rather than raced. `assertVendorAsking` sees the
+ * vendor's current verdict on the section, or undefined when it never acted on it.
+ */
+export interface VendorSpecRules extends WithdrawForwardRules {
+  assertNotLocked: (state: {
+    hasActiveAgreement: boolean;
+    quoteAccepted: boolean;
+  }) => void;
+  assertVendorAsking: (status: BoxBuildSectionReviewStatus | undefined) => void;
+}
+
+/** What one save of a vendor's copy did. */
+export interface SavedVendorSpec {
+  version: number;
+  originalVersion: number;
+  forwardWithdrawn: boolean;
+}
 
 /** Everything one save needs to write. `boardIndex` is null for a project-scoped section. */
 export interface SaveSectionValues {
@@ -75,7 +137,7 @@ const sectionConflictTarget = (boardIndex: number | null) =>
  * project's worth — at most eight sections across four boards — so there is nothing to
  * gain from making the database do it.
  */
-const inFormOrder = (rows: BoxBuildSectionRow[]): BoxBuildSectionRow[] =>
+const inFormOrder = <T extends BoxBuildSectionRow>(rows: T[]): T[] =>
   [...rows].sort((a, b) => {
     const bySection =
       BOXBUILD_SECTIONS.indexOf(a.section as BoxBuildSectionKey) -
@@ -83,6 +145,30 @@ const inFormOrder = (rows: BoxBuildSectionRow[]): BoxBuildSectionRow[] =>
     if (bySection !== 0) return bySection;
     return (a.boardIndex ?? 0) - (b.boardIndex ?? 0);
   });
+
+/** Lay a vendor's copy, if it has one, over the original — the one place that rule lives. */
+const toEffectiveRow = (
+  section: BoxBuildSectionRow,
+  copy: BoxBuildVendorSpecRow | null,
+): BoxBuildEffectiveSectionRow =>
+  copy
+    ? {
+        ...section,
+        handledBy: copy.handledBy,
+        data: copy.data,
+        version: copy.version,
+        updatedByMembershipId: copy.updatedByMembershipId,
+        updatedAt: copy.updatedAt,
+        hasOwnCopy: true,
+        originalVersion: section.version,
+        originalData: section.data,
+      }
+    : {
+        ...section,
+        hasOwnCopy: false,
+        originalVersion: section.version,
+        originalData: null,
+      };
 
 export const createBoxBuildRepository = (db: DbClient) => ({
   create: async (values: NewBoxBuildProject): Promise<BoxBuildProjectRow> =>
@@ -129,6 +215,164 @@ export const createBoxBuildRepository = (db: DbClient) => ({
       );
     return inFormOrder(rows);
   },
+
+  /**
+   * Every saved section of one project as ONE vendor reads it — its own copy where it has one,
+   * otherwise the original. A single LEFT JOIN on `(section, vendor)`, so a vendor with no copies
+   * costs the same query and gets the original back.
+   */
+  listEffectiveSections: async (
+    orgId: string,
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<BoxBuildEffectiveSectionRow[]> => {
+    const rows = await db.orm
+      .select({ section: boxbuildSections, copy: boxbuildSectionVendorSpecs })
+      .from(boxbuildSections)
+      .leftJoin(
+        boxbuildSectionVendorSpecs,
+        and(
+          eq(boxbuildSectionVendorSpecs.sectionId, boxbuildSections.id),
+          eq(boxbuildSectionVendorSpecs.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .where(
+        and(eq(boxbuildSections.projectId, projectId), eq(boxbuildSections.orgId, orgId)),
+      );
+    return inFormOrder(rows.map((row) => toEffectiveRow(row.section, row.copy)));
+  },
+
+  /** Every vendor's copy on one project, customer-scoped — what the customer's per-vendor review
+   *  lays over the originals. Empty until a customer has answered a change request. */
+  listVendorCopiesByProject: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<BoxBuildVendorSpecRow[]> =>
+    db.orm
+      .select()
+      .from(boxbuildSectionVendorSpecs)
+      .where(
+        and(
+          eq(boxbuildSectionVendorSpecs.projectId, projectId),
+          eq(boxbuildSectionVendorSpecs.orgId, orgId),
+        ),
+      ),
+
+  /**
+   * Save the customer's answer to ONE vendor's change request as that vendor's own copy of the
+   * section, and withdraw that vendor's forwarded quote, in one transaction.
+   *
+   * Takes the project's commercial lock first — the one an accept and a PO take — so the checks
+   * for an accepted quote and a live PO/PI are made against committed state and cannot be split
+   * from the write by either landing between them. Then, inside `withdrawForwardTx`, the quote
+   * sheet: always commercial lock then sheet, the order an accept uses, so the two cannot deadlock.
+   *
+   * The copy is upserted and NEVER deleted, even when it equals the original: `version` must only
+   * ever rise. Deleting an identical copy and later re-creating one would restart the count, and a
+   * verdict stamped at the old number would then read as current against different content.
+   *
+   * Every file the payload names is self-shared onto the project, as `upsertSection` does — the
+   * vendor download requires a saved spec of that vendor to name the file. Never writes
+   * `boxbuild_projects.bom_sets`: that column mirrors the ORIGINAL, and no vendor-facing read uses it.
+   *
+   * Returns undefined when the original section is gone.
+   */
+  saveVendorSpecs: async (
+    values: SaveVendorSpecValues,
+    rules: VendorSpecRules,
+  ): Promise<SavedVendorSpec | undefined> =>
+    db.transaction(async (tx) => {
+      await lockProjectCommercials(tx, values.projectId);
+
+      const [original] = await tx.orm
+        .select()
+        .from(boxbuildSections)
+        .where(
+          and(
+            eq(boxbuildSections.id, values.sectionId),
+            eq(boxbuildSections.projectId, values.projectId),
+            eq(boxbuildSections.orgId, values.orgId),
+          ),
+        )
+        .limit(1);
+      if (!original) return undefined;
+
+      // One after another, not `Promise.all`: these run on the transaction's single connection,
+      // and `pg` deprecates issuing a query while another is still in flight on the same client.
+      const agreement = await createPoPiRepository(tx).findActiveByProject(
+        values.projectId,
+      );
+      const sheet = await createBoxBuildQuotesRepository(tx).findSheet(
+        values.orgId,
+        values.projectId,
+      );
+      const review = await createBoxBuildReviewsRepository(tx).findByVendorSection(
+        values.vendorOrgId,
+        values.sectionId,
+      );
+      rules.assertNotLocked({
+        hasActiveAgreement: agreement !== undefined,
+        quoteAccepted: sheet?.acceptedOrgSelectionId != null,
+      });
+      rules.assertVendorAsking(review?.status as BoxBuildSectionReviewStatus | undefined);
+
+      const forwardWithdrawn = await withdrawForwardTx(
+        tx,
+        {
+          projectId: values.projectId,
+          customerOrgId: values.orgId,
+          vendorOrgId: values.vendorOrgId,
+        },
+        rules,
+      );
+
+      const now = new Date();
+      const [copy] = await tx.orm
+        .insert(boxbuildSectionVendorSpecs)
+        .values({
+          sectionId: values.sectionId,
+          projectId: values.projectId,
+          orgId: values.orgId,
+          vendorOrgId: values.vendorOrgId,
+          handledBy: values.handledBy,
+          data: values.data,
+          // First copy: one above the original, so the vendor's numbers sit on one sequence.
+          version: original.version + 1,
+          updatedByMembershipId: values.membershipId,
+        })
+        .onConflictDoUpdate({
+          target: [
+            boxbuildSectionVendorSpecs.vendorOrgId,
+            boxbuildSectionVendorSpecs.sectionId,
+          ],
+          set: {
+            handledBy: values.handledBy,
+            // Replaced, never merged, for the reason `upsertSection` gives.
+            data: values.data,
+            version: sql`${boxbuildSectionVendorSpecs.version} + 1`,
+            updatedByMembershipId: values.membershipId,
+            updatedAt: now,
+          },
+        })
+        .returning();
+
+      await createDocumentsRepository(tx).createShares(
+        {
+          documentIds: values.documentIds,
+          sharedByOrgId: values.orgId,
+          projectId: values.projectId,
+          sharedByMembershipId: values.membershipId,
+          audiences: [{ orgId: values.orgId, portalType: 'customer' }],
+        },
+        tx,
+      );
+
+      return {
+        version: copy.version,
+        originalVersion: original.version,
+        forwardWithdrawn,
+      };
+    }),
 
   /**
    * Every saved row of ONE section, ordered by board.

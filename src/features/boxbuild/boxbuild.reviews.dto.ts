@@ -2,7 +2,11 @@ import {
   DEFAULT_BOX_BUILD_SECTION_REVIEW_STATUS,
   type BoxBuildSectionReviewStatus,
 } from '../../shared/constants/constants.js';
-import type { BoxBuildSectionRow } from './boxbuild.repository.js';
+import type {
+  BoxBuildEffectiveSectionRow,
+  BoxBuildSectionRow,
+  BoxBuildVendorSpecRow,
+} from './boxbuild.repository.js';
 import type {
   BoxBuildChangeRequestRow,
   BoxBuildSectionReviewRow,
@@ -12,6 +16,7 @@ import type {
   BoxBuildReviewSummary,
   BoxBuildSectionReview,
   BoxBuildSectionUnderReview,
+  BoxBuildVendorSpecView,
 } from './boxbuild.reviews.schema.js';
 
 /**
@@ -34,9 +39,16 @@ export const toBoxBuildChangeRequest = (
   updatedAt: row.updatedAt.toISOString(),
 });
 
+/**
+ * `effectiveVersion` is the version of the spec the reader is looking at — the vendor's copy's, or
+ * the original's — and is what the verdict's stamp is compared with. A review row whose stamp is
+ * missing or different describes a spec that has since moved; a missing row is `pending_review`
+ * and cannot be out of date.
+ */
 export const toBoxBuildSectionReview = (
   row: BoxBuildSectionReviewRow | undefined,
   changeRequests: BoxBuildChangeRequestRow[],
+  effectiveVersion: number,
 ): BoxBuildSectionReview => {
   const requests = changeRequests.map(toBoxBuildChangeRequest);
   return {
@@ -45,6 +57,9 @@ export const toBoxBuildSectionReview = (
       DEFAULT_BOX_BUILD_SECTION_REVIEW_STATUS,
     rejectionNote: row?.rejectionNote ?? null,
     reviewedAt: row?.reviewedAt?.toISOString() ?? null,
+    reviewedVersion: row?.reviewedVersion ?? null,
+    sectionChangedSinceReview:
+      row !== undefined && (row.reviewedVersion ?? null) !== effectiveVersion,
     changeRequests: requests,
     openChangeRequests: requests.filter((request) => request.status === 'open').length,
   };
@@ -73,7 +88,7 @@ export const toBoxBuildReviewSummary = (
 /** The customer's saved section plus one vendor's verdict on it, for the vendor's review
  *  screen. `updatedByMembershipId` is deliberately not carried across the org boundary. */
 export const toBoxBuildSectionUnderReview = (
-  section: BoxBuildSectionRow,
+  section: BoxBuildEffectiveSectionRow,
   review: BoxBuildSectionReview,
 ): BoxBuildSectionUnderReview => ({
   id: section.id,
@@ -87,4 +102,25 @@ export const toBoxBuildSectionUnderReview = (
   createdAt: section.createdAt.toISOString(),
   updatedAt: section.updatedAt.toISOString(),
   review,
+  hasOwnCopy: section.hasOwnCopy,
+  originalVersion: section.originalVersion,
+  originalData: section.originalData,
 });
+
+/**
+ * One vendor's spec of one section for the customer's per-vendor view. With no copy the vendor
+ * reads the original, so `data` is null rather than a second copy of the payload for every vendor
+ * — the original is in the response once, at the top level.
+ */
+export const toBoxBuildVendorSpecView = (
+  original: BoxBuildSectionRow,
+  copy: BoxBuildVendorSpecRow | undefined,
+): BoxBuildVendorSpecView =>
+  copy
+    ? {
+        hasOwnCopy: true,
+        version: copy.version,
+        updatedAt: copy.updatedAt.toISOString(),
+        data: copy.data,
+      }
+    : { hasOwnCopy: false, version: original.version, updatedAt: null, data: null };

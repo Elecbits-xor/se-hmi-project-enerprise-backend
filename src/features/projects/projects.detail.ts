@@ -4,7 +4,6 @@ import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyRepository } from '../assembly/assembly.repository.js';
 import { createAssemblyService } from '../assembly/assembly.service.js';
 import { createBoxBuildRepository } from '../boxbuild/boxbuild.repository.js';
-import { createBoxBuildReviewsRepository } from '../boxbuild/boxbuild.reviews.repository.js';
 import { createBoxBuildService } from '../boxbuild/boxbuild.service.js';
 import { createComponentSourcingRepository } from '../component-sourcing/component-sourcing.repository.js';
 import { createQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
@@ -74,13 +73,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     });
   },
   boxbuild: (db) => {
-    // `reviews` is only consulted when a SAVE has to decide whether a vendor reopened the
-    // section; this path only reads. Wired from the same db anyway, because a dep that's
-    // optional-in-practice invites the next caller to leave it out on a write path too.
-    const service = createBoxBuildService({
-      repo: createBoxBuildRepository(db),
-      reviews: createBoxBuildReviewsRepository(db),
-    });
+    const service = createBoxBuildService({ repo: createBoxBuildRepository(db) });
     // No row -> response mapping here any more: the service returns the DTO, built in
     // boxbuild.dto.ts. This used to narrow the jsonb columns and stringify the dates
     // inline, which meant the detail read and GET /boxbuild/projects/:id could drift.
