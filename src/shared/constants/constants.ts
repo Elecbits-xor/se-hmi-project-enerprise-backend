@@ -1087,16 +1087,25 @@ export type UomStatus = (typeof UOM_STATUSES)[number];
 export const DEFAULT_UOM_STATUS: UomStatus = 'active';
 
 /**
- * Where an organization's request for a new unit stands. The list is the platform's alone, so an
- * org that needs a unit it does not see asks for it, and platform staff decide. `approved` means
- * the unit now exists (the request names it); `rejected` carries the reason the org is shown.
- * Neither is reversible — a rejected idea that comes back is a new request, with its own reason.
+ * --- Catalogue requests ---
+ *
+ * The platform owns both catalogues — the units and the packagings — so an organization that needs
+ * an entry it does not see asks for it, and staff decide. ONE request table serves both: the ask is
+ * the same conversation either way, and staff work one queue.
  */
-export const UOM_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
-export type UomRequestStatus = (typeof UOM_REQUEST_STATUSES)[number];
+export const CATALOGUE_KINDS = ['uom', 'packaging'] as const;
+export type CatalogueKind = (typeof CATALOGUE_KINDS)[number];
+
+/**
+ * Where a request stands. `approved` means the entry now exists (the request names it); `rejected`
+ * carries the reason the org is shown. Neither is reversible — a rejected idea that comes back is a
+ * new request, with its own reason.
+ */
+export const CATALOGUE_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type CatalogueRequestStatus = (typeof CATALOGUE_REQUEST_STATUSES)[number];
 
 /** Bound for the requester's reason and the platform's rejection reason — a sentence or two. */
-export const UOM_REQUEST_REASON_MAX_LENGTH = 500;
+export const CATALOGUE_REQUEST_REASON_MAX_LENGTH = 500;
 
 /**
  * --- Packaging (the `packagings` table) ---

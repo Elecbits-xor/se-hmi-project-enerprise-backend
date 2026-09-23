@@ -43,6 +43,8 @@ import { registerPoPiDocs } from "../features/po-pi/index.js";
 import { registerRelationshipsDocs } from "../features/relationships/index.js";
 import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
+import { registerCatalogueRequestDocs } from "../features/catalogue-requests/index.js";
+import { registerPackagingDocs } from "../features/packaging/index.js";
 import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
 import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
@@ -87,6 +89,8 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildReviewsDocs(registry);
   registerInventoryDocs(registry);
   registerUomDocs(registry);
+  registerPackagingDocs(registry);
+  registerCatalogueRequestDocs(registry);
   registerFacilitiesDocs(registry);
   registerStorageDocs(registry);
   registerContainersDocs(registry);

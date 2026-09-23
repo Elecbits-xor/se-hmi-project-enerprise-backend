@@ -52,8 +52,9 @@ import {
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
   PACKAGING_STATUSES,
+  CATALOGUE_KINDS,
+  CATALOGUE_REQUEST_STATUSES,
   UOM_CATEGORIES,
-  UOM_REQUEST_STATUSES,
   UOM_STATUSES,
   WAREHOUSE_STATUSES,
 } from '../../shared/constants/constants.js';
@@ -228,8 +229,13 @@ export const uomCategory = pgEnum('uom_category', UOM_CATEGORIES);
 // Retirement, not deletion: a unit is named by orders, invoices and receipts forever, so
 // `disabled` only stops NEW references.
 export const uomStatus = pgEnum('uom_status', UOM_STATUSES);
-// An organization's request for a unit the master does not have — see UOM_REQUEST_STATUSES.
-export const uomRequestStatus = pgEnum('uom_request_status', UOM_REQUEST_STATUSES);
+// --- Catalogue requests (an org asking for a unit or a packaging the platform's lists lack) ---
+// Which list is being asked about; it also decides which columns of the request apply.
+export const catalogueKind = pgEnum('catalogue_kind', CATALOGUE_KINDS);
+export const catalogueRequestStatus = pgEnum(
+  'catalogue_request_status',
+  CATALOGUE_REQUEST_STATUSES,
+);
 
 // --- Packaging (the platform-wide packaging list) ---
 // Retirement, not deletion — the same rule as a unit.

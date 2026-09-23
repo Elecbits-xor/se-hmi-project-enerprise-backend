@@ -1,46 +1,96 @@
-# 34 — Units of measure (UOM master): frontend integration
+# 34 — Units of measure and packaging: frontend integration
 
-This file holds only what a client needs: the four endpoints, the exact request and response
-shapes, the rules that decide what the screens may offer, and the errors worth handling by name.
-The design reasoning lives in the code comments — `src/db/schema/uom.ts` for the table and
-`src/features/uom/uom.service.ts` for the rules.
+Everything a client needs for the two platform-wide lists: the endpoints, their filters, the
+request and response shapes, the screens to build, and the errors to handle by name. The design
+reasoning lives in the code — `src/db/schema/uom.ts`, `packaging.ts` and `catalogue-request.ts`
+for the tables, and `src/features/uom/`, `src/features/packaging/` and
+`src/features/catalogue-requests/` for the rules.
 
-**Status: built, committed, not yet in use anywhere.** 4 endpoints, all registered in `/docs.json`
-(`GET /docs` for the UI), schema migration `0102_add-uom-master`. Three caveats before you start,
-and the third is the one that decides what you can ship:
+**Status (23 Sep 2026)**
 
-- **Confirm the migration is applied** in the environment you point at. `0102` creates the `uoms`
-  table and its two enums; against a database that has not had it applied, every one of these
-  endpoints fails as `500`.
-- **Not permission-gated.** Every route is behind authentication and org membership, but no
-  `checkPermission` is attached, so today any member of the org may create, rename and retire
-  units. When permissions land these routes will start returning `403` to members without the new
-  keys — so render actions from your own role state and treat a `403` as "not allowed" rather than
-  as a bug.
-- **Nothing consumes the master yet.** No other table has a foreign key to `uoms`. Order lines and
-  invoice lines still carry a free-text `unit`, and receipt lines still carry the old two-value
-  `unit_of_measure` enum (`pcs`, `panel`). So this feature is a **settings screen today** — build
-  the master list and its editor, but do not yet repoint a quantity field on an order, invoice or
-  receipt form at it, because the backend will not accept a `uomId` on those lines. §10 has the
-  sequence for when that lands.
+| | Units (`uoms`) | Packaging (`packagings`) |
+|---|---|---|
+| Built | ✅ on main | ✅ table + list API on `feat/uom-rollout` |
+| Migrations | `0107`–`0109` | `0110`, `0111` |
+| Seeded by | `npm run db:seed-units` — 19 units | `npm run db:seed-packagings` — 6 forms |
+| Organizations can | read + **request** a new one | read + **request** a new one |
+
+**Requests are one flow for both lists** (migrations `0113`–`0115`, on `feat/uom-rollout`): asking
+for a unit and asking for a packaging are the same conversation, so they share one endpoint and
+staff work one queue.
+
+> ### Breaking changes — read this first if you built against an earlier version
+>
+> **1. The unit-request endpoints are replaced by catalogue requests.** Same behaviour, one extra
+> field (`kind`), and they now serve packaging too:
+>
+> | Gone | Use instead |
+> |---|---|
+> | `POST /api/v1/orgs/{orgId}/uom-requests` | `POST /api/v1/orgs/{orgId}/catalogue-requests` — body now carries `kind: "uom" \| "packaging"` |
+> | `GET /api/v1/orgs/{orgId}/uom-requests` | `GET /api/v1/orgs/{orgId}/catalogue-requests` — optional `?kind=` filter |
+> | `GET /api/v1/platform/uom-requests` | `GET /api/v1/platform/catalogue-requests` |
+> | `POST /api/v1/platform/uom-requests/{id}/approve` | `POST /api/v1/platform/catalogue-requests/{id}/approve` |
+> | `POST /api/v1/platform/uom-requests/{id}/reject` | `POST /api/v1/platform/catalogue-requests/{id}/reject` |
+>
+> **What changed in the shapes** (§4, §5):
+>
+> | Before | Now |
+> |---|---|
+> | `UomRequest` | `CatalogueRequest` — plus `kind` |
+> | `request.uom` (the approved unit) | `request.created` — `{ id, code }` in the list `kind` names |
+> | `category` always present | `category` is `null` on a packaging request |
+> | `UomRequestApproval` = `{ request, uom }` | `CatalogueRequestApproval` = `{ request, uom, packaging }` — one is null |
+> | `UOM_REQUEST_PENDING`, `UOM_REQUEST_NOT_PENDING`, `UOM_REQUEST_NOT_FOUND` | `CATALOGUE_REQUEST_*` (§8) |
+> | `error.details.uom` on a duplicate | `error.details.existing` |
+>
+> **2. The per-org unit endpoints are removed** (from the version before that):
+> `/api/v1/{customer|vendor}/orgs/{orgId}/uoms` (create, list, get, edit). An organization can no
+> longer create or edit a unit; it reads one shared list and requests what it needs. The `Uom`
+> response lost `orgId` and `createdByMembership`, and the permission keys `uom:create`,
+> `uom:update`, `uom:view` are gone from the access editor. **The seeded unit list also changed** —
+> no packaging entries, British spelling, new codes (§9).
+
+**Nothing consumes either list yet.** Quotes, orders and receipts do not accept a unit or packaging
+id so far — that is the next step (§10). So today this is: the organization's list, request and
+picker screens, and the platform's management screens.
 
 ---
 
-## 1. The model, in one paragraph
+## 1. The model
 
-A **unit of measure** is one of the things an org may count, weigh, measure or bill in — `Nos`,
-`Reel`, `Kg`, `Sq. Dm`, `Hours`. The master is the closed set those lines will eventually draw
-from, and it is **per organization**: each company decides that it sells in reels, rather than the
-platform deciding it for everybody. Two companies may each hold their own `uom-nos` and they are
-different rows.
+**Two lists, deliberately separate.**
 
-A unit is identified in the API by its **code**, which the server derives from the name — `Nos`
-becomes `uom-nos`. You never send a code, and you cannot edit one. The `id` (a uuid) is in every
-response for completeness, but no endpoint takes it: **key your cache and your routes by `code`.**
+- **A unit** is a fixed amount. A kilogram is a kilogram wherever it is written, so a quantity can
+  be counted in one and compared with another.
+- **A packaging** is a container whose contents vary: one box holds 100 pieces, the next 50. "2 box"
+  says nothing about how much arrived.
 
-The master is org-scoped, not portal-scoped — a reel is a reel whether the org is buying or selling
-that day — so the identical router is mounted on both the customer and the vendor tree, and which
-one you call is decided by the portal your screen already lives in, never by the data.
+So a quantity is counted in a **unit**, and the packaging travels beside it:
+**`10000 pcs on 2 reels`**, never `2 reel`. **Never bind a quantity field to the packaging list.**
+
+Both lists work the same way otherwise:
+
+- **One list for the whole platform.** Every organization, from either portal, sees the same rows,
+  so a vendor's quote and the customer's order name the same row and nothing needs mapping.
+- **Only the platform writes.** Staff create, edit, disable and re-enable. **Nothing is ever
+  deleted.**
+- **Identified by `code`,** derived by the server from the name — `Numbers` → `uom-numbers`,
+  `Cut Tape` → `pkg-cut-tape`. Nobody sends a code and it never changes. **Key your cache and
+  routes by `code`.** The `id` (uuid) is in every response too.
+
+### Who can do what
+
+| Action | Any member of an org (either face) | Platform staff |
+|---|---|---|
+| View the units / packagings | ✅ active only | ✅ all, filterable by status |
+| Request a new unit or packaging | ✅ | — |
+| See their org's requests | ✅ | ✅ every org's, one queue |
+| Create / edit / disable / re-enable | ❌ | ✅ |
+| Approve / reject a request | ❌ | ✅ |
+| Delete anything | ❌ | ❌ never |
+
+No permission keys: an org member needs only to be a member (from either face); a platform user
+needs a platform membership.
 
 ---
 
@@ -48,43 +98,86 @@ one you call is decided by the portal your screen already lives in, never by the
 
 | Topic | Rule |
 |---|---|
-| Base path | `/api/v1/{portal}/orgs/{orgId}/uoms`, where `{portal}` is `customer` or `vendor` and `{orgId}` is the caller's own org. |
-| Auth | `Authorization: Bearer <access token>`. The membership for `{orgId}` is resolved server-side per request; a non-member gets `403` (`FORBIDDEN`, "Not a member of this organization"). |
-| Responses | The object itself, unwrapped — `{ "id": …, "code": … }`, not `{ "data": … }`. |
-| Lists | `{ "uoms": [...], "counts": { … }, "pagination": { "total", "limit", "offset" } }`. `limit` 1–200, **default 50**; `offset` default 0. Both differ from the locations API (1–100, default 20) — a unit picker wants the whole master in one call, and 50 is usually it. `counts` is the summary described in §6.8. |
-| Ordering | **By name ascending**, with `code` as the tiebreak. `?sort=desc` flips it. There is no sort-by-date: this list is a picker somebody scans with their eyes, and "which unit was added first" is not a question anyone asks of a catalogue. |
-| Creates | `201` with the created row, creator resolved. |
-| Updates | `PATCH` only, `200` with the updated row. **At least one field is required**; an empty body is a `400`, not a silent no-op. |
-| Deletes | **There are none.** `status: "disabled"` is retirement. See §6.4. |
-| Unknown fields | Both bodies are `.strict()`. A typo'd or stale field name is a `400`, not silently ignored — including `code`, which is never accepted. |
-| Case in the path | `GET /uoms/UOM-NOS` and `GET /uoms/uom-nos` are the same request. The code is trimmed and lower-cased before the lookup. |
-| Time | ISO 8601 UTC strings. |
-| Errors | `{ "error": { "message", "code" }, "requestId" }`. §8 lists the codes. |
+| Auth | `Authorization: Bearer <access token>` on every call |
+| Responses | The object itself — `{ "id": …, "code": … }`, not wrapped in `{ "data": … }` |
+| Lists | `{ "<items>": [...], "pagination": { "total", "limit", "offset" } }` — the unit list also carries `counts` |
+| Ordering | By name ascending (`?sort=desc` flips it). Requests: see §3 |
+| Deletes | **None.** `status: "disabled"` is retirement |
+| Unknown fields | Every body is `.strict()`: a typo'd or stale field is a `400`, not ignored — including `code` |
+| Case in the path | `/platform/uoms/UOM-NOS` and `…/uom-nos` are the same row |
+| Time | ISO 8601 UTC strings |
+| Errors | `{ "error": { "message", "code", "details"? }, "requestId" }` — §8 |
 
 ---
 
-## 3. The endpoint map
+## 3. Endpoints
 
-`{orgId}` and the `{portal}` prefix are omitted; every path is relative to
-`/api/v1/{portal}/orgs/{orgId}`.
+### For organizations (neutral — no portal in the path)
+
+| # | Method | Path | Who | Body → Returns |
+|---|---|---|---|---|
+| N1 | GET | `/api/v1/uoms` | any signed-in user | → `UomList` (active only) |
+| N2 | POST | `/api/v1/orgs/{orgId}/catalogue-requests` | any member of `orgId`, either face | `CreateCatalogueRequest` → `CatalogueRequest` (**201**) |
+| N3 | GET | `/api/v1/orgs/{orgId}/catalogue-requests` | any member of `orgId`, either face | → `CatalogueRequestList` |
+| N4 | GET | `/api/v1/packagings` | any signed-in user | → `PackagingList` (active only) |
+
+The same paths serve the customer portal and the vendor portal — there is no `/customer/…` or
+`/vendor/…` version.
+
+### For the platform
 
 | # | Method | Path | Body → Returns |
 |---|---|---|---|
-| U1 | POST | `/uoms` | `CreateUom` → `Uom` (**201**) |
-| U2 | GET | `/uoms` | → `UomList` |
-| U3 | GET | `/uoms/{code}` | → `Uom` |
-| U4 | PATCH | `/uoms/{code}` | `UpdateUom` → `Uom` |
+| P1 | GET | `/api/v1/platform/uoms` | → `UomList` (all statuses) |
+| P2 | POST | `/api/v1/platform/uoms` | `CreateUom` → `Uom` (**201**) |
+| P3 | PATCH | `/api/v1/platform/uoms/{code}` | `UpdateUom` → `Uom` |
+| P4 | GET | `/api/v1/platform/catalogue-requests` | → `CatalogueRequestList` (both kinds) |
+| P5 | POST | `/api/v1/platform/catalogue-requests/{id}/approve` | `ApproveCatalogueRequest` → `CatalogueRequestApproval` |
+| P6 | POST | `/api/v1/platform/catalogue-requests/{id}/reject` | `RejectCatalogueRequest` → `CatalogueRequest` |
+| P7 | GET | `/api/v1/platform/packagings` | → `PackagingList` (all statuses) |
+| P8 | POST | `/api/v1/platform/packagings` | `CreatePackaging` → `Packaging` (**201**) |
+| P9 | PATCH | `/api/v1/platform/packagings/{code}` | `UpdatePackaging` → `Packaging` |
 
-### U2 query parameters
+**One request flow, two catalogues.** N2 takes a `kind` — `uom` or `packaging` — and P4's queue
+carries both, so staff work a single inbox. Filter by `kind` to see one list at a time.
 
-| Param | Values | Note |
+**There is no single-row endpoint** for either list (`GET …/uoms/{code}`). Both lists are small and
+every row carries every field — look one up in the list you already have.
+
+### Query parameters
+
+**N1 / N4 — the organization lists**
+
+| Param | Values | Default | Note |
+|---|---|---|---|
+| `search` | free text | — | Matches the **code, name or symbol**; case-insensitive substring. `%` and `_` match literally |
+| `category` | one of §4 | — | **Units only.** Narrow to one dimension — a quantity field should send this |
+| `sort` | `asc` \| `desc` | `asc` | By name |
+| `limit` | 1–200 | **200** | The default is the whole list in one call |
+| `offset` | ≥ 0 | 0 | |
+
+**Neither has a `status` parameter.** Both are **always active rows only** — they are what an
+organization picks from, and a retired row is by definition not pickable (§6.4).
+
+**P1 / P7 — the platform lists**
+
+Same parameters, plus:
+
+| Param | Values | Default | Note |
+|---|---|---|---|
+| `status` | `active` \| `disabled` | **none — everything** | Returns every row, disabled included, unless a status is sent |
+
+**N3 and P4 — request lists**
+
+| Param | Values | Default |
 |---|---|---|
-| `search` | free text | Matches the **code, the name or the symbol** — whichever the person has in front of them. Case-insensitive, substring. `%` and `_` are escaped, so searching for `_` finds a literal underscore rather than every row. |
-| `category` | one of §4's ten | Narrows to one dimension. This is what a quantity field should send, so a weight is never offered where a length belongs. |
-| `status` | `active` \| `disabled` | **No default.** See §6.5 — this is the parameter most likely to be forgotten. |
-| `sort` | `asc` \| `desc` | Default `asc`. Orders by name. |
-| `limit` | 1–200 | Default 50. |
-| `offset` | ≥ 0 | Default 0. |
+| `kind` | `uom` \| `packaging` | both |
+| `status` | `pending` \| `approved` \| `rejected` | all |
+| `limit` | 1–200 | 50 |
+| `offset` | ≥ 0 | 0 |
+
+Both order **pending first**, then newest first — so the top is always what is waiting on a
+decision.
 
 All filters combine.
 
@@ -92,364 +185,490 @@ All filters combine.
 
 ## 4. Response types
 
-Copy these, or generate them from `/docs.json` — the components are `Uom`, `UomCounts` and
-`UomList`.
+Generate them from `/docs.json` (components `Uom`, `UomCounts`, `UomList`, `Packaging`,
+`PackagingList`, `CatalogueRequest`, `CatalogueRequestList`, `CatalogueRequestApproval`), or copy
+these:
 
 ```ts
 type Pagination = { total: number; limit: number; offset: number };
+type Status = 'active' | 'disabled';
 
-/**
- * The DIMENSION a unit measures, and the only thing that can answer whether two quantities
- * are comparable at all — a weight and a length are never the same measurement. Required on
- * create and not inferable later, so the picker must ask for it.
- */
+/** The dimension a unit measures — what decides whether two quantities are comparable at all. */
 type UomCategory =
-  | 'quantity'   // Nos, pieces, panels — countable things
-  | 'weight'     // Kg, g
-  | 'length'     // m, mm, ft
-  | 'area'       // Sq. Dm, sq in — fab is priced per board area
-  | 'volume'     // L, ml
-  | 'time'       // Hours — already named in order and invoice line comments
-  | 'packaging'  // Reel, Tray, Tube, Box — how material arrives, not how much of it
-  | 'set'        // a fixed group priced as one (a kit of 4 standoffs)
-  | 'assembly'   // a built-up unit (one populated board)
-  | 'service';   // a billable engagement (one test run, one setup)
-
-/** Retirement, not deletion. See §6.4. */
-type UomStatus = 'active' | 'disabled';
-
-/**
- * Who added the unit, rendered for display. Null when the membership has since been removed;
- * `name` is separately nullable, because a membership can outlive the user having set a full
- * name. Key off `id`, never off `name`.
- */
-type MembershipRef = { id: string; name: string | null } | null;
+  | 'quantity'   // Pieces, Numbers, Each, Lot, Pair, Panel
+  | 'weight'     // Gram, Kilogram, Ounce
+  | 'length'     // Millimetre, Centimetre, Metre, Mil, Inch, Micrometre
+  | 'area'       // (none seeded yet)
+  | 'volume'     // Litre
+  | 'time'       // Hour
+  | 'packaging'  // NOT USED any more — packaging is its own list
+  | 'set'        // Set, Kit
+  | 'assembly'   // (none seeded yet)
+  | 'service';   // (none seeded yet)
 
 type Uom = {
-  id: string;        // uuid. Present for completeness; NO endpoint takes it — use `code`.
-  orgId: string;     // always the org in the path
-  /**
-   * Derived from the name at creation and immutable: 'Nos' -> 'uom-nos'. Unique within the
-   * org. This is the value a line will eventually store, the value in the URL, and the value
-   * to key a cache by.
-   */
-  code: string;
-  name: string;      // what a human picks it by — 'Nos', 'Reel'
-  symbol: string;    // what is printed next to a quantity — 'nos', 'rl', 'kg'. Case-sensitive.
-  category: UomCategory;
-  description: string | null; // the picker's help line — "how this UOM is used"
-  status: UomStatus;
-  createdByMembership: MembershipRef;
-  createdAt: string; // ISO 8601
+  id: string;
+  code: string;               // 'uom-numbers' — derived from the name at creation, never changes
+  name: string;               // 'Numbers' — the label
+  symbol: string;             // 'nos' — printed next to a quantity. Case-SENSITIVE
+  category: UomCategory;      // never changes once created
+  description: string | null; // the picker's help line
+  status: Status;
+  createdAt: string;
   updatedAt: string;
 };
 
-/**
- * A summary of the org's master, enough for a header above the list without a second request.
- * Narrowed by `search` and by NOTHING else: see §6.8, which also explains why `counts.total` and
- * `pagination.total` legitimately disagree.
- */
 type UomCounts = {
-  total: number;      // every unit matching `search`, whatever its status or category
+  total: number;
   active: number;
   disabled: number;
-  /**
-   * How many DISTINCT categories the master uses — not how many exist to choose from. An org
-   * holding only Nos, Kg and Reel reports 3, never 10.
-   */
-  categories: number;
+  categories: number; // DISTINCT categories in use, not how many exist
 };
 
 type UomList = { uoms: Uom[]; counts: UomCounts; pagination: Pagination };
+
+type Packaging = {
+  id: string;
+  code: string;               // 'pkg-reel' — derived from the name, never changes
+  name: string;               // 'Reel' — the label
+  symbol: string;             // 'reel' — the name lower-cased; printed in running text
+  description: string | null;
+  status: Status;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// No `counts` here — the list is a handful of rows.
+type PackagingList = { packagings: Packaging[]; pagination: Pagination };
+
+type CatalogueKind = 'uom' | 'packaging';
+type CatalogueRequestStatus = 'pending' | 'approved' | 'rejected';
+
+/**
+ * A person on a request. Null when the membership was removed. `portalType` is the face the
+ * membership belongs to: the request routes are portal-neutral, so a customer-face member can see
+ * a request filed by a vendor-only member — don't look that `membershipId` up in your own portal's
+ * member list. A reviewer is always 'platform'.
+ */
+type PersonRef = {
+  membershipId: string;
+  name: string | null; // null when the user never set a full name
+  portalType: 'customer' | 'vendor' | 'platform';
+} | null;
+
+type CatalogueRequest = {
+  id: string;
+  kind: CatalogueKind;            // which list it is for
+  org: { id: string; name: string | null };
+  requestedBy: PersonRef;
+  // What the org ASKED for. An approval may have corrected these — `created` is what exists.
+  name: string;
+  symbol: string;
+  category: UomCategory | null;   // always null on a packaging request
+  reason: string | null;
+  status: CatalogueRequestStatus;
+  reviewedBy: PersonRef;          // null while pending
+  reviewedAt: string | null;      // null while pending
+  rejectReason: string | null;    // set only when rejected — the answer to show the org
+  // Set only when approved: the entry it became, in the list `kind` names.
+  created: { id: string; code: string } | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type CatalogueRequestList = { requests: CatalogueRequest[]; pagination: Pagination };
+
+// The entry is under the field its `kind` names; the other is null.
+type CatalogueRequestApproval = {
+  request: CatalogueRequest;
+  uom: Uom | null;
+  packaging: Packaging | null;
+};
 ```
+
+### Example — N1
+
+```json
+GET /api/v1/uoms?category=quantity
+
+{
+  "uoms": [
+    {
+      "id": "3c1e…",
+      "code": "uom-numbers",
+      "name": "Numbers",
+      "symbol": "nos",
+      "category": "quantity",
+      "description": "A count of individual items; the usual wording in Indian manufacturing.",
+      "status": "active",
+      "createdAt": "2026-09-23T05:33:00.000Z",
+      "updatedAt": "2026-09-23T05:33:00.000Z"
+    }
+  ],
+  "counts": { "total": 19, "active": 19, "disabled": 0, "categories": 6 },
+  "pagination": { "total": 6, "limit": 200, "offset": 0 }
+}
+```
+
+### Example — N4
+
+```json
+GET /api/v1/packagings
+
+{
+  "packagings": [
+    {
+      "id": "7b41…",
+      "code": "pkg-reel",
+      "name": "Reel",
+      "symbol": "reel",
+      "description": "Circular carrier that holds and dispenses components, the usual form for SMT parts.",
+      "status": "active",
+      "createdAt": "2026-09-23T05:48:11.000Z",
+      "updatedAt": "2026-09-23T05:48:11.000Z"
+    }
+  ],
+  "pagination": { "total": 6, "limit": 200, "offset": 0 }
+}
+```
+
+### Example — a unit request, once approved
+
+```json
+{
+  "id": "9a4d…",
+  "kind": "uom",
+  "org": { "id": "013a…", "name": "Acme Electronics" },
+  "requestedBy": { "membershipId": "c607…", "name": "Priya", "portalType": "vendor" },
+  "name": "Sq. Dm",
+  "symbol": "sqdm",
+  "category": "area",
+  "reason": "Bare-board fabrication is priced per area",
+  "status": "approved",
+  "reviewedBy": { "membershipId": "caa3…", "name": "XOR - Admin", "portalType": "platform" },
+  "reviewedAt": "2026-09-23T06:05:11.402Z",
+  "rejectReason": null,
+  "created": { "id": "5b7e…", "code": "uom-square-decimetre" },
+  "createdAt": "2026-09-23T05:58:40.117Z",
+  "updatedAt": "2026-09-23T06:05:11.402Z"
+}
+```
+
+Staff approved it under a corrected name, so the request still reads `Sq. Dm` (what was asked)
+while `created.code` is `uom-square-decimetre` (what exists). A packaging request looks the same
+with `kind: "packaging"`, `category: null`, and a `pkg-…` code in `created`.
 
 ---
 
 ## 5. Request bodies
 
-### 5.1 Create — `POST /uoms`
+### N2 — request a unit or a packaging
+
+The body is discriminated on `kind`, so each shape asks only for what that list needs:
+
+```ts
+type CreateCatalogueRequest =
+  | {
+      kind: 'uom';
+      name: string;          // 1–60 chars, must contain a letter or digit
+      symbol: string;        // required, 1–16 chars, stored exactly as typed
+      category: UomCategory; // REQUIRED — what the unit measures
+      reason?: string;       // 1–500 chars — why the org needs it
+    }
+  | {
+      kind: 'packaging';
+      name: string;          // 1–60 chars
+      symbol?: string;       // ≤ 60; DEFAULTS to the name lower-cased
+      reason?: string;       // a `category` here is a 400 — a box measures nothing
+    };
+```
+
+### P2 — create a unit (platform)
 
 ```ts
 type CreateUom = {
-  name: string;            // required, trimmed, 1–60 chars, must contain a letter or digit
-  symbol: string;          // required, trimmed, 1–16 chars, stored EXACTLY as typed
-  category: UomCategory;   // required
-  description?: string;    // optional, trimmed, ≤ 500 chars
+  name: string;          // 1–60, must contain a letter or digit — the code is derived from it
+  symbol: string;        // 1–16, case-sensitive
+  category: UomCategory; // cannot be changed later — ask the user to confirm it
+  description?: string;  // ≤ 500
 };
 ```
 
-```json
-POST /api/v1/customer/orgs/{orgId}/uoms
-{
-  "name": "Reel",
-  "symbol": "rl",
-  "category": "packaging",
-  "description": "Full reel as received from the manufacturer"
-}
-```
-
-```json
-201 Created
-{
-  "id": "6f1c…",
-  "orgId": "b2a9…",
-  "code": "uom-reel",
-  "name": "Reel",
-  "symbol": "rl",
-  "category": "packaging",
-  "description": "Full reel as received from the manufacturer",
-  "status": "active",
-  "createdByMembership": { "id": "0c74…", "name": "Priya Raman" },
-  "createdAt": "2026-09-21T14:41:02.318Z",
-  "updatedAt": "2026-09-21T14:41:02.318Z"
-}
-```
-
-There is **no `code` field to send** and no `status` field either — a unit cannot be created
-already retired. Everything except `description` is required: a unit with no category cannot be
-compared with anything, and one with no symbol cannot be printed.
-
-### 5.2 Update — `PATCH /uoms/{code}`
+### P3 — edit a unit (platform)
 
 ```ts
 type UpdateUom = {
   name?: string;
   symbol?: string;
-  category?: UomCategory;
-  description?: string | null; // null CLEARS the help line
-  status?: UomStatus;          // 'disabled' retires the unit
+  description?: string | null; // null CLEARS it; omitted leaves it alone
+  status?: Status;             // 'disabled' retires, 'active' brings back
 };
 ```
 
-At least one field. An empty body is a `400`. The code is not in this type and is rejected if
-sent — see §6.2.
+At least one field; an empty body is a `400`. **`category` is not accepted** (a `400` as an unknown
+field) — see §6.3. A rename does **not** change the code.
 
-```json
-PATCH /api/v1/customer/orgs/{orgId}/uoms/uom-reel
-{ "status": "disabled" }
+### P8 — create a packaging (platform)
+
+```ts
+type CreatePackaging = {
+  name: string;         // 1–60, must contain a letter or digit — the code is derived from it
+  symbol?: string;      // ≤ 60; DEFAULTS to the name lower-cased ('Cut Tape' -> 'cut tape')
+  description?: string; // ≤ 500
+};
+```
+
+Only the name is required. There is no `category`: a packaging measures nothing.
+
+### P9 — edit a packaging (platform)
+
+```ts
+type UpdatePackaging = {
+  name?: string;
+  symbol?: string;             // does NOT follow a rename — send it to change it
+  description?: string | null; // null CLEARS it
+  status?: Status;
+};
+```
+
+### P5 — approve a request (platform)
+
+```ts
+type ApproveCatalogueRequest = {   // every field optional
+  name?: string;
+  symbol?: string;
+  category?: UomCategory; // unit requests only — sending it on a packaging one is a 400
+  description?: string;
+};
+```
+
+An **empty body `{}` creates the entry exactly as asked.** Send a field only to correct it. The
+response carries the entry under `uom` or `packaging`, whichever the request was for.
+
+### P6 — reject a request (platform)
+
+```ts
+type RejectCatalogueRequest = { reason: string }; // required, 1–500 — the only answer the org gets
 ```
 
 ---
 
-## 6. The rules that shape the screens
+## 6. Rules that shape the screens
 
-### 6.1 The code is derived from the name, so the name field *is* the code field
+### 6.1 The name decides the code
 
-`uomCodeOf` lower-cases the name, folds accents, and replaces every run of non-alphanumeric
-characters with a single hyphen:
+The code is the name lower-cased, accents folded, every run of other characters turned into one
+hyphen, with a prefix:
 
-| Name typed | Code created |
+| Name | Code |
 |---|---|
-| `Nos` | `uom-nos` |
-| `Square Feet` | `uom-square-feet` |
-| `Metre (m)` | `uom-metre-m` |
-| `Mètre` | `uom-metre` — accents are folded, so this and `Metre` collide |
-| `Nos.` | `uom-nos` — the trailing dot vanishes, so this and `Nos` collide |
-| `###` | *rejected*, `400` — nothing left to build a code from |
+| `Numbers` | `uom-numbers` |
+| `Square Decimetre` | `uom-square-decimetre` |
+| `Numbers.` | `uom-numbers` — collides with `Numbers` |
+| `Cut Tape` | `pkg-cut-tape` |
+| `###` | rejected `400` — nothing to build a code from |
 
-Two useful consequences for the UI. First, you can show the user the code they are about to get,
-live, by running that same transformation client-side — and you should, because the code is
-permanent and the name is the only control over it. Second, a collision is reported as a `409`
-rather than silently suffixed: there is no `uom-nos-2`, because a pair nobody can tell apart later
-is exactly what a master exists to prevent.
+On the platform create forms, show the code the name will produce, live — it is permanent.
 
-**A name in a non-Latin script is currently rejected.** The slug keeps only `a–z0–9`, so a name
-written purely in Devanagari, Chinese or Arabic reduces to an empty slug and comes back as a `400`
-("Name must contain at least one letter or digit"). A Latin name with a localised
-`description` works today; full script support needs a change to the derivation, not a workaround
-in the client.
+### 6.2 What is unique
 
-### 6.2 A rename does NOT move the code — that is deliberate
-
-`PATCH { "name": "Numbers" }` on `uom-reel`… will still be `uom-reel`. The code is a snapshot of
-the name the unit was created with, frozen because rows elsewhere will store that string and a code
-that followed an edit would move under them.
-
-So `uom-nos` can legitimately end up named "Numbers", and the screen must be able to show that
-without looking broken. **Display the name; treat the code as an identifier, not as a label** —
-showing both, with the code in a muted monospace, is the honest rendering.
-
-### 6.3 Three things are unique per org, and each has its own error code
-
-| Axis | Rule | Error on collision |
+| Axis | Units | Packaging |
 |---|---|---|
-| Code | exact | `409 UOM_CODE_EXISTS` |
-| Name | case-**insensitive** — `Reel` and `reel` are one unit entered twice | `409 UOM_NAME_EXISTS` |
-| Symbol | case-**sensitive**, exact text | `409 UOM_SYMBOL_EXISTS` |
+| Code | exact — `UOM_CODE_EXISTS` | exact — `PACKAGING_CODE_EXISTS` |
+| Name | case-insensitive — `UOM_NAME_EXISTS` | case-insensitive — `PACKAGING_NAME_EXISTS` |
+| Symbol | case-**sensitive** (`m` ≠ `M`) — `UOM_SYMBOL_EXISTS` | case-**insensitive** (these are words) — `PACKAGING_SYMBOL_EXISTS` |
 
-The symbol is case-sensitive on purpose: `m` is a metre where `M` is the mega prefix, so folding
-them would merge two units that are not the same thing. Do not lower-case the symbol field in your
-form.
+**A duplicate name can come back as either the name error or the code error**, since the code is
+derived from the name and the database reports whichever constraint it hit first. Treat both the
+same way: show them **against the name field**.
 
-`UOM_CODE_EXISTS` is the one to phrase carefully. It fires when two *different* names slug alike,
-so the user sent a name they believe is new and got a complaint about a field they never filled in.
-Attach it to the **name** input: *"Another unit already uses the code `uom-nos` — try a more
-distinct name."*
+Never lower-case a **unit** symbol input: `m` is a metre where `M` is the mega prefix.
 
-### 6.4 Nothing is ever deleted
+### 6.3 A unit's category is permanent
 
-There is no `DELETE`. Every order line, invoice line and stock figure that will eventually name a
-unit has to keep resolving forever, so `status: "disabled"` is how a unit leaves the picker.
+Every quantity recorded in a unit depends on what the unit measures, so the category can never be
+edited. Make it an explicit choice on the create and approve forms. If it was wrong, disable the
+unit and create a correct one. Packaging has no category at all.
 
-What retirement does: it stops **new** references. What it does not do: hide the unit from
-`GET /uoms/{code}`, which still answers for a disabled unit so that a historical document naming it
-can still be rendered. Retiring is also **not blocked** by existing use — the same way a plant can
-be retired while buildings are still live inside it. So the confirm dialog should inform
-("this unit is used on 12 receipt lines; retiring it stops new ones"), not refuse — though the
-count it would need does not exist yet (§10).
+### 6.4 Nothing is deleted — disabled rows
 
-Retirement is reversible: `PATCH { "status": "active" }`.
+- Disabling stops **new** use. Re-enable with `PATCH { "status": "active" }`.
+- A disabled row **disappears from N1 / N4** but stays in P1 / P7.
+- A document that already names a disabled row (an old order or receipt, once these are wired in)
+  will return its name and symbol **with the document itself** — you will not need the list to
+  render it.
 
-### 6.5 The list has no default status filter — pass one
+### 6.5 The request flow (both kinds)
 
-This is the trap most likely to cost you an afternoon. `GET /uoms` returns active **and** disabled
-units, because the two callers want opposite things:
+1. The org picks the `kind` and fills the form → **N2**. A unit asks for a category; a packaging
+   does not and its symbol is optional.
+2. If the entry already exists — by name, or by the symbol it would print — the answer is
+   **`409 UOM_ALREADY_EXISTS`** or **`409 PACKAGING_ALREADY_EXISTS`**, with the existing entry in
+   `error.details.existing` as `{ code, status }`.
+   - `status: "active"` → tell the user to pick that one instead.
+   - `status: "disabled"` → it exists but was withdrawn; the user should ask the platform to
+     re-enable it rather than request a new one.
+3. If a request for the same name **and the same kind** is still pending anywhere on the platform →
+   **`409 CATALOGUE_REQUEST_PENDING`**. The same name under the *other* kind is fine.
+4. The request shows as `pending` in **N3** until staff decide.
+5. Staff **approve** (P5): the entry appears in N1 / N4 for everyone, and the request shows
+   `approved` with `created.code`. Or staff **reject** (P6): `rejected`, with `rejectReason`.
+6. A decision is final. A rejected name can be asked for again as a new request.
 
-- a **picker** on a form must pass `?status=active`, or it will offer withdrawn units;
-- a **settings table** wants everything, so the user can see and reactivate what was retired;
-- a **lookup of one code** on a historical document must not filter at all.
+There is no notification yet — the org sees the outcome by reloading N3.
 
-A default would have been right for exactly one of those and silently wrong for the others.
+### 6.6 Approving on the platform
 
-### 6.6 `null` clears, omitted leaves alone
+- `{}` approves as asked. Pre-fill the form with the request's `name`, `symbol`, `category` so
+  staff edit only what needs correcting, and hide the category field on a packaging request —
+  sending it is a `400`.
+- If the name or symbol was taken since the request was filed, P5 returns the same `409` as a
+  direct create and **the request stays pending** — correct the field and approve again, or reject.
+- Deciding an already-decided request is `409 CATALOGUE_REQUEST_NOT_PENDING` (someone got there
+  first) — refresh the queue.
 
-Only `description` is nullable. `PATCH { "description": null }` removes the help line;
-`PATCH { "symbol": "rl" }` leaves the description exactly as it was. The two are different requests
-and a form that sends every field on every save will overwrite things the user did not touch.
+### 6.7 Counts (units only)
 
-### 6.7 Length limits, so your inputs can bound before the server does
+`counts` on N1 and P1 is for the header above the list.
 
-| Field | Limit |
+- **N1:** counts over **active units only** — `disabled` is always `0`.
+- **P1:** counts over **all units**, narrowed by `search` only — **not** by the `status` or
+  `category` filters, because they label those filters. So with `?status=active`, P1 can still show
+  `disabled: 1`, and `counts.total` differs from `pagination.total`. Use `pagination.total` for
+  "showing N", and `counts` for the filter labels.
+
+The packaging list has no `counts`: with a handful of rows, `pagination.total` is the only number
+a header needs.
+
+### 6.8 Limits
+
+| Field | Units | Packaging |
+|---|---|---|
+| `name` | 60 | 60 |
+| `symbol` | 16 | 60 |
+| `description` | 500 | 500 |
+| `reason`, reject `reason` | 500 | — |
+
+All trimmed; whitespace-only fails the minimum.
+
+---
+
+## 7. Screens to build
+
+### Organization side (customer portal and vendor portal — same calls)
+
+| Screen | Calls |
 |---|---|
-| `name` | 60 |
-| `symbol` | 16 |
-| `description` | 500 |
-| `code` (derived) | 52 = `uom-` + 48 slug characters |
+| **Units list** (read-only) | N1. Show name, code (muted, monospace), symbol, category, description. Filter by category, search. **No create / edit / delete buttons.** |
+| **Packaging list** (read-only) | N4. Name, code, symbol, description. **No create / edit buttons** — ask through N2 |
+| **Request an entry** (form / modal) | N2. Pick `kind` first: a unit asks for symbol + category, a packaging for a name (symbol optional). Handle the `…_ALREADY_EXISTS` and `CATALOGUE_REQUEST_PENDING` 409s per §6.5 |
+| **My requests** | N3, filter by `kind` and `status`. Status badge; `rejectReason` when rejected; `created.code` when approved |
+| **Unit picker** (on quantity fields, later — §10) | N1 with `category=…` — label = `name`, suffix = `symbol`, store `code` |
+| **Packaging picker** (beside a quantity, later) | N4 — never as the quantity's own unit (§1) |
 
-All are trimmed server-side, and a value that is only whitespace fails the minimum.
+Remove from the old build: the org-level "create unit", "edit unit", "disable unit" actions, the
+seed-the-common-units action, and the `uom:*` entries in the access editor.
 
-### 6.8 `counts` describes what there is to filter, not what you filtered
+### Platform side
 
-Every `GET /uoms` carries a `counts` block, so the header above a settings table can be rendered
-from the same response that fills the table:
-
-```json
-"counts": { "total": 27, "active": 24, "disabled": 3, "categories": 6 }
-```
-
-`categories` is how many **distinct** categories the master actually uses, not how many the system
-offers. An org holding only Nos, Kg and Reel reports `3`; it never reports `10` just because ten
-categories exist. Read it as "this master spans 6 kinds of measurement".
-
-The one rule to internalise: **these counts honour `search` and ignore every other filter.** They
-are not narrowed by `status` or by `category`, because those are the very filters they label — a
-count narrowed by the current selection could only ever report that selection back, and a
-"Disabled (3)" label that reads "Disabled (0)" the moment you click "Active" is one you can never
-click your way out of. `limit` and `offset` are ignored too: the counts describe the master, not the
-page.
-
-So expect `counts.total` and `pagination.total` to disagree whenever a status or category filter is
-on. Neither number is wrong: `pagination.total` is how many rows match what you asked for,
-`counts.total` is how many there are to ask for. With `?status=active` against the example above you
-would see `pagination.total: 24` beside `counts.total: 27`. Use `pagination.total` for "showing
-1–50 of N" and the `counts` fields for the header; never substitute one for the other.
+| Screen | Calls |
+|---|---|
+| **Units management** | P1 (default: all; status tabs from `counts`), P2 create, P3 edit / disable / re-enable |
+| **Requests queue** (both lists) | P4 (pending first; `kind` filter); open one → P5 approve (pre-filled) or P6 reject (reason required) |
+| **Packaging management** | P7 (default: all), P8 create, P9 edit / disable / re-enable |
 
 ---
 
-## 7. Worked flow: seeding a new org's master
+## 8. Errors
 
-An org starts with an empty master — there is no default set — so the settings screen's empty state
-is the first thing a user meets. A reasonable opening set for an electronics manufacturer, with the
-codes each name produces:
-
-```
-POST /uoms  { "name": "Nos",     "symbol": "nos", "category": "quantity"  }  -> uom-nos
-POST /uoms  { "name": "Panel",   "symbol": "pnl", "category": "quantity"  }  -> uom-panel
-POST /uoms  { "name": "Kg",      "symbol": "kg",  "category": "weight"    }  -> uom-kg
-POST /uoms  { "name": "Metre",   "symbol": "m",   "category": "length"    }  -> uom-metre
-POST /uoms  { "name": "Sq. Dm",  "symbol": "sqdm","category": "area"      }  -> uom-sq-dm
-POST /uoms  { "name": "Hours",   "symbol": "hr",  "category": "time"      }  -> uom-hours
-POST /uoms  { "name": "Reel",    "symbol": "rl",  "category": "packaging" }  -> uom-reel
-POST /uoms  { "name": "Tray",    "symbol": "try", "category": "packaging" }  -> uom-tray
-```
-
-Offer that as a one-click "add the common units" action rather than making the user type eight
-rows, but send them as eight separate requests and report failures per row: there is no bulk
-endpoint, and a `409` on one unit must not discard the other seven.
-
-Then the picker, on any quantity field:
-
-```
-GET /uoms?status=active&category=quantity&limit=200
-```
-
-Render `name` as the label and `symbol` as the suffix next to the number input. Store the `code`.
-
----
-
-## 8. Error reference
-
-| Status | `code` | When | What the UI should do |
+| Status | `code` | Where | What to do |
 |---|---|---|---|
-| 400 | `BAD_REQUEST` | Validation. The message names the field: an unknown field, a blank or over-long value, an unrecognised `category`, an empty PATCH body, or a name with no letter or digit to build a code from. | Show it against the field named in the message. |
-| 400 | `BAD_REQUEST` | `Invalid organization id` — the `{orgId}` in the path is not a uuid. | A routing bug, not user error. |
-| 401 | `UNAUTHORIZED` | Missing, expired or invalid access token. | Refresh, then re-auth. |
-| 403 | `FORBIDDEN` | `Not a member of this organization`. | Send the user back to their own org. |
-| 404 | `UOM_NOT_FOUND` | This org holds no unit with that code (on `GET` or `PATCH`). | "That unit no longer exists" — and note it is genuinely absent, not retired; a retired unit returns `200`. |
-| 409 | `UOM_CODE_EXISTS` | The name slugs to a code already taken. | Against the **name** field. See §6.3. |
-| 409 | `UOM_NAME_EXISTS` | That name is in use, ignoring case. | Against the name field. |
-| 409 | `UOM_SYMBOL_EXISTS` | That symbol is in use, exactly. | Against the symbol field. |
-| 500 | `INTERNAL_SERVER_ERROR` | Usually migration `0102` not applied in this environment. | Check that before filing a bug. |
+| 400 | `BAD_REQUEST` | any body | Validation — the message names the field: unknown field (incl. `category` on P3), blank or too long, no letter/digit in a name, empty PATCH |
+| 400 | `BAD_REQUEST` | N2, N3 | `Invalid organization id` — `orgId` is not a uuid; a routing bug |
+| 401 | `UNAUTHORIZED` | all | Refresh the token, then re-auth |
+| 403 | `FORBIDDEN` | N2, N3 | `Not a member of this organization` |
+| 403 | `FORBIDDEN` | P1–P9 | `No platform access` |
+| 404 | `UOM_NOT_FOUND` | P3 | No unit has that code |
+| 404 | `PACKAGING_NOT_FOUND` | P9 | No packaging has that code |
+| 404 | `CATALOGUE_REQUEST_NOT_FOUND` | P5, P6 | No request has that id |
+| 409 | `UOM_CODE_EXISTS` / `UOM_NAME_EXISTS` | P2, P3, P5 | That unit name is taken — show on the name field (§6.2) |
+| 409 | `UOM_SYMBOL_EXISTS` | P2, P3, P5 | Symbol taken |
+| 409 | `PACKAGING_CODE_EXISTS` / `PACKAGING_NAME_EXISTS` | P8, P9 | That packaging name is taken — show on the name field |
+| 409 | `PACKAGING_SYMBOL_EXISTS` | P8, P9 | Symbol taken (case-insensitively) |
+| 409 | `UOM_ALREADY_EXISTS` / `PACKAGING_ALREADY_EXISTS` | N2 | It exists — `error.details.existing = { code, status }`; §6.5 |
+| 409 | `CATALOGUE_REQUEST_PENDING` | N2 | Same name and kind already requested and waiting |
+| 409 | `CATALOGUE_REQUEST_NOT_PENDING` | P5, P6 | Already decided — `error.details.status`; refresh |
+| 400 | `CATALOGUE_REQUEST_CATEGORY_NOT_ALLOWED` | P5 | `category` sent when approving a packaging request |
 
-`UOM_DISABLED` (409) also exists in the backend but **no endpoint here returns it**. It is the
-error the shared `resolveUsable` gate will raise when another feature tries to put a retired unit
-on a line, so you will first meet it on an order or receipt form, not on this screen.
+`UOM_DISABLED` and `PACKAGING_DISABLED` (409) are returned by no endpoint here: you will meet them
+on a quote, order or receipt form once those accept a unit or packaging, when the chosen one was
+disabled in the meantime.
 
 ---
 
-## 9. Behaviours that look like bugs and are not
+## 9. The seeded lists
 
-- **The code does not match the name.** Correct — see §6.2. The unit was renamed after creation.
-- **Two long names collide.** The slug is capped at 48 characters, so two names that differ only
-  after character 48 produce the same code and the second is a `409`.
-- **`Metre` and `Mètre` collide.** Accents are folded before slugging, deliberately, so one org
-  cannot hold both as separate units.
-- **A disabled unit still resolves by code.** Required: a document printed last March names it.
-- **The list shows disabled units.** No default filter — §6.5.
-- **`counts.total` disagrees with `pagination.total`.** Expected whenever a `status` or `category`
-  filter is on: the counts ignore those two filters by design — §6.8.
-- **`counts.categories` is 6 when there are ten categories.** It counts the ones this org's master
-  actually uses, not the ones it could use — §6.8.
-- **`createdByMembership.name` is null while `id` is set.** The user never set a full name. Key off
-  `id`.
-- **`createdByMembership` is null entirely.** The membership was removed; the FK is `set null`
-  precisely so losing the person cannot lose the unit.
-- **Searching `%` returns few rows.** LIKE metacharacters are escaped, so it matches a literal `%`.
-- **Any member can retire a unit.** No permission gate yet — see the caveats at the top.
+### Units — 19, all active
+
+| Name | Code | Symbol | Category |
+|---|---|---|---|
+| Pieces | `uom-pieces` | `pcs` | quantity |
+| Numbers | `uom-numbers` | `nos` | quantity |
+| Each | `uom-each` | `ea` | quantity |
+| Lot | `uom-lot` | `lot` | quantity |
+| Pair | `uom-pair` | `pair` | quantity |
+| Panel | `uom-panel` | `pnl` | quantity |
+| Set | `uom-set` | `set` | set |
+| Kit | `uom-kit` | `kit` | set |
+| Millimetre | `uom-millimetre` | `mm` | length |
+| Centimetre | `uom-centimetre` | `cm` | length |
+| Metre | `uom-metre` | `m` | length |
+| Mil | `uom-mil` | `mil` | length |
+| Inch | `uom-inch` | `in` | length |
+| Micrometre | `uom-micrometre` | `µm` | length |
+| Gram | `uom-gram` | `g` | weight |
+| Kilogram | `uom-kilogram` | `kg` | weight |
+| Ounce | `uom-ounce` | `oz` | weight |
+| Litre | `uom-litre` | `L` | volume |
+| Hour | `uom-hour` | `hr` | time |
+
+Notes a screen may need:
+
+- **`Mil` is a thousandth of an INCH** (0.001 in = 25.4 µm), the unit PCB track width and spacing
+  are specified in — **not** a millilitre.
+- **`Litre` prints as a capital `L`**: lower-case `l` reads as the digit 1 ("5 l" looks like "51").
+- **`Ounce` is a weight.** PCB copper "1 oz" means ounces per square foot (about 35 µm) — record
+  copper thickness in µm instead.
+- **Panels and boards are different counts** — how many boards a panel holds differs per design.
+- **`Pieces`, `Numbers` and `Each` all mean one countable item.** All three exist because vendors
+  write all three; nothing converts between them yet.
+
+**Codes changed from the earlier list:** `uom-nos` → `uom-numbers`, `uom-piece` → `uom-pieces`,
+`uom-meter` → `uom-metre`. `Reel`, `Tray`, `Tube`, `Box`, `Carton`, `Pallet`, `Roll` and `Jar` are
+**no longer units** — they are packaging now.
+
+### Packaging — 6, all active
+
+| Name | Code | Symbol |
+|---|---|---|
+| Bag | `pkg-bag` | `bag` |
+| Box | `pkg-box` | `box` |
+| Reel | `pkg-reel` | `reel` |
+| Strip | `pkg-strip` | `strip` |
+| Tray | `pkg-tray` | `tray` |
+| Tube | `pkg-tube` | `tube` |
+
+Cut Tape, Partial Reel, Bulk, Carton, Pallet, Roll and Jar are known and will be added when needed.
 
 ---
 
 ## 10. Not built yet
 
-In rough order of how much it blocks you:
-
-1. **Nothing references the master.** `order_items.unit` and `invoice_items.unit` are still free
-   text; `inward_items.unit` is still the old `unit_of_measure` enum. The sequence to change that
-   is: add a nullable `uom_id` plus a composite FK against `uq_uoms_id_org`, run a script that
-   seeds each org's master from the units already stored against it and backfills, then make the
-   column required and drop the old one. Until step one lands, no line endpoint accepts a unit id.
-2. **No usage counts.** There is no `GET /uoms/{code}/usage`, because with no foreign keys there is
-   nothing to count. It becomes possible — and cheap — as soon as step 1 lands, and it is what the
-   retire dialog in §6.4 needs.
-3. **No permission keys.** §top.
-4. **No conversion factors.** `category` says two units measure the same dimension; it does not say
-   that 1 reel is 5000 pieces. Conversions are a separate table with a pair of units and a ratio,
-   and nothing in this feature pretends to do the arithmetic.
-5. **No decimal precision, and every quantity column is still `integer`.** A precision field was
-   deliberately left out rather than shipped as a promise the database cannot keep; it belongs in
-   the change that makes those columns `numeric`.
-6. **No bulk create, and no platform-level starter set.** Each org seeds its own master, one
-   request per unit.
-7. **No audit rows.** Mutations are logged (structured, with `orgId` and `uomCode`) but there is no
-   general `audit_log` table in this schema yet, so there is no history endpoint to show a user who
-   changed a unit and when.
+1. **Units and packaging on quotes, orders and receipts.** Next: every quote form (component
+   sourcing, fabrication, assembly, box build) gets a unit picker sending a `uomCode`; in v1 only
+   `quantity` and `set` units are accepted there. A separate note will follow.
+2. **Decimal quantities** (kg, m, L with decimals) — later; quantities are whole numbers today, so
+   weight, length and volume units cannot be used on a line yet.
+3. **Unit conversions** ("1 box = 100 pcs", "1 panel = 6 boards") — later.
+4. **Usage counts** ("used by 8 materials") — once units and packagings are referenced.
+5. **Notifications** when a request is decided — the org reloads N3 for now.

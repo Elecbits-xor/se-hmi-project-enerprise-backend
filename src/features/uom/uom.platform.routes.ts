@@ -4,27 +4,18 @@ import { loadPlatformMembership } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { uomController } from './uom.controller.js';
-import {
-  approveUomRequestSchema,
-  createUomSchema,
-  listUomRequestsQuerySchema,
-  listUomsQuerySchema,
-  rejectUomRequestSchema,
-  updateUomSchema,
-} from './uom.schema.js';
+import { createUomSchema, listUomsQuerySchema, updateUomSchema } from './uom.schema.js';
 
 /**
- * The platform's side of the UOM list — the only place it is written. Two routers:
+ * The platform's side of the UOM list — the only place it is written.
+ * Mounted at /api/v1/platform/uoms.
  *
- *   platformUomRoutes          /api/v1/platform/uoms
- *     GET   /          every unit, disabled included
- *     POST  /          create a unit; the code is derived from the name
- *     PATCH /:code     edit a unit, including disabling and re-enabling it
+ *   GET   /          every unit, disabled included
+ *   POST  /          create a unit; the code is derived from the name
+ *   PATCH /:code     edit a unit, including disabling and re-enabling it
  *
- *   platformUomRequestRoutes   /api/v1/platform/uom-requests
- *     GET   /              every org's requests, pending first
- *     POST  /:id/approve   create the unit (as asked, or corrected) and link it
- *     POST  /:id/reject    decline, with the reason the org is shown
+ * Reviewing an organization's request for a new unit is not here: one queue serves both platform
+ * catalogues, at /api/v1/platform/catalogue-requests (features/catalogue-requests).
  *
  * There is no DELETE. Every order line, receipt and stock figure that names a unit has to keep
  * resolving, so `status: 'disabled'` is how a unit leaves the picker.
@@ -44,25 +35,3 @@ platformUomRoutes.get('/', validateQuery(listUomsQuerySchema), uomController.lis
 platformUomRoutes.post('/', validateBody(createUomSchema), uomController.create);
 
 platformUomRoutes.patch('/:code', validateBody(updateUomSchema), uomController.update);
-
-export const platformUomRequestRoutes = Router();
-
-platformUomRequestRoutes.use(authenticate, loadPlatformMembership);
-
-platformUomRequestRoutes.get(
-  '/',
-  validateQuery(listUomRequestsQuerySchema),
-  uomController.listRequests,
-);
-
-platformUomRequestRoutes.post(
-  '/:id/approve',
-  validateBody(approveUomRequestSchema),
-  uomController.approveRequest,
-);
-
-platformUomRequestRoutes.post(
-  '/:id/reject',
-  validateBody(rejectUomRequestSchema),
-  uomController.rejectRequest,
-);
