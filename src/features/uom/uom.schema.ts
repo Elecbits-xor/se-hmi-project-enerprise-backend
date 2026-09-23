@@ -1,10 +1,7 @@
 import {
-  PORTAL_TYPES,
   UOM_CATEGORIES,
   UOM_DESCRIPTION_MAX_LENGTH,
   UOM_NAME_MAX_LENGTH,
-  UOM_REQUEST_REASON_MAX_LENGTH,
-  UOM_REQUEST_STATUSES,
   UOM_STATUSES,
   UOM_SYMBOL_MAX_LENGTH,
 } from '../../shared/constants/constants.js';
@@ -43,8 +40,6 @@ const nameSchema = z
 const symbolSchema = z.string().trim().min(1).max(UOM_SYMBOL_MAX_LENGTH);
 
 const descriptionSchema = z.string().trim().max(UOM_DESCRIPTION_MAX_LENGTH);
-
-const reasonSchema = z.string().trim().min(1).max(UOM_REQUEST_REASON_MAX_LENGTH);
 
 /** Create a unit (platform). Everything except the description is required: a unit with no
  *  category cannot be compared with anything, and one with no symbol cannot be printed. */
@@ -110,50 +105,6 @@ export type UpdateUomInput = z.infer<typeof updateUomSchema>;
 export type ListUomsQuery = z.infer<typeof listUomsQuerySchema>;
 export type ListActiveUomsQuery = z.infer<typeof listActiveUomsQuerySchema>;
 
-// --- Requests for a new unit ------------------------------------------------
-
-/**
- * Ask the platform for a unit (any member of the org). The same shape a unit is created from, so
- * staff can approve it as asked; `reason` is optional because a unit like 'Sq. Dm' often explains
- * itself.
- */
-export const createUomRequestSchema = z
-  .object({
-    name: nameSchema,
-    symbol: symbolSchema,
-    category: z.enum(UOM_CATEGORIES),
-    reason: reasonSchema.optional(),
-  })
-  .strict();
-
-/**
- * Approve a request (platform). Every field optional: an empty body creates the unit exactly as
- * asked. Staff may correct the name, symbol or category on the way — a spelling fix, a symbol
- * already taken — and the request keeps what was asked, while the unit is what was decided.
- */
-export const approveUomRequestSchema = z
-  .object({
-    name: nameSchema.optional(),
-    symbol: symbolSchema.optional(),
-    category: z.enum(UOM_CATEGORIES).optional(),
-    description: descriptionSchema.optional(),
-  })
-  .strict();
-
-/** Reject a request (platform). The reason is required: it is the only answer the org gets. */
-export const rejectUomRequestSchema = z.object({ reason: reasonSchema }).strict();
-
-export const listUomRequestsQuerySchema = z.object({
-  status: z.enum(UOM_REQUEST_STATUSES).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
-});
-
-export type CreateUomRequestInput = z.infer<typeof createUomRequestSchema>;
-export type ApproveUomRequestInput = z.infer<typeof approveUomRequestSchema>;
-export type RejectUomRequestInput = z.infer<typeof rejectUomRequestSchema>;
-export type ListUomRequestsQuery = z.infer<typeof listUomRequestsQuerySchema>;
-
 // --- Responses --------------------------------------------------------------
 
 /** One unit of the platform-wide list. */
@@ -204,54 +155,3 @@ export const uomListSchema = z
     pagination: paginationSchema,
   })
   .openapi('UomList');
-
-/**
- * A person on a request, for display. Null when the membership has since been removed.
- *
- * `portalType` is the face the membership belongs to. The request routes are portal-neutral, so a
- * member who holds only the vendor face can ask, and a customer-face member of the same org then
- * reads a `membershipId` from the other face — the face says so, so a client does not look that id
- * up among its own portal's members. A reviewer is always `platform`.
- */
-const personRefSchema = z
-  .object({
-    membershipId: z.string().uuid(),
-    name: z.string().nullable(),
-    portalType: z.enum(PORTAL_TYPES),
-  })
-  .nullable();
-
-/** One organization's request for a unit, and — once decided — what became of it. */
-export const uomRequestSchema = z
-  .object({
-    id: z.string().uuid(),
-    org: z.object({ id: z.string().uuid(), name: z.string().nullable() }),
-    requestedBy: personRefSchema,
-    // What the org ASKED for. An approval may have adjusted these; `uom` is what was created.
-    name: z.string(),
-    symbol: z.string(),
-    category: z.enum(UOM_CATEGORIES),
-    reason: z.string().nullable(),
-    status: z.enum(UOM_REQUEST_STATUSES),
-    reviewedBy: personRefSchema,
-    reviewedAt: z.string().datetime().nullable(),
-    // Set when `status` is `rejected` — the answer shown to the org.
-    rejectReason: z.string().nullable(),
-    // Set when `status` is `approved` — the unit the request became.
-    uom: z.object({ id: z.string().uuid(), code: z.string() }).nullable(),
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
-  })
-  .openapi('UomRequest');
-
-/** What an approval returns: the request, now approved, and the unit it created. */
-export const uomRequestApprovalSchema = z
-  .object({ request: uomRequestSchema, uom: uomSchema })
-  .openapi('UomRequestApproval');
-
-export const uomRequestListSchema = z
-  .object({
-    requests: z.array(uomRequestSchema),
-    pagination: paginationSchema,
-  })
-  .openapi('UomRequestList');

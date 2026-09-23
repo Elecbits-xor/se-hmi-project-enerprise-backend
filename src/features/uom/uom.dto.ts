@@ -1,8 +1,7 @@
 import type { UomRow } from '../../db/schema/index.js';
-import type { PortalType, UomCategory } from '../../shared/constants/constants.js';
+import type { UomCategory } from '../../shared/constants/constants.js';
 import type { UomCountRow } from './uom.repository.js';
-import type { UomRequestWithNames } from './uom.request.repository.js';
-import type { Uom, UomCounts, UomRequest } from './uom.types.js';
+import type { Uom, UomCounts } from './uom.types.js';
 
 /**
  * Row -> response mappers for the UOM list and requests. Pure, no I/O, so the services stay rules +
@@ -49,42 +48,3 @@ export const toUomCounts = (rows: UomCountRow[]): UomCounts => {
 
   return { total, active, disabled, categories: categories.size };
 };
-
-/**
- * A membership id + its joined name and face, collapsed into the one nullable object the response
- * carries. The ID decides whether there is a person at all: the name is joined and independently
- * nullable, so keying off it would erase someone who simply never set a full name. The face comes
- * from the same joined membership, so it is present whenever the id is.
- */
-const toPersonRef = (
-  membershipId: string | null,
-  name: string | null,
-  portalType: PortalType | null,
-): { membershipId: string; name: string | null; portalType: PortalType } | null =>
-  membershipId && portalType ? { membershipId, name, portalType } : null;
-
-export const toUomRequest = (row: UomRequestWithNames): UomRequest => ({
-  id: row.id,
-  org: { id: row.orgId, name: row.orgName },
-  requestedBy: toPersonRef(
-    row.requestedByMembershipId,
-    row.requestedByName,
-    row.requestedByPortalType,
-  ),
-  name: row.name,
-  symbol: row.symbol,
-  category: row.category,
-  reason: row.reason,
-  status: row.status,
-  reviewedBy: toPersonRef(
-    row.reviewedByMembershipId,
-    row.reviewedByName,
-    row.reviewedByPortalType,
-  ),
-  reviewedAt: row.reviewedAt?.toISOString() ?? null,
-  rejectReason: row.rejectReason,
-  // The code comes from a LEFT join; both halves are present exactly when the request was approved.
-  uom: row.uomId && row.uomCode ? { id: row.uomId, code: row.uomCode } : null,
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-});

@@ -7,9 +7,9 @@
  * unit exist, and is it still in service" check has exactly one implementation rather than one
  * per caller (see uom.service.ts).
  */
-export { uomRequestRoutes, uomRoutes } from './uom.neutral.routes.js';
-export { platformUomRequestRoutes, platformUomRoutes } from './uom.platform.routes.js';
+export { uomRoutes } from './uom.neutral.routes.js';
+export { platformUomRoutes } from './uom.platform.routes.js';
 export { registerUomDocs } from './uom.docs.js';
 export { createUomService } from './uom.service.js';
 export type { UomService } from './uom.service.js';
-export type { Uom, UomCounts, UomList, UomRequest, UomRequestList } from './uom.types.js';
+export type { Uom, UomCounts, UomList } from './uom.types.js';

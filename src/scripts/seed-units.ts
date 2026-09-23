@@ -17,11 +17,13 @@ import type { UomCategory } from '../shared/constants/constants.js';
  * Idempotent, and safe to run on every deploy:
  *   - a unit is matched by its CODE, which is derived from its name (`uomCodeOf`) exactly as the
  *     API derives it, so the seed and a unit created through the platform cannot disagree;
- *   - a unit in the list is inserted or brought back in line with it, `status` included;
- *   - a unit NOT in the list is deleted — the same promise `db:seed-permissions` makes, so removing
- *     a unit here actually removes it rather than leaving a row nobody maintains. A unit that some
- *     org's REQUEST points at is kept and reported instead, because that request records what it
- *     became and must stay readable.
+ *   - a unit in the list is inserted, or its name, symbol, category and description are brought
+ *     back in line with it. Its STATUS is not touched: retiring a unit is a decision staff made on
+ *     the platform, and a deploy step must not quietly switch it back on;
+ *   - a unit NOT in the list is deleted — the same promise `db:seed-permissions` makes — but only
+ *     if the SEED created it (`created_by_membership_id IS NULL`). A unit staff added through the
+ *     platform is theirs, not this file's, and is left in place and reported. So is one that an
+ *     org's REQUEST points at: that request records what it became and must stay readable.
  *
  * **It rewrites the list, so it is a platform action, not a per-environment convenience.** Once
  * quotes, orders and receipts name a unit, deleting one would orphan those lines: from that point
@@ -193,6 +195,7 @@ const UNITS: readonly SeedUnit[] = [
 const STRAYS_SQL = `
   SELECT u.code,
          u.name,
+         u.created_by_membership_id IS NOT NULL AS "staffCreated",
          EXISTS (SELECT 1 FROM uom_requests r WHERE r.uom_id = u.id) AS referenced
   FROM uoms u
   WHERE NOT (u.code = ANY($1::text[]))
@@ -209,7 +212,6 @@ const UPSERT_SQL = `
     symbol      = EXCLUDED.symbol,
     category    = EXCLUDED.category,
     description = EXCLUDED.description,
-    status      = EXCLUDED.status,
     updated_at  = now()
 `;
 
@@ -236,27 +238,28 @@ async function main(): Promise<void> {
     await client.query('BEGIN');
 
     const strays = (
-      await client.query<{ code: string; name: string; referenced: boolean }>(
-        STRAYS_SQL,
-        [codes],
-      )
+      await client.query<{
+        code: string;
+        name: string;
+        staffCreated: boolean;
+        referenced: boolean;
+      }>(STRAYS_SQL, [codes])
     ).rows;
 
-    const blocked = strays.filter((s) => s.referenced);
-    if (blocked.length > 0) {
-      // Not a warning: the list on disk disagrees with what an organization was already told, and
-      // choosing between them is a decision for a person, not for a deploy step.
-      throw new Error(
-        `These units are not in the seed list but are referenced by unit requests: ${blocked
-          .map((s) => s.code)
-          .join(', ')}. Add them back to the list, or resolve the references first.`,
-      );
+    // Left in place rather than deleted: a unit staff added on the platform, and one an approved
+    // request points at. Reported, because a list that differs from this file is worth knowing
+    // about — but not fatal, since neither is a mistake.
+    const kept = strays.filter((s) => s.staffCreated || s.referenced);
+    if (kept.length > 0) {
+      logger.warn({ kept }, 'units outside the seed list were left in place');
     }
 
     // Strays go FIRST. A removed unit can still hold the name or symbol a new one wants — the old
     // 'Nos' printed `nos`, which 'Numbers' now prints — and the unique constraints are on the name
     // and symbol, not only on the code, so the insert would collide.
-    const deleted = strays.map((s) => s.code);
+    const deleted = strays
+      .filter((s) => !s.staffCreated && !s.referenced)
+      .map((s) => s.code);
     if (deleted.length > 0) {
       await client.query(`DELETE FROM uoms WHERE code = ANY($1::text[])`, [deleted]);
     }
@@ -272,7 +275,12 @@ async function main(): Promise<void> {
     await client.query('COMMIT');
 
     logger.info(
-      { units: UNITS.length, deleted: deleted.length, removed: deleted },
+      {
+        units: UNITS.length,
+        deleted: deleted.length,
+        removed: deleted,
+        kept: kept.length,
+      },
       'unit of measure list seeded',
     );
   } catch (err) {

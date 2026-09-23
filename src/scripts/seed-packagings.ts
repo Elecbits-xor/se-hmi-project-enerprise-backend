@@ -17,14 +17,17 @@ import {
  * so a quantity is counted in a unit and the packaging travels beside it — `10000 pcs on 2 reels`,
  * never `2 reel`. The two lists are separate tables for that reason.
  *
- * Idempotent: a row is matched by its CODE, derived from its name exactly as the API derives it;
- * rows in the list are inserted or brought back in line with it, and a row that has LEFT the list
- * is deleted.
+ * Idempotent, with the same two rules as `seed-units.ts`:
+ *   - a row in the list is inserted, or its name, symbol and description are brought back in line
+ *     with it. Its STATUS is left alone — retiring a form is a decision staff made, not this
+ *     file's to reverse;
+ *   - a row that has LEFT the list is deleted, but only if the SEED created it
+ *     (`created_by_membership_id IS NULL`). A form staff added on the platform is theirs.
  *
- * **The delete is safe only while nothing references a packaging.** Today nothing does: components
- * and shipments still carry the old `component_packaging` / `packaging_type` enums and free text.
- * When they are repointed at this table, this script must gain the same guard `seed-units.ts`
- * has — refuse to delete a row anything names — before it is run anywhere again.
+ * **One guard is still missing, deliberately.** Nothing references a packaging yet: components and
+ * shipments still carry the old `component_packaging` / `packaging_type` enums and free text. When
+ * they are repointed at this table, this script needs the reference check `seed-units.ts` has —
+ * refuse to delete a row anything names — before it is run anywhere again.
  *
  * Raw `pg` on purpose, matching migrate.ts and the other seeds.
  */
@@ -81,7 +84,6 @@ const UPSERT_SQL = `
     name        = EXCLUDED.name,
     symbol      = EXCLUDED.symbol,
     description = EXCLUDED.description,
-    status      = EXCLUDED.status,
     updated_at  = now()
 `;
 
@@ -108,10 +110,12 @@ async function main(): Promise<void> {
     await client.query('BEGIN');
 
     // Strays go FIRST: a removed row can still hold the name a new one wants, and the unique index
-    // is on the name as well as the code.
+    // is on the name as well as the code. Only the seed's own rows go — a staff-created form stays.
     const removed = (
       await client.query<{ code: string }>(
-        `DELETE FROM packagings WHERE NOT (code = ANY($1::text[])) RETURNING code`,
+        `DELETE FROM packagings
+          WHERE NOT (code = ANY($1::text[])) AND created_by_membership_id IS NULL
+          RETURNING code`,
         [codes],
       )
     ).rows.map((r) => r.code);

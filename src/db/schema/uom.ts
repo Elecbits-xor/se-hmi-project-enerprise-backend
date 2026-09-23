@@ -13,11 +13,10 @@ import {
   UOM_CODE_PREFIX,
   UOM_CODE_SLUG_MAX_LENGTH,
   UOM_NAME_MAX_LENGTH,
-  UOM_REQUEST_REASON_MAX_LENGTH,
   UOM_SYMBOL_MAX_LENGTH,
 } from '../../shared/constants/constants.js';
-import { uomCategory, uomRequestStatus, uomStatus } from './enums.js';
-import { memberships, organizations } from './identity.js';
+import { uomCategory, uomStatus } from './enums.js';
+import { memberships } from './identity.js';
 
 /**
  * uoms — the ONE list of units anything on the platform may be counted, weighed, measured or
@@ -30,7 +29,8 @@ import { memberships, organizations } from './identity.js';
  * lists. One list removes the question: both sides point at the same row.
  *
  * So only the platform creates, edits and retires a unit. An organization that needs one it does
- * not see asks for it (`uom_requests` below), and staff decide.
+ * not see asks for it — see `catalogue_requests`, which carries requests for a unit or a packaging
+ * alike.
  *
  * It supersedes the `unit_of_measure` pgEnum (`pcs`, `panel`) and the loose `text` that
  * `order_items.unit` and `invoice_items.unit` carry. Those columns are NOT repointed here yet —
@@ -128,90 +128,3 @@ export const uoms = pgTable(
 );
 
 export type UomRow = typeof uoms.$inferSelect;
-
-/**
- * uom_requests — an organization asking the platform for a unit the list does not have.
- *
- * The org's side of a platform-owned list: any member may ask, from either face, and staff approve
- * (which creates the unit and links it here) or reject (with a reason the org is shown). A request
- * never edits the list itself; approval is the only road from here to `uoms`.
- *
- * `name`, `symbol` and `category` are what the org ASKED for, kept as asked. Staff may approve with
- * adjustments — a spelling fix, a symbol already taken — so the unit created can differ, and
- * `uom_id` is what says which unit the request became.
- */
-export const uomRequests = pgTable(
-  'uom_requests',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-
-    // The asking org. Cascade: a request is that org's correspondence and means nothing without it.
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
-    // Who asked — their membership in that org, whichever face they asked from.
-    requestedByMembershipId: uuid('requested_by_membership_id').references(
-      () => memberships.id,
-      { onDelete: 'set null' },
-    ),
-
-    name: text('name').notNull(),
-    symbol: text('symbol').notNull(),
-    category: uomCategory('category').notNull(),
-    // Why the org needs it — what staff read to decide. Optional: "Sq. Dm" often explains itself.
-    reason: text('reason'),
-
-    status: uomRequestStatus('status').notNull().default('pending'),
-
-    // The platform side of the decision. All null while pending — see the CHECKs.
-    reviewedByMembershipId: uuid('reviewed_by_membership_id').references(
-      () => memberships.id,
-      { onDelete: 'set null' },
-    ),
-    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
-    rejectReason: text('reject_reason'),
-    // The unit an approval created. `restrict`: units are never deleted, and this must not be the
-    // exception that quietly erases the record of what a request became.
-    uomId: uuid('uom_id').references(() => uoms.id, { onDelete: 'restrict' }),
-
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    /**
-     * One PENDING request per unit name across the platform. Staff decide a unit once, not once per
-     * org that asked for it; a second org asking for 'Sq. Dm' while the first request waits is told
-     * so rather than queuing a duplicate. Decided requests fall out of the index, so a rejected name
-     * can be asked for again.
-     */
-    uniqueIndex('uq_uom_requests_pending_name')
-      .on(sql`lower(${t.name})`)
-      .where(sql`${t.status} = 'pending'`),
-    // The decision's fields travel with the status: pending has none, approved names its unit,
-    // rejected says why. Enforced here so no writer can leave a request half-decided.
-    check(
-      'uom_requests_decision_chk',
-      sql`(${t.status} = 'pending' AND ${t.reviewedAt} IS NULL AND ${t.uomId} IS NULL AND ${t.rejectReason} IS NULL)
-        OR (${t.status} = 'approved' AND ${t.reviewedAt} IS NOT NULL AND ${t.uomId} IS NOT NULL AND ${t.rejectReason} IS NULL)
-        OR (${t.status} = 'rejected' AND ${t.reviewedAt} IS NOT NULL AND ${t.uomId} IS NULL AND ${t.rejectReason} IS NOT NULL)`,
-    ),
-    check(
-      'uom_requests_name_chk',
-      sql`char_length(${t.name}) BETWEEN 1 AND ${sql.raw(String(UOM_NAME_MAX_LENGTH))} AND ${t.name} = btrim(${t.name})`,
-    ),
-    check(
-      'uom_requests_symbol_chk',
-      sql`char_length(${t.symbol}) BETWEEN 1 AND ${sql.raw(String(UOM_SYMBOL_MAX_LENGTH))} AND ${t.symbol} = btrim(${t.symbol})`,
-    ),
-    check(
-      'uom_requests_reason_chk',
-      sql`char_length(${t.reason}) <= ${sql.raw(String(UOM_REQUEST_REASON_MAX_LENGTH))} AND char_length(${t.rejectReason}) <= ${sql.raw(String(UOM_REQUEST_REASON_MAX_LENGTH))}`,
-    ),
-    // The org's own list, newest first.
-    index('idx_uom_requests_org_created').on(t.orgId, t.createdAt),
-    // The staff queue: pending first, oldest first.
-    index('idx_uom_requests_status_created').on(t.status, t.createdAt),
-  ],
-);
-
-export type UomRequestRow = typeof uomRequests.$inferSelect;

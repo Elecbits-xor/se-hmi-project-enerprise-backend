@@ -83,7 +83,7 @@ export const createUomService = (deps: { repo: UomRepository }) => {
    * the unit 'Nos' — there is no second field that could disagree with the first.
    */
   const create = async (input: CreateUomInput, membershipId: string): Promise<Uom> => {
-    const row = await withConflict(() =>
+    const row = await withUomConflict(() =>
       repo.create({
         code: uomCodeOf(input.name),
         name: input.name,
@@ -101,7 +101,7 @@ export const createUomService = (deps: { repo: UomRepository }) => {
    * not recomputed from a new name: it cannot move under the rows that name it.
    */
   const update = async (code: string, input: UpdateUomInput): Promise<Uom> => {
-    const row = await withConflict(() => repo.update(normalizeUomCode(code), input));
+    const row = await withUomConflict(() => repo.update(normalizeUomCode(code), input));
     if (!row) {
       throw createError(404, 'Unit of measure not found', { code: 'UOM_NOT_FOUND' });
     }
@@ -145,9 +145,9 @@ const CONFLICT_RESPONSES: Record<UomConflict, { message: string; code: string }>
  * Run a write that may create or rename a unit, turning a uniqueness collision into a 409 that
  * names WHICH identity collided rather than one opaque conflict. Anything the mapper does not
  * recognise is re-thrown untouched — a genuine failure must not be dressed up as a 409. Exported
- * because approving a request creates a unit too, and must answer the same way.
+ * because approving a catalogue request creates a unit too, and must answer the same way.
  */
-export const withConflict = async <T>(run: () => Promise<T>): Promise<T> => {
+export const withUomConflict = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
     return await run();
   } catch (err) {
