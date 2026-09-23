@@ -1072,6 +1072,41 @@ export type UomRequestStatus = (typeof UOM_REQUEST_STATUSES)[number];
 export const UOM_REQUEST_REASON_MAX_LENGTH = 500;
 
 /**
+ * --- Packaging (the `packagings` table) ---
+ *
+ * What a quantity ARRIVES in, kept apart from the units it is counted in. A unit is a fixed
+ * amount — a kilogram is a kilogram — while a box is a container: one holds 100, the next 50, so a
+ * packaging only means something with a pack size beside it. Mixing the two would let a line read
+ * "2 box" and leave nobody able to say how many pieces that is.
+ *
+ * ONE flat list, with no `component` / `shipment` split on the row. The same physical form sits on
+ * both sides — a box supplies parts and ships finished assemblies, and so does a bag — so a split
+ * would force either an arbitrary choice or two rows under invented names. What narrows the picker
+ * is the column doing the asking (a component line, a packing list), not a label on the row. If a
+ * form ever belongs to one side only, that is when a `kind` earns its place.
+ *
+ * This table supersedes the `component_packaging` and `packaging_type` pg enums above, which are
+ * NOT repointed yet — that is a data migration per table, done when the lines that name them move.
+ */
+/** Retirement, never deletion — a receipt from last March names the packaging it arrived in. */
+export const PACKAGING_STATUSES = ['active', 'disabled'] as const;
+export type PackagingStatus = (typeof PACKAGING_STATUSES)[number];
+
+/** Derived from the name, exactly as a UOM code is: 'Cut Tape' becomes `pkg-cut-tape`. */
+export const PACKAGING_CODE_PREFIX = 'pkg-';
+export const PACKAGING_CODE_SLUG_MAX_LENGTH = 48;
+
+/**
+ * Bounds shared by the request schemas and the table's CHECK constraints. The symbol is the name
+ * lower-cased, so it is bounded the same way rather than by the tighter unit-symbol rule: a UOM
+ * symbol is an abbreviation printed beside a number (`kg`), while a packaging's is the form's own
+ * name in a line of text ("on 2 reels").
+ */
+export const PACKAGING_NAME_MAX_LENGTH = 60;
+export const PACKAGING_SYMBOL_MAX_LENGTH = 60;
+export const PACKAGING_DESCRIPTION_MAX_LENGTH = 500;
+
+/**
  * A UOM's code is DERIVED from its name, never typed: 'Nos' becomes `uom-nos`, 'Square Feet'
  * becomes `uom-square-feet`. Lower-case and slugged, so the same unit entered by two people
  * cannot land as `NOS` and `uom-nos`, and the prefix is what keeps the value self-describing in

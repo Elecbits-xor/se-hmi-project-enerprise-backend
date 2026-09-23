@@ -50,6 +50,7 @@ import {
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
+  PACKAGING_STATUSES,
   UOM_CATEGORIES,
   UOM_REQUEST_STATUSES,
   UOM_STATUSES,
@@ -221,3 +222,7 @@ export const uomCategory = pgEnum('uom_category', UOM_CATEGORIES);
 export const uomStatus = pgEnum('uom_status', UOM_STATUSES);
 // An organization's request for a unit the master does not have — see UOM_REQUEST_STATUSES.
 export const uomRequestStatus = pgEnum('uom_request_status', UOM_REQUEST_STATUSES);
+
+// --- Packaging (the platform-wide packaging list) ---
+// Retirement, not deletion — the same rule as a unit.
+export const packagingStatus = pgEnum('packaging_status', PACKAGING_STATUSES);

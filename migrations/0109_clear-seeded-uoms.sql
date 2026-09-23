@@ -1,0 +1,13 @@
+-- Custom SQL migration file, put your code below! --
+-- The unit list is seeded by `npm run db:seed-units`, not by a migration.
+--
+-- Migration 0108 seeded an earlier list, packaging entries included. That was the wrong home for
+-- it: a migration is frozen history, so the list could not be corrected, could not be re-run, and
+-- handed every fresh database whatever the list happened to be that day. 0108 cannot be edited —
+-- it is applied everywhere — so this empties what it wrote and leaves the table to the seed script,
+-- which is idempotent and is now the one source of the list.
+--
+-- A blanket DELETE is acceptable ONLY because nothing references a unit yet: no quote, order,
+-- receipt or stock row names one. Once they do, this statement would orphan those lines, and the
+-- seed script's own guard (it refuses to delete a referenced unit) is what replaces it.
+DELETE FROM "uoms";
