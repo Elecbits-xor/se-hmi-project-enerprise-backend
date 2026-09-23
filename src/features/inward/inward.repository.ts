@@ -8,7 +8,7 @@ import {
   ilike,
   inArray,
   lte,
-  ne,
+  notInArray,
   or,
   sql,
 } from 'drizzle-orm';
@@ -16,13 +16,17 @@ import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
   type InwardDiscrepancyRow,
+  type InwardDocumentRow,
   type InwardLineRow,
   type InwardRow,
   components,
+  documents,
+  grnLines,
   grns,
   inventoryItems,
   inwardDiscrepancies,
   inwardDiscrepancyNumberSequences,
+  inwardDocuments,
   inwardLines,
   inwardNumberSequences,
   inwards,
@@ -32,15 +36,32 @@ import {
 } from '../../db/schema/index.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
-  GrnStatus,
   InwardDiscrepancyCategory,
   InwardDiscrepancyStatus,
+  InwardDocumentKind,
   InwardKind,
   InwardSource,
   InwardStatus,
 } from '../../shared/constants/constants.js';
 
 /** Receiving data access — the only place this feature touches the DB. */
+
+/**
+ * One paper as the gate wants it filed. `documentId` is null only for `purchase_order`, which the
+ * table's CHECK enforces; `verified` is the gate's assertion rather than a stamp, because who and
+ * when are the repository's to write.
+ */
+export type GateDocumentWrite = {
+  kind: InwardDocumentKind;
+  documentId: string | null;
+  verified: boolean;
+};
+
+/** A gate document plus the two fields the "view" link needs, both null for the PO. */
+export type InwardDocumentJoinedRow = InwardDocumentRow & {
+  filename: string | null;
+  location: string | null;
+};
 
 /** A receipt row plus the two roll-ups the list renders, computed in SQL. */
 export type InwardSummaryRow = InwardRow & {
@@ -371,7 +392,7 @@ export const createInwardRepository = (db: DbClient) => ({
     return { rows, total };
   },
   /**
-   * Set the arrival fields and move the row to `in_progress`.
+   * Set the arrival fields, file the gate paperwork, and move the row to `in_progress`.
    *
    * The permitted statuses are part of the WHERE rather than read and then written, so the
    * transition is atomic under concurrency and cannot move a row backwards from a later state.
@@ -379,6 +400,16 @@ export const createInwardRepository = (db: DbClient) => ({
    *
    * `in_progress` is permitted as a source as well as the target: re-sending corrected values is
    * the same operation, not a different one.
+   *
+   * ONE transaction with the documents, because the gate slip and the papers it was written from
+   * are a single statement about one truck. Splitting them would let a crash leave a receipt
+   * recorded as arrived with no invoice behind it — exactly the state the required
+   * `invoiceDocumentId` exists to make impossible.
+   *
+   * `documents` is the FULL desired set, not a patch: a kind absent from it has its row removed,
+   * because the screen that calls this opens pre-filled with what is already attached, so an
+   * omission there means the gate took the paper off the receipt. The one kind that can never be
+   * absent is the invoice, which the schema requires.
    */
   gateEntry: async (
     orgId: string,
@@ -386,19 +417,150 @@ export const createInwardRepository = (db: DbClient) => ({
     values: {
       arrivedAt: Date;
       vehicleNumber?: string | null;
+      challanNumber?: string | null;
       receivedCartonCount?: number | null;
       documentMatched?: boolean | null;
       remarks?: string | null;
     },
+    papers: GateDocumentWrite[],
+    membershipId?: string | null,
+  ): Promise<InwardRow | undefined> =>
+    db.transaction(async (tx) => {
+      const rows = await tx.orm
+        .update(inwards)
+        .set({ ...values, status: 'in_progress', updatedAt: new Date() })
+        .where(
+          and(
+            eq(inwards.id, id),
+            eq(inwards.orgId, orgId),
+            inArray(inwards.status, ['expected', 'in_progress']),
+          ),
+        )
+        .returning();
+
+      const updated = rows[0];
+      // No row matched: the receipt is past the gate or not ours. Return before writing any
+      // paperwork, so a refused transition cannot leave documents attached to it.
+      if (!updated) return undefined;
+
+      const now = new Date();
+      for (const paper of papers) {
+        /*
+         * An existing verification is KEPT rather than re-stamped (the coalesce below): correcting
+         * a carton count an hour later must not silently reassign who checked the invoice. Only a
+         * row going from unverified to verified takes this actor's name.
+         */
+        const stamp =
+          paper.verified && membershipId
+            ? { verifiedAt: now, verifiedByMembershipId: membershipId }
+            : { verifiedAt: null, verifiedByMembershipId: null };
+
+        await tx.orm
+          .insert(inwardDocuments)
+          .values({
+            orgId,
+            inwardId: id,
+            kind: paper.kind,
+            documentId: paper.documentId,
+            createdByMembershipId: membershipId ?? null,
+            ...stamp,
+          })
+          .onConflictDoUpdate({
+            target: [inwardDocuments.inwardId, inwardDocuments.kind],
+            set: {
+              documentId: paper.documentId,
+              verifiedAt: paper.verified
+                ? sql`coalesce(${inwardDocuments.verifiedAt}, ${now})`
+                : null,
+              verifiedByMembershipId: paper.verified
+                ? sql`coalesce(${inwardDocuments.verifiedByMembershipId}, ${membershipId ?? null})`
+                : null,
+              updatedAt: now,
+            },
+          });
+      }
+
+      const kept = papers.map((paper) => paper.kind);
+      await tx.orm.delete(inwardDocuments).where(
+        and(
+          eq(inwardDocuments.inwardId, id),
+          eq(inwardDocuments.orgId, orgId),
+          // `notInArray` with an empty list is a tautology in SQL rather than a no-op, so the
+          // empty case is spelled out — though the schema's required invoice means it cannot
+          // arise today.
+          kept.length > 0 ? notInArray(inwardDocuments.kind, kept) : sql`true`,
+        ),
+      );
+
+      return updated;
+    }),
+
+  /**
+   * Re-derive the receipt's status from what has actually been received.
+   *
+   *   every line counted AND no open note  -> completed
+   *   anything still counting or unresolved -> verified   (shown as "In Progress")
+   *
+   * Derived rather than stepped: the two facts that decide it — cartons and notes — are written
+   * by other endpoints, so a status set at the moment of one write would be stale the moment the
+   * other happened. Recomputing means the row cannot disagree with its own children.
+   *
+   * ONE statement, so two concurrent writers cannot both read "one line left" and both skip the
+   * completion. Only a receipt already past the gate moves: `expected` has nothing to count yet,
+   * and `cancelled` is terminal.
+   */
+  refreshReceivingStatus: async (
+    orgId: string,
+    inwardId: string,
   ): Promise<InwardRow | undefined> => {
     const rows = await db.orm
       .update(inwards)
-      .set({ ...values, status: 'in_progress', updatedAt: new Date() })
+      .set({
+        // Cast explicitly: a CASE of string literals is `text`, which Postgres will not assign
+        // to an enum column.
+        /*
+         * A line is finished when the QUANTITY is in, not merely when it has been touched.
+         *
+         * Presence alone was the old test, and it stranded every partial delivery: one carton of
+         * 150 against a line expecting 300 made the line "covered", the receipt went `completed`,
+         * and `completed` is what the detail screen disables its Add carton on — so the missing
+         * 150 could never be booked against a receipt that was still short.
+         *
+         * The escape hatch is a RESOLVED discrepancy note on the line. That is how a short ship
+         * the vendor will never make good gets accepted and closed out; without it a shortfall
+         * holds the receipt at `verified`, which is exactly the state that keeps it workable.
+         *
+         * `>=` rather than `=` so an over-receipt also counts as finished; the surplus is the
+         * variance column's business, not a reason to hold the receipt open.
+         */
+        status: sql`(CASE
+          WHEN EXISTS (
+            SELECT 1 FROM ${inwardLines} l
+            WHERE l.inward_id = ${inwardId}
+              AND COALESCE((
+                SELECT SUM(gl.received_qty)
+                FROM ${grnLines} gl
+                JOIN ${grns} g ON g.id = gl.grn_id
+                WHERE gl.inward_line_id = l.id AND g.status <> 'cancelled'
+              ), 0) < l.expected_qty
+              AND NOT EXISTS (
+                SELECT 1 FROM ${inwardDiscrepancies} d
+                WHERE d.inward_line_id = l.id AND d.status = 'resolved'
+              )
+          ) THEN 'verified'
+          WHEN EXISTS (
+            SELECT 1 FROM ${inwardDiscrepancies} d
+            WHERE d.inward_id = ${inwardId} AND d.status = 'open'
+          ) THEN 'verified'
+          ELSE 'completed'
+        END)::inward_status`,
+        updatedAt: new Date(),
+      })
       .where(
         and(
-          eq(inwards.id, id),
+          eq(inwards.id, inwardId),
           eq(inwards.orgId, orgId),
-          inArray(inwards.status, ['expected', 'in_progress']),
+          inArray(inwards.status, ['in_progress', 'verified', 'completed']),
         ),
       )
       .returning();
@@ -406,34 +568,29 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /**
-   * Move the row to `verified`, from `in_progress` only. Atomic for the same reason as above.
+   * The gate paperwork on one receipt, newest kind order irrelevant — the screen renders three
+   * fixed slots and looks each up by kind.
    *
-   * The actor is stamped from the caller's membership rather than accepted in the payload: this
-   * column records who asserted the state, so it cannot be supplied.
+   * LEFT joined to `documents` so one read carries the filename and URL the "view" link needs.
+   * Left rather than inner because `purchase_order` has no file by construction, and an inner
+   * join would silently drop exactly the row that proves the PO was checked.
    */
-  verify: async (
+  findDocuments: async (
     orgId: string,
-    id: string,
-    membershipId: string,
-  ): Promise<InwardRow | undefined> => {
-    const rows = await db.orm
-      .update(inwards)
-      .set({
-        status: 'verified',
-        verifiedAt: new Date(),
-        verifiedByMembershipId: membershipId,
-        updatedAt: new Date(),
+    inwardId: string,
+  ): Promise<InwardDocumentJoinedRow[]> =>
+    db.orm
+      .select({
+        ...getTableColumns(inwardDocuments),
+        filename: documents.filename,
+        location: documents.filelocation,
       })
+      .from(inwardDocuments)
+      .leftJoin(documents, eq(documents.id, inwardDocuments.documentId))
       .where(
-        and(
-          eq(inwards.id, id),
-          eq(inwards.orgId, orgId),
-          eq(inwards.status, 'in_progress'),
-        ),
+        and(eq(inwardDocuments.inwardId, inwardId), eq(inwardDocuments.orgId, orgId)),
       )
-      .returning();
-    return rows[0];
-  },
+      .orderBy(asc(inwardDocuments.createdAt)),
 
   /**
    * Update the documentMatched flag directly (used to auto-resolve receipt mismatch when
@@ -461,18 +618,26 @@ export const createInwardRepository = (db: DbClient) => ({
    * "Live" means not cancelled. Used to decide whether the receipt's own lines may still change: once
    * a document has been issued against them they are its basis, and a voided one frees them again.
    */
-  findLiveGrn: async (
+  /**
+   * The issued document this particular LINE was counted onto, if any.
+   *
+   * Per line, not per receipt: a receipt can hold several GRNs now, and an issued one covering
+   * line 1 says nothing about line 2. Asking at the receipt level froze lines no document had
+   * ever cited.
+   */
+  findIssuedGrnForLine: async (
     orgId: string,
-    inwardId: string,
-  ): Promise<{ grnNumber: string; status: GrnStatus } | undefined> => {
+    inwardLineId: string,
+  ): Promise<{ grnNumber: string } | undefined> => {
     const rows = await db.orm
-      .select({ grnNumber: grns.grnNumber, status: grns.status })
-      .from(grns)
+      .select({ grnNumber: grns.grnNumber })
+      .from(grnLines)
+      .innerJoin(grns, eq(grns.id, grnLines.grnId))
       .where(
         and(
-          eq(grns.orgId, orgId),
-          eq(grns.inwardId, inwardId),
-          ne(grns.status, 'cancelled'),
+          eq(grnLines.orgId, orgId),
+          eq(grnLines.inwardLineId, inwardLineId),
+          eq(grns.status, 'issued'),
         ),
       )
       .limit(1);

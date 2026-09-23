@@ -214,16 +214,57 @@ export const grnLines = pgTable(
      * The label's other traceability fields are NOT here yet, on purpose. `date_code` and
      * `country_of_origin` are real per-package facts, but nothing reads them until incoming checks
      * (age, counterfeit) and import documentation exist, and the label they print on is not built.
-     * They come back as one ALTER when a consumer does — as does the supplier-vs-manufacturer lot
-     * split, which is why this column is named for the lot generally rather than either one.
+     * They come back as one ALTER when a consumer does.
+     *
+     * The supplier-vs-manufacturer split anticipated here HAS now arrived, as
+     * `manufacturer_lot_number` below. This column keeps its general name and its meaning: the lot
+     * the package was received under, which on a distributor's reel is the distributor's own.
      */
     lotNumber: text('lot_number'),
+
+    /**
+     * The lot the PART's maker assigned, where the package carries both.
+     *
+     * A distributor re-reels and re-labels, so the number on the outside is theirs and traces only
+     * as far back as them. A recall issued by the manufacturer names this one, which is why it is
+     * a second column rather than a replacement: losing either breaks a different half of the
+     * chain, and a single field would silently record whichever the receiving clerk happened to
+     * read first.
+     *
+     * Optional, and usually absent — most reels show one number, and a clerk who cannot tell the
+     * two apart should leave this empty rather than guess.
+     */
+    manufacturerLotNumber: text('manufacturer_lot_number'),
 
     /**
      * The physical form this package arrived in (e.g. cut_tape, tape_and_reel, tray, tube, bulk).
      * Optional — if omitted, defaults to 'bulk' when posted to inventory.
      */
     packaging: componentPackaging('packaging'),
+
+    /**
+     * The receiving clerk's three checks against the package in front of them: that the maker is
+     * the one ordered, that the goods are physically sound, and that the lot markings are present
+     * and legible.
+     *
+     * NOT the IQC verdict. These are recorded at the bench by whoever opened the carton, before
+     * any inspection task exists, and they are what `accepted_qty`/`rejected_qty` are reasoned
+     * from — a rejection with none of these ticked is a clerk who condemned a reel without saying
+     * what was wrong with it.
+     *
+     * `false` by default rather than nullable, deliberately: an unticked box means "not checked",
+     * which for a quality record is the same claim as "not verified". A third state would only
+     * invite a screen to render two kinds of blank.
+     *
+     * Three columns rather than a flags array because each is asked of a different thing and they
+     * gain their own consequences separately — a failed physical check already routes differently
+     * from a wrong manufacturer, and an array would make that a string comparison.
+     */
+    manufacturerVerified: boolean('manufacturer_verified').notNull().default(false),
+    physicalConditionVerified: boolean('physical_condition_verified')
+      .notNull()
+      .default(false),
+    lotInformationVerified: boolean('lot_information_verified').notNull().default(false),
 
     /**
      * Shelf life applicability, duration, unit, and physical manufacturing / expiry dates.
@@ -294,6 +335,9 @@ export const grnLines = pgTable(
      * a parent table.
      */
     index('idx_grn_lines_org_lot').on(t.orgId, t.lotNumber),
+    // The same recall query from the other end: a manufacturer's recall names THEIR lot, which is
+    // not the number on a distributor's label and so cannot be answered by the index above.
+    index('idx_grn_lines_org_mfr_lot').on(t.orgId, t.manufacturerLotNumber),
 
     check('grn_lines_line_no_positive', sql`${t.lineNo} > 0`),
     // A package holds something. See the column comment: a GRN line exists because material is in

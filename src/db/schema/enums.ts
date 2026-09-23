@@ -12,6 +12,7 @@ import {
   INVITATION_STATUSES,
   INWARD_DISCREPANCY_CATEGORIES,
   INWARD_DISCREPANCY_STATUSES,
+  INWARD_DOCUMENT_KINDS,
   INWARD_KINDS,
   INWARD_SOURCES,
   INWARD_STATUSES,
@@ -158,6 +159,11 @@ export const inwardSource = pgEnum('inward_source', INWARD_SOURCES);
 // Whose material arrived, which is what decides whether it may become stock after IQC. Closed:
 // free-issue material is the customer's property and must never reach `inventory_items`.
 export const inwardKind = pgEnum('inward_kind', INWARD_KINDS);
+// Which of the three gate papers a row is. Closed, and deliberately unlike `documents.kind`
+// beside it: that column labels a library of files whose set is still being discovered, while
+// this one decides whether a row may carry a document at all (see the CHECK on
+// `inward_documents`) and whether the gate is allowed to save.
+export const inwardDocumentKind = pgEnum('inward_document_kind', INWARD_DOCUMENT_KINDS);
 export const inwardDiscrepancyCategory = pgEnum(
   'inward_discrepancy_category',
   INWARD_DISCREPANCY_CATEGORIES,

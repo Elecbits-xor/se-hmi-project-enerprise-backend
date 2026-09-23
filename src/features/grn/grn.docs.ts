@@ -46,14 +46,31 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       'of 250 is two entries naming the same `inwardLineId` with different `lotNumber` values, ' +
       'because a printed label names exactly one package and the two can be judged ' +
       'separately.\n\n' +
+      'The same package may not be counted twice: a (`inwardLineId`, `lotNumber`) pair already on ' +
+      'a live GRN is refused with 409 `GRN_LINES_ALREADY_RECEIVED`, and repeating the pair within ' +
+      'one payload is a 400. Cartons with NO lot number are exempt from both \u2014 there is ' +
+      'nothing to compare them on.\n\n' +
       "The document lands at `draft` with a number from the org's counter. Package numbers come " +
       'from array order. The whole thing is one transaction with the receipt locked.\n\n' +
-      'ONE non-cancelled document per receipt: a second attempt answers 409 naming the existing ' +
-      'one, and cancelling it is what frees the receipt. A carton naming a line that is not on ' +
-      'this receipt answers 400 listing the ids.\n\n' +
+      'A GRN documents ONE receipt line: cartons spanning two lines answer 400, so cut a ' +
+      'document per line. ONE OPEN document per LINE: while that line has a `draft` a second ' +
+      'attempt answers 409 naming it, because the carton belongs on that document rather than a ' +
+      'rival one. Another line\u2019s draft does NOT block this one, and an ISSUED GRN does not ' +
+      'block a new one \u2014 it takes no further cartons, so a line left short must be able to ' +
+      'open a second document. A carton naming a line that is not on this receipt answers 400 ' +
+      'listing the ids.\n\n' +
+      'An unresolved discrepancy on the receipt answers 409 `UNRESOLVED_DISCREPANCIES` listing ' +
+      'the notes: receiving is blocked at the door rather than at issue, because a GRN that ' +
+      'cannot be issued is a document nobody can finish.\n\n' +
+      'Creating one advances the receipt: off the gate as soon as anything is counted, and to ' +
+      '`completed` once every line is on a document with no note outstanding.\n\n' +
       "The cartons define the count, so each receipt line's `receivedQty` is recomputed from them. " +
       'Nothing is checked against `expectedQty` — a delivery may be short or over, and that ' +
-      'variance is what the document exists to record.' +
+      'variance is what the document exists to record.\n\n' +
+      '`acceptedQty` and `rejectedQty` are optional here: a carton whose damage is visible at ' +
+      'the dock can be split on the way in rather than cut and then patched line by line. Their ' +
+      'sum may not exceed that carton`s `receivedQty`. Recording them does NOT skip inspection ' +
+      '— issuing still generates IQC tasks, and IQC writes the final numbers over these.' +
       '\n\nThe document lands as a `draft` and moves NO stock — inventory changes when it is ' +
       'issued. Creating one also does not advance the receipt: several GRNs against one receipt ' +
       'are legal, so a terminal status here would prevent the second.',

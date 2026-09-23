@@ -16,7 +16,6 @@ import {
   listInwardsQuerySchema,
   updateInwardDiscrepancySchema,
   updateInwardLineSchema,
-  verifyInwardSchema,
 } from './inward.schema.js';
 
 /**
@@ -29,7 +28,6 @@ import {
  *   POST   /:id/lines                             append a line, numbered by the server
  *   PATCH  /:id/lines/:lineId                     edit one line
  *   PATCH  /:id/gate-entry                        record the arrival; expected -> in_progress
- *   POST   /:id/verify                            in_progress -> verified
  *   POST   /:id/discrepancies                     record a discrepancy against this receipt or line
  *   GET    /:id/discrepancies                     list all discrepancies for this receipt
  *   PATCH  /:id/discrepancies/:discrepancyId      update/resolve a discrepancy
@@ -100,19 +98,13 @@ inwardRoutes.patch(
   inwardController.updateLine,
 );
 
-// State transitions. Each is its own path rather than a PATCH on `status`, because each has its
-// own payload and its own permitted source states.
+// The arrival transition. Its own path rather than a PATCH on `status`, because it has its own
+// payload and its own permitted source states.
 inwardRoutes.patch(
   '/:id/gate-entry',
   checkPermission(PERMISSIONS.INWARD.GATE_ENTRY),
   validateBody(gateEntrySchema),
   inwardController.gateEntry,
-);
-inwardRoutes.post(
-  '/:id/verify',
-  checkPermission(PERMISSIONS.INWARD.VERIFY),
-  validateBody(verifyInwardSchema),
-  inwardController.verify,
 );
 
 // Discrepancy notes nested under their receipt.

@@ -25,13 +25,44 @@ const createGrnLineSchema = z
     // supplier's business, and a pattern check would block receiving over a label nobody can
     // change. Optional because not every package carries one.
     lotNumber: z.string().trim().min(1).max(200).optional(),
+    /*
+     * The maker's own lot, where the package shows both. A distributor re-reels and re-labels, so
+     * `lotNumber` above traces only as far back as them — a manufacturer's recall names this one.
+     * Optional, and best left empty by a clerk who cannot tell the two numbers apart.
+     */
+    manufacturerLotNumber: z.string().trim().min(1).max(200).optional(),
     // The physical form this package arrived in (cut tape, reel, tray…).
     // Optional — defaults to 'bulk' when posted to inventory.
     packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
+    /*
+     * The clerk's three bench checks on this package. Not the IQC verdict — these are recorded
+     * when the carton is opened, and they are what an accepted/rejected split is reasoned from.
+     */
+    manufacturerVerified: z.boolean().default(false),
+    physicalConditionVerified: z.boolean().default(false),
+    lotInformationVerified: z.boolean().default(false),
     // Strictly positive: a GRN line exists because a package is in somebody's hands, so unlike a
     // receipt line there is no "zero arrived" case to record. A package of nothing is not a
     // package.
     receivedQty: z.number().int().positive(),
+    /*
+     * The store's first split of the package, optional and usually absent.
+     *
+     * This used to be refused here on the grounds that a verdict is not known at labelling time,
+     * which is true of the IQC verdict and NOT true of the obvious cases: a carton opened at the
+     * dock with six visibly crushed reels in it has a rejected quantity before any inspector sees
+     * it, and making the store cut the document and then immediately patch each line was three
+     * requests to say one thing.
+     *
+     * It does not shortcut inspection. Issuing still generates IQC tasks and IQC still writes the
+     * final numbers over these — what is recorded here is the receiving clerk's count, not a pass.
+     *
+     * `nullish` rather than merely optional so the same shape can express "nobody has looked"
+     * (null) as `updateGrnLineSchema` does, keeping the two writers of these columns in one
+     * vocabulary.
+     */
+    acceptedQty: z.number().int().min(0).nullish(),
+    rejectedQty: z.number().int().min(0).nullish(),
     // Shelf life fields
     shelfLifeApplicable: z.boolean().optional(),
     shelfLifeDuration: z.number().int().positive().nullish(),
@@ -39,7 +70,19 @@ const createGrnLineSchema = z
     manufacturingDate: z.string().datetime().nullish(),
     expiryDate: z.string().datetime().nullish(),
   })
-  .strict();
+  .strict()
+  .superRefine((line, ctx) => {
+    // Checked here as well as by the DB CHECK, because a constraint name is not something a
+    // caller can act on — and unlike the patch path there is no stored row to merge first, so
+    // the whole verdict is in front of us.
+    if ((line.acceptedQty ?? 0) + (line.rejectedQty ?? 0) > line.receivedQty) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['acceptedQty'],
+        message: `Accepted plus rejected exceeds the ${line.receivedQty} in this carton`,
+      });
+    }
+  });
 
 /**
  * Cut a GRN from a receipt.
@@ -51,15 +94,54 @@ const createGrnLineSchema = z
  * disagree with the URL, and then either the route is lying or the payload is.
  *
  * What the body cannot set: `grnNumber` (allocated from the org's counter), `status` (always
- * `draft`, since no label has been printed yet), `orgId` (from the caller's membership), and the
- * accepted/rejected split on each line, which is the verdict and not known at labelling time.
+ * `draft`, since no label has been printed yet), and `orgId` (from the caller's membership).
  */
 export const createGrnSchema = z
   .object({
     remarks: z.string().trim().max(2000).optional(),
     lines: z.array(createGrnLineSchema).min(1).max(500),
   })
-  .strict();
+  .strict()
+  .superRefine((body, ctx) => {
+    /*
+     * The same package may not appear twice in one document.
+     *
+     * Checked here as well as against the database, because the stored check cannot see a payload
+     * that repeats a carton before any of it is written. Keyed on (line, lot) for the same reason
+     * the stored one is: one receipt line is legitimately several packages, and the lot is what
+     * tells them apart. Unlotted cartons are exempt — there is nothing to compare them on.
+     */
+    /*
+     * A GRN documents ONE receipt line.
+     *
+     * Its cartons may be several - a line split across reels, each with its own lot - but they
+     * all belong to the same line, so the document answers "what arrived against line 2" rather
+     * than spanning a delivery. Checked on the payload because the stored guard can only speak
+     * for lines already written.
+     */
+    const lineIds = new Set(body.lines.map((line) => line.inwardLineId));
+    if (lineIds.size > 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lines'],
+        message: `A GRN covers one receipt line, but these cartons span ${lineIds.size}. Cut a document per line.`,
+      });
+    }
+
+    const seen = new Set<string>();
+    body.lines.forEach((line, index) => {
+      if (!line.lotNumber) return;
+      const key = `${line.inwardLineId}::${line.lotNumber}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['lines', index, 'lotNumber'],
+          message: `Lot ${line.lotNumber} is already on another carton of this receipt line`,
+        });
+      }
+      seen.add(key);
+    });
+  });
 
 export type CreateGrnInput = z.infer<typeof createGrnSchema>;
 
@@ -86,7 +168,11 @@ export const issueGrnSchema = z.object({}).strict();
 export const updateGrnLineSchema = z
   .object({
     lotNumber: z.string().trim().min(1).max(200).nullish(),
+    manufacturerLotNumber: z.string().trim().min(1).max(200).nullish(),
     packaging: z.enum(COMPONENT_PACKAGING_TYPES).nullish(),
+    manufacturerVerified: z.boolean().optional(),
+    physicalConditionVerified: z.boolean().optional(),
+    lotInformationVerified: z.boolean().optional(),
     receivedQty: z.number().int().positive().optional(),
     acceptedQty: z.number().int().min(0).nullish(),
     rejectedQty: z.number().int().min(0).nullish(),
@@ -108,15 +194,38 @@ export const addGrnLineSchema = z
   .object({
     inwardLineId: z.string().uuid(),
     lotNumber: z.string().trim().min(1).max(200).optional(),
+    manufacturerLotNumber: z.string().trim().min(1).max(200).optional(),
     packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
     receivedQty: z.number().int().positive(),
+    manufacturerVerified: z.boolean().default(false),
+    physicalConditionVerified: z.boolean().default(false),
+    lotInformationVerified: z.boolean().default(false),
+    /*
+     * Same split the first carton may carry, for the same reason: the bench records what it can
+     * see when the box is opened, whichever carton it is. Kept in step with `createGrnLineSchema`
+     * deliberately — the two schemas describe ONE domain object, and the form posts the same
+     * payload to both routes, so a field on one and not the other is a 400 on the second carton
+     * only.
+     */
+    acceptedQty: z.number().int().min(0).nullish(),
+    rejectedQty: z.number().int().min(0).nullish(),
     shelfLifeApplicable: z.boolean().optional(),
     shelfLifeDuration: z.number().int().positive().nullish(),
     shelfLifeUnit: z.string().trim().max(50).nullish(),
     manufacturingDate: z.string().datetime().nullish(),
     expiryDate: z.string().datetime().nullish(),
   })
-  .strict();
+  .strict()
+  .superRefine((line, ctx) => {
+    // Mirrors the create path, and the `grn_lines_split_within_received` CHECK behind it.
+    if ((line.acceptedQty ?? 0) + (line.rejectedQty ?? 0) > line.receivedQty) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['acceptedQty'],
+        message: `Accepted plus rejected exceeds the ${line.receivedQty} in this carton`,
+      });
+    }
+  });
 
 export type AddGrnLineInput = z.infer<typeof addGrnLineSchema>;
 
@@ -190,6 +299,10 @@ export const grnLineSchema = z
     rohsStatus: z.string().nullable().optional(),
     materialCode: z.string().nullable().optional(),
     lotNumber: z.string().nullable(),
+    manufacturerLotNumber: z.string().nullable(),
+    manufacturerVerified: z.boolean(),
+    physicalConditionVerified: z.boolean(),
+    lotInformationVerified: z.boolean(),
     packaging: z.enum(COMPONENT_PACKAGING_TYPES).nullable(),
     receivedQty: z.number().int(),
     // Null until inspected. NULL means "not yet judged", which is different from a judged zero:
@@ -218,6 +331,9 @@ export const grnSchema = z
     remarks: z.string().nullable(),
     cancellationReason: z.string().nullable(),
     createdByMembershipId: z.string().uuid().nullable(),
+    // Resolved from the membership, for the receiving label's "Receiver". Null where the member
+    // has since been removed, or on a row no person authored.
+    createdByName: z.string().nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     lines: z.array(grnLineSchema),

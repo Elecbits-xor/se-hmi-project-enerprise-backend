@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type {
   inwardDiscrepancySchema,
+  inwardDocumentSchema,
   inwardLineSchema,
   inwardListSchema,
   inwardSchema,
@@ -14,5 +15,6 @@ import type {
 export type Inward = z.infer<typeof inwardSchema>;
 export type InwardLine = z.infer<typeof inwardLineSchema>;
 export type InwardDiscrepancy = z.infer<typeof inwardDiscrepancySchema>;
+export type InwardDocument = z.infer<typeof inwardDocumentSchema>;
 export type InwardSummary = z.infer<typeof inwardSummarySchema>;
 export type InwardList = z.infer<typeof inwardListSchema>;
