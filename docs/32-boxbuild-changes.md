@@ -8,6 +8,7 @@ it was checked. Newest entries go at the end. Open questions that are not yet de
 | --- | --- | --- | --- |
 | 1 | Lock sections once a quote is accepted or a PO/PI is active | `59eada7` | No |
 | 2 | Give each vendor its own spec copy, and version every verdict | `3eab45e`, `cdc10e6` | Yes — migrations `0090`, `0091` |
+| 3 | Refuse quoting and PO/PI until the vendor has approved every section | this change | No |
 
 ---
 
@@ -161,8 +162,13 @@ warns clients meanwhile.
 ## 2. Give each vendor its own spec copy, and version every verdict
 
 **Status:** implemented — commits `3eab45e` (feature) and `cdc10e6` (fix to the in-transaction
-reads). **Schema change:** yes — migrations `0090` (new table and column) and `0091` (backfill).
-Apply with `npm run db:migrate`. **Full design write-up, in plain words:**
+reads). **Superseded in part by change 3:** the stale-verdict gate on forwarding
+(`assertReviewsCurrent` / `countStaleVerdicts` / `BOXBUILD_REVIEW_STALE`) described below is gone —
+"approved at the current version" is strictly stronger, so it now refuses with
+`REQUIREMENTS_NOT_APPROVED` instead. Version stamping itself is unchanged and still does the work.
+**Schema change:** yes — migrations `0090` (new table and column) and `0091` (backfill). On `main`
+these landed renumbered as `0103`/`0104`. Apply with `npm run db:migrate`.
+**Full design write-up, in plain words:**
 [`34-boxbuild-per-vendor-spec-copies.md`](./34-boxbuild-per-vendor-spec-copies.md).
 
 ### The problem
@@ -276,3 +282,79 @@ the customer answers that vendor's change request.** A vendor with no copy reads
   out-of-date verdicts block it; blocking this too is a product call.
 - **No record of which spec versions a quote was accepted against.** Accept, PO and checkout
   read the accepted vendor's effective spec, but nothing snapshots the versions.
+
+---
+
+## 3. Refuse quoting and PO/PI until the vendor has approved every section
+
+**Status:** implemented on `harden/box-build`. **Schema change:** none.
+
+### The problem
+
+A box build vendor could forward a priced quote, accept a PO and issue a PI with sections still
+`pending_review`, `changes_requested` or `rejected`. Forwarding checked only that all eight pricing
+categories were saved (`assertForwardable`) and that no verdict was *stale*
+(`assertReviewsCurrent`); neither asked whether the vendor had approved anything. So a quote could
+reach the customer's compare list against a spec its vendor never signed off, and the PO→PI
+handshake could complete on top of it.
+
+### The rule
+
+A vendor may not send a quote or commit to a PO/PI until it has **approved every section of the
+project, against the spec version it is currently looking at**. Anything else — no verdict yet,
+`changes_requested`, `rejected`, or an `approved` stamped against a version the customer has since
+moved past — counts as unapproved. Refusal is
+`409 { code: "REQUIREMENTS_NOT_APPROVED", details.unapproved: [{ section, boardIndex, status }] }`.
+
+### Where it is enforced — 5 endpoints
+
+| Endpoint | Note |
+| --- | --- |
+| `POST …/boxbuild/projects/{id}/quotes` | create offer |
+| `PUT …/boxbuild/projects/{id}/quotes/selection` | **forward branch only** |
+| `GET /vendor/orgs/{orgId}/po/projects/{id}` | agreement detail |
+| `POST …/po/projects/{id}/po-response` | **`accept` only** |
+| `POST …/po/projects/{id}/pi` | issue PI |
+
+### What is deliberately NOT gated, and why
+
+- **Withdraw** (`…/quotes/selection` with `offerId: null`) and **`po-response: reject`.** Both
+  *reduce* commitment and are the only escape routes either side has. Gating withdraw would strand
+  an un-approved quote where the customer can still accept it, and freeze the offer besides — a
+  forwarded offer is locked against edits until it is withdrawn. Gating reject would leave a
+  non-terminal agreement neither party can clear: the customer cannot then raise another PO, switch
+  the accepted quote, edit sections or check out.
+- **Every review API.** They are the mechanism by which the precondition becomes true. A vendor
+  starts at zero approvals (a missing row IS `pending_review`), so gating `approve` on "all
+  approved" would refuse the first approval and make the state permanently unreachable.
+- **Drafting and reads** (`GET …/quotes`, `PATCH …/quotes/{offerId}`, `PUT …/lines/{kind}`,
+  `GET /vendor/orgs/{orgId}/po`). Nothing a vendor drafts reaches the customer until it forwards —
+  the compare list inner-joins the forwarded selection — so gating them protects nothing.
+
+### How it is built
+
+- **One read**, `listUnapprovedSections` (`boxbuild.reviews.repository.ts`): sections LEFT JOIN this
+  vendor's spec copy LEFT JOIN its verdict, keeping rows with no verdict, a non-`approved` verdict,
+  or `reviewed_version IS DISTINCT FROM coalesce(copy.version, original.version)`.
+- **`countStaleVerdicts` and `BOXBUILD_REVIEW_STALE` are deleted.** "Approved at the current
+  version" is strictly stronger than "not stale", so the old rule became unreachable.
+- **Two choke points, not five copies of the check.** The forward is gated inside
+  `setForwardedOffer`'s transaction under the quote-sheet lock (where the stale check used to sit),
+  so any future caller inherits it. The three PO/PI endpoints go through a new optional
+  `assertVendorMayCommit` on `AcceptedQuoteResolver` (`po-pi.quote-source.ts`) — box build
+  implements it, every other kind omits it, so other kinds are unchanged by construction and
+  `po-pi.service.ts` keeps its "no per-kind branching" rule.
+
+### Verification
+
+- `npm run typecheck`, `npm run format` — **PASS**. `/docs.json` carries the new 409 on all five.
+- 12-check scenario against a throwaway Postgres — **PASS**: the three unapproved shapes, the
+  create-offer and forward refusals, withdraw still allowed, a stale approval counting as
+  unapproved, the PO/PI hook refusing then passing, and the other three kinds exposing no hook.
+- Runtime E2E against a real environment — **not run**.
+
+### Known gap (not closed here)
+
+A quote forwarded while fully approved stays live if the vendor afterwards resets a section or
+requests changes; the gate blocks only the *next* forward. Closing it means auto-withdrawing on
+un-approval, or refusing un-approval while forwarded.

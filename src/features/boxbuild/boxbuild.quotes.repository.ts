@@ -20,7 +20,10 @@ import {
   lockProjectCommercials,
 } from '../po-pi/po-pi.repository.js';
 import { setRecipientStatusTx } from '../rfq/rfq.repository.js';
-import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
+import {
+  createBoxBuildReviewsRepository,
+  type BoxBuildUnapprovedSectionRow,
+} from './boxbuild.reviews.repository.js';
 
 /** An offer row with the quoting org's name and the author's name (via membership -> user).
  *  `memberName` is null when the author's membership is gone or their name is unset. */
@@ -116,18 +119,23 @@ export interface LockedForwardState {
 /**
  * The service's rules for a forward or withdraw, applied under the sheet's row lock:
  * `assertChangeable` decides whether the org's pick may move at all, `assertForwardable`
- * whether the offer being forwarded is complete, and `assertReviewsCurrent` whether every verdict
- * the org holds still stands against its spec. Any may throw, which rolls the change back.
+ * whether the offer being forwarded is complete, and `assertRequirementsApproved` whether the org
+ * has approved every section it is about to quote. Any may throw, which rolls the change back.
  *
- * `assertReviewsCurrent` is counted HERE, under the sheet lock, rather than before the
- * transaction: a customer saving the org's copy of a section takes that same lock, so a count made
- * outside it could pass just before the copy lands and let a quote go out against a spec the org
- * has not re-confirmed.
+ * The last two run only when FORWARDING. A withdraw reduces the org's commitment — it takes a
+ * quote off the customer's table — so gating it would strand an un-approved quote where the
+ * customer can still accept it, and freeze the offer besides (a forwarded offer is locked against
+ * edits until it is withdrawn).
+ *
+ * `assertRequirementsApproved` is read HERE, under the sheet lock, rather than before the
+ * transaction: a customer answering one of this org's change requests takes that same lock, so a
+ * check made outside it could pass a moment before the answer lands and let a quote go out against
+ * a spec the org has not re-approved.
  */
 export interface ForwardRules {
   assertChangeable: (state: LockedForwardState) => void;
   assertForwardable: (savedLineKinds: BoxBuildLineKind[]) => void;
-  assertReviewsCurrent: (staleVerdicts: number) => void;
+  assertRequirementsApproved: (unapproved: BoxBuildUnapprovedSectionRow[]) => void;
 }
 
 /** A forwarded offer as the customer's compare list reads it: the offer, the vendor org's
@@ -635,8 +643,9 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
           .from(boxbuildQuoteLines)
           .where(eq(boxbuildQuoteLines.offerId, offer.id));
         rules.assertForwardable(saved.map((row) => row.lineKind));
-        rules.assertReviewsCurrent(
-          await createBoxBuildReviewsRepository(tx).countStaleVerdicts(
+        rules.assertRequirementsApproved(
+          await createBoxBuildReviewsRepository(tx).listUnapprovedSections(
+            values.customerOrgId,
             values.projectId,
             values.quotedByOrgId,
           ),

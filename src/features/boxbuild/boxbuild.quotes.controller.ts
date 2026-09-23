@@ -8,6 +8,7 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
+import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
   CreateBoxBuildQuoteOfferInput,
   SaveBoxBuildQuoteLineInput,
@@ -17,12 +18,13 @@ import type {
 } from './boxbuild.quotes.schema.js';
 import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
 
-/** Composition root: the quotes service with a request-scoped repository, the RFQ service that
- *  gates vendor access, and the request logger. The PO/PI check that freezes an accept lives in
- *  the repository now, inside the accept's transaction. */
+/** Composition root: the quotes service with a request-scoped repository, the reviews repository
+ *  the approval gate reads, the RFQ service that gates vendor access, and the request logger. The
+ *  PO/PI check that freezes an accept lives in the repository, inside the accept's transaction. */
 const service = (req: Request) =>
   createBoxBuildQuotesService({
     repo: createBoxBuildQuotesRepository(req.db),
+    reviews: createBoxBuildReviewsRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     log: req.log,
   });

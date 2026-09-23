@@ -69,6 +69,22 @@ export const createPoPiService = (deps: {
     return resolver ? resolver.forVendor(customerOrgId, projectId, vendorOrgId) : null;
   };
 
+  /** The kind's own precondition on this vendor COMMITTING — a no-op for every kind that doesn't
+   *  define one, so gating a kind is opt-in and the service stays free of `if (kind === …)`.
+   *  Box build uses it to refuse until the vendor has approved every requirement section. */
+  const assertVendorMayCommit = async (
+    customerOrgId: string,
+    projectId: string,
+    vendorOrgId: string,
+    kind: ProjectType,
+  ): Promise<void> => {
+    await acceptedOffer[kind]?.assertVendorMayCommit?.(
+      customerOrgId,
+      projectId,
+      vendorOrgId,
+    );
+  };
+
   /** Re-read the agreement (with vendor name) + the matching live quote and shape the response —
    *  used after every transition so the returned view reflects the new state. */
   const render = async (
@@ -251,6 +267,7 @@ export const createPoPiService = (deps: {
     const row = await repo.findRenderableByProjectVendor(projectId, vendorOrgId);
     if (!row) throw createError(404, 'No PO/PI for this project');
     const kind = await projectKind(customerOrgId, projectId);
+    await assertVendorMayCommit(customerOrgId, projectId, vendorOrgId, kind);
     return toPoPiAgreement(
       row,
       await quoteForVendor(customerOrgId, projectId, vendorOrgId, kind),
@@ -267,13 +284,21 @@ export const createPoPiService = (deps: {
     const row = await repo.findByProjectVendor(projectId, ctx.vendorOrgId);
     if (!row) throw createError(404, 'No PO for this project');
 
+    // Accepting commits the vendor, so the kind's precondition runs first. REJECTING does not:
+    // it is the only exit from `po_issued`, and a live agreement freezes the customer too (no new
+    // PO, no switching the accepted quote, no section edits, no checkout). Gating it would leave
+    // an un-approved vendor unable to accept OR reject, with both sides stuck for good.
+    const kind = await projectKind(customerOrgId, projectId);
+    if (input.action === 'accept') {
+      await assertVendorMayCommit(customerOrgId, projectId, ctx.vendorOrgId, kind);
+    }
+
     const updated =
       input.action === 'accept'
         ? await repo.acceptPo(row.id, ctx.membershipId)
         : await repo.rejectPo(row.id, ctx.membershipId, input.rejectionNote!);
     if (!updated) throw stale();
 
-    const kind = await projectKind(customerOrgId, projectId);
     return render(customerOrgId, projectId, ctx.vendorOrgId, kind);
   };
 
@@ -287,6 +312,12 @@ export const createPoPiService = (deps: {
     const customerOrgId = await rfq.resolveInvitedVendor(projectId, ctx.vendorOrgId);
     const row = await repo.findByProjectVendor(projectId, ctx.vendorOrgId);
     if (!row) throw createError(404, 'No PO for this project');
+
+    // Issuing the PI is the vendor's formal invoice — the strongest commitment on its side — so
+    // the kind's precondition runs again here rather than being trusted from the PO acceptance:
+    // a verdict can move in the window between the two.
+    const kind = await projectKind(customerOrgId, projectId);
+    await assertVendorMayCommit(customerOrgId, projectId, ctx.vendorOrgId, kind);
 
     // The seller's tax identity comes from the vendor's OWN billing profile (scoped to the vendor
     // org), frozen onto the agreement as the seller side of the PI.
@@ -304,7 +335,6 @@ export const createPoPiService = (deps: {
     });
     if (!updated) throw stale();
 
-    const kind = await projectKind(customerOrgId, projectId);
     return render(customerOrgId, projectId, ctx.vendorOrgId, kind);
   };
 

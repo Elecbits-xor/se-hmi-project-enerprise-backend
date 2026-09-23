@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
 import { createBoxBuildQuotesRepository } from '../boxbuild/boxbuild.quotes.repository.js';
+import { createBoxBuildReviewsRepository } from '../boxbuild/boxbuild.reviews.repository.js';
 import { createQuoteRepository as createCsQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import type { AcceptedQuoteView } from './po-pi.schema.js';
@@ -38,6 +39,21 @@ export interface AcceptedQuoteResolver {
     projectId: string,
     vendorOrgId: string,
   ) => Promise<AcceptedQuoteView | null>;
+
+  /**
+   * A kind-specific precondition on the vendor COMMITTING — reading its agreement, accepting the
+   * PO, issuing the PI. Throws to refuse; resolves to allow.
+   *
+   * Optional on purpose: a kind that has nothing extra to say omits it, so its behaviour is
+   * unchanged by construction rather than by remembering to pass a no-op. Box build is the only
+   * kind with one today (the vendor must have approved every requirement section), and this hook
+   * is what keeps that rule out of the kind-agnostic service — the same seam `forVendor` uses.
+   */
+  assertVendorMayCommit?: (
+    customerOrgId: string,
+    projectId: string,
+    vendorOrgId: string,
+  ) => Promise<void>;
 }
 
 /** The common offer fields quote kinds expose — mapped to the shared view. */
@@ -174,7 +190,31 @@ const RESOLVER_FACTORIES: {
     ),
   boxbuild: (db) => {
     const repo = createBoxBuildQuotesRepository(db);
+    const reviews = createBoxBuildReviewsRepository(db);
     return {
+      // A box build vendor commits to a spec it reviewed section by section, so the PO/PI steps
+      // are refused until every section carries its approval — against the version it is looking
+      // at now, which is what the repository's read enforces. Rejecting a PO is deliberately NOT
+      // routed through here: it reduces commitment, and it is the only exit from `po_issued`.
+      assertVendorMayCommit: async (customerOrgId, projectId, vendorOrgId) => {
+        const unapproved = await reviews.listUnapprovedSections(
+          customerOrgId,
+          projectId,
+          vendorOrgId,
+        );
+        if (unapproved.length > 0) {
+          throw createError(409, 'All Box Build project requirements must be approved.', {
+            code: 'REQUIREMENTS_NOT_APPROVED',
+            details: {
+              unapproved: unapproved.map((row) => ({
+                section: row.section,
+                boardIndex: row.boardIndex,
+                status: row.status ?? 'pending_review',
+              })),
+            },
+          });
+        }
+      },
       forVendor: async (orgId, projectId, vendorOrgId) => {
         const offer = await repo.findAcceptedOffer(orgId, projectId);
         if (!offer || offer.quotedByOrgId !== vendorOrgId) return null;
