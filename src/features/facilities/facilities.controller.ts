@@ -54,6 +54,9 @@ export const facilitiesController = {
         // whose gaps somebody has to come back and fill — worth being able to count.
         hasManager: plant.manager !== null,
         hasAddress: plant.addressId !== null,
+        // A create that also repointed existing buildings changed rows the response does not
+        // show, so this line is the only place that says it happened at all.
+        attachedWarehouses: data.warehouseIds?.length ?? 0,
       },
       'plant created',
     );

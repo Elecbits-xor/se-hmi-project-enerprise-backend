@@ -60,6 +60,23 @@ export const createPlantSchema = z
     // permissions resolve against the same identity as everything else.
     managerMembershipId: z.string().uuid().optional(),
     note: noteSchema.optional(),
+
+    /**
+     * Buildings to take onto the new site, by id. The link itself lives on the building
+     * (`warehouses.plant_id`), so this adds no second way to record it — it is the
+     * onboarding form's convenience for a site whose buildings are already captured,
+     * doing in one call what creating the plant and then PATCHing each building does.
+     *
+     * Only an unattached, live building of this org is accepted. One already standing on
+     * another site is refused rather than moved, because moving a building is a decision
+     * with its own endpoint and not a side effect of creating a site.
+     *
+     * An empty array means the same as omitting the field, so a form with a multi-select
+     * that nobody touched is not a 400. Bounded at 50 because the list becomes one `IN`
+     * predicate and one UPDATE, and a site commissioned with more buildings than that in
+     * a single call is a paste rather than a plan.
+     */
+    warehouseIds: z.array(z.string().uuid()).max(50).optional(),
   })
   .strict();
 

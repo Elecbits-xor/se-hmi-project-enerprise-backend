@@ -1,4 +1,14 @@
-import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  ilike,
+  inArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
@@ -74,6 +84,55 @@ export type WarehouseEdit = Partial<
     'name' | 'plantId' | 'addressId' | 'managerMembershipId' | 'note' | 'status'
   >
 >;
+
+/**
+ * Why a building named in a plant create cannot be taken onto the new site.
+ *
+ * Classified in the repository, inside the create transaction and under the lock it holds,
+ * rather than by the service beforehand: a check made before the lock can be true when it is
+ * made and false when the UPDATE runs, and then the site is created having silently linked a
+ * building somebody else's request moved in the meantime.
+ */
+export type UnattachableWarehouse = {
+  id: string;
+  reason: 'not_found' | 'disabled' | 'already_on_plant';
+};
+
+/**
+ * What creating a site found. The refusal carries no plant, because nothing is written when a
+ * building turns out to be unattachable — the caller is never left with a half-made site to
+ * clean up, and the org's plant counter is not moved for a create that did not happen.
+ */
+export type PlantCreation =
+  | { outcome: 'created'; plant: PlantRow }
+  | { outcome: 'unattachable_warehouses'; warehouses: UnattachableWarehouse[] };
+
+/**
+ * Which of the requested buildings cannot go onto a brand-new site, in the order they were
+ * asked for so a form can mark its own rows.
+ *
+ * A row that came back from the scoped read missing is `not_found` whether it belongs to
+ * another org or to nobody at all: the answer must not confirm that an id this caller will
+ * never be shown exists somewhere else.
+ *
+ * `already_on_plant` is a refusal rather than a silent move. Moving a building between sites
+ * is a decision with its own endpoint, and doing it as a side effect of creating a plant
+ * would take a building off a live site without anyone asking for that.
+ */
+const unattachableWarehouses = (
+  requested: readonly string[],
+  found: readonly { id: string; status: WarehouseStatus; plantId: string | null }[],
+): UnattachableWarehouse[] => {
+  const byId = new Map(found.map((row) => [row.id, row]));
+
+  return requested.flatMap((id): UnattachableWarehouse[] => {
+    const row = byId.get(id);
+    if (!row) return [{ id, reason: 'not_found' }];
+    if (row.status === 'disabled') return [{ id, reason: 'disabled' }];
+    if (row.plantId) return [{ id, reason: 'already_on_plant' }];
+    return [];
+  });
+};
 
 /** Which of the feature's uniqueness rules a write collided on. */
 export type FacilitiesConflict = 'plantCode' | 'warehouseCode';
@@ -160,15 +219,66 @@ export const createFacilitiesRepository = (db: DbClient) => ({
     return rows.length > 0;
   },
 
-  /** Create a site, allocating its code in the same transaction (see allocateOrgCode). */
-  createPlant: async (values: NewPlant): Promise<PlantRow> =>
+  /**
+   * Create a site, allocating its code in the same transaction (see allocateOrgCode), and in
+   * that same transaction take the buildings named in `attachWarehouseIds` onto it.
+   *
+   * One transaction is the point: a site created and then attached in a second statement can
+   * end up standing empty when the attach fails, and the caller has no way to tell that from
+   * a site created deliberately empty.
+   *
+   * The buildings are read and classified BEFORE anything is written, so a refusal costs
+   * nothing — the transaction has only taken locks at that point, which is why the early
+   * return needs no rollback, and `allocateOrgCode` has not yet moved the org's counter, so
+   * a rejected attempt does not consume PLT-002.
+   *
+   * `for('update')` is what makes the classification still true when the UPDATE runs: without
+   * it a concurrent PATCH could attach the same building to another site in the gap between
+   * the read and the write, and both sites would then believe they hold it.
+   */
+  createPlant: async (
+    values: NewPlant,
+    attachWarehouseIds: readonly string[] = [],
+  ): Promise<PlantCreation> =>
     db.transaction(async (tx) => {
+      // Scoped by org as well as by id, so an id belonging to another tenant simply does not
+      // come back and is reported as unknown.
+      const attachScope = and(
+        inArray(warehouses.id, [...attachWarehouseIds]),
+        eq(warehouses.orgId, values.orgId),
+      );
+
+      if (attachWarehouseIds.length > 0) {
+        const candidates = await tx.orm
+          .select({
+            id: warehouses.id,
+            status: warehouses.status,
+            plantId: warehouses.plantId,
+          })
+          .from(warehouses)
+          .where(attachScope)
+          .for('update');
+
+        const unattachable = unattachableWarehouses(attachWarehouseIds, candidates);
+        if (unattachable.length > 0) {
+          return { outcome: 'unattachable_warehouses', warehouses: unattachable };
+        }
+      }
+
       const plantCode = await allocateOrgCode(tx, values.orgId, 'plant');
       const [plant] = await tx.orm
         .insert(plants)
         .values({ ...values, plantCode, plantCodeKey: orgCodeKey(plantCode) })
         .returning();
-      return plant;
+
+      if (attachWarehouseIds.length > 0) {
+        await tx.orm
+          .update(warehouses)
+          .set({ plantId: plant.id, updatedAt: new Date() })
+          .where(attachScope);
+      }
+
+      return { outcome: 'created', plant };
     }),
 
   /** One site, scoped to its org (tenant isolation on read), with both names resolved. */

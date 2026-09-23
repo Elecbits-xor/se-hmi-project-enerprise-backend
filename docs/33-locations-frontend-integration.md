@@ -256,6 +256,7 @@ type CreatePlant = {
   addressId?: string; // an existing address of this org
   timezone?: string; // IANA name, validated against the platform ('Asia/Kolkata')
   managerMembershipId?: string; // a membership of this org
+  warehouseIds?: string[]; // existing UNATTACHED buildings to put on the new site (§6.8)
 };
 
 type UpdatePlant = {
@@ -481,6 +482,45 @@ is rejected at the boundary rather than quietly rounded, because the database wo
 silently. Dimensions, `levelNumber` and `traversalSequence` are **integers**; dimensions are
 millimetres. Responses give all of them as JSON numbers, never strings, so they compare
 arithmetically.
+
+### 6.8 Linking buildings while creating a site
+
+`POST /facilities/plants` accepts `warehouseIds`, and it exists for one screen: the onboarding form
+where a site and the buildings already captured for it are known at the same moment. It is a
+convenience, not a second way to record the link — the link lives on the building, so the same
+result comes from creating the plant and then sending `{"plantId": plant.id}` to each building.
+
+Only a **live building of this org that stands on no site yet** may be named. A building already on
+another plant is **refused, not moved**: moving one between sites is
+`PATCH /facilities/warehouses/{id}`, and a create that silently took a building off a running plant
+would be a surprise nobody asked for. Sending the same id twice is one attachment, and `[]` means
+the same as leaving the field out, so a multi-select nobody touched is not an error.
+
+The whole call fails as one — no plant is created when any id is refused, so the form can correct
+the selection and send exactly the same body again. One status is returned for the whole request
+(**404** when an id names no building of this org, **409** when one is disabled or already on a
+plant), and `error.details.warehouses` lists **every** rejected id with its own reason, so all the
+bad rows can be marked at once instead of being discovered one retry at a time:
+
+```json
+{
+  "error": {
+    "message": "That warehouse already belongs to a plant",
+    "code": "WAREHOUSE_ALREADY_ON_PLANT",
+    "details": {
+      "warehouses": [
+        { "id": "0f3c…", "reason": "not_found" },
+        { "id": "97e2…", "reason": "already_on_plant" }
+      ]
+    }
+  },
+  "requestId": "…"
+}
+```
+
+The **201 response is the plant alone** — it carries no buildings array. Read them back with
+`GET /facilities/warehouses?plantId=<the new plant id>`, which is the same call the plant page
+already makes.
 
 ---
 

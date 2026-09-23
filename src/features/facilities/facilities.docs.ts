@@ -62,7 +62,16 @@ export const registerFacilitiesDocs = (registry: OpenAPIRegistry): void => {
         "'facility' one (where the site physically stands); a factory that is also the GST " +
         "place of business is recorded as 'registered' instead, and either is accepted here. " +
         '`note` is free text about the site — access instructions, a shutdown week — for the ' +
-        'operating detail that fits in no column; it is not searched or parsed.',
+        'operating detail that fits in no column; it is not searched or parsed. ' +
+        '`warehouseIds` takes existing buildings onto the new site in the same transaction ' +
+        'that creates it, for an onboarding form that already knows both. Each must be a ' +
+        'live building of this org that stands on NO site yet: one already on another plant ' +
+        'is refused and not moved (409), since moving a building is what PATCH ' +
+        '/warehouses/{id} is for. The response is the plant alone — read the buildings back ' +
+        'with GET /warehouses?plantId=… . Nothing is created when any id is refused, so the ' +
+        'call is safe to correct and repeat, and `error.details.warehouses` lists every ' +
+        'rejected id with its reason (`not_found`, `disabled`, `already_on_plant`) rather ' +
+        'than only the first.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(createPlantSchema) },
       responses: {
@@ -70,7 +79,12 @@ export const registerFacilitiesDocs = (registry: OpenAPIRegistry): void => {
         400: errorResponse(
           'Validation error — an unknown field, or an unrecognised time zone',
         ),
-        404: errorResponse('The referenced address or membership is not in this org'),
+        404: errorResponse(
+          'The referenced address, membership or warehouse is not in this org',
+        ),
+        409: errorResponse(
+          'A named warehouse is disabled, or already belongs to another plant',
+        ),
         ...commonErrors,
       },
     });

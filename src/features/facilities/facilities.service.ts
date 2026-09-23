@@ -4,6 +4,7 @@ import { facilitiesConflictOf } from './facilities.repository.js';
 import type {
   FacilitiesConflict,
   FacilitiesRepository,
+  UnattachableWarehouse,
 } from './facilities.repository.js';
 import type {
   CreatePlantInput,
@@ -73,9 +74,15 @@ export const createFacilitiesService = (deps: { repo: FacilitiesRepository }) =>
   };
 
   /**
-   * Create a site. The code is not passed down — the repository allocates it from the org's
-   * counter inside the create transaction, so it can neither be supplied nor collided with
-   * from here.
+   * Create a site, optionally taking existing buildings onto it. The code is not passed down
+   * — the repository allocates it from the org's counter inside the create transaction, so it
+   * can neither be supplied nor collided with from here.
+   *
+   * `warehouseIds` is NOT validated here the way an address or a manager is, and that is
+   * deliberate: whether a building can be attached depends on whether anyone else is
+   * attaching it at the same moment, so the question is only answerable while holding the
+   * row. The repository asks it inside the transaction and reports back which ids failed and
+   * why; this service's job is to turn that into the right status.
    */
   const createPlant = async (
     input: CreatePlantInput,
@@ -86,23 +93,33 @@ export const createFacilitiesService = (deps: { repo: FacilitiesRepository }) =>
       await assertMembership(ctx.orgId, input.managerMembershipId);
     }
 
-    const plant = await withConflict(() =>
-      repo.createPlant({
-        orgId: ctx.orgId,
-        name: input.name,
-        addressId: input.addressId,
-        timezone: input.timezone,
-        managerMembershipId: input.managerMembershipId,
-        note: input.note,
-        createdByMembershipId: ctx.membershipId,
-      }),
+    // The same building named twice is one attachment, not a mistake worth a 400.
+    const warehouseIds = [...new Set(input.warehouseIds ?? [])];
+
+    const creation = await withConflict(() =>
+      repo.createPlant(
+        {
+          orgId: ctx.orgId,
+          name: input.name,
+          addressId: input.addressId,
+          timezone: input.timezone,
+          managerMembershipId: input.managerMembershipId,
+          note: input.note,
+          createdByMembershipId: ctx.membershipId,
+        },
+        warehouseIds,
+      ),
     );
+
+    if (creation.outcome === 'unattachable_warehouses') {
+      throw unattachableError(creation.warehouses);
+    }
 
     // Re-read rather than shaping the INSERT's own row: the response reports the manager and
     // the creator as { id, name }, and a name exists only once membership -> user is joined,
     // which a `returning()` cannot do. One read keeps a single path building this response,
     // so create and get cannot drift into describing the same site differently.
-    return getPlant(ctx.orgId, plant.id);
+    return getPlant(ctx.orgId, creation.plant.id);
   };
 
   /** A page of the org's sites, newest first by default. */
@@ -239,6 +256,55 @@ export const createFacilitiesService = (deps: { repo: FacilitiesRepository }) =>
     getWarehouse,
     updateWarehouse,
   };
+};
+
+/**
+ * What the caller is told for each reason a building cannot be taken onto a new site. A
+ * missing building is the 404 rule 1 above describes; the other two are 409s, because the
+ * building exists and is this org's — it is its current state that refuses.
+ */
+const UNATTACHABLE_RESPONSES: Record<
+  UnattachableWarehouse['reason'],
+  { status: number; message: string; code: string }
+> = {
+  not_found: {
+    status: 404,
+    message: 'Warehouse not found',
+    code: 'WAREHOUSE_NOT_FOUND',
+  },
+  disabled: {
+    status: 409,
+    message: 'That warehouse is disabled',
+    code: 'WAREHOUSE_DISABLED',
+  },
+  already_on_plant: {
+    status: 409,
+    message: 'That warehouse already belongs to a plant',
+    code: 'WAREHOUSE_ALREADY_ON_PLANT',
+  },
+};
+
+/**
+ * Which reason decides the status when one request fails for several: an id that names
+ * nothing comes first, because a wrong id is a more basic mistake than a real building in the
+ * wrong state, and a client shown a 409 for it would go looking for a state to fix.
+ */
+const UNATTACHABLE_PRECEDENCE = ['not_found', 'disabled', 'already_on_plant'] as const;
+
+/**
+ * Refuse the whole create, listing EVERY building that cannot be taken on rather than the
+ * first one. A response carries one status and one message, but `details` carries the list —
+ * a form that linked six buildings can then mark all of the bad rows at once, instead of the
+ * caller retrying six times to discover them one at a time.
+ */
+const unattachableError = (unattachable: UnattachableWarehouse[]): never => {
+  const reasons = new Set(unattachable.map((warehouse) => warehouse.reason));
+  const worst =
+    UNATTACHABLE_PRECEDENCE.find((reason) => reasons.has(reason)) ??
+    unattachable[0].reason;
+
+  const { status, message, code } = UNATTACHABLE_RESPONSES[worst];
+  throw createError(status, message, { code, details: { warehouses: unattachable } });
 };
 
 /** What the caller is told for each uniqueness rule the DB can reject a write on. */
