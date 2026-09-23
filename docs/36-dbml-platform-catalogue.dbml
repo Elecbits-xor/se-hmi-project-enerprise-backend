@@ -1,0 +1,229 @@
+// =====================================================================
+//  XOR Enterprise — Platform catalogue: units, packagings, requests
+//  Schema for dbdiagram.io  (paste this whole file at dbdiagram.io)
+//
+//  PLATFORM-WIDE, not per-org. `uoms` and `packagings` have NO org_id:
+//  every organization reads the same rows, and only platform staff
+//  write them.
+//
+//  Why: a vendor quotes, the customer orders, the vendor ships and the
+//  customer receives — four documents, two companies, ONE quantity.
+//  With a master per org, "10 reels" on the vendor's quote would name a
+//  row the customer's org might not have, and every shared document
+//  would need a snapshot of the unit or a mapping between two lists.
+//
+//  An org that needs an entry it cannot see does not create one; it
+//  asks, through catalogue_requests.
+// =====================================================================
+
+
+// ---------------------------------------------------------------------
+//  Existing base (stubs, shown for the refs)
+// ---------------------------------------------------------------------
+
+Table organizations {
+  id uuid [pk]
+  Note: 'A tenant / customer. Referenced by a request, never by the lists.'
+}
+
+Table memberships {
+  id uuid [pk]
+  org_id uuid [ref: > organizations.id]
+  Note: 'A user within an org. Platform staff hold a platform membership.'
+}
+
+
+// ---------------------------------------------------------------------
+//  Enums
+// ---------------------------------------------------------------------
+
+Enum uom_category {
+  quantity
+  weight
+  length
+  volume
+  time
+  set
+}
+
+Enum uom_status {
+  active
+  disabled   [note: 'Retirement, not deletion. Stops NEW references only.']
+}
+
+Enum packaging_status {
+  active
+  disabled
+}
+
+Enum catalogue_kind {
+  uom        [note: 'Which list is being asked about; also decides which columns apply.']
+  packaging
+}
+
+Enum catalogue_request_status {
+  pending
+  approved   [note: 'The entry now exists; the request names it.']
+  rejected   [note: 'Carries the reason the org sees.']
+}
+
+
+// ---------------------------------------------------------------------
+//  uoms — the ONE list of units anything may be counted, weighed,
+//  measured or billed in.
+// ---------------------------------------------------------------------
+
+Table uoms {
+  id                       uuid [pk]
+
+  code                     text [not null, unique, note: '''
+    DERIVED from the name, never typed: 'Nos' -> uom-nos, 'Square Feet' -> uom-square-feet.
+    A slug rather than a uuid because it is what a person reads in a CSV, a log or a URL.
+
+    FROZEN at creation. A rename does NOT regenerate it — rows elsewhere point at this unit
+    and a code that followed an edit would move under them. So uom-numbers can legitimately
+    end up named 'Nos': the code is a snapshot of the name it was CREATED with.
+
+    Collisions are refused, not suffixed: 'Nos.' and 'Nos' both slug to uom-nos, and the
+    second is a 409. uom-nos-2 beside uom-nos is a pair nobody can tell apart later.''']
+
+  name                     text [not null, note: "What a human picks in a dropdown ('Nos', 'Reel'). Unique case-INsensitively."]
+
+  symbol                   text [not null, unique, note: '''
+    What is printed next to a quantity ('nos', 'kg', 'm').
+    Compared EXACTLY as typed: unit symbols are case-sensitive — m is a metre where M is the
+    mega prefix — so the case-folding used for names would here merge two different units.''']
+
+  category                 uom_category [not null, note: '''
+    NEVER changes once created. A quantity already recorded against this unit was a count, or
+    was a weight; re-filing the unit would silently re-file every one of them.''']
+
+  description              text [note: "The picker's help line. Null when nobody wrote one."]
+  status                   uom_status [not null, default: 'active']
+
+  created_by_membership_id uuid [ref: > memberships.id, note: 'Platform staff who added it. Null for seeded rows; set null on delete.']
+  created_at               timestamptz [not null, default: `now()`]
+  updated_at               timestamptz [not null, default: `now()`]
+
+  indexes {
+    code                          [unique, name: 'uq_uoms_code']
+    `lower(name)`                 [unique, name: 'uq_uoms_name_lower']
+    symbol                        [unique, name: 'uq_uoms_symbol']
+    (status, category)            [name: 'idx_uoms_status_category']
+  }
+
+  Note: '''
+    Platform-wide: NO org_id. Nothing is ever deleted — the unit printed on last March's
+    invoice has to keep resolving, so retirement is status = disabled.
+
+    CHECK uoms_code_chk     code ~ '^uom-[a-z0-9]+(-[a-z0-9]+)*$' and bounded
+    CHECK uoms_name_chk     1..N chars, trimmed
+    CHECK uoms_symbol_chk   1..N chars, trimmed
+
+    Supersedes the unit_of_measure pgEnum (pcs, panel) and the loose text on
+    order_items.unit / inward_lines.unit. Those are NOT repointed yet — that is a data
+    migration per table, planned in steps (quotes, then checkout, then receiving).'''
+}
+
+
+// ---------------------------------------------------------------------
+//  packagings — what something ARRIVES IN. A sibling list, not a unit.
+// ---------------------------------------------------------------------
+
+Table packagings {
+  id                       uuid [pk]
+  code                     text [not null, unique, note: "Derived and frozen like a unit's: 'Reel' -> pkg-reel."]
+  name                     text [not null, note: 'Unique case-insensitively.']
+  symbol                   text [not null, note: 'Unique case-INsensitively — unlike a unit symbol, a packaging symbol carries no SI case meaning.']
+  description              text
+  status                   packaging_status [not null, default: 'active']
+  created_by_membership_id uuid [ref: > memberships.id]
+  created_at               timestamptz [not null, default: `now()`]
+  updated_at               timestamptz [not null, default: `now()`]
+
+  indexes {
+    code            [unique, name: 'uq_packagings_code']
+    `lower(name)`   [unique, name: 'uq_packagings_name_lower']
+    `lower(symbol)` [unique, name: 'uq_packagings_symbol_lower']
+    status          [name: 'idx_packagings_status']
+  }
+
+  Note: '''
+    Separate from uoms because they answer different questions: a UNIT answers "how much?",
+    a PACKAGING answers "in what?". A reel is not a quantity.
+    Seeded: Bag, Box, Reel, Strip, Tray, Tube.'''
+}
+
+
+// ---------------------------------------------------------------------
+//  catalogue_requests — an org asking for an entry the lists lack.
+//  ONE table for both kinds: every rule is the same for both.
+// ---------------------------------------------------------------------
+
+Table catalogue_requests {
+  id                          uuid [pk]
+  kind                        catalogue_kind [not null]
+
+  org_id                      uuid [not null, ref: > organizations.id]
+  requested_by_membership_id  uuid [ref: > memberships.id]
+
+  name                        text [not null]
+  symbol                      text [not null]
+  category                    uom_category [note: 'What a requested UNIT measures. NULL for a packaging, which measures nothing.']
+  reason                      text [note: "The requester's case for it."]
+
+  status                      catalogue_request_status [not null, default: 'pending']
+  reviewed_by_membership_id   uuid [ref: > memberships.id]
+  reviewed_at                 timestamptz
+  reject_reason               text
+
+  // Approval CREATES the entry and the request then names it. Restrict on delete: a decided
+  // request must keep pointing at what it produced.
+  uom_id                      uuid [ref: > uoms.id]
+  packaging_id                uuid [ref: > packagings.id]
+
+  created_at                  timestamptz [not null, default: `now()`]
+  updated_at                  timestamptz [not null, default: `now()`]
+
+  indexes {
+    (kind, `lower(name)`)          [unique, name: 'uq_catalogue_requests_pending_name', note: 'WHERE status = pending']
+    (org_id, created_at)           [name: 'idx_catalogue_requests_org_created']
+    (status, kind, created_at)     [name: 'idx_catalogue_requests_status_kind']
+  }
+
+  Note: '''
+    The partial unique index is the anti-duplicate rule: two orgs asking for the same name get
+    pointed at the one pending request rather than queuing a second. Scoped by KIND, since a
+    unit and a packaging may legitimately share a name ('Panel' counts boards; a panel could
+    also be a form). DECIDED requests fall out of the index, so a rejected name can be asked
+    for again.
+
+    CHECK catalogue_requests_category_chk
+      kind = uom  -> category NOT NULL
+      kind = pkg  -> category NULL
+
+    CHECK catalogue_requests_decision_chk — the decision fields travel with the status, so no
+    writer can leave a request half-decided and an approved UNIT request can never point at a
+    packaging:
+      pending   -> reviewed_at, uom_id, packaging_id, reject_reason ALL null
+      approved  -> reviewed_at set, reject_reason null, and exactly the matching list's id set
+      rejected  -> reviewed_at set, reject_reason set, both ids null'''
+}
+
+
+// ---------------------------------------------------------------------
+//  Who points at the lists TODAY (the honest picture)
+// ---------------------------------------------------------------------
+
+Table containers {
+  id               uuid [pk]
+  capacity_uom_id  uuid [ref: > uoms.id, note: 'The movable carrier inside a bin, and its capacity unit.']
+  Note: 'Stub. One of only two real FKs to uoms right now.'
+}
+
+// NOT YET REPOINTED — still loose text / the old enum:
+//   inward_lines.unit   USER-DEFINED (unit_of_measure pgEnum: pcs, panel)
+//   order_items.unit    text
+//
+// So the master is built and seeded (19 units, 6 packagings) but barely wired in. The "Nos"
+// printed on a GRN label today comes from inward_lines.unit, NOT from uom-numbers.
