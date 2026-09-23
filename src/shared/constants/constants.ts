@@ -1096,8 +1096,14 @@ export type PackagingStatus = (typeof PACKAGING_STATUSES)[number];
 export const PACKAGING_CODE_PREFIX = 'pkg-';
 export const PACKAGING_CODE_SLUG_MAX_LENGTH = 48;
 
-/** Bounds shared by the request schemas and the table's CHECK constraints. */
+/**
+ * Bounds shared by the request schemas and the table's CHECK constraints. The symbol is the name
+ * lower-cased, so it is bounded the same way rather than by the tighter unit-symbol rule: a UOM
+ * symbol is an abbreviation printed beside a number (`kg`), while a packaging's is the form's own
+ * name in a line of text ("on 2 reels").
+ */
 export const PACKAGING_NAME_MAX_LENGTH = 60;
+export const PACKAGING_SYMBOL_MAX_LENGTH = 60;
 export const PACKAGING_DESCRIPTION_MAX_LENGTH = 500;
 
 /**

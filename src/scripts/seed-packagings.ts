@@ -1,7 +1,10 @@
 import pg from 'pg';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import { packagingCodeOf } from '../features/packaging/packaging.code.js';
+import {
+  packagingCodeOf,
+  packagingSymbolOf,
+} from '../features/packaging/packaging.code.js';
 
 /**
  * CLI: load the platform's packaging list into `packagings`.
@@ -70,12 +73,13 @@ const PACKAGINGS: readonly SeedPackaging[] = [
 ];
 
 const UPSERT_SQL = `
-  INSERT INTO packagings (code, name, description, status)
-  SELECT s.code, s.name, s.description, 'active'::packaging_status
-  FROM unnest($1::text[], $2::text[], $3::text[])
-    AS s(code, name, description)
+  INSERT INTO packagings (code, name, symbol, description, status)
+  SELECT s.code, s.name, s.symbol, s.description, 'active'::packaging_status
+  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
+    AS s(code, name, symbol, description)
   ON CONFLICT (code) DO UPDATE SET
     name        = EXCLUDED.name,
+    symbol      = EXCLUDED.symbol,
     description = EXCLUDED.description,
     status      = EXCLUDED.status,
     updated_at  = now()
@@ -115,6 +119,7 @@ async function main(): Promise<void> {
     await client.query(UPSERT_SQL, [
       codes,
       PACKAGINGS.map((p) => p.name),
+      PACKAGINGS.map((p) => packagingSymbolOf(p.name)),
       PACKAGINGS.map((p) => p.description),
     ]);
 

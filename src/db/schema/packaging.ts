@@ -13,6 +13,7 @@ import {
   PACKAGING_CODE_PREFIX,
   PACKAGING_CODE_SLUG_MAX_LENGTH,
   PACKAGING_NAME_MAX_LENGTH,
+  PACKAGING_SYMBOL_MAX_LENGTH,
 } from '../../shared/constants/constants.js';
 import { packagingStatus } from './enums.js';
 import { memberships } from './identity.js';
@@ -54,6 +55,13 @@ export const packagings = pgTable(
 
     // What a human picks it by in a dropdown ('Reel', 'Anti-static Bag').
     name: text('name').notNull(),
+    /**
+     * What is printed where the form is named in running text — "10000 pcs on 2 reels". Derived as
+     * the name lower-cased (`packagingSymbolOf`), which is why it is not the UOM's case-sensitive
+     * abbreviation: there is no `kg`-versus-`KG` distinction to preserve in a word, and nothing
+     * references this value, so the platform may correct it without moving anything.
+     */
+    symbol: text('symbol').notNull(),
 
     // The picker's help line — what this form actually is. Null when nobody wrote one.
     description: text('description'),
@@ -79,6 +87,9 @@ export const packagings = pgTable(
      * in the line.
      */
     uniqueIndex('uq_packagings_name_lower').on(sql`lower(${t.name})`),
+    // And one symbol, for the same reason: two rows both printing 'box' make "2 box" ambiguous.
+    // Case-insensitive, unlike a UOM symbol — these are words, and 'Box' and 'box' are one word.
+    uniqueIndex('uq_packagings_symbol_lower').on(sql`lower(${t.symbol})`),
     /**
      * The generated code's shape, enforced in the database because it is the value other rows will
      * name: the `pkg-` prefix, then lower-case alphanumeric words separated by single hyphens.
@@ -92,6 +103,10 @@ export const packagings = pgTable(
     check(
       'packagings_name_chk',
       sql`char_length(${t.name}) BETWEEN 1 AND ${sql.raw(String(PACKAGING_NAME_MAX_LENGTH))} AND ${t.name} = btrim(${t.name})`,
+    ),
+    check(
+      'packagings_symbol_chk',
+      sql`char_length(${t.symbol}) BETWEEN 1 AND ${sql.raw(String(PACKAGING_SYMBOL_MAX_LENGTH))} AND ${t.symbol} = btrim(${t.symbol})`,
     ),
     // The picker: the live forms.
     index('idx_packagings_status').on(t.status),

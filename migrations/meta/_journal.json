@@ -785,6 +785,13 @@
       "when": 1790142116135,
       "tag": "0110_add-packaging-list",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1790142474203,
+      "tag": "0111_add-packaging-symbol",
+      "breakpoints": true
     }
   ]
 }

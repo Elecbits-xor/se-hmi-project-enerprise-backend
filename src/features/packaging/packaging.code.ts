@@ -29,6 +29,16 @@ export const packagingSlugOf = (name: string): string =>
     // table's code CHECK would reject.
     .replace(/-+$/, '');
 
+/**
+ * The symbol a packaging created under this name gets: the name, lower-cased. Unlike a UOM symbol
+ * — an abbreviation someone chooses (`kg`, `nos`) — a packaging's reads as a word in a sentence
+ * ("10000 pcs on 2 reels"), so there is nothing to invent and nothing to disagree about.
+ *
+ * Derived on create like the code, but NOT frozen with it: the platform can correct a symbol
+ * afterwards, because nothing stores it — it is printed, not referenced.
+ */
+export const packagingSymbolOf = (name: string): string => name.trim().toLowerCase();
+
 /** The code a packaging created under this name gets. */
 export const packagingCodeOf = (name: string): string =>
   `${PACKAGING_CODE_PREFIX}${packagingSlugOf(name)}`;
