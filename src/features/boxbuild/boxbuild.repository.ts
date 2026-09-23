@@ -26,7 +26,7 @@ export type BoxBuildProjectRow = typeof boxbuildProjects.$inferSelect;
 
 export type NewBoxBuildProject = Omit<
   typeof boxbuildProjects.$inferInsert,
-  'id' | 'phase' | 'requirementsSubmittedAt' | 'firmwareBoardIndexes'
+  'id' | 'phase' | 'requirementsSubmittedAt'
 >;
 
 export type BoxBuildSectionRow = typeof boxbuildSections.$inferSelect;

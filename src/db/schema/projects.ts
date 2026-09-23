@@ -316,11 +316,11 @@ export const boxbuildProjects = pgTable(
     // entirely by this row, with no attributes of its own, so a join table would be pure
     // ceremony — the same trade chat_messages.attachment_document_ids makes.
     //
-    // NOT NULL with an empty default: `[]` means "no board needs firmware", which is a real
-    // and valid answer for a product of passive boards. It differs from "not yet decided"
-    // only in ways `phase` already tells the UI, so a nullable column would buy a third
-    // state nobody can act on. Membership in 1..boards_count is a service rule — no CHECK
-    // can compare an array element against another column of the same row.
+    // Project creation writes 1..boards_count, so every board starts selected. An empty
+    // array is the answer the customer saved from the picker ("no board needs firmware").
+    // The column default stays empty only so a row inserted without the field is valid;
+    // it is not the application default. Membership in 1..boards_count is a service rule
+    // — no CHECK can compare an array element against another column of the same row.
     firmwareBoardIndexes: integer("firmware_board_indexes")
       .array()
       .notNull()

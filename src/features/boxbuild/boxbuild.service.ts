@@ -63,8 +63,8 @@ const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
       required.push({ section, boardIndex: null });
       continue;
     }
-    // The one opt-in section: a product may have three passive boards and one MCU, so
-    // firmware is owed for the selected boards only — never for all of them.
+    // The one section the customer can narrow. Creation selects every board; firmware
+    // is owed only for the boards still in that selection.
     const boards =
       section === 'firmware'
         ? project.firmwareBoardIndexes
@@ -204,6 +204,10 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
       createdByMembershipId: ctx.membershipId,
       projectName: input.projectName,
       boardsCount: input.boardsCount,
+      // Every board starts opted into firmware. The picker is how the customer
+      // removes boards that have no microcontroller; an empty selection is that
+      // choice, not the starting state.
+      firmwareBoardIndexes: Array.from({ length: input.boardsCount }, (_, i) => i + 1),
       totalUnits: input.totalUnits,
       description: input.description,
       industry: input.industry,

@@ -9,11 +9,12 @@ import {
 /**
  * Firmware Programming — what is flashed onto one board, and how it is verified.
  *
- * PER BOARD, AND OPT-IN: this is the one section that is not filled for every board. A
- * product can carry one MCU board and three passive or interface boards, so the customer
- * first names the boards that get firmware (PUT …/firmware-boards) and then fills one of
- * these per named board. Saving this for a board outside that selection is a 409, and
- * submission does not ask for it — see boxbuild.service.ts.
+ * PER BOARD, AND OPT-IN: this is the one section the customer can narrow. A project
+ * starts with every board selected. A product can carry one MCU board and three passive
+ * or interface boards, so the customer drops the boards that do not get firmware
+ * (PUT …/firmware-boards) and then fills one of these per board still selected. Saving
+ * this for a board outside that selection is a 409, and submission does not ask for it
+ * — see boxbuild.service.ts.
  */
 
 const filesSchema = z.strictObject({

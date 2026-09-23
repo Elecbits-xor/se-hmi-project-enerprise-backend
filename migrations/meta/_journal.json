@@ -834,6 +834,13 @@
       "when": 1790148567203,
       "tag": "0117_remove-iqc-defect-reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1790148568203,
+      "tag": "0118_backfill-boxbuild-firmware-board-indexes",
+      "breakpoints": true
     }
   ]
 }

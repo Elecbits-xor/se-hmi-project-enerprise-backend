@@ -109,9 +109,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     description:
       'Creates a new box build project with production details. `boardsCount` (1-' +
       `${MAX_BOX_BUILD_BOARDS}) is fixed here and decides how many times each per-board ` +
-      'section must be filled — except `firmware`, which is owed only for the boards ' +
-      'later opted in. `ndaRequired` is not asked here; it is the checkbox on ' +
-      'submit-requirements and defaults to false until then.',
+      'section must be filled. `firmware` starts selected for every board and is owed ' +
+      'only for the boards left in that selection. `ndaRequired` is not asked here; it ' +
+      'is the checkbox on submit-requirements and defaults to false until then.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object(orgParam),
