@@ -4,6 +4,7 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createNcrRepository } from '../ncr/ncr.repository.js';
 import { createCapaRepository } from './capa.repository.js';
 import { createCapaService } from './capa.service.js';
+import type { ListCapasQuery, ListEligibleNcrsQuery } from './capa.schema.js';
 
 /**
  * Composition root: instantiates request-scoped CAPA service with injected repositories.
@@ -17,7 +18,7 @@ const service = (req: Request) =>
 const context = (req: Request): { orgId: string; userName: string } => {
   if (!req.membership) throw createError(403, 'No organization membership');
   const userName =
-    (req.auth as any)?.email?.split('@')[0] || req.membership.role || 'Quality Engineer';
+    req.auth?.email?.split('@')[0] || req.membership.role || 'Quality Engineer';
   return { orgId: req.membership.orgId, userName };
 };
 
@@ -36,7 +37,16 @@ const uuidParam = (req: Request, name: string): string => {
 export const capaController = {
   listCapas: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
-    const result = await service(req).listCapas(orgId, req.query as any);
+    // validateQuery stashes the coerced, defaulted value here; `req.query` is the raw strings.
+    const query: ListCapasQuery = res.locals.query;
+    const result = await service(req).listCapas(orgId, query);
+    res.json(result);
+  },
+
+  listEligibleNcrs: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const query: ListEligibleNcrsQuery = res.locals.query;
+    const result = await service(req).listEligibleNcrs(orgId, query);
     res.json(result);
   },
 

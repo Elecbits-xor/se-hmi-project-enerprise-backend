@@ -6,7 +6,7 @@ import {
   toInwardList,
 } from './inward.dto.js';
 import { inwardConflictOf } from './inward.repository.js';
-import type { InwardRepository } from './inward.repository.js';
+import type { GateDocumentWrite, InwardRepository } from './inward.repository.js';
 import type {
   AddInwardLineInput,
   CreateInwardDiscrepancyInput,
@@ -214,14 +214,15 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     });
   };
 
-  /** One receipt with its lines and discrepancies. A cross-org id is a 404: the endpoint must not confirm that a
-   *  row it will not return exists. */
+  /** One receipt with its lines, discrepancies and gate paperwork. A cross-org id is a 404: the
+   *  endpoint must not confirm that a row it will not return exists. */
   const get = async (orgId: string, id: string): Promise<Inward> => {
     let row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Inward not found', { code: 'INWARD_NOT_FOUND' });
-    const [lines, discrepancies] = await Promise.all([
+    const [lines, discrepancies, papers] = await Promise.all([
       repo.findLines(orgId, id),
       repo.findDiscrepancies(orgId, id),
+      repo.findDocuments(orgId, id),
     ]);
 
     // If receipt was flagged as document mismatched, but has no open doc_mismatch discrepancies,
@@ -236,15 +237,18 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       }
     }
 
-    return toInward(row, lines, discrepancies);
+    return toInward(row, lines, discrepancies, papers);
   };
 
   /**
    * A receipt whose lines may still be changed, or an error saying why not.
    *
-   * `completed` means a GRN has been cut from these lines and `cancelled` means the receipt was
-   * voided; editing either would change the basis of a document already issued, so both are 409
-   * rather than 404 — the row exists, the action does not apply to it.
+   * `completed` means every line is on a document and `cancelled` means the receipt was voided;
+   * editing either would change the basis of something already issued, so both are 409 rather
+   * than 404 — the row exists, the action does not apply to it.
+   *
+   * Freezing is NOT decided here. An issued document freezes the lines IT cites, which is a
+   * question about one line rather than the whole receipt — see `updateLine`.
    */
   const editableInward = async (orgId: string, id: string) => {
     const row = await repo.findById(orgId, id);
@@ -253,23 +257,6 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       throw createError(409, `Cannot change the lines of a ${row.status} inward`, {
         code: 'INWARD_NOT_EDITABLE',
       });
-    }
-
-    /**
-     * An ISSUED document freezes the lines it was cut from.
-     *
-     * Those lines are its basis: the labels quote them and the stock came from them, so changing one
-     * afterwards would leave the receipt, the document and inventory disagreeing with no record of
-     * which is right. A draft does not freeze anything — that is the state where cartons are opened
-     * and counts corrected — and cancelling a document releases the lines again.
-     */
-    const live = await repo.findLiveGrn(orgId, id);
-    if (live?.status === 'issued') {
-      throw createError(
-        409,
-        `${live.grnNumber} has been issued from these lines. Cancel it to change them.`,
-        { code: 'INWARD_LINES_FROZEN', details: live },
-      );
     }
 
     return row;
@@ -323,6 +310,23 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     const current = await repo.findLine(orgId, id, lineId);
     if (!current)
       throw createError(404, 'Inward line not found', { code: 'LINE_NOT_FOUND' });
+
+    /*
+     * An ISSUED document freezes the lines it was cut from — THIS line, not the whole receipt.
+     *
+     * Such a line is that document's basis: the labels quote it and the stock came from it, so
+     * changing it afterwards would leave the receipt, the document and inventory disagreeing with
+     * no record of which is right. A draft freezes nothing — that is the state where cartons are
+     * opened and counts corrected — and cancelling a document releases its lines again.
+     */
+    const issued = await repo.findIssuedGrnForLine(orgId, lineId);
+    if (issued) {
+      throw createError(
+        409,
+        `${issued.grnNumber} has been issued from this line. Cancel it to change the line.`,
+        { code: 'INWARD_LINES_FROZEN', details: issued },
+      );
+    }
 
     // `undefined` means "not in the body"; `null` means "clear it". Only keys actually sent are
     // merged, so an absent key keeps the stored value.
@@ -378,16 +382,59 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     data: GateEntryInput,
     membershipId?: string,
   ): Promise<Inward> => {
-    const updated = await repo.gateEntry(orgId, id, {
-      // Server time by default: a client clock can be minutes out, and this timestamp is evidence.
-      arrivedAt: data.arrivedAt ? new Date(data.arrivedAt) : new Date(),
-      vehicleNumber: data.vehicleNumber.trim().toUpperCase(),
-      ...(data.receivedCartonCount === undefined
-        ? {}
-        : { receivedCartonCount: data.receivedCartonCount }),
-      documentMatched: data.documentMatched ?? true,
-      ...(data.remarks === undefined ? {} : { remarks: data.remarks }),
-    });
+    /*
+     * The desired set of papers, assembled here rather than in the repository because which rows
+     * SHOULD exist is a rule about the gate, not about storage. The invoice is always present —
+     * the schema requires its id — while the other two appear only when the gate has something to
+     * say about them: an untouched challan means no challan row, and an unticked PO means the gate
+     * has not compared it to ours, which is different from having compared it and found it wrong.
+     */
+    const papers: GateDocumentWrite[] = [
+      {
+        kind: 'invoice',
+        documentId: data.invoiceDocumentId,
+        verified: data.invoiceVerified,
+      },
+    ];
+    // Either half is reason enough for a row: a scan with nobody's assertion on it yet, or an
+    // assertion about a challan that went back out with the driver. Only the absence of both
+    // means the gate had nothing to say about it.
+    if (data.deliveryChallanDocumentId || data.deliveryChallanVerified) {
+      papers.push({
+        kind: 'delivery_challan',
+        documentId: data.deliveryChallanDocumentId ?? null,
+        verified: data.deliveryChallanVerified,
+      });
+    }
+    if (data.purchaseOrderVerified) {
+      // No file by construction: ours is already on the platform, so the row IS the assertion.
+      papers.push({ kind: 'purchase_order', documentId: null, verified: true });
+    }
+
+    const updated = await repo.gateEntry(
+      orgId,
+      id,
+      {
+        // Server time by default: a client clock can be minutes out, and this timestamp is
+        // evidence.
+        arrivedAt: data.arrivedAt ? new Date(data.arrivedAt) : new Date(),
+        // Sent only when the gate noted one, so a courier drop does not overwrite a plate
+        // recorded on an earlier save with an empty string.
+        ...(data.vehicleNumber === undefined
+          ? {}
+          : { vehicleNumber: data.vehicleNumber }),
+        ...(data.challanNumber === undefined
+          ? {}
+          : { challanNumber: data.challanNumber }),
+        ...(data.receivedCartonCount === undefined
+          ? {}
+          : { receivedCartonCount: data.receivedCartonCount }),
+        documentMatched: data.documentMatched ?? true,
+        ...(data.remarks === undefined ? {} : { remarks: data.remarks }),
+      },
+      papers,
+      membershipId,
+    );
 
     if (updated) {
       if (data.documentMatched === false && data.documentMismatchReason) {
@@ -399,30 +446,14 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
         });
       }
 
-      const [lines, discrepancies] = await Promise.all([
+      const [lines, discrepancies, storedPapers] = await Promise.all([
         repo.findLines(orgId, id),
         repo.findDiscrepancies(orgId, id),
+        repo.findDocuments(orgId, id),
       ]);
-      return toInward(updated, lines, discrepancies);
+      return toInward(updated, lines, discrepancies, storedPapers);
     }
     throw await transitionError(orgId, id, 'expected or in_progress');
-  };
-
-  /** Advance to `verified`, from `in_progress` only. */
-  const verify = async (
-    orgId: string,
-    id: string,
-    membershipId: string,
-  ): Promise<Inward> => {
-    const updated = await repo.verify(orgId, id, membershipId);
-    if (updated) {
-      const [lines, discrepancies] = await Promise.all([
-        repo.findLines(orgId, id),
-        repo.findDiscrepancies(orgId, id),
-      ]);
-      return toInward(updated, lines, discrepancies);
-    }
-    throw await transitionError(orgId, id, 'in_progress');
   };
 
   /**
@@ -515,6 +546,11 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       if (!hasOpenDocMismatch && inward.documentMatched === false) {
         await repo.setDocumentMatched(ctx.orgId, inwardId, true);
       }
+
+      // Closing the last note can be what completes the receipt, so the status is re-derived
+      // here as well as on the receiving side. Without it a fully counted receipt would sit at
+      // "In Progress" forever because nothing touched it after the note was resolved.
+      await repo.refreshReceivingStatus(ctx.orgId, inwardId);
     }
 
     return toInwardDiscrepancy(updated!);
@@ -537,7 +573,6 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     addLine,
     updateLine,
     gateEntry,
-    verify,
     addDiscrepancy,
     listDiscrepancies,
     updateDiscrepancy,

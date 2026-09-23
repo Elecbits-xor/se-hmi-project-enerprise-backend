@@ -457,14 +457,6 @@
       "description": "Log a consignment arriving at the gate."
     },
     {
-      "id": "perm_customer_inward_verify",
-      "key": "inward:verify",
-      "resource": "inward",
-      "action": "verify",
-      "portalType": "customer",
-      "description": "Complete incoming inspection on a consignment."
-    },
-    {
       "id": "perm_customer_inward_discrepancy_view",
       "key": "inward-discrepancy:view",
       "resource": "inward-discrepancy",
@@ -1391,38 +1383,6 @@
       "action": "publish",
       "portalType": "customer",
       "description": "Publish IQC checklists."
-    },
-    {
-      "id": "perm_customer_iqc_failure_reason_view",
-      "key": "iqc-failure-reason:view",
-      "resource": "iqc-failure-reason",
-      "action": "view",
-      "portalType": "customer",
-      "description": "View IQC failure reasons."
-    },
-    {
-      "id": "perm_customer_iqc_failure_reason_create",
-      "key": "iqc-failure-reason:create",
-      "resource": "iqc-failure-reason",
-      "action": "create",
-      "portalType": "customer",
-      "description": "Create IQC failure reasons."
-    },
-    {
-      "id": "perm_customer_iqc_failure_reason_update",
-      "key": "iqc-failure-reason:update",
-      "resource": "iqc-failure-reason",
-      "action": "update",
-      "portalType": "customer",
-      "description": "Edit IQC failure reasons."
-    },
-    {
-      "id": "perm_customer_iqc_failure_reason_delete",
-      "key": "iqc-failure-reason:delete",
-      "resource": "iqc-failure-reason",
-      "action": "delete",
-      "portalType": "customer",
-      "description": "Delete IQC failure reasons."
     },
     {
       "id": "perm_customer_iqc_audit_log_view",
@@ -2584,7 +2544,7 @@
       "name": "Quality Control (IQC)",
       "portalType": "customer",
       "orgId": null,
-      "description": "Incoming quality control: settings, sampling plans, checklists, failure reasons and inspection tasks."
+      "description": "Incoming quality control: settings, sampling plans, checklists and inspection tasks."
     },
     {
       "id": "grp_customer_iqc_setting",
@@ -2609,14 +2569,6 @@
       "portalType": "customer",
       "orgId": null,
       "description": "View, create, edit, delete and publish IQC checklists."
-    },
-    {
-      "id": "grp_customer_iqc_failure_reason",
-      "key": "customer-iqc-failure-reason",
-      "name": "Failure Reasons",
-      "portalType": "customer",
-      "orgId": null,
-      "description": "View, create, edit and delete IQC failure reasons."
     },
     {
       "id": "grp_customer_iqc_audit_log",
@@ -2991,10 +2943,6 @@
     {
       "parentGroupId": "grp_customer_iqc",
       "childGroupId": "grp_customer_iqc_checklist"
-    },
-    {
-      "parentGroupId": "grp_customer_iqc",
-      "childGroupId": "grp_customer_iqc_failure_reason"
     },
     {
       "parentGroupId": "grp_customer_iqc",
@@ -4303,38 +4251,6 @@
       "permissionId": "perm_customer_iqc_checklist_publish"
     },
     {
-      "groupId": "grp_customer_iqc_failure_reason",
-      "permissionId": "perm_customer_iqc_failure_reason_view"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_iqc_failure_reason_view"
-    },
-    {
-      "groupId": "grp_customer_iqc_failure_reason",
-      "permissionId": "perm_customer_iqc_failure_reason_create"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_iqc_failure_reason_create"
-    },
-    {
-      "groupId": "grp_customer_iqc_failure_reason",
-      "permissionId": "perm_customer_iqc_failure_reason_update"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_iqc_failure_reason_update"
-    },
-    {
-      "groupId": "grp_customer_iqc_failure_reason",
-      "permissionId": "perm_customer_iqc_failure_reason_delete"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_iqc_failure_reason_delete"
-    },
-    {
       "groupId": "grp_customer_iqc_audit_log",
       "permissionId": "perm_customer_iqc_audit_log_view"
     },
@@ -5279,18 +5195,6 @@
     {
       "permissionId": "perm_customer_iqc_checklist_publish",
       "dependsOnPermissionId": "perm_customer_iqc_checklist_view"
-    },
-    {
-      "permissionId": "perm_customer_iqc_failure_reason_create",
-      "dependsOnPermissionId": "perm_customer_iqc_failure_reason_view"
-    },
-    {
-      "permissionId": "perm_customer_iqc_failure_reason_update",
-      "dependsOnPermissionId": "perm_customer_iqc_failure_reason_view"
-    },
-    {
-      "permissionId": "perm_customer_iqc_failure_reason_delete",
-      "dependsOnPermissionId": "perm_customer_iqc_failure_reason_view"
     },
     {
       "permissionId": "perm_customer_iqc_task_create",

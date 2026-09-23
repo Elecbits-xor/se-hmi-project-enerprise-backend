@@ -8,6 +8,7 @@ import { ncrController } from './ncr.controller.js';
 import {
   approveDispositionSchema,
   createNcrSchema,
+  listEligibleIqcTasksQuerySchema,
   listNcrsQuerySchema,
   updateNcrSchema,
 } from './ncr.schema.js';
@@ -17,7 +18,8 @@ import {
  *
  *   GET    /                      list and filter NCRs (status, materialKind, severity, iqcTaskId, search)
  *   GET    /summary               aggregated KPI counters across statuses and severities
- *   POST   /                      raise manual floor NCR (e.g. SMT line defect)
+ *   GET    /eligible-iqc-tasks    failed inspections with no active NCR — the raise-NCR picker
+ *   POST   /                      raise an NCR against a failed IQC inspection
  *   POST   /from-iqc/:iqcTaskId   1-click create prefilled NCR from defective IQC inspection task
  *   GET    /:id                   single NCR with disposition details
  *   PATCH  /:id                   update deficiency, severity, due date, or bump revision
@@ -40,6 +42,13 @@ ncrRoutes.get(
   '/summary',
   checkPermission(PERMISSIONS.NCR_SUMMARY.VIEW),
   ncrController.getNcrSummary,
+);
+// Registered ahead of `/:id` so the literal path is not swallowed by the UUID route.
+ncrRoutes.get(
+  '/eligible-iqc-tasks',
+  checkPermission(PERMISSIONS.NCR.CREATE),
+  validateQuery(listEligibleIqcTasksQuerySchema),
+  ncrController.listEligibleIqcTasks,
 );
 ncrRoutes.post(
   '/',

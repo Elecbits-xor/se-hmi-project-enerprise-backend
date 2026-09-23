@@ -5,8 +5,12 @@ export type CapaStatus = (typeof CAPA_STATUSES)[number];
 
 // --- Request Schemas --------------------------------------------------------
 
+/**
+ * A CAPA is the follow-up to a non-conformance, so the NCR it answers is mandatory: a corrective
+ * action with nothing to correct has no defect history behind it and no way to show the fix worked.
+ */
 export const createCapaSchema = z.object({
-  ncrId: z.string().uuid('Valid NCR UUID is required').optional().nullable(),
+  ncrId: z.string().uuid('Pick the NCR this CAPA answers'),
   title: z.string().min(1, 'Title is required'),
   description: z.string().min(1, 'Triggering issue description is required'),
   rootCause: z.string().nullish(),
@@ -35,10 +39,17 @@ export const listCapasQuerySchema = z.object({
   status: z.enum(CAPA_STATUSES).optional(),
   ncrId: z.string().uuid().optional(),
   search: z.string().optional(),
+  sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
 export type ListCapasQuery = z.infer<typeof listCapasQuerySchema>;
+
+export const listEligibleNcrsQuerySchema = z.object({
+  search: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type ListEligibleNcrsQuery = z.infer<typeof listEligibleNcrsQuerySchema>;
 
 // --- Response Schemas -------------------------------------------------------
 
@@ -73,3 +84,34 @@ export const capaListResponseSchema = z
   })
   .openapi('CapaListResponse');
 export type CapaListResponse = z.infer<typeof capaListResponseSchema>;
+
+/**
+ * One row of the "which NCR is this CAPA for?" picker.
+ *
+ * `capaCount` is carried rather than used to filter the list: a second CAPA on the same NCR is
+ * legitimate (a different root cause surfacing later), so the picker warns instead of hiding.
+ */
+export const eligibleNcrResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    ncrNumber: z.string(),
+    materialKind: z.string(),
+    mpn: z.string().nullable(),
+    vendorName: z.string().nullable(),
+    severity: z.string(),
+    status: z.string(),
+    description: z.string(),
+    dueDate: z.string().nullable(),
+    createdAt: z.string(),
+    capaCount: z.number().int(),
+  })
+  .openapi('EligibleNcrResponse');
+export type EligibleNcrResponse = z.infer<typeof eligibleNcrResponseSchema>;
+
+export const eligibleNcrListResponseSchema = z
+  .object({
+    items: z.array(eligibleNcrResponseSchema),
+    total: z.number().int(),
+  })
+  .openapi('EligibleNcrListResponse');
+export type EligibleNcrListResponse = z.infer<typeof eligibleNcrListResponseSchema>;

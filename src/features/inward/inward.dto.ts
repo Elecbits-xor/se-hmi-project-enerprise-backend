@@ -3,10 +3,11 @@ import type {
   InwardLineRow,
   InwardRow,
 } from '../../db/schema/index.js';
-import type { InwardSummaryRow } from './inward.repository.js';
+import type { InwardDocumentJoinedRow, InwardSummaryRow } from './inward.repository.js';
 import type {
   Inward,
   InwardDiscrepancy,
+  InwardDocument,
   InwardLine,
   InwardList,
   InwardSummary,
@@ -67,10 +68,25 @@ export const toInwardDiscrepancy = (row: InwardDiscrepancyRow): InwardDiscrepanc
   updatedAt: row.updatedAt.toISOString(),
 });
 
+export const toInwardDocument = (row: InwardDocumentJoinedRow): InwardDocument => ({
+  id: row.id,
+  kind: row.kind,
+  documentId: row.documentId,
+  // Both come from the LEFT join, so both are null for the PO — and for a file whose
+  // `documents` row is gone, which the FK makes unreachable but the type still admits.
+  filename: row.filename,
+  location: row.location,
+  verifiedAt: row.verifiedAt?.toISOString() ?? null,
+  verifiedByMembershipId: row.verifiedByMembershipId,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
 export const toInward = (
   row: InwardRow,
   lines: (InwardLineRow & { materialCode?: string | null })[],
   discrepancies: InwardDiscrepancyRow[] = [],
+  documents: InwardDocumentJoinedRow[] = [],
 ): Inward => ({
   id: row.id,
   orgId: row.orgId,
@@ -100,6 +116,7 @@ export const toInward = (
   // sorted here, because ordering is a query concern and this file does no work but shape.
   lines: lines.map(toInwardLine),
   discrepancies: discrepancies.map(toInwardDiscrepancy),
+  documents: documents.map(toInwardDocument),
 });
 
 /**

@@ -149,20 +149,6 @@ export const inwardController = {
     res.json(inward);
   },
 
-  verify: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
-    const id = uuidParam(req, 'id');
-
-    const inward = await service(req).verify(orgId, id, membershipId);
-
-    req.log.info(
-      { orgId, inwardId: id, inwardNumber: inward.inwardNumber },
-      'inward verified',
-    );
-
-    res.json(inward);
-  },
-
   addDiscrepancy: async (req: Request, res: Response): Promise<void> => {
     const ctx = context(req);
     const data: CreateInwardDiscrepancyInput = req.body;

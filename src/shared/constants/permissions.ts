@@ -153,7 +153,6 @@ export const PERMISSIONS = {
     CREATE: 'inward:create',
     GATE_ENTRY: 'inward:gate-entry',
     UPDATE: 'inward:update',
-    VERIFY: 'inward:verify',
     VIEW: 'inward:view',
   },
   INWARD_DISCREPANCY: {
@@ -176,12 +175,6 @@ export const PERMISSIONS = {
     PUBLISH: 'iqc-checklist:publish',
     UPDATE: 'iqc-checklist:update',
     VIEW: 'iqc-checklist:view',
-  },
-  IQC_FAILURE_REASON: {
-    CREATE: 'iqc-failure-reason:create',
-    DELETE: 'iqc-failure-reason:delete',
-    UPDATE: 'iqc-failure-reason:update',
-    VIEW: 'iqc-failure-reason:view',
   },
   IQC_SETTING: {
     UPDATE: 'iqc-setting:update',

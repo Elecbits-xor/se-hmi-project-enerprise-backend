@@ -10,10 +10,8 @@ import {
   assignTaskSchema,
   createAqlPlanSchema,
   createChecklistSchema,
-  createFailureReasonSchema,
   generateTasksFromGrnSchema,
   listChecklistsQuerySchema,
-  listFailureReasonsQuerySchema,
   listIqcAuditLogsQuerySchema,
   listIqcTasksQuerySchema,
   rejectTaskSchema,
@@ -22,7 +20,6 @@ import {
   submitInspectionSchema,
   updateAqlPlanSchema,
   updateChecklistSchema,
-  updateFailureReasonSchema,
   updateIqcSettingsSchema,
   updateTaskSampleSchema,
 } from './iqc.schema.js';
@@ -122,36 +119,6 @@ iqcRoutes.post(
   '/checklists/:id/publish',
   checkPermission(PERMISSIONS.IQC_CHECKLIST.PUBLISH),
   iqcController.publishChecklist,
-);
-
-// --- Failure Reasons --------------------------------------------------------
-iqcRoutes.get(
-  '/failure-reasons',
-  checkPermission(PERMISSIONS.IQC_FAILURE_REASON.VIEW),
-  validateQuery(listFailureReasonsQuerySchema),
-  iqcController.listFailureReasons,
-);
-iqcRoutes.post(
-  '/failure-reasons',
-  checkPermission(PERMISSIONS.IQC_FAILURE_REASON.CREATE),
-  validateBody(createFailureReasonSchema),
-  iqcController.createFailureReason,
-);
-iqcRoutes.patch(
-  '/failure-reasons/:id',
-  checkPermission(PERMISSIONS.IQC_FAILURE_REASON.UPDATE),
-  validateBody(updateFailureReasonSchema),
-  iqcController.updateFailureReason,
-);
-iqcRoutes.patch(
-  '/failure-reasons/:id/toggle-active',
-  checkPermission(PERMISSIONS.IQC_FAILURE_REASON.UPDATE),
-  iqcController.toggleFailureReasonActive,
-);
-iqcRoutes.delete(
-  '/failure-reasons/:id',
-  checkPermission(PERMISSIONS.IQC_FAILURE_REASON.DELETE),
-  iqcController.deleteFailureReason,
 );
 
 // --- Audit Logs -------------------------------------------------------------

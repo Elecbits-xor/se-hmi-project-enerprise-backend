@@ -30,8 +30,16 @@ const refusalError = (refusal: GrnRefusal) => {
     case 'already_has_grn':
       return createError(
         409,
-        `This inward already has ${refusal.grnNumber} (${refusal.status}). Cancel it before creating another.`,
+        `${refusal.grnNumber} is still open against this receipt line. Add the carton to it, or cancel it, before creating another.`,
         { code: 'GRN_ALREADY_EXISTS', details: refusal },
+      );
+    case 'lines_already_received':
+      return createError(
+        409,
+        `Line${refusal.lineNos.length === 1 ? '' : 's'} ${refusal.lineNos.join(', ')} ${
+          refusal.lineNos.length === 1 ? 'is' : 'are'
+        } already counted on ${refusal.grnNumbers.join(', ')} under the same lot. Use a different lot number, or cancel that GRN.`,
+        { code: 'GRN_LINES_ALREADY_RECEIVED', details: refusal },
       );
   }
 };
@@ -78,6 +86,24 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       });
     }
 
+    /*
+     * An unresolved note blocks receiving, not just posting to stock.
+     *
+     * The check used to sit on `issue` alone, on the theory that a draft was the working document
+     * somebody built while a note was being chased. That stopped being true when GRNs began
+     * issuing themselves: the document would be created, the auto-issue would fail on this very
+     * rule, and the receipt was left holding a GRN nobody could finish. Refusing at the door says
+     * the same thing at the point the person can still act on it.
+     */
+    const openNotes = await inwardRepo.findOpenDiscrepancies(orgId, inwardId);
+    if (openNotes.length > 0) {
+      throw createError(
+        409,
+        `Resolve ${openNotes.join(', ')} on this receipt before creating a GRN.`,
+        { code: 'UNRESOLVED_DISCREPANCIES', details: { openDiscrepancies: openNotes } },
+      );
+    }
+
     let result;
     try {
       result = await repo.create(
@@ -87,8 +113,14 @@ export const createGrnService = (deps: GrnServiceDeps) => {
         data.lines.map((line) => ({
           inwardLineId: line.inwardLineId,
           lotNumber: line.lotNumber ?? null,
+          manufacturerLotNumber: line.manufacturerLotNumber ?? null,
+          manufacturerVerified: line.manufacturerVerified,
+          physicalConditionVerified: line.physicalConditionVerified,
+          lotInformationVerified: line.lotInformationVerified,
           packaging: line.packaging ?? null,
           receivedQty: line.receivedQty,
+          acceptedQty: line.acceptedQty ?? null,
+          rejectedQty: line.rejectedQty ?? null,
           shelfLifeApplicable: line.shelfLifeApplicable ?? false,
           shelfLifeDuration: line.shelfLifeDuration ?? null,
           shelfLifeUnit: line.shelfLifeUnit ?? null,
@@ -111,6 +143,13 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     }
 
     if ('reason' in result) throw refusalError(result);
+
+    /*
+     * The receipt moves off the gate the moment anything is counted, and to `completed` once the
+     * last line is on a document with no note outstanding. Derived from the rows rather than
+     * stepped, so it cannot disagree with them — see `refreshReceivingStatus`.
+     */
+    await inwardRepo.refreshReceivingStatus(orgId, inwardId);
 
     // Re-read through the join so the response carries the receipt's number and the part identity
     // that the insert's `returning()` cannot supply. `notStockedLineNos` is empty here by
@@ -244,6 +283,18 @@ export const createGrnService = (deps: GrnServiceDeps) => {
 
     const updated = await repo.updateLine(orgId, grnId, lineId, {
       ...(data.lotNumber === undefined ? {} : { lotNumber: data.lotNumber }),
+      ...(data.manufacturerLotNumber === undefined
+        ? {}
+        : { manufacturerLotNumber: data.manufacturerLotNumber }),
+      ...(data.manufacturerVerified === undefined
+        ? {}
+        : { manufacturerVerified: data.manufacturerVerified }),
+      ...(data.physicalConditionVerified === undefined
+        ? {}
+        : { physicalConditionVerified: data.physicalConditionVerified }),
+      ...(data.lotInformationVerified === undefined
+        ? {}
+        : { lotInformationVerified: data.lotInformationVerified }),
       ...(data.packaging === undefined ? {} : { packaging: data.packaging }),
       ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
       ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
@@ -281,8 +332,14 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     const result = await repo.addLine(orgId, grnId, {
       inwardLineId: data.inwardLineId,
       lotNumber: data.lotNumber ?? null,
+      manufacturerLotNumber: data.manufacturerLotNumber ?? null,
+      manufacturerVerified: data.manufacturerVerified,
+      physicalConditionVerified: data.physicalConditionVerified,
+      lotInformationVerified: data.lotInformationVerified,
       packaging: data.packaging ?? null,
       receivedQty: data.receivedQty,
+      acceptedQty: data.acceptedQty ?? null,
+      rejectedQty: data.rejectedQty ?? null,
       shelfLifeApplicable: data.shelfLifeApplicable ?? false,
       shelfLifeDuration: data.shelfLifeDuration ?? null,
       shelfLifeUnit: data.shelfLifeUnit ?? null,
@@ -293,10 +350,24 @@ export const createGrnService = (deps: GrnServiceDeps) => {
 
     if (!result) throw await notDraftError(orgId, grnId, 'added to');
     if ('reason' in result) {
+      // Each refusal is about the SAME field but calls for a different correction, so they stay
+      // separate: "already counted", "belongs to another line's document", and "not on this
+      // receipt" are three different mistakes.
+      if (result.reason === 'lines_already_received') throw refusalError(result);
+      if (result.reason === 'line_not_on_grn') {
+        throw createError(
+          409,
+          'This GRN documents a different receipt line. A GRN covers one line, so cut a separate document for this one.',
+          { code: 'GRN_LINE_MISMATCH' },
+        );
+      }
       throw createError(400, "That line is not on this GRN's inward", {
         code: 'GRN_LINE_NOT_ON_INWARD',
       });
     }
+
+    const document = await repo.findById(orgId, grnId);
+    if (document) await inwardRepo.refreshReceivingStatus(orgId, document.inwardId);
 
     return lineOf(orgId, grnId, result.id);
   };

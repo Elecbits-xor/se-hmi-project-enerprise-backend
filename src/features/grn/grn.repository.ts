@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
@@ -12,6 +13,8 @@ import {
   inventoryItems,
   inwardLines,
   inwards,
+  memberships,
+  users,
 } from '../../db/schema/index.js';
 import type {
   ComponentPackagingType,
@@ -33,6 +36,9 @@ import { recordEvent } from '../inventory/inventory.repository.js';
 export type GrnWithInward = GrnRow & {
   inwardNumber: string;
   vendorName: string | null;
+  // Who cut the document, resolved to a name for the receiving label's "Receiver" field. Null
+  // where the member has since been removed, or on a row no person authored.
+  createdByName: string | null;
 };
 
 /** A package row plus the identity read through its receipt line. */
@@ -58,6 +64,15 @@ export type NewGrnLine = {
   lotNumber: string | null;
   packaging?: ComponentPackagingType | null;
   receivedQty: number;
+  // The maker's own lot, where the package shows both. See the column comment on `grn_lines`.
+  manufacturerLotNumber?: string | null;
+  manufacturerVerified?: boolean;
+  physicalConditionVerified?: boolean;
+  lotInformationVerified?: boolean;
+  // The store's split at labelling time, when there is one. Null means nobody has looked yet,
+  // which is a different statement from a judged zero — see `updateGrnLineSchema`.
+  acceptedQty?: number | null;
+  rejectedQty?: number | null;
   shelfLifeApplicable?: boolean;
   shelfLifeDuration?: number | null;
   shelfLifeUnit?: string | null;
@@ -71,7 +86,78 @@ export type NewGrnLine = {
  */
 export type GrnRefusal =
   | { reason: 'lines_not_on_inward'; ids: string[] }
-  | { reason: 'already_has_grn'; grnNumber: string; status: GrnStatus };
+  | { reason: 'already_has_grn'; grnNumber: string; status: GrnStatus }
+  | { reason: 'lines_already_received'; lineNos: number[]; grnNumbers: string[] };
+
+/** A carton as the duplicate check sees it: which receipt line, and off which lot. */
+export type CartonKey = { inwardLineId: string; lotNumber: string | null };
+
+/**
+ * Which of these cartons have already been counted on a live GRN.
+ *
+ * Keyed on (line, LOT) rather than on the line alone. One receipt line legitimately arrives as
+ * several packages — 500 as two reels of 250, each with its own lot and expiry — and a printed
+ * label names exactly one of them, so a line is not the unit of counting. What must not happen is
+ * the SAME package counted twice, which is what a repeated lot on one line means.
+ *
+ * A carton with NO lot number is never treated as a duplicate: there is nothing to compare, and
+ * refusing the second unlabelled box would block a real delivery to guard against a misclick.
+ *
+ * A cancelled document does not count — cancelling is precisely what frees a receipt to be
+ * recorded again, and a line held by a voided GRN would be unreceivable forever.
+ *
+ * Takes the transaction, not the pool: the answer is only trustworthy inside the same locked
+ * transaction that goes on to insert, or two people counting the same carton at once both read
+ * "clear" and both write.
+ */
+const cartonsAlreadyReceived = async (
+  tx: DbClient,
+  orgId: string,
+  cartons: CartonKey[],
+): Promise<{ lineNos: number[]; grnNumbers: string[] }> => {
+  // Only lotted cartons can duplicate, so the unlotted ones are not worth a query.
+  const lotted = cartons.filter((carton) => carton.lotNumber);
+  if (lotted.length === 0) return { lineNos: [], grnNumbers: [] };
+
+  const rows = await tx.orm
+    .select({
+      lineNo: inwardLines.lineNo,
+      grnNumber: grns.grnNumber,
+      inwardLineId: grnLines.inwardLineId,
+      lotNumber: grnLines.lotNumber,
+    })
+    .from(grnLines)
+    .innerJoin(grns, eq(grns.id, grnLines.grnId))
+    .innerJoin(inwardLines, eq(inwardLines.id, grnLines.inwardLineId))
+    .where(
+      and(
+        eq(grnLines.orgId, orgId),
+        inArray(
+          grnLines.inwardLineId,
+          lotted.map((carton) => carton.inwardLineId),
+        ),
+        ne(grns.status, 'cancelled'),
+      ),
+    );
+
+  // Matched in code rather than as an N-way SQL OR: the list is a handful of cartons, and the
+  // pair comparison reads as the rule it is.
+  const wanted = new Set(
+    lotted.map((carton) => `${carton.inwardLineId}::${carton.lotNumber}`),
+  );
+  const clashes = rows.filter((row) =>
+    wanted.has(`${row.inwardLineId}::${row.lotNumber}`),
+  );
+
+  return {
+    lineNos: [...new Set(clashes.map((row) => row.lineNo))].sort((a, b) => a - b),
+    grnNumbers: [...new Set(clashes.map((row) => row.grnNumber))],
+  };
+};
+
+/** Aliased so the author join cannot collide with any other use of these tables. */
+const createdByMember = alias(memberships, 'grn_created_by_member');
+const createdByUser = alias(users, 'grn_created_by_user');
 
 const GRN_NUMBER_PAD = 6;
 
@@ -158,7 +244,7 @@ export const createGrnRepository = (db: DbClient) => ({
   /**
    * Create the receipt's GRN, or refuse with a reason. One transaction, receipt locked first.
    *
-   * ONE non-cancelled document per receipt. The lock is what makes that a rule rather than a hope:
+   * ONE open document per receipt LINE. The lock is what makes that a rule rather than a hope:
    * two clients pressing create at once would otherwise both find none and both insert.
    *
    * The cartons define the count, so each affected receipt line's `received_qty` is recomputed from
@@ -178,14 +264,31 @@ export const createGrnRepository = (db: DbClient) => ({
         .where(and(eq(inwards.id, inwardId), eq(inwards.orgId, orgId)))
         .for('update');
 
+      /*
+       * One OPEN document per receipt LINE.
+       *
+       * A GRN documents a single line, so a draft covering line 2 must not stop line 1 being
+       * counted — that is the whole point of scoping it per line rather than per receipt. What it
+       * does stop is a rival draft for the SAME line: the carton belongs on the one already open.
+       *
+       * Scoped to the line rather than the receipt for the reason the older rule failed: refusing
+       * any non-cancelled GRN on the inward made an issued one final for the whole delivery, so a
+       * line left short could never be received at all.
+       *
+       * Double-counting is still impossible either way: `cartonsAlreadyReceived` below refuses a
+       * (line, lot) pair already on a live GRN, whatever its status.
+       */
+      const requestedLineIds = [...new Set(lines.map((line) => line.inwardLineId))];
       const [live] = await tx.orm
-        .select({ grnNumber: grns.grnNumber, status: grns.status })
+        .selectDistinct({ grnNumber: grns.grnNumber, status: grns.status })
         .from(grns)
+        .innerJoin(grnLines, eq(grnLines.grnId, grns.id))
         .where(
           and(
             eq(grns.orgId, orgId),
             eq(grns.inwardId, inwardId),
-            ne(grns.status, 'cancelled'),
+            eq(grns.status, 'draft'),
+            inArray(grnLines.inwardLineId, requestedLineIds),
           ),
         )
         .limit(1);
@@ -218,6 +321,20 @@ export const createGrnRepository = (db: DbClient) => ({
       const missing = requestedIds.filter((id) => !known.has(id));
       if (missing.length) return { reason: 'lines_not_on_inward', ids: missing } as const;
 
+      // One carton per receipt line. Checked before the counter is touched, so a refusal does not
+      // burn a GRN number.
+      const received = await cartonsAlreadyReceived(
+        tx,
+        orgId,
+        lines.map((line) => ({
+          inwardLineId: line.inwardLineId,
+          lotNumber: line.lotNumber,
+        })),
+      );
+      if (received.lineNos.length > 0) {
+        return { reason: 'lines_already_received', ...received } as const;
+      }
+
       const grnNumber = await allocateGrnNumber(tx, orgId);
 
       const [grn] = await tx.orm
@@ -245,8 +362,14 @@ export const createGrnRepository = (db: DbClient) => ({
             inwardLineId: line.inwardLineId,
             lineNo: index + 1,
             lotNumber: line.lotNumber,
+            manufacturerLotNumber: line.manufacturerLotNumber ?? null,
+            manufacturerVerified: line.manufacturerVerified ?? false,
+            physicalConditionVerified: line.physicalConditionVerified ?? false,
+            lotInformationVerified: line.lotInformationVerified ?? false,
             packaging: line.packaging ?? null,
             receivedQty: line.receivedQty,
+            acceptedQty: line.acceptedQty ?? null,
+            rejectedQty: line.rejectedQty ?? null,
             shelfLifeApplicable: line.shelfLifeApplicable ?? false,
             shelfLifeDuration: line.shelfLifeDuration ?? null,
             shelfLifeUnit: line.shelfLifeUnit ?? null,
@@ -272,9 +395,14 @@ export const createGrnRepository = (db: DbClient) => ({
         ...getGrnColumns(),
         inwardNumber: inwards.inwardNumber,
         vendorName: inwards.vendorName,
+        createdByName: createdByUser.fullName,
       })
       .from(grns)
       .innerJoin(inwards, eq(inwards.id, grns.inwardId))
+      // Left, twice: the author is nullable and the membership is ON DELETE SET NULL, so an inner
+      // join would drop documents whose author has left the org.
+      .leftJoin(createdByMember, eq(createdByMember.id, grns.createdByMembershipId))
+      .leftJoin(createdByUser, eq(createdByUser.id, createdByMember.userId))
       .where(and(eq(grns.id, id), eq(grns.orgId, orgId)))
       .limit(1);
     return rows[0];
@@ -296,6 +424,10 @@ export const createGrnRepository = (db: DbClient) => ({
         inwardLineId: grnLines.inwardLineId,
         lineNo: grnLines.lineNo,
         lotNumber: grnLines.lotNumber,
+        manufacturerLotNumber: grnLines.manufacturerLotNumber,
+        manufacturerVerified: grnLines.manufacturerVerified,
+        physicalConditionVerified: grnLines.physicalConditionVerified,
+        lotInformationVerified: grnLines.lotInformationVerified,
         packaging: grnLines.packaging,
         receivedQty: grnLines.receivedQty,
         acceptedQty: grnLines.acceptedQty,
@@ -408,7 +540,13 @@ export const createGrnRepository = (db: DbClient) => ({
     orgId: string,
     grnId: string,
     values: NewGrnLine & { createdByMembershipId: string },
-  ): Promise<GrnLineRow | undefined | { reason: 'line_not_on_inward' }> =>
+  ): Promise<
+    | GrnLineRow
+    | undefined
+    | { reason: 'line_not_on_inward' }
+    | { reason: 'line_not_on_grn' }
+    | { reason: 'lines_already_received'; lineNos: number[]; grnNumbers: string[] }
+  > =>
     db.transaction(async (tx) => {
       const [draft] = await tx.orm
         .select({ id: grns.id, inwardId: grns.inwardId })
@@ -431,6 +569,32 @@ export const createGrnRepository = (db: DbClient) => ({
         .limit(1);
 
       if (!receiptLine) return { reason: 'line_not_on_inward' } as const;
+
+      /*
+       * The carton has to belong to the line this document is for. A GRN covers one receipt line,
+       * so a carton of a different part is a different document — without this the create rule
+       * would hold and the add-carton route would quietly undo it.
+       */
+      const [otherLine] = await tx.orm
+        .select({ inwardLineId: grnLines.inwardLineId })
+        .from(grnLines)
+        .where(
+          and(
+            eq(grnLines.grnId, grnId),
+            eq(grnLines.orgId, orgId),
+            ne(grnLines.inwardLineId, values.inwardLineId),
+          ),
+        )
+        .limit(1);
+
+      if (otherLine) return { reason: 'line_not_on_grn' } as const;
+
+      const received = await cartonsAlreadyReceived(tx, orgId, [
+        { inwardLineId: values.inwardLineId, lotNumber: values.lotNumber },
+      ]);
+      if (received.lineNos.length > 0) {
+        return { reason: 'lines_already_received', ...received } as const;
+      }
 
       const [{ next }] = await tx.orm
         .select({ next: sql<number>`coalesce(max(${grnLines.lineNo}), 0) + 1` })
@@ -630,11 +794,14 @@ export const createGrnRepository = (db: DbClient) => ({
           ...getGrnColumns(),
           inwardNumber: inwards.inwardNumber,
           vendorName: inwards.vendorName,
+          createdByName: createdByUser.fullName,
           lineCount,
           receivedQtyTotal,
         })
         .from(grns)
         .innerJoin(inwards, eq(inwards.id, grns.inwardId))
+        .leftJoin(createdByMember, eq(createdByMember.id, grns.createdByMembershipId))
+        .leftJoin(createdByUser, eq(createdByUser.id, createdByMember.userId))
         .where(scope)
         // `id` as the tiebreaker: created_at can tie, and with offset paging a non-unique sort
         // key can skip or duplicate rows across pages.

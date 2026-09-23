@@ -17,18 +17,28 @@ export type NcrDisposition = (typeof NCR_DISPOSITIONS)[number];
 
 // --- Request Schemas --------------------------------------------------------
 
+/**
+ * An NCR is always the consequence of a failed incoming inspection, so the IQC task is the one
+ * field the caller MUST supply. Part, vendor and material kind are deliberately absent: they are
+ * read off the inspection server-side, which is what stops a report from describing a different
+ * lot than the one that failed. Severity and deficiency are optional overrides on top of what the
+ * inspection already implies.
+ */
 export const createNcrSchema = z.object({
-  materialKind: z.string().min(1, 'Material kind is required'),
-  mpn: z.string().nullish(),
-  vendorName: z.string().nullish(),
-  iqcTaskId: z.string().uuid('Valid IQC task UUID is required').optional().nullable(),
-  severity: z.enum(NCR_SEVERITIES, {
-    error: 'Severity must be either "major" or "minor"',
-  }),
-  description: z.string().min(1, 'Deficiency description is required'),
+  iqcTaskId: z.string().uuid('Pick the failed IQC inspection this NCR is for'),
+  severity: z
+    .enum(NCR_SEVERITIES, { error: 'Severity must be either "major" or "minor"' })
+    .optional(),
+  description: z.string().min(1, 'Deficiency description is required').optional(),
   dueDate: z.string().date().optional().nullable(),
 });
 export type CreateNcrInput = z.infer<typeof createNcrSchema>;
+
+export const listEligibleIqcTasksQuerySchema = z.object({
+  search: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type ListEligibleIqcTasksQuery = z.infer<typeof listEligibleIqcTasksQuerySchema>;
 
 export const updateNcrSchema = z.object({
   severity: z.enum(NCR_SEVERITIES).optional(),
@@ -54,6 +64,7 @@ export const listNcrsQuerySchema = z.object({
   materialKind: z.string().optional(),
   iqcTaskId: z.string().uuid().optional(),
   search: z.string().optional(),
+  sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -108,3 +119,39 @@ export const ncrSummaryResponseSchema = z
   })
   .openapi('NcrSummaryResponse');
 export type NcrSummaryResponse = z.infer<typeof ncrSummaryResponseSchema>;
+
+/**
+ * One row of the "which inspection is this NCR for?" picker.
+ *
+ * Carries the identifying metadata the chooser needs to tell two failed lots apart, plus the
+ * severity and deficiency text the server would write anyway — handed over so the form can show
+ * them as editable defaults instead of making the user guess and the server silently overrule.
+ */
+export const eligibleIqcTaskResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    taskNumber: z.string(),
+    status: z.string(),
+    materialKind: z.string(),
+    mpn: z.string().nullable(),
+    vendorName: z.string().nullable(),
+    lotNumber: z.string().nullable(),
+    grnNumber: z.string().nullable(),
+    inspectedQty: z.number().int(),
+    failedQty: z.number().int(),
+    inspectedAt: z.string().nullable(),
+    suggestedSeverity: z.enum(NCR_SEVERITIES),
+    suggestedDescription: z.string(),
+  })
+  .openapi('EligibleIqcTaskResponse');
+export type EligibleIqcTaskResponse = z.infer<typeof eligibleIqcTaskResponseSchema>;
+
+export const eligibleIqcTaskListResponseSchema = z
+  .object({
+    items: z.array(eligibleIqcTaskResponseSchema),
+    total: z.number().int(),
+  })
+  .openapi('EligibleIqcTaskListResponse');
+export type EligibleIqcTaskListResponse = z.infer<
+  typeof eligibleIqcTaskListResponseSchema
+>;

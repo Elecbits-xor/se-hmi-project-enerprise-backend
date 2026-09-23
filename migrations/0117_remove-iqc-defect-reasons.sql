@@ -1,0 +1,1 @@
+DROP TABLE "iqc_failure_reasons" CASCADE;

@@ -1,6 +1,7 @@
 import {
   INWARD_DISCREPANCY_CATEGORIES,
   INWARD_DISCREPANCY_STATUSES,
+  INWARD_DOCUMENT_KINDS,
   INWARD_KINDS,
   INWARD_SOURCES,
   INWARD_STATUSES,
@@ -21,11 +22,15 @@ import { z } from '../../shared/zod.js';
  * gate yet, so a line with no expectation is a row that says nothing, and
  * `inward_lines_has_a_quantity` would reject it anyway.
  *
- * Identity is deliberately WEAK — `mpn` or `description`, either alone — mirroring
+ * Identity is weak WHERE THE KIND IS UNKNOWN — `mpn` or `description`, either alone — mirroring
  * `inward_lines_has_identity`. A receipt must never be blocked because the thing on the dock
  * does not fit a taxonomy: an unlabelled bag has neither an MPN nor a catalog row, only a
  * person's words. `componentId` (the global catalog link) is a valid third answer the DB accepts
  * and this path does not take yet.
+ *
+ * Once the kind IS known the rule tightens, because then there is a right answer: a `component`
+ * must carry an `mpn` (everything downstream keys on it) and a `pcb` must not. See
+ * `checkLineIdentity`.
  *
  * WEAK, but not shapeless: `material_kind` decides which identity is meaningful, so the two
  * kinds are checked separately below. A bare PCB has no manufacturer part number — it is the
@@ -88,6 +93,29 @@ const checkLineIdentity = (
     return;
   }
 
+  /*
+   * A COMPONENT is identified by its manufacturer part number, full stop.
+   *
+   * Stricter than the general rule below, and deliberately so: a component is a catalogued thing
+   * with a maker's number printed on the reel, and everything downstream keys on it — the GRN
+   * posts to stock by MPN, IQC samples by MPN, a recall is scoped by MPN and lot. A component
+   * line carrying only "black caps, small" is a row that cannot be received into anything, so it
+   * is refused here rather than accepted and stranded later.
+   */
+  if (resolved.materialKind === 'component' && !resolved.mpn) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['mpn'],
+      message: 'mpn is required for a component line',
+    });
+    return;
+  }
+
+  /*
+   * The fallback, for a line whose kind is not yet known. Still weak on purpose — see the header
+   * comment: an unlabelled bag has neither an MPN nor a catalog row, only a person's words, and a
+   * receipt must never be blocked because the thing on the dock does not fit a taxonomy.
+   */
   if (!resolved.mpn && !resolved.description) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -168,10 +196,21 @@ export type UpdateInwardLineInput = z.infer<typeof updateInwardLineSchema>;
 /**
  * Gate entry: the truck is physically here.
  *
- * Every field is optional because the gate records what it can see, and a receipt whose vehicle
- * nobody noted is still a receipt. What is NOT optional is the effect: this is the only writer of
- * `expected -> in_progress`, so calling it is the statement that material has arrived and is
- * sitting in quarantine.
+ * Almost every field is optional because the gate records what it can SEE, and a receipt whose
+ * vehicle nobody noted is still a receipt. What is NOT optional is the effect: this is the only
+ * writer of `expected -> in_progress`, so calling it is the statement that material has arrived
+ * and is sitting in quarantine.
+ *
+ * The one required field is `invoiceDocumentId`, and it is the exception on purpose. Every other
+ * fact here can be corrected later from the receipt itself; the supplier's invoice cannot, because
+ * the only reliable moment to get it is while the driver is still standing there. A receipt
+ * reconciled months later against an invoice nobody collected is the failure this refuses to
+ * allow, so the gate cannot be recorded without it. `vehicleNumber` used to sit here too and no
+ * longer does — a hand-carried delivery or a courier drop has no vehicle to note, and refusing
+ * those pushed the gate into typing "NA".
+ *
+ * `purchaseOrderVerified` carries no file. Our PO is already on the platform, so the gate's job
+ * against it is comparison rather than collection — see `inward_documents`.
  *
  * `arrivedAt` defaults to now in the service rather than here, so the timestamp is the server's
  * and not a client clock that may be minutes out.
@@ -179,15 +218,44 @@ export type UpdateInwardLineInput = z.infer<typeof updateInwardLineSchema>;
 export const gateEntrySchema = z
   .object({
     arrivedAt: z.string().datetime().optional(),
+    // Optional, and uppercased when present so two people typing the same plate two ways do not
+    // produce two vehicles in the gate log.
     vehicleNumber: z
       .string()
       .trim()
-      .min(1, 'Vehicle number is required')
       .max(100)
-      .transform((v) => v.toUpperCase()),
+      .transform((v) => v.toUpperCase())
+      .optional(),
+    // Recorded off the challan in the driver's hand. Optional because a delivery note is not
+    // universal, and a receipt is not worth refusing over a number the supplier did not print.
+    challanNumber: z.string().trim().min(1).max(100).optional(),
     // Zero is legal: a truck arriving with the paperwork and none of the goods is a discrepancy
     // worth recording, not a write worth refusing. Mirrors `inwards_carton_counts_non_negative`.
     receivedCartonCount: z.number().int().min(0).optional(),
+
+    // --- The three papers. See INWARD_DOCUMENT_KINDS. ---
+    // Ids of `documents` rows already uploaded through POST /uploads/document. Taking an id
+    // rather than the bytes keeps this endpoint a JSON transition: the upload is its own request,
+    // already tenant-scoped, and a multipart gate entry would have to redo all of it.
+    invoiceDocumentId: z.string().uuid(),
+    deliveryChallanDocumentId: z.string().uuid().optional(),
+    /*
+     * Whether the gate asserts each paper is correct. Separate from attaching it, because they
+     * are separate acts by frequently different people — the file can be filed now and matched
+     * against the consignment afterwards. Defaulting these to true would make the assertion
+     * automatic and therefore worthless.
+     *
+     * `deliveryChallanVerified` stands on its own, WITHOUT a file: the gate is routinely handed a
+     * challan, checks it against the cartons and hands it back with the driver. The check
+     * happened; there is simply no scan, and refusing to record it taught the gate to either
+     * upload something meaningless or leave a real verification off the receipt. A row is then
+     * written for the challan carrying the assertion and no document — which is why
+     * `inward_documents_file_matches_kind` singles this kind out.
+     */
+    invoiceVerified: z.boolean().default(false),
+    deliveryChallanVerified: z.boolean().default(false),
+    purchaseOrderVerified: z.boolean().default(false),
+
     documentMatched: z.boolean().default(true),
     documentMismatchReason: z.string().trim().max(2000).optional(),
     remarks: z.string().trim().max(2000).optional(),
@@ -207,14 +275,6 @@ export const gateEntrySchema = z
   });
 
 export type GateEntryInput = z.infer<typeof gateEntrySchema>;
-
-/**
- * Marking a receipt verified: counted, checked, ready to label.
- *
- * No body. The transition is the whole request, and `verified_at` / `verified_by_membership_id`
- * are the server's to stamp — a caller supplying either would be signing somebody else's name.
- */
-export const verifyInwardSchema = z.object({}).strict();
 
 /**
  * Request body for recording a discrepancy on an inward receipt (Gate or Store).
@@ -439,6 +499,29 @@ export const inwardDiscrepancySchema = z
   })
   .openapi('InwardDiscrepancy');
 
+/**
+ * One of the three papers a delivery was checked against.
+ *
+ * Carries the file's `filename` and `location` alongside the id so the receipt screen can show a
+ * "view" link without a second round trip per document — the whole point of the join in
+ * `findDocuments`. Both are null for `purchase_order`, which has no file by construction.
+ */
+export const inwardDocumentSchema = z
+  .object({
+    id: z.string().uuid(),
+    kind: z.enum(INWARD_DOCUMENT_KINDS),
+    documentId: z.string().uuid().nullable(),
+    filename: z.string().nullable(),
+    // The S3 URL the client opens. Null for the PO, and for a file whose row has since gone.
+    location: z.string().nullable(),
+    // Null until somebody asserted the paper is right; the pair is never half-set.
+    verifiedAt: z.string().datetime().nullable(),
+    verifiedByMembershipId: z.string().uuid().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('InwardDocument');
+
 export const inwardSchema = z
   .object({
     id: z.string().uuid(),
@@ -480,6 +563,9 @@ export const inwardSchema = z
     lines: z.array(inwardLineSchema),
     // Discrepancy notes raised against this receipt (or its lines).
     discrepancies: z.array(inwardDiscrepancySchema),
+    // The gate paperwork: at most one row per kind, and absent kinds simply have no row — a
+    // receipt that never reached the gate carries an empty array rather than three empty slots.
+    documents: z.array(inwardDocumentSchema),
   })
   .openapi('Inward');
 

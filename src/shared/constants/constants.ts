@@ -791,6 +791,31 @@ export type InwardKind = (typeof INWARD_KINDS)[number];
 export const DEFAULT_INWARD_KIND: InwardKind = 'purchase';
 
 /**
+ * The three pieces of paper a delivery is checked against at the gate, and the whole set —
+ * there is no fourth, which is why it is an enum rather than free text like `documents.kind`.
+ *
+ * Two of them arrive WITH the truck and are filed as uploads: the vendor's delivery challan and
+ * their invoice. `purchase_order` is the odd one and the reason this list is not simply "the
+ * files attached to a receipt": our PO is already on the platform, so there is nothing to
+ * upload. What is recorded for it is only the gate person's assertion that what turned up
+ * matches what we ordered — which is why `inward_documents.document_id` is nullable and a
+ * CHECK ties the null to exactly this member.
+ */
+export const INWARD_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'invoice',
+  'purchase_order',
+] as const;
+export type InwardDocumentKind = (typeof INWARD_DOCUMENT_KINDS)[number];
+
+/**
+ * The one document the gate may not wave through. An invoice is what the receipt is later
+ * reconciled and paid against, and chasing it after the truck has gone is the case this
+ * refuses to allow — see `gateEntrySchema`, which requires it on the way in.
+ */
+export const REQUIRED_INWARD_DOCUMENT_KIND: InwardDocumentKind = 'invoice';
+
+/**
  * Categories of discrepancy that can be flagged during receipt unloading (Gate) or
  * item counting & verification (Store).
  */
@@ -1289,13 +1314,7 @@ export const IQC_TASK_STATUSES = [
 ] as const;
 export type IqcTaskStatus = (typeof IQC_TASK_STATUSES)[number];
 
-export const IQC_ENTITY_TYPES = [
-  'setting',
-  'checklist',
-  'aql_plan',
-  'failure_reason',
-  'task',
-] as const;
+export const IQC_ENTITY_TYPES = ['setting', 'checklist', 'aql_plan', 'task'] as const;
 export type IqcEntityType = (typeof IQC_ENTITY_TYPES)[number];
 
 export const IQC_AUDIT_EVENT_TYPES = [
@@ -1311,11 +1330,6 @@ export const IQC_AUDIT_EVENT_TYPES = [
   'aql_plan_deactivated',
   'aql_plan_reactivated',
   'aql_plan_deleted',
-  'failure_reason_created',
-  'failure_reason_updated',
-  'failure_reason_deactivated',
-  'failure_reason_reactivated',
-  'failure_reason_deleted',
   'task_created',
   'task_assigned',
   'task_started',

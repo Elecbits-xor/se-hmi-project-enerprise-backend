@@ -4,7 +4,9 @@ import {
   capaListResponseSchema,
   capaResponseSchema,
   createCapaSchema,
+  eligibleNcrListResponseSchema,
   listCapasQuerySchema,
+  listEligibleNcrsQuerySchema,
   updateCapaSchema,
 } from './capa.schema.js';
 
@@ -33,10 +35,31 @@ export function registerCapaDocs(registry: OpenAPIRegistry): void {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/capas/eligible-ncrs',
+    tags: ['Quality - Corrective and Preventive Actions (CAPA)'],
+    summary: 'List the NCRs a CAPA can be opened against',
+    description:
+      "The org's NCRs, newest first, each with how many CAPAs already answer it. Feeds the " +
+      'picker in the open-CAPA form.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listEligibleNcrsQuerySchema },
+    responses: {
+      200: {
+        description: 'NCRs available for a new CAPA',
+        content: { 'application/json': { schema: eligibleNcrListResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/customer/orgs/{orgId}/capas',
     tags: ['Quality - Corrective and Preventive Actions (CAPA)'],
-    summary: 'Open a new CAPA',
+    summary: 'Open a new CAPA against an NCR',
+    description:
+      "Requires `ncrId`. The NCR is resolved in the caller's org, so a report from another " +
+      'tenant is a 404 `NCR_NOT_FOUND`.',
     security: [{ bearerAuth: [] }],
     request: {
       params: orgParam,

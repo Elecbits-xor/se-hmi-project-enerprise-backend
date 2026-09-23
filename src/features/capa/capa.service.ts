@@ -1,13 +1,15 @@
 import createError from 'http-errors';
 import type { NewCapaRow } from '../../db/schema/capa.js';
 import type { NcrRepository } from '../ncr/ncr.repository.js';
-import { toCapaDto } from './capa.dto.js';
+import { toCapaDto, toEligibleNcrDto } from './capa.dto.js';
 import type { CapaRepository } from './capa.repository.js';
 import type {
   CapaListResponse,
   CapaResponse,
   CreateCapaInput,
+  EligibleNcrListResponse,
   ListCapasQuery,
+  ListEligibleNcrsQuery,
   UpdateCapaInput,
 } from './capa.schema.js';
 
@@ -15,7 +17,7 @@ import type {
  * Corrective & Preventive Action (CAPA) business logic service.
  *
  * Implements the quality continuous improvement loop:
- *   - Linking CAPAs to Non-Conformance Reports with cross-tenant validation
+ *   - Anchoring every CAPA to a Non-Conformance Report, validated in the caller's org
  *   - Orchestrating the 6 SimplerQMS sections (Problem Description, 5-Why Root Cause,
  *     Immediate Containment, Action Plan, Verification of Effectiveness)
  *   - Enforcing immutability once closed by Quality Leadership
@@ -25,19 +27,23 @@ export const createCapaService = ({
   ncrRepo,
 }: {
   repo: CapaRepository;
-  ncrRepo?: NcrRepository;
+  ncrRepo: NcrRepository;
 }) => {
+  /**
+   * Open a CAPA against an NCR.
+   *
+   * The NCR is re-read in the caller's org rather than trusted from the body, so a UUID lifted
+   * from another tenant resolves to a 404 instead of a cross-org link.
+   */
   const createCapa = async (
     orgId: string,
     input: CreateCapaInput,
   ): Promise<CapaResponse> => {
-    if (input.ncrId && ncrRepo) {
-      const ncr = await ncrRepo.findNcrById(orgId, input.ncrId);
-      if (!ncr) {
-        throw createError(404, 'Linked NCR not found in organization', {
-          code: 'NCR_NOT_FOUND',
-        });
-      }
+    const ncr = await ncrRepo.findNcrById(orgId, input.ncrId);
+    if (!ncr) {
+      throw createError(404, 'Linked NCR not found in organization', {
+        code: 'NCR_NOT_FOUND',
+      });
     }
 
     const capaNumber = await repo.allocateCapaNumber(orgId);
@@ -45,7 +51,7 @@ export const createCapaService = ({
     const row = await repo.createCapa({
       orgId,
       capaNumber,
-      ncrId: input.ncrId ?? null,
+      ncrId: input.ncrId,
       title: input.title,
       description: input.description,
       rootCause: input.rootCause ?? null,
@@ -57,12 +63,15 @@ export const createCapaService = ({
       targetDate: input.targetDate ?? null,
     });
 
-    if (row.ncrId) {
-      const full = await repo.findCapaById(orgId, row.id);
-      if (full) return toCapaDto(full);
-    }
+    return toCapaDto({ ...row, ncrNumber: ncr.ncrNumber });
+  };
 
-    return toCapaDto(row);
+  const listEligibleNcrs = async (
+    orgId: string,
+    query: ListEligibleNcrsQuery,
+  ): Promise<EligibleNcrListResponse> => {
+    const { items, total } = await repo.listEligibleNcrs(orgId, query);
+    return { items: items.map(toEligibleNcrDto), total };
   };
 
   const getCapa = async (orgId: string, id: string): Promise<CapaResponse> => {
@@ -141,6 +150,7 @@ export const createCapaService = ({
 
   return {
     createCapa,
+    listEligibleNcrs,
     getCapa,
     listCapas,
     updateCapa,

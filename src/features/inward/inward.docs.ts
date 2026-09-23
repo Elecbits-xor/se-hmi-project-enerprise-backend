@@ -13,7 +13,6 @@ import {
   listInwardsQuerySchema,
   updateInwardDiscrepancySchema,
   updateInwardLineSchema,
-  verifyInwardSchema,
 } from './inward.schema.js';
 
 const inwardParam = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
@@ -194,10 +193,18 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
     tags: ['Inward'],
     summary: 'Record the arrival',
     description:
-      'Stores the arrival details and moves the receipt from `expected` to `in_progress`. Vehicle ' +
-      'number is mandatory; `arrivedAt` defaults to server time, because a client clock can be out ' +
+      'Stores the arrival details and the gate paperwork, and moves the receipt from `expected` ' +
+      'to `in_progress`. `arrivedAt` defaults to server time, because a client clock can be out ' +
       'and this timestamp is evidence. If `documentMatched` is false, an open discrepancy note ' +
       'is automatically recorded with category `doc_mismatch`.\n\n' +
+      '`invoiceDocumentId` is the one REQUIRED field: upload the supplier invoice through ' +
+      '`POST /uploads/document` first and quote the `documentId` it returns. The delivery ' +
+      'challan is optional and attached the same way; the purchase order carries no file, so ' +
+      '`purchaseOrderVerified` alone records that the gate compared the delivery against our ' +
+      'PO. Vehicle number is optional — a hand-carried or courier delivery has none.\n\n' +
+      'The documents are the FULL set, not a patch: a kind left out of the body has its row ' +
+      'removed, so re-send what should stay attached. An existing verification keeps its ' +
+      'original actor and timestamp rather than being re-stamped.\n\n' +
       'Permitted from `expected` or `in_progress` — re-sending corrected values is the same ' +
       'operation. Any other state answers 409. `receivedCartonCount` may be zero.',
     security: [{ bearerAuth: [] }],
@@ -207,25 +214,6 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Validation error'),
       404: errorResponse('Inward not found'),
       409: errorResponse('The receipt is not in a state this applies to'),
-      ...commonErrors,
-    },
-  });
-
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/orgs/{orgId}/inwards/{id}/verify',
-    tags: ['Inward'],
-    summary: 'Mark the receipt verified',
-    description:
-      'Moves `in_progress` to `verified` and stamps who did it. No body: the transition is the ' +
-      "whole request, and the actor comes from the caller's membership rather than the payload. " +
-      'Any other state answers 409.',
-    security: [{ bearerAuth: [] }],
-    request: { params: inwardParam, body: jsonBody(verifyInwardSchema) },
-    responses: {
-      200: jsonResponse('The receipt', inwardSchema),
-      404: errorResponse('Inward not found'),
-      409: errorResponse('The receipt is not in progress'),
       ...commonErrors,
     },
   });

@@ -23,6 +23,8 @@
     "db:seed-packagings": "tsx src/scripts/seed-packagings.ts",
     "db:seed-permissions": "tsx src/scripts/seed-permissions.ts",
     "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",
+    "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",
+    "db:publish-iqc-checklists": "tsx src/scripts/publish-iqc-checklists.ts",
     "db:seed-elecbits": "tsx src/scripts/seed-elecbits.ts",
     "db:trial": "tsx src/scripts/trial.ts",
     "validate:permissions": "tsx src/scripts/validate-route-permissions.ts",

@@ -190,59 +190,6 @@ export const checklistListResponseSchema = z
   .openapi('ChecklistListResponse');
 export type ChecklistListResponse = z.infer<typeof checklistListResponseSchema>;
 
-// --- Failure Reasons --------------------------------------------------------
-
-export const listFailureReasonsQuerySchema = z.object({
-  materialKind: z.enum(MATERIAL_KINDS).optional(),
-  severityClass: z.enum(IQC_SEVERITY_CLASSES).optional(),
-  isActive: z.coerce.boolean().optional(),
-  search: z.string().optional(),
-});
-export type ListFailureReasonsQuery = z.infer<typeof listFailureReasonsQuerySchema>;
-
-export const createFailureReasonSchema = z.object({
-  code: z.string().trim().min(1).optional(),
-  reason: z.string().min(1, 'Failure reason description is required').trim(),
-  materialKind: z.enum(MATERIAL_KINDS).nullish(),
-  severityClass: z.enum(IQC_SEVERITY_CLASSES),
-  description: z.string().optional(),
-  photoRequired: z.boolean().default(true),
-  measurementRequired: z.boolean().default(false),
-  affectedUnitRequired: z.boolean().default(true),
-  isActive: z.boolean().default(true),
-});
-export type CreateFailureReasonInput = z.infer<typeof createFailureReasonSchema>;
-
-export const updateFailureReasonSchema = createFailureReasonSchema.partial();
-export type UpdateFailureReasonInput = z.infer<typeof updateFailureReasonSchema>;
-
-export const failureReasonResponseSchema = z
-  .object({
-    id: z.string().uuid(),
-    orgId: z.string().uuid(),
-    code: z.string(),
-    reason: z.string(),
-    materialKind: z.enum(MATERIAL_KINDS).nullable(),
-    severityClass: z.enum(IQC_SEVERITY_CLASSES),
-    description: z.string().nullable(),
-    photoRequired: z.boolean(),
-    measurementRequired: z.boolean(),
-    affectedUnitRequired: z.boolean(),
-    isActive: z.boolean(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .openapi('FailureReasonResponse');
-export type FailureReasonResponse = z.infer<typeof failureReasonResponseSchema>;
-
-export const failureReasonListResponseSchema = z
-  .object({
-    items: z.array(failureReasonResponseSchema),
-    total: z.number().int(),
-  })
-  .openapi('FailureReasonListResponse');
-export type FailureReasonListResponse = z.infer<typeof failureReasonListResponseSchema>;
-
 // --- Audit Logs -------------------------------------------------------------
 
 export const listIqcAuditLogsQuerySchema = z.object({
@@ -334,9 +281,18 @@ export const parameterResultItemSchema = z.object({
 });
 export type ParameterResultItem = z.infer<typeof parameterResultItemSchema>;
 
+/**
+ * One recorded defect, hung off the checklist parameter that failed.
+ *
+ * There is no defect catalog: the checklist item IS the taxonomy. `parameterId` and `name` say
+ * which check failed, `severityClass` is copied from that check's own classification rather than
+ * chosen separately, and `notes` is the inspector's account of what was actually wrong. That
+ * copy is deliberate - the checklist is versioned and an item's severity can be re-published
+ * later, so the inspection has to keep the classification that was in force when it was filed.
+ */
 export const defectSummaryItemSchema = z.object({
-  failureReasonCode: z.string().min(1, 'Failure reason code is required'),
-  reason: z.string().optional(),
+  parameterId: z.string().min(1, 'Parameter ID is required'),
+  name: z.string().min(1, 'Parameter name is required'),
   severityClass: z.enum(IQC_SEVERITY_CLASSES),
   affectedUnits: z.number().int().positive().default(1),
   // Single photo fields
@@ -428,6 +384,12 @@ export const iqcTaskResponseSchema = z
     mpn: z.string(),
     manufacturer: z.string().nullable(),
     materialKind: z.string(),
+    cpn: z.string().nullable(),
+    description: z.string().nullable(),
+    msl: z.string().nullable(),
+    rohsStatus: z.string().nullable(),
+    unit: z.string().nullable(),
+    manufacturerLotNumber: z.string().nullable(),
     vendorName: z.string().nullable(),
     poNumber: z.string().nullable(),
     checklistId: z.string().uuid(),
@@ -490,6 +452,12 @@ export const iqcTaskListItemSchema = z
     mpn: z.string(),
     manufacturer: z.string().nullable(),
     materialKind: z.string(),
+    cpn: z.string().nullable(),
+    description: z.string().nullable(),
+    msl: z.string().nullable(),
+    rohsStatus: z.string().nullable(),
+    unit: z.string().nullable(),
+    manufacturerLotNumber: z.string().nullable(),
     vendorName: z.string().nullable(),
     poNumber: z.string().nullable(),
     checklistId: z.string().uuid(),

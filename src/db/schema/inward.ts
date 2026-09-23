@@ -13,9 +13,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { components } from './components.js';
+import { documents } from './documents.js';
 import {
   inwardDiscrepancyCategory,
   inwardDiscrepancyStatus,
+  inwardDocumentKind,
   inwardKind,
   inwardSource,
   inwardStatus,
@@ -245,9 +247,15 @@ export const inwards = pgTable(
     // branches on, and forcing them into an enum on day one only teaches people to pick 'other'.
     cancellationReason: text('cancellation_reason'),
 
-    // Set when documents, per-line identity and quantities are all done — the point a GRN may
-    // be cut. Its own pair rather than reusing `created_by`, because verifying is a different
-    // person and a different permission (`inward:verify`) from receiving at the gate.
+    /*
+     * Who declared the receipt checked, and when.
+     *
+     * NOTHING WRITES THESE TODAY. The verify endpoint they existed for is gone: counting a carton
+     * onto a GRN is now the assertion that the receipt was checked, so a separate step asserting
+     * it again said nothing the document did not already say. Kept rather than dropped because
+     * rows written before that change still carry real stamps, and because a second-person check
+     * is the kind of requirement that comes back.
+     */
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     verifiedByMembershipId: uuid('verified_by_membership_id').references(
       () => memberships.id,
@@ -736,3 +744,113 @@ export const inwardDiscrepancies = pgTable(
 );
 
 export type InwardDiscrepancyRow = typeof inwardDiscrepancies.$inferSelect;
+
+/**
+ * inward_documents — the paperwork a delivery is checked against at the gate, one row per
+ * (receipt, kind).
+ *
+ * THREE kinds and no more (see INWARD_DOCUMENT_KINDS), which is why this is an enum column and
+ * not the free-text `documents.kind` beside it: the set is not being discovered, it is the
+ * checklist the gate works through, and the code branches on every member. The invoice may not
+ * be skipped — `gateEntrySchema` requires it before an arrival can be recorded at all — because
+ * an invoice chased after the truck has left is the failure this exists to prevent.
+ *
+ * `document_id` is NULLABLE and the CHECK below pins that null to `purchase_order` alone. Our PO
+ * is already on the platform, so there is no file to attach; what a gate person records against
+ * it is only the assertion that what arrived matches what we ordered. Filing a copy of our own
+ * PO as an upload would create a second, divergent authority for the same document.
+ *
+ * Its own table rather than columns on `inwards` because each row carries an ACTOR: who checked
+ * this paper and when. Three slots would have been three columns, but "verified by whom" is
+ * what makes the row evidence rather than a checkbox, and that is per-document — the person who
+ * takes the challan at the gate is routinely not the one who matches the invoice afterwards.
+ *
+ * Verification is deliberately not required to save: attaching the file and asserting it is
+ * correct are separate acts, and forcing them together would only teach the gate to tick both.
+ */
+export const inwardDocuments = pgTable(
+  'inward_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // The receiving org, copied down and made unfalsifiable by the composite FK below.
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    inwardId: uuid('inward_id')
+      .notNull()
+      .references(() => inwards.id, { onDelete: 'cascade' }),
+    kind: inwardDocumentKind('kind').notNull(),
+    /**
+     * The uploaded file, for the two kinds that have one. RESTRICT rather than cascade: this row
+     * is the evidence that a delivery was checked against a particular piece of paper, so
+     * deleting the file out from under it would leave an assertion pointing at nothing.
+     */
+    documentId: uuid('document_id').references(() => documents.id, {
+      onDelete: 'restrict',
+    }),
+    // Null until somebody asserts the paper is right. The pair is the whole point of the table:
+    // `verified_at` alone would say a check happened with nobody's name on it.
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verifiedByMembershipId: uuid('verified_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    // Who attached the row. Null where a backfill or an import did it, matching the header.
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The row's org must be the receipt's org, for the same reason `inward_lines` carries one:
+    // without it the copy is an assertion rather than a fact the database holds.
+    foreignKey({
+      columns: [t.inwardId, t.orgId],
+      foreignColumns: [inwards.id, inwards.orgId],
+      name: 'inward_documents_inward_org_fk',
+    }).onDelete('cascade'),
+    // ...and the file must belong to that same org. This is the tenant guard on the attach path:
+    // without it a caller could quote any document id they had ever seen and hang another
+    // company's invoice on their own receipt.
+    foreignKey({
+      columns: [t.documentId, t.orgId],
+      foreignColumns: [documents.id, documents.orgId],
+      name: 'inward_documents_document_org_fk',
+    }).onDelete('restrict'),
+
+    // One row per paper. Replacing a challan is an update of the row, not a second one — two
+    // challans on a receipt would leave nobody able to say which was checked.
+    unique('uq_inward_documents_inward_kind').on(t.inwardId, t.kind),
+    // The gate screen's read: every paper on this receipt, in one query.
+    index('idx_inward_documents_inward').on(t.inwardId),
+
+    /*
+     * What a null `document_id` is allowed to mean, per kind.
+     *
+     * `purchase_order` must have none — ours is already on the platform, and filing a copy would
+     * create a second authority for the same document. `invoice` must have one, which is the
+     * backstop behind the required `invoiceDocumentId`: no second writer can file an invoice with
+     * nothing behind it.
+     *
+     * `delivery_challan` may go either way, and that asymmetry is the point. The gate is routinely
+     * handed a challan, checks it against the cartons and hands it back with the driver — the
+     * check happened, there is simply no scan. Refusing that row forced the gate to either lie
+     * with an upload or leave a real verification unrecorded.
+     */
+    check(
+      'inward_documents_file_matches_kind',
+      sql`(${t.kind} = 'purchase_order' AND ${t.documentId} IS NULL)
+          OR (${t.kind} = 'invoice' AND ${t.documentId} IS NOT NULL)
+          OR ${t.kind} = 'delivery_challan'`,
+    ),
+    // A verification has a time and a person or it has neither. Half a stamp is not evidence.
+    check(
+      'inward_documents_verified_pair',
+      sql`(${t.verifiedAt} IS NULL) = (${t.verifiedByMembershipId} IS NULL)`,
+    ),
+  ],
+);
+
+export type InwardDocumentRow = typeof inwardDocuments.$inferSelect;
