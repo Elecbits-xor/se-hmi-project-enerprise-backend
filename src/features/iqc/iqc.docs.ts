@@ -10,9 +10,6 @@ import {
   checklistResponseSchema,
   createAqlPlanSchema,
   createChecklistSchema,
-  createFailureReasonSchema,
-  failureReasonListResponseSchema,
-  failureReasonResponseSchema,
   generateTasksFromGrnSchema,
   iqcAuditLogListResponseSchema,
   iqcSettingsResponseSchema,
@@ -21,7 +18,6 @@ import {
   iqcTasksSummaryResponseSchema,
   iqcTaskTimelineResponseSchema,
   listChecklistsQuerySchema,
-  listFailureReasonsQuerySchema,
   listIqcAuditLogsQuerySchema,
   listIqcTasksQuerySchema,
   rejectTaskSchema,
@@ -31,7 +27,6 @@ import {
   submitInspectionSchema,
   updateAqlPlanSchema,
   updateChecklistSchema,
-  updateFailureReasonSchema,
   updateIqcSettingsSchema,
   updateTaskSampleSchema,
 } from './iqc.schema.js';
@@ -275,85 +270,6 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('Published checklist', checklistResponseSchema),
       404: errorResponse('Checklist not found'),
-      ...commonErrors,
-    },
-  });
-
-  // --- Failure Reasons ------------------------------------------------------
-  registry.registerPath({
-    method: 'get',
-    path: '/customer/orgs/{orgId}/iqc/failure-reasons',
-    tags: ['IQC Masters & Settings'],
-    summary: 'List failure reasons',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: orgParam,
-      query: listFailureReasonsQuerySchema,
-    },
-    responses: {
-      200: jsonResponse('List of failure reasons', failureReasonListResponseSchema),
-      ...commonErrors,
-    },
-  });
-
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/orgs/{orgId}/iqc/failure-reasons',
-    tags: ['IQC Masters & Settings'],
-    summary: 'Create failure reason',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: orgParam,
-      body: jsonBody(createFailureReasonSchema),
-    },
-    responses: {
-      201: jsonResponse('Created failure reason', failureReasonResponseSchema),
-      409: errorResponse('Reason code already exists'),
-      ...commonErrors,
-    },
-  });
-
-  registry.registerPath({
-    method: 'patch',
-    path: '/customer/orgs/{orgId}/iqc/failure-reasons/{id}',
-    tags: ['IQC Masters & Settings'],
-    summary: 'Update failure reason',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: itemParam,
-      body: jsonBody(updateFailureReasonSchema),
-    },
-    responses: {
-      200: jsonResponse('Updated failure reason', failureReasonResponseSchema),
-      404: errorResponse('Failure reason not found'),
-      ...commonErrors,
-    },
-  });
-
-  registry.registerPath({
-    method: 'patch',
-    path: '/customer/orgs/{orgId}/iqc/failure-reasons/{id}/toggle-active',
-    tags: ['IQC Masters & Settings'],
-    summary: 'Toggle failure reason active state',
-    security: [{ bearerAuth: [] }],
-    request: { params: itemParam },
-    responses: {
-      200: jsonResponse('Updated failure reason status', failureReasonResponseSchema),
-      404: errorResponse('Failure reason not found'),
-      ...commonErrors,
-    },
-  });
-
-  registry.registerPath({
-    method: 'delete',
-    path: '/customer/orgs/{orgId}/iqc/failure-reasons/{id}',
-    tags: ['IQC Masters & Settings'],
-    summary: 'Delete failure reason',
-    security: [{ bearerAuth: [] }],
-    request: { params: itemParam },
-    responses: {
-      204: { description: 'Failure reason deleted' },
-      404: errorResponse('Failure reason not found'),
       ...commonErrors,
     },
   });

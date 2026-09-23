@@ -1,18 +1,16 @@
-import { and, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   iqcAqlPlans,
   iqcAuditLogs,
   iqcChecklists,
-  iqcFailureReasons,
   iqcNumberSequences,
   iqcSettings,
   iqcTasks,
   type IqcAqlPlanRow,
   type IqcAuditLogRow,
   type IqcChecklistRow,
-  type IqcFailureReasonRow,
   type IqcSettingsRow,
   type IqcTaskRow,
 } from '../../db/schema/iqc.js';
@@ -29,7 +27,6 @@ import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import {
   DEFAULT_AQL_PLANS,
   DEFAULT_CHECKLISTS,
-  DEFAULT_FAILURE_REASONS,
   DEFAULT_IQC_SETTINGS,
 } from './iqc.seed.js';
 import type {
@@ -82,6 +79,15 @@ export type IqcTaskWithDetails = Omit<
   mpn: string;
   manufacturer: string | null;
   materialKind: string;
+  // The rest of the part's identity, so an inspector can check the carton against its label
+  // without opening the GRN. All read through the joins already here.
+  cpn: string | null;
+  description: string | null;
+  msl: string | null;
+  rohsStatus: string | null;
+  unit: string | null;
+  materialCode?: string | null;
+  manufacturerLotNumber: string | null;
   vendorName: string | null;
   poNumber: string | null;
   checklistCode: string;
@@ -131,33 +137,6 @@ export const createIqcRepository = (db: DbClient) => {
     return `${row.prefix}${String(row.value).padStart(padLength, '0')}`;
   };
 
-  const allocateFailureReasonCode = async (
-    orgId: string,
-    materialKind?: string | null,
-  ): Promise<string> => {
-    let entityType: string;
-    let prefix: string;
-
-    if (!materialKind) {
-      entityType = 'failure_reason:general';
-      prefix = 'FR-GEN-';
-    } else if (materialKind === 'component') {
-      entityType = 'failure_reason:component';
-      prefix = 'FR-C-';
-    } else if (materialKind === 'pcb') {
-      entityType = 'failure_reason:pcb';
-      prefix = 'FR-P-';
-    } else if (materialKind === 'solder_paste') {
-      entityType = 'failure_reason:solder_paste';
-      prefix = 'FR-S-';
-    } else {
-      entityType = `failure_reason:${materialKind}`;
-      prefix = `FR-${materialKind.slice(0, 3).toUpperCase()}-`;
-    }
-
-    return allocateSequenceNumber(orgId, entityType, prefix, 2);
-  };
-
   const allocateChecklistCode = async (
     orgId: string,
     materialKind: string,
@@ -179,7 +158,6 @@ export const createIqcRepository = (db: DbClient) => {
 
   return {
     allocateSequenceNumber,
-    allocateFailureReasonCode,
     allocateChecklistCode,
     allocateAqlPlanCode,
 
@@ -307,54 +285,10 @@ export const createIqcRepository = (db: DbClient) => {
           )
           .onConflictDoNothing();
 
-        // 5. Failure Reasons
-        await tx.orm.insert(iqcFailureReasons).values(
-          DEFAULT_FAILURE_REASONS.map((fr) => ({
-            orgId,
-            code: fr.code,
-            reason: fr.reason,
-            materialKind: fr.materialKind,
-            severityClass: fr.severityClass,
-            description: fr.description,
-            photoRequired: fr.photoRequired,
-            measurementRequired: fr.measurementRequired,
-            affectedUnitRequired: fr.affectedUnitRequired,
-            isActive: fr.isActive,
-          })),
-        );
-        // 5b. Initial Number Sequences
+        // 5. Initial Number Sequences
         await tx.orm
           .insert(iqcNumberSequences)
           .values([
-            {
-              orgId,
-              entityType: 'failure_reason:general',
-              nextValue: DEFAULT_FAILURE_REASONS.filter((r) => !r.materialKind).length,
-              prefix: 'FR-GEN-',
-            },
-            {
-              orgId,
-              entityType: 'failure_reason:component',
-              nextValue: DEFAULT_FAILURE_REASONS.filter(
-                (r) => r.materialKind === 'component',
-              ).length,
-              prefix: 'FR-C-',
-            },
-            {
-              orgId,
-              entityType: 'failure_reason:pcb',
-              nextValue: DEFAULT_FAILURE_REASONS.filter((r) => r.materialKind === 'pcb')
-                .length,
-              prefix: 'FR-P-',
-            },
-            {
-              orgId,
-              entityType: 'failure_reason:solder_paste',
-              nextValue: DEFAULT_FAILURE_REASONS.filter(
-                (r) => r.materialKind === 'solder_paste',
-              ).length,
-              prefix: 'FR-S-',
-            },
             {
               orgId,
               entityType: 'checklist:component',
@@ -750,157 +684,6 @@ export const createIqcRepository = (db: DbClient) => {
       return rows.length > 0;
     },
 
-    // --- Failure Reasons ------------------------------------------------------
-
-    listFailureReasons: async (
-      orgId: string,
-      filters?: {
-        materialKind?: MaterialKind;
-        severityClass?: string;
-        isActive?: boolean;
-        search?: string;
-      },
-    ): Promise<IqcFailureReasonRow[]> => {
-      const conditions = [eq(iqcFailureReasons.orgId, orgId)];
-      if (filters?.materialKind) {
-        conditions.push(
-          or(
-            eq(iqcFailureReasons.materialKind, filters.materialKind),
-            isNull(iqcFailureReasons.materialKind),
-          )!,
-        );
-      }
-      if (filters?.severityClass) {
-        conditions.push(eq(iqcFailureReasons.severityClass, filters.severityClass));
-      }
-      if (filters?.isActive !== undefined) {
-        conditions.push(eq(iqcFailureReasons.isActive, filters.isActive));
-      }
-      if (filters?.search) {
-        const q = `%${filters.search}%`;
-        conditions.push(
-          or(ilike(iqcFailureReasons.code, q), ilike(iqcFailureReasons.reason, q))!,
-        );
-      }
-
-      return db.orm
-        .select()
-        .from(iqcFailureReasons)
-        .where(and(...conditions))
-        .orderBy(desc(iqcFailureReasons.createdAt));
-    },
-
-    findFailureReasonById: async (
-      orgId: string,
-      id: string,
-    ): Promise<IqcFailureReasonRow | undefined> => {
-      const rows = await db.orm
-        .select()
-        .from(iqcFailureReasons)
-        .where(and(eq(iqcFailureReasons.orgId, orgId), eq(iqcFailureReasons.id, id)))
-        .limit(1);
-
-      return rows[0];
-    },
-
-    findFailureReasonByCode: async (
-      orgId: string,
-      code: string,
-    ): Promise<IqcFailureReasonRow | undefined> => {
-      const rows = await db.orm
-        .select()
-        .from(iqcFailureReasons)
-        .where(and(eq(iqcFailureReasons.orgId, orgId), eq(iqcFailureReasons.code, code)))
-        .limit(1);
-
-      return rows[0];
-    },
-
-    createFailureReason: async (
-      orgId: string,
-      values: {
-        code?: string;
-        reason: string;
-        materialKind?: MaterialKind | null;
-        severityClass: string;
-        description?: string;
-        photoRequired?: boolean;
-        measurementRequired?: boolean;
-        affectedUnitRequired?: boolean;
-        isActive?: boolean;
-      },
-    ): Promise<IqcFailureReasonRow> => {
-      const code =
-        values.code ?? (await allocateFailureReasonCode(orgId, values.materialKind));
-      const [row] = await db.orm
-        .insert(iqcFailureReasons)
-        .values({
-          orgId,
-          code,
-          reason: values.reason,
-          materialKind: values.materialKind ?? null,
-          severityClass: values.severityClass,
-          description: values.description ?? null,
-          photoRequired: values.photoRequired ?? true,
-          measurementRequired: values.measurementRequired ?? false,
-          affectedUnitRequired: values.affectedUnitRequired ?? true,
-          isActive: values.isActive ?? true,
-        })
-        .returning();
-
-      return row;
-    },
-
-    updateFailureReason: async (
-      orgId: string,
-      id: string,
-      values: {
-        reason?: string;
-        severityClass?: string;
-        description?: string;
-        photoRequired?: boolean;
-        measurementRequired?: boolean;
-        affectedUnitRequired?: boolean;
-        isActive?: boolean;
-      },
-    ): Promise<IqcFailureReasonRow | undefined> => {
-      const [row] = await db.orm
-        .update(iqcFailureReasons)
-        .set({
-          ...(values.reason !== undefined ? { reason: values.reason } : {}),
-          ...(values.severityClass !== undefined
-            ? { severityClass: values.severityClass }
-            : {}),
-          ...(values.description !== undefined
-            ? { description: values.description }
-            : {}),
-          ...(values.photoRequired !== undefined
-            ? { photoRequired: values.photoRequired }
-            : {}),
-          ...(values.measurementRequired !== undefined
-            ? { measurementRequired: values.measurementRequired }
-            : {}),
-          ...(values.affectedUnitRequired !== undefined
-            ? { affectedUnitRequired: values.affectedUnitRequired }
-            : {}),
-          ...(values.isActive !== undefined ? { isActive: values.isActive } : {}),
-          updatedAt: new Date(),
-        })
-        .where(and(eq(iqcFailureReasons.orgId, orgId), eq(iqcFailureReasons.id, id)))
-        .returning();
-
-      return row;
-    },
-
-    deleteFailureReason: async (orgId: string, id: string): Promise<boolean> => {
-      const rows = await db.orm
-        .delete(iqcFailureReasons)
-        .where(and(eq(iqcFailureReasons.orgId, orgId), eq(iqcFailureReasons.id, id)))
-        .returning({ id: iqcFailureReasons.id });
-
-      return rows.length > 0;
-    },
-
     // --- Safe Usage Checks ----------------------------------------------------
 
     checkAqlPlanUsage: async (
@@ -1061,6 +844,12 @@ export const createIqcRepository = (db: DbClient) => {
           mpn: sql<string>`coalesce(${inwardLines.mpn}, '')`,
           manufacturer: inwardLines.manufacturer,
           materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
+          cpn: inwardLines.cpn,
+          description: inwardLines.description,
+          msl: inwardLines.msl,
+          rohsStatus: inwardLines.rohsStatus,
+          unit: inwardLines.unit,
+          manufacturerLotNumber: grnLines.manufacturerLotNumber,
           vendorName: inwards.vendorName,
           poNumber: inwards.poNumber,
           checklistCode: iqcChecklists.code,

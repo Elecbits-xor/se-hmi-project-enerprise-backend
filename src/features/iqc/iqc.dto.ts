@@ -2,13 +2,11 @@ import type {
   IqcAqlPlanRow,
   IqcAuditLogRow,
   IqcChecklistRow,
-  IqcFailureReasonRow,
   IqcSettingsRow,
 } from '../../db/schema/iqc.js';
 import type {
   AqlPlanResponse,
   ChecklistResponse,
-  FailureReasonResponse,
   IqcAuditLogResponse,
   IqcSettingsResponse,
   IqcTaskListItem,
@@ -80,22 +78,6 @@ export const toChecklistDto = (
   updatedAt: row.updatedAt.toISOString(),
 });
 
-export const toFailureReasonDto = (row: IqcFailureReasonRow): FailureReasonResponse => ({
-  id: row.id,
-  orgId: row.orgId,
-  code: row.code,
-  reason: row.reason,
-  materialKind: row.materialKind,
-  severityClass: row.severityClass as any,
-  description: row.description,
-  photoRequired: row.photoRequired,
-  measurementRequired: row.measurementRequired,
-  affectedUnitRequired: row.affectedUnitRequired,
-  isActive: row.isActive,
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-});
-
 export const toIqcAuditLogDto = (
   row: IqcAuditLogRow,
   actorName: string | null = null,
@@ -134,6 +116,12 @@ export const toIqcTaskDto = (
   mpn: task.mpn,
   manufacturer: task.manufacturer,
   materialKind: task.materialKind,
+  cpn: task.cpn,
+  description: task.description,
+  msl: task.msl,
+  rohsStatus: task.rohsStatus,
+  unit: task.unit,
+  manufacturerLotNumber: task.manufacturerLotNumber,
   vendorName: task.vendorName,
   poNumber: task.poNumber,
   checklistId: task.checklistId,
@@ -195,6 +183,12 @@ export const toIqcTaskListItemDto = (task: IqcTaskWithDetails): IqcTaskListItem 
   mpn: task.mpn,
   manufacturer: task.manufacturer,
   materialKind: task.materialKind,
+  cpn: task.cpn,
+  description: task.description,
+  msl: task.msl,
+  rohsStatus: task.rohsStatus,
+  unit: task.unit,
+  manufacturerLotNumber: task.manufacturerLotNumber,
   vendorName: task.vendorName,
   poNumber: task.poNumber,
   checklistId: task.checklistId,

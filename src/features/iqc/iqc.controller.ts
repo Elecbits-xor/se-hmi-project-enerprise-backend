@@ -137,48 +137,6 @@ export const iqcController = {
   },
 
   // Failure Reasons
-  listFailureReasons: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
-    const result = await service(req).listFailureReasons(
-      orgId,
-      res.locals.query,
-      membershipId,
-    );
-    res.json(result);
-  },
-
-  createFailureReason: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
-    const result = await service(req).createFailureReason(orgId, req.body, membershipId);
-    res.status(201).json(result);
-  },
-
-  updateFailureReason: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
-    const result = await service(req).updateFailureReason(
-      orgId,
-      uuidParam(req, 'id'),
-      req.body,
-      membershipId,
-    );
-    res.json(result);
-  },
-
-  toggleFailureReasonActive: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
-    const result = await service(req).toggleFailureReasonActive(
-      orgId,
-      uuidParam(req, 'id'),
-      membershipId,
-    );
-    res.json(result);
-  },
-
-  deleteFailureReason: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
-    await service(req).deleteFailureReason(orgId, uuidParam(req, 'id'), membershipId);
-    res.status(204).end();
-  },
 
   // Audit Logs
   listAuditLogs: async (req: Request, res: Response): Promise<void> => {

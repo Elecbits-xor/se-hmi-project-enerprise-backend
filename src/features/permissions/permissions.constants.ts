@@ -160,7 +160,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PATCH /api/v1/customer/orgs/:orgId/inwards/:id/lines/:lineId',
       'POST /api/v1/customer/orgs/:orgId/inwards/:id/lines',
     ],
-    'inward:verify': ['POST /api/v1/customer/orgs/:orgId/inwards/:id/verify'],
     'inward:view': [
       'GET /api/v1/customer/orgs/:orgId/inwards',
       'GET /api/v1/customer/orgs/:orgId/inwards/:id',

@@ -120,37 +120,6 @@ export const iqcChecklists = pgTable(
 );
 
 /**
- * iqc_failure_reasons — standardized defect taxonomy.
- *
- * Pre-defined defect catalog (e.g. `FR-C-01` Part marking mismatch, `FR-P-04` Continuity failure).
- * Enforces standardized categorization and evidence collection on non-conforming items.
- */
-export const iqcFailureReasons = pgTable(
-  'iqc_failure_reasons',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
-    code: text('code').notNull(),
-    reason: text('reason').notNull(),
-    materialKind: materialKind('material_kind'),
-    severityClass: text('severity_class').notNull(),
-    description: text('description'),
-    photoRequired: boolean('photo_required').notNull().default(true),
-    measurementRequired: boolean('measurement_required').notNull().default(false),
-    affectedUnitRequired: boolean('affected_unit_required').notNull().default(true),
-    isActive: boolean('is_active').notNull().default(true),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    unique('uq_iqc_failure_reasons_org_code').on(t.orgId, t.code),
-    index('idx_iqc_failure_reasons_org_mat').on(t.orgId, t.materialKind),
-  ],
-);
-
-/**
  * iqc_audit_logs — append-only ledger of all quality configuration events.
  *
  * Modeled directly after `inventory_item_events`:
@@ -264,7 +233,6 @@ export const iqcTasks = pgTable(
 export type IqcSettingsRow = typeof iqcSettings.$inferSelect;
 export type IqcAqlPlanRow = typeof iqcAqlPlans.$inferSelect;
 export type IqcChecklistRow = typeof iqcChecklists.$inferSelect;
-export type IqcFailureReasonRow = typeof iqcFailureReasons.$inferSelect;
 export type IqcAuditLogRow = typeof iqcAuditLogs.$inferSelect;
 export type IqcNumberSequenceRow = typeof iqcNumberSequences.$inferSelect;
 export type IqcTaskRow = typeof iqcTasks.$inferSelect;

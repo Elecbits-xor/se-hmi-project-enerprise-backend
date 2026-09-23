@@ -2,7 +2,6 @@ import createError from 'http-errors';
 import {
   toAqlPlanDto,
   toChecklistDto,
-  toFailureReasonDto,
   toIqcAuditLogDto,
   toIqcSettingsDto,
   toIqcTaskDto,
@@ -20,9 +19,6 @@ import type {
   ChecklistResponse,
   CreateAqlPlanInput,
   CreateChecklistInput,
-  CreateFailureReasonInput,
-  FailureReasonListResponse,
-  FailureReasonResponse,
   IqcAuditLogListResponse,
   IqcSettingsResponse,
   IqcTaskListResponse,
@@ -31,7 +27,6 @@ import type {
   IqcTaskTimelineResponse,
   IqcTimelineItem,
   ListChecklistsQuery,
-  ListFailureReasonsQuery,
   ListIqcAuditLogsQuery,
   ListIqcTasksQuery,
   RejectTaskInput,
@@ -40,7 +35,6 @@ import type {
   SubmitInspectionInput,
   UpdateAqlPlanInput,
   UpdateChecklistInput,
-  UpdateFailureReasonInput,
   UpdateIqcSettingsInput,
   UpdateTaskSampleInput,
 } from './iqc.schema.js';
@@ -84,6 +78,27 @@ const validateBrackets = (brackets: AqlBracket[]): void => {
     }
   }
 };
+
+/**
+ * How many pieces of evidence a recorded result carries.
+ *
+ * Counts every shape a client may have sent: the `photos` / `attachments` arrays this app writes,
+ * and the flat `photoUrl` / `documentId` / `attachment` fields the schema still accepts from
+ * older callers. Shared so the per-defect rule and the inspection-wide backstop cannot disagree
+ * about what counts as a photo.
+ */
+const evidenceCount = (row: {
+  photos?: unknown[] | null;
+  attachments?: unknown[] | null;
+  photoUrl?: string | null;
+  documentId?: string | null;
+  attachment?: { documentId?: string | null } | null;
+}): number =>
+  (row.photos?.length ?? 0) +
+  (row.attachments?.length ?? 0) +
+  (row.photoUrl?.trim() ? 1 : 0) +
+  (row.documentId ? 1 : 0) +
+  (row.attachment?.documentId ? 1 : 0);
 
 export const createIqcService = (deps: { repo: IqcRepository }) => {
   const { repo } = deps;
@@ -577,135 +592,6 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     );
   };
 
-  // --- Failure Reasons ------------------------------------------------------
-
-  const listFailureReasons = async (
-    orgId: string,
-    filters?: ListFailureReasonsQuery,
-    membershipId?: string | null,
-  ): Promise<FailureReasonListResponse> => {
-    await ensureSeeded(orgId, membershipId);
-    const rows = await repo.listFailureReasons(orgId, filters);
-    return {
-      items: rows.map(toFailureReasonDto),
-      total: rows.length,
-    };
-  };
-
-  const createFailureReason = async (
-    orgId: string,
-    input: CreateFailureReasonInput,
-    membershipId?: string | null,
-  ): Promise<FailureReasonResponse> => {
-    await ensureSeeded(orgId, membershipId);
-
-    if (input.code) {
-      const existing = await repo.findFailureReasonByCode(orgId, input.code);
-      if (existing) {
-        throw createError(
-          409,
-          `Failure reason with code "${input.code}" already exists`,
-          {
-            code: 'DUPLICATE_FAILURE_REASON_CODE',
-          },
-        );
-      }
-    }
-
-    const row = await repo.createFailureReason(orgId, input);
-    await repo.insertAuditLog(orgId, {
-      eventType: 'failure_reason_created',
-      entityType: 'failure_reason',
-      entityId: row.code,
-      createdByMembershipId: membershipId,
-      details: { materialKind: row.materialKind, severityClass: row.severityClass },
-      note: `Created failure reason ${row.code} (${row.reason})`,
-    });
-
-    return toFailureReasonDto(row);
-  };
-
-  const updateFailureReason = async (
-    orgId: string,
-    id: string,
-    input: UpdateFailureReasonInput,
-    membershipId?: string | null,
-  ): Promise<FailureReasonResponse> => {
-    const existing = await repo.findFailureReasonById(orgId, id);
-    if (!existing) {
-      throw createError(404, 'Failure reason not found', {
-        code: 'FAILURE_REASON_NOT_FOUND',
-      });
-    }
-
-    const updated = await repo.updateFailureReason(orgId, id, input);
-    if (!updated) {
-      throw createError(404, 'Failure reason not found', {
-        code: 'FAILURE_REASON_NOT_FOUND',
-      });
-    }
-
-    await repo.insertAuditLog(orgId, {
-      eventType: 'failure_reason_updated',
-      entityType: 'failure_reason',
-      entityId: updated.code,
-      createdByMembershipId: membershipId,
-      note: `Updated failure reason ${updated.code}`,
-    });
-
-    return toFailureReasonDto(updated);
-  };
-
-  const toggleFailureReasonActive = async (
-    orgId: string,
-    id: string,
-    membershipId?: string | null,
-  ): Promise<FailureReasonResponse> => {
-    const existing = await repo.findFailureReasonById(orgId, id);
-    if (!existing) {
-      throw createError(404, 'Failure reason not found', {
-        code: 'FAILURE_REASON_NOT_FOUND',
-      });
-    }
-
-    const nextActive = !existing.isActive;
-    const updated = await repo.updateFailureReason(orgId, id, {
-      isActive: nextActive,
-    });
-
-    await repo.insertAuditLog(orgId, {
-      eventType: nextActive ? 'failure_reason_reactivated' : 'failure_reason_deactivated',
-      entityType: 'failure_reason',
-      entityId: existing.code,
-      createdByMembershipId: membershipId,
-      note: `Failure reason ${existing.code} set to ${nextActive ? 'Active' : 'Inactive'}`,
-    });
-
-    return toFailureReasonDto(updated!);
-  };
-
-  const deleteFailureReason = async (
-    orgId: string,
-    id: string,
-    membershipId?: string | null,
-  ): Promise<void> => {
-    const reason = await repo.findFailureReasonById(orgId, id);
-    if (!reason) {
-      throw createError(404, 'Failure reason not found', {
-        code: 'FAILURE_REASON_NOT_FOUND',
-      });
-    }
-
-    await repo.deleteFailureReason(orgId, id);
-    await repo.insertAuditLog(orgId, {
-      eventType: 'failure_reason_deleted',
-      entityType: 'failure_reason',
-      entityId: reason.code,
-      createdByMembershipId: membershipId,
-      note: `Deleted failure reason ${reason.code}`,
-    });
-  };
-
   // --- Audit Logs -----------------------------------------------------------
 
   const listAuditLogs = async (
@@ -1105,6 +991,34 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
       );
     }
 
+    /*
+     * The recorded defects have to account for the failed units exactly.
+     *
+     * `failedQty` is what the lot is judged on — it drives the accept/reject call and the
+     * quantity held back from stock — while the defect rows are what say WHY. Letting the two
+     * disagree produces an inspection that condemns four units and explains one, which is
+     * unusable evidence for the NCR raised off it and for any claim against the vendor.
+     *
+     * Enforced here rather than in the Zod schema because it is a rule ACROSS two fields of the
+     * body, and the schema's job is the shape of each. It also covers the empty case on its own:
+     * failing units with no defect rows sums to zero and is refused, which is the same mistake
+     * seen from the other side.
+     */
+    const defectUnits = input.defectSummary.reduce(
+      (total, defect) => total + (defect.affectedUnits ?? 0),
+      0,
+    );
+    if (defectUnits !== input.failedQty) {
+      throw createError(
+        422,
+        `Units affected across the recorded defects (${defectUnits}) must equal the failed quantity (${input.failedQty})`,
+        {
+          code: 'DEFECT_UNITS_MISMATCH',
+          details: { defectUnits, failedQty: input.failedQty },
+        },
+      );
+    }
+
     // One list: `attachments` is the older field. Deduping by documentId so a client that
     // still sends the same files on both keys cannot store the lot photo four times.
     const seenPhotoIds = new Set<string>();
@@ -1117,32 +1031,51 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
       return true;
     });
     const paramPhotosCount = input.parameterResults.reduce(
-      (acc, p) =>
-        acc +
-        (p.photos?.length ?? 0) +
-        (p.attachments?.length ?? 0) +
-        (p.photoUrl?.trim() ? 1 : 0) +
-        (p.documentId ? 1 : 0) +
-        (p.attachment?.documentId ? 1 : 0),
+      (acc, p) => acc + evidenceCount(p),
       0,
     );
     const defectPhotosCount = input.defectSummary.reduce(
-      (acc, d) =>
-        acc +
-        (d.photos?.length ?? 0) +
-        (d.attachments?.length ?? 0) +
-        (d.photoUrl?.trim() ? 1 : 0) +
-        (d.documentId ? 1 : 0) +
-        (d.attachment?.documentId ? 1 : 0),
+      (acc, d) => acc + evidenceCount(d),
       0,
     );
 
     const totalPhotos = componentPhotos.length + paramPhotosCount + defectPhotosCount;
 
-    if (totalPhotos === 0) {
+    /*
+     * Evidence is demanded only when something FAILED, and then for EVERY failure.
+     *
+     * A clean lot has nothing to show: the photo proved only that a box was opened, and asking for
+     * it on every pass made the bench upload a picture of an undamaged reel to get past a gate.
+     * A failure is different — the NCR raised off it, and any claim against the vendor, rest on
+     * what the defect actually looked like, and that cannot be re-taken once the lot moves on.
+     *
+     * Per defect rather than per inspection, because the rule is about proving a defect and one
+     * photograph proves one. An inspection-wide count let three failed checks through on a single
+     * picture of the first, leaving the other two asserted and unevidenced.
+     */
+    const hasFailure =
+      input.failedQty > 0 ||
+      input.defectSummary.length > 0 ||
+      input.parameterResults.some((p) => p.status === 'fail');
+
+    const unevidenced = input.defectSummary.filter((d) => evidenceCount(d) === 0);
+    if (unevidenced.length > 0) {
       throw createError(
         422,
-        'Component inspection photo required: inspector must upload at least one physical component or packaging photo before submitting inspection',
+        `Every recorded defect needs a photo. Missing on: ${unevidenced.map((d) => d.name).join(', ')}`,
+        {
+          code: 'EVIDENCE_PHOTO_REQUIRED',
+          details: { parameterIds: unevidenced.map((d) => d.parameterId) },
+        },
+      );
+    }
+
+    // Backstop for a failure reported with no defect rows at all to hang a photo on. The
+    // units-match rule above already refuses that shape; this keeps the guarantee if it moves.
+    if (hasFailure && totalPhotos === 0) {
+      throw createError(
+        422,
+        'This inspection recorded a failure, so at least one photo of the defect is required before submitting',
         { code: 'EVIDENCE_PHOTO_REQUIRED' },
       );
     }
@@ -1561,11 +1494,6 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     updateChecklist,
     publishChecklist,
     deleteChecklist,
-    listFailureReasons,
-    createFailureReason,
-    updateFailureReason,
-    toggleFailureReasonActive,
-    deleteFailureReason,
     listAuditLogs,
     listTasks,
     getTasksSummary,
