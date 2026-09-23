@@ -67,7 +67,8 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       'the whole sheet, and an optional note. No categories yet — they are saved one at a time ' +
       'afterwards — so every total starts at "0.00" and all eight categories are in ' +
       '`missingLineKinds`. `totalUnits` and `boardsCount` are copied from the project. One offer ' +
-      'per member, and only once the customer has submitted the requirements.',
+      'per member, and only once the customer has submitted the requirements. ' +
+      'A box build vendor must have APPROVED every requirement section before it may quote: the call is refused (409, REQUIREMENTS_NOT_APPROVED) while any section is unreviewed, sent back, rejected, or approved against a spec version the customer has since moved past. `details.unapproved` names each one with its section, boardIndex and current status.',
     security: [{ bearerAuth: [] }],
     request: {
       params: vendorProjectParams,
@@ -87,7 +88,7 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
         'Project not shared with this vendor, or not a box build project',
       ),
       409: errorResponse(
-        'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), or the caller already has an offer on this project (BOXBUILD_QUOTE_EXISTS)',
+        'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), the caller already has an offer on this project (BOXBUILD_QUOTE_EXISTS), or this vendor has not approved every requirement section (REQUIREMENTS_NOT_APPROVED, with details.unapproved)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -105,11 +106,13 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       "counts), otherwise 400 with `details.missing`. Forwarding sets the org's RFQ status to " +
       '`submitted` and locks the offer against edits; withdrawing sets it back to `pending` and ' +
       'unlocks it. Once the customer has accepted the forward it can be neither switched nor ' +
-      "withdrawn. Forwarding is refused while any of the org's verdicts is out of date — the " +
-      'customer changed a section for this org since it last reviewed it — so it must review ' +
-      'those sections again first. Also withdrawn for the org, without this call, when the customer ' +
-      'answers one of its change requests: that quote was priced against the old spec. Returns the ' +
-      "org's quote list, as GET does.",
+      'withdrawn. Forwarding is refused until the org has APPROVED every requirement section ' +
+      '(409, REQUIREMENTS_NOT_APPROVED, with details.unapproved) — including a section it approved ' +
+      'earlier whose spec the customer has since changed for it, which counts as unapproved until ' +
+      'it is reviewed again. WITHDRAWING is never gated on approval: it takes a quote off the ' +
+      'table, which is the outcome that rule wants. A forward is also withdrawn for the org, ' +
+      'without this call, when the customer answers one of its change requests: that quote was ' +
+      "priced against the old spec. Returns the org's quote list, as GET does.",
     security: [{ bearerAuth: [] }],
     request: {
       params: vendorProjectParams,
@@ -131,8 +134,9 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
         'Project not shared or not a box build, or offer not found on this project for this org (BOXBUILD_QUOTE_NOT_FOUND)',
       ),
       409: errorResponse(
-        "The customer has accepted the org's forward (BOXBUILD_QUOTE_ACCEPTED_LOCKED), or one or " +
-          'more of its verdicts are out of date (BOXBUILD_REVIEW_STALE, with details.stale)',
+        "The customer has accepted the org's forward (BOXBUILD_QUOTE_ACCEPTED_LOCKED), or the org " +
+          'has not approved every requirement section (REQUIREMENTS_NOT_APPROVED, with ' +
+          'details.unapproved) — on a forward only; a withdraw is not gated',
       ),
       default: errorResponse('Unexpected error'),
     },

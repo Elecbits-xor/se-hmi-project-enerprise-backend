@@ -18,6 +18,10 @@ import type {
   OfferEditRules,
 } from './boxbuild.quotes.repository.js';
 import type {
+  BoxBuildReviewsRepository,
+  BoxBuildUnapprovedSectionRow,
+} from './boxbuild.reviews.repository.js';
+import type {
   BoxBuildCustomerQuoteList,
   BoxBuildQuoteList,
   BoxBuildQuoteOffer,
@@ -66,10 +70,13 @@ const groupLinesByOffer = (
  */
 export const createBoxBuildQuotesService = (deps: {
   repo: BoxBuildQuotesRepository;
+  /** Narrowed to the one read the approval gate needs: which sections this vendor still owes an
+   *  approval on. Quoting a spec is only allowed once the vendor has signed off on all of it. */
+  reviews: Pick<BoxBuildReviewsRepository, 'listUnapprovedSections'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
   log: Logger;
 }) => {
-  const { repo, rfq, log } = deps;
+  const { repo, reviews, rfq, log } = deps;
 
   /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
    *  a project of any other kind is a 404 here, since the share alone does not make it one. */
@@ -85,6 +92,42 @@ export const createBoxBuildQuotesService = (deps: {
     const project = await repo.findProject(customerOrgId, projectId);
     if (!project) throw createError(404, 'Box build project not found');
     return project;
+  };
+
+  /**
+   * The refusal every approval gate raises, shaped once so the forward path (which is handed its
+   * rows by the repository, under the sheet lock) and the pre-write paths (which read them here)
+   * cannot drift into wording the same failure two ways.
+   *
+   * `details.unapproved` names the sections rather than only counting them: "approve 3 sections"
+   * is not something a vendor can act on without being told which three.
+   */
+  const requirementsNotApproved = (unapproved: BoxBuildUnapprovedSectionRow[]) =>
+    createError(409, 'All Box Build project requirements must be approved.', {
+      code: 'REQUIREMENTS_NOT_APPROVED',
+      details: {
+        unapproved: unapproved.map((row) => ({
+          section: row.section,
+          boardIndex: row.boardIndex,
+          status: row.status ?? 'pending_review',
+        })),
+      },
+    });
+
+  /** The gate on the paths that read the verdicts themselves. The forward path does NOT use this:
+   *  it must read inside its own transaction, under the sheet lock, so the repository hands the
+   *  rows to `assertRequirementsApproved` instead. */
+  const assertRequirementsApproved = async (
+    customerOrgId: string,
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<void> => {
+    const unapproved = await reviews.listUnapprovedSections(
+      customerOrgId,
+      projectId,
+      vendorOrgId,
+    );
+    if (unapproved.length > 0) throw requirementsNotApproved(unapproved);
   };
 
   /** The offer being edited, IF the caller may edit it: 404 unless it is this vendor org's offer
@@ -226,6 +269,10 @@ export const createBoxBuildQuotesService = (deps: {
         { code: 'BOXBUILD_REQUIREMENTS_NOT_SUBMITTED' },
       );
     }
+
+    // Pricing starts only once this vendor has signed off on every section: a quote built against
+    // a spec it has not accepted is one it will have to redo after its own change request lands.
+    await assertRequirementsApproved(project.orgId, project.id, ctx.vendorOrgId);
 
     const created = await repo.createOffer({
       customerOrgId: project.orgId,
@@ -395,17 +442,12 @@ export const createBoxBuildQuotesService = (deps: {
             );
           }
         },
-        // A quote sent against a spec the org has not re-confirmed is the failure this exists to
-        // prevent: the customer changed a section for this org, and its verdict still describes
-        // the old one. Re-reviewing the section is the way through, so the message says so.
-        assertReviewsCurrent: (staleVerdicts) => {
-          if (staleVerdicts > 0) {
-            throw createError(
-              409,
-              `The customer has changed ${staleVerdicts} section(s) since you reviewed them; review them again before forwarding a quote`,
-              { code: 'BOXBUILD_REVIEW_STALE', details: { stale: staleVerdicts } },
-            );
-          }
+        // The quote must not reach the customer until this org has approved every section it is
+        // pricing — including sections whose spec moved after an earlier approval, which the
+        // repository's read treats as unapproved. Only the FORWARD branch is gated; a withdraw
+        // stays open, or an un-approved quote could never be taken back off the table.
+        assertRequirementsApproved: (unapproved) => {
+          if (unapproved.length > 0) throw requirementsNotApproved(unapproved);
         },
       },
     );

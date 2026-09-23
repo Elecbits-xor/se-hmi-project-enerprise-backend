@@ -30,6 +30,15 @@ export type BoxBuildSectionReviewWithVendorRow = BoxBuildSectionReviewWithAddres
   vendorName: string;
 };
 
+/** One section this vendor still owes an approval on, with the address every reader uses and the
+ *  verdict it holds today — `null` when the vendor has never acted on it (`pending_review`). */
+export type BoxBuildUnapprovedSectionRow = {
+  sectionId: string;
+  section: BoxBuildSectionKey;
+  boardIndex: number | null;
+  status: BoxBuildSectionReviewStatus | null;
+};
+
 /** Everything one verdict write carries. `rejectionNote` is always explicit: a status that is
  *  not `rejected` clears it, rather than leaving a stale note attached to a live section. */
 export interface SaveReviewValues {
@@ -163,34 +172,57 @@ export const createBoxBuildReviewsRepository = (db: DbClient) => ({
   },
 
   /**
-   * How many of this vendor's verdicts on the project were given against a version of its spec
-   * that has since moved on. `IS DISTINCT FROM` rather than `<`, so a copy that later goes away
-   * cannot hide a change, and so a legacy NULL reads as stale rather than as current.
+   * Every section of the project this vendor has NOT approved against the spec it is currently
+   * looking at — the gate on sending a quote and on committing to a PO/PI.
+   *
+   * Three ways a section lands here, in the `where` below: no verdict at all (a missing row IS
+   * `pending_review`), a verdict that is not `approved`, or an approval stamped against a version
+   * the spec has since moved past. That last arm is why this REPLACES the old stale-verdict count:
+   * "approved at the current version" is strictly stronger than "not stale", so one read answers
+   * both questions.
+   *
+   * `IS DISTINCT FROM` rather than `<`, so a copy that later goes away cannot hide a change and a
+   * legacy NULL stamp reads as unapproved rather than as current. Addresses come back with the
+   * rows so the caller can name what is missing instead of only counting it.
    */
-  countStaleVerdicts: async (projectId: string, vendorOrgId: string): Promise<number> => {
-    const [row] = await db.orm
-      .select({ stale: sql<number>`count(*)::int` })
-      .from(boxbuildSectionReviews)
-      .innerJoin(
-        boxbuildSections,
-        eq(boxbuildSections.id, boxbuildSectionReviews.sectionId),
-      )
+  listUnapprovedSections: async (
+    customerOrgId: string,
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<BoxBuildUnapprovedSectionRow[]> =>
+    (await db.orm
+      .select({
+        sectionId: boxbuildSections.id,
+        section: boxbuildSections.section,
+        boardIndex: boxbuildSections.boardIndex,
+        status: boxbuildSectionReviews.status,
+      })
+      .from(boxbuildSections)
       .leftJoin(
         boxbuildSectionVendorSpecs,
         and(
           eq(boxbuildSectionVendorSpecs.sectionId, boxbuildSections.id),
-          eq(boxbuildSectionVendorSpecs.vendorOrgId, boxbuildSectionReviews.vendorOrgId),
+          eq(boxbuildSectionVendorSpecs.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .leftJoin(
+        boxbuildSectionReviews,
+        and(
+          eq(boxbuildSectionReviews.sectionId, boxbuildSections.id),
+          eq(boxbuildSectionReviews.vendorOrgId, vendorOrgId),
         ),
       )
       .where(
         and(
-          eq(boxbuildSectionReviews.projectId, projectId),
-          eq(boxbuildSectionReviews.vendorOrgId, vendorOrgId),
-          sql`${boxbuildSectionReviews.reviewedVersion} is distinct from coalesce(${boxbuildSectionVendorSpecs.version}, ${boxbuildSections.version})`,
+          eq(boxbuildSections.projectId, projectId),
+          eq(boxbuildSections.orgId, customerOrgId),
+          sql`(
+            ${boxbuildSectionReviews.id} is null
+            or ${boxbuildSectionReviews.status} <> 'approved'
+            or ${boxbuildSectionReviews.reviewedVersion} is distinct from coalesce(${boxbuildSectionVendorSpecs.version}, ${boxbuildSections.version})
+          )`,
         ),
-      );
-    return row?.stale ?? 0;
-  },
+      )) as BoxBuildUnapprovedSectionRow[],
 
   /**
    * Write one vendor's verdict on one section, creating the row if this is their first

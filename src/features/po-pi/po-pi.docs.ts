@@ -144,7 +144,9 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('The project is no longer shared with your organization'),
       404: errorResponse('No PO/PI for this project / not shared with this vendor'),
       409: errorResponse(
-        'QUOTE_CURRENCY_MIXED — a component-sourcing vendor quoted this project in more than one currency',
+        'QUOTE_CURRENCY_MIXED — a component-sourcing vendor quoted this project in more than one ' +
+          'currency; or, on a box build, the vendor has not approved every requirement section ' +
+          '(REQUIREMENTS_NOT_APPROVED, with details.unapproved)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -157,7 +159,10 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
     summary: 'Accept or reject the PO (owner)',
     description:
       'Accept → the vendor may then issue the PI. Reject → terminal (a `rejectionNote` is ' +
-      'required); the customer re-selects.',
+      'required); the customer re-selects. ' +
+      'For a BOX BUILD project the vendor must have approved every requirement section (409, REQUIREMENTS_NOT_APPROVED, with details.unapproved). Other project kinds are unaffected. That gate applies to ACCEPT only — rejecting is never ' +
+      'gated, since it is the only exit from po_issued and a live agreement freezes the customer ' +
+      'as well (no new PO, no switching the accepted quote, no section edits, no checkout).',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(poResponseSchema) },
     responses: {
@@ -166,7 +171,10 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner / project no longer shared'),
       404: errorResponse('No PO for this project'),
-      409: errorResponse('Stale — not awaiting your response'),
+      409: errorResponse(
+        'Stale — not awaiting your response; or, on a box build ACCEPT, the vendor has not ' +
+          'approved every requirement section (REQUIREMENTS_NOT_APPROVED). A reject is not gated',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -178,7 +186,8 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
     summary: 'Issue the PI (owner)',
     description:
       "The vendor selects one of its billing profiles; the profile's tax id is frozen onto the " +
-      'agreement as the seller identity.',
+      'agreement as the seller identity. ' +
+      'For a BOX BUILD project the vendor must have approved every requirement section (409, REQUIREMENTS_NOT_APPROVED, with details.unapproved). Other project kinds are unaffected.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePiSchema) },
     responses: {
@@ -187,7 +196,10 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner / project no longer shared'),
       404: errorResponse('No PO for this project'),
-      409: errorResponse('Stale — the PO is not accepted'),
+      409: errorResponse(
+        'Stale — the PO is not accepted; or, on a box build, the vendor has not approved every ' +
+          'requirement section (REQUIREMENTS_NOT_APPROVED)',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
