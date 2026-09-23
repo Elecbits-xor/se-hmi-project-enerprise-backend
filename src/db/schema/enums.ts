@@ -4,6 +4,7 @@ import {
   BOX_BUILD_LINE_KINDS,
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
+  CONTAINER_STATUSES,
   ENRICHMENT_STATUSES,
   GRN_STATUSES,
   HSN_CODE_REASONS,
@@ -211,6 +212,13 @@ export const storageLocationStatus = pgEnum(
   'storage_location_status',
   STORAGE_LOCATION_STATUSES,
 );
+
+// --- Containers (the movable carriers that travel through the grid) ---
+// A separate type from `storage_location_status` despite holding the same two values today,
+// because the two things retire for different reasons and will diverge: a bin leaves service
+// when the shelving is rebuilt, a tray when it cracks. What KIND of carrier a container is is
+// NOT an enum — it is a row in `packagings`, named by id. See containers.ts.
+export const containerStatus = pgEnum('container_status', CONTAINER_STATUSES);
 
 // --- Units of measure (the platform-wide UOM master) ---
 // The DIMENSION a unit measures, which is what decides whether two units are even comparable —

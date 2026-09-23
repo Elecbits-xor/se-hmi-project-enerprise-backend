@@ -929,6 +929,11 @@ export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
  * One kind PER LEVEL, not one for "storage location": each level is numbered in its own
  * series, so a site reads BIN-000412 rather than LOC-000412 and a storekeeper can tell from
  * the code alone what kind of thing a label names.
+ *
+ * `container` is in the same list without being a level of that tree: a tray is numbered by
+ * the org, in its own series, for exactly the reason the levels are — the code is what gets
+ * printed on the carrier and scanned off it. What makes it not a level is that it MOVES, which
+ * is a property of the table, not of the counter.
  */
 export const ORG_CODE_SEQUENCE_KINDS = [
   'plant',
@@ -938,6 +943,7 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   'rack',
   'shelf',
   'bin',
+  'container',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
 
@@ -954,6 +960,7 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   rack: 'RK-',
   shelf: 'SH-',
   bin: 'BIN-',
+  container: 'CNT-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
@@ -1000,6 +1007,26 @@ export const STORAGE_LOCATION_STATUSES = ['active', 'disabled'] as const;
 export type StorageLocationStatus = (typeof STORAGE_LOCATION_STATUSES)[number];
 
 export const DEFAULT_STORAGE_LOCATION_STATUS: StorageLocationStatus = 'active';
+
+// --- Containers: the movable carriers that travel through the grid (docs/32 §5) ---
+
+/**
+ * Retirement for a carrier — two values, for the same reason as the grid above: a cracked tray
+ * or a reel sent back to the supplier leaves service, and `disabled` is the only way out
+ * because receiving history names the container material arrived in.
+ *
+ * There is deliberately no separate `condition` vocabulary (damaged / quarantined /
+ * cleaning_required) yet. It would only earn its keep once put-away can REFUSE against it, and
+ * until then a damaged tray is `disabled` with the reason in `note` — the same reasoning that
+ * keeps warehouse nesting out of `facilities.ts` until the rules that bound it exist.
+ *
+ * What KIND of carrier a container is does NOT live here: the kinds are rows in the platform-wide
+ * `packagings` list, so a container names one by id (see db/schema/containers.ts).
+ */
+export const CONTAINER_STATUSES = ['active', 'disabled'] as const;
+export type ContainerStatus = (typeof CONTAINER_STATUSES)[number];
+
+export const DEFAULT_CONTAINER_STATUS: ContainerStatus = 'active';
 
 // --- Units of measure: the per-org UOM master ---
 
