@@ -3,6 +3,7 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createNcrRepository } from './ncr.repository.js';
 import { createNcrService } from './ncr.service.js';
+import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
 
 /**
  * Composition root: instantiates request-scoped NCR service with injected repository.
@@ -12,7 +13,7 @@ const service = (req: Request) => createNcrService({ repo: createNcrRepository(r
 const context = (req: Request): { orgId: string; userName: string } => {
   if (!req.membership) throw createError(403, 'No organization membership');
   const userName =
-    (req.auth as any)?.email?.split('@')[0] || req.membership.role || 'Quality Inspector';
+    req.auth?.email?.split('@')[0] || req.membership.role || 'Quality Inspector';
   return { orgId: req.membership.orgId, userName };
 };
 
@@ -31,13 +32,22 @@ const uuidParam = (req: Request, name: string): string => {
 export const ncrController = {
   listNcrs: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
-    const result = await service(req).listNcrs(orgId, req.query as any);
+    // validateQuery stashes the coerced, defaulted value here; `req.query` is the raw strings.
+    const query: ListNcrsQuery = res.locals.query;
+    const result = await service(req).listNcrs(orgId, query);
     res.json(result);
   },
 
   getNcrSummary: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
     const result = await service(req).getNcrSummary(orgId);
+    res.json(result);
+  },
+
+  listEligibleIqcTasks: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    const query: ListEligibleIqcTasksQuery = res.locals.query;
+    const result = await service(req).listEligibleIqcTasks(orgId, query);
     res.json(result);
   },
 

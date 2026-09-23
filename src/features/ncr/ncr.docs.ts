@@ -3,6 +3,8 @@ import { z } from '../../shared/zod.js';
 import {
   approveDispositionSchema,
   createNcrSchema,
+  eligibleIqcTaskListResponseSchema,
+  listEligibleIqcTasksQuerySchema,
   listNcrsQuerySchema,
   ncrListResponseSchema,
   ncrResponseSchema,
@@ -54,10 +56,33 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/ncrs/eligible-iqc-tasks',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'List failed IQC inspections an NCR can be raised from',
+    description:
+      'Inspections that recorded a failure and have no open or dispositioned NCR yet. Each row ' +
+      'carries the severity and deficiency text the create call would write, so the picker can ' +
+      'offer them as editable defaults.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, query: listEligibleIqcTasksQuerySchema },
+    responses: {
+      200: {
+        description: 'Failed IQC inspections available for a new NCR',
+        content: { 'application/json': { schema: eligibleIqcTaskListResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/customer/orgs/{orgId}/ncrs',
     tags: ['Quality - Non-Conformance Reports (NCR)'],
-    summary: 'Create manual NCR',
+    summary: 'Raise an NCR against a failed IQC inspection',
+    description:
+      'Requires `iqcTaskId`. Part, vendor and material kind are read off the inspection, not the ' +
+      'request body. 422 `IQC_TASK_NOT_FAILED` if nothing failed on it, 409 `NCR_ALREADY_EXISTS` ' +
+      'if a report is already running against it.',
     security: [{ bearerAuth: [] }],
     request: {
       params: orgParam,

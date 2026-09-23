@@ -1,16 +1,80 @@
 import createError from 'http-errors';
 import type { NewNcrRow } from '../../db/schema/ncr.js';
-import { toNcrDto } from './ncr.dto.js';
-import type { NcrRepository } from './ncr.repository.js';
+import { toEligibleIqcTaskDto, toNcrDto } from './ncr.dto.js';
+import type { IqcTaskForNcr, NcrRepository } from './ncr.repository.js';
 import type {
   ApproveDispositionInput,
   CreateNcrInput,
+  EligibleIqcTaskListResponse,
+  ListEligibleIqcTasksQuery,
   ListNcrsQuery,
   NcrListResponse,
   NcrResponse,
   NcrSummaryResponse,
+  NcrSeverity,
   UpdateNcrInput,
 } from './ncr.schema.js';
+
+/**
+ * What the inspection itself says the report should read, before anyone edits it.
+ *
+ * Pure so the picker can show the same text the create call would write: the dropdown previews a
+ * draft, and submitting without touching it produces exactly that draft rather than something the
+ * server recomputed differently.
+ */
+export const draftNcrFromTask = (
+  task: IqcTaskForNcr,
+): { severity: NcrSeverity; description: string } => {
+  const defects = Array.isArray(task.defectSummary)
+    ? (task.defectSummary as Record<string, unknown>[])
+    : [];
+  const parameters = Array.isArray(task.parameterResults)
+    ? (task.parameterResults as Record<string, unknown>[])
+    : [];
+
+  let description = '';
+
+  if (defects.length > 0) {
+    description = defects
+      .map((d) => {
+        // `reason` / `failureReasonCode` are the retired defect-catalog shape. Inspections filed
+        // before the catalog was removed still hold it in their jsonb, and an NCR raised off one
+        // of those must still read as something, so the label falls back through both.
+        const label = d.name || d.reason || d.failureReasonCode || 'Failed check';
+        return `${String(label)}: ${String(d.notes || 'Defect observed')} (${String(d.affectedUnits || 1)} units affected)`;
+      })
+      .join('\n');
+  } else {
+    const failedParams = parameters.filter((p) => p.status === 'fail');
+    if (failedParams.length > 0) {
+      description = failedParams
+        .map(
+          (p) =>
+            `Parameter "${String(p.name)}" failed: ${p.measuredValue ? `Measured ${String(p.measuredValue)}` : String(p.notes || 'Out of spec')}`,
+        )
+        .join('\n');
+    }
+  }
+
+  if (!description.trim()) {
+    description = `Non-conformance identified during incoming quality inspection on task ${task.taskNumber}.`;
+  }
+
+  // A critical or major defect class is what separates a report that holds the lot from one that
+  // merely records it, so it drives severity rather than the failed-unit count. The class is the
+  // failed checklist item's own, copied onto the defect when the inspection was filed.
+  const hasMajorOrCritical = defects.some(
+    (d) => d.severityClass === 'critical' || d.severityClass === 'major',
+  );
+
+  return { severity: hasMajorOrCritical ? 'major' : 'minor', description };
+};
+
+/** Did anything actually fail here? Mirrors the picker's SQL predicate. */
+const hasFailures = (task: IqcTaskForNcr): boolean => {
+  const defects = Array.isArray(task.defectSummary) ? task.defectSummary : [];
+  return task.failedQty > 0 || task.status === 'rejected' || defects.length > 0;
+};
 
 /**
  * Non-Conformance Report (NCR) business logic service.
@@ -28,53 +92,33 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
     return d.toISOString().split('T')[0]!;
   };
 
-  const createNcr = async (
-    orgId: string,
-    input: CreateNcrInput,
-    userName: string,
-  ): Promise<NcrResponse> => {
-    const ncrNumber = await repo.allocateNcrNumber(orgId);
-    const dueDate = input.dueDate ?? getDefaultDueDate();
-
-    const row = await repo.createNcr({
-      orgId,
-      ncrNumber,
-      revisionNumber: 0,
-      materialKind: input.materialKind,
-      mpn: input.mpn ?? null,
-      vendorName: input.vendorName ?? null,
-      iqcTaskId: input.iqcTaskId ?? null,
-      severity: input.severity,
-      description: input.description,
-      dueDate,
-      status: 'open',
-      issuedByName: userName,
-    });
-
-    if (row.iqcTaskId) {
-      const full = await repo.findNcrById(orgId, row.id);
-      if (full) return toNcrDto(full);
-    }
-    return toNcrDto(row);
-  };
-
-  const createNcrFromIqc = async (
+  /**
+   * Resolves the inspection an NCR is being raised from, refusing anything that is not a genuine,
+   * un-reported failure. Both entry points funnel through here so the rule cannot be true on one
+   * route and false on the other.
+   */
+  const resolveFailedTask = async (
     orgId: string,
     iqcTaskId: string,
-    userName: string,
-  ): Promise<NcrResponse> => {
+  ): Promise<IqcTaskForNcr> => {
     const task = await repo.findIqcTaskForPrefill(orgId, iqcTaskId);
     if (!task) {
-      throw createError(404, 'IQC task not found', {
-        code: 'IQC_TASK_NOT_FOUND',
-      });
+      throw createError(404, 'IQC inspection not found', { code: 'IQC_TASK_NOT_FOUND' });
+    }
+
+    if (!hasFailures(task)) {
+      throw createError(
+        422,
+        `IQC inspection ${task.taskNumber} recorded no failures, so there is nothing to report`,
+        { code: 'IQC_TASK_NOT_FAILED' },
+      );
     }
 
     const existingOpen = await repo.findOpenNcrByIqcTaskId(orgId, iqcTaskId);
     if (existingOpen) {
       throw createError(
         409,
-        `An active NCR (${existingOpen.ncrNumber}) already exists for this IQC task`,
+        `An active NCR (${existingOpen.ncrNumber}) already exists for this IQC inspection`,
         {
           code: 'NCR_ALREADY_EXISTS',
           ncrId: existingOpen.id,
@@ -83,43 +127,23 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
       );
     }
 
-    // Compile description from defect summary and parameter failures
-    let description = '';
-    const defects = Array.isArray(task.defectSummary)
-      ? (task.defectSummary as Record<string, unknown>[])
-      : [];
-    const parameters = Array.isArray(task.parameterResults)
-      ? (task.parameterResults as Record<string, unknown>[])
-      : [];
+    return task;
+  };
 
-    if (defects.length > 0) {
-      description = defects
-        .map(
-          (d) =>
-            `[${String(d.failureReasonCode || 'DEFECT')}] ${String(d.reason || d.notes || 'Defect observed')} (${String(d.affectedUnits || 1)} units affected)`,
-        )
-        .join('\n');
-    } else if (parameters.length > 0) {
-      const failedParams = parameters.filter((p) => p.status === 'fail');
-      if (failedParams.length > 0) {
-        description = failedParams
-          .map(
-            (p) =>
-              `Parameter "${String(p.name)}" failed: ${p.measuredValue ? `Measured ${String(p.measuredValue)}` : String(p.notes || 'Out of spec')}`,
-          )
-          .join('\n');
-      }
-    }
-
-    if (!description.trim()) {
-      description = `Non-conformance identified during incoming quality inspection on task ${task.taskNumber}.`;
-    }
-
-    // Determine default severity: major if critical/major defects found
-    const hasMajorOrCritical = defects.some(
-      (d) => d.severityClass === 'critical' || d.severityClass === 'major',
-    );
-    const severity = hasMajorOrCritical ? 'major' : 'minor';
+  /**
+   * Raise an NCR against a failed inspection.
+   *
+   * Part, vendor and material kind are read off the inspection and never off the request: a report
+   * that named a different lot than the one that failed would be untraceable back to the material
+   * it holds. Severity and deficiency accept an override, defaulting to what the inspection implies.
+   */
+  const createNcr = async (
+    orgId: string,
+    input: CreateNcrInput,
+    userName: string,
+  ): Promise<NcrResponse> => {
+    const task = await resolveFailedTask(orgId, input.iqcTaskId);
+    const draft = draftNcrFromTask(task);
 
     const ncrNumber = await repo.allocateNcrNumber(orgId);
 
@@ -128,17 +152,35 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
       ncrNumber,
       revisionNumber: 0,
       materialKind: task.materialKind,
-      mpn: task.mpn || null,
-      vendorName: task.vendorName || null,
+      mpn: task.mpn ?? null,
+      vendorName: task.vendorName ?? null,
       iqcTaskId: task.id,
-      severity,
-      description,
-      dueDate: getDefaultDueDate(),
+      severity: input.severity ?? draft.severity,
+      description: input.description?.trim() || draft.description,
+      dueDate: input.dueDate ?? getDefaultDueDate(),
       status: 'open',
       issuedByName: userName,
     });
 
     return toNcrDto({ ...row, iqcTaskNumber: task.taskNumber });
+  };
+
+  /** The one-click path from the IQC bench: same rules, no body, nothing to override. */
+  const createNcrFromIqc = async (
+    orgId: string,
+    iqcTaskId: string,
+    userName: string,
+  ): Promise<NcrResponse> => createNcr(orgId, { iqcTaskId }, userName);
+
+  const listEligibleIqcTasks = async (
+    orgId: string,
+    query: ListEligibleIqcTasksQuery,
+  ): Promise<EligibleIqcTaskListResponse> => {
+    const { items, total } = await repo.listEligibleIqcTasks(orgId, query);
+    return {
+      items: items.map((task) => toEligibleIqcTaskDto(task, draftNcrFromTask(task))),
+      total,
+    };
   };
 
   const getNcr = async (orgId: string, id: string): Promise<NcrResponse> => {
@@ -255,6 +297,7 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
   return {
     createNcr,
     createNcrFromIqc,
+    listEligibleIqcTasks,
     getNcr,
     listNcrs,
     getNcrSummary,

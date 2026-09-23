@@ -1,12 +1,75 @@
-import { and, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { grnLines, grns } from '../../db/schema/grn.js';
 import { inwardLines, inwards } from '../../db/schema/inward.js';
 import { iqcNumberSequences, iqcTasks } from '../../db/schema/iqc.js';
 import { ncrs, type NcrRow, type NewNcrRow } from '../../db/schema/ncr.js';
-import type { ListNcrsQuery } from './ncr.schema.js';
+import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
 
 export type NcrRowWithIqc = NcrRow & { iqcTaskNumber?: string | null };
+
+/*
+ * The inspection, flattened across the chain that gives it an identity: task -> GRN line -> GRN
+ * -> inward line -> inward. Selected in one shape by both the picker and the single-task lookup
+ * so the NCR a person previews in the dropdown is built from exactly the columns the create call
+ * reads back.
+ */
+const iqcTaskForNcrColumns = {
+  id: iqcTasks.id,
+  taskNumber: iqcTasks.taskNumber,
+  status: iqcTasks.status,
+  inspectedQty: iqcTasks.inspectedQty,
+  failedQty: iqcTasks.failedQty,
+  inspectedAt: iqcTasks.inspectedAt,
+  mpn: inwardLines.mpn,
+  vendorName: inwards.vendorName,
+  lotNumber: grnLines.lotNumber,
+  grnNumber: grns.grnNumber,
+  materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
+  defectSummary: iqcTasks.defectSummary,
+  parameterResults: iqcTasks.parameterResults,
+};
+
+export type IqcTaskForNcr = {
+  id: string;
+  taskNumber: string;
+  status: string;
+  inspectedQty: number;
+  failedQty: number;
+  inspectedAt: Date | null;
+  mpn: string | null;
+  vendorName: string | null;
+  lotNumber: string | null;
+  grnNumber: string;
+  materialKind: string;
+  defectSummary: unknown;
+  parameterResults: unknown;
+};
+
+/*
+ * "Something failed here." Failed units alone would miss an inspection that recorded a defect
+ * without condemning a unit (a parameter out of spec on a sampled lot), which is exactly the case
+ * an NCR exists for, so the defect list counts too. `jsonb_typeof` guards the length call against
+ * a row whose column was written as something other than an array.
+ */
+const hasFailures = or(
+  sql`${iqcTasks.failedQty} > 0`,
+  eq(iqcTasks.status, 'rejected'),
+  sql`jsonb_typeof(${iqcTasks.defectSummary}) = 'array' and jsonb_array_length(${iqcTasks.defectSummary}) > 0`,
+)!;
+
+/**
+ * No open or dispositioned report already running against the inspection. Written as raw
+ * `not exists` rather than a builder subquery because the predicate is shared by the count and the
+ * page and has no access to the request-scoped client; `orgId` is bound, not interpolated.
+ */
+const hasNoActiveNcr = (orgId: string) => sql`not exists (
+  select 1
+  from ${ncrs}
+  where ${ncrs.iqcTaskId} = ${iqcTasks.id}
+    and ${ncrs.orgId} = ${orgId}
+    and ${ncrs.status} <> 'closed'
+)`;
 
 /**
  * Non-Conformance Report (NCR) repository.
@@ -45,18 +108,12 @@ export const createNcrRepository = (db: DbClient) => {
       return `${row.prefix}${String(row.value).padStart(5, '0')}`;
     },
 
-    findIqcTaskForPrefill: async (orgId: string, iqcTaskId: string) => {
+    findIqcTaskForPrefill: async (
+      orgId: string,
+      iqcTaskId: string,
+    ): Promise<IqcTaskForNcr | null> => {
       const rows = await db.orm
-        .select({
-          id: iqcTasks.id,
-          taskNumber: iqcTasks.taskNumber,
-          mpn: sql<string>`coalesce(${inwardLines.mpn}, '')`,
-          vendorName: inwards.vendorName,
-          lotNumber: grnLines.lotNumber,
-          materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
-          defectSummary: iqcTasks.defectSummary,
-          parameterResults: iqcTasks.parameterResults,
-        })
+        .select(iqcTaskForNcrColumns)
         .from(iqcTasks)
         .innerJoin(grnLines, eq(iqcTasks.grnLineId, grnLines.id))
         .innerJoin(grns, eq(grnLines.grnId, grns.id))
@@ -66,6 +123,55 @@ export const createNcrRepository = (db: DbClient) => {
         .limit(1);
 
       return rows[0] ?? null;
+    },
+
+    /**
+     * The inspections an NCR may be raised from: something failed on them, and no report is
+     * already running. An inspection whose active NCR was closed comes back, because a lot can
+     * fail again on re-inspection and the closed report is history by then.
+     */
+    listEligibleIqcTasks: async (
+      orgId: string,
+      query: ListEligibleIqcTasksQuery,
+    ): Promise<{ items: IqcTaskForNcr[]; total: number }> => {
+      const conditions = [eq(iqcTasks.orgId, orgId), hasFailures, hasNoActiveNcr(orgId)];
+
+      if (query.search) {
+        const pattern = `%${query.search.trim()}%`;
+        conditions.push(
+          or(
+            ilike(iqcTasks.taskNumber, pattern),
+            ilike(inwardLines.mpn, pattern),
+            ilike(inwards.vendorName, pattern),
+            ilike(grnLines.lotNumber, pattern),
+            ilike(grns.grnNumber, pattern),
+          )!,
+        );
+      }
+
+      const whereClause = and(...conditions);
+
+      const [countRow] = await db.orm
+        .select({ count: sql<number>`count(*)::int` })
+        .from(iqcTasks)
+        .innerJoin(grnLines, eq(iqcTasks.grnLineId, grnLines.id))
+        .innerJoin(grns, eq(grnLines.grnId, grns.id))
+        .innerJoin(inwardLines, eq(grnLines.inwardLineId, inwardLines.id))
+        .innerJoin(inwards, eq(inwardLines.inwardId, inwards.id))
+        .where(whereClause);
+
+      const items = await db.orm
+        .select(iqcTaskForNcrColumns)
+        .from(iqcTasks)
+        .innerJoin(grnLines, eq(iqcTasks.grnLineId, grnLines.id))
+        .innerJoin(grns, eq(grnLines.grnId, grns.id))
+        .innerJoin(inwardLines, eq(grnLines.inwardLineId, inwardLines.id))
+        .innerJoin(inwards, eq(inwardLines.inwardId, inwards.id))
+        .where(whereClause)
+        .orderBy(desc(sql`coalesce(${iqcTasks.inspectedAt}, ${iqcTasks.createdAt})`))
+        .limit(query.limit);
+
+      return { items, total: countRow?.count ?? 0 };
     },
 
     findOpenNcrByIqcTaskId: async (
@@ -157,7 +263,7 @@ export const createNcrRepository = (db: DbClient) => {
         .from(ncrs)
         .leftJoin(iqcTasks, eq(ncrs.iqcTaskId, iqcTasks.id))
         .where(whereClause)
-        .orderBy(desc(ncrs.createdAt))
+        .orderBy(query.sort === 'asc' ? asc(ncrs.createdAt) : desc(ncrs.createdAt))
         .limit(query.limit)
         .offset(query.offset);
 

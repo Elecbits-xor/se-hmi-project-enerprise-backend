@@ -1,5 +1,6 @@
 import type { CapaRow } from '../../db/schema/capa.js';
-import type { CapaResponse } from './capa.schema.js';
+import type { NcrForCapa } from './capa.repository.js';
+import type { CapaResponse, EligibleNcrResponse } from './capa.schema.js';
 
 /**
  * Pure row -> DTO mapper for Corrective & Preventive Actions (CAPA).
@@ -28,4 +29,19 @@ export const toCapaDto = (
   closedByName: row.closedByName ?? null,
   createdAt: new Date(row.createdAt).toISOString(),
   updatedAt: new Date(row.updatedAt).toISOString(),
+});
+
+/** NCR row -> CAPA picker option. */
+export const toEligibleNcrDto = (row: NcrForCapa): EligibleNcrResponse => ({
+  id: row.id,
+  ncrNumber: row.ncrNumber,
+  materialKind: row.materialKind,
+  mpn: row.mpn ?? null,
+  vendorName: row.vendorName ?? null,
+  severity: row.severity,
+  status: row.status,
+  description: row.description,
+  dueDate: row.dueDate ? String(row.dueDate) : null,
+  createdAt: new Date(row.createdAt).toISOString(),
+  capaCount: row.capaCount,
 });

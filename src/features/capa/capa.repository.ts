@@ -1,9 +1,23 @@
-import { and, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { capas, type CapaRow, type NewCapaRow } from '../../db/schema/capa.js';
 import { ncrs } from '../../db/schema/ncr.js';
 import { iqcNumberSequences } from '../../db/schema/iqc.js';
-import type { ListCapasQuery } from './capa.schema.js';
+import type { ListCapasQuery, ListEligibleNcrsQuery } from './capa.schema.js';
+
+export type NcrForCapa = {
+  id: string;
+  ncrNumber: string;
+  materialKind: string;
+  mpn: string | null;
+  vendorName: string | null;
+  severity: string;
+  status: string;
+  description: string;
+  dueDate: string | null;
+  createdAt: Date;
+  capaCount: number;
+};
 
 /**
  * Corrective and Preventive Action (CAPA) repository.
@@ -105,9 +119,70 @@ export const createCapaRepository = (db: DbClient) => {
         .from(capas)
         .leftJoin(ncrs, eq(capas.ncrId, ncrs.id))
         .where(whereClause)
-        .orderBy(desc(capas.createdAt))
+        .orderBy(query.sort === 'asc' ? asc(capas.createdAt) : desc(capas.createdAt))
         .limit(query.limit)
         .offset(query.offset);
+
+      return { items, total: countRow?.count ?? 0 };
+    },
+
+    /**
+     * The NCRs a CAPA can be opened against: every report in the org, newest first, each carrying
+     * how many CAPAs already answer it. Closed NCRs stay in the list because a corrective action
+     * is often opened after the material decision is executed, not before.
+     */
+    listEligibleNcrs: async (
+      orgId: string,
+      query: ListEligibleNcrsQuery,
+    ): Promise<{ items: NcrForCapa[]; total: number }> => {
+      const conditions = [eq(ncrs.orgId, orgId)];
+
+      if (query.search) {
+        const pattern = `%${query.search.trim()}%`;
+        conditions.push(
+          or(
+            ilike(ncrs.ncrNumber, pattern),
+            ilike(ncrs.mpn, pattern),
+            ilike(ncrs.vendorName, pattern),
+            ilike(ncrs.description, pattern),
+          )!,
+        );
+      }
+
+      const whereClause = and(...conditions);
+
+      const [countRow] = await db.orm
+        .select({ count: sql<number>`count(*)::int` })
+        .from(ncrs)
+        .where(whereClause);
+
+      /*
+       * The CAPA tally comes from a join rather than a correlated subquery in the select list.
+       * Written as a subquery, Drizzle emits the inner column references unqualified, and
+       * Postgres then resolves a bare `id` against the INNER table - `capas.ncr_id = capas.id`,
+       * which is never true, so every row counted zero. Grouping by the NCR's primary key is
+       * enough for Postgres to allow the other columns through unaggregated.
+       */
+      const items = await db.orm
+        .select({
+          id: ncrs.id,
+          ncrNumber: ncrs.ncrNumber,
+          materialKind: ncrs.materialKind,
+          mpn: ncrs.mpn,
+          vendorName: ncrs.vendorName,
+          severity: ncrs.severity,
+          status: ncrs.status,
+          description: ncrs.description,
+          dueDate: ncrs.dueDate,
+          createdAt: ncrs.createdAt,
+          capaCount: sql<number>`count(${capas.id})::int`,
+        })
+        .from(ncrs)
+        .leftJoin(capas, and(eq(capas.ncrId, ncrs.id), eq(capas.orgId, orgId)))
+        .where(whereClause)
+        .groupBy(ncrs.id)
+        .orderBy(desc(ncrs.createdAt))
+        .limit(query.limit);
 
       return { items, total: countRow?.count ?? 0 };
     },

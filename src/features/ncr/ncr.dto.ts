@@ -1,5 +1,6 @@
 import type { NcrRow } from '../../db/schema/ncr.js';
-import type { NcrResponse } from './ncr.schema.js';
+import type { IqcTaskForNcr } from './ncr.repository.js';
+import type { EligibleIqcTaskResponse, NcrResponse, NcrSeverity } from './ncr.schema.js';
 
 /**
  * Pure row -> DTO mapper for Non-Conformance Reports.
@@ -34,4 +35,29 @@ export const toNcrDto = (
   closedByName: row.closedByName ?? null,
   createdAt: new Date(row.createdAt).toISOString(),
   updatedAt: new Date(row.updatedAt).toISOString(),
+});
+
+/**
+ * Inspection row -> picker option.
+ *
+ * Takes the draft alongside the row rather than recomputing it, so the severity and deficiency the
+ * dropdown offers are literally the ones the create call would write.
+ */
+export const toEligibleIqcTaskDto = (
+  task: IqcTaskForNcr,
+  draft: { severity: NcrSeverity; description: string },
+): EligibleIqcTaskResponse => ({
+  id: task.id,
+  taskNumber: task.taskNumber,
+  status: task.status,
+  materialKind: task.materialKind,
+  mpn: task.mpn ?? null,
+  vendorName: task.vendorName ?? null,
+  lotNumber: task.lotNumber ?? null,
+  grnNumber: task.grnNumber ?? null,
+  inspectedQty: task.inspectedQty,
+  failedQty: task.failedQty,
+  inspectedAt: task.inspectedAt ? new Date(task.inspectedAt).toISOString() : null,
+  suggestedSeverity: draft.severity,
+  suggestedDescription: draft.description,
 });
