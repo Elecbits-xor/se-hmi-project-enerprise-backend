@@ -175,6 +175,7 @@ export type PoPiAgreementList = z.infer<typeof poPiAgreementListSchema>;
 export const poPiListItemSchema = z
   .object({
     id: z.string().uuid(),
+    poNumber: z.string().nullable(),
     status: z.enum(PO_PI_STATUSES),
     project: z.object({
       id: z.string().uuid(),

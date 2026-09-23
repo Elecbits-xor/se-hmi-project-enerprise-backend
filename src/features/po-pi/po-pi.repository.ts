@@ -85,6 +85,7 @@ export type PoPiAgreementDetailRow = PoPiAgreementRow & {
  *  same shape serves the customer and vendor lists). */
 export interface PoPiListRow {
   id: string;
+  poNumber: string | null;
   status: PoPiStatus;
   projectId: string;
   projectType: ProjectType;
@@ -569,6 +570,7 @@ const listAgreements = async (
     db.orm
       .select({
         id: poPiAgreements.id,
+        poNumber: poPiAgreements.poNumber,
         status: poPiAgreements.status,
         projectId: projects.id,
         projectType: projects.type,

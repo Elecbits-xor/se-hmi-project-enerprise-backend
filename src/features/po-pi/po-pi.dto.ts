@@ -50,6 +50,7 @@ export const toPoPiAgreement = (
 /** A list row → the API list item (state + project summary + both orgs). */
 export const toPoPiListItem = (row: PoPiListRow): PoPiListItem => ({
   id: row.id,
+  poNumber: row.poNumber,
   status: row.status,
   project: { id: row.projectId, type: row.projectType, name: row.projectName },
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },

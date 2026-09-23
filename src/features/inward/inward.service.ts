@@ -141,7 +141,9 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
         vendorName: seller?.name ?? 'Vendor',
         orderId: order.id,
         projectId: order.projectId ?? null,
-        poNumber: order.orderNumber,
+        // The buyer's PO, frozen on the order at checkout — the same reference a dispatch
+        // receipt carries. The order number is not a stand-in for it.
+        poNumber: order.poNumber,
         challanNumber: input?.challanNumber ?? null,
         challanDate: input?.challanDate ? new Date(input.challanDate) : null,
         expectedDeliveryAt: input?.expectedDeliveryAt
