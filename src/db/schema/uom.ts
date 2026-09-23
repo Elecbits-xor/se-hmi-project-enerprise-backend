@@ -16,24 +16,25 @@ import {
   UOM_SYMBOL_MAX_LENGTH,
 } from '../../shared/constants/constants.js';
 import { uomCategory, uomStatus } from './enums.js';
-import { memberships, organizations } from './identity.js';
+import { memberships } from './identity.js';
 
 /**
- * uoms — the master list of units an org may count, weigh, measure or bill anything in. One row
- * per unit per org; nothing outside this table may invent one.
+ * uoms — the ONE list of units anything on the platform may be counted, weighed, measured or
+ * billed in. Platform-wide: there is no `org_id`, and every organization reads the same rows.
  *
- * ORG-scoped, not portal-scoped, like `inventory_items` and `plants`: a unit is a unit whether the
- * org is buying or selling that day, so one table serves both faces and nothing here reads
- * `portal_type`. Every read below is scoped by `org_id`, and an org's own units are the only ones
- * its lines may name — which is what makes "we sell in reels" a decision each company takes for
- * itself rather than one the platform takes for everybody.
+ * Platform-wide because units cross organizations. A vendor quotes, the customer orders, the
+ * vendor ships and the customer receives — four documents, two companies, one quantity. With a
+ * master per org, "10 reels" on the vendor's quote named a row the customer's org might not have,
+ * and every shared document would have needed a snapshot of the unit or a mapping between the two
+ * lists. One list removes the question: both sides point at the same row.
+ *
+ * So only the platform creates, edits and retires a unit. An organization that needs one it does
+ * not see asks for it — see `catalogue_requests`, which carries requests for a unit or a packaging
+ * alike.
  *
  * It supersedes the `unit_of_measure` pgEnum (`pcs`, `panel`) and the loose `text` that
- * `order_items.unit` and `invoice_items.unit` carry. Those columns are NOT repointed here yet:
- * switching them is a data migration that has to seed each org's master from every distinct unit
- * already stored against it, or existing rows become invalid the moment anything validates against
- * the master. Until that change lands this table is the catalogue and those columns are still their
- * old selves.
+ * `order_items.unit` and `invoice_items.unit` carry. Those columns are NOT repointed here yet —
+ * that is a data migration per table, planned in steps (quotes, then checkout, then receiving).
  *
  * Nothing is ever deleted. The unit printed on last March's invoice has to keep resolving, so
  * retirement is `status = 'disabled'`, which stops NEW references only.
@@ -42,14 +43,10 @@ export const uoms = pgTable(
   'uoms',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
 
     /**
      * DERIVED from the name rather than typed: 'Nos' becomes `uom-nos` (see `uomCodeOf`). It is the
-     * value a line stores and a human reads in a CSV or a log, which is why it is a slug and not a
-     * uuid — but it is unique per ORG, so two companies may each hold their own `uom-nos`.
+     * value a person reads in a CSV, a log or a URL, which is why it is a slug and not a uuid.
      *
      * Frozen at creation, and this is the part worth knowing: a rename does NOT regenerate it,
      * because rows elsewhere point at this unit and a code that followed an edit would move under
@@ -68,6 +65,8 @@ export const uoms = pgTable(
      */
     symbol: text('symbol').notNull(),
 
+    // Never changes once created: a quantity already recorded against this unit was a count, or a
+    // weight, and re-filing the unit would silently re-file every one of them.
     category: uomCategory('category').notNull(),
 
     // The picker's help line — "how this UOM is used". Null when nobody wrote one.
@@ -75,9 +74,8 @@ export const uoms = pgTable(
 
     status: uomStatus('status').notNull().default('active'),
 
-    // Who added it. `set null`, since losing the person cannot lose the unit. The FK proves the row
-    // exists but NOT that it belongs to this org — the service enforces that, as it does for a
-    // facility's manager.
+    // The platform staff member who added it — their platform membership. Null for the units the
+    // migration seeded, and `set null` since losing the person cannot lose the unit.
     createdByMembershipId: uuid('created_by_membership_id').references(
       () => memberships.id,
       { onDelete: 'set null' },
@@ -87,34 +85,27 @@ export const uoms = pgTable(
   },
   (t) => [
     /**
-     * One code names exactly one unit within an org. No separate normalized key column, unlike
-     * `plants.plant_code_key`: this code is generated already lower-case and slugged, and the CHECK
-     * below is what keeps it that way, so the raw column IS the canonical form.
+     * One code names exactly one unit on the platform. No separate normalized key column: the code
+     * is generated already lower-case and slugged, and the CHECK below keeps it that way, so the
+     * raw column IS the canonical form.
      */
-    unique('uq_uoms_org_code').on(t.orgId, t.code),
+    unique('uq_uoms_code').on(t.code),
     /**
-     * Redundant as a key — `id` is unique on its own — and that is the point: a line that stores a
-     * unit keeps its own `org_id` and points a COMPOSITE FK at this pair, so a row cannot name
-     * another tenant's unit. Same trick as `uq_plants_id_org`.
+     * One display name, case-insensitively. A second 'Reel' under a different code is not a new
+     * unit, it is the first one entered twice, and a picker offering both makes the choice a coin
+     * toss for whoever is filling in the line.
      */
-    unique('uq_uoms_id_org').on(t.id, t.orgId),
+    uniqueIndex('uq_uoms_name_lower').on(sql`lower(${t.name})`),
     /**
-     * One display name per org, case-insensitively. A second 'Reel' under a different code is not a
-     * new unit, it is the first one entered twice, and a picker offering both makes the choice a
-     * coin toss for whoever is filling in the line.
+     * And one symbol. This is the constraint that keeps a printed line readable: two units both
+     * showing `rl` make "120 rl" ambiguous. Exact text, for the case-sensitivity reason above.
      */
-    uniqueIndex('uq_uoms_org_name_lower').on(t.orgId, sql`lower(${t.name})`),
-    /**
-     * And one symbol per org. This is the constraint that keeps a printed line readable: two units
-     * both showing `rl` make "120 rl" ambiguous, and no care at the boundary undoes that once both
-     * rows exist. Exact text, for the case-sensitivity reason above.
-     */
-    unique('uq_uoms_org_symbol').on(t.orgId, t.symbol),
+    unique('uq_uoms_symbol').on(t.symbol),
     /**
      * The generated code's shape, enforced in the database because it is the value other rows will
-     * store: the `uom-` prefix, then lower-case alphanumeric words separated by single hyphens — a
+     * name: the `uom-` prefix, then lower-case alphanumeric words separated by single hyphens — a
      * character set that survives a URL, a CSV and a printed label. `uomCodeOf` produces exactly
-     * this; the constraint is the backstop for every other writer, a seed script included.
+     * this; the constraint is the backstop for every other writer, the seed migration included.
      */
     check(
       'uoms_code_chk',
@@ -131,8 +122,8 @@ export const uoms = pgTable(
       'uoms_symbol_chk',
       sql`char_length(${t.symbol}) BETWEEN 1 AND ${sql.raw(String(UOM_SYMBOL_MAX_LENGTH))} AND ${t.symbol} = btrim(${t.symbol})`,
     ),
-    // The picker: this org's live units, grouped by what they measure.
-    index('idx_uoms_org_status').on(t.orgId, t.status, t.category),
+    // The picker: live units, grouped by what they measure.
+    index('idx_uoms_status_category').on(t.status, t.category),
   ],
 );
 

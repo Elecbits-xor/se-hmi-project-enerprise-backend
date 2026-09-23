@@ -4,6 +4,7 @@ import {
   BOX_BUILD_LINE_KINDS,
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
+  CONTAINER_STATUSES,
   ENRICHMENT_STATUSES,
   GRN_STATUSES,
   HSN_CODE_REASONS,
@@ -51,6 +52,9 @@ import {
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
+  PACKAGING_STATUSES,
+  CATALOGUE_KINDS,
+  CATALOGUE_REQUEST_STATUSES,
   UOM_CATEGORIES,
   UOM_STATUSES,
   WAREHOUSE_STATUSES,
@@ -216,7 +220,14 @@ export const storageLocationStatus = pgEnum(
   STORAGE_LOCATION_STATUSES,
 );
 
-// --- Units of measure (the per-org UOM master) ---
+// --- Containers (the movable carriers that travel through the grid) ---
+// A separate type from `storage_location_status` despite holding the same two values today,
+// because the two things retire for different reasons and will diverge: a bin leaves service
+// when the shelving is rebuilt, a tray when it cracks. What KIND of carrier a container is is
+// NOT an enum — it is a row in `packagings`, named by id. See containers.ts.
+export const containerStatus = pgEnum('container_status', CONTAINER_STATUSES);
+
+// --- Units of measure (the platform-wide UOM master) ---
 // The DIMENSION a unit measures, which is what decides whether two units are even comparable —
 // see UOM_CATEGORIES. Distinct from `unit_of_measure` above: that enum is the closed set of units
 // the material chain currently counts in, this classifies rows in the master that supersedes it.
@@ -224,3 +235,14 @@ export const uomCategory = pgEnum('uom_category', UOM_CATEGORIES);
 // Retirement, not deletion: a unit is named by orders, invoices and receipts forever, so
 // `disabled` only stops NEW references.
 export const uomStatus = pgEnum('uom_status', UOM_STATUSES);
+// --- Catalogue requests (an org asking for a unit or a packaging the platform's lists lack) ---
+// Which list is being asked about; it also decides which columns of the request apply.
+export const catalogueKind = pgEnum('catalogue_kind', CATALOGUE_KINDS);
+export const catalogueRequestStatus = pgEnum(
+  'catalogue_request_status',
+  CATALOGUE_REQUEST_STATUSES,
+);
+
+// --- Packaging (the platform-wide packaging list) ---
+// Retirement, not deletion — the same rule as a unit.
+export const packagingStatus = pgEnum('packaging_status', PACKAGING_STATUSES);

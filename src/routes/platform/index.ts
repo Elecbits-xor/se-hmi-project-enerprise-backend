@@ -10,6 +10,9 @@ import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
+import { platformCatalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
+import { platformPackagingRoutes } from '../../features/packaging/index.js';
+import { platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -71,3 +74,12 @@ platformRoutes.use('/organizations', organizationsRoutes);
 
 // The staff inbox — submissions across all orgs (no org in the path).
 platformRoutes.use('/submissions', platformSubmissionsRoutes);
+
+// The platform-wide catalogues — the units and the packagings — and the one queue of every org's
+// requests for entries they lack. The platform is their only writer (no `:orgId`: they belong to
+// no org).
+platformRoutes.use('/uoms', platformUomRoutes);
+// The forms material arrives in — a second list, the same shape as the units above.
+platformRoutes.use('/packagings', platformPackagingRoutes);
+// One queue for both: `kind` on each row says which list a decision writes to.
+platformRoutes.use('/catalogue-requests', platformCatalogueRequestRoutes);

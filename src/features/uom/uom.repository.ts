@@ -1,24 +1,15 @@
-import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
-import { memberships, uoms, users } from '../../db/schema/index.js';
+import { uoms } from '../../db/schema/index.js';
 import type { UomRow } from '../../db/schema/index.js';
 import type { UomCategory, UomStatus } from '../../shared/constants/constants.js';
 
 /**
- * UOM data access — the only place this feature touches the DB. Every read is scoped by `org_id`:
- * a unit belongs to the company that defined it, so another org's master must be unreachable from
- * here rather than merely unlinked in the UI.
+ * UOM data access — the only place this feature touches the `uoms` table. The list is
+ * platform-wide, so nothing here is scoped by org: who may read and who may write is decided by
+ * the route a call arrives through (neutral read, platform write), not by a filter.
  */
-
-/**
- * A unit with its creator resolved to a name, because the API reports a creator as `{ id, name }`
- * and an id alone would make a client fetch a member per row to render the table. The join is LEFT
- * and the name independently nullable: the membership FK is set-null, so the unit outlives the
- * person, and a membership can outlive the user having set a full name.
- */
-export type UomWithNames = UomRow & { createdByName: string | null };
 
 /**
  * What the service supplies to create a unit. `code` is required — the service derives it from the
@@ -30,18 +21,16 @@ export type NewUom = Omit<
 >;
 
 /**
- * The only fields an edit may touch. `code` and `orgId` are absent by type, not merely rejected by
- * Zod: the code is the value other rows point at, and a repository that would happily accept one
- * leaves that guarantee resting on nobody calling it that way.
+ * The only fields an edit may touch. `code` and `category` are absent by type, not merely rejected
+ * by Zod: the code is the value other rows name, and a category change would re-file every quantity
+ * already recorded in the unit — a repository that would happily accept either leaves those
+ * guarantees resting on nobody calling it that way.
  */
 export type UomEdit = Partial<
-  Pick<
-    typeof uoms.$inferInsert,
-    'name' | 'symbol' | 'category' | 'description' | 'status'
-  >
+  Pick<typeof uoms.$inferInsert, 'name' | 'symbol' | 'description' | 'status'>
 >;
 
-/** Which of the master's uniqueness rules a write collided on. */
+/** Which of the list's uniqueness rules a write collided on. */
 export type UomConflict = 'code' | 'name' | 'symbol';
 
 /**
@@ -60,75 +49,90 @@ export const uomConflictOf = (err: unknown): UomConflict | undefined => {
   if (pgError?.code !== UNIQUE_VIOLATION) return undefined;
 
   switch (pgError.constraint) {
-    case 'uq_uoms_org_code':
+    case 'uq_uoms_code':
       return 'code';
-    case 'uq_uoms_org_name_lower':
+    case 'uq_uoms_name_lower':
       return 'name';
-    case 'uq_uoms_org_symbol':
+    case 'uq_uoms_symbol':
       return 'symbol';
     default:
       return undefined;
   }
 };
 
+/**
+ * One (status, category) bucket with its size — the grouped rows behind the list's counts. Left as
+ * buckets rather than summed here because turning them into the response's summary is shaping,
+ * which belongs in the DTO module (`toUomCounts`).
+ */
+export type UomCountRow = {
+  status: UomStatus;
+  category: UomCategory;
+  count: number;
+};
+
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally. */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
-const creatorMembership = alias(memberships, 'creator_membership');
-const creatorUser = alias(users, 'creator_user');
+/**
+ * What `search` matches: the code, the name or the symbol — whichever of the three the person has
+ * in front of them. Shared by the page and the counts so the two cannot come to disagree about
+ * which units a search term covers.
+ */
+const searchMatch = (term: string) =>
+  or(
+    ilike(uoms.name, likePattern(term)),
+    ilike(uoms.code, likePattern(term)),
+    ilike(uoms.symbol, likePattern(term)),
+  );
 
 export const createUomRepository = (db: DbClient) => ({
-  /** One unit by its code, within the org. The code is canonical in the column, so the caller
-   *  normalises first. */
-  findByCode: async (orgId: string, code: string): Promise<UomWithNames | undefined> => {
+  /** One unit by its code. The code is canonical in the column, so the caller normalises first. */
+  findByCode: async (code: string): Promise<UomRow | undefined> => {
+    const rows = await db.orm.select().from(uoms).where(eq(uoms.code, code)).limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Whether a unit already answers to this name (case-insensitively) or this exact symbol — the
+   * check a request makes before it is filed, so an org asking for 'reel' is told Reel exists
+   * rather than queuing a request staff can only turn down.
+   */
+  findClash: async (name: string, symbol: string): Promise<UomRow | undefined> => {
     const rows = await db.orm
-      .select({ ...getTableColumns(uoms), createdByName: creatorUser.fullName })
+      .select()
       .from(uoms)
-      .leftJoin(creatorMembership, eq(creatorMembership.id, uoms.createdByMembershipId))
-      .leftJoin(creatorUser, eq(creatorUser.id, creatorMembership.userId))
-      .where(and(eq(uoms.orgId, orgId), eq(uoms.code, code)))
+      .where(or(sql`lower(${uoms.name}) = lower(${name})`, eq(uoms.symbol, symbol)))
       .limit(1);
     return rows[0];
   },
 
-  /** A page of the org's master, ordered by name — see listUomsQuerySchema for why not by date. */
-  list: async (
-    orgId: string,
-    opts: {
-      search?: string;
-      category?: UomCategory;
-      status?: UomStatus;
-      sort: 'asc' | 'desc';
-      limit: number;
-      offset: number;
-    },
-  ): Promise<{ rows: UomWithNames[]; total: number }> => {
+  /** A page of the list, ordered by name — see listUomsQuerySchema for why not by date. */
+  list: async (opts: {
+    search?: string;
+    category?: UomCategory;
+    status?: UomStatus;
+    sort: 'asc' | 'desc';
+    limit: number;
+    offset: number;
+  }): Promise<{ rows: UomRow[]; total: number }> => {
     const dir = opts.sort === 'asc' ? asc : desc;
 
     const scope = and(
-      eq(uoms.orgId, orgId),
-      opts.search
-        ? or(
-            ilike(uoms.name, likePattern(opts.search)),
-            ilike(uoms.code, likePattern(opts.search)),
-            ilike(uoms.symbol, likePattern(opts.search)),
-          )
-        : undefined,
+      opts.search ? searchMatch(opts.search) : undefined,
       opts.category ? eq(uoms.category, opts.category) : undefined,
       opts.status ? eq(uoms.status, opts.status) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
       db.orm
-        .select({ ...getTableColumns(uoms), createdByName: creatorUser.fullName })
+        .select()
         .from(uoms)
-        .leftJoin(creatorMembership, eq(creatorMembership.id, uoms.createdByMembershipId))
-        .leftJoin(creatorUser, eq(creatorUser.id, creatorMembership.userId))
         .where(scope)
-        // The code is the unique tiebreaker: names are unique per org case-insensitively, but
-        // Postgres collates 'Nos' and 'nos' by locale rules, and with offset paging a sort key two
-        // rows can compare equal on will skip or repeat a row across pages.
+        // The code is the unique tiebreaker: names are unique case-insensitively, but Postgres
+        // collates 'Nos' and 'nos' by locale rules, and with offset paging a sort key two rows can
+        // compare equal on will skip or repeat a row across pages.
         .orderBy(dir(uoms.name), dir(uoms.code))
         .limit(opts.limit)
         .offset(opts.offset),
@@ -141,22 +145,49 @@ export const createUomRepository = (db: DbClient) => ({
     return { rows, total };
   },
 
+  /**
+   * How the list divides by status and by category, in one grouped pass.
+   *
+   * Scoped by `search` (and, for the neutral list, by the status that list is fixed to) but NOT by
+   * the `category` or `status` FILTERS: these counts are what a screen labels those very filters
+   * with, so narrowing them by the current selection would leave each control reporting only the
+   * choice already made.
+   *
+   * Both axes are grouped together rather than counted by two queries: every number the response
+   * carries — the status tallies and the count of distinct categories alike — is derivable from
+   * the same buckets.
+   */
+  countsByGroup: async (opts: {
+    search?: string;
+    status?: UomStatus;
+  }): Promise<UomCountRow[]> =>
+    db.orm
+      .select({
+        status: uoms.status,
+        category: uoms.category,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(uoms)
+      .where(
+        and(
+          opts.search ? searchMatch(opts.search) : undefined,
+          opts.status ? eq(uoms.status, opts.status) : undefined,
+        ),
+      )
+      .groupBy(uoms.status, uoms.category),
+
   create: async (values: NewUom): Promise<UomRow> => {
     const [uom] = await db.orm.insert(uoms).values(values).returning();
     return uom;
   },
 
-  /** Update a unit within its org. Returns undefined when the org holds no such code, so the
-   *  caller can 404 without a prior read. */
-  update: async (
-    orgId: string,
-    code: string,
-    values: UomEdit,
-  ): Promise<UomRow | undefined> => {
+  /** Update a unit. Returns undefined when no unit has that code, so the caller can 404 without a
+   *  prior read. */
+  update: async (code: string, values: UomEdit): Promise<UomRow | undefined> => {
     const [uom] = await db.orm
       .update(uoms)
       .set({ ...values, updatedAt: new Date() })
-      .where(and(eq(uoms.orgId, orgId), eq(uoms.code, code)))
+      .where(eq(uoms.code, code))
       .returning();
     return uom;
   },

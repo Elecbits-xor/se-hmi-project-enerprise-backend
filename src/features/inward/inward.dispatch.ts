@@ -55,6 +55,9 @@ export type DispatchReceiptInput = {
    * unreachable since every order was backfilled and checkout stamps every new one.
    */
   poNumber: string | null;
+  /** The vendor's delivery challan, as recorded at dispatch — what the gate checks the paper against. */
+  challanNumber: string | null;
+  challanDate: Date | null;
   expectedDeliveryAt: Date | null;
   expectedCartonCount: number | null;
   lines: DispatchedLine[];
@@ -87,6 +90,10 @@ const materialKindFor = (serviceType: ServiceType | null): MaterialKind | null =
   if (serviceType === 'pcb_fabrication') return 'pcb';
   return null;
 };
+
+/** The vendor's shipped MPN, with a blank or whitespace-only entry treated as none at all. */
+const shippedMpnOf = (line: DispatchedLine): string | null =>
+  line.shippedMpn?.trim() || null;
 
 /**
  * Write the expected receipt for a dispatch. Returns the receipt's id, or undefined when none
@@ -127,31 +134,45 @@ export const createDispatchReceipt = async (
   //   - the sender's NAME, stamped beside its id. A receipt is a document about a delivery that
   //     happened, so it should read back the name the goods arrived under without a join, and
   //     without changing meaning the day that org renames itself.
-  //   - the CATALOGUE link for each shipped MPN. Nothing has ever set `component_id` on a receipt
-  //     line, so every part receiving creates is orphaned from the global catalogue and matched
-  //     on MPN text alone. A miss leaves it null — receiving must never block on the catalogue.
-  const [vendorName, componentIds] = await Promise.all([
+  //   - the CATALOGUE match for each shipped MPN: its `component_id`, so the part is linked to the
+  //     global catalogue rather than matched on MPN text alone, and its RoHS status, which the
+  //     shipment does not carry. A miss leaves both null — receiving must never block on the
+  //     catalogue.
+  const [vendorName, catalogue] = await Promise.all([
     repo.findOrgName(input.vendorOrgId),
-    repo.findComponentIdsByMpn(
-      input.lines.flatMap((line) => (line.shippedMpn ? [line.shippedMpn] : [])),
+    repo.findComponentsByMpn(
+      input.lines.flatMap((line) => {
+        const mpn = shippedMpnOf(line);
+        return mpn ? [mpn] : [];
+      }),
     ),
   ]);
 
-  const lines: NewDispatchInwardLine[] = input.lines.map((line) => ({
-    shipmentId: input.shipmentId,
-    shipmentItemId: line.shipmentItemId,
-    orderId: input.orderId,
-    orderItemId: line.orderItemId,
-    componentId: line.shippedMpn ? (componentIds.get(line.shippedMpn) ?? null) : null,
-    mpn: line.shippedMpn,
-    manufacturer: line.manufacturer,
-    // The identity a PCB or a built product arrives under, and the fallback for anything with
-    // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
-    description: line.name,
-    materialKind: materialKindFor(line.serviceType),
-    unit: RECEIVING_UNIT,
-    expectedQty: line.quantity,
-  }));
+  const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
+    const shippedMpn = shippedMpnOf(line);
+    const match = shippedMpn ? catalogue.get(shippedMpn) : undefined;
+    return {
+      shipmentId: input.shipmentId,
+      shipmentItemId: line.shipmentItemId,
+      orderId: input.orderId,
+      orderItemId: line.orderItemId,
+      componentId: match?.id ?? null,
+      // Falls back to the ordered line's name when the vendor shipped no MPN — a board or a built
+      // product never has one, and a vendor may leave it blank. IQC posts accepted stock to
+      // inventory BY MPN and skips a line without one, so an empty MPN here is a delivery that
+      // passes inspection and never reaches stock. The catalogue match above still uses only a
+      // real shipped MPN, so a name can never be mistaken for a catalogue part.
+      mpn: shippedMpn ?? line.name,
+      manufacturer: line.manufacturer,
+      // The identity a PCB or a built product arrives under, and the fallback for anything with
+      // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
+      description: line.name,
+      rohsStatus: match?.rohsStatus ?? null,
+      materialKind: materialKindFor(line.serviceType),
+      unit: RECEIVING_UNIT,
+      expectedQty: line.quantity,
+    };
+  });
 
   await tx.query('SAVEPOINT dispatch_receipt');
   try {
@@ -163,6 +184,8 @@ export const createDispatchReceipt = async (
         shipmentId: input.shipmentId,
         orderId: input.orderId,
         poNumber: input.poNumber,
+        challanNumber: input.challanNumber,
+        challanDate: input.challanDate,
         expectedDeliveryAt: input.expectedDeliveryAt,
         expectedCartonCount: input.expectedCartonCount,
       },

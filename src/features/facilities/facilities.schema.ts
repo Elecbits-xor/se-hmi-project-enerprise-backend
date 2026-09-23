@@ -35,6 +35,13 @@ const timezoneSchema = z
   .max(64)
   .refine(isIanaTimeZone, 'Not a recognised IANA time zone (e.g. Asia/Kolkata)');
 
+/**
+ * Free text about the facility — access instructions, a shutdown week, a 3PL's reference.
+ * Bounded at the same 2000 characters every other `note` in this API uses, so a paste of a
+ * whole email is refused at the boundary rather than stored.
+ */
+const noteSchema = z.string().trim().max(2000);
+
 // --- Plants -----------------------------------------------------------------
 
 /**
@@ -52,6 +59,7 @@ export const createPlantSchema = z
     // A membership of this org — not a user id and not a name, so notifications and
     // permissions resolve against the same identity as everything else.
     managerMembershipId: z.string().uuid().optional(),
+    note: noteSchema.optional(),
   })
   .strict();
 
@@ -68,6 +76,8 @@ export const updatePlantSchema = z
     addressId: z.string().uuid().nullish(),
     timezone: timezoneSchema.nullish(),
     managerMembershipId: z.string().uuid().nullish(),
+    // `null` clears the note; omitting it leaves whatever is there.
+    note: noteSchema.nullish(),
     status: z.enum(PLANT_STATUSES).optional(),
   })
   .strict()
@@ -102,6 +112,7 @@ export const createWarehouseSchema = z
     // warehouse is the case that must set one, since it has nothing to inherit.
     addressId: z.string().uuid().optional(),
     managerMembershipId: z.string().uuid().optional(),
+    note: noteSchema.optional(),
   })
   .strict();
 
@@ -115,6 +126,7 @@ export const updateWarehouseSchema = z
     plantId: z.string().uuid().nullish(),
     addressId: z.string().uuid().nullish(),
     managerMembershipId: z.string().uuid().nullish(),
+    note: noteSchema.nullish(),
     status: z.enum(WAREHOUSE_STATUSES).optional(),
   })
   .strict()
@@ -171,6 +183,9 @@ const facilityBase = {
    * `addresses` appears here without anyone remembering to add it twice.
    */
   address: addressSchema.nullable(),
+  // Free text about this facility, null when nobody wrote any. Not searchable — see the column
+  // comment in src/db/schema/facilities.ts.
+  note: z.string().nullable(),
   manager: membershipRefSchema,
   createdByMembership: membershipRefSchema,
   createdAt: z.string().datetime(),

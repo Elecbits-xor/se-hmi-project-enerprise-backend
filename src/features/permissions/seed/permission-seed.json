@@ -1455,6 +1455,438 @@
       "action": "request-reinspection",
       "portalType": "customer",
       "description": "Request reinspection IQC tasks."
+    },
+    {
+      "id": "perm_customer_boxbuild_project_vendor_specs",
+      "key": "boxbuild-project:vendor-specs",
+      "resource": "boxbuild-project",
+      "action": "vendor-specs",
+      "portalType": "customer",
+      "description": "Vendor specs boxbuild projects."
+    },
+    {
+      "id": "perm_customer_capa_view",
+      "key": "capa:view",
+      "resource": "capa",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View capas."
+    },
+    {
+      "id": "perm_customer_capa_create",
+      "key": "capa:create",
+      "resource": "capa",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create capas."
+    },
+    {
+      "id": "perm_customer_capa_update",
+      "key": "capa:update",
+      "resource": "capa",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit capas."
+    },
+    {
+      "id": "perm_customer_capa_close",
+      "key": "capa:close",
+      "resource": "capa",
+      "action": "close",
+      "portalType": "customer",
+      "description": "Close capas."
+    },
+    {
+      "id": "perm_customer_facility_plant_create",
+      "key": "facility-plant:create",
+      "resource": "facility-plant",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility plants."
+    },
+    {
+      "id": "perm_vendor_facility_plant_create",
+      "key": "facility-plant:create",
+      "resource": "facility-plant",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility plants."
+    },
+    {
+      "id": "perm_customer_facility_plant_view",
+      "key": "facility-plant:view",
+      "resource": "facility-plant",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility plants."
+    },
+    {
+      "id": "perm_vendor_facility_plant_view",
+      "key": "facility-plant:view",
+      "resource": "facility-plant",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility plants."
+    },
+    {
+      "id": "perm_customer_facility_plant_update",
+      "key": "facility-plant:update",
+      "resource": "facility-plant",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility plants."
+    },
+    {
+      "id": "perm_vendor_facility_plant_update",
+      "key": "facility-plant:update",
+      "resource": "facility-plant",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility plants."
+    },
+    {
+      "id": "perm_customer_facility_warehouse_create",
+      "key": "facility-warehouse:create",
+      "resource": "facility-warehouse",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility warehouses."
+    },
+    {
+      "id": "perm_vendor_facility_warehouse_create",
+      "key": "facility-warehouse:create",
+      "resource": "facility-warehouse",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility warehouses."
+    },
+    {
+      "id": "perm_customer_facility_warehouse_view",
+      "key": "facility-warehouse:view",
+      "resource": "facility-warehouse",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility warehouses."
+    },
+    {
+      "id": "perm_vendor_facility_warehouse_view",
+      "key": "facility-warehouse:view",
+      "resource": "facility-warehouse",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility warehouses."
+    },
+    {
+      "id": "perm_customer_facility_warehouse_update",
+      "key": "facility-warehouse:update",
+      "resource": "facility-warehouse",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility warehouses."
+    },
+    {
+      "id": "perm_vendor_facility_warehouse_update",
+      "key": "facility-warehouse:update",
+      "resource": "facility-warehouse",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility warehouses."
+    },
+    {
+      "id": "perm_customer_facility_zone_create",
+      "key": "facility-zone:create",
+      "resource": "facility-zone",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility zones."
+    },
+    {
+      "id": "perm_vendor_facility_zone_create",
+      "key": "facility-zone:create",
+      "resource": "facility-zone",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility zones."
+    },
+    {
+      "id": "perm_customer_facility_zone_view",
+      "key": "facility-zone:view",
+      "resource": "facility-zone",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility zones."
+    },
+    {
+      "id": "perm_vendor_facility_zone_view",
+      "key": "facility-zone:view",
+      "resource": "facility-zone",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility zones."
+    },
+    {
+      "id": "perm_customer_facility_zone_update",
+      "key": "facility-zone:update",
+      "resource": "facility-zone",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility zones."
+    },
+    {
+      "id": "perm_vendor_facility_zone_update",
+      "key": "facility-zone:update",
+      "resource": "facility-zone",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility zones."
+    },
+    {
+      "id": "perm_customer_facility_aisle_create",
+      "key": "facility-aisle:create",
+      "resource": "facility-aisle",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility aisles."
+    },
+    {
+      "id": "perm_vendor_facility_aisle_create",
+      "key": "facility-aisle:create",
+      "resource": "facility-aisle",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility aisles."
+    },
+    {
+      "id": "perm_customer_facility_aisle_view",
+      "key": "facility-aisle:view",
+      "resource": "facility-aisle",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility aisles."
+    },
+    {
+      "id": "perm_vendor_facility_aisle_view",
+      "key": "facility-aisle:view",
+      "resource": "facility-aisle",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility aisles."
+    },
+    {
+      "id": "perm_customer_facility_aisle_update",
+      "key": "facility-aisle:update",
+      "resource": "facility-aisle",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility aisles."
+    },
+    {
+      "id": "perm_vendor_facility_aisle_update",
+      "key": "facility-aisle:update",
+      "resource": "facility-aisle",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility aisles."
+    },
+    {
+      "id": "perm_customer_facility_rack_create",
+      "key": "facility-rack:create",
+      "resource": "facility-rack",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility racks."
+    },
+    {
+      "id": "perm_vendor_facility_rack_create",
+      "key": "facility-rack:create",
+      "resource": "facility-rack",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility racks."
+    },
+    {
+      "id": "perm_customer_facility_rack_view",
+      "key": "facility-rack:view",
+      "resource": "facility-rack",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility racks."
+    },
+    {
+      "id": "perm_vendor_facility_rack_view",
+      "key": "facility-rack:view",
+      "resource": "facility-rack",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility racks."
+    },
+    {
+      "id": "perm_customer_facility_rack_update",
+      "key": "facility-rack:update",
+      "resource": "facility-rack",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility racks."
+    },
+    {
+      "id": "perm_vendor_facility_rack_update",
+      "key": "facility-rack:update",
+      "resource": "facility-rack",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility racks."
+    },
+    {
+      "id": "perm_customer_facility_shelve_create",
+      "key": "facility-shelve:create",
+      "resource": "facility-shelve",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility shelves."
+    },
+    {
+      "id": "perm_vendor_facility_shelve_create",
+      "key": "facility-shelve:create",
+      "resource": "facility-shelve",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility shelves."
+    },
+    {
+      "id": "perm_customer_facility_shelve_view",
+      "key": "facility-shelve:view",
+      "resource": "facility-shelve",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility shelves."
+    },
+    {
+      "id": "perm_vendor_facility_shelve_view",
+      "key": "facility-shelve:view",
+      "resource": "facility-shelve",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility shelves."
+    },
+    {
+      "id": "perm_customer_facility_shelve_update",
+      "key": "facility-shelve:update",
+      "resource": "facility-shelve",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility shelves."
+    },
+    {
+      "id": "perm_vendor_facility_shelve_update",
+      "key": "facility-shelve:update",
+      "resource": "facility-shelve",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility shelves."
+    },
+    {
+      "id": "perm_customer_facility_bin_create",
+      "key": "facility-bin:create",
+      "resource": "facility-bin",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create facility bins."
+    },
+    {
+      "id": "perm_vendor_facility_bin_create",
+      "key": "facility-bin:create",
+      "resource": "facility-bin",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create facility bins."
+    },
+    {
+      "id": "perm_customer_facility_bin_view",
+      "key": "facility-bin:view",
+      "resource": "facility-bin",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View facility bins."
+    },
+    {
+      "id": "perm_vendor_facility_bin_view",
+      "key": "facility-bin:view",
+      "resource": "facility-bin",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View facility bins."
+    },
+    {
+      "id": "perm_customer_facility_bin_update",
+      "key": "facility-bin:update",
+      "resource": "facility-bin",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit facility bins."
+    },
+    {
+      "id": "perm_vendor_facility_bin_update",
+      "key": "facility-bin:update",
+      "resource": "facility-bin",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit facility bins."
+    },
+    {
+      "id": "perm_customer_ncr_view",
+      "key": "ncr:view",
+      "resource": "ncr",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View ncrs."
+    },
+    {
+      "id": "perm_customer_ncr_summary_view",
+      "key": "ncr-summary:view",
+      "resource": "ncr-summary",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View ncr summaries."
+    },
+    {
+      "id": "perm_customer_ncr_create",
+      "key": "ncr:create",
+      "resource": "ncr",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create ncrs."
+    },
+    {
+      "id": "perm_customer_ncr_from_iqc_create",
+      "key": "ncr-from-iqc:create",
+      "resource": "ncr-from-iqc",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create ncr from IQC."
+    },
+    {
+      "id": "perm_customer_ncr_update",
+      "key": "ncr:update",
+      "resource": "ncr",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit ncrs."
+    },
+    {
+      "id": "perm_customer_ncr_disposition",
+      "key": "ncr:disposition",
+      "resource": "ncr",
+      "action": "disposition",
+      "portalType": "customer",
+      "description": "Disposition ncrs."
+    },
+    {
+      "id": "perm_customer_ncr_close",
+      "key": "ncr:close",
+      "resource": "ncr",
+      "action": "close",
+      "portalType": "customer",
+      "description": "Close ncrs."
     }
   ],
   "permissionGroups": [
@@ -2153,6 +2585,166 @@
       "portalType": "customer",
       "orgId": null,
       "description": "View, create, assign, start, submit, approve, reject and request reinspection IQC tasks."
+    },
+    {
+      "id": "grp_customer_capa",
+      "key": "customer-capa",
+      "name": "Capas",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create, edit and close capas."
+    },
+    {
+      "id": "grp_customer_facilities",
+      "key": "customer-facilities",
+      "name": "Facilities",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Everything in Facilities."
+    },
+    {
+      "id": "grp_customer_facility_plant",
+      "key": "customer-facility-plant",
+      "name": "Plants",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility plants."
+    },
+    {
+      "id": "grp_vendor_facilities",
+      "key": "vendor-facilities",
+      "name": "Facilities",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Everything in Facilities."
+    },
+    {
+      "id": "grp_vendor_facility_plant",
+      "key": "vendor-facility-plant",
+      "name": "Plants",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility plants."
+    },
+    {
+      "id": "grp_customer_facility_warehouse",
+      "key": "customer-facility-warehouse",
+      "name": "Warehouses",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility warehouses."
+    },
+    {
+      "id": "grp_vendor_facility_warehouse",
+      "key": "vendor-facility-warehouse",
+      "name": "Warehouses",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility warehouses."
+    },
+    {
+      "id": "grp_customer_facility_zone",
+      "key": "customer-facility-zone",
+      "name": "Zones",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility zones."
+    },
+    {
+      "id": "grp_vendor_facility_zone",
+      "key": "vendor-facility-zone",
+      "name": "Zones",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility zones."
+    },
+    {
+      "id": "grp_customer_facility_aisle",
+      "key": "customer-facility-aisle",
+      "name": "Aisles",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility aisles."
+    },
+    {
+      "id": "grp_vendor_facility_aisle",
+      "key": "vendor-facility-aisle",
+      "name": "Aisles",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility aisles."
+    },
+    {
+      "id": "grp_customer_facility_rack",
+      "key": "customer-facility-rack",
+      "name": "Racks",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility racks."
+    },
+    {
+      "id": "grp_vendor_facility_rack",
+      "key": "vendor-facility-rack",
+      "name": "Racks",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility racks."
+    },
+    {
+      "id": "grp_customer_facility_shelve",
+      "key": "customer-facility-shelve",
+      "name": "Shelves",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility shelves."
+    },
+    {
+      "id": "grp_vendor_facility_shelve",
+      "key": "vendor-facility-shelve",
+      "name": "Shelves",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility shelves."
+    },
+    {
+      "id": "grp_customer_facility_bin",
+      "key": "customer-facility-bin",
+      "name": "Bins",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit facility bins."
+    },
+    {
+      "id": "grp_vendor_facility_bin",
+      "key": "vendor-facility-bin",
+      "name": "Bins",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit facility bins."
+    },
+    {
+      "id": "grp_customer_ncr",
+      "key": "customer-ncr",
+      "name": "Ncrs",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create, edit, disposition and close ncrs."
+    },
+    {
+      "id": "grp_customer_ncr_summary",
+      "key": "customer-ncr-summary",
+      "name": "Summaries",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View ncr summaries."
+    },
+    {
+      "id": "grp_customer_ncr_from_iqc",
+      "key": "customer-ncr-from-iqc",
+      "name": "From IQC",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create ncr from IQC."
     }
   ],
   "permissionGroupChildren": [
@@ -2359,6 +2951,70 @@
     {
       "parentGroupId": "grp_customer_iqc",
       "childGroupId": "grp_customer_iqc_task"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_plant"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_plant"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_warehouse"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_warehouse"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_zone"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_zone"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_aisle"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_aisle"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_rack"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_rack"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_shelve"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_shelve"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_facility_bin"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_facility_bin"
+    },
+    {
+      "parentGroupId": "grp_customer_ncr",
+      "childGroupId": "grp_customer_ncr_summary"
+    },
+    {
+      "parentGroupId": "grp_customer_ncr",
+      "childGroupId": "grp_customer_ncr_from_iqc"
     }
   ],
   "permissionGroupPermissions": [
@@ -3665,6 +4321,438 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_iqc_task_request_reinspection"
+    },
+    {
+      "groupId": "grp_customer_boxbuild_projects",
+      "permissionId": "perm_customer_boxbuild_project_vendor_specs"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_boxbuild_project_vendor_specs"
+    },
+    {
+      "groupId": "grp_customer_capa",
+      "permissionId": "perm_customer_capa_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_capa_view"
+    },
+    {
+      "groupId": "grp_customer_capa",
+      "permissionId": "perm_customer_capa_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_capa_create"
+    },
+    {
+      "groupId": "grp_customer_capa",
+      "permissionId": "perm_customer_capa_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_capa_update"
+    },
+    {
+      "groupId": "grp_customer_capa",
+      "permissionId": "perm_customer_capa_close"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_capa_close"
+    },
+    {
+      "groupId": "grp_customer_facility_plant",
+      "permissionId": "perm_customer_facility_plant_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_plant_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_plant",
+      "permissionId": "perm_vendor_facility_plant_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_plant_create"
+    },
+    {
+      "groupId": "grp_customer_facility_plant",
+      "permissionId": "perm_customer_facility_plant_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_plant_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_plant",
+      "permissionId": "perm_vendor_facility_plant_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_plant_view"
+    },
+    {
+      "groupId": "grp_customer_facility_plant",
+      "permissionId": "perm_customer_facility_plant_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_plant_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_plant",
+      "permissionId": "perm_vendor_facility_plant_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_plant_update"
+    },
+    {
+      "groupId": "grp_customer_facility_warehouse",
+      "permissionId": "perm_customer_facility_warehouse_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_warehouse_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_warehouse",
+      "permissionId": "perm_vendor_facility_warehouse_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_warehouse_create"
+    },
+    {
+      "groupId": "grp_customer_facility_warehouse",
+      "permissionId": "perm_customer_facility_warehouse_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_warehouse_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_warehouse",
+      "permissionId": "perm_vendor_facility_warehouse_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_warehouse_view"
+    },
+    {
+      "groupId": "grp_customer_facility_warehouse",
+      "permissionId": "perm_customer_facility_warehouse_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_warehouse_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_warehouse",
+      "permissionId": "perm_vendor_facility_warehouse_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_warehouse_update"
+    },
+    {
+      "groupId": "grp_customer_facility_zone",
+      "permissionId": "perm_customer_facility_zone_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_zone_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_zone",
+      "permissionId": "perm_vendor_facility_zone_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_zone_create"
+    },
+    {
+      "groupId": "grp_customer_facility_zone",
+      "permissionId": "perm_customer_facility_zone_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_zone_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_zone",
+      "permissionId": "perm_vendor_facility_zone_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_zone_view"
+    },
+    {
+      "groupId": "grp_customer_facility_zone",
+      "permissionId": "perm_customer_facility_zone_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_zone_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_zone",
+      "permissionId": "perm_vendor_facility_zone_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_zone_update"
+    },
+    {
+      "groupId": "grp_customer_facility_aisle",
+      "permissionId": "perm_customer_facility_aisle_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_aisle_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_aisle",
+      "permissionId": "perm_vendor_facility_aisle_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_aisle_create"
+    },
+    {
+      "groupId": "grp_customer_facility_aisle",
+      "permissionId": "perm_customer_facility_aisle_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_aisle_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_aisle",
+      "permissionId": "perm_vendor_facility_aisle_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_aisle_view"
+    },
+    {
+      "groupId": "grp_customer_facility_aisle",
+      "permissionId": "perm_customer_facility_aisle_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_aisle_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_aisle",
+      "permissionId": "perm_vendor_facility_aisle_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_aisle_update"
+    },
+    {
+      "groupId": "grp_customer_facility_rack",
+      "permissionId": "perm_customer_facility_rack_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_rack_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_rack",
+      "permissionId": "perm_vendor_facility_rack_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_rack_create"
+    },
+    {
+      "groupId": "grp_customer_facility_rack",
+      "permissionId": "perm_customer_facility_rack_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_rack_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_rack",
+      "permissionId": "perm_vendor_facility_rack_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_rack_view"
+    },
+    {
+      "groupId": "grp_customer_facility_rack",
+      "permissionId": "perm_customer_facility_rack_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_rack_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_rack",
+      "permissionId": "perm_vendor_facility_rack_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_rack_update"
+    },
+    {
+      "groupId": "grp_customer_facility_shelve",
+      "permissionId": "perm_customer_facility_shelve_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_shelve_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_shelve",
+      "permissionId": "perm_vendor_facility_shelve_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_shelve_create"
+    },
+    {
+      "groupId": "grp_customer_facility_shelve",
+      "permissionId": "perm_customer_facility_shelve_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_shelve_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_shelve",
+      "permissionId": "perm_vendor_facility_shelve_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_shelve_view"
+    },
+    {
+      "groupId": "grp_customer_facility_shelve",
+      "permissionId": "perm_customer_facility_shelve_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_shelve_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_shelve",
+      "permissionId": "perm_vendor_facility_shelve_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_shelve_update"
+    },
+    {
+      "groupId": "grp_customer_facility_bin",
+      "permissionId": "perm_customer_facility_bin_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_bin_create"
+    },
+    {
+      "groupId": "grp_vendor_facility_bin",
+      "permissionId": "perm_vendor_facility_bin_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_bin_create"
+    },
+    {
+      "groupId": "grp_customer_facility_bin",
+      "permissionId": "perm_customer_facility_bin_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_bin_view"
+    },
+    {
+      "groupId": "grp_vendor_facility_bin",
+      "permissionId": "perm_vendor_facility_bin_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_bin_view"
+    },
+    {
+      "groupId": "grp_customer_facility_bin",
+      "permissionId": "perm_customer_facility_bin_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_facility_bin_update"
+    },
+    {
+      "groupId": "grp_vendor_facility_bin",
+      "permissionId": "perm_vendor_facility_bin_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_facility_bin_update"
+    },
+    {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_ncr_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_view"
+    },
+    {
+      "groupId": "grp_customer_ncr_summary",
+      "permissionId": "perm_customer_ncr_summary_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_summary_view"
+    },
+    {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_ncr_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_create"
+    },
+    {
+      "groupId": "grp_customer_ncr_from_iqc",
+      "permissionId": "perm_customer_ncr_from_iqc_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_from_iqc_create"
+    },
+    {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_ncr_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_update"
+    },
+    {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_ncr_disposition"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_disposition"
+    },
+    {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_ncr_close"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_ncr_close"
     }
   ],
   "permissionDependencies": [
@@ -4135,6 +5223,150 @@
     {
       "permissionId": "perm_customer_iqc_task_request_reinspection",
       "dependsOnPermissionId": "perm_customer_iqc_task_view"
+    },
+    {
+      "permissionId": "perm_customer_boxbuild_project_vendor_specs",
+      "dependsOnPermissionId": "perm_customer_boxbuild_project_view"
+    },
+    {
+      "permissionId": "perm_customer_capa_create",
+      "dependsOnPermissionId": "perm_customer_capa_view"
+    },
+    {
+      "permissionId": "perm_customer_capa_update",
+      "dependsOnPermissionId": "perm_customer_capa_view"
+    },
+    {
+      "permissionId": "perm_customer_capa_close",
+      "dependsOnPermissionId": "perm_customer_capa_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_plant_create",
+      "dependsOnPermissionId": "perm_customer_facility_plant_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_plant_create",
+      "dependsOnPermissionId": "perm_vendor_facility_plant_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_plant_update",
+      "dependsOnPermissionId": "perm_customer_facility_plant_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_plant_update",
+      "dependsOnPermissionId": "perm_vendor_facility_plant_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_warehouse_create",
+      "dependsOnPermissionId": "perm_customer_facility_warehouse_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_warehouse_create",
+      "dependsOnPermissionId": "perm_vendor_facility_warehouse_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_warehouse_update",
+      "dependsOnPermissionId": "perm_customer_facility_warehouse_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_warehouse_update",
+      "dependsOnPermissionId": "perm_vendor_facility_warehouse_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_zone_create",
+      "dependsOnPermissionId": "perm_customer_facility_zone_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_zone_create",
+      "dependsOnPermissionId": "perm_vendor_facility_zone_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_zone_update",
+      "dependsOnPermissionId": "perm_customer_facility_zone_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_zone_update",
+      "dependsOnPermissionId": "perm_vendor_facility_zone_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_aisle_create",
+      "dependsOnPermissionId": "perm_customer_facility_aisle_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_aisle_create",
+      "dependsOnPermissionId": "perm_vendor_facility_aisle_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_aisle_update",
+      "dependsOnPermissionId": "perm_customer_facility_aisle_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_aisle_update",
+      "dependsOnPermissionId": "perm_vendor_facility_aisle_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_rack_create",
+      "dependsOnPermissionId": "perm_customer_facility_rack_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_rack_create",
+      "dependsOnPermissionId": "perm_vendor_facility_rack_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_rack_update",
+      "dependsOnPermissionId": "perm_customer_facility_rack_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_rack_update",
+      "dependsOnPermissionId": "perm_vendor_facility_rack_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_shelve_create",
+      "dependsOnPermissionId": "perm_customer_facility_shelve_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_shelve_create",
+      "dependsOnPermissionId": "perm_vendor_facility_shelve_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_shelve_update",
+      "dependsOnPermissionId": "perm_customer_facility_shelve_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_shelve_update",
+      "dependsOnPermissionId": "perm_vendor_facility_shelve_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_bin_create",
+      "dependsOnPermissionId": "perm_customer_facility_bin_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_bin_create",
+      "dependsOnPermissionId": "perm_vendor_facility_bin_view"
+    },
+    {
+      "permissionId": "perm_customer_facility_bin_update",
+      "dependsOnPermissionId": "perm_customer_facility_bin_view"
+    },
+    {
+      "permissionId": "perm_vendor_facility_bin_update",
+      "dependsOnPermissionId": "perm_vendor_facility_bin_view"
+    },
+    {
+      "permissionId": "perm_customer_ncr_create",
+      "dependsOnPermissionId": "perm_customer_ncr_view"
+    },
+    {
+      "permissionId": "perm_customer_ncr_update",
+      "dependsOnPermissionId": "perm_customer_ncr_view"
+    },
+    {
+      "permissionId": "perm_customer_ncr_disposition",
+      "dependsOnPermissionId": "perm_customer_ncr_view"
+    },
+    {
+      "permissionId": "perm_customer_ncr_close",
+      "dependsOnPermissionId": "perm_customer_ncr_view"
     }
   ]
 }

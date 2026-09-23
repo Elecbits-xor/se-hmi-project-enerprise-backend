@@ -550,6 +550,10 @@ someone builds shelving in the UI. The alternative — let stock point at any le
 rejected because nothing would then prevent material being booked to "somewhere in the
 building", which is the free-text problem this doc exists to end.
 
+**Signed off in `docs/35-global-inventory-plan.md`** (D4): `stock_positions.bin_id` is NOT NULL,
+and the default-bin consequence is carried there as `bins.is_system_default`, created inside the
+warehouse-creation transaction.
+
 ### 4.5 Still open: the functional vocabulary
 
 Whether a zone carries a **function** (`receiving`, `raw_store`, `wip`, `quality_hold`,
@@ -559,6 +563,10 @@ and it matters beyond naming: material in a quarantine or scrap area must be **u
 which is a service rule on every issue path (doc 30's quarantine requirement) — the same class
 of rule as `disabled` in §2.2. Adding it later is one nullable enum column and a backfill;
 guessing it now and being wrong is a vocabulary every issue path has already branched on.
+
+Answered **narrowly** in `docs/35-global-inventory-plan.md` §5.3: a nullable `bins.purpose` as a
+putaway routing hint only. Issuability is never inferred from it — that comes from
+`stock_positions.quality_state`. The wider zone-function question this section raises stays open.
 
 ### 4.6 What the grid hands to the service layer
 
@@ -584,7 +592,11 @@ is a movable carrier with a nullable `current_bin_id`, not a sixth level of the 
 for it exists yet: no table, and no `tray` counter kind, prefix or status in the constants.
 Until it is built, a tray is whatever the bin it sits in says it is.
 
+Designed in `docs/35-global-inventory-plan.md` §4.7 as `containers`, with the `container` counter
+kind and prefix it notes are missing.
+
 ## 6. Migration of `inventory_items.location`
 
-_To be filled in: how the existing free-text column is retired without losing what orgs
-have typed into it._
+Answered in `docs/35-global-inventory-plan.md` (D1, D2): there are no balances worth preserving, so
+the four `inventory_*` tables are dropped rather than migrated and the free-text `location` is
+discarded rather than parsed. Location afterwards is `stock_positions.bin_id`.

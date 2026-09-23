@@ -366,6 +366,8 @@ export const toShipmentDetail = (parts: {
           validUntil: header.eWayBillValidUntil?.toISOString() ?? null,
         }
       : null,
+    challanNumber: header.challanNumber,
+    challanDate: header.challanDate?.toISOString() ?? null,
     packages: toPackages(header.packages),
     readyAt: header.readyAt?.toISOString() ?? null,
     lastTrackedAt: header.lastTrackedAt?.toISOString() ?? null,

@@ -60,7 +60,9 @@ export const registerFacilitiesDocs = (registry: OpenAPIRegistry): void => {
         'falls back to the org default. `addressId` and `managerMembershipId` must belong to ' +
         "the caller's org — one that does not is a 404, not a 403. The address is normally a " +
         "'facility' one (where the site physically stands); a factory that is also the GST " +
-        "place of business is recorded as 'registered' instead, and either is accepted here.",
+        "place of business is recorded as 'registered' instead, and either is accepted here. " +
+        '`note` is free text about the site — access instructions, a shutdown week — for the ' +
+        'operating detail that fits in no column; it is not searched or parsed.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(createPlantSchema) },
       responses: {
@@ -128,8 +130,8 @@ export const registerFacilitiesDocs = (registry: OpenAPIRegistry): void => {
         'accepted while buildings are still live inside: closing a site is decided before ' +
         'the last pallet leaves it. Retirement does not cascade to the buildings; what it ' +
         'stops is anything new being attached to the site afterwards. Sending `null` for ' +
-        '`addressId`, `timezone` or `managerMembershipId` clears that link (a manager has ' +
-        'left, an address was wrong); omitting the field leaves it untouched.',
+        '`addressId`, `timezone`, `managerMembershipId` or `note` clears that value (a manager ' +
+        'has left, an address was wrong); omitting the field leaves it untouched.',
       security: [{ bearerAuth: [] }],
       request: { params: facilityParam, body: jsonBody(updatePlantSchema) },
       responses: {
@@ -159,7 +161,8 @@ export const registerFacilitiesDocs = (registry: OpenAPIRegistry): void => {
         'server-allocated (WH-001, WH-002, …) and unique per org, not per site, so a code ' +
         'read off a label on its own is never ambiguous. `addressId` is for a building not ' +
         "at its plant's gate; an offsite one is the case that must set it, having nothing to " +
-        'inherit.',
+        'inherit. `note` is free text about the building — "cold store, 8-18 °C", a 3PL\'s ' +
+        'reference to quote on every GRN — and is not searched or parsed.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(createWarehouseSchema) },
       responses: {
@@ -227,8 +230,9 @@ export const registerFacilitiesDocs = (registry: OpenAPIRegistry): void => {
         'another site of this org, which must be active (409 if it is disabled), and `null` ' +
         'detaches it into an offsite building. `status: "disabled"` is retirement and does ' +
         'not cascade to the storage grid inside; what it stops is new storage being added ' +
-        'to it. The storage grid is never moved by this endpoint — a bin belongs to the ' +
-        'building it is bolted into.',
+        'to it. Sending `null` for `addressId`, `managerMembershipId` or `note` clears that ' +
+        'value; omitting the field leaves it untouched. The storage grid is never moved by ' +
+        'this endpoint — a bin belongs to the building it is bolted into.',
       security: [{ bearerAuth: [] }],
       request: { params: facilityParam, body: jsonBody(updateWarehouseSchema) },
       responses: {

@@ -743,6 +743,83 @@
       "when": 1790053455623,
       "tag": "0104_backfill-boxbuild-reviewed-version",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1790055772020,
+      "tag": "0105_add-note-to-plants-and-warehouses",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1790077153484,
+      "tag": "0106_add-challan-to-shipments",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1790083173437,
+      "tag": "0107_make-uoms-platform-wide",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1790083193985,
+      "tag": "0108_reset-and-seed-uoms",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1790140203454,
+      "tag": "0109_clear-seeded-uoms",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1790142116135,
+      "tag": "0110_add-packaging-list",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1790142474203,
+      "tag": "0111_add-packaging-symbol",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1790143764163,
+      "tag": "0112_add-containers-master",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1790145506430,
+      "tag": "0113_drop-uom-requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1790145520243,
+      "tag": "0114_add-catalogue-requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1790145523812,
+      "tag": "0115_drop-uom-request-status",
+      "breakpoints": true
     }
   ]
 }

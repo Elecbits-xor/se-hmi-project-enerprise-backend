@@ -8,6 +8,7 @@ import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
+import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
@@ -45,7 +46,6 @@ import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
 import { submissionsRoutes } from '../../features/submissions/index.js';
-import { uomRoutes } from '../../features/uom/index.js';
 import { uploadRoutes } from '../../features/uploads/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
@@ -143,10 +143,6 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
-// The units the org counts, weighs and bills in — the master every quantity on an order, an
-// invoice or a stock line draws from. Shared with the vendor tree for the same reason as
-// inventory: a reel is a reel whichever face is looking at it, and `uoms` carries no portal_type.
-orgScoped.use('/uoms', uomRoutes);
 // The org's physical geography: the sites it operates and the buildings in them. Shared for the
 // same reason as inventory — a plant is a plant whichever face is looking at it, and neither
 // table carries a portal_type — so the vendor tree mounts this same router.
@@ -155,6 +151,11 @@ orgScoped.use('/facilities', facilitiesRoutes);
 // rather than under it because a zone is addressed by its own id, not by walking down from the
 // warehouse in the path — and shared with the vendor tree for the same reason /facilities is.
 orgScoped.use('/storage', storageRoutes);
+// The movable carriers that travel through that grid — trays, reels, tubes, totes, pallets. Beside
+// /storage rather than under it because a carrier is not a sixth level of the grid: it is in one bin
+// today and on the line tomorrow, so it is addressed by the code printed on it. Shared with the
+// vendor tree for the same reason /storage is.
+orgScoped.use('/containers', containersRoutes);
 // The receiving dock — deliveries the org expects, what turned up, and the transitions between.
 // Customer tree only for now, though `inwards` is scoped by org_id with no portal_type, so the
 // vendor face can mount it whenever something there needs to receive.

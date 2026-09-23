@@ -3,7 +3,10 @@ import { authLookupRoutes } from '../../features/auth/index.js';
 import { fxRoutes } from '../../features/fx/index.js';
 import { mfaRoutes } from '../../features/mfa/index.js';
 import { mpnRoutes } from '../../features/mpn/index.js';
+import { catalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
 import { inviteInboxRoutes } from '../../features/org-invites/index.js';
+import { packagingRoutes } from '../../features/packaging/index.js';
+import { uomRoutes } from '../../features/uom/index.js';
 
 /**
  * Composition root for the PORTAL-NEUTRAL routes — endpoints that bind no portal because they
@@ -26,6 +29,13 @@ import { inviteInboxRoutes } from '../../features/org-invites/index.js';
  *   /invites the caller's partner-invite inbox. Neutral by necessity: an invite is addressed
  *           to a PERSON, who may connect through any of their faces — or hold none yet, which
  *           is exactly the case a portal-scoped mount would lock out.
+ *   /packagings  the platform-wide list of forms material arrives in (reel, tray, box…).
+ *           Read-only here, like /uoms, and for the same reason: one list, either face.
+ *   /uoms   the platform-wide list of units — the same list for every org and either face, so
+ *           no portal prefix could be right. Read-only here; the platform tree writes it.
+ *   /orgs/:orgId/catalogue-requests  an org asking the platform for a unit or a packaging its
+ *           lists lack. Org-scoped but face-less: loadOrgMembership accepts the caller's
+ *           membership through either face.
  */
 export const neutralRoutes = Router();
 
@@ -34,3 +44,6 @@ neutralRoutes.use('/mpn', mpnRoutes);
 neutralRoutes.use('/fx', fxRoutes);
 neutralRoutes.use('/mfa', mfaRoutes);
 neutralRoutes.use('/invites', inviteInboxRoutes);
+neutralRoutes.use('/uoms', uomRoutes);
+neutralRoutes.use('/packagings', packagingRoutes);
+neutralRoutes.use('/orgs/:orgId/catalogue-requests', catalogueRequestRoutes);

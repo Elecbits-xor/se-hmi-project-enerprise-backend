@@ -454,6 +454,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     trackingNumber?: string;
     trackingUrl?: string | null;
     eWayBill?: { number: string; validUntil: string } | null;
+    challanNumber?: string | null;
+    challanDate?: string | null;
     occurredAt?: string;
     expectedDeliveryAt?: string | null;
     receivedByName?: string | null;
@@ -662,6 +664,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             patch.eWayBillGeneratedAt = new Date();
             patch.eWayBillValidUntil = new Date(input.eWayBill.validUntil);
           }
+          patch.challanNumber = input.challanNumber ?? null;
+          patch.challanDate = input.challanDate ? new Date(input.challanDate) : null;
           break;
         }
 
@@ -729,6 +733,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shipmentId: input.shipmentId,
           orderId: input.orderId,
           poNumber: order?.poNumber ?? null,
+          challanNumber: patch.challanNumber ?? null,
+          challanDate: patch.challanDate ?? null,
           // The date just promised, falling back to whatever the consignment already carried.
           expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
           expectedCartonCount: cartonCountOf(shipment.packages),

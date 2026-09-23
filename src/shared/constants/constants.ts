@@ -954,6 +954,11 @@ export type NumberSequenceKind = (typeof NUMBER_SEQUENCE_KINDS)[number];
  * One kind PER LEVEL, not one for "storage location": each level is numbered in its own
  * series, so a site reads BIN-000412 rather than LOC-000412 and a storekeeper can tell from
  * the code alone what kind of thing a label names.
+ *
+ * `container` is in the same list without being a level of that tree: a tray is numbered by
+ * the org, in its own series, for exactly the reason the levels are — the code is what gets
+ * printed on the carrier and scanned off it. What makes it not a level is that it MOVES, which
+ * is a property of the table, not of the counter.
  */
 export const ORG_CODE_SEQUENCE_KINDS = [
   'plant',
@@ -963,6 +968,7 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   'rack',
   'shelf',
   'bin',
+  'container',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
 
@@ -979,6 +985,7 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   rack: 'RK-',
   shelf: 'SH-',
   bin: 'BIN-',
+  container: 'CNT-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
@@ -1025,6 +1032,26 @@ export const STORAGE_LOCATION_STATUSES = ['active', 'disabled'] as const;
 export type StorageLocationStatus = (typeof STORAGE_LOCATION_STATUSES)[number];
 
 export const DEFAULT_STORAGE_LOCATION_STATUS: StorageLocationStatus = 'active';
+
+// --- Containers: the movable carriers that travel through the grid (docs/32 §5) ---
+
+/**
+ * Retirement for a carrier — two values, for the same reason as the grid above: a cracked tray
+ * or a reel sent back to the supplier leaves service, and `disabled` is the only way out
+ * because receiving history names the container material arrived in.
+ *
+ * There is deliberately no separate `condition` vocabulary (damaged / quarantined /
+ * cleaning_required) yet. It would only earn its keep once put-away can REFUSE against it, and
+ * until then a damaged tray is `disabled` with the reason in `note` — the same reasoning that
+ * keeps warehouse nesting out of `facilities.ts` until the rules that bound it exist.
+ *
+ * What KIND of carrier a container is does NOT live here: the kinds are rows in the platform-wide
+ * `packagings` list, so a container names one by id (see db/schema/containers.ts).
+ */
+export const CONTAINER_STATUSES = ['active', 'disabled'] as const;
+export type ContainerStatus = (typeof CONTAINER_STATUSES)[number];
+
+export const DEFAULT_CONTAINER_STATUS: ContainerStatus = 'active';
 
 // --- Units of measure: the per-org UOM master ---
 
@@ -1083,6 +1110,62 @@ export const UOM_STATUSES = ['active', 'disabled'] as const;
 export type UomStatus = (typeof UOM_STATUSES)[number];
 
 export const DEFAULT_UOM_STATUS: UomStatus = 'active';
+
+/**
+ * --- Catalogue requests ---
+ *
+ * The platform owns both catalogues — the units and the packagings — so an organization that needs
+ * an entry it does not see asks for it, and staff decide. ONE request table serves both: the ask is
+ * the same conversation either way, and staff work one queue.
+ */
+export const CATALOGUE_KINDS = ['uom', 'packaging'] as const;
+export type CatalogueKind = (typeof CATALOGUE_KINDS)[number];
+
+/**
+ * Where a request stands. `approved` means the entry now exists (the request names it); `rejected`
+ * carries the reason the org is shown. Neither is reversible — a rejected idea that comes back is a
+ * new request, with its own reason.
+ */
+export const CATALOGUE_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type CatalogueRequestStatus = (typeof CATALOGUE_REQUEST_STATUSES)[number];
+
+/** Bound for the requester's reason and the platform's rejection reason — a sentence or two. */
+export const CATALOGUE_REQUEST_REASON_MAX_LENGTH = 500;
+
+/**
+ * --- Packaging (the `packagings` table) ---
+ *
+ * What a quantity ARRIVES in, kept apart from the units it is counted in. A unit is a fixed
+ * amount — a kilogram is a kilogram — while a box is a container: one holds 100, the next 50, so a
+ * packaging only means something with a pack size beside it. Mixing the two would let a line read
+ * "2 box" and leave nobody able to say how many pieces that is.
+ *
+ * ONE flat list, with no `component` / `shipment` split on the row. The same physical form sits on
+ * both sides — a box supplies parts and ships finished assemblies, and so does a bag — so a split
+ * would force either an arbitrary choice or two rows under invented names. What narrows the picker
+ * is the column doing the asking (a component line, a packing list), not a label on the row. If a
+ * form ever belongs to one side only, that is when a `kind` earns its place.
+ *
+ * This table supersedes the `component_packaging` and `packaging_type` pg enums above, which are
+ * NOT repointed yet — that is a data migration per table, done when the lines that name them move.
+ */
+/** Retirement, never deletion — a receipt from last March names the packaging it arrived in. */
+export const PACKAGING_STATUSES = ['active', 'disabled'] as const;
+export type PackagingStatus = (typeof PACKAGING_STATUSES)[number];
+
+/** Derived from the name, exactly as a UOM code is: 'Cut Tape' becomes `pkg-cut-tape`. */
+export const PACKAGING_CODE_PREFIX = 'pkg-';
+export const PACKAGING_CODE_SLUG_MAX_LENGTH = 48;
+
+/**
+ * Bounds shared by the request schemas and the table's CHECK constraints. The symbol is the name
+ * lower-cased, so it is bounded the same way rather than by the tighter unit-symbol rule: a UOM
+ * symbol is an abbreviation printed beside a number (`kg`), while a packaging's is the form's own
+ * name in a line of text ("on 2 reels").
+ */
+export const PACKAGING_NAME_MAX_LENGTH = 60;
+export const PACKAGING_SYMBOL_MAX_LENGTH = 60;
+export const PACKAGING_DESCRIPTION_MAX_LENGTH = 500;
 
 /**
  * A UOM's code is DERIVED from its name, never typed: 'Nos' becomes `uom-nos`, 'Square Feet'

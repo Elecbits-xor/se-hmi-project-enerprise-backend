@@ -109,6 +109,13 @@ export const shipments = pgTable(
     }),
     eWayBillValidUntil: timestamp('e_way_bill_valid_until', { withTimezone: true }),
 
+    // The vendor's delivery challan (DC) — the paper that travels with the goods. The vendor
+    // issues it, so the vendor records it here, and dispatch copies it onto the buyer's receipt so
+    // the gate checks the paper against it instead of typing it in. Optional: not every consignment
+    // moves under a challan (an invoice can travel instead).
+    challanNumber: text('challan_number'),
+    challanDate: timestamp('challan_date', { withTimezone: true }),
+
     // { count, totalWeightKg, boxes: [{ lengthCm, widthCm, heightCm, weightKg }] } — jsonb
     // because a consignment's packing list is descriptive, and nothing queries inside it.
     packages: jsonb('packages'),

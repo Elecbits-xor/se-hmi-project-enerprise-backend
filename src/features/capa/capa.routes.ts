@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { capaController } from './capa.controller.js';
@@ -27,14 +28,34 @@ export const capaRoutes = Router({ mergeParams: true });
 
 capaRoutes.use(authenticate, loadMembership);
 
-capaRoutes.get('/', validateQuery(listCapasQuerySchema), capaController.listCapas);
+capaRoutes.get(
+  '/',
+  checkPermission(PERMISSIONS.CAPA.VIEW),
+  validateQuery(listCapasQuerySchema),
+  capaController.listCapas,
+);
 // Registered ahead of `/:id` so the literal path is not swallowed by the UUID route.
 capaRoutes.get(
   '/eligible-ncrs',
+  checkPermission(PERMISSIONS.CAPA.CREATE),
   validateQuery(listEligibleNcrsQuerySchema),
   capaController.listEligibleNcrs,
 );
-capaRoutes.post('/', validateBody(createCapaSchema), capaController.createCapa);
-capaRoutes.get('/:id', capaController.getCapa);
-capaRoutes.patch('/:id', validateBody(updateCapaSchema), capaController.updateCapa);
-capaRoutes.post('/:id/close', capaController.closeCapa);
+capaRoutes.post(
+  '/',
+  checkPermission(PERMISSIONS.CAPA.CREATE),
+  validateBody(createCapaSchema),
+  capaController.createCapa,
+);
+capaRoutes.get('/:id', checkPermission(PERMISSIONS.CAPA.VIEW), capaController.getCapa);
+capaRoutes.patch(
+  '/:id',
+  checkPermission(PERMISSIONS.CAPA.UPDATE),
+  validateBody(updateCapaSchema),
+  capaController.updateCapa,
+);
+capaRoutes.post(
+  '/:id/close',
+  checkPermission(PERMISSIONS.CAPA.CLOSE),
+  capaController.closeCapa,
+);

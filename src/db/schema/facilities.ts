@@ -74,6 +74,16 @@ export const plants = pgTable(
       onDelete: 'set null',
     }),
 
+    /**
+     * Free text about the site itself — "gate 2 only, no trailers", "shuts for Diwali week".
+     * The operating detail that decides how somebody deals with this place and fits in no
+     * column: a field per such fact would be a schema that grows with every site's quirks.
+     *
+     * Deliberately NOT indexed or searched. It is read by a person looking at one site, so
+     * making it searchable would invite it to be used as structured data it cannot be.
+     */
+    note: text('note'),
+
     status: plantStatus('status').notNull().default('active'),
 
     createdByMembershipId: uuid('created_by_membership_id').references(
@@ -147,6 +157,10 @@ export const warehouses = pgTable(
     managerMembershipId: uuid('manager_membership_id').references(() => memberships.id, {
       onDelete: 'set null',
     }),
+
+    // The same free text for a building — "cold store, 8-18 °C", "3PL: quote their ref on every
+    // GRN". Same reasoning and same non-searchability as `plants.note` above.
+    note: text('note'),
 
     status: warehouseStatus('status').notNull().default('active'),
 

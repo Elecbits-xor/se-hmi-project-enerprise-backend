@@ -58,6 +58,39 @@ export const loadMembership: RequestHandler = async (req, _res, next) => {
 };
 
 /**
+ * The portal-NEUTRAL counterpart of `loadMembership`, for routes under `/api/v1/orgs/:orgId` that
+ * act for an org without binding a portal — asking the platform for a unit is the same act from
+ * the customer face as from the vendor face. Resolves the caller's membership in `:orgId` through
+ * EITHER face into `req.membership`.
+ *
+ * Only for routes that need membership and nothing more. Permissions are granted per face, so
+ * `checkPermission` must not follow this gate: which face's grants would it read? A route that
+ * needs a permission belongs on a portal tree.
+ */
+export const loadOrgMembership: RequestHandler = async (req, _res, next) => {
+  if (!req.auth) throw createError(401, 'Not authenticated');
+
+  const orgId = req.params.orgId;
+  if (!orgId || !isUuid(orgId)) throw createError(400, 'Invalid organization id');
+
+  const membership = await createIdentityRepository(req.db).findOrgMembership(
+    req.auth.userId,
+    orgId,
+  );
+  // Same 403 whether the org doesn't exist or the caller isn't in it — no org enumeration.
+  if (!membership) throw createError(403, 'Not a member of this organization');
+
+  req.membership = {
+    membershipId: membership.id,
+    orgId: membership.orgId,
+    portalType: membership.portalType,
+    role: membership.role,
+    isOwner: isOwnerRole(membership.role),
+  };
+  next();
+};
+
+/**
  * Owner gate. Owners are the org's administrators: they manage members, invitations, access
  * and the org profile, and they bypass `checkPermission` entirely.
  *

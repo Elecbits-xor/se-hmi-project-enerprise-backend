@@ -529,8 +529,9 @@ export const inwardLines = pgTable(
      * shortage discovered on the line. NULL says "nobody stated it", which is a question the
      * store can answer; `pcs` says something false with total confidence.
      *
-     * On the dispatch path the service copies this from `order_items.unit` (loose text there,
-     * so the copy has to be validated against the enum, not cast to it).
+     * On the dispatch path this is NOT copied from `order_items.unit`: that is loose text which
+     * checkout always fills with `'NoS'`, outside this enum, so `createDispatchReceipt` writes
+     * `pcs` explicitly and says why. Replacing it with the order line's real unit is UoM step 5.
      */
     unit: unitOfMeasure('unit'),
 

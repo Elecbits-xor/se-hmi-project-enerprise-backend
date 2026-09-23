@@ -63,7 +63,7 @@ export type NewWarehouse = Omit<
 export type PlantEdit = Partial<
   Pick<
     typeof plants.$inferInsert,
-    'name' | 'addressId' | 'timezone' | 'managerMembershipId' | 'status'
+    'name' | 'addressId' | 'timezone' | 'managerMembershipId' | 'note' | 'status'
   >
 >;
 
@@ -71,7 +71,7 @@ export type PlantEdit = Partial<
 export type WarehouseEdit = Partial<
   Pick<
     typeof warehouses.$inferInsert,
-    'name' | 'plantId' | 'addressId' | 'managerMembershipId' | 'status'
+    'name' | 'plantId' | 'addressId' | 'managerMembershipId' | 'note' | 'status'
   >
 >;
 

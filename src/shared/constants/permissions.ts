@@ -35,6 +35,7 @@ export const PERMISSIONS = {
   },
   BOXBUILD_PROJECT: {
     CREATE: 'boxbuild-project:create',
+    VENDOR_SPECS: 'boxbuild-project:vendor-specs',
     VIEW: 'boxbuild-project:view',
   },
   BOXBUILD_QUOTE: {
@@ -55,6 +56,12 @@ export const PERMISSIONS = {
     REQUEST_CHANGES: 'boxbuild-review:request-changes',
     RESET: 'boxbuild-review:reset',
     VIEW: 'boxbuild-review:view',
+  },
+  CAPA: {
+    CLOSE: 'capa:close',
+    CREATE: 'capa:create',
+    UPDATE: 'capa:update',
+    VIEW: 'capa:view',
   },
   CHAT: {
     SEND: 'chat:send',
@@ -78,6 +85,41 @@ export const PERMISSIONS = {
     FORWARD: 'fab-quote:forward',
     UPDATE: 'fab-quote:update',
     VIEW: 'fab-quote:view',
+  },
+  FACILITY_AISLE: {
+    CREATE: 'facility-aisle:create',
+    UPDATE: 'facility-aisle:update',
+    VIEW: 'facility-aisle:view',
+  },
+  FACILITY_BIN: {
+    CREATE: 'facility-bin:create',
+    UPDATE: 'facility-bin:update',
+    VIEW: 'facility-bin:view',
+  },
+  FACILITY_PLANT: {
+    CREATE: 'facility-plant:create',
+    UPDATE: 'facility-plant:update',
+    VIEW: 'facility-plant:view',
+  },
+  FACILITY_RACK: {
+    CREATE: 'facility-rack:create',
+    UPDATE: 'facility-rack:update',
+    VIEW: 'facility-rack:view',
+  },
+  FACILITY_SHELVE: {
+    CREATE: 'facility-shelve:create',
+    UPDATE: 'facility-shelve:update',
+    VIEW: 'facility-shelve:view',
+  },
+  FACILITY_WAREHOUSE: {
+    CREATE: 'facility-warehouse:create',
+    UPDATE: 'facility-warehouse:update',
+    VIEW: 'facility-warehouse:view',
+  },
+  FACILITY_ZONE: {
+    CREATE: 'facility-zone:create',
+    UPDATE: 'facility-zone:update',
+    VIEW: 'facility-zone:view',
   },
   FX_RATE: {
     VIEW: 'fx-rate:view',
@@ -160,6 +202,19 @@ export const PERMISSIONS = {
   },
   MPN: {
     LOOKUP: 'mpn:lookup',
+  },
+  NCR: {
+    CLOSE: 'ncr:close',
+    CREATE: 'ncr:create',
+    DISPOSITION: 'ncr:disposition',
+    UPDATE: 'ncr:update',
+    VIEW: 'ncr:view',
+  },
+  NCR_FROM_IQC: {
+    CREATE: 'ncr-from-iqc:create',
+  },
+  NCR_SUMMARY: {
+    VIEW: 'ncr-summary:view',
   },
   ORDER: {
     VIEW: 'order:view',

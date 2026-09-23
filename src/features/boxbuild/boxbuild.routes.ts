@@ -126,6 +126,7 @@ boxbuildRoutes.patch(
 // validated here; `data` is resolved per `:section` in the service, as the plain saves do.
 boxbuildRoutes.patch(
   '/projects/:projectId/sections/:section/vendor-specs',
+  checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VENDOR_SPECS),
   validateBody(vendorSpecSaveSchema),
   boxbuildController.saveVendorSpec,
 );
@@ -143,6 +144,7 @@ boxbuildRoutes.patch(
 
 boxbuildRoutes.patch(
   '/projects/:projectId/boards/:boardIndex/sections/:section/vendor-specs',
+  checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VENDOR_SPECS),
   validateBody(vendorSpecSaveSchema),
   boxbuildController.saveBoardVendorSpec,
 );

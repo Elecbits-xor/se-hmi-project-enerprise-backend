@@ -34,6 +34,7 @@ const facilityFields = (row: PlantWithNames | WarehouseWithNames) => ({
   // one function that produces that shape should be the one producing it. A column added to
   // `addresses` then reaches a plant without anyone editing this file.
   address: row.address ? toAddressDto(row.address) : null,
+  note: row.note,
   manager: toMembershipRef(row.managerMembershipId, row.managerName),
   createdByMembership: toMembershipRef(row.createdByMembershipId, row.createdByName),
   createdAt: row.createdAt.toISOString(),

@@ -89,8 +89,13 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
 // --- Responses --------------------------------------------------------------
 
 /** The live view of the accepted offer the PO/PI represents — read from the project's quote sheet,
- *  never copied onto the agreement (§4.1 / §5). `costBreakdown` shape differs per kind, so it's
- *  passed through untyped. */
+ *  never copied onto the agreement (§4.1 / §5).
+ *
+ *  `costBreakdown` differs by kind, so it is passed through untyped. Component sourcing, box build
+ *  and assembly return rows — `{ unitType, label, quantity, unitCost, amortization }`, where
+ *  `quantity × unitCost` is the line's amount and the rows sum to `subtotalAmount` (GST is the gap
+ *  to `totalAmount`, never a row). Fabrication returns its keyed cost object as stored; the client
+ *  handles both shapes. */
 export const acceptedQuoteViewSchema = z
   .object({
     // The single offer behind this quote — NULL when the quote is not one offer. Fabrication
@@ -170,6 +175,7 @@ export type PoPiAgreementList = z.infer<typeof poPiAgreementListSchema>;
 export const poPiListItemSchema = z
   .object({
     id: z.string().uuid(),
+    poNumber: z.string().nullable(),
     status: z.enum(PO_PI_STATUSES),
     project: z.object({
       id: z.string().uuid(),
