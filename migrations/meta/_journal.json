@@ -778,6 +778,13 @@
       "when": 1790140203454,
       "tag": "0109_clear-seeded-uoms",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1790142116135,
+      "tag": "0110_add-packaging-list",
+      "breakpoints": true
     }
   ]
 }
