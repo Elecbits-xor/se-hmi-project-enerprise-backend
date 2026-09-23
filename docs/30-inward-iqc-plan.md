@@ -1133,6 +1133,9 @@ Suggested build order — each slice is independently demoable:
   rating (Eb-5.13). The `quality_events.vendor_org_id` index is there for this.
 - **CAPA** linkage from NCRs (Eb-5.8).
 - **Multi-plant / multi-warehouse** — `ship_to_address_id` and free-text locations are enough for
-  now; a real warehouse master is a separate plan.
+  now; a real warehouse master is a separate plan. Since written, that plan has landed as
+  `docs/32-locations-plant-to-bin-hierarchy.md` (the masters, now shipped) and
+  `docs/35-global-inventory-plan.md`, which is where the IQC release stops crediting stock in place
+  and posts through one authoritative path instead.
 - **Notification/chat** on PO issue, gate arrival, and QM assignment — reuse the existing `chat`
   and notification paths rather than inventing one.
