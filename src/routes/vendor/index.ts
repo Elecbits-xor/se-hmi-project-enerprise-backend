@@ -5,6 +5,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
@@ -154,6 +155,11 @@ orgScoped.use('/facilities', facilitiesRoutes);
 // router the customer tree mounts. A vendor picks and packs out of the same bins the customer
 // face counts, and none of the five tables carries a portal_type.
 orgScoped.use('/storage', storageRoutes);
+// The carriers moving through that grid — the SAME router again, and shared for a sharper version of
+// the same reason: a reel is one physical object with one code on it, and it is the vendor face that
+// ships it out and the customer face that later counts it, so two lists of it would be two answers
+// about one tray. Beside /storage, not under it, because a carrier moves and a grid level cannot.
+orgScoped.use('/containers', containersRoutes);
 // No /inwards here: receiving is mounted on the customer tree only, because nothing on this
 // face creates a receipt yet (see features/inward/inward.routes.ts). It will belong here when
 // the factory-side IQC flow or free-issue material lands.

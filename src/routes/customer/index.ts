@@ -8,6 +8,7 @@ import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
+import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
@@ -150,6 +151,11 @@ orgScoped.use('/facilities', facilitiesRoutes);
 // rather than under it because a zone is addressed by its own id, not by walking down from the
 // warehouse in the path — and shared with the vendor tree for the same reason /facilities is.
 orgScoped.use('/storage', storageRoutes);
+// The movable carriers that travel through that grid — trays, reels, tubes, totes, pallets. Beside
+// /storage rather than under it because a carrier is not a sixth level of the grid: it is in one bin
+// today and on the line tomorrow, so it is addressed by the code printed on it. Shared with the
+// vendor tree for the same reason /storage is.
+orgScoped.use('/containers', containersRoutes);
 // The receiving dock — deliveries the org expects, what turned up, and the transitions between.
 // Customer tree only for now, though `inwards` is scoped by org_id with no portal_type, so the
 // vendor face can mount it whenever something there needs to receive.
