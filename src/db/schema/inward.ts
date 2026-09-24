@@ -165,6 +165,19 @@ export const inwards = pgTable(
      * only moves forward so nothing can collide today; the key is the backstop for a counter
      * rolled back by a restore, and the shape a prefix change would need.
      */
+    /**
+     * The consignment's own number — `SHP/2026-27/0035` — copied from the shipment at dispatch.
+     *
+     * `shipment_id` already points at the row, so this is denormalized on purpose: the number is
+     * what appears on the vendor's paperwork and what a gate clerk, a vendor and a buyer say to
+     * each other on the phone. Making every screen that shows a receipt join to `shipments` for
+     * it, and leaving a receipt unable to name its own consignment in an export or an email, is
+     * the cost of not storing it.
+     *
+     * Null on a receipt raised by hand, which has no consignment.
+     */
+    shipmentNumber: text('shipment_number'),
+
     inwardNumber: text('inward_number').notNull(),
     inwardNumberKey: text('inward_number_key').notNull(),
 

@@ -397,6 +397,8 @@ export const createOrdersService = (deps: {
       challanNumber:
         input.action === 'dispatch' ? (input.challanNumber ?? null) : undefined,
       challanDate: input.action === 'dispatch' ? (input.challanDate ?? null) : undefined,
+      vehicleNumber:
+        input.action === 'dispatch' ? (input.vehicleNumber ?? null) : undefined,
       expectedDeliveryAt:
         input.action === 'dispatch' ? (input.expectedDeliveryAt ?? null) : undefined,
       receivedByName:

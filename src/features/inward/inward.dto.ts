@@ -94,6 +94,7 @@ export const toInward = (
   id: row.id,
   orgId: row.orgId,
   inwardNumber: row.inwardNumber,
+  shipmentNumber: row.shipmentNumber,
   status: row.status,
   source: row.source,
   kind: row.kind,
@@ -130,6 +131,7 @@ export const toInward = (
 export const toInwardSummary = (row: InwardSummaryRow): InwardSummary => ({
   id: row.id,
   inwardNumber: row.inwardNumber,
+  shipmentNumber: row.shipmentNumber,
   status: row.status,
   source: row.source,
   kind: row.kind,

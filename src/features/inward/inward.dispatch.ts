@@ -48,7 +48,13 @@ export type DispatchReceiptInput = {
   /** The SELLER — `shipments.seller_org_id`. Its name is read and stamped onto the receipt. */
   vendorOrgId: string;
   shipmentId: string;
+  /** The consignment's readable number — `SHP/2026-27/0035` — stamped onto the receipt so it can
+   *  name its own consignment without a join. */
+  shipmentNumber: string;
   orderId: string;
+  /** The project the consignment belongs to. The column has existed on `inwards` since it was
+   *  created and dispatch simply never passed it, so 16 of 17 dispatch receipts have none. */
+  projectId: string | null;
   /**
    * The buyer's PO number for this order, frozen on the order at checkout, and the reference the
    * gate matches the delivery against.
@@ -64,6 +70,9 @@ export type DispatchReceiptInput = {
   poNumber: string | null;
   /** The vendor's delivery challan, as recorded at dispatch — what the gate checks the paper against. */
   challanNumber: string | null;
+  /** The vehicle or LR number, as recorded at dispatch — the registration the gate reads off the
+   *  truck. Was typed at the gate until the consignment started carrying it. */
+  vehicleNumber: string | null;
   challanDate: Date | null;
   expectedDeliveryAt: Date | null;
   expectedCartonCount: number | null;
@@ -184,6 +193,18 @@ export const createDispatchReceipt = async (
       manufacturerLotNumber: line.manufacturerLotNumber,
       dateCode: line.dateCode,
       rohsStatus: match?.rohsStatus ?? null,
+      /**
+       * The catalogue's moisture level, by the same route as RoHS above it and for the same
+       * reason: the shipment does not carry it, the catalogue does, and the gate decides whether
+       * to bake before a bag is opened.
+       *
+       * This reverses the earlier decision to leave `inward_lines.msl` to the gate alone (note 52
+       * §1, D-D). What changed is that the catalogue now HAS the value — 160 of 179 parts, from
+       * the DigiKey backfill — so the column is no longer a choice between the gate typing it and
+       * nobody knowing. A null here still means the catalogue does not know, and the gate can
+       * still type over it.
+       */
+      msl: match?.msl ?? null,
       materialKind: materialKindFor(line.serviceType),
       unit: RECEIVING_UNIT,
       expectedQty: line.quantity,
@@ -198,10 +219,13 @@ export const createDispatchReceipt = async (
         vendorOrgId: input.vendorOrgId,
         vendorName,
         shipmentId: input.shipmentId,
+        shipmentNumber: input.shipmentNumber,
         orderId: input.orderId,
+        projectId: input.projectId,
         poNumber: input.poNumber,
         challanNumber: input.challanNumber,
         challanDate: input.challanDate,
+        vehicleNumber: input.vehicleNumber,
         expectedDeliveryAt: input.expectedDeliveryAt,
         expectedCartonCount: input.expectedCartonCount,
       },

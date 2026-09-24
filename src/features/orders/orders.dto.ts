@@ -368,6 +368,7 @@ export const toShipmentDetail = (parts: {
         }
       : null,
     challanNumber: header.challanNumber,
+    vehicleNumber: header.vehicleNumber,
     challanDate: header.challanDate?.toISOString() ?? null,
     packages: toPackages(header.packages),
     readyAt: header.readyAt?.toISOString() ?? null,

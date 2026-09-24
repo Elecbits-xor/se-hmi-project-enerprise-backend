@@ -96,6 +96,21 @@ export const shipments = pgTable(
 
     // Who is carrying it and how to follow it. Null until dispatch.
     carrier: text('carrier'),
+
+    /**
+     * The vehicle or LR number the consignment travels on — the registration a gate clerk reads
+     * off the truck in front of them.
+     *
+     * Distinct from `tracking_number`, which is the CARRIER's reference for a parcel and is
+     * looked up on a website. For road freight, which is most of this, there is no parcel to
+     * track: what identifies the movement is the vehicle, and it is the one thing the buyer's
+     * gate can check against the paperwork without leaving the gate.
+     *
+     * Recorded at dispatch by the vendor and stamped onto the receipt (`inwards.vehicle_number`),
+     * which until now the gate had to type from the challan. Optional: air and courier
+     * consignments have a tracking number instead, and a draft has neither.
+     */
+    vehicleNumber: text('vehicle_number'),
     trackingNumber: text('tracking_number'), // AWB / LR number
     trackingUrl: text('tracking_url'),
 

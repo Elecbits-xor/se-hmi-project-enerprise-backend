@@ -458,6 +458,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     trackingUrl?: string | null;
     eWayBill?: { number: string; validUntil: string } | null;
     challanNumber?: string | null;
+    vehicleNumber?: string | null;
     challanDate?: string | null;
     occurredAt?: string;
     expectedDeliveryAt?: string | null;
@@ -491,6 +492,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           packages: shipments.packages,
           shipmentNumber: shipments.shipmentNumber,
+          // Stamped onto the receipt a dispatch creates: the project it belongs to, and the
+          // vehicle it travels on.
+          projectId: shipments.projectId,
+          vehicleNumber: shipments.vehicleNumber,
           // Read for the chronology checks below: a delivery or a return cannot predate the
           // dispatch it followed, and no milestone can predate the consignment itself.
           dispatchedAt: shipments.dispatchedAt,
@@ -669,6 +674,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           }
           patch.challanNumber = input.challanNumber ?? null;
           patch.challanDate = input.challanDate ? new Date(input.challanDate) : null;
+          patch.vehicleNumber = input.vehicleNumber ?? null;
           break;
         }
 
@@ -739,10 +745,15 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           orgId: shipment.orgId,
           vendorOrgId: shipment.sellerOrgId,
           shipmentId: input.shipmentId,
+          shipmentNumber: shipment.shipmentNumber,
           orderId: input.orderId,
+          projectId: shipment.projectId,
           poNumber: order?.poNumber ?? null,
           challanNumber: patch.challanNumber ?? null,
           challanDate: patch.challanDate ?? null,
+          // Whatever this dispatch just recorded, else whatever the consignment already carried —
+          // the same precedence the expected-delivery date uses below.
+          vehicleNumber: patch.vehicleNumber ?? shipment.vehicleNumber ?? null,
           // The date just promised, falling back to whatever the consignment already carried.
           expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
           expectedCartonCount: cartonCountOf(shipment.packages),

@@ -398,6 +398,7 @@ export const shipmentDetailSchema = shipmentSummarySchema
       .object({ number: z.string(), validUntil: z.string().datetime().nullable() })
       .nullable(),
     challanNumber: z.string().nullable(),
+    vehicleNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
     packages: z
       .object({
@@ -816,6 +817,10 @@ export const transitionShipmentSchema = z
       // no date is still worth carrying to the gate.
       challanNumber: z.string().trim().min(1).max(100).nullish(),
       challanDate: inboundTimestamp.nullish(),
+      // The vehicle or LR number. Distinct from `trackingNumber`, which is the carrier's
+      // reference for a parcel: for road freight there is no parcel to look up, and what
+      // identifies the movement is the registration the buyer's gate reads off the truck.
+      vehicleNumber: z.string().trim().min(1).max(64).nullish(),
       dispatchedAt: inboundTimestamp.nullish(),
       expectedDeliveryAt: inboundTimestamp.nullish(),
     }),
