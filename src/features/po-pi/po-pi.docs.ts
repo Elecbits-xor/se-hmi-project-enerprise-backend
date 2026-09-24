@@ -48,10 +48,12 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       'selects a billing profile (+ optional shipping address), which is validated and frozen ' +
       'onto the agreement. Issuing a PO locks the offer (it can no longer be un-selected until ' +
       'the agreement goes terminal).\n\n' +
-      'The PO is numbered from the **buyer’s own series** — `PO/2026-27/0001`, restarting each ' +
+      'The PO is numbered from the **buyer’s own series** — `PO-2026-27-00023`, restarting each ' +
       'financial year. A PO that was rejected and is raised again **keeps its number**: it is ' +
       'the same commitment revised, and a new one would strand the reference already quoted to ' +
-      'the vendor.',
+      'the vendor.\n\n' +
+      'Agreements numbered before the series was unified still read `PO/2026-27/0023`; both ' +
+      'shapes are valid values of `poNumber` until those are reissued.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePoSchema) },
     responses: {
@@ -187,7 +189,11 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
     description:
       "The vendor selects one of its billing profiles; the profile's tax id is frozen onto the " +
       'agreement as the seller identity. ' +
-      'For a BOX BUILD project the vendor must have approved every requirement section (409, REQUIREMENTS_NOT_APPROVED, with details.unapproved). Other project kinds are unaffected.',
+      'For a BOX BUILD project the vendor must have approved every requirement section (409, REQUIREMENTS_NOT_APPROVED, with details.unapproved). Other project kinds are unaffected.\n\n' +
+      'Issuing the PI allocates `piNumber` from the **vendor’s own series** — `PI-2026-27-00007`, ' +
+      'restarting each financial year, and unrelated to the PO number, which belongs to the ' +
+      'buyer. Re-issuing **keeps the number**, for the same reason a re-issued PO does. It stays ' +
+      'null on agreements whose PI was issued before numbering existed.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePiSchema) },
     responses: {

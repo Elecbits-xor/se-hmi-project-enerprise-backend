@@ -16,6 +16,7 @@ export const toPoPiAgreement = (
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
   vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
   poNumber: row.poNumber,
+  piNumber: row.piNumber,
   status: row.status,
   poRejectionNote: row.poRejectionNote,
   piRejectionNote: row.piRejectionNote,
@@ -51,6 +52,7 @@ export const toPoPiAgreement = (
 export const toPoPiListItem = (row: PoPiListRow): PoPiListItem => ({
   id: row.id,
   poNumber: row.poNumber,
+  piNumber: row.piNumber,
   status: row.status,
   project: { id: row.projectId, type: row.projectType, name: row.projectName },
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },

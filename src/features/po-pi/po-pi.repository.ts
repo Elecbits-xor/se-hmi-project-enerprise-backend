@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
+import { allocateOrgCode } from '../org-codes/org-code.repository.js';
 import {
   assemblyProjects,
   boxbuildProjects,
@@ -8,7 +9,6 @@ import {
   fabProjects,
   memberships,
   organizations,
-  poNumberSequences,
   poPiAgreements,
   projects,
   users,
@@ -16,7 +16,6 @@ import {
 import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
 import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
 import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
-import { financialYear } from '../../shared/helpers/document-series.js';
 
 // Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
 // (membership -> user). Module-level so the column refs and the joins share the same alias objects.
@@ -86,6 +85,7 @@ export type PoPiAgreementDetailRow = PoPiAgreementRow & {
 export interface PoPiListRow {
   id: string;
   poNumber: string | null;
+  piNumber: string | null;
   status: PoPiStatus;
   projectId: string;
   projectType: ProjectType;
@@ -112,40 +112,12 @@ const projectDescription = sql<
   string | null
 >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
 
-/** How many digits a PO's running number is padded to — PO/2026-27/0001. Four matches the
- *  order and shipment series, which are allocated the same way. */
-const PO_NUMBER_PAD = 4;
-
 /**
- * Allocate the buyer's next PO number — atomic, gap-free, concurrency-safe.
- *
- * Upserts the org's counter for this financial year, creating it at 1 on first use and bumping
- * it under a row lock after, which serializes concurrent allocations for the same buyer. The
- * series restarts each April because the year is part of the key, which is what a buyer's own
- * numbering conventions expect.
- *
- * Takes the transaction rather than the pool: the number is allocated in the SAME transaction
- * that writes the agreement, so a rollback releases it and the series gains no hole for a PO
- * that was never issued.
+ * The normalized half of a document number — what `po_number_key` and `pi_number_key` store, and
+ * what the per-org uniqueness is actually computed from. Generated numbers are already normalized;
+ * deriving the key through one function anyway means the two sides cannot drift.
  */
-const allocatePoNumber = async (
-  tx: DbClient,
-  orgId: string,
-  now: Date,
-): Promise<string> => {
-  const series = financialYear(now);
-  const [row] = await tx.orm
-    .insert(poNumberSequences)
-    .values({ orgId, series, nextValue: 1 })
-    .onConflictDoUpdate({
-      target: [poNumberSequences.orgId, poNumberSequences.series],
-      // Keep the prefix set on first insert; just bump the counter.
-      set: { nextValue: sql`${poNumberSequences.nextValue} + 1`, updatedAt: now },
-    })
-    .returning({ value: poNumberSequences.nextValue, prefix: poNumberSequences.prefix });
-
-  return `${row.prefix}${series}/${String(row.value).padStart(PO_NUMBER_PAD, '0')}`;
-};
+const numberKey = (value: string): string => value.trim().toLowerCase();
 
 /**
  * Serialise the writes that commit a project commercially — accepting a quote and issuing a PO —
@@ -349,7 +321,7 @@ export const createPoPiRepository = (db: DbClient) => ({
         .limit(1);
 
       const poNumber =
-        existing?.poNumber ?? (await allocatePoNumber(tx, input.customerOrgId, now));
+        existing?.poNumber ?? (await allocateOrgCode(tx, input.customerOrgId, 'po', now));
 
       const [row] = await tx.orm
         .insert(poPiAgreements)
@@ -361,7 +333,7 @@ export const createPoPiRepository = (db: DbClient) => ({
           issuedByMembershipId: input.membershipId,
           poIssuedAt: now,
           poNumber,
-          poNumberKey: poNumber.trim().toLowerCase(),
+          poNumberKey: numberKey(poNumber),
           ...buyer,
         })
         .onConflictDoUpdate({
@@ -443,23 +415,58 @@ export const createPoPiRepository = (db: DbClient) => ({
     membershipId: string;
     sellerTaxId: string | null;
     sellerTaxIdType: string | null;
-  }): Promise<PoPiAgreementRow | undefined> => {
-    const [row] = await db.orm
-      .update(poPiAgreements)
-      .set({
-        status: 'pi_issued',
-        piIssuedByMembershipId: input.membershipId,
-        piIssuedAt: new Date(),
-        sellerTaxId: input.sellerTaxId,
-        sellerTaxIdType: input.sellerTaxIdType,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(eq(poPiAgreements.id, input.id), eq(poPiAgreements.status, 'po_accepted')),
-      )
-      .returning();
-    return row;
-  },
+  }): Promise<PoPiAgreementRow | undefined> =>
+    db.transaction(async (tx) => {
+      const now = new Date();
+
+      /**
+       * Read the row under a LOCK before numbering it. Two vendor members clicking "issue PI" at
+       * once would otherwise both pass the status check and both allocate, burning a number and
+       * leaving a hole an auditor reads as missing paperwork. The lock also gives us the vendor
+       * org — the PI is numbered from the SELLER's counter, and `input` carries only the id.
+       *
+       * The status is checked here rather than only in the `where` below so a losing writer stops
+       * before it touches the counter at all.
+       */
+      const [locked] = await tx.orm
+        .select({
+          vendorOrgId: poPiAgreements.vendorOrgId,
+          status: poPiAgreements.status,
+          piNumber: poPiAgreements.piNumber,
+        })
+        .from(poPiAgreements)
+        .where(eq(poPiAgreements.id, input.id))
+        .for('update')
+        .limit(1);
+
+      if (!locked || locked.status !== 'po_accepted') return undefined;
+
+      /**
+       * A re-issued PI keeps the number it already carries, exactly as a re-issued PO does: the
+       * vendor has quoted it to the customer and to their own finance team, and allocating again
+       * would advance the counter for a document that is being revised, not replaced.
+       */
+      const piNumber =
+        locked.piNumber ?? (await allocateOrgCode(tx, locked.vendorOrgId, 'pi', now));
+
+      const [row] = await tx.orm
+        .update(poPiAgreements)
+        .set({
+          status: 'pi_issued',
+          piIssuedByMembershipId: input.membershipId,
+          piIssuedAt: now,
+          piNumber,
+          piNumberKey: numberKey(piNumber),
+          sellerTaxId: input.sellerTaxId,
+          sellerTaxIdType: input.sellerTaxIdType,
+          updatedAt: now,
+        })
+        .where(
+          and(eq(poPiAgreements.id, input.id), eq(poPiAgreements.status, 'po_accepted')),
+        )
+        .returning();
+      return row;
+    }),
 
   /**
    * Customer accepts the PI (`pi_issued → pi_accepted`) — the deal is set. In the SAME transaction
@@ -571,6 +578,7 @@ const listAgreements = async (
       .select({
         id: poPiAgreements.id,
         poNumber: poPiAgreements.poNumber,
+        piNumber: poPiAgreements.piNumber,
         status: poPiAgreements.status,
         projectId: projects.id,
         projectType: projects.type,
