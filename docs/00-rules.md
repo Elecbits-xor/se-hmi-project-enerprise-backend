@@ -1,12 +1,19 @@
-# 00 — Rules: the platform-owned global lists
+# 00 — Rules
 
-Conventions that apply to every list the **platform owns and every organization reads**. Decided
-24 Sep 2026, with `global_msl_levels` as the first table built under them.
+House rules that outlive the change that prompted them. A rule lands here the moment it is decided,
+so the next person building something of the same shape inherits it instead of re-arguing it. Add
+to this file as rules are set; do not restate what the code already says.
+
+**§1–7 — the platform-owned global lists.** Conventions that apply to every list the **platform
+owns and every organization reads**. Decided 24 Sep 2026, with `global_msl_levels` as the first
+table built under them.
 
 These lists are not tenant data. A unit, a packaging form and a moisture level mean the same thing
 to every company on the platform, and a document that crosses two companies — a quote, an order, a
 receipt — has to name the same row on both sides. That single fact is what every rule below follows
 from.
+
+**§8 — document numbering.** How anything an organization numbers under its own name is printed.
 
 ---
 
@@ -119,3 +126,64 @@ Once anything references a list, its seed must also **refuse to delete a referen
 
 There is **no single-row endpoint** on any of these lists: they are small, every row carries every
 field, and a client looks one up in the list it already holds.
+
+---
+
+## 8. Document numbering
+
+Decided 24 Sep 2026, when `po` and `pi` were added to `org_code_sequences`.
+
+> A numbered document an organization issues is printed **`<PREFIX>-<YYYY>-<NNNNN>`** — a hyphen
+> prefix, the **calendar year**, and a five-digit running number.
+
+```
+PO-2026-00023      purchase order          (org_code_sequences, kind 'po')
+PI-2026-00007      proforma invoice        (org_code_sequences, kind 'pi')
+NCR-2026-00021     non-conformance report
+CAPA-2026-00008    corrective action
+DISC-2026-00012    inward discrepancy
+```
+
+**One shape, so a reader never has to ask which convention a prefix follows.** Before this, three
+lived side by side: `PO/2026-27/0023` (slash, financial year), `NCR-2026-00021` (hyphen, calendar
+year) and `INW-000082` (hyphen, no year). Someone reading a PO beside an NCR had to know which of
+the three each belonged to before they could tell whether two numbers were from the same period.
+
+### The year is the CALENDAR year
+
+`new Date().getFullYear()`, via `documentYear` in `shared/helpers/document-series.ts` — one
+definition, because a PO landing in one year while its own PI lands in another is a mismatch nobody
+notices until someone lines the two documents up. The counter restarts on **1 January**.
+
+Not the financial year, and the reason is legibility rather than accounting: a financial year
+cannot be written as one number. `2026-27` needs both halves, and a bare `2026` on a document dated
+February 2027 reads as a year old to anyone who takes it for a calendar year. The series that still
+print `2026-27` — `ORD/2026-27/0035`, `SHP/2026-27/0035` — come from the platform-wide
+`number_sequences` and are **not** reshaped by this rule; `financialYear` stays in the same module,
+marked as the older convention, for exactly those.
+
+### Not everything gets a year
+
+A code that names a **thing** rather than a document keeps one counter for ever and prints no year:
+`PLT-001`, `BIN-000412`, `CNT-001`, `IPN-000039`. A bin is numbered once and keeps its number for
+as long as the shelf exists; restarting that counter in January would put two different bins under
+one label. Which kinds are which is `YEAR_STAMPED_ORG_CODE_KINDS`, and the ones that are not store
+`NO_SERIES` (`''`) in the series column.
+
+### Where the number comes from
+
+`org_code_sequences`, keyed `(org_id, kind, series)`, allocated by `allocateOrgCode` — **never a
+second implementation**, because a second one is a second way to skip a number. Allocation runs in
+the SAME transaction as the insert of the row it names, so a rollback releases the number and the
+series gains no hole for a document that was never issued.
+
+**Per org, not platform-wide.** A shared series would tell every customer how many POs the others
+have raised, since the number is printed on the document. The platform-wide `number_sequences` is
+for documents the PLATFORM issues as seller — a different thing that happens to look similar.
+
+### Five digits, and the prefix is stored
+
+The pad is five because that is what the existing year-stamped series print, and these are read on
+the same screens. The prefix is seeded from `ORG_CODE_PREFIXES` on a counter's **first** allocation
+and left alone afterwards, so an org that changes its scheme keeps the numbers already printed on
+documents people hold.

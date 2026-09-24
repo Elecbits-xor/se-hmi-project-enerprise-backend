@@ -1,9 +1,8 @@
-/** India financial year for a date, e.g. Aug 2026 -> "2026-27" (FY starts in April). */
-export const financialYear = (d: Date): string => {
-  const y = d.getUTCFullYear();
-  const start = d.getUTCMonth() >= 3 ? y : y - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
-};
+/**
+ * Nothing live here today. `financialYear` moved to `shared/helpers/document-series.ts` so the four
+ * series that stamp a year onto a number share one definition; what is left is the Phase 2 invoice
+ * mapper below, parked with its imports so re-enabling it is uncommenting rather than rewriting.
+ */
 
 /* --- PAYMENTS PHASE 2 (order line -> invoice line mapper) — re-enable later ---
 import type { OrderItemDraft } from './checkout.types.js';

@@ -31,7 +31,7 @@ import {
   type ShipmentManualEventCode,
   type ShipmentTransitionAction,
 } from './orders.schema.js';
-import { financialYear } from './orders.util.js';
+import { financialYear } from '../../shared/helpers/document-series.js';
 
 /**
  * The dispatch WRITES (docs/29 V3, and V6 / the transition endpoint as they land).

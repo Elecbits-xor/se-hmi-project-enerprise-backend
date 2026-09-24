@@ -984,8 +984,33 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   'shelf',
   'bin',
   'container',
+  // The two commercial documents an ORG issues under its own name: a customer raises the PO, the
+  // vendor issues the PI. They are here, beside the shelves, because the question the table
+  // answers is the same one — "what is this org's next number for X?" — and not in the
+  // platform-wide `number_sequences`, which is for documents the PLATFORM issues as seller. A
+  // shared series would also tell every customer how many POs the others have raised, since the
+  // number is printed on the document.
+  //
+  // Unlike every kind above them, these two RESTART each calendar year: see
+  // YEAR_STAMPED_ORG_CODE_KINDS.
+  'po',
+  'pi',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
+
+/**
+ * Which kinds draw a NEW series every calendar year, and so number `PO-2026-00023` rather than
+ * `BIN-000412`.
+ *
+ * The distinction is not cosmetic, it is about what the code names. A bin is numbered once and
+ * keeps that number for as long as the shelf exists — a bin does not belong to a year at all, and
+ * restarting its counter each January would put two different bins under one label. A purchase
+ * order does belong to a year: it is a document somebody files, and the year is how they find it
+ * again.
+ *
+ * Everything not in this set stores `NO_SERIES` and keeps one counter for ever.
+ */
+export const YEAR_STAMPED_ORG_CODE_KINDS = new Set<OrgCodeSequenceKind>(['po', 'pi']);
 
 /**
  * The prefix a kind's first allocation writes onto its counter row. Only ever read when a
@@ -1001,10 +1026,21 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   shelf: 'SH-',
   bin: 'BIN-',
   container: 'CNT-',
+  // Trailing hyphen like every prefix above, because the year follows it: `PO-2026-00023`. See
+  // docs/00-rules.md §8 for why a numbered document is `<PREFIX>-<YYYY>-<NNNNN>` and nothing else.
+  po: 'PO-',
+  pi: 'PI-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
 export const ORG_CODE_PAD_WIDTH = 3;
+
+/**
+ * And for the year-stamped documents — PO-2026-00023. Five rather than three because that is what
+ * NCR-2026-00021, CAPA-2026-00008 and DISC-2026-00012 already print, and these are read on the
+ * same screens: a PO-2026-023 beside an NCR-2026-00021 looks like one of the two is wrong.
+ */
+export const ORG_DOCUMENT_PAD_WIDTH = 5;
 
 /**
  * Lifecycle of a plant, and of a warehouse. Two values today, and an enum rather than a

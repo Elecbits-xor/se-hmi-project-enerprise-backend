@@ -16,7 +16,7 @@ import {
 import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
 import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
 import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
-import { financialYear } from './po-pi.util.js';
+import { financialYear } from '../../shared/helpers/document-series.js';
 
 // Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
 // (membership -> user). Module-level so the column refs and the joins share the same alias objects.
