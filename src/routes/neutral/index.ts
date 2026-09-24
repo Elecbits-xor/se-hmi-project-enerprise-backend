@@ -5,6 +5,7 @@ import { mfaRoutes } from '../../features/mfa/index.js';
 import { mpnRoutes } from '../../features/mpn/index.js';
 import { catalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
 import { inviteInboxRoutes } from '../../features/org-invites/index.js';
+import { mslRoutes } from '../../features/msl/index.js';
 import { packagingRoutes } from '../../features/packaging/index.js';
 import { uomRoutes } from '../../features/uom/index.js';
 
@@ -31,6 +32,9 @@ import { uomRoutes } from '../../features/uom/index.js';
  *           is exactly the case a portal-scoped mount would lock out.
  *   /packagings  the platform-wide list of forms material arrives in (reel, tray, box…).
  *           Read-only here, like /uoms, and for the same reason: one list, either face.
+ *   /msl-levels  the moisture sensitivity levels a component can be classified at, and how
+ *           long each may sit on the floor once its dry bag is opened. A published standard,
+ *           read by both faces — the vendor who ships the reel and the customer who bakes it.
  *   /uoms   the platform-wide list of units — the same list for every org and either face, so
  *           no portal prefix could be right. Read-only here; the platform tree writes it.
  *   /orgs/:orgId/catalogue-requests  an org asking the platform for a unit or a packaging its
@@ -46,4 +50,5 @@ neutralRoutes.use('/mfa', mfaRoutes);
 neutralRoutes.use('/invites', inviteInboxRoutes);
 neutralRoutes.use('/uoms', uomRoutes);
 neutralRoutes.use('/packagings', packagingRoutes);
+neutralRoutes.use('/msl-levels', mslRoutes);
 neutralRoutes.use('/orgs/:orgId/catalogue-requests', catalogueRequestRoutes);

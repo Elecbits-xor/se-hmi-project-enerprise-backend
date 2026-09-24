@@ -10,6 +10,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { hsnCodeReason, offerSource } from './enums.js';
+import { globalMslLevels } from './msl.js';
 
 /**
  * The global part catalog and its supplier price cache. Both are GLOBAL (no
@@ -57,7 +58,25 @@ export const components = pgTable(
     // Compliance / trade classification — part-intrinsic, not tenant-specific.
     rohsStatus: text('rohs_status'),
     reachStatus: text('reach_status'),
-    msl: text('msl'),
+    /**
+     * Moisture sensitivity, kept as a PAIR: what the supplier said, and what we resolved it to.
+     *
+     * `mslRaw` is the supplier's own string, verbatim — `5A  (24 Hours)`, `Not Applicable`. It is
+     * never displayed and nothing reads it to decide anything; it is there so a normaliser that
+     * gets a wording wrong can be re-run over what we already hold instead of refetching every
+     * part from the API. (The same string is inside `supplier_offers.raw`; this is the copy that
+     * saves every reader a dig through jsonb.)
+     *
+     * `mslLevelId` is the answer: a row in `global_msl_levels`, carrying the floor life that IQC
+     * will read to decide whether a reel needs baking. Null means UNKNOWN — a supplier who sent
+     * nothing, or a string the normaliser did not recognise. A part that genuinely has no moisture
+     * sensitivity resolves to the 'Not Applicable' level instead, because those two answers must
+     * not look alike to whoever is holding the bag.
+     */
+    mslRaw: text('msl_raw'),
+    mslLevelId: uuid('msl_level_id').references(() => globalMslLevels.id, {
+      onDelete: 'restrict',
+    }),
     eccn: text('eccn'), // US export control number, e.g. "EAR99"
     htsusCode: text('htsus_code'), // US HTS classification, e.g. "8541.29.0055"
     // Indian HSN tariff code, resolved by the classifier from the description at

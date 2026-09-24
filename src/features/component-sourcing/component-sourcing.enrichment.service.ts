@@ -10,6 +10,7 @@ import type {
   OfferSource,
 } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
+import { mslCodeFromSupplier } from '../msl/index.js';
 import type { HsnService } from '../mpn/mpn.hsn.service.js';
 import type {
   CatalogRepository,
@@ -89,6 +90,7 @@ const toComponentInsert = (
   primarySource: OfferSource,
   hsnCode: string | null,
   hsnCodeReason: HsnCodeReason | null,
+  mslLevelId: string | null,
 ): typeof components.$inferInsert => ({
   mpnKey,
   mpn: owner.mpn,
@@ -103,6 +105,9 @@ const toComponentInsert = (
   productUrl: owner.productUrl,
   rohsStatus: owner.rohsStatus,
   reachStatus: owner.reachStatus,
+  // Both halves of the moisture answer: what the supplier said, and the level it resolved to.
+  mslRaw: owner.mslRaw,
+  mslLevelId,
   eccn: owner.eccn,
   htsusCode: owner.htsusCode,
   hsnCode,
@@ -204,6 +209,40 @@ export const createEnrichmentService = (deps: {
   const { catalog, providers, hsn } = deps;
 
   /**
+   * The supplier's moisture wording turned into a `global_msl_levels` id.
+   *
+   * Memoised for the life of the service: a run enriches many parts and they share a handful of
+   * levels, so this is a few reads rather than one per component. The map holds the misses too —
+   * a wording we cannot place is worth looking up once, not once per part.
+   *
+   * An unrecognised string returns null and says so in the log. It never invents a level: one
+   * nobody can tell from a real one is how a reel eventually gets baked by a number somebody
+   * mistyped.
+   */
+  const mslLevelIds = new Map<string, string | null>();
+  const resolveMslLevelId = async (raw: string | undefined): Promise<string | null> => {
+    const code = mslCodeFromSupplier(raw);
+    if (!code) {
+      if (raw?.trim()) {
+        logger.warn(
+          { mslRaw: raw },
+          'unrecognised moisture sensitivity level — left unresolved',
+        );
+      }
+      return null;
+    }
+
+    const cached = mslLevelIds.get(code);
+    if (cached !== undefined) return cached;
+
+    const id = (await catalog.findMslLevelIdByCode(code)) ?? null;
+    if (!id)
+      logger.warn({ mslCode: code, mslRaw: raw }, 'no such moisture sensitivity level');
+    mslLevelIds.set(code, id);
+    return id;
+  };
+
+  /**
    * Classify a part into an HSN code + its provenance (`codeReason`). Never throws
    * (classify itself falls back to a default), so a classification failure can't
    * break storing the component. The code is always non-null; `codeReason` says
@@ -280,6 +319,7 @@ export const createEnrichmentService = (deps: {
           owner.source,
           hsnCode,
           hsnCodeReason,
+          await resolveMslLevelId(owner.result.component.mslRaw),
         ),
       );
     }

@@ -841,6 +841,20 @@
       "when": 1790148568203,
       "tag": "0118_backfill-boxbuild-firmware-board-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1790228929809,
+      "tag": "0119_add-global-msl-levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1790228942627,
+      "tag": "0120_drop-components-msl-text",
+      "breakpoints": true
     }
   ]
 }
