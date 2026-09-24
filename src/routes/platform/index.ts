@@ -15,6 +15,10 @@ import { platformMslRoutes } from '../../features/msl/index.js';
 import { platformPackagingRoutes } from '../../features/packaging/index.js';
 import { platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
+import {
+  platformOrgVendorProfileRoutes,
+  platformVendorProfilesRoutes,
+} from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -71,7 +75,15 @@ platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);
 platformRoutes.use('/organizations/:orgId/gerber-files', platformGerberRoutes);
 platformRoutes.use('/organizations/:orgId/pnp-files', platformPnpRoutes);
 platformRoutes.use('/organizations/:orgId/uploads', platformUploadRoutes);
+platformRoutes.use(
+  '/organizations/:orgId/vendor-profile',
+  platformOrgVendorProfileRoutes,
+);
 platformRoutes.use('/organizations', organizationsRoutes);
+
+// The vendor KYC review queue — every vendor org by review stage (no org in the path). Deciding
+// on one is per-org, on `/organizations/:orgId/vendor-profile` above.
+platformRoutes.use('/vendor-profiles', platformVendorProfilesRoutes);
 
 // The staff inbox — submissions across all orgs (no org in the path).
 platformRoutes.use('/submissions', platformSubmissionsRoutes);

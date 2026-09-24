@@ -859,8 +859,22 @@
     {
       "idx": 121,
       "version": "7",
+      "when": 1790232882167,
+      "tag": "0121_add-vendor-verification-stage",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1790232904393,
+      "tag": "0122_backfill-vendor-verification-stage",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
       "when": 1790234602895,
-      "tag": "0121_rename-global-lists",
+      "tag": "0123_rename-global-lists",
       "breakpoints": true
     }
   ]

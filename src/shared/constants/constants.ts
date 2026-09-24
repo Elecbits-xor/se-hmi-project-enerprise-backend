@@ -669,6 +669,21 @@ export const VENDOR_SERVICE_CATEGORIES = [
 ] as const;
 export type VendorServiceCategory = (typeof VENDOR_SERVICE_CATEGORIES)[number];
 
+// Where a vendor's profile stands with the platform's KYC review. `not_submitted` is every
+// vendor org's starting point, including one with no profile row yet; a vendor save moves it to
+// `submitted` (shown as "pending"); the platform answers `verified` or `rejected` (with a remark
+// the vendor is shown). A rejected or verified profile the vendor edits goes back to `submitted`.
+export const VENDOR_VERIFICATION_STAGES = [
+  'not_submitted',
+  'submitted',
+  'verified',
+  'rejected',
+] as const;
+export type VendorVerificationStage = (typeof VENDOR_VERIFICATION_STAGES)[number];
+
+/** Bound for the platform's rejection remark — enough to list what needs fixing. */
+export const VENDOR_PLATFORM_REMARK_MAX_LENGTH = 2000;
+
 // A receipt acknowledges money received — one per captured payment (each settled
 // installment). `payment_receipt` is the only kind today.
 export const RECEIPT_TYPES = ['payment_receipt'] as const;

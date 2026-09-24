@@ -1,5 +1,5 @@
 {
-  "id": "c2360926-a41b-400e-9c1e-ba3bc79ff214",
+  "id": "50d02a52-2a1b-4ad4-8245-19340c2c5ba3",
   "prevId": "e7a2c362-5f21-45cd-a4cf-b4a1de0d6fb2",
   "version": "7",
   "dialect": "postgresql",
@@ -2577,10 +2577,10 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "catalogue_requests_uom_id_global_uoms_id_fk": {
-          "name": "catalogue_requests_uom_id_global_uoms_id_fk",
+        "catalogue_requests_uom_id_uoms_id_fk": {
+          "name": "catalogue_requests_uom_id_uoms_id_fk",
           "tableFrom": "catalogue_requests",
-          "tableTo": "global_uoms",
+          "tableTo": "uoms",
           "columnsFrom": [
             "uom_id"
           ],
@@ -2590,10 +2590,10 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "catalogue_requests_packaging_id_global_packagings_id_fk": {
-          "name": "catalogue_requests_packaging_id_global_packagings_id_fk",
+        "catalogue_requests_packaging_id_packagings_id_fk": {
+          "name": "catalogue_requests_packaging_id_packagings_id_fk",
           "tableFrom": "catalogue_requests",
-          "tableTo": "global_packagings",
+          "tableTo": "packagings",
           "columnsFrom": [
             "packaging_id"
           ],
@@ -3662,10 +3662,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "containers_container_type_id_global_packagings_id_fk": {
-          "name": "containers_container_type_id_global_packagings_id_fk",
+        "containers_container_type_id_packagings_id_fk": {
+          "name": "containers_container_type_id_packagings_id_fk",
           "tableFrom": "containers",
-          "tableTo": "global_packagings",
+          "tableTo": "packagings",
           "columnsFrom": [
             "container_type_id"
           ],
@@ -3675,10 +3675,10 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "containers_capacity_uom_id_global_uoms_id_fk": {
-          "name": "containers_capacity_uom_id_global_uoms_id_fk",
+        "containers_capacity_uom_id_uoms_id_fk": {
+          "name": "containers_capacity_uom_id_uoms_id_fk",
           "tableFrom": "containers",
-          "tableTo": "global_uoms",
+          "tableTo": "uoms",
           "columnsFrom": [
             "capacity_uom_id"
           ],
@@ -11575,8 +11575,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.global_packagings": {
-      "name": "global_packagings",
+    "public.packagings": {
+      "name": "packagings",
       "schema": "",
       "columns": {
         "id": {
@@ -11640,8 +11640,8 @@
         }
       },
       "indexes": {
-        "uq_global_packagings_name_lower": {
-          "name": "uq_global_packagings_name_lower",
+        "uq_packagings_name_lower": {
+          "name": "uq_packagings_name_lower",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -11655,8 +11655,8 @@
           "method": "btree",
           "with": {}
         },
-        "uq_global_packagings_symbol_lower": {
-          "name": "uq_global_packagings_symbol_lower",
+        "uq_packagings_symbol_lower": {
+          "name": "uq_packagings_symbol_lower",
           "columns": [
             {
               "expression": "lower(\"symbol\")",
@@ -11670,8 +11670,8 @@
           "method": "btree",
           "with": {}
         },
-        "idx_global_packagings_status": {
-          "name": "idx_global_packagings_status",
+        "idx_packagings_status": {
+          "name": "idx_packagings_status",
           "columns": [
             {
               "expression": "status",
@@ -11687,9 +11687,9 @@
         }
       },
       "foreignKeys": {
-        "global_packagings_created_by_membership_id_memberships_id_fk": {
-          "name": "global_packagings_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "global_packagings",
+        "packagings_created_by_membership_id_memberships_id_fk": {
+          "name": "packagings_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "packagings",
           "tableTo": "memberships",
           "columnsFrom": [
             "created_by_membership_id"
@@ -11703,8 +11703,8 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "uq_global_packagings_code": {
-          "name": "uq_global_packagings_code",
+        "uq_packagings_code": {
+          "name": "uq_packagings_code",
           "nullsNotDistinct": false,
           "columns": [
             "code"
@@ -11713,17 +11713,17 @@
       },
       "policies": {},
       "checkConstraints": {
-        "global_packagings_code_chk": {
-          "name": "global_packagings_code_chk",
-          "value": "\"global_packagings\".\"code\" ~ '^pkg-[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(\"global_packagings\".\"code\") <= 52"
+        "packagings_code_chk": {
+          "name": "packagings_code_chk",
+          "value": "\"packagings\".\"code\" ~ '^pkg-[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(\"packagings\".\"code\") <= 52"
         },
-        "global_packagings_name_chk": {
-          "name": "global_packagings_name_chk",
-          "value": "char_length(\"global_packagings\".\"name\") BETWEEN 1 AND 60 AND \"global_packagings\".\"name\" = btrim(\"global_packagings\".\"name\")"
+        "packagings_name_chk": {
+          "name": "packagings_name_chk",
+          "value": "char_length(\"packagings\".\"name\") BETWEEN 1 AND 60 AND \"packagings\".\"name\" = btrim(\"packagings\".\"name\")"
         },
-        "global_packagings_symbol_chk": {
-          "name": "global_packagings_symbol_chk",
-          "value": "char_length(\"global_packagings\".\"symbol\") BETWEEN 1 AND 60 AND \"global_packagings\".\"symbol\" = btrim(\"global_packagings\".\"symbol\")"
+        "packagings_symbol_chk": {
+          "name": "packagings_symbol_chk",
+          "value": "char_length(\"packagings\".\"symbol\") BETWEEN 1 AND 60 AND \"packagings\".\"symbol\" = btrim(\"packagings\".\"symbol\")"
         }
       },
       "isRLSEnabled": false
@@ -17566,8 +17566,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.global_uoms": {
-      "name": "global_uoms",
+    "public.uoms": {
+      "name": "uoms",
       "schema": "",
       "columns": {
         "id": {
@@ -17638,8 +17638,8 @@
         }
       },
       "indexes": {
-        "uq_global_uoms_name_lower": {
-          "name": "uq_global_uoms_name_lower",
+        "uq_uoms_name_lower": {
+          "name": "uq_uoms_name_lower",
           "columns": [
             {
               "expression": "lower(\"name\")",
@@ -17653,8 +17653,8 @@
           "method": "btree",
           "with": {}
         },
-        "idx_global_uoms_status_category": {
-          "name": "idx_global_uoms_status_category",
+        "idx_uoms_status_category": {
+          "name": "idx_uoms_status_category",
           "columns": [
             {
               "expression": "status",
@@ -17676,9 +17676,9 @@
         }
       },
       "foreignKeys": {
-        "global_uoms_created_by_membership_id_memberships_id_fk": {
-          "name": "global_uoms_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "global_uoms",
+        "uoms_created_by_membership_id_memberships_id_fk": {
+          "name": "uoms_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "uoms",
           "tableTo": "memberships",
           "columnsFrom": [
             "created_by_membership_id"
@@ -17692,15 +17692,15 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "uq_global_uoms_code": {
-          "name": "uq_global_uoms_code",
+        "uq_uoms_code": {
+          "name": "uq_uoms_code",
           "nullsNotDistinct": false,
           "columns": [
             "code"
           ]
         },
-        "uq_global_uoms_symbol": {
-          "name": "uq_global_uoms_symbol",
+        "uq_uoms_symbol": {
+          "name": "uq_uoms_symbol",
           "nullsNotDistinct": false,
           "columns": [
             "symbol"
@@ -17709,17 +17709,17 @@
       },
       "policies": {},
       "checkConstraints": {
-        "global_uoms_code_chk": {
-          "name": "global_uoms_code_chk",
-          "value": "\"global_uoms\".\"code\" ~ '^uom-[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(\"global_uoms\".\"code\") <= 52"
+        "uoms_code_chk": {
+          "name": "uoms_code_chk",
+          "value": "\"uoms\".\"code\" ~ '^uom-[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(\"uoms\".\"code\") <= 52"
         },
-        "global_uoms_name_chk": {
-          "name": "global_uoms_name_chk",
-          "value": "char_length(\"global_uoms\".\"name\") BETWEEN 1 AND 60 AND \"global_uoms\".\"name\" = btrim(\"global_uoms\".\"name\")"
+        "uoms_name_chk": {
+          "name": "uoms_name_chk",
+          "value": "char_length(\"uoms\".\"name\") BETWEEN 1 AND 60 AND \"uoms\".\"name\" = btrim(\"uoms\".\"name\")"
         },
-        "global_uoms_symbol_chk": {
-          "name": "global_uoms_symbol_chk",
-          "value": "char_length(\"global_uoms\".\"symbol\") BETWEEN 1 AND 16 AND \"global_uoms\".\"symbol\" = btrim(\"global_uoms\".\"symbol\")"
+        "uoms_symbol_chk": {
+          "name": "uoms_symbol_chk",
+          "value": "char_length(\"uoms\".\"symbol\") BETWEEN 1 AND 16 AND \"uoms\".\"symbol\" = btrim(\"uoms\".\"symbol\")"
         }
       },
       "isRLSEnabled": false
@@ -17753,6 +17753,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "verification_stage": {
+          "name": "verification_stage",
+          "type": "vendor_verification_stage",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'not_submitted'"
+        },
+        "platform_remark": {
+          "name": "platform_remark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "basic_details": {
           "name": "basic_details",
@@ -17836,6 +17850,21 @@
           "columns": [
             {
               "expression": "vendor_verified",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_vendor_profiles_verification_stage": {
+          "name": "idx_vendor_profiles_verification_stage",
+          "columns": [
+            {
+              "expression": "verification_stage",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -18542,6 +18571,16 @@
       "values": [
         "active",
         "disabled"
+      ]
+    },
+    "public.vendor_verification_stage": {
+      "name": "vendor_verification_stage",
+      "schema": "public",
+      "values": [
+        "not_submitted",
+        "submitted",
+        "verified",
+        "rejected"
       ]
     },
     "public.warehouse_status": {

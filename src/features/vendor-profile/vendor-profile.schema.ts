@@ -1,4 +1,8 @@
-import { VENDOR_SERVICE_CATEGORIES } from '../../shared/constants/constants.js';
+import {
+  VENDOR_PLATFORM_REMARK_MAX_LENGTH,
+  VENDOR_SERVICE_CATEGORIES,
+  VENDOR_VERIFICATION_STAGES,
+} from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -258,8 +262,14 @@ export const vendorProfileSchema = z
     // The organization's name IS the vendor's name — there is no separate field for it, so
     // it's returned here rather than making the client fetch the org too.
     orgName: z.string(),
+    // True exactly when `verificationStage` is `verified` — kept for the gates that read it.
     vendorVerified: z.boolean(),
+    verificationStage: z.enum(VENDOR_VERIFICATION_STAGES),
+    // The platform's reason for the latest rejection. Shown to the vendor while `rejected`;
+    // still set after they resubmit, so the reviewer can see what was asked for.
+    platformRemark: z.string().nullable(),
     verifiedAt: z.string().datetime().nullable(),
+    verifiedByMembershipId: z.string().uuid().nullable(),
     common: z.object({
       basicDetails: vendorBasicDetailsSchema,
       contacts: z.array(vendorContactSchema),
@@ -279,3 +289,93 @@ export const vendorProfileSchema = z
   .openapi('VendorProfile');
 
 export type VendorProfileResponse = z.infer<typeof vendorProfileSchema>;
+
+/**
+ * The profile as the platform reads it: the vendor's own body plus a download URL for every
+ * stored file it names, keyed by `fileKey`. Staff have no other way to open a vendor's papers —
+ * the refs carry no document id — and reviewing them is the point of the read. The URLs are
+ * short-lived presigns, so they're minted per request and never stored.
+ */
+export const platformVendorProfileSchema = vendorProfileSchema
+  .extend({
+    fileUrls: z.record(z.string(), z.string().url()),
+  })
+  .openapi('PlatformVendorProfile');
+
+export type PlatformVendorProfileResponse = z.infer<typeof platformVendorProfileSchema>;
+
+// --- Platform review ----------------------------------------------------------
+
+/**
+ * The platform review queue's query. `stage` picks a filter tab (absent = every vendor org);
+ * `search` is a substring of the org name. The per-stage counts in the response ignore `stage`
+ * (they ARE the tabs) but honour `search`.
+ */
+export const listVendorProfilesQuerySchema = z.object({
+  stage: z.enum(VENDOR_VERIFICATION_STAGES).optional(),
+  search: z.string().trim().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListVendorProfilesQuery = z.infer<typeof listVendorProfilesQuerySchema>;
+
+/** Reject (platform). The remark is required: it is what the vendor reads to fix the profile. */
+export const rejectVendorProfileSchema = z
+  .object({
+    remark: z.string().trim().min(1).max(VENDOR_PLATFORM_REMARK_MAX_LENGTH),
+  })
+  .strict()
+  .openapi('RejectVendorProfile');
+
+export type RejectVendorProfileInput = z.infer<typeof rejectVendorProfileSchema>;
+
+/**
+ * One row of the review queue: a vendor ORG, not a profile — an org that has never sent the
+ * form is still listed, as `not_submitted` with no profile fields.
+ */
+export const vendorReviewItemSchema = z
+  .object({
+    orgId: z.string().uuid(),
+    orgName: z.string(),
+    // Null while the org has not created a profile.
+    profileId: z.string().uuid().nullable(),
+    verificationStage: z.enum(VENDOR_VERIFICATION_STAGES),
+    vendorVerified: z.boolean(),
+    platformRemark: z.string().nullable(),
+    // The active service categories the vendor offers — enough to triage from the list.
+    services: z.array(z.enum(VENDOR_SERVICE_CATEGORIES)),
+    verifiedAt: z.string().datetime().nullable(),
+    // When the profile was last saved: for a `submitted` row, when it entered the queue.
+    profileUpdatedAt: z.string().datetime().nullable(),
+    orgCreatedAt: z.string().datetime(),
+  })
+  .openapi('VendorReviewItem');
+
+export type VendorReviewItem = z.infer<typeof vendorReviewItemSchema>;
+
+export const vendorStageCountsSchema = z
+  .object({
+    all: z.number().int(),
+    not_submitted: z.number().int(),
+    submitted: z.number().int(),
+    verified: z.number().int(),
+    rejected: z.number().int(),
+  })
+  .openapi('VendorStageCounts');
+
+export type VendorStageCounts = z.infer<typeof vendorStageCountsSchema>;
+
+export const vendorReviewListSchema = z
+  .object({
+    vendors: z.array(vendorReviewItemSchema),
+    counts: vendorStageCountsSchema,
+    pagination: z.object({
+      total: z.number().int(), // total matching `stage` + `search`, across all pages
+      limit: z.number().int(),
+      offset: z.number().int(),
+    }),
+  })
+  .openapi('VendorReviewList');
+
+export type VendorReviewList = z.infer<typeof vendorReviewListSchema>;

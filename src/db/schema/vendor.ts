@@ -9,6 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { vendorVerificationStage } from './enums.js';
 import { memberships, organizations } from './identity.js';
 
 /**
@@ -157,6 +158,16 @@ export const vendorProfiles = pgTable(
     // KYC: false until the platform approves the vendor. The vendor onboarding gate and the
     // customer-facing projection read this — `kycVerified` in /me is this flag.
     vendorVerified: boolean('vendor_verified').notNull().default(false),
+    // Where the profile stands in the platform review. `vendorVerified` is derived from it
+    // (true exactly when this is `verified`) and written alongside it in the same update, so the
+    // gate readers above keep working off the boolean.
+    verificationStage: vendorVerificationStage('verification_stage')
+      .notNull()
+      .default('not_submitted'),
+    // The platform's reason for the latest rejection, shown to the vendor so they know what to
+    // fix. Kept through a resubmission so the reviewer can see what they asked for; cleared on
+    // verify.
+    platformRemark: text('platform_remark'),
 
     // --- Sections (backend-owned jsonb; frontend layout can change without a migration) ---
     basicDetails: jsonb('basic_details')
@@ -191,7 +202,7 @@ export const vendorProfiles = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
 
-    // --- Verification: who approved and when (both null while unverified) ---
+    // --- Verification: who verified and when (both null unless the stage is `verified`) ---
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     verifiedByMembershipId: uuid('verified_by_membership_id').references(
       () => memberships.id,
@@ -204,6 +215,8 @@ export const vendorProfiles = pgTable(
   (t) => [
     // Platform review queue filters by verified/unverified, so index the flag.
     index('idx_vendor_profiles_verified').on(t.vendorVerified),
+    // The review queue's stage tabs filter on this.
+    index('idx_vendor_profiles_verification_stage').on(t.verificationStage),
   ],
 );
 
