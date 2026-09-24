@@ -30,6 +30,13 @@ export type DispatchedLine = {
   quantity: number;
   shippedMpn: string | null;
   manufacturer: string | null;
+  /**
+   * What the reel's label said at dispatch — the vendor's own lot, the MANUFACTURER's lot, and
+   * the date code. All three travel together because they are one label.
+   */
+  lotNumber: string | null;
+  manufacturerLotNumber: string | null;
+  dateCode: string | null;
   /** The ordered line's title — the identity a board or a built product arrives under. */
   name: string;
   serviceType: ServiceType | null;
@@ -167,6 +174,15 @@ export const createDispatchReceipt = async (
       // The identity a PCB or a built product arrives under, and the fallback for anything with
       // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
       description: line.name,
+      /**
+       * Stamped from the shipment line, never typed here. This is what the VENDOR declared when
+       * the consignment left; what the gate reads off the label when it arrives is the GRN's own
+       * record. Keeping them apart is what makes a mismatch between the two visible — a single
+       * column would let the second reading quietly erase the first.
+       */
+      lotNumber: line.lotNumber,
+      manufacturerLotNumber: line.manufacturerLotNumber,
+      dateCode: line.dateCode,
       rohsStatus: match?.rohsStatus ?? null,
       materialKind: materialKindFor(line.serviceType),
       unit: RECEIVING_UNIT,

@@ -286,7 +286,34 @@ export const shipmentItems = pgTable(
      * best-effort parse of a string we do not control.
      */
     dateCode: text('date_code'),
+
+    /**
+     * The VENDOR's own lot/batch reference for what they picked — their number, in their scheme.
+     * It identifies the consignment inside the seller's records, and it is what a claim against
+     * the seller quotes.
+     */
     lotNumber: text('lot_number'),
+
+    /**
+     * The MANUFACTURER's lot, as printed on the reel or the bag.
+     *
+     * A different fact from `lot_number` above, and the reason both exist: when a part fails in
+     * the field or the manufacturer issues a recall, the recall names THEIR lot, not the
+     * distributor's or the vendor's. A chain that records only the seller's reference cannot
+     * answer "is any of our stock affected" without going back to the vendor and asking.
+     *
+     * Captured HERE, at dispatch, and not at the gate: dispatch is the one moment somebody is
+     * holding the reel with the label in front of them and has a reason to read it. The buyer's
+     * gate sees the same label later, but by then the vendor has already committed to what they
+     * claim they sent — which is precisely what makes a mismatch detectable. `grn_lines` keeps
+     * its own column for what the gate reads, so the two remain separate claims that can be
+     * compared rather than one overwriting the other.
+     *
+     * Optional, like its neighbours: a board, a built product or a service line has no
+     * manufacturer lot, and a vendor may not have it to hand.
+     */
+    manufacturerLotNumber: text('manufacturer_lot_number'),
+
     countryOfOrigin: text('country_of_origin'),
     packaging: text('packaging'),
 

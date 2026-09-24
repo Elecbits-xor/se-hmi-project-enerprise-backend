@@ -925,6 +925,13 @@
       "when": 1790246636236,
       "tag": "0130_add-seller-snapshots-to-po-pi",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1790247918717,
+      "tag": "0131_add-lot-numbers-to-shipments-and-inward",
+      "breakpoints": true
     }
   ]
 }

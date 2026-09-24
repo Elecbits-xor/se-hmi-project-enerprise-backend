@@ -504,6 +504,28 @@ export const inwardLines = pgTable(
     description: text('description'),
     // Customer Part Number (customer drawing or proprietary BOM number)
     cpn: text('cpn'),
+    /**
+     * The label the consignment arrived under, stamped from the shipment line at receipt.
+     *
+     * A COPY, like `mpn`, `manufacturer`, `cpn`, `msl` and `rohs_status` above it — this table
+     * has always snapshotted part identity off the shipment rather than joining for it, and lot
+     * is the same kind of value. Leaving these three to be fetched through `shipment_item_id`
+     * would have made them the only part identity on the receipt that is not on the receipt.
+     *
+     * Written from the shipment line, NOT typed at the gate. What the gate reads off the label
+     * itself belongs to the GRN (`grn_lines` has its own lot columns), and keeping the two apart
+     * is what lets a mismatch between what the vendor declared and what actually arrived be seen
+     * rather than silently overwritten.
+     *
+     * Null on a receipt raised by hand rather than from a dispatch, and on anything that has no
+     * lot — a board, a built product, a service line.
+     */
+    lotNumber: text('lot_number'),
+    manufacturerLotNumber: text('manufacturer_lot_number'),
+    // Travels with the lot because it is the same label. See `shipment_items.date_code` for why
+    // it is unconstrained text.
+    dateCode: text('date_code'),
+
     // Moisture Sensitivity Level (e.g. 'MSL 1', 'MSL 3')
     msl: text('msl'),
     // RoHS compliance classification (e.g. 'Compliant', 'Non-Compliant', 'Exempt')
