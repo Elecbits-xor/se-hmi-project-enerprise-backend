@@ -452,6 +452,46 @@ export const createBoxBuildRepository = (db: DbClient) => ({
   },
 
   /**
+   * One section as ONE vendor reads it — its own copy where it has one, otherwise the original.
+   *
+   * The single-section twin of `listEffectiveSections`, for the customer's detail read once a
+   * vendor has committed to the project: from then on the spec being built is that vendor's, not
+   * the original the customer submitted. Same predicate as `findSection`, same overlay rule as the
+   * list, so the two cannot disagree about what a vendor sees.
+   */
+  findEffectiveSection: async (
+    orgId: string,
+    projectId: string,
+    section: BoxBuildSectionKey,
+    boardIndex: number | null,
+    vendorOrgId: string,
+  ): Promise<BoxBuildEffectiveSectionRow | undefined> => {
+    const rows = await db.orm
+      .select({ section: boxbuildSections, copy: boxbuildSectionVendorSpecs })
+      .from(boxbuildSections)
+      .leftJoin(
+        boxbuildSectionVendorSpecs,
+        and(
+          eq(boxbuildSectionVendorSpecs.sectionId, boxbuildSections.id),
+          eq(boxbuildSectionVendorSpecs.vendorOrgId, vendorOrgId),
+        ),
+      )
+      .where(
+        and(
+          eq(boxbuildSections.projectId, projectId),
+          eq(boxbuildSections.orgId, orgId),
+          eq(boxbuildSections.section, section),
+          boardIndex === null
+            ? isNull(boxbuildSections.boardIndex)
+            : eq(boxbuildSections.boardIndex, boardIndex),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    return row ? toEffectiveRow(row.section, row.copy) : undefined;
+  },
+
+  /**
    * Which of these documents the org owns under its CUSTOMER face — the check a section's
    * file references must pass before the save shares them onto the project. An empty list
    * short-circuits: an empty `IN ()` is not valid SQL, and there is nothing to check.

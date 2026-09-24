@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import type {
   CreateBoxBuildProjectInput,
@@ -15,7 +16,10 @@ import { createBoxBuildService } from './boxbuild.service.js';
  *  verdict, an accepted quote, a live PO/PI — is read by the repository inside its own
  *  transaction, so the service needs only the box build repository. */
 const service = (req: Request) =>
-  createBoxBuildService({ repo: createBoxBuildRepository(req.db) });
+  createBoxBuildService({
+    repo: createBoxBuildRepository(req.db),
+    poPi: createPoPiRepository(req.db),
+  });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
 const orgIdOf = (req: Request): string => {

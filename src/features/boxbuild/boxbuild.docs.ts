@@ -13,6 +13,7 @@ import {
   boxbuildProjectSchema,
   boxbuildSectionListSchema,
   boxbuildSectionPayloadSchema,
+  boxbuildSectionDetailSchema,
   boxbuildSectionSchema,
   boxbuildVendorSpecSaveResultSchema,
   createBoxBuildProjectSchema,
@@ -91,6 +92,16 @@ const VENDOR_SPEC_NOTE =
   'accepted (409, BOXBUILD_QUOTE_ACCEPTED_LOCKED) or a PO/PI is live (409, PO_PI_ACTIVE), and ' +
   'before submission (409, BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), when the section is edited ' +
   'directly instead.';
+
+const SPEC_OF_RECORD_NOTE =
+  'SPEC OF RECORD: until a vendor commits, this returns the ORIGINAL the customer submitted ' +
+  '(`specSource: original`). Once a vendor has ACCEPTED the PO — agreement status ' +
+  '`po_accepted`, `pi_issued` or `pi_accepted` — the project is built to THAT vendor’s spec, so ' +
+  'the read follows it: a section the customer changed in answer to one of that vendor’s change ' +
+  'requests comes back as that vendor’s copy (`specSource: vendor_copy`, `specVendorOrgId` set, ' +
+  'and `version` is the copy’s), while a section it never got a copy of is unchanged. A rejected ' +
+  'or cancelled agreement puts the read back on the original. The section LIST always shows the ' +
+  'originals, so the two can disagree once a project is committed.';
 
 const SECTION_SCOPE_NOTE =
   'Three of the eight sections describe a BOARD ' +
@@ -181,7 +192,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     path: `${BASE}/projects/{projectId}/sections/{section}`,
     tags: ['Box Build'],
     summary: 'Get one project-level requirement section',
-    description: SECTION_SCOPE_NOTE,
+    description: `${SECTION_SCOPE_NOTE} ${SPEC_OF_RECORD_NOTE}`,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -191,7 +202,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       }),
     },
     responses: {
-      200: jsonResponse('The saved section', boxbuildSectionSchema),
+      200: jsonResponse('The section, and whose spec it is', boxbuildSectionDetailSchema),
       400: errorResponse('Invalid project id, or a per-board section sent to this path'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
@@ -205,7 +216,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     path: `${BASE}/projects/{projectId}/boards/{boardIndex}/sections/{section}`,
     tags: ['Box Build'],
     summary: "Get one board's requirement section",
-    description: SECTION_SCOPE_NOTE,
+    description: `${SECTION_SCOPE_NOTE} ${SPEC_OF_RECORD_NOTE}`,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
@@ -216,7 +227,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       }),
     },
     responses: {
-      200: jsonResponse('The saved section', boxbuildSectionSchema),
+      200: jsonResponse('The section, and whose spec it is', boxbuildSectionDetailSchema),
       400: errorResponse(
         'Invalid project id, boardIndex out of range, or a project-level section sent here',
       ),

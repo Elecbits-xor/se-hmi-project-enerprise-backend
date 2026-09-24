@@ -8,7 +8,8 @@ it was checked. Newest entries go at the end. Open questions that are not yet de
 | --- | --- | --- | --- |
 | 1 | Lock sections once a quote is accepted or a PO/PI is active | `59eada7` | No |
 | 2 | Give each vendor its own spec copy, and version every verdict | `3eab45e`, `cdc10e6` | Yes — migrations `0090`, `0091` |
-| 3 | Refuse quoting and PO/PI until the vendor has approved every section | this change | No |
+| 3 | Refuse quoting and PO/PI until the vendor has approved every section | `c81a8c2` | No |
+| 4 | The section detail follows the committed vendor's spec | this change | No |
 
 ---
 
@@ -358,3 +359,73 @@ moved past — counts as unapproved. Refusal is
 A quote forwarded while fully approved stays live if the vendor afterwards resets a section or
 requests changes; the gate blocks only the *next* forward. Closing it means auto-withdrawing on
 un-approval, or refusing un-approval while forwarded.
+
+---
+
+## 4. The section detail follows the committed vendor's spec
+
+**Status:** implemented on `fix/box-build-section-spec-of-record`. **Schema change:** none.
+
+### The problem
+
+Once a vendor accepts the PO, the project is built to **that vendor's** spec — its own copy of any
+section the customer changed in answer to one of its change requests, the original everywhere else.
+That is what was priced and what the PO was raised against.
+
+But `getSection` read `repo.findSection`, which always returns the original. So after the
+commitment the customer's own section screen showed a spec nobody was building, while the vendor's
+review screen (on `listEffectiveSections`) showed the real one. The two disagreed exactly where it
+mattered most.
+
+### The rule
+
+`GET …/projects/{projectId}/sections/{section}` and its per-board twin now return the **committed
+vendor's** effective spec once that vendor has **accepted the PO** — agreement status
+`po_accepted`, `pi_issued` or `pi_accepted`.
+
+- **Not** `po_issued`: until the vendor answers, the customer is looking at a proposal it may
+  reject, so the original is still the honest answer.
+- **Not** the terminal statuses: `findActiveByProject` already excludes them, so a rejected or
+  cancelled agreement puts the read back on the original by itself.
+
+The response says which it got, rather than swapping silently:
+
+| Field | Meaning |
+| --- | --- |
+| `specSource` | `original` or `vendor_copy` |
+| `specVendorOrgId` | the vendor whose copy it is; null when `original` |
+| `version` | the EFFECTIVE version — the copy's when one is in play |
+
+### Why it is safe
+
+Once a quote is accepted, `saveVendorSpecs` refuses (`BOXBUILD_QUOTE_ACCEPTED_LOCKED`), so the
+copies are frozen: what the read switches to cannot move underneath it. And a section the committed
+vendor never got a copy of resolves to the original, so those responses are byte-identical to before.
+
+### How it is built
+
+- `findEffectiveSection` (`boxbuild.repository.ts`) — the single-section twin of
+  `listEffectiveSections`, sharing the same `toEffectiveRow` overlay so the list and the detail
+  cannot disagree about what a vendor sees.
+- `committedVendorOrgId` (`boxbuild.service.ts`) — one narrowed dep,
+  `Pick<PoPiRepository, 'findActiveByProject'>`, the pattern change 1 used. Short-circuits on
+  `phase !== 'REQUIREMENTS_SUBMITTED'`: an agreement needs an accepted quote, which needs a forward,
+  which needs the RFQ, so a draft project never pays for the read.
+- `boxbuildSectionDetailSchema` — its own type rather than fields on `boxbuildSectionSchema`, which
+  is also the save response, the section list and (via `.omit().extend()`) the vendor's review
+  payload, where `hasOwnCopy` / `originalVersion` already answer this.
+
+### Verification
+
+- `npm run typecheck`, `npm run format` — **PASS**. `/docs.json` shows `BoxBuildSectionDetail` on
+  both GETs, composed as `allOf` over `BoxBuildSection`.
+- 6-check scenario against a throwaway Postgres — **PASS**: no agreement, `po_issued`, all three
+  committed statuses, a section with no copy, all three terminal statuses, and a draft project
+  firing **zero** PO/PI reads.
+- Runtime E2E against a real environment — **not run**.
+
+### Known gap (not closed here)
+
+`GET …/sections` (the list) and `bomSets` on `GET /projects/{id}` still show the **originals**, so
+the list and the detail disagree for a committed project. Deliberate scope choice; worth a
+follow-up.

@@ -14,14 +14,17 @@ import { referencedDocumentIds } from './boxbuild-sections/common.schema.js';
 import {
   toBoxBuildProject,
   toBoxBuildSection,
+  toBoxBuildSectionDetail,
   toBoxBuildVendorSpecSaveResult,
 } from './boxbuild.dto.js';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type {
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
   BoxBuildProject,
   BoxBuildSection,
+  BoxBuildSectionDetail,
   BoxBuildSectionList,
   BoxBuildVendorSpecSaveResult,
   CreateBoxBuildProjectInput,
@@ -74,8 +77,13 @@ const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
   return required;
 };
 
-export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
-  const { repo } = deps;
+export const createBoxBuildService = (deps: {
+  repo: BoxBuildRepository;
+  /** Narrowed to the one read the section detail needs: has a vendor committed to this project,
+   *  and which one. Everything else about PO/PI stays out of this service. */
+  poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+}) => {
+  const { repo, poPi } = deps;
 
   /**
    * The project every handler below starts from, loaded ONCE per request and passed down.
@@ -261,17 +269,52 @@ export const createBoxBuildService = (deps: { repo: BoxBuildRepository }) => {
     };
   };
 
+  /**
+   * The vendor whose spec this project is now built to, or null while nobody is committed.
+   *
+   * The commitment is the vendor ACCEPTING the PO, not the PO being raised: until it answers, the
+   * customer is still looking at a proposal it may reject, and the original remains the honest
+   * answer. The terminal statuses are already excluded by `findActiveByProject`, so a rejected PO
+   * puts the read back on the original of its own accord.
+   *
+   * Short-circuited on phase: an agreement needs an accepted quote, which needs a forward, which
+   * needs the RFQ — so before submission this read could only ever come back empty, and a draft
+   * project's section GET should not pay for it.
+   */
+  const committedVendorOrgId = async (
+    project: BoxBuildProjectRow,
+  ): Promise<string | null> => {
+    if (project.phase !== 'REQUIREMENTS_SUBMITTED') return null;
+    const agreement = await poPi.findActiveByProject(project.id);
+    if (!agreement || agreement.status === 'po_issued') return null;
+    return agreement.vendorOrgId;
+  };
+
+  /**
+   * One section, as the party building it reads it.
+   *
+   * Once a vendor has accepted the PO the spec of record is THAT vendor's — its own copy of a
+   * section the customer changed in answer to one of its change requests, the original everywhere
+   * else. Continuing to serve the original here would show the customer a spec nobody is building,
+   * on the one screen they go to to check what was agreed. `specSource` says which they got, so
+   * the difference is visible rather than silent.
+   */
   const getSection = async (
     orgId: string,
     projectId: string,
     section: BoxBuildSectionKey,
     boardIndex: number | null,
-  ): Promise<BoxBuildSection> => {
+  ): Promise<BoxBuildSectionDetail> => {
     const project = await loadProject(orgId, projectId);
     const resolved = resolveBoardIndex(project, section, boardIndex, false);
-    const row = await repo.findSection(orgId, projectId, section, resolved);
+
+    const vendorOrgId = await committedVendorOrgId(project);
+    const row = vendorOrgId
+      ? await repo.findEffectiveSection(orgId, projectId, section, resolved, vendorOrgId)
+      : await repo.findSection(orgId, projectId, section, resolved);
     if (!row) throw createError(404, 'Section not saved yet');
-    return toBoxBuildSection(row);
+
+    return toBoxBuildSectionDetail(row, vendorOrgId);
   };
 
   /**

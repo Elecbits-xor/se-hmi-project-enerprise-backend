@@ -73,7 +73,10 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     });
   },
   boxbuild: (db) => {
-    const service = createBoxBuildService({ repo: createBoxBuildRepository(db) });
+    const service = createBoxBuildService({
+      repo: createBoxBuildRepository(db),
+      poPi: createPoPiRepository(db),
+    });
     // No row -> response mapping here any more: the service returns the DTO, built in
     // boxbuild.dto.ts. This used to narrow the jsonb columns and stringify the dates
     // inline, which meant the detail read and GET /boxbuild/projects/:id could drift.
