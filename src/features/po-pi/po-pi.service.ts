@@ -1,4 +1,8 @@
 import createError from 'http-errors';
+import {
+  assertAddressComplete,
+  assertBillingProfileComplete,
+} from './po-pi.completeness.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import type { BillingRepository } from '../billing/billing.repository.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
@@ -30,7 +34,10 @@ export const createPoPiService = (deps: {
   projects: ProjectsRepository;
   /** Per-kind accepted-offer resolvers (total over ProjectType; `null` = kind not supported). */
   acceptedOffer: Record<ProjectType, AcceptedQuoteResolver | null>;
-  billing: Pick<BillingRepository, 'findBillingProfile' | 'findShippingAddress'>;
+  billing: Pick<
+    BillingRepository,
+    'findBillingProfile' | 'findShippingAddress' | 'findShipFromAddress'
+  >;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
 }) => {
   const { repo, projects, acceptedOffer, billing, rfq } = deps;
@@ -122,12 +129,32 @@ export const createPoPiService = (deps: {
     // place of supply is the SHIPPING state — for goods, GST place of supply is where they're
     // delivered, not where the buyer is billed.
     const profile = await billing.findBillingProfile(ctx.orgId, input.billingProfileId);
-    if (!profile) throw createError(404, 'Billing profile not found');
+    if (!profile) {
+      throw createError(404, 'Billing profile not found', {
+        code: 'PO_PI_BILLING_PROFILE_NOT_FOUND',
+      });
+    }
     const shipping = await billing.findShippingAddress(
       ctx.orgId,
       input.shippingAddressId,
     );
-    if (!shipping) throw createError(404, 'Shipping address not found');
+    if (!shipping) {
+      throw createError(404, 'Shipping address not found', {
+        code: 'PO_PI_SHIPPING_ADDRESS_NOT_FOUND',
+      });
+    }
+
+    // Both have to be complete enough to PRINT (note 52 §3, D6). A PO issued against a profile
+    // holding nothing but a legal name is a tax document with no GSTIN on it, and `placeOfSupply`
+    // below would silently take null from an address with no state code.
+    assertBillingProfileComplete(profile, {
+      code: 'PO_PI_BILLING_PROFILE_INCOMPLETE',
+      message: 'That billing profile is missing fields the PO has to print',
+    });
+    assertAddressComplete(shipping, {
+      code: 'PO_PI_SHIPPING_ADDRESS_INCOMPLETE',
+      message: 'That shipping address is missing fields the PO has to print',
+    });
 
     await repo.issuePo(
       {
@@ -319,19 +346,51 @@ export const createPoPiService = (deps: {
     const kind = await projectKind(customerOrgId, projectId);
     await assertVendorMayCommit(customerOrgId, projectId, ctx.vendorOrgId, kind);
 
-    // The seller's tax identity comes from the vendor's OWN billing profile (scoped to the vendor
-    // org), frozen onto the agreement as the seller side of the PI.
+    /**
+     * The seller's half of the document, and the mirror of what the buyer supplied at PO-issue:
+     * the vendor's OWN billing profile and the address the goods leave from, both scoped to the
+     * vendor org so one vendor cannot issue a PI under another's identity.
+     *
+     * The whole profile is frozen now, not just its tax id. Until this the PI read the number off
+     * the profile and discarded the rest, so the document could not say who the seller was — a
+     * PO/PI pair naming only one of its two parties.
+     */
     const profile = await billing.findBillingProfile(
       ctx.vendorOrgId,
       input.billingProfileId,
     );
-    if (!profile) throw createError(404, 'Billing profile not found');
+    if (!profile) {
+      throw createError(404, 'Billing profile not found', {
+        code: 'PO_PI_BILLING_PROFILE_NOT_FOUND',
+      });
+    }
+
+    const shipFrom = await billing.findShipFromAddress(
+      ctx.vendorOrgId,
+      input.shipFromAddressId,
+    );
+    if (!shipFrom) {
+      throw createError(404, 'Ship-from address not found', {
+        code: 'PO_PI_SHIP_FROM_ADDRESS_NOT_FOUND',
+      });
+    }
+
+    assertBillingProfileComplete(profile, {
+      code: 'PO_PI_BILLING_PROFILE_INCOMPLETE',
+      message: 'That billing profile is missing fields the PI has to print',
+    });
+    assertAddressComplete(shipFrom, {
+      code: 'PO_PI_SHIP_FROM_ADDRESS_INCOMPLETE',
+      message: 'That ship-from address is missing fields the PI has to print',
+    });
 
     const updated = await repo.issuePi({
       id: row.id,
       membershipId: ctx.membershipId,
       sellerTaxId: profile.taxId ?? null,
       sellerTaxIdType: profile.taxIdType ?? null,
+      sellerBillingSnapshot: { ...profile },
+      sellerShipFromSnapshot: { ...shipFrom },
     });
     if (!updated) throw stale();
 

@@ -1,0 +1,2 @@
+ALTER TABLE "org_code_sequences" DROP CONSTRAINT "org_code_sequences_org_id_kind_pk";--> statement-breakpoint
+ALTER TABLE "org_code_sequences" ADD CONSTRAINT "org_code_sequences_org_id_kind_series_pk" PRIMARY KEY("org_id","kind","series");

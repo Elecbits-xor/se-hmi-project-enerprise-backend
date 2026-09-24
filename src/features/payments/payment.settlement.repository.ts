@@ -16,7 +16,7 @@ import {
 } from './payment.order.repository.js';
 import { createPaymentRepository, type PaymentRepository } from './payment.repository.js';
 import { decideAuthorize, decideCapture } from './payment.settlement.rules.js';
-import { financialYear } from './payment.util.js';
+import { financialYear } from '../../shared/helpers/document-series.js';
 import type { ProviderPayment, WebhookEvent } from './providers/index.js';
 
 /**

@@ -31,7 +31,7 @@ import {
   type ShipmentManualEventCode,
   type ShipmentTransitionAction,
 } from './orders.schema.js';
-import { financialYear } from './orders.util.js';
+import { financialYear } from '../../shared/helpers/document-series.js';
 
 /**
  * The dispatch WRITES (docs/29 V3, and V6 / the transition endpoint as they land).
@@ -67,6 +67,7 @@ export type NewShipmentItem = {
   manufacturer: string | null;
   dateCode: string | null;
   lotNumber: string | null;
+  manufacturerLotNumber: string | null;
   countryOfOrigin: string | null;
   packaging: string | null;
 };
@@ -234,6 +235,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shippedMpn: item.shippedMpn,
           manufacturer: item.manufacturer,
           dateCode: item.dateCode,
+          manufacturerLotNumber: item.manufacturerLotNumber,
           lotNumber: item.lotNumber,
           countryOfOrigin: item.countryOfOrigin,
           packaging: item.packaging,
@@ -393,6 +395,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             shippedMpn: item.shippedMpn,
             manufacturer: item.manufacturer,
             dateCode: item.dateCode,
+            manufacturerLotNumber: item.manufacturerLotNumber,
             lotNumber: item.lotNumber,
             countryOfOrigin: item.countryOfOrigin,
             packaging: item.packaging,
@@ -455,6 +458,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     trackingUrl?: string | null;
     eWayBill?: { number: string; validUntil: string } | null;
     challanNumber?: string | null;
+    vehicleNumber?: string | null;
     challanDate?: string | null;
     occurredAt?: string;
     expectedDeliveryAt?: string | null;
@@ -488,6 +492,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           packages: shipments.packages,
           shipmentNumber: shipments.shipmentNumber,
+          // Stamped onto the receipt a dispatch creates: the project it belongs to, and the
+          // vehicle it travels on.
+          projectId: shipments.projectId,
+          vehicleNumber: shipments.vehicleNumber,
           // Read for the chronology checks below: a delivery or a return cannot predate the
           // dispatch it followed, and no milestone can predate the consignment itself.
           dispatchedAt: shipments.dispatchedAt,
@@ -666,6 +674,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           }
           patch.challanNumber = input.challanNumber ?? null;
           patch.challanDate = input.challanDate ? new Date(input.challanDate) : null;
+          patch.vehicleNumber = input.vehicleNumber ?? null;
           break;
         }
 
@@ -719,6 +728,11 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             quantity: shipmentItems.quantity,
             shippedMpn: shipmentItems.shippedMpn,
             manufacturer: shipmentItems.manufacturer,
+            // The label, carried across to the receipt so the gate sees what the vendor declared
+            // rather than an empty column with a join available.
+            lotNumber: shipmentItems.lotNumber,
+            manufacturerLotNumber: shipmentItems.manufacturerLotNumber,
+            dateCode: shipmentItems.dateCode,
             name: orderItems.name,
             serviceType: orderItems.serviceType,
           })
@@ -731,10 +745,15 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           orgId: shipment.orgId,
           vendorOrgId: shipment.sellerOrgId,
           shipmentId: input.shipmentId,
+          shipmentNumber: shipment.shipmentNumber,
           orderId: input.orderId,
+          projectId: shipment.projectId,
           poNumber: order?.poNumber ?? null,
           challanNumber: patch.challanNumber ?? null,
           challanDate: patch.challanDate ?? null,
+          // Whatever this dispatch just recorded, else whatever the consignment already carried —
+          // the same precedence the expected-delivery date uses below.
+          vehicleNumber: patch.vehicleNumber ?? shipment.vehicleNumber ?? null,
           // The date just promised, falling back to whatever the consignment already carried.
           expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
           expectedCartonCount: cartonCountOf(shipment.packages),

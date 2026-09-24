@@ -21,6 +21,7 @@ import {
   type InwardRow,
   components,
   documents,
+  globalMslLevels,
   grnLines,
   grns,
   inventoryItems,
@@ -162,10 +163,13 @@ export type NewDispatchInward = Pick<
   | 'vendorOrgId'
   | 'vendorName'
   | 'shipmentId'
+  | 'shipmentNumber'
   | 'orderId'
+  | 'projectId'
   | 'poNumber'
   | 'challanNumber'
   | 'challanDate'
+  | 'vehicleNumber'
   | 'expectedDeliveryAt'
   | 'expectedCartonCount'
 >;
@@ -188,6 +192,10 @@ export type NewDispatchInwardLine = Pick<
   | 'mpn'
   | 'manufacturer'
   | 'description'
+  | 'lotNumber'
+  | 'manufacturerLotNumber'
+  | 'dateCode'
+  | 'msl'
   | 'rohsStatus'
   | 'materialKind'
   | 'unit'
@@ -195,7 +203,12 @@ export type NewDispatchInwardLine = Pick<
 >;
 
 /** What the catalogue knows about a shipped MPN, for the receipt line it lands on. */
-export type CatalogueMatch = { id: string; rohsStatus: string | null };
+export type CatalogueMatch = {
+  id: string;
+  rohsStatus: string | null;
+  /** The moisture level's display name — 'MSL 3' — or null when the part has none classified. */
+  msl: string | null;
+};
 
 /** How many digits a generated receipt number is padded to — INW-000001. Six carries an org
  *  to a million receipts before the width changes, and a fixed width is what makes the
@@ -1055,8 +1068,14 @@ export const createInwardRepository = (db: DbClient) => ({
         id: components.id,
         mpnKey: components.mpnKey,
         rohsStatus: components.rohsStatus,
+        // The level's NAME ('MSL 3'), not its code or its id: `inward_lines.msl` is the text a
+        // person reads on the receipt, and it has always held that wording.
+        msl: globalMslLevels.name,
       })
       .from(components)
+      // LEFT, not inner: a component with no classified level is still a catalogue match, and an
+      // inner join would silently drop it and lose its RoHS status too.
+      .leftJoin(globalMslLevels, eq(globalMslLevels.id, components.mslLevelId))
       .where(inArray(components.mpnKey, [...wanted.keys()]));
 
     return new Map(
@@ -1064,7 +1083,7 @@ export const createInwardRepository = (db: DbClient) => ({
         const original = wanted.get(row.mpnKey);
         return original
           ? [
-              [original, { id: row.id, rohsStatus: row.rohsStatus }] as [
+              [original, { id: row.id, rohsStatus: row.rohsStatus, msl: row.msl }] as [
                 string,
                 CatalogueMatch,
               ],

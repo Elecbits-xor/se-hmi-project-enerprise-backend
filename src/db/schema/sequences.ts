@@ -35,9 +35,10 @@ export const numberSequences = pgTable(
 export type NumberSequenceRow = typeof numberSequences.$inferSelect;
 
 /**
- * org_code_sequences — the per-org counters behind the codes an org writes on its OWN
- * geography: plants, warehouses, and every level of the storage tree beneath them
- * (PLT-001, WH-002, BIN-000412…). See docs/32 §2.1.
+ * org_code_sequences — the per-org counters behind every code an org writes under its OWN name:
+ * the geography it labels (plants, warehouses, and every level of the storage tree beneath them —
+ * PLT-001, WH-002, BIN-000412…, see docs/32 §2.1) and the commercial documents it issues
+ * (PO-2026-27-00023, PI-2026-27-00007).
  *
  * Deliberately NOT rows in `number_sequences` above: that table is global because the
  * platform is the sole seller and issues all documents, so its series are seller-wide.
@@ -45,11 +46,17 @@ export type NumberSequenceRow = typeof numberSequences.$inferSelect;
  * no relationship to anyone else's — and bolting an `org_id` onto the document series would
  * widen its key for every existing kind to serve things that are not documents.
  *
- * `(org_id, kind)` IS the primary key: one series per kind per org, so allocation is a
- * single upsert that both creates the series on first use and bumps it under a row lock.
- * The allocation runs inside the transaction that inserts the plant/warehouse, so a
- * rollback releases the code and the series stays gap-free — the same mechanics as
- * `inventory_part_number_sequences`.
+ * `(org_id, kind, series)` IS the primary key: one counter per kind per org per series, so
+ * allocation is a single upsert that both creates the counter on first use and bumps it under a
+ * row lock. The allocation runs inside the transaction that inserts the plant/warehouse or the
+ * agreement, so a rollback releases the code and the series stays gap-free — the same mechanics
+ * as `inventory_part_number_sequences`.
+ *
+ * `series` is what makes a document number restart each April while a bin number never does. It
+ * was added for `po` and `pi`; every kind that came before them stores `''` and keeps one counter
+ * for ever, which is exactly the behaviour they had when the key was `(org_id, kind)`. See
+ * FY_STAMPED_ORG_CODE_KINDS for which kinds are which, and `shared/helpers/document-series.ts`
+ * for the one definition of the string itself.
  *
  * That table is not generalised into this one: it predates it, and a second counter for a
  * neighbouring purpose is cheaper than migrating live part numbers.
@@ -61,6 +68,14 @@ export const orgCodeSequences = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     kind: orgCodeSequenceKind('kind').notNull(),
+    /**
+     * The series this counter belongs to — the financial year `2026-27` for a PO or a PI, and
+     * `''` for everything that does not restart (see NO_SERIES).
+     *
+     * Empty string rather than null, so the primary key needs no coalesce and two facilities
+     * counters cannot end up as distinct rows because one stored null and the other ''.
+     */
+    series: text('series').notNull().default(''),
     // Last value handed out; allocation bumps then returns it, so codes start at 1.
     nextValue: bigint('next_value', { mode: 'number' }).notNull().default(0),
     // Seeded from ORG_CODE_PREFIXES on first allocation and left alone afterwards: changing
@@ -70,7 +85,7 @@ export const orgCodeSequences = pgTable(
     prefix: text('prefix').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.orgId, t.kind] })],
+  (t) => [primaryKey({ columns: [t.orgId, t.kind, t.series] })],
 );
 
 export type OrgCodeSequenceRow = typeof orgCodeSequences.$inferSelect;

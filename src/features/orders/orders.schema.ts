@@ -298,6 +298,7 @@ export const shipmentItemSchema = z
     manufacturer: z.string().nullable(),
     dateCode: z.string().nullable(),
     lotNumber: z.string().nullable(),
+    manufacturerLotNumber: z.string().nullable(),
     countryOfOrigin: z.string().nullable(),
     packaging: z.string().nullable(),
     receivedQty: z.number().int().nullable(),
@@ -397,6 +398,7 @@ export const shipmentDetailSchema = shipmentSummarySchema
       .object({ number: z.string(), validUntil: z.string().datetime().nullable() })
       .nullable(),
     challanNumber: z.string().nullable(),
+    vehicleNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
     packages: z
       .object({
@@ -484,7 +486,12 @@ export const createShipmentItemSchema = z
     shippedMpn: z.string().trim().min(1).max(120).nullish(),
     manufacturer: z.string().trim().min(1).max(120).nullish(),
     dateCode: z.string().trim().min(1).max(16).nullish(),
+    // Two lots, not one. `lotNumber` is the VENDOR's own reference for what they picked;
+    // `manufacturerLotNumber` is what is printed on the reel by whoever made the part, and it is
+    // the one a recall names. Both are read off the same label at the same moment, which is why
+    // they are entered here beside the date code rather than on a second screen.
     lotNumber: z.string().trim().min(1).max(64).nullish(),
+    manufacturerLotNumber: z.string().trim().min(1).max(64).nullish(),
     countryOfOrigin: z.string().trim().min(1).max(64).nullish(),
     packaging: z.string().trim().min(1).max(64).nullish(),
   })
@@ -810,6 +817,10 @@ export const transitionShipmentSchema = z
       // no date is still worth carrying to the gate.
       challanNumber: z.string().trim().min(1).max(100).nullish(),
       challanDate: inboundTimestamp.nullish(),
+      // The vehicle or LR number. Distinct from `trackingNumber`, which is the carrier's
+      // reference for a parcel: for road freight there is no parcel to look up, and what
+      // identifies the movement is the registration the buyer's gate reads off the truck.
+      vehicleNumber: z.string().trim().min(1).max(64).nullish(),
       dispatchedAt: inboundTimestamp.nullish(),
       expectedDeliveryAt: inboundTimestamp.nullish(),
     }),

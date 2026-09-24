@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import {
@@ -180,6 +180,36 @@ export const createBillingRepository = (db: DbClient) => ({
           eq(addresses.id, id),
           eq(addresses.orgId, orgId),
           eq(addresses.type, 'shipping'),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * An address a consignment may leave FROM, by id — the vendor's side of a PI.
+   *
+   * Accepts `shipping` or `registered` and refuses `facility`, which is the same rule
+   * `findDefaultShipFrom` applies and for the reason stated there: a facility address records
+   * where a building stands, and several of them are, so it does not say which one a consignment
+   * departs from. A real dispatch origin belongs on the warehouse a consignment is picked from.
+   *
+   * Separate from `findShippingAddress` rather than a parameter on it: that one deliberately
+   * pins the type to `shipping` so checkout can never freeze a registered address as a DELIVERY
+   * destination, and widening it would take that guarantee away from the caller that needs it.
+   */
+  findShipFromAddress: async (
+    orgId: string,
+    id: string,
+  ): Promise<AddressRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(addresses)
+      .where(
+        and(
+          eq(addresses.id, id),
+          eq(addresses.orgId, orgId),
+          inArray(addresses.type, ['shipping', 'registered']),
         ),
       )
       .limit(1);

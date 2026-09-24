@@ -21,7 +21,7 @@ import {
 } from '../../db/schema/index.js';
 import type { AddressRow, PlantRow, WarehouseRow } from '../../db/schema/index.js';
 import type { PlantStatus, WarehouseStatus } from '../../shared/constants/constants.js';
-import { allocateOrgCode, orgCodeKey } from './org-code.repository.js';
+import { allocateOrgCode, orgCodeKey } from '../org-codes/org-code.repository.js';
 
 /** Facilities data access — the only place this feature touches the DB. */
 

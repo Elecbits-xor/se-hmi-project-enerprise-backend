@@ -461,6 +461,11 @@ export const inwardLineSchema = z
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
     cpn: z.string().nullable().optional(),
+    // The label as the VENDOR declared it at dispatch, carried onto the receipt. What the gate
+    // reads off the reel itself is the GRN's own record, so the two can be compared.
+    lotNumber: z.string().nullable().optional(),
+    manufacturerLotNumber: z.string().nullable().optional(),
+    dateCode: z.string().nullable().optional(),
     msl: z.string().nullable().optional(),
     rohsStatus: z.string().nullable().optional(),
     materialCode: z.string().nullable().optional(),
@@ -527,6 +532,8 @@ export const inwardSchema = z
     id: z.string().uuid(),
     orgId: z.string().uuid(),
     inwardNumber: z.string(),
+    // The consignment's own number, copied at dispatch. Null on a receipt raised by hand.
+    shipmentNumber: z.string().nullable(),
     status: z.enum(INWARD_STATUSES),
     // Echoed back rather than left implicit: a client that lists receipts renders the
     // planned and unplanned ones differently, and this is the column that tells them apart.
@@ -592,6 +599,8 @@ export const inwardSummarySchema = z
   .object({
     id: z.string().uuid(),
     inwardNumber: z.string(),
+    // The consignment's own number, copied at dispatch. Null on a receipt raised by hand.
+    shipmentNumber: z.string().nullable(),
     status: z.enum(INWARD_STATUSES),
     source: z.enum(INWARD_SOURCES),
     kind: z.enum(INWARD_KINDS),

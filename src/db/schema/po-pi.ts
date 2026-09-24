@@ -1,5 +1,4 @@
 import {
-  bigint,
   foreignKey,
   index,
   jsonb,
@@ -12,36 +11,6 @@ import {
 import { poPiStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
-
-/**
- * po_number_sequences — the buyer's own PO counter, one series per financial year.
- *
- * Per ORG rather than in the platform-wide `number_sequences`, for the reason that table's own
- * comment gives for leaving receipts out: those series are for documents the platform issues as
- * seller, and a purchase order is issued by the CUSTOMER. A shared series would also tell every
- * customer how many POs the others have raised, since the numbers are printed on the document.
- *
- * Keyed by `(org_id, series)` like the discrepancy counter, because the number carries its
- * financial year — PO/2026-27/0001 restarts at 1 each April, which is what Indian buyers and
- * their auditors expect of a document series.
- */
-export const poNumberSequences = pgTable(
-  'po_number_sequences',
-  {
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
-    // The financial year the series belongs to, e.g. "2026-27".
-    series: text('series').notNull(),
-    // Last value handed out; allocation bumps then returns, so numbers start at 1.
-    nextValue: bigint('next_value', { mode: 'number' }).notNull().default(0),
-    // Set on first allocation and left alone: changing it mid-year would make two POs from the
-    // same year look unrelated. Per-org so a buyer with their own scheme can have one.
-    prefix: text('prefix').notNull().default('PO/'),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [unique('uq_po_number_sequences_org_series').on(t.orgId, t.series)],
-);
 
 /**
  * po_pi_agreements — the PO→PI commercial handshake between a customer and the vendor whose quote
@@ -80,11 +49,33 @@ export const poPiAgreements = pgTable(
      *
      * Nullable only in principle: migration 0098 numbered the agreements raised before this
      * column existed, in the order they were actually issued, per buyer and financial year.
+     *
+     * Allocated from `org_code_sequences` (kind `po`) since the numbering was unified; the
+     * dedicated `po_number_sequences` table it used to come from is gone, its counters carried
+     * across. Numbers issued under the old table read `PO/2026-27/0023` and are reshaped by the
+     * renumber planned in note 52 §2.
      */
     poNumber: text('po_number'),
     // The uniqueness key: `po_number` lowercased and trimmed, so two numbers that differ only in
     // case or padding cannot both exist. Stored rather than computed so the unique index is plain.
     poNumberKey: text('po_number_key'),
+
+    /**
+     * The proforma invoice's own number — `PI-2026-27-00007` — allocated from the SELLER's
+     * counter at PI-issue, because the vendor issues the PI the way the customer issues the PO.
+     * Each company's documents run in its own unbroken series.
+     *
+     * Not derived from the PO number, and that is the point: the two are documents of two
+     * different companies. A vendor's PI series has to run unbroken across every customer they
+     * sell to, so it cannot borrow a number that belongs to one buyer's series.
+     *
+     * Null on an agreement whose PI has not been issued yet, which is every row before
+     * `po_accepted`.
+     */
+    piNumber: text('pi_number'),
+    // The uniqueness key, exactly as `po_number_key` above: lowercased and trimmed, stored rather
+    // than computed so the unique index is plain.
+    piNumberKey: text('pi_number_key'),
 
     // Progression: po_issued → po_accepted → pi_issued → pi_accepted. Terminal: po_rejected /
     // pi_rejected (both release the accepted offer) and cancelled (deferred cancel-PO).
@@ -103,8 +94,25 @@ export const poPiAgreements = pgTable(
     //     (the seller side). A PO is a formal document, so the parties are captured at issue time
     //     rather than read live; checkout inherits these (each downstream stage re-freezes). ---
     // BUYER (customer) — snapshotted at PO-issue from the customer's chosen billing/shipping.
-    billingSnapshot: jsonb('billing_snapshot'), // frozen billing profile
-    shippingSnapshot: jsonb('shipping_snapshot'), // frozen shipping address (null if none chosen)
+    billingSnapshot: jsonb('billing_snapshot'), // frozen BUYER billing profile
+    shippingSnapshot: jsonb('shipping_snapshot'), // frozen SHIP-TO address, chosen by the buyer
+
+    /**
+     * The seller's half of the document, frozen at PI-issue exactly as the buyer's half is frozen
+     * at PO-issue: the vendor's billing profile as it read that day, and the address the goods
+     * are to leave from.
+     *
+     * Until these existed the PI had only the seller's TAX ID (`seller_tax_id` below) — the
+     * vendor chose a billing profile and everything on it except the number was thrown away, so
+     * a PI could not print who the seller was or where the goods were shipping from. A document
+     * between two companies that names only one of them is not a document.
+     *
+     * Frozen rather than joined for the same reason the buyer's side is: the vendor may edit or
+     * delete that profile tomorrow, and the PI has to keep saying what it said when it was
+     * issued.
+     */
+    sellerBillingSnapshot: jsonb('seller_billing_snapshot'),
+    sellerShipFromSnapshot: jsonb('seller_ship_from_snapshot'),
     placeOfSupply: text('place_of_supply'),
     buyerTaxId: text('buyer_tax_id'),
     buyerTaxIdType: text('buyer_tax_id_type'),
@@ -155,6 +163,10 @@ export const poPiAgreements = pgTable(
     // customers both holding that number is correct. NULLs are distinct, so the agreements
     // raised before numbering existed are unconstrained.
     unique('uq_po_pi_org_po_number').on(t.customerOrgId, t.poNumberKey),
+    // The same rule on the seller's side, and keyed by the VENDOR: a PI number is unique within
+    // the vendor issuing it, not within the customer receiving it, so two vendors both holding
+    // PI-2026-27-00001 is correct and expected.
+    unique('uq_po_pi_org_pi_number').on(t.vendorOrgId, t.piNumberKey),
     // The vendor's "POs sent to me" inbox.
     index('idx_po_pi_vendor').on(t.vendorOrgId),
     index('idx_po_pi_project').on(t.projectId),

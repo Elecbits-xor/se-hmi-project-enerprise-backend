@@ -21,7 +21,7 @@ import type {
   CheckoutResponse,
   PayInstallmentInput,
 } from './payment.schema.js';
-import { financialYear } from './payment.util.js';
+import { financialYear } from '../../shared/helpers/document-series.js';
 import type { PaymentProvider } from './providers/index.js';
 
 /**

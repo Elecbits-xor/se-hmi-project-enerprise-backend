@@ -28,14 +28,15 @@ import type {
   StorageLocationStatus,
   UomStatus,
 } from '../../shared/constants/constants.js';
-import { allocateOrgCode, orgCodeKey } from '../facilities/org-code.repository.js';
+import { allocateOrgCode, orgCodeKey } from '../org-codes/org-code.repository.js';
 
 /**
  * Container data access — the only place a container query is built.
  *
- * `allocateOrgCode` is reused from the facilities module rather than reimplemented: a carrier's
- * code comes out of the SAME per-org series machinery the grid levels use (`org_code_sequences`),
- * and it takes the transaction so a rollback releases the number instead of leaving a gap.
+ * `allocateOrgCode` is reused from `org-codes` rather than reimplemented: a carrier's code comes
+ * out of the SAME per-org series machinery the grid levels and the commercial documents use
+ * (`org_code_sequences`), and it takes the transaction so a rollback releases the number instead
+ * of leaving a gap.
  */
 
 /**

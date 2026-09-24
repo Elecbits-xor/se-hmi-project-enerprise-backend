@@ -33,7 +33,7 @@ import type {
   StorageLocationStatus,
   WarehouseStatus,
 } from '../../shared/constants/constants.js';
-import { allocateOrgCode, orgCodeKey } from './org-code.repository.js';
+import { allocateOrgCode, orgCodeKey } from '../org-codes/org-code.repository.js';
 
 /**
  * Storage-grid data access: zones, aisles, racks, shelves and bins.

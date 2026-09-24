@@ -247,7 +247,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'through `picked_up → in_transit → out_for_delivery` without its lifecycle changing at ' +
       'all.\n\n' +
       '`items` carry what ACTUALLY shipped — `shippedMpn`, `manufacturer`, `dateCode`, ' +
-      '`lotNumber` — which can differ from what was ordered when an approved alternate is sent. ' +
+      '`lotNumber` and `manufacturerLotNumber` — which can differ from what was ordered when an ' +
+      'approved alternate is sent. ' +
       'The inspection quantities (`receivedQty` / `acceptedQty` / `rejectedQty`) are **null until ' +
       'you receive it**, and null is meaningful: it is "not yet inspected", not "nothing ' +
       'accepted".\n\n' +
@@ -294,9 +295,17 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'offending line** in `details.lines` as `{ orderItemId, requested, remaining }` — all of ' +
       'them, so a twenty-line consignment is corrected in one pass.\n\n' +
       '`items` carries what ACTUALLY ships — `shippedMpn`, `manufacturer`, `dateCode`, ' +
-      '`lotNumber` — which may differ from what was ordered when an approved alternate is sent. ' +
-      'All optional: only component sourcing has an MPN at all. `dateCode` is free text (YYWW is ' +
-      'the common case, not the only one), bounded at 16 characters.\n\n' +
+      '`lotNumber` and `manufacturerLotNumber` — which may differ from what was ordered when an ' +
+      'approved alternate is sent. All optional: only component sourcing has an MPN at all. ' +
+      '`dateCode` is free text (YYWW is the common case, not the only one), bounded at 16 ' +
+      'characters.\n\n' +
+      '**Two lots, and they are different facts.** `lotNumber` is the VENDOR’s own reference for ' +
+      'what they picked; `manufacturerLotNumber` is what is printed on the reel by whoever made ' +
+      'the part, and it is the one a recall names. Both are read off the same label at the same ' +
+      'moment, which is why they are captured here beside the date code rather than at the ' +
+      'buyer’s gate. All three are stamped onto the receipt line when the consignment is ' +
+      'dispatched, so the gate sees what the vendor declared; what the gate itself reads off the ' +
+      'reel is recorded on the GRN, and the two stay comparable.\n\n' +
       '**Addresses.** `shipTo` is **required** and is never defaulted server-side: prefill it ' +
       'from the order detail’s `defaultShipTo` and send back what the vendor confirmed, or a ' +
       'different address to deliver this consignment elsewhere, which large buyers routinely do. ' +

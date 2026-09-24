@@ -261,6 +261,7 @@ export const toShipmentItem = (row: ShipmentItemDetailRow): ShipmentItem => ({
   manufacturer: row.manufacturer,
   dateCode: row.dateCode,
   lotNumber: row.lotNumber,
+  manufacturerLotNumber: row.manufacturerLotNumber,
   countryOfOrigin: row.countryOfOrigin,
   packaging: row.packaging,
   // Left null rather than zeroed: "not yet inspected" is not "nothing accepted" (C7).
@@ -367,6 +368,7 @@ export const toShipmentDetail = (parts: {
         }
       : null,
     challanNumber: header.challanNumber,
+    vehicleNumber: header.vehicleNumber,
     challanDate: header.challanDate?.toISOString() ?? null,
     packages: toPackages(header.packages),
     readyAt: header.readyAt?.toISOString() ?? null,

@@ -256,6 +256,7 @@ export const createOrdersService = (deps: {
         manufacturer: item.manufacturer ?? null,
         dateCode: item.dateCode ?? null,
         lotNumber: item.lotNumber ?? null,
+        manufacturerLotNumber: item.manufacturerLotNumber ?? null,
         countryOfOrigin: item.countryOfOrigin ?? null,
         packaging: item.packaging ?? null,
       })),
@@ -328,6 +329,7 @@ export const createOrdersService = (deps: {
         manufacturer: item.manufacturer ?? null,
         dateCode: item.dateCode ?? null,
         lotNumber: item.lotNumber ?? null,
+        manufacturerLotNumber: item.manufacturerLotNumber ?? null,
         countryOfOrigin: item.countryOfOrigin ?? null,
         packaging: item.packaging ?? null,
       })),
@@ -395,6 +397,8 @@ export const createOrdersService = (deps: {
       challanNumber:
         input.action === 'dispatch' ? (input.challanNumber ?? null) : undefined,
       challanDate: input.action === 'dispatch' ? (input.challanDate ?? null) : undefined,
+      vehicleNumber:
+        input.action === 'dispatch' ? (input.vehicleNumber ?? null) : undefined,
       expectedDeliveryAt:
         input.action === 'dispatch' ? (input.expectedDeliveryAt ?? null) : undefined,
       receivedByName:

@@ -3,19 +3,11 @@ import type { AddressSnapshot } from './orders.schema.js';
 /**
  * Small helpers for the goods plane.
  *
- * `financialYear` is duplicated from `payments/payment.util.ts` rather than imported. It is five
- * lines of date arithmetic, and importing it would make the goods plane depend on the money
- * plane's util module for the first time — a dependency that buys nothing and would have to be
- * unpicked the moment either side moves. The two must agree on the series format (`2026-27`), and
- * that agreement is what the comment on each is for.
+ * `financialYear` used to live here, duplicated, so the goods plane would not have to depend on
+ * the money plane's util module to stamp a shipment number. It now lives in
+ * `shared/helpers/document-series.ts`, which answers that objection without three copies of the
+ * same date arithmetic drifting apart.
  */
-
-/** India financial year for a date, e.g. Aug 2026 -> "2026-27" (FY starts in April). */
-export const financialYear = (d: Date): string => {
-  const y = d.getUTCFullYear();
-  const start = d.getUTCMonth() >= 3 ? y : y - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
-};
 
 /**
  * Convert an inbound address into the shape actually stored in `ship_to_snapshot` /

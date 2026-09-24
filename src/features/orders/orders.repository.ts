@@ -193,6 +193,7 @@ export type ShipmentDetailRow = {
   eWayBillNumber: string | null;
   eWayBillValidUntil: Date | null;
   challanNumber: string | null;
+  vehicleNumber: string | null;
   challanDate: Date | null;
   packages: unknown;
   readyAt: Date | null;
@@ -217,6 +218,7 @@ export type ShipmentItemDetailRow = {
   manufacturer: string | null;
   dateCode: string | null;
   lotNumber: string | null;
+  manufacturerLotNumber: string | null;
   countryOfOrigin: string | null;
   packaging: string | null;
   receivedQty: number | null;
@@ -702,6 +704,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         eWayBillNumber: shipments.eWayBillNumber,
         eWayBillValidUntil: shipments.eWayBillValidUntil,
         challanNumber: shipments.challanNumber,
+        vehicleNumber: shipments.vehicleNumber,
         challanDate: shipments.challanDate,
         packages: shipments.packages,
         readyAt: shipments.readyAt,
@@ -753,6 +756,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         manufacturer: shipmentItems.manufacturer,
         dateCode: shipmentItems.dateCode,
         lotNumber: shipmentItems.lotNumber,
+        manufacturerLotNumber: shipmentItems.manufacturerLotNumber,
         countryOfOrigin: shipmentItems.countryOfOrigin,
         packaging: shipmentItems.packaging,
         receivedQty: shipmentItems.receivedQty,
