@@ -109,7 +109,15 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
  *  and assembly return rows — `{ unitType, label, quantity, unitCost, amortization }`, where
  *  `quantity × unitCost` is the line's amount and the rows sum to `subtotalAmount` (GST is the gap
  *  to `totalAmount`, never a row). Fabrication returns its keyed cost object as stored; the client
- *  handles both shapes. */
+ *  handles both shapes.
+ *
+ *  A COMPONENT SOURCING row carries four more fields, because a basket of parts is the one kind
+ *  whose breakdown a buyer checks for more than money: `packaging` (the OFFER's — the same part
+ *  ships on a reel from one source and cut tape from another), and `lifecycleStatus`,
+ *  `rohsStatus`, `reachStatus` and `msl` (the PART's, from the catalogue, so null for a line that
+ *  never resolved). `msl` is the moisture level's display name, e.g. `MSL 3` — what decides
+ *  whether the part has to be baked before the bag is opened, which a buyer wants to know before
+ *  signing, not after. */
 export const acceptedQuoteViewSchema = z
   .object({
     // The single offer behind this quote — NULL when the quote is not one offer. Fabrication

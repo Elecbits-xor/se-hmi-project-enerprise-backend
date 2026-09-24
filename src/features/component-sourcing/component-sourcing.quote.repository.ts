@@ -6,6 +6,7 @@ import {
   bomQuoteOffers,
   bomQuoteOrgSelections,
   components,
+  globalMslLevels,
   organizations,
 } from '../../db/schema/index.js';
 import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
@@ -167,6 +168,7 @@ export const createQuoteRepository = (db: DbClient) => ({
       lifecycleStatus: string | null;
       rohsStatus: string | null;
       reachStatus: string | null;
+      msl: string | null;
     }[]
   > => {
     const rows = await db.orm
@@ -184,6 +186,11 @@ export const createQuoteRepository = (db: DbClient) => ({
         lifecycleStatus: components.lifecycleStatus,
         rohsStatus: components.rohsStatus,
         reachStatus: components.reachStatus,
+        // The moisture level's display NAME ('MSL 3'), by the same route as the statuses above:
+        // it is the part's property, from the catalogue, so it is null for a line nothing
+        // resolved. LEFT-joined for the same reason `components` itself is — an unclassified
+        // part must still appear on the PO with its price.
+        msl: globalMslLevels.name,
       })
       .from(bomLineItems)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
@@ -202,6 +209,9 @@ export const createQuoteRepository = (db: DbClient) => ({
           sql`coalesce(${bomQuoteOffers.componentId}, ${bomLineItems.componentId})`,
         ),
       )
+      // Chained off the LEFT join above, so a line with no catalogue part — or a part with no
+      // classified level — still comes back with its price and a null `msl`.
+      .leftJoin(globalMslLevels, eq(globalMslLevels.id, components.mslLevelId))
       .where(
         and(
           eq(bomLineItems.projectId, projectId),
@@ -220,6 +230,7 @@ export const createQuoteRepository = (db: DbClient) => ({
       lifecycleStatus: r.lifecycleStatus,
       rohsStatus: r.rohsStatus,
       reachStatus: r.reachStatus,
+      msl: r.msl,
     }));
   },
 
