@@ -57,6 +57,9 @@ interface DkProduct {
   Classifications?: {
     ReachStatus?: string;
     RohsStatus?: string;
+    // '1  (Unlimited)', '3  (168 Hours)', '5A  (24 Hours)', 'Not Applicable' — the level and its
+    // floor life in one string. Only the level is kept; the floor life lives on the level's row.
+    MoistureSensitivityLevel?: string;
     ExportControlClassNumber?: string;
     HtsusCode?: string;
   };
@@ -150,6 +153,7 @@ const mapComponent = (product: DkProduct): NormalizedComponent => ({
   productUrl: product.ProductUrl || undefined,
   rohsStatus: product.Classifications?.RohsStatus || undefined,
   reachStatus: product.Classifications?.ReachStatus || undefined,
+  mslRaw: product.Classifications?.MoistureSensitivityLevel || undefined,
   eccn: product.Classifications?.ExportControlClassNumber || undefined,
   htsusCode: product.Classifications?.HtsusCode || undefined,
 });

@@ -45,6 +45,12 @@ export interface NormalizedComponent {
   productUrl?: string;
   rohsStatus?: string;
   reachStatus?: string;
+  /**
+   * The supplier's own moisture-sensitivity wording, verbatim — `5A  (24 Hours)`. Kept as text
+   * here rather than resolved to a level, because a provider mapper has no database: the
+   * enrichment service turns it into a `global_msl_levels` row, and stores both.
+   */
+  mslRaw?: string;
   eccn?: string;
   htsusCode?: string;
 }

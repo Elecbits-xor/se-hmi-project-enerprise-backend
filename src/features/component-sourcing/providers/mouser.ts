@@ -76,6 +76,10 @@ const mapComponent = (part: MouserPart): NormalizedComponent => ({
   imageUrl: part.ImagePath || undefined,
   productUrl: part.ProductDetailUrl || undefined,
   rohsStatus: part.ROHSStatus || undefined,
+  // No `mslRaw`: Mouser's payload carries RoHS, REACH, lifecycle and trade compliance, and no
+  // moisture field at all — not one response in the cache contains one. A part sourced only from
+  // Mouser therefore has no level until somebody at the gate reads it off the label.
+
   eccn: compliance(part, 'ECCN'),
   htsusCode: compliance(part, 'USHTS'),
 });

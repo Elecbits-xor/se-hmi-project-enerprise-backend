@@ -11,6 +11,7 @@ import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
 import { platformCatalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
+import { platformMslRoutes } from '../../features/msl/index.js';
 import { platformPackagingRoutes } from '../../features/packaging/index.js';
 import { platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
@@ -81,5 +82,8 @@ platformRoutes.use('/submissions', platformSubmissionsRoutes);
 platformRoutes.use('/uoms', platformUomRoutes);
 // The forms material arrives in — a second list, the same shape as the units above.
 platformRoutes.use('/packagings', platformPackagingRoutes);
+// The moisture sensitivity levels. A transcription of J-STD-020, so it is written rarely — but it
+// is written here, like the other two.
+platformRoutes.use('/msl-levels', platformMslRoutes);
 // One queue for both: `kind` on each row says which list a decision writes to.
 platformRoutes.use('/catalogue-requests', platformCatalogueRequestRoutes);

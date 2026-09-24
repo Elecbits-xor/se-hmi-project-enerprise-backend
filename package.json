@@ -21,6 +21,8 @@
     "db:seed-hsn": "tsx src/scripts/seed-hsn.ts",
     "db:seed-units": "tsx src/scripts/seed-units.ts",
     "db:seed-packagings": "tsx src/scripts/seed-packagings.ts",
+    "db:seed-msl-levels": "tsx src/scripts/seed-msl-levels.ts",
+    "db:backfill-component-msl": "tsx src/scripts/backfill-component-msl.ts",
     "db:seed-permissions": "tsx src/scripts/seed-permissions.ts",
     "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",
     "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",

@@ -31,6 +31,8 @@ export const UNGATED_ROUTERS = [
   /^uom\/uom\.neutral\.routes\.ts$/,
   // The packaging list is read by any signed-in user — one list for every org, no permission key.
   /^packaging\/packaging\.neutral\.routes\.ts$/,
+  // The MSL levels are a published standard — reading them needs a signed-in user, nothing more.
+  /^msl\/msl\.neutral\.routes\.ts$/,
   // Asking for a catalogue entry needs membership in the org and nothing more — see the file.
   /^catalogue-requests\/catalogue-request\.neutral\.routes\.ts$/,
   /^payments\/payment\.webhook\.routes\.ts$/,

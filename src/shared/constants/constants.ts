@@ -1133,6 +1133,31 @@ export type CatalogueRequestStatus = (typeof CATALOGUE_REQUEST_STATUSES)[number]
 export const CATALOGUE_REQUEST_REASON_MAX_LENGTH = 500;
 
 /**
+ * --- Moisture sensitivity levels (the `global_msl_levels` list) ---
+ *
+ * How long a part may sit on the factory floor once its dry bag is opened, before it has to be
+ * baked. The set is not ours: J-STD-020 classifies a part, J-STD-033 gives the floor life, and
+ * both are published standards — so this is a reference list, seeded with what the standard says,
+ * not a vocabulary each company invents.
+ *
+ * It is a LIST rather than loose text on `components` because something has to read it: IQC has to
+ * answer "bake before use, and for how long" from the level alone, and `MSL3`, `msl 3` and
+ * `3 (168 Hours)` are three spellings of one answer.
+ */
+export const MSL_LEVEL_STATUSES = ['active', 'disabled'] as const;
+export type MslLevelStatus = (typeof MSL_LEVEL_STATUSES)[number];
+
+/** Derived from the name, which already carries the prefix: 'MSL 5A' becomes `msl-5a`. */
+export const MSL_CODE_SLUG_MAX_LENGTH = 32;
+
+/** Bounds shared by the request schemas and the table's CHECK constraints. */
+export const MSL_NAME_MAX_LENGTH = 40;
+export const MSL_FLOOR_LIFE_MAX_LENGTH = 120;
+export const MSL_DESCRIPTION_MAX_LENGTH = 500;
+/** What a supplier sent, kept verbatim beside the level we resolved it to. */
+export const MSL_RAW_MAX_LENGTH = 100;
+
+/**
  * --- Packaging (the `packagings` table) ---
  *
  * What a quantity ARRIVES in, kept apart from the units it is counted in. A unit is a fixed

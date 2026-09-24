@@ -1,6 +1,6 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { components, supplierOffers } from '../../db/schema/index.js';
+import { components, globalMslLevels, supplierOffers } from '../../db/schema/index.js';
 
 /**
  * Catalog data access — the global `components` row and its `supplier_offers`
@@ -40,6 +40,20 @@ export const createCatalogRepository = (db: DbClient) => ({
       ),
 
   /**
+   * The id of a moisture sensitivity level, by code — what the enrichment service resolves a
+   * supplier's wording to before writing a component. Undefined when no such level exists, which
+   * the caller logs rather than creating one.
+   */
+  findMslLevelIdByCode: async (code: string): Promise<string | undefined> => {
+    const rows = await db.orm
+      .select({ id: globalMslLevels.id })
+      .from(globalMslLevels)
+      .where(eq(globalMslLevels.code, code))
+      .limit(1);
+    return rows[0]?.id;
+  },
+
+  /**
    * Upsert the catalog row keyed on mpn_key. On re-enrichment we overwrite the
    * descriptive fields with the owning provider's latest data; identity (mpn_key)
    * is the conflict target and never changes. Returns the row (for its id).
@@ -64,6 +78,14 @@ export const createCatalogRepository = (db: DbClient) => ({
           productUrl: values.productUrl,
           rohsStatus: values.rohsStatus,
           reachStatus: values.reachStatus,
+          /**
+           * Moisture is the one pair that is NOT plainly overwritten. A later run that brings no
+           * MSL — a provider that never sends one, a payload missing the field — must leave what
+           * we already resolved alone, or a part classified MSL 3 would quietly become unknown
+           * and nobody would be told to bake it.
+           */
+          mslRaw: sql`coalesce(excluded.msl_raw, ${components.mslRaw})`,
+          mslLevelId: sql`coalesce(excluded.msl_level_id, ${components.mslLevelId})`,
           eccn: values.eccn,
           htsusCode: values.htsusCode,
           hsnCode: values.hsnCode,

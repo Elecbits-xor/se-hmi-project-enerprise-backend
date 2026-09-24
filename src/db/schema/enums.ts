@@ -55,6 +55,7 @@ import {
   PACKAGING_STATUSES,
   CATALOGUE_KINDS,
   CATALOGUE_REQUEST_STATUSES,
+  MSL_LEVEL_STATUSES,
   UOM_CATEGORIES,
   UOM_STATUSES,
   WAREHOUSE_STATUSES,
@@ -242,6 +243,11 @@ export const catalogueRequestStatus = pgEnum(
   'catalogue_request_status',
   CATALOGUE_REQUEST_STATUSES,
 );
+
+// --- Moisture sensitivity (the platform-wide MSL list) ---
+// Retirement, not deletion: a component resolved to a level years ago, and that has to keep
+// reading. A level is withdrawn by disabling it, which only stops NEW references.
+export const mslLevelStatus = pgEnum('msl_level_status', MSL_LEVEL_STATUSES);
 
 // --- Packaging (the platform-wide packaging list) ---
 // Retirement, not deletion — the same rule as a unit.
