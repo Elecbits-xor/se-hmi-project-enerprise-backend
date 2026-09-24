@@ -94,8 +94,25 @@ export const poPiAgreements = pgTable(
     //     (the seller side). A PO is a formal document, so the parties are captured at issue time
     //     rather than read live; checkout inherits these (each downstream stage re-freezes). ---
     // BUYER (customer) — snapshotted at PO-issue from the customer's chosen billing/shipping.
-    billingSnapshot: jsonb('billing_snapshot'), // frozen billing profile
-    shippingSnapshot: jsonb('shipping_snapshot'), // frozen shipping address (null if none chosen)
+    billingSnapshot: jsonb('billing_snapshot'), // frozen BUYER billing profile
+    shippingSnapshot: jsonb('shipping_snapshot'), // frozen SHIP-TO address, chosen by the buyer
+
+    /**
+     * The seller's half of the document, frozen at PI-issue exactly as the buyer's half is frozen
+     * at PO-issue: the vendor's billing profile as it read that day, and the address the goods
+     * are to leave from.
+     *
+     * Until these existed the PI had only the seller's TAX ID (`seller_tax_id` below) — the
+     * vendor chose a billing profile and everything on it except the number was thrown away, so
+     * a PI could not print who the seller was or where the goods were shipping from. A document
+     * between two companies that names only one of them is not a document.
+     *
+     * Frozen rather than joined for the same reason the buyer's side is: the vendor may edit or
+     * delete that profile tomorrow, and the PI has to keep saying what it said when it was
+     * issued.
+     */
+    sellerBillingSnapshot: jsonb('seller_billing_snapshot'),
+    sellerShipFromSnapshot: jsonb('seller_ship_from_snapshot'),
     placeOfSupply: text('place_of_supply'),
     buyerTaxId: text('buyer_tax_id'),
     buyerTaxIdType: text('buyer_tax_id_type'),

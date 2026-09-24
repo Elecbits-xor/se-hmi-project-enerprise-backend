@@ -53,7 +53,15 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       'the same commitment revised, and a new one would strand the reference already quoted to ' +
       'the vendor.\n\n' +
       'Agreements numbered before the series was unified still read `PO/2026-27/0023`; both ' +
-      'shapes are valid values of `poNumber` until those are reissued.',
+      'shapes are valid values of `poNumber` until those are reissued.\n\n' +
+      'Both the billing profile and the address must be **complete enough to print**: legal name, ' +
+      'tax id, line 1, city, state, state code and postal code on the profile; line 1, city, ' +
+      'state, state code and postal code on the address. A missing field is a **422** whose ' +
+      '`details.missing` lists each one as `{ field, label }`, so a client can point at its own ' +
+      'form rather than saying "incomplete". The check runs at ISSUE, not when the profile is ' +
+      'saved — an address kept for a courier does not need a GSTIN until it is about to be ' +
+      'printed on a tax document. Agreements issued before this rule existed are not ' +
+      'revisited.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePoSchema) },
     responses: {
@@ -61,9 +69,14 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Invalid id, or unsupported project kind'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner of the organization'),
-      404: errorResponse('Project not found'),
+      404: errorResponse(
+        'Project not found, PO_PI_BILLING_PROFILE_NOT_FOUND, or PO_PI_SHIPPING_ADDRESS_NOT_FOUND',
+      ),
       409: errorResponse(
         'No accepted quote, a PO/PI is already active, or QUOTE_CURRENCY_MIXED — the vendor quoted in more than one currency',
+      ),
+      422: errorResponse(
+        'PO_PI_BILLING_PROFILE_INCOMPLETE or PO_PI_SHIPPING_ADDRESS_INCOMPLETE — details.missing names each field',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -193,7 +206,21 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       'Issuing the PI allocates `piNumber` from the **vendor’s own series** — `PI-2026-27-00007`, ' +
       'restarting each financial year, and unrelated to the PO number, which belongs to the ' +
       'buyer. Re-issuing **keeps the number**, for the same reason a re-issued PO does. It stays ' +
-      'null on agreements whose PI was issued before numbering existed.',
+      'null on agreements whose PI was issued before numbering existed.\n\n' +
+      'The vendor also names **`shipFromAddressId`** — one of its own `shipping` or `registered` ' +
+      'addresses, never a `facility`, which records where a building stands rather than where a ' +
+      'consignment departs from. The whole billing profile and the ship-from address are frozen ' +
+      'onto the agreement as `sellerBillingSnapshot` / `sellerShipFromSnapshot`, the mirror of ' +
+      'the buyer side frozen at PO-issue. Both are re-frozen on a re-issue, unlike `piNumber`: a ' +
+      'vendor who corrected their address between a rejected PI and this one meant it to show.\n\n' +
+      'Both the billing profile and the address must be **complete enough to print**: legal name, ' +
+      'tax id, line 1, city, state, state code and postal code on the profile; line 1, city, ' +
+      'state, state code and postal code on the address. A missing field is a **422** whose ' +
+      '`details.missing` lists each one as `{ field, label }`, so a client can point at its own ' +
+      'form rather than saying "incomplete". The check runs at ISSUE, not when the profile is ' +
+      'saved — an address kept for a courier does not need a GSTIN until it is about to be ' +
+      'printed on a tax document. Agreements issued before this rule existed are not ' +
+      'revisited.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePiSchema) },
     responses: {
@@ -201,10 +228,15 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Invalid project id'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner / project no longer shared'),
-      404: errorResponse('No PO for this project'),
+      404: errorResponse(
+        'No PO for this project, PO_PI_BILLING_PROFILE_NOT_FOUND, or PO_PI_SHIP_FROM_ADDRESS_NOT_FOUND',
+      ),
       409: errorResponse(
         'Stale — the PO is not accepted; or, on a box build, the vendor has not approved every ' +
           'requirement section (REQUIREMENTS_NOT_APPROVED)',
+      ),
+      422: errorResponse(
+        'PO_PI_BILLING_PROFILE_INCOMPLETE or PO_PI_SHIP_FROM_ADDRESS_INCOMPLETE — details.missing names each field',
       ),
       default: errorResponse('Unexpected error'),
     },

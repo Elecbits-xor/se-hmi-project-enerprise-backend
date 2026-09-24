@@ -32,11 +32,25 @@ export const issuePoSchema = z
   .openapi('IssuePo');
 export type IssuePoInput = z.infer<typeof issuePoSchema>;
 
-/** Issue a PI (vendor): the seller selects which of its billing profiles the PI is issued under —
- *  validated to belong to the vendor org, and its tax id frozen onto the agreement as the seller
- *  identity. */
+/**
+ * Issue a PI (vendor) — the mirror of `issuePoSchema` above, and deliberately so.
+ *
+ * The seller names which of its billing profiles the PI is issued under AND which address the
+ * goods leave from; both are validated to belong to the vendor org, checked for completeness, and
+ * frozen onto the agreement.
+ *
+ * `shipFromAddressId` is REQUIRED, which is a change: the PI used to take a billing profile, read
+ * its tax id and discard everything else, so the document could not say who the seller was or
+ * where the consignment originated. A PI is a tax-side document with two parties on it, and this
+ * is the half that was missing.
+ */
 export const issuePiSchema = z
-  .object({ billingProfileId: z.string().uuid() })
+  .object({
+    billingProfileId: z.string().uuid(),
+    // A `shipping` or `registered` address of the vendor's. Not a `facility` — see
+    // `findShipFromAddress` for why a building's address is not a dispatch origin.
+    shipFromAddressId: z.string().uuid(),
+  })
   .strict()
   .openapi('IssuePi');
 export type IssuePiInput = z.infer<typeof issuePiSchema>;
@@ -147,6 +161,11 @@ export const poPiAgreementSchema = z
     // `shippingSnapshot` are the frozen buyer billing profile + shipping address.
     billingSnapshot: z.unknown().nullable(),
     shippingSnapshot: z.unknown().nullable(),
+    // And the SELLER's half, frozen at PI-issue: the vendor's billing profile as it read that
+    // day, and the address the goods leave from. Null until the PI is issued, and on every
+    // agreement whose PI was issued before the PI carried a seller side at all.
+    sellerBillingSnapshot: z.unknown().nullable(),
+    sellerShipFromSnapshot: z.unknown().nullable(),
     placeOfSupply: z.string().nullable(),
     buyerTaxId: z.string().nullable(),
     buyerTaxIdType: z.string().nullable(),

@@ -359,9 +359,11 @@ export const createPoPiRepository = (db: DbClient) => ({
             piRejectionNote: null,
             poDocumentKey: null,
             piDocumentKey: null,
-            // Seller snapshot is re-set at the next PI-issue.
+            // Seller side is re-set at the next PI-issue.
             sellerTaxId: null,
             sellerTaxIdType: null,
+            sellerBillingSnapshot: null,
+            sellerShipFromSnapshot: null,
             updatedAt: now,
           },
         })
@@ -415,6 +417,8 @@ export const createPoPiRepository = (db: DbClient) => ({
     membershipId: string;
     sellerTaxId: string | null;
     sellerTaxIdType: string | null;
+    sellerBillingSnapshot: Record<string, unknown>;
+    sellerShipFromSnapshot: Record<string, unknown>;
   }): Promise<PoPiAgreementRow | undefined> =>
     db.transaction(async (tx) => {
       const now = new Date();
@@ -459,6 +463,10 @@ export const createPoPiRepository = (db: DbClient) => ({
           piNumberKey: numberKey(piNumber),
           sellerTaxId: input.sellerTaxId,
           sellerTaxIdType: input.sellerTaxIdType,
+          // Re-frozen on every issue, unlike the number above: a vendor who corrected their
+          // address between a rejected PI and this one meant the correction to appear.
+          sellerBillingSnapshot: input.sellerBillingSnapshot,
+          sellerShipFromSnapshot: input.sellerShipFromSnapshot,
           updatedAt: now,
         })
         .where(
