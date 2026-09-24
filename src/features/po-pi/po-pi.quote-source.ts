@@ -160,6 +160,10 @@ const RESOLVER_FACTORIES: {
           lifecycleStatus: l.lifecycleStatus,
           rohsStatus: l.rohsStatus,
           reachStatus: l.reachStatus,
+          // And how it has to be HANDLED once it arrives. A buyer signing for a moisture-sensitive
+          // part needs to know before the bag is opened, not after — the floor life starts when it
+          // is, and the level decides whether it has to be baked first.
+          msl: l.msl,
         }));
 
         return {
