@@ -855,6 +855,20 @@
       "when": 1790228942627,
       "tag": "0120_drop-components-msl-text",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1790232882167,
+      "tag": "0121_add-vendor-verification-stage",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1790232904393,
+      "tag": "0122_backfill-vendor-verification-stage",
+      "breakpoints": true
     }
   ]
 }

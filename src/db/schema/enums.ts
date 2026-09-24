@@ -58,6 +58,7 @@ import {
   MSL_LEVEL_STATUSES,
   UOM_CATEGORIES,
   UOM_STATUSES,
+  VENDOR_VERIFICATION_STAGES,
   WAREHOUSE_STATUSES,
 } from '../../shared/constants/constants.js';
 
@@ -88,6 +89,12 @@ export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);
 export const boxBuildLineKind = pgEnum('box_build_line_kind', BOX_BUILD_LINE_KINDS);
 // Roll-up state of a fab quote run. A real enum (unlike the fab option sets, which are
 // Zod-only): this is a state machine the code branches on, not a product-managed list.
+
+// A state machine the review queue filters and the vendor gate branches on — a real enum.
+export const vendorVerificationStage = pgEnum(
+  'vendor_verification_stage',
+  VENDOR_VERIFICATION_STAGES,
+);
 
 // --- Payments & commerce ---
 export const paymentProvider = pgEnum('payment_provider', PAYMENT_PROVIDERS);

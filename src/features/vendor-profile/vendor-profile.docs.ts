@@ -4,8 +4,12 @@ import { VENDOR_SERVICE_CATEGORIES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   createVendorProfileSchema,
+  listVendorProfilesQuerySchema,
+  platformVendorProfileSchema,
+  rejectVendorProfileSchema,
   updateVendorProfileSchema,
   vendorProfileSchema,
+  vendorReviewListSchema,
 } from './vendor-profile.schema.js';
 
 const orgParam = z.object({ orgId: z.string().uuid() });
@@ -109,7 +113,10 @@ export const registerVendorProfileDocs = (registry: OpenAPIRegistry): void => {
       'object, and `{}` clears them all; omit it to leave the offerings alone. A category ' +
       'that returns after being removed keeps its original row and id.\n\n' +
       'Identity and verification fields are never accepted here: the profile is found by ' +
-      "the caller's own org, and `vendorVerified` is platform-driven.",
+      "the caller's own org, and `vendorVerified` is platform-driven.\n\n" +
+      'Every save is a resubmission: `verificationStage` goes back to `submitted` and ' +
+      '`vendorVerified` to `false` until the platform reviews it again — whether the profile ' +
+      'was `rejected` (the vendor fixing what `platformRemark` asked for) or `verified`.',
     security: [{ bearerAuth: [] }],
     request: { params: orgParam, body: jsonBody(updateVendorProfileSchema) },
     responses: {
@@ -118,6 +125,107 @@ export const registerVendorProfileDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not an owner of this organization'),
       404: errorResponse('Vendor profile not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // --- Platform review -------------------------------------------------------------------
+
+  const PLATFORM_BASE = '/platform/organizations/{orgId}/vendor-profile';
+
+  registry.registerPath({
+    method: 'get',
+    path: '/platform/vendor-profiles',
+    tags: ['Platform Vendor Review'],
+    summary: 'The vendor KYC review queue — platform',
+    description:
+      'Every vendor organization (one holding a vendor-portal membership) with where its ' +
+      'profile stands: `not_submitted` (no profile yet — the default), `submitted` (pending ' +
+      'review), `verified` or `rejected`. Filter with `stage`; omit it for every vendor org. ' +
+      'Pending rows sort first, then the most recently saved.\n\n' +
+      '`counts` holds the number of orgs in each stage plus `all`, for the filter tabs. They ' +
+      'honour `search` but ignore `stage`, so every tab can show its own total.',
+    security: [{ bearerAuth: [] }],
+    request: { query: listVendorProfilesQuerySchema },
+    responses: {
+      200: jsonResponse(
+        'A page of vendor orgs with per-stage counts',
+        vendorReviewListSchema,
+      ),
+      400: errorResponse('Invalid query parameters'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('No platform access'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: PLATFORM_BASE,
+    tags: ['Platform Vendor Review'],
+    summary: "Read a vendor org's full profile with its offerings — platform",
+    description:
+      'The same body the vendor reads from their own profile route, including the review ' +
+      'fields (`verificationStage`, `platformRemark`, `verifiedAt`, ' +
+      '`verifiedByMembershipId`). `404` with `VENDOR_PROFILE_NOT_FOUND` while the org has ' +
+      'not submitted a profile.\n\n' +
+      '`fileUrls` maps every stored `fileKey` the profile names (documents and service ' +
+      'certificates alike) to a presigned download URL valid for a few minutes. Keys outside ' +
+      "the org's own uploads are left out.",
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam },
+    responses: {
+      200: jsonResponse('The vendor profile', platformVendorProfileSchema),
+      400: errorResponse('Invalid organization id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('No platform access'),
+      404: errorResponse('Organization or vendor profile not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: `${PLATFORM_BASE}/verify`,
+    tags: ['Platform Vendor Review'],
+    summary: 'Verify a submitted vendor profile — platform',
+    description:
+      'Moves a `submitted` profile to `verified`: sets `vendorVerified`, stamps `verifiedAt` ' +
+      "and records the caller's platform membership as `verifiedByMembershipId`, and clears " +
+      '`platformRemark`. No body. Any other stage is a `409` `VENDOR_PROFILE_NOT_PENDING` — ' +
+      'which is also what the second of two reviewers deciding at once receives.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam },
+    responses: {
+      200: jsonResponse('The verified profile', vendorProfileSchema),
+      400: errorResponse('Invalid organization id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('No platform access'),
+      404: errorResponse('Organization or vendor profile not found'),
+      409: errorResponse('The profile is not waiting for review'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: `${PLATFORM_BASE}/reject`,
+    tags: ['Platform Vendor Review'],
+    summary: 'Reject a submitted vendor profile with a remark — platform',
+    description:
+      'Moves a `submitted` profile to `rejected` and stores `remark` as `platformRemark`, ' +
+      'which the vendor is shown so they know what to fix. `vendorVerified` is `false` and ' +
+      'the verified-at/by fields are cleared. When the vendor saves their profile again it ' +
+      'returns to `submitted`. Any other stage is a `409` `VENDOR_PROFILE_NOT_PENDING`.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam, body: jsonBody(rejectVendorProfileSchema) },
+    responses: {
+      200: jsonResponse('The rejected profile', vendorProfileSchema),
+      400: errorResponse('Missing or empty remark, or invalid organization id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('No platform access'),
+      404: errorResponse('Organization or vendor profile not found'),
+      409: errorResponse('The profile is not waiting for review'),
       default: errorResponse('Unexpected error'),
     },
   });
