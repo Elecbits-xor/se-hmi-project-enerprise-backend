@@ -19,11 +19,11 @@ import { packagingStatus } from './enums.js';
 import { memberships } from './identity.js';
 
 /**
- * packagings — the ONE list of physical forms material arrives in: reel, tray, tube, bag, box,
- * strip. Platform-wide, like `uoms`, and written only by the platform.
+ * global_packagings — the ONE list of physical forms material arrives in: reel, tray, tube, bag, box,
+ * strip. Platform-wide, like `global_uoms`, and written only by the platform.
  *
  * **A packaging is not a unit, which is why this is a second table rather than a category inside
- * `uoms`.** A unit is a fixed amount — a kilogram is a kilogram wherever it is written — while a
+ * `global_uoms`.** A unit is a fixed amount — a kilogram is a kilogram wherever it is written — while a
  * box is a container whose contents vary: one holds 100 pieces, the next 50. A line that reads
  * "2 box" says nothing about how much arrived, so the quantity is counted in a UNIT and the
  * packaging travels beside it: `10000 pcs on 2 reels`, never `2 reel`.
@@ -41,8 +41,8 @@ import { memberships } from './identity.js';
  * Nothing is ever deleted. A receipt from last March names the form its goods arrived in, so
  * retirement is `status = 'disabled'`, which stops NEW references only.
  */
-export const packagings = pgTable(
-  'packagings',
+export const globalPackagings = pgTable(
+  'global_packagings',
   {
     id: uuid('id').primaryKey().defaultRandom(),
 
@@ -80,37 +80,37 @@ export const packagings = pgTable(
   (t) => [
     // One code names exactly one packaging. Generated already lower-case and slugged, and the
     // CHECK below keeps it that way, so the raw column IS the canonical form.
-    unique('uq_packagings_code').on(t.code),
+    unique('uq_global_packagings_code').on(t.code),
     /**
      * One display name, case-insensitively. A second 'Box' is not a new form, it is the first one
      * entered twice, and a picker offering both makes the choice a coin toss for whoever is filling
      * in the line.
      */
-    uniqueIndex('uq_packagings_name_lower').on(sql`lower(${t.name})`),
+    uniqueIndex('uq_global_packagings_name_lower').on(sql`lower(${t.name})`),
     // And one symbol, for the same reason: two rows both printing 'box' make "2 box" ambiguous.
     // Case-insensitive, unlike a UOM symbol — these are words, and 'Box' and 'box' are one word.
-    uniqueIndex('uq_packagings_symbol_lower').on(sql`lower(${t.symbol})`),
+    uniqueIndex('uq_global_packagings_symbol_lower').on(sql`lower(${t.symbol})`),
     /**
      * The generated code's shape, enforced in the database because it is the value other rows will
      * name: the `pkg-` prefix, then lower-case alphanumeric words separated by single hyphens.
      */
     check(
-      'packagings_code_chk',
+      'global_packagings_code_chk',
       sql`${t.code} ~ '^pkg-[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${t.code}) <= ${sql.raw(String(PACKAGING_CODE_PREFIX.length + PACKAGING_CODE_SLUG_MAX_LENGTH))}`,
     ),
     // Bounded and non-blank: a name is a dropdown entry, not a paragraph. Same constants the
     // request schemas validate against, so the database cannot reject what the boundary accepted.
     check(
-      'packagings_name_chk',
+      'global_packagings_name_chk',
       sql`char_length(${t.name}) BETWEEN 1 AND ${sql.raw(String(PACKAGING_NAME_MAX_LENGTH))} AND ${t.name} = btrim(${t.name})`,
     ),
     check(
-      'packagings_symbol_chk',
+      'global_packagings_symbol_chk',
       sql`char_length(${t.symbol}) BETWEEN 1 AND ${sql.raw(String(PACKAGING_SYMBOL_MAX_LENGTH))} AND ${t.symbol} = btrim(${t.symbol})`,
     ),
     // The picker: the live forms.
-    index('idx_packagings_status').on(t.status),
+    index('idx_global_packagings_status').on(t.status),
   ],
 );
 
-export type PackagingRow = typeof packagings.$inferSelect;
+export type PackagingRow = typeof globalPackagings.$inferSelect;

@@ -15,8 +15,8 @@ import {
 } from '../../shared/constants/constants.js';
 import { catalogueKind, catalogueRequestStatus, uomCategory } from './enums.js';
 import { memberships, organizations } from './identity.js';
-import { packagings } from './packaging.js';
-import { uoms } from './uom.js';
+import { globalPackagings } from './packaging.js';
+import { globalUoms } from './uom.js';
 
 /**
  * catalogue_requests — an organization asking the platform for something the platform-owned lists
@@ -81,8 +81,8 @@ export const catalogueRequests = pgTable(
      * ever deletes a row, and this must not become the exception that quietly erases the record of
      * what a request became.
      */
-    uomId: uuid('uom_id').references(() => uoms.id, { onDelete: 'restrict' }),
-    packagingId: uuid('packaging_id').references(() => packagings.id, {
+    uomId: uuid('uom_id').references(() => globalUoms.id, { onDelete: 'restrict' }),
+    packagingId: uuid('packaging_id').references(() => globalPackagings.id, {
       onDelete: 'restrict',
     }),
 

@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
-import { packagings } from '../../db/schema/index.js';
+import { globalPackagings } from '../../db/schema/index.js';
 import type { PackagingRow } from '../../db/schema/index.js';
 import type { PackagingStatus } from '../../shared/constants/constants.js';
 
 /**
- * Packaging data access — the only place this feature touches the `packagings` table. The list is
+ * Packaging data access — the only place this feature touches the `global_packagings` table. The list is
  * platform-wide, so nothing here is scoped by org: who may read and who may write is decided by
  * the route a call arrives through (neutral read, platform write), not by a filter.
  */
@@ -15,13 +15,13 @@ import type { PackagingStatus } from '../../shared/constants/constants.js';
  *  derives both from the name — while `status` is absent by TYPE, so nothing can be created
  *  already retired. */
 export type NewPackaging = Omit<
-  typeof packagings.$inferInsert,
+  typeof globalPackagings.$inferInsert,
   'id' | 'createdAt' | 'updatedAt' | 'status'
 >;
 
 /** The only fields an edit may touch. `code` is absent by type: it is the value other rows name. */
 export type PackagingEdit = Partial<
-  Pick<typeof packagings.$inferInsert, 'name' | 'symbol' | 'description' | 'status'>
+  Pick<typeof globalPackagings.$inferInsert, 'name' | 'symbol' | 'description' | 'status'>
 >;
 
 /** Which of the list's uniqueness rules a write collided on. */
@@ -38,11 +38,11 @@ export const packagingConflictOf = (err: unknown): PackagingConflict | undefined
   if (pgError?.code !== UNIQUE_VIOLATION) return undefined;
 
   switch (pgError.constraint) {
-    case 'uq_packagings_code':
+    case 'uq_global_packagings_code':
       return 'code';
-    case 'uq_packagings_name_lower':
+    case 'uq_global_packagings_name_lower':
       return 'name';
-    case 'uq_packagings_symbol_lower':
+    case 'uq_global_packagings_symbol_lower':
       return 'symbol';
     default:
       return undefined;
@@ -57,9 +57,9 @@ const likePattern = (term: string): string =>
  *  them. */
 const searchMatch = (term: string) =>
   or(
-    ilike(packagings.name, likePattern(term)),
-    ilike(packagings.code, likePattern(term)),
-    ilike(packagings.symbol, likePattern(term)),
+    ilike(globalPackagings.name, likePattern(term)),
+    ilike(globalPackagings.code, likePattern(term)),
+    ilike(globalPackagings.symbol, likePattern(term)),
   );
 
 export const createPackagingRepository = (db: DbClient) => ({
@@ -67,8 +67,8 @@ export const createPackagingRepository = (db: DbClient) => ({
   findByCode: async (code: string): Promise<PackagingRow | undefined> => {
     const rows = await db.orm
       .select()
-      .from(packagings)
-      .where(eq(packagings.code, code))
+      .from(globalPackagings)
+      .where(eq(globalPackagings.code, code))
       .limit(1);
     return rows[0];
   },
@@ -81,11 +81,11 @@ export const createPackagingRepository = (db: DbClient) => ({
   findClash: async (name: string, symbol: string): Promise<PackagingRow | undefined> => {
     const rows = await db.orm
       .select()
-      .from(packagings)
+      .from(globalPackagings)
       .where(
         or(
-          sql`lower(${packagings.name}) = lower(${name})`,
-          sql`lower(${packagings.symbol}) = lower(${symbol})`,
+          sql`lower(${globalPackagings.name}) = lower(${name})`,
+          sql`lower(${globalPackagings.symbol}) = lower(${symbol})`,
         ),
       )
       .limit(1);
@@ -103,23 +103,23 @@ export const createPackagingRepository = (db: DbClient) => ({
 
     const scope = and(
       opts.search ? searchMatch(opts.search) : undefined,
-      opts.status ? eq(packagings.status, opts.status) : undefined,
+      opts.status ? eq(globalPackagings.status, opts.status) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
       db.orm
         .select()
-        .from(packagings)
+        .from(globalPackagings)
         .where(scope)
         // The code is the unique tiebreaker: names are unique case-insensitively, but Postgres
         // collates 'Box' and 'box' by locale rules, and with offset paging a sort key two rows can
         // compare equal on will skip or repeat a row across pages.
-        .orderBy(dir(packagings.name), dir(packagings.code))
+        .orderBy(dir(globalPackagings.name), dir(globalPackagings.code))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
         .select({ total: sql<number>`count(*)::int` })
-        .from(packagings)
+        .from(globalPackagings)
         .where(scope),
     ]);
 
@@ -127,7 +127,7 @@ export const createPackagingRepository = (db: DbClient) => ({
   },
 
   create: async (values: NewPackaging): Promise<PackagingRow> => {
-    const [row] = await db.orm.insert(packagings).values(values).returning();
+    const [row] = await db.orm.insert(globalPackagings).values(values).returning();
     return row;
   },
 
@@ -138,9 +138,9 @@ export const createPackagingRepository = (db: DbClient) => ({
     values: PackagingEdit,
   ): Promise<PackagingRow | undefined> => {
     const [row] = await db.orm
-      .update(packagings)
+      .update(globalPackagings)
       .set({ ...values, updatedAt: new Date() })
-      .where(eq(packagings.code, code))
+      .where(eq(globalPackagings.code, code))
       .returning();
     return row;
   },
