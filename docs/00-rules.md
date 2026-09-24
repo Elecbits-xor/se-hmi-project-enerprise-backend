@@ -13,7 +13,8 @@ to every company on the platform, and a document that crosses two companies — 
 receipt — has to name the same row on both sides. That single fact is what every rule below follows
 from.
 
-**§8 — document numbering.** How anything an organization numbers under its own name is printed.
+**§8 — document numbering.** How anything an organization numbers under its own name is printed,
+and which year its series carries.
 
 ---
 
@@ -133,42 +134,75 @@ field, and a client looks one up in the list it already holds.
 
 Decided 24 Sep 2026, when `po` and `pi` were added to `org_code_sequences`.
 
-> A numbered document an organization issues is printed **`<PREFIX>-<YYYY>-<NNNNN>`** — a hyphen
-> prefix, the **calendar year**, and a five-digit running number.
+> A number an organization issues under its own name is printed **`<PREFIX>-<SERIES>-<NNNNN>`**.
+> The **series is the financial year** for a commercial document, the **calendar year** for an
+> operational record, and **absent** for a code that names a thing rather than an event.
 
 ```
-PO-2026-00023      purchase order          (org_code_sequences, kind 'po')
-PI-2026-00007      proforma invoice        (org_code_sequences, kind 'pi')
-NCR-2026-00021     non-conformance report
-CAPA-2026-00008    corrective action
-DISC-2026-00012    inward discrepancy
+PO-2026-27-00023    purchase order       commercial   financial year   org_code_sequences 'po'
+PI-2026-27-00007    proforma invoice     commercial   financial year   org_code_sequences 'pi'
+NCR-2026-00021      non-conformance      operational  calendar year
+CAPA-2026-00008     corrective action    operational  calendar year
+DISC-2026-00012     inward discrepancy   operational  calendar year
+PLT-001             plant                a thing      none             org_code_sequences 'plant'
+BIN-000412          storage bin          a thing      none             org_code_sequences 'bin'
 ```
 
-**One shape, so a reader never has to ask which convention a prefix follows.** Before this, three
-lived side by side: `PO/2026-27/0023` (slash, financial year), `NCR-2026-00021` (hyphen, calendar
-year) and `INW-000082` (hyphen, no year). Someone reading a PO beside an NCR had to know which of
-the three each belonged to before they could tell whether two numbers were from the same period.
+One separator — the hyphen — everywhere. The slash in `PO/2026-27/0023` is gone.
 
-### The year is the CALENDAR year
+### Why the financial year for a commercial document
 
-`new Date().getFullYear()`, via `documentYear` in `shared/helpers/document-series.ts` — one
-definition, because a PO landing in one year while its own PI lands in another is a mismatch nobody
-notices until someone lines the two documents up. The counter restarts on **1 January**.
+**Because of the question the number is asked.** Nobody asks for "2026's purchase orders". They ask
+for FY 2026-27's, because that is the unit a return is filed in, a set of books is closed in, and
+an audit is scoped to. A series that restarts on 1 April answers that in one query.
 
-Not the financial year, and the reason is legibility rather than accounting: a financial year
-cannot be written as one number. `2026-27` needs both halves, and a bare `2026` on a document dated
-February 2027 reads as a year old to anyone who takes it for a calendar year. The series that still
-print `2026-27` — `ORD/2026-27/0035`, `SHP/2026-27/0035` — come from the platform-wide
-`number_sequences` and are **not** reshaped by this rule; `financialYear` stays in the same module,
-marked as the older convention, for exactly those.
+A calendar series cannot. It splits one financial year's documents across **two** series —
+`PO-2026-…` for April to December, `PO-2027-…` for January to March — and neither is the complete
+set anyone is actually asking for. The number would have stopped being an answer and become
+something you filter around.
 
-### Not everything gets a year
+This is the whole reason, and it is worth being clear that it outweighs two real arguments the
+other way:
 
-A code that names a **thing** rather than a document keeps one counter for ever and prints no year:
-`PLT-001`, `BIN-000412`, `CNT-001`, `IPN-000039`. A bin is numbered once and keeps its number for
-as long as the shelf exists; restarting that counter in January would put two different bins under
-one label. Which kinds are which is `YEAR_STAMPED_ORG_CODE_KINDS`, and the ones that are not store
-`NO_SERIES` (`''`) in the series column.
+- **It costs uniformity.** A PO and an NCR no longer share a shape. Accepted, because they do not
+  share a meaning either: the shapes should differ exactly where the meaning does. Forcing one
+  format onto both would make the PO series wrong in order to make a table of examples tidy.
+- **It costs four characters, and the year cannot be written as one number.** `2026-27` needs both
+  halves. A bare `2026` on a document dated February 2027 reads as a year stale to anyone who takes
+  it for a calendar year, which is how a bare year is read. So the series carries both halves.
+
+### Why the calendar year for an operational record
+
+A non-conformance is not an accounting event. No book closes on it, no return reports it, and "this
+year's NCRs" means the calendar year to everyone who asks. Giving it a financial year would make
+the series answer a question nobody puts to it. `NCR`, `CAPA` and `DISC` stay as they are.
+
+### Why no year at all for a thing
+
+`PLT-001`, `BIN-000412`, `CNT-001`, `IPN-000039` name something that exists, not something that
+happened. A bin is numbered once and keeps its number for as long as the shelf exists; restarting
+that counter each year would put two different bins under one label. These store `NO_SERIES`
+(`''`) and keep one counter for ever.
+
+### Deciding which one a new counter takes
+
+Ask what the number will be asked for later:
+
+| If someone will ask… | Series | Example |
+|---|---|---|
+| "all of these for FY 2026-27" — a filing, a return, an audit, a set of books | financial year | PO, PI |
+| "all of these this year" — a review, a trend, a period report | calendar year | NCR, CAPA, DISC |
+| "where is this one" — a label on a shelf, a part, a carrier | none | PLT, BIN, CNT, IPN |
+
+The year comes from **one shared helper** either way — `financialYear` or `documentYear` in
+`shared/helpers/document-series.ts`. Never a local copy: two functions deriving the year
+independently is how a PO and its own PI end up in different series on the same deal, which nobody
+notices until the two documents are lined up.
+
+**The financial-year boundary is LOCAL time**, 1 April where the business is. It was UTC in all
+three copies this replaced, which put anything issued in India between 00:00 and 05:30 IST on
+1 April into the previous financial year — 5.5 hours of wrong books a year, on the one document
+class whose series exists to be right about that. Corrected in the same change.
 
 ### Where the number comes from
 
@@ -179,11 +213,17 @@ series gains no hole for a document that was never issued.
 
 **Per org, not platform-wide.** A shared series would tell every customer how many POs the others
 have raised, since the number is printed on the document. The platform-wide `number_sequences` is
-for documents the PLATFORM issues as seller — a different thing that happens to look similar.
+for documents the PLATFORM issues as seller — a different thing that happens to look similar, and
+the source of `ORD/2026-27/0035` and `SHP/2026-27/0035`, which keep the older printed shape until
+they are reshaped in their own change.
 
 ### Five digits, and the prefix is stored
 
-The pad is five because that is what the existing year-stamped series print, and these are read on
-the same screens. The prefix is seeded from `ORG_CODE_PREFIXES` on a counter's **first** allocation
-and left alone afterwards, so an org that changes its scheme keeps the numbers already printed on
-documents people hold.
+The pad is five, matching what the existing year-stamped series print — these are read on the same
+screens, and `PO-2026-27-023` beside `NCR-2026-00021` looks like one of the two is wrong. That puts
+a PO number at exactly **16 characters**, which is the ceiling CGST Rule 46(b) sets for an invoice
+series: there is no room to lengthen the prefix or the pad without breaking it.
+
+The prefix is seeded from `ORG_CODE_PREFIXES` on a counter's **first** allocation and left alone
+afterwards, so an org that changes its scheme keeps the numbers already printed on documents people
+hold.

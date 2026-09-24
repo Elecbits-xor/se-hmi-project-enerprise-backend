@@ -2,18 +2,18 @@ import { sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { orgCodeSequences } from '../../db/schema/index.js';
 import {
+  FY_STAMPED_ORG_CODE_KINDS,
   ORG_CODE_PAD_WIDTH,
   ORG_CODE_PREFIXES,
   ORG_DOCUMENT_PAD_WIDTH,
   type OrgCodeSequenceKind,
-  YEAR_STAMPED_ORG_CODE_KINDS,
 } from '../../shared/constants/constants.js';
-import { NO_SERIES, documentYear } from '../../shared/helpers/document-series.js';
+import { NO_SERIES, financialYear } from '../../shared/helpers/document-series.js';
 
 /**
  * The per-org code allocator behind every number an org puts its own name to — the labels it
  * paints on its geography (PLT-001, WH-002, ZN-004, BIN-000412) and the commercial documents it
- * issues (PO-2026-00023, PI-2026-00007). All of them come from `org_code_sequences`, one
+ * issues (PO-2026-27-00023, PI-2026-27-00007). All of them come from `org_code_sequences`, one
  * counter per (org, kind, series), because a second implementation would be a second way to skip
  * a number.
  *
@@ -38,8 +38,8 @@ import { NO_SERIES, documentYear } from '../../shared/helpers/document-series.js
  * a hole for a facility that was never created, or a PO that was never issued. Mirrors
  * `allocateInternalPartNumber` in the inventory repository.
  *
- * `now` decides which year a year-stamped kind is numbered into, so a caller that is also
- * stamping a timestamp onto the row passes the SAME instant it writes there. Left optional
+ * `now` decides which financial year an FY-stamped kind is numbered into, so a caller that is
+ * also stamping a timestamp onto the row passes the SAME instant it writes there. Left optional
  * because the kinds that do not restart never read it.
  */
 export const allocateOrgCode = async (
@@ -48,8 +48,8 @@ export const allocateOrgCode = async (
   kind: OrgCodeSequenceKind,
   now: Date = new Date(),
 ): Promise<string> => {
-  const yearStamped = YEAR_STAMPED_ORG_CODE_KINDS.has(kind);
-  const series = yearStamped ? documentYear(now) : NO_SERIES;
+  const fyStamped = FY_STAMPED_ORG_CODE_KINDS.has(kind);
+  const series = fyStamped ? financialYear(now) : NO_SERIES;
 
   const [row] = await tx.orm
     .insert(orgCodeSequences)
@@ -67,10 +67,10 @@ export const allocateOrgCode = async (
     });
 
   // Two shapes, because the two kinds of code answer different questions. A storekeeper reads
-  // BIN-000412 off a shelf and needs it short and permanent; whoever files PO-2026-00023 needs
-  // the year in it, which is also what makes the counter restart meaningful — without the year
-  // in the printed number, two POs a year apart would share it.
-  return yearStamped
+  // BIN-000412 off a shelf and needs it short and permanent; whoever files PO-2026-27-00023 needs
+  // the year in it, which is also what makes the restart meaningful — without the series in the
+  // printed number, two POs a year apart would share one.
+  return fyStamped
     ? `${row.prefix}${series}-${String(row.value).padStart(ORG_DOCUMENT_PAD_WIDTH, '0')}`
     : `${row.prefix}${String(row.value).padStart(ORG_CODE_PAD_WIDTH, '0')}`;
 };
