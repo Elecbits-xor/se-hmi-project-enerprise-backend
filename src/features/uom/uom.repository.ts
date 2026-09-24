@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
-import { uoms } from '../../db/schema/index.js';
+import { globalUoms } from '../../db/schema/index.js';
 import type { UomRow } from '../../db/schema/index.js';
 import type { UomCategory, UomStatus } from '../../shared/constants/constants.js';
 
 /**
- * UOM data access — the only place this feature touches the `uoms` table. The list is
+ * UOM data access — the only place this feature touches the `global_uoms` table. The list is
  * platform-wide, so nothing here is scoped by org: who may read and who may write is decided by
  * the route a call arrives through (neutral read, platform write), not by a filter.
  */
@@ -16,7 +16,7 @@ import type { UomCategory, UomStatus } from '../../shared/constants/constants.js
  * name — while `status` is absent by TYPE, so a caller cannot create a unit already retired.
  */
 export type NewUom = Omit<
-  typeof uoms.$inferInsert,
+  typeof globalUoms.$inferInsert,
   'id' | 'createdAt' | 'updatedAt' | 'status'
 >;
 
@@ -27,7 +27,7 @@ export type NewUom = Omit<
  * guarantees resting on nobody calling it that way.
  */
 export type UomEdit = Partial<
-  Pick<typeof uoms.$inferInsert, 'name' | 'symbol' | 'description' | 'status'>
+  Pick<typeof globalUoms.$inferInsert, 'name' | 'symbol' | 'description' | 'status'>
 >;
 
 /** Which of the list's uniqueness rules a write collided on. */
@@ -49,11 +49,11 @@ export const uomConflictOf = (err: unknown): UomConflict | undefined => {
   if (pgError?.code !== UNIQUE_VIOLATION) return undefined;
 
   switch (pgError.constraint) {
-    case 'uq_uoms_code':
+    case 'uq_global_uoms_code':
       return 'code';
-    case 'uq_uoms_name_lower':
+    case 'uq_global_uoms_name_lower':
       return 'name';
-    case 'uq_uoms_symbol':
+    case 'uq_global_uoms_symbol':
       return 'symbol';
     default:
       return undefined;
@@ -82,15 +82,19 @@ const likePattern = (term: string): string =>
  */
 const searchMatch = (term: string) =>
   or(
-    ilike(uoms.name, likePattern(term)),
-    ilike(uoms.code, likePattern(term)),
-    ilike(uoms.symbol, likePattern(term)),
+    ilike(globalUoms.name, likePattern(term)),
+    ilike(globalUoms.code, likePattern(term)),
+    ilike(globalUoms.symbol, likePattern(term)),
   );
 
 export const createUomRepository = (db: DbClient) => ({
   /** One unit by its code. The code is canonical in the column, so the caller normalises first. */
   findByCode: async (code: string): Promise<UomRow | undefined> => {
-    const rows = await db.orm.select().from(uoms).where(eq(uoms.code, code)).limit(1);
+    const rows = await db.orm
+      .select()
+      .from(globalUoms)
+      .where(eq(globalUoms.code, code))
+      .limit(1);
     return rows[0];
   },
 
@@ -102,8 +106,13 @@ export const createUomRepository = (db: DbClient) => ({
   findClash: async (name: string, symbol: string): Promise<UomRow | undefined> => {
     const rows = await db.orm
       .select()
-      .from(uoms)
-      .where(or(sql`lower(${uoms.name}) = lower(${name})`, eq(uoms.symbol, symbol)))
+      .from(globalUoms)
+      .where(
+        or(
+          sql`lower(${globalUoms.name}) = lower(${name})`,
+          eq(globalUoms.symbol, symbol),
+        ),
+      )
       .limit(1);
     return rows[0];
   },
@@ -121,24 +130,24 @@ export const createUomRepository = (db: DbClient) => ({
 
     const scope = and(
       opts.search ? searchMatch(opts.search) : undefined,
-      opts.category ? eq(uoms.category, opts.category) : undefined,
-      opts.status ? eq(uoms.status, opts.status) : undefined,
+      opts.category ? eq(globalUoms.category, opts.category) : undefined,
+      opts.status ? eq(globalUoms.status, opts.status) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
       db.orm
         .select()
-        .from(uoms)
+        .from(globalUoms)
         .where(scope)
         // The code is the unique tiebreaker: names are unique case-insensitively, but Postgres
         // collates 'Nos' and 'nos' by locale rules, and with offset paging a sort key two rows can
         // compare equal on will skip or repeat a row across pages.
-        .orderBy(dir(uoms.name), dir(uoms.code))
+        .orderBy(dir(globalUoms.name), dir(globalUoms.code))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
         .select({ total: sql<number>`count(*)::int` })
-        .from(uoms)
+        .from(globalUoms)
         .where(scope),
     ]);
 
@@ -163,21 +172,21 @@ export const createUomRepository = (db: DbClient) => ({
   }): Promise<UomCountRow[]> =>
     db.orm
       .select({
-        status: uoms.status,
-        category: uoms.category,
+        status: globalUoms.status,
+        category: globalUoms.category,
         count: sql<number>`count(*)::int`,
       })
-      .from(uoms)
+      .from(globalUoms)
       .where(
         and(
           opts.search ? searchMatch(opts.search) : undefined,
-          opts.status ? eq(uoms.status, opts.status) : undefined,
+          opts.status ? eq(globalUoms.status, opts.status) : undefined,
         ),
       )
-      .groupBy(uoms.status, uoms.category),
+      .groupBy(globalUoms.status, globalUoms.category),
 
   create: async (values: NewUom): Promise<UomRow> => {
-    const [uom] = await db.orm.insert(uoms).values(values).returning();
+    const [uom] = await db.orm.insert(globalUoms).values(values).returning();
     return uom;
   },
 
@@ -185,9 +194,9 @@ export const createUomRepository = (db: DbClient) => ({
    *  prior read. */
   update: async (code: string, values: UomEdit): Promise<UomRow | undefined> => {
     const [uom] = await db.orm
-      .update(uoms)
+      .update(globalUoms)
       .set({ ...values, updatedAt: new Date() })
-      .where(eq(uoms.code, code))
+      .where(eq(globalUoms.code, code))
       .returning();
     return uom;
   },

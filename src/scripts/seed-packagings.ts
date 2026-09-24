@@ -24,10 +24,10 @@ import {
  *   - a row that has LEFT the list is deleted, but only if the SEED created it
  *     (`created_by_membership_id IS NULL`). A form staff added on the platform is theirs.
  *
- * **One guard is still missing, deliberately.** Nothing references a packaging yet: components and
- * shipments still carry the old `component_packaging` / `packaging_type` enums and free text. When
- * they are repointed at this table, this script needs the reference check `seed-units.ts` has —
- * refuse to delete a row anything names — before it is run anywhere again.
+ * **Rows now DO reference a packaging** — a catalogue request that created one, and a container's
+ * type — so the guard below refuses to delete one anything names, exactly as the unit seed does.
+ * Components and shipments still carry the old `component_packaging` / `packaging_type` enums and
+ * free text; when they are repointed at this table, they join the same check.
  *
  * Raw `pg` on purpose, matching migrate.ts and the other seeds.
  */
@@ -75,8 +75,23 @@ const PACKAGINGS: readonly SeedPackaging[] = [
   },
 ];
 
+/**
+ * Every form the list would drop, and why one might have to stay: staff added it, or something
+ * already names it. `containers.container_type_id` is `restrict`, so deleting a named one would
+ * fail as a constraint violation nobody can read — this turns it into a line in the log instead.
+ */
+const STRAYS_SQL = `
+  SELECT p.code,
+         p.created_by_membership_id IS NOT NULL AS "staffCreated",
+         (EXISTS (SELECT 1 FROM catalogue_requests r WHERE r.packaging_id = p.id)
+          OR EXISTS (SELECT 1 FROM containers c WHERE c.container_type_id = p.id)) AS referenced
+  FROM global_packagings p
+  WHERE NOT (p.code = ANY($1::text[]))
+  ORDER BY p.code
+`;
+
 const UPSERT_SQL = `
-  INSERT INTO packagings (code, name, symbol, description, status)
+  INSERT INTO global_packagings (code, name, symbol, description, status)
   SELECT s.code, s.name, s.symbol, s.description, 'active'::packaging_status
   FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
     AS s(code, name, symbol, description)
@@ -109,13 +124,30 @@ async function main(): Promise<void> {
     // failed is the one nobody notices.
     await client.query('BEGIN');
 
+    // Left in place rather than deleted: a form staff added on the platform, and one a container
+    // or an approved request already names. Reported, because a list that differs from this file
+    // is worth knowing about — but neither is a mistake.
+    const kept = (
+      await client.query<{ code: string; staffCreated: boolean; referenced: boolean }>(
+        STRAYS_SQL,
+        [codes],
+      )
+    ).rows.filter((r) => r.staffCreated || r.referenced);
+
+    if (kept.length > 0) {
+      logger.warn({ kept }, 'packagings outside the seed list were left in place');
+    }
+
     // Strays go FIRST: a removed row can still hold the name a new one wants, and the unique index
-    // is on the name as well as the code. Only the seed's own rows go — a staff-created form stays.
+    // is on the name as well as the code. Only the seed's own, unreferenced rows go.
     const removed = (
       await client.query<{ code: string }>(
-        `DELETE FROM packagings
-          WHERE NOT (code = ANY($1::text[])) AND created_by_membership_id IS NULL
-          RETURNING code`,
+        `DELETE FROM global_packagings p
+          WHERE NOT (p.code = ANY($1::text[]))
+            AND p.created_by_membership_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM catalogue_requests r WHERE r.packaging_id = p.id)
+            AND NOT EXISTS (SELECT 1 FROM containers c WHERE c.container_type_id = p.id)
+          RETURNING p.code`,
         [codes],
       )
     ).rows.map((r) => r.code);
@@ -130,7 +162,12 @@ async function main(): Promise<void> {
     await client.query('COMMIT');
 
     logger.info(
-      { packagings: PACKAGINGS.length, deleted: removed.length, removed },
+      {
+        packagings: PACKAGINGS.length,
+        deleted: removed.length,
+        removed,
+        kept: kept.length,
+      },
       'packaging list seeded',
     );
   } catch (err) {

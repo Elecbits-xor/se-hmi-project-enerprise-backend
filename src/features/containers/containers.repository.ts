@@ -17,8 +17,8 @@ import {
   bins,
   containers,
   memberships,
-  packagings,
-  uoms,
+  globalPackagings,
+  globalUoms,
   users,
 } from '../../db/schema/index.js';
 import type { ContainerRow } from '../../db/schema/index.js';
@@ -40,7 +40,7 @@ import { allocateOrgCode, orgCodeKey } from '../facilities/org-code.repository.j
 
 /**
  * A container row with everything a response needs resolved in one read: the creator's name, the
- * form it is (a `packagings` row), the bin it is parked in, and the unit its capacity is measured
+ * form it is (a `global_packagings` row), the bin it is parked in, and the unit its capacity is measured
  * in. Flat rather than nested because that is what a `select` returns; the DTO is what assembles
  * the objects.
  *
@@ -145,14 +145,14 @@ const creatorUser = alias(users, 'creator_user');
 const containerSelection = {
   ...getTableColumns(containers),
   createdByName: creatorUser.fullName,
-  packagingCode: packagings.code,
-  packagingName: packagings.name,
-  packagingSymbol: packagings.symbol,
+  packagingCode: globalPackagings.code,
+  packagingName: globalPackagings.name,
+  packagingSymbol: globalPackagings.symbol,
   binCode: bins.binCode,
   binName: bins.name,
   binWarehouseId: bins.warehouseId,
-  uomCode: uoms.code,
-  uomSymbol: uoms.symbol,
+  uomCode: globalUoms.code,
+  uomSymbol: globalUoms.symbol,
 };
 
 export const createContainerRepository = (db: DbClient) => ({
@@ -172,27 +172,27 @@ export const createContainerRepository = (db: DbClient) => ({
   },
 
   /**
-   * The unit a capacity is stated in. NOT scoped by org: `uoms` is platform-wide, so every
+   * The unit a capacity is stated in. NOT scoped by org: `global_uoms` is platform-wide, so every
    * organization reads the same rows (see db/schema/uom.ts) — scoping it here would find nothing.
    */
   findUomRef: async (id: string): Promise<UomRef | undefined> => {
     const rows = await db.orm
-      .select({ id: uoms.id, status: uoms.status })
-      .from(uoms)
-      .where(eq(uoms.id, id))
+      .select({ id: globalUoms.id, status: globalUoms.status })
+      .from(globalUoms)
+      .where(eq(globalUoms.id, id))
       .limit(1);
     return rows[0];
   },
 
   /**
-   * The form a carrier is. Not org-scoped either, and for the same reason: `packagings` is one
+   * The form a carrier is. Not org-scoped either, and for the same reason: `global_packagings` is one
    * platform-wide list written only by the platform, so there is no per-org row to find.
    */
   findPackagingRef: async (id: string): Promise<PackagingRef | undefined> => {
     const rows = await db.orm
-      .select({ id: packagings.id, status: packagings.status })
-      .from(packagings)
-      .where(eq(packagings.id, id))
+      .select({ id: globalPackagings.id, status: globalPackagings.status })
+      .from(globalPackagings)
+      .where(eq(globalPackagings.id, id))
       .limit(1);
     return rows[0];
   },
@@ -226,9 +226,9 @@ export const createContainerRepository = (db: DbClient) => ({
       // INNER, unlike its neighbours: the form is NOT NULL behind a foreign key, so a container
       // without one cannot exist and a left join would only widen the response type for a row the
       // database refuses to hold.
-      .innerJoin(packagings, eq(packagings.id, containers.containerTypeId))
+      .innerJoin(globalPackagings, eq(globalPackagings.id, containers.containerTypeId))
       .leftJoin(bins, eq(bins.id, containers.currentBinId))
-      .leftJoin(uoms, eq(uoms.id, containers.capacityUomId))
+      .leftJoin(globalUoms, eq(globalUoms.id, containers.capacityUomId))
       .where(and(eq(containers.id, id), eq(containers.orgId, orgId)))
       .limit(1);
     return rows[0];
@@ -282,9 +282,9 @@ export const createContainerRepository = (db: DbClient) => ({
           eq(creatorMembership.id, containers.createdByMembershipId),
         )
         .leftJoin(creatorUser, eq(creatorUser.id, creatorMembership.userId))
-        .innerJoin(packagings, eq(packagings.id, containers.containerTypeId))
+        .innerJoin(globalPackagings, eq(globalPackagings.id, containers.containerTypeId))
         .leftJoin(bins, eq(bins.id, containers.currentBinId))
-        .leftJoin(uoms, eq(uoms.id, containers.capacityUomId))
+        .leftJoin(globalUoms, eq(globalUoms.id, containers.capacityUomId))
         .where(scope)
         // id is the unique tiebreaker: created_at ties when a pack of trays is registered in one
         // go, and with offset paging a non-unique sort key can skip or repeat rows between pages.

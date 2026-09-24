@@ -13,9 +13,9 @@ import {
 } from 'drizzle-orm/pg-core';
 import { containerStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
-import { packagings } from './packaging.js';
+import { globalPackagings } from './packaging.js';
 import { bins } from './storage.js';
-import { uoms } from './uom.js';
+import { globalUoms } from './uom.js';
 
 /**
  * containers — the movable carriers material actually sits in: trays, reels, tubes, magazines,
@@ -49,25 +49,25 @@ export const containers = pgTable(
 
     /**
      * WHAT KIND of carrier this is — tray, reel, tube, tote, pallet — as the id of a row in
-     * `packagings`, NOT as an enum value here. A type is product-managed data: forms are added,
+     * `global_packagings`, NOT as an enum value here. A type is product-managed data: forms are added,
      * named in the platform's own words and retired, and none of that should be a migration.
      *
      * The column keeps the name it means to a container rather than being called `packaging_id`,
-     * because `packagings` is the one list of physical forms material arrives in and only some of
+     * because `global_packagings` is the one list of physical forms material arrives in and only some of
      * those rows are things a carrier can BE: `pkg-reel` is a reel you can hold, while a form like
      * cut tape describes how parts were supplied. Which subset is selectable is a question for the
      * picker, and the FK deliberately does not try to answer it — a database constraint cannot
      * express it without splitting the flat list the packaging master went out of its way to keep.
      *
      * A PLAIN foreign key, not the composite one every tenant-scoped parent here gets, because
-     * `packagings` is platform-wide and carries no `org_id` — the same reason `capacity_uom_id`
+     * `global_packagings` is platform-wide and carries no `org_id` — the same reason `capacity_uom_id`
      * below is plain. `restrict` because a form is never deleted: last March's receiving record
      * names the form its goods arrived in, so retirement is `status = 'disabled'`, which stops new
      * references without stranding old ones.
      */
     containerTypeId: uuid('container_type_id')
       .notNull()
-      .references(() => packagings.id, { onDelete: 'restrict' }),
+      .references(() => globalPackagings.id, { onDelete: 'restrict' }),
 
     /**
      * Generated from the per-org `container` counter in `org_code_sequences` (CNT-001) inside the
@@ -111,10 +111,10 @@ export const containers = pgTable(
      * or a length unit; stock quantities themselves stay whole in their base unit.
      */
     capacityQuantity: numeric('capacity_quantity', { precision: 14, scale: 3 }),
-    // Plain FK, not composite: `uoms` is platform-wide and has no `org_id` (see uom.ts).
+    // Plain FK, not composite: `global_uoms` is platform-wide and has no `org_id` (see uom.ts).
     // `restrict` for the same reason `uom_requests.uom_id` uses it — units are never deleted,
     // and this must not become the exception that quietly erases what a capacity was measured in.
-    capacityUomId: uuid('capacity_uom_id').references(() => uoms.id, {
+    capacityUomId: uuid('capacity_uom_id').references(() => globalUoms.id, {
       onDelete: 'restrict',
     }),
 

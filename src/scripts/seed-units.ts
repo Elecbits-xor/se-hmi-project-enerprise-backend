@@ -5,7 +5,7 @@ import { uomCodeOf } from '../features/uom/uom.code.js';
 import type { UomCategory } from '../shared/constants/constants.js';
 
 /**
- * CLI: load the platform's unit-of-measure list into `uoms`.
+ * CLI: load the platform's unit-of-measure list into `global_uoms`.
  *   npm run db:seed-units
  *
  * The list below is the source of truth, the same way `permission-seed.json` is for permissions.
@@ -187,8 +187,10 @@ const UNITS: readonly SeedUnit[] = [
 /**
  * Every unit the list would delete, and whether anything still points at it.
  *
- * `uom_requests.uom_id` is the only reference today; once quotes, orders and receipts name a unit
- * there will be more, and this query is where they must be added. It is deliberately written as
+ * An approved catalogue request and a container's capacity are the only references today; once
+ * quotes, orders and receipts name a unit there will be more, and this query is where they must be
+ * added — a reference the query does not know about becomes a constraint violation nobody can read.
+ * It is deliberately written as
  * "which strays are referenced" rather than "delete and hope": a seed that can orphan an order line
  * is a seed nobody can safely run on production.
  */
@@ -196,14 +198,15 @@ const STRAYS_SQL = `
   SELECT u.code,
          u.name,
          u.created_by_membership_id IS NOT NULL AS "staffCreated",
-         EXISTS (SELECT 1 FROM uom_requests r WHERE r.uom_id = u.id) AS referenced
-  FROM uoms u
+         (EXISTS (SELECT 1 FROM catalogue_requests r WHERE r.uom_id = u.id)
+          OR EXISTS (SELECT 1 FROM containers c WHERE c.capacity_uom_id = u.id)) AS referenced
+  FROM global_uoms u
   WHERE NOT (u.code = ANY($1::text[]))
   ORDER BY u.code
 `;
 
 const UPSERT_SQL = `
-  INSERT INTO uoms (code, name, symbol, category, description, status)
+  INSERT INTO global_uoms (code, name, symbol, category, description, status)
   SELECT s.code, s.name, s.symbol, s.category, s.description, 'active'::uom_status
   FROM unnest($1::text[], $2::text[], $3::text[], $4::uom_category[], $5::text[])
     AS s(code, name, symbol, category, description)
@@ -261,7 +264,9 @@ async function main(): Promise<void> {
       .filter((s) => !s.staffCreated && !s.referenced)
       .map((s) => s.code);
     if (deleted.length > 0) {
-      await client.query(`DELETE FROM uoms WHERE code = ANY($1::text[])`, [deleted]);
+      await client.query(`DELETE FROM global_uoms WHERE code = ANY($1::text[])`, [
+        deleted,
+      ]);
     }
 
     await client.query(UPSERT_SQL, [

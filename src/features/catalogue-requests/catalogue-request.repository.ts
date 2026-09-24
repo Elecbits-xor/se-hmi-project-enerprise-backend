@@ -6,8 +6,8 @@ import {
   catalogueRequests,
   memberships,
   organizations,
-  packagings,
-  uoms,
+  globalPackagings,
+  globalUoms,
   users,
 } from '../../db/schema/index.js';
 import type { CatalogueRequestRow, PackagingRow, UomRow } from '../../db/schema/index.js';
@@ -89,8 +89,8 @@ const selectWithNames = (db: DbClient) =>
       requestedByPortalType: requester.portalType,
       reviewedByName: reviewerUser.fullName,
       reviewedByPortalType: reviewer.portalType,
-      uomCode: uoms.code,
-      packagingCode: packagings.code,
+      uomCode: globalUoms.code,
+      packagingCode: globalPackagings.code,
     })
     .from(catalogueRequests)
     .leftJoin(organizations, eq(organizations.id, catalogueRequests.orgId))
@@ -98,8 +98,8 @@ const selectWithNames = (db: DbClient) =>
     .leftJoin(requesterUser, eq(requesterUser.id, requester.userId))
     .leftJoin(reviewer, eq(reviewer.id, catalogueRequests.reviewedByMembershipId))
     .leftJoin(reviewerUser, eq(reviewerUser.id, reviewer.userId))
-    .leftJoin(uoms, eq(uoms.id, catalogueRequests.uomId))
-    .leftJoin(packagings, eq(packagings.id, catalogueRequests.packagingId));
+    .leftJoin(globalUoms, eq(globalUoms.id, catalogueRequests.uomId))
+    .leftJoin(globalPackagings, eq(globalPackagings.id, catalogueRequests.packagingId));
 
 /** Lock one request for a decision, inside the caller's transaction. */
 const lockRequest = async (
@@ -206,7 +206,7 @@ export const createCatalogueRequestRepository = (db: DbClient) => ({
       };
 
       if (target.kind === 'uom') {
-        const [uom] = await tx.orm.insert(uoms).values(target.values).returning();
+        const [uom] = await tx.orm.insert(globalUoms).values(target.values).returning();
         await tx.orm
           .update(catalogueRequests)
           .set({ ...decided, uomId: uom.id })
@@ -215,7 +215,7 @@ export const createCatalogueRequestRepository = (db: DbClient) => ({
       }
 
       const [packaging] = await tx.orm
-        .insert(packagings)
+        .insert(globalPackagings)
         .values(target.values)
         .returning();
       await tx.orm

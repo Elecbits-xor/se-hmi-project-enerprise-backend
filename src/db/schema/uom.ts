@@ -19,7 +19,7 @@ import { uomCategory, uomStatus } from './enums.js';
 import { memberships } from './identity.js';
 
 /**
- * uoms — the ONE list of units anything on the platform may be counted, weighed, measured or
+ * global_uoms — the ONE list of units anything on the platform may be counted, weighed, measured or
  * billed in. Platform-wide: there is no `org_id`, and every organization reads the same rows.
  *
  * Platform-wide because units cross organizations. A vendor quotes, the customer orders, the
@@ -39,8 +39,8 @@ import { memberships } from './identity.js';
  * Nothing is ever deleted. The unit printed on last March's invoice has to keep resolving, so
  * retirement is `status = 'disabled'`, which stops NEW references only.
  */
-export const uoms = pgTable(
-  'uoms',
+export const globalUoms = pgTable(
+  'global_uoms',
   {
     id: uuid('id').primaryKey().defaultRandom(),
 
@@ -89,18 +89,18 @@ export const uoms = pgTable(
      * is generated already lower-case and slugged, and the CHECK below keeps it that way, so the
      * raw column IS the canonical form.
      */
-    unique('uq_uoms_code').on(t.code),
+    unique('uq_global_uoms_code').on(t.code),
     /**
      * One display name, case-insensitively. A second 'Reel' under a different code is not a new
      * unit, it is the first one entered twice, and a picker offering both makes the choice a coin
      * toss for whoever is filling in the line.
      */
-    uniqueIndex('uq_uoms_name_lower').on(sql`lower(${t.name})`),
+    uniqueIndex('uq_global_uoms_name_lower').on(sql`lower(${t.name})`),
     /**
      * And one symbol. This is the constraint that keeps a printed line readable: two units both
      * showing `rl` make "120 rl" ambiguous. Exact text, for the case-sensitivity reason above.
      */
-    unique('uq_uoms_symbol').on(t.symbol),
+    unique('uq_global_uoms_symbol').on(t.symbol),
     /**
      * The generated code's shape, enforced in the database because it is the value other rows will
      * name: the `uom-` prefix, then lower-case alphanumeric words separated by single hyphens — a
@@ -108,23 +108,23 @@ export const uoms = pgTable(
      * this; the constraint is the backstop for every other writer, the seed migration included.
      */
     check(
-      'uoms_code_chk',
+      'global_uoms_code_chk',
       sql`${t.code} ~ '^uom-[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${t.code}) <= ${sql.raw(String(UOM_CODE_PREFIX.length + UOM_CODE_SLUG_MAX_LENGTH))}`,
     ),
     // Bounded and non-blank: a name is a dropdown entry, not a paragraph. The lengths are the
     // shared constants the request schemas validate against, so the two cannot drift into a
     // database rejecting what the boundary accepted.
     check(
-      'uoms_name_chk',
+      'global_uoms_name_chk',
       sql`char_length(${t.name}) BETWEEN 1 AND ${sql.raw(String(UOM_NAME_MAX_LENGTH))} AND ${t.name} = btrim(${t.name})`,
     ),
     check(
-      'uoms_symbol_chk',
+      'global_uoms_symbol_chk',
       sql`char_length(${t.symbol}) BETWEEN 1 AND ${sql.raw(String(UOM_SYMBOL_MAX_LENGTH))} AND ${t.symbol} = btrim(${t.symbol})`,
     ),
     // The picker: live units, grouped by what they measure.
-    index('idx_uoms_status_category').on(t.status, t.category),
+    index('idx_global_uoms_status_category').on(t.status, t.category),
   ],
 );
 
-export type UomRow = typeof uoms.$inferSelect;
+export type UomRow = typeof globalUoms.$inferSelect;
