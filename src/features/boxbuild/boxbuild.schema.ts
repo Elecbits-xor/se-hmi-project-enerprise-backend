@@ -163,6 +163,29 @@ export const boxbuildSectionSchema = z
 
 export type BoxBuildSection = z.infer<typeof boxbuildSectionSchema>;
 
+/**
+ * One section as the CUSTOMER's detail read returns it, with where the payload came from.
+ *
+ * Until a vendor commits, that is the original the customer submitted. Once a vendor has accepted
+ * the PO, the spec being built is THAT vendor's — its own copy of a section the customer changed
+ * for it, the original everywhere else — so the read follows the commitment rather than continuing
+ * to show a spec nobody is building. `version` above is the EFFECTIVE version: the copy's when one
+ * is in play, the original's otherwise.
+ *
+ * Its own type rather than fields on `boxbuildSectionSchema`, because that schema is also the save
+ * response, the section list, and (via `.omit().extend()`) the vendor's review payload — which
+ * already answers this question for itself with `hasOwnCopy` / `originalVersion`.
+ */
+export const boxbuildSectionDetailSchema = boxbuildSectionSchema
+  .extend({
+    specSource: z.enum(['original', 'vendor_copy']),
+    // The vendor whose copy this is; null when `specSource` is `original`.
+    specVendorOrgId: z.string().uuid().nullable(),
+  })
+  .openapi('BoxBuildSectionDetail');
+
+export type BoxBuildSectionDetail = z.infer<typeof boxbuildSectionDetailSchema>;
+
 /** A section the project still owes, addressed the way a save would address it. */
 export const boxbuildMissingSectionSchema = z
   .object({

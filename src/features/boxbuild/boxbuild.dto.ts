@@ -1,5 +1,6 @@
 import type { BomSet } from './boxbuild-sections/index.js';
 import type {
+  BoxBuildEffectiveSectionRow,
   BoxBuildProjectRow,
   BoxBuildSectionRow,
   SavedVendorSpec,
@@ -7,6 +8,7 @@ import type {
 import type {
   BoxBuildProject,
   BoxBuildSection,
+  BoxBuildSectionDetail,
   BoxBuildVendorSpecSaveResult,
 } from './boxbuild.schema.js';
 
@@ -63,6 +65,24 @@ export const toBoxBuildSection = (row: BoxBuildSectionRow): BoxBuildSection => (
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
+
+/**
+ * The customer's section detail: the row plus where its payload came from. `vendorOrgId` is the
+ * vendor that has committed to the project, or null when none has — it is the CALLER's answer to
+ * "whose spec is this", since the row alone cannot say whether its copy belongs to a committed
+ * vendor or merely to some vendor.
+ */
+export const toBoxBuildSectionDetail = (
+  row: BoxBuildEffectiveSectionRow | BoxBuildSectionRow,
+  vendorOrgId: string | null,
+): BoxBuildSectionDetail => {
+  const fromCopy = 'hasOwnCopy' in row && row.hasOwnCopy;
+  return {
+    ...toBoxBuildSection(row),
+    specSource: fromCopy ? 'vendor_copy' : 'original',
+    specVendorOrgId: fromCopy ? vendorOrgId : null,
+  };
+};
 
 export const toBoxBuildVendorSpecSaveResult = (
   target: Pick<BoxBuildSection, 'projectId' | 'section' | 'boardIndex'> & {
