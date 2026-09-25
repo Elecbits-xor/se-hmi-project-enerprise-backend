@@ -113,6 +113,23 @@ export const poPiAgreements = pgTable(
      */
     sellerBillingSnapshot: jsonb('seller_billing_snapshot'),
     sellerShipFromSnapshot: jsonb('seller_ship_from_snapshot'),
+
+    /**
+     * The terms & conditions each side printed on its half of the deal, frozen from the
+     * `org_terms` set that side CHOSE — the buyer's at PO issue, the seller's at PI issue.
+     *
+     * Frozen rather than referenced by id, for the reason every other snapshot here is: an org
+     * edits or retires a set, and the document it was already printed on has to keep saying what
+     * it said. The frozen row carries its own `id`, so which set it came from is still answerable.
+     *
+     * Re-frozen on a re-issue, unlike `po_number`: a party that corrected its wording between a
+     * rejected document and this one meant the correction to appear.
+     *
+     * Null is ordinary — terms are optional until the frontend can require them (note 59 §6), and
+     * every agreement issued before this existed has none.
+     */
+    buyerTermsSnapshot: jsonb('buyer_terms_snapshot'),
+    sellerTermsSnapshot: jsonb('seller_terms_snapshot'),
     placeOfSupply: text('place_of_supply'),
     buyerTaxId: text('buyer_tax_id'),
     buyerTaxIdType: text('buyer_tax_id_type'),

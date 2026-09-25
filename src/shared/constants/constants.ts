@@ -1420,3 +1420,25 @@ export const IQC_AUDIT_EVENT_TYPES = [
   'sample_updated',
 ] as const;
 export type IqcAuditEventType = (typeof IQC_AUDIT_EVENT_TYPES)[number];
+
+/**
+ * Terms & conditions an org prints on the documents it issues (`org_terms`, note 59).
+ *
+ * `purchase` is printed on the PO this org RAISES, `sales` on the PI it ISSUES. An org that both
+ * buys and sells keeps one of each — which is why terms are not a field on a billing profile.
+ * Derived from the portal at the boundary, never sent by the client.
+ */
+export const ORG_TERMS_KINDS = ['purchase', 'sales'] as const;
+export type OrgTermsKind = (typeof ORG_TERMS_KINDS)[number];
+
+/** Retirement, not deletion — a set an agreement froze against must stay readable. */
+export const ORG_TERMS_STATUSES = ['active', 'disabled'] as const;
+export type OrgTermsStatus = (typeof ORG_TERMS_STATUSES)[number];
+
+/** A title is a list entry, not a paragraph. */
+export const ORG_TERMS_TITLE_MAX_LENGTH = 200;
+/**
+ * The body, measured AFTER sanitising. Twenty thousand characters is several printed pages of
+ * terms — beyond that it is an attachment, not a clause list.
+ */
+export const ORG_TERMS_CONTENT_MAX_LENGTH = 20_000;

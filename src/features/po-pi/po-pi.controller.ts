@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
+import { createOrgTermsRepository } from '../org-terms/index.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
@@ -25,6 +26,7 @@ const service = (req: Request) =>
     acceptedOffer: buildAcceptedQuoteResolvers(req.db),
     billing: createBillingRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    orgTerms: createOrgTermsRepository(req.db),
   });
 
 /** The project id from the path, validated. */

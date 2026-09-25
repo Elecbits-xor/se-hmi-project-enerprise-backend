@@ -56,6 +56,8 @@ import {
   CATALOGUE_KINDS,
   CATALOGUE_REQUEST_STATUSES,
   MSL_LEVEL_STATUSES,
+  ORG_TERMS_KINDS,
+  ORG_TERMS_STATUSES,
   UOM_CATEGORIES,
   UOM_STATUSES,
   VENDOR_VERIFICATION_STAGES,
@@ -259,3 +261,10 @@ export const mslLevelStatus = pgEnum('msl_level_status', MSL_LEVEL_STATUSES);
 // --- Packaging (the platform-wide packaging list) ---
 // Retirement, not deletion — the same rule as a unit.
 export const packagingStatus = pgEnum('packaging_status', PACKAGING_STATUSES);
+
+// --- Terms & conditions (per-org, printed on the documents it issues) ---
+// `kind` records the MEANING, not the portal it arrived through: there is a third portal
+// (platform), and the portal is recoverable via the creating membership anyway. See note 59 §3.1.
+export const orgTermsKind = pgEnum('org_terms_kind', ORG_TERMS_KINDS);
+// Retirement, not deletion — the same rule as every other list.
+export const orgTermsStatus = pgEnum('org_terms_status', ORG_TERMS_STATUSES);

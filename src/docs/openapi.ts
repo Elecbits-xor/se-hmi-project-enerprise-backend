@@ -45,6 +45,7 @@ import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
 import { registerCatalogueRequestDocs } from "../features/catalogue-requests/index.js";
 import { registerMslDocs } from "../features/msl/index.js";
+import { registerOrgTermsDocs } from "../features/org-terms/index.js";
 import { registerPackagingDocs } from "../features/packaging/index.js";
 import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
@@ -92,6 +93,7 @@ export const buildOpenApiDocument = () => {
   registerUomDocs(registry);
   registerPackagingDocs(registry);
   registerMslDocs(registry);
+  registerOrgTermsDocs(registry);
   registerCatalogueRequestDocs(registry);
   registerFacilitiesDocs(registry);
   registerStorageDocs(registry);
