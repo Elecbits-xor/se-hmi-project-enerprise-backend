@@ -71,18 +71,16 @@ export const updateOrgTermsSchema = z
 /**
  * List the org's sets for this portal's kind.
  *
- * **Defaults to ACTIVE**, and the default is the safety: this list is what a picker offers, so a
- * screen that forgets the filter must not quietly start offering retired sets.
+ * **No filter means no filtering:** omit `status` and every set comes back, live and retired
+ * together — what the management section wants, and what a bare GET on a collection ought to mean.
+ * Pass `active` or `disabled` to narrow it.
  *
- * `all` is the third value, and it exists because the management section genuinely needs one call
- * that returns everything — without it a screen showing live and retired sets together has to make
- * two requests and merge them. It is not a status a row can hold; it means "do not filter".
+ * One consequence worth stating, because it is the whole trade: a PICKER must ask for
+ * `?status=active` explicitly. An unfiltered list offers retired sets too, and a retired set is
+ * precisely the one that must not be pickable.
  */
 export const listOrgTermsQuerySchema = z.object({
-  status: z
-    .enum([...ORG_TERMS_STATUSES, 'all'])
-    .optional()
-    .default('active'),
+  status: z.enum(ORG_TERMS_STATUSES).optional(),
 });
 
 export type CreateOrgTermsInput = z.infer<typeof createOrgTermsSchema>;

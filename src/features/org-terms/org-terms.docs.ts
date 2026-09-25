@@ -19,9 +19,7 @@ const security = [{ bearerAuth: [] }];
 
 const orgParam = z.object({ orgId: z.string().uuid() });
 const orgIdParam = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
-const statusQuery = {
-  status: z.enum([...ORG_TERMS_STATUSES, 'all']).optional(),
-};
+const statusQuery = { status: z.enum(ORG_TERMS_STATUSES).optional() };
 
 const common = {
   400: errorResponse('Invalid id or body'),
@@ -72,8 +70,11 @@ const registerTree = (
     tags,
     summary: `List ${of}`,
     description:
-      `${WHAT_IT_IS}\n\nReturns **active** sets by default — the list a picker offers. ` +
-      '`?status=disabled` shows what has been retired, which is what the management section uses.',
+      `${WHAT_IT_IS}\n\n**Omit \`status\` and you get everything** — live and retired together, ` +
+      'which is what a management section wants, and what a bare GET on a collection ought to ' +
+      'mean. Pass `?status=active` or `?status=disabled` to narrow it.\n\n' +
+      'A **picker** must ask for `?status=active` explicitly: an unfiltered list includes retired ' +
+      'sets, and a retired set is exactly the one that must not be pickable.',
     security,
     request: { params: orgParam, query: z.object(statusQuery) },
     responses: { 200: jsonResponse('The sets', orgTermsListSchema), ...common },
