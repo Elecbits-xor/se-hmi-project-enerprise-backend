@@ -65,9 +65,11 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       '**Terms & conditions** are chosen by **id** (`buyerTermsId`) from the org\u2019s own sets — ' +
       '`GET /{portal}/orgs/{orgId}/terms` — never posted as text. The chosen set is frozen onto ' +
       'the agreement, so editing or retiring it afterwards never rewrites a document already ' +
-      'issued. **Optional for now**: omit it and no terms are printed. The server does not ' +
-      'fall back to the default — preselecting it is the form\u2019s job. An id belonging to ' +
-      'another org, or to the other kind, is a 404 `PO_PI_TERMS_NOT_FOUND`.',
+      'issued. **Required**: a formal commitment issued under no stated terms is a document ' +
+      'nobody can point at later, so an org with none must write a set before it can issue. ' +
+      'Omitting it is a 400. The server does not fall back to the default — preselecting it ' +
+      'is the form’s job. An id belonging to another org, or to the other kind, is a 404 ' +
+      '`PO_PI_TERMS_NOT_FOUND`.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePoSchema) },
     responses: {
@@ -230,9 +232,11 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       '**Terms & conditions** are chosen by **id** (`sellerTermsId`) from the org\u2019s own sets — ' +
       '`GET /{portal}/orgs/{orgId}/terms` — never posted as text. The chosen set is frozen onto ' +
       'the agreement, so editing or retiring it afterwards never rewrites a document already ' +
-      'issued. **Optional for now**: omit it and no terms are printed. The server does not ' +
-      'fall back to the default — preselecting it is the form\u2019s job. An id belonging to ' +
-      'another org, or to the other kind, is a 404 `PO_PI_TERMS_NOT_FOUND`.',
+      'issued. **Required**: a formal commitment issued under no stated terms is a document ' +
+      'nobody can point at later, so an org with none must write a set before it can issue. ' +
+      'Omitting it is a 400. The server does not fall back to the default — preselecting it ' +
+      'is the form’s job. An id belonging to another org, or to the other kind, is a 404 ' +
+      '`PO_PI_TERMS_NOT_FOUND`.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePiSchema) },
     responses: {

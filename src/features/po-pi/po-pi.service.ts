@@ -461,24 +461,22 @@ export const createPoPiService = (deps: {
 };
 
 /**
- * Turn an optional terms id into the row to freeze — `buyerTermsId` on the PO,
- * `sellerTermsId` on the PI.
+ * Turn a terms id into the row to freeze — `buyerTermsId` on the PO, `sellerTermsId` on the PI.
  *
- * Absent means **no terms**, not "use the default": preselecting the default belongs to the form,
- * the way `defaultShipTo` prefills an address the client still sends explicitly. A server-side
+ * The id is REQUIRED by both schemas, so an absent one never reaches here; what this guards is an
+ * id that does not resolve. The lookup is scoped by org AND kind, so another org's set, or this
+ * org's other kind, is a 404 rather than a document printed under terms never meant for it.
+ *
+ * There is deliberately no fallback to the org's default. Preselecting it belongs to the form,
+ * the way `defaultShipTo` prefills an address the client still sends explicitly — a server-side
  * fallback would let wording nobody chose reach a signed document.
- *
- * The lookup is scoped by org AND kind, so a bad id — another org's, or this org's other kind —
- * is a 404 rather than a document printed under terms that were never meant for it.
  */
 const resolveTerms = async (
   repo: Pick<OrgTermsRepository, 'findById'>,
   orgId: string,
   kind: OrgTermsKind,
-  termsId: string | undefined,
-): Promise<Record<string, unknown> | null> => {
-  if (!termsId) return null;
-
+  termsId: string,
+): Promise<Record<string, unknown>> => {
   const terms = await repo.findById(orgId, kind, termsId);
   if (!terms) {
     throw createError(404, 'Terms not found', { code: 'PO_PI_TERMS_NOT_FOUND' });

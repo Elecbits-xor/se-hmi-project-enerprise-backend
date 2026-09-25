@@ -32,11 +32,15 @@ export const issuePoSchema = z
      * same way the billing profile and the shipping address are named. Different wording for one
      * project means creating a set and passing that id, not posting a document body here.
      *
-     * Optional for now: absent freezes nothing and prints no terms page. The server does NOT fall
-     * back to the org's default — preselecting it is the form's job, exactly as `defaultShipTo`
-     * prefills an address that is still sent explicitly.
+     * REQUIRED, like the two ids above it: a PO is a formal commitment, and one issued under no
+     * stated terms is a document nobody can point at later. An org with no terms yet cannot raise
+     * a PO until it writes some — which is the intended consequence, not a side effect.
+     *
+     * Still no server-side default. Preselecting the org's default set is the form's job, exactly
+     * as `defaultShipTo` prefills an address that is nonetheless sent explicitly — a silent
+     * fallback would put wording nobody chose on a signed document.
      */
-    buyerTermsId: z.string().uuid().optional(),
+    buyerTermsId: z.string().uuid(),
   })
   .strict()
   .openapi('IssuePo');
@@ -60,11 +64,11 @@ export const issuePiSchema = z
     // A `shipping` or `registered` address of the vendor's. Not a `facility` — see
     // `findShipFromAddress` for why a building's address is not a dispatch origin.
     shipFromAddressId: z.string().uuid(),
-    // One of the vendor's own `sales` terms. Optional, and an id rather than text — see
+    // One of the vendor's own `sales` terms. REQUIRED, and an id rather than text — see
     // `issuePoSchema` above for both reasons. Named for its side, like the seller snapshots
     // it lands in; `billingProfileId` and `shipFromAddressId` keep their names because the
     // frontend already sends them.
-    sellerTermsId: z.string().uuid().optional(),
+    sellerTermsId: z.string().uuid(),
   })
   .strict()
   .openapi('IssuePi');

@@ -288,7 +288,9 @@ export const createPoPiRepository = (db: DbClient) => ({
       placeOfSupply: string | null;
       buyerTaxId: string | null;
       buyerTaxIdType: string | null;
-      buyerTermsSnapshot: Record<string, unknown> | null;
+      // Always supplied — the issue schemas require the id. The COLUMN stays nullable for
+      // agreements issued before terms existed.
+      buyerTermsSnapshot: Record<string, unknown>;
     },
     rules: IssuePoRules,
   ): Promise<PoPiAgreementRow> =>
@@ -422,7 +424,8 @@ export const createPoPiRepository = (db: DbClient) => ({
     sellerTaxIdType: string | null;
     sellerBillingSnapshot: Record<string, unknown>;
     sellerShipFromSnapshot: Record<string, unknown>;
-    sellerTermsSnapshot: Record<string, unknown> | null;
+    // Always supplied; see the note on issuePo's input.
+    sellerTermsSnapshot: Record<string, unknown>;
   }): Promise<PoPiAgreementRow | undefined> =>
     db.transaction(async (tx) => {
       const now = new Date();
