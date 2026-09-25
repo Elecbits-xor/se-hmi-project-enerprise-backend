@@ -36,7 +36,10 @@ import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
-import { vendorProfileRoutes } from '../../features/vendor-profile/index.js';
+import {
+  vendorOverviewRoutes,
+  vendorProfileRoutes,
+} from '../../features/vendor-profile/index.js';
 import { withPortal } from '../../middleware/portal.js';
 
 /**
@@ -139,6 +142,9 @@ orgScoped.use('/documents', vendorDocumentsRoutes);
 // The vendor's own profile (create/read) — the sectioned vendor_profiles row + its service
 // offerings. Owner-only to create; any vendor member can read.
 orgScoped.use('/profile', vendorProfileRoutes);
+// The vendor home page: counters and recent activity across the vendor modules. Its own mount,
+// not under /profile, because it is gated on its own key rather than the profile's.
+orgScoped.use('/overview', vendorOverviewRoutes);
 // Owner-only member invitations for the vendor org (create/list/revoke). The acceptance side
 // is the public /invitations tree above.
 orgScoped.use('/invitations', invitationOwnerRoutes);

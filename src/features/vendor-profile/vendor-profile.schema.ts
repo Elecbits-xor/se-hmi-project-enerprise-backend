@@ -1,9 +1,14 @@
 import {
+  SHIPMENT_STATUSES,
+  SHIPMENT_TRACKING_STATUSES,
   VENDOR_PLATFORM_REMARK_MAX_LENGTH,
   VENDOR_SERVICE_CATEGORIES,
   VENDOR_VERIFICATION_STAGES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { orderSummarySchema } from '../orders/orders.schema.js';
+import { poPiListItemSchema } from '../po-pi/po-pi.schema.js';
+import { rfqInboxItemSchema } from '../rfq/rfq.schema.js';
 
 /**
  * Request + response schemas for the vendor profile (Zod). One `vendor_profiles` row holds the
@@ -379,3 +384,85 @@ export const vendorReviewListSchema = z
   .openapi('VendorReviewList');
 
 export type VendorReviewList = z.infer<typeof vendorReviewListSchema>;
+
+// --- Overview (the vendor home page) --------------------------------------------
+
+/**
+ * A home-page list: the newest few rows plus the total behind "View all (N)". The rows are each
+ * module's own list item, so a row here renders and links exactly like the page it opens.
+ */
+const recentListSchema = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({ total: z.number().int(), items: z.array(item) });
+
+/** A recent order: the OMS list row plus whether dispatch is on hold. */
+export const vendorOverviewOrderSchema = orderSummarySchema
+  .extend({ onHold: z.boolean() })
+  .openapi('VendorOverviewOrder');
+
+/** A recent consignment — the fields its home-page row renders, with the ids its link needs. */
+export const vendorOverviewShipmentSchema = z
+  .object({
+    id: z.string().uuid(),
+    orderId: z.string().uuid(),
+    shipmentNumber: z.string(),
+    orderNumber: z.string(),
+    status: z.enum(SHIPMENT_STATUSES),
+    trackingStatus: z.enum(SHIPMENT_TRACKING_STATUSES),
+    carrier: z.string().nullable(),
+    trackingNumber: z.string().nullable(),
+    expectedDeliveryAt: z.string().datetime().nullable(),
+  })
+  .openapi('VendorOverviewShipment');
+
+/**
+ * The vendor home page in one read. Counters and lists are scoped to the caller's org; money is
+ * integer minor units (paise) beside its `currency`, the same convention OMS uses.
+ *
+ * `performance` covers the current calendar month (UTC). A rate is `null` when nothing happened
+ * to measure (0 of 0), which is not the same claim as 0%.
+ */
+export const vendorOverviewSchema = z
+  .object({
+    vendor: z.object({
+      orgName: z.string(),
+      vendorVerified: z.boolean(),
+      // `not_submitted` until the org has created a profile.
+      verificationStage: z.enum(VENDOR_VERIFICATION_STAGES),
+    }),
+    stats: z.object({
+      rfqs: z.object({ open: z.number().int(), needResponse: z.number().int() }),
+      pos: z.object({ pending: z.number().int(), piToIssue: z.number().int() }),
+      orders: z.object({
+        active: z.number().int(),
+        activeValue: z.number().int(),
+        currency: z.string(),
+      }),
+      shipments: z.object({
+        readyToDispatch: z.number().int(),
+        delayed: z.number().int(),
+      }),
+      customers: z.object({
+        active: z.number().int(),
+        invitesPending: z.number().int(),
+        incomingInvites: z.number().int(),
+      }),
+      inventory: z.object({ items: z.number().int(), outOfStock: z.number().int() }),
+      locations: z.object({ plants: z.number().int(), warehouses: z.number().int() }),
+    }),
+    recentRfqs: recentListSchema(rfqInboxItemSchema),
+    recentPos: recentListSchema(poPiListItemSchema),
+    recentOrders: recentListSchema(vendorOverviewOrderSchema),
+    recentShipments: recentListSchema(vendorOverviewShipmentSchema),
+    performance: z.object({
+      period: z.string().regex(/^\d{4}-\d{2}$/), // YYYY-MM
+      poAcceptanceRate: z.number().nullable(), // percent, one decimal
+      avgPoResponseHours: z.number().nullable(), // one decimal
+      paymentsReceived: z.number().int(),
+      currency: z.string(),
+    }),
+  })
+  .openapi('VendorOverview');
+
+export type VendorOverviewResponse = z.infer<typeof vendorOverviewSchema>;
+export type VendorOverviewOrder = z.infer<typeof vendorOverviewOrderSchema>;
+export type VendorOverviewShipment = z.infer<typeof vendorOverviewShipmentSchema>;

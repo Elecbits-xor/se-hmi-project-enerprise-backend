@@ -1,0 +1,178 @@
+import { and, desc, eq, gte, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import {
+  orderInstallments,
+  orders,
+  poPiAgreements,
+  shipments,
+  type ShipmentRow,
+} from '../../db/schema/index.js';
+
+/**
+ * The vendor overview's own reads — only what no module's repository already answers. The
+ * counters and recent lists that ARE a module's list (RFQs, POs, orders, customers, inventory,
+ * locations) are read through that module's repository by the service, so a number on the home
+ * page is computed by the same query as the page it links to.
+ *
+ * Every read is bounded by the vendor's org: `seller_org_id` on orders and shipments,
+ * `vendor_org_id` on PO/PI agreements.
+ */
+
+/** One consignment for the home page's "recent shipments" — the fields its row renders. */
+export type RecentShipmentRow = {
+  id: string;
+  orderId: string;
+  shipmentNumber: string;
+  orderNumber: string;
+  status: ShipmentRow['status'];
+  trackingStatus: ShipmentRow['trackingStatus'];
+  carrier: string | null;
+  trackingNumber: string | null;
+  expectedDeliveryAt: Date | null;
+};
+
+/** A half-open `[from, to)` window, so a boundary instant belongs to exactly one period. */
+export type Period = { from: Date; to: Date };
+
+export const createVendorOverviewRepository = (db: DbClient) => ({
+  /**
+   * Σ `total_amount` over the vendor's open orders, in minor units. The order list returns a
+   * page, not a sum, so the value behind the "Active orders" counter is its own aggregate —
+   * over the same `seller_org_id` + `status = 'open'` filter the list is called with.
+   */
+  sumOpenOrderValue: async (sellerOrgId: string): Promise<number> => {
+    const [row] = await db.orm
+      .select({
+        // bigint arrives from pg as a string; the sum of paise totals is well inside 2^53.
+        total: sql<number>`coalesce(sum(${orders.totalAmount}), 0)`.mapWith(Number),
+      })
+      .from(orders)
+      .where(and(eq(orders.sellerOrgId, sellerOrgId), eq(orders.status, 'open')));
+    return row.total;
+  },
+
+  /**
+   * The two dispatch counters in one pass over the vendor's shipments (served by
+   * `idx_shipments_seller_status`). `delayed` is the tracking flag as recorded, not an ETA
+   * comparison: the expected date is optional and vendor-entered, so "past its ETA" would
+   * silently skip every consignment that never had one.
+   */
+  countShipments: async (
+    sellerOrgId: string,
+  ): Promise<{ readyToDispatch: number; delayed: number }> => {
+    const [row] = await db.orm
+      .select({
+        readyToDispatch: sql<number>`count(*) filter (where ${shipments.status} = 'ready_to_dispatch')::int`,
+        delayed: sql<number>`count(*) filter (where ${shipments.trackingStatus} = 'delayed')::int`,
+      })
+      .from(shipments)
+      .where(eq(shipments.sellerOrgId, sellerOrgId));
+    return row;
+  },
+
+  /**
+   * The vendor's most recently touched consignments plus the total, for "View all (N)". There
+   * is no vendor-wide shipment list to reuse — shipments are otherwise read per order.
+   * Cancelled ones are left out: a cancelled consignment released its allocation and is not
+   * something the vendor has to act on.
+   */
+  listRecentShipments: async (
+    sellerOrgId: string,
+    limit: number,
+  ): Promise<{ rows: RecentShipmentRow[]; total: number }> => {
+    const scope = and(
+      eq(shipments.sellerOrgId, sellerOrgId),
+      ne(shipments.status, 'cancelled'),
+    );
+    const [rows, [{ total }]] = await Promise.all([
+      db.orm
+        .select({
+          id: shipments.id,
+          orderId: shipments.orderId,
+          shipmentNumber: shipments.shipmentNumber,
+          orderNumber: orders.orderNumber,
+          status: shipments.status,
+          trackingStatus: shipments.trackingStatus,
+          carrier: shipments.carrier,
+          trackingNumber: shipments.trackingNumber,
+          expectedDeliveryAt: shipments.expectedDeliveryAt,
+        })
+        .from(shipments)
+        .innerJoin(orders, eq(orders.id, shipments.orderId))
+        .where(scope)
+        .orderBy(desc(shipments.updatedAt), desc(shipments.id))
+        .limit(limit),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(shipments)
+        .where(scope),
+    ]);
+    return { rows, total };
+  },
+
+  /**
+   * How the vendor answered the POs they responded to in the period: how many, how many were
+   * accepted, and the mean time to answer. "Accepted" is anything but `po_rejected` — a PO the
+   * vendor accepted keeps moving (`pi_issued`, `pi_accepted`, `pi_rejected`), and all of those
+   * began as an acceptance.
+   *
+   * Known undercount: a re-issued PO reuses its row and clears the earlier response, so a
+   * rejection the customer answered with a new PO is no longer visible here.
+   */
+  poResponseStats: async (
+    vendorOrgId: string,
+    period: Period,
+  ): Promise<{
+    responded: number;
+    accepted: number;
+    avgResponseHours: number | null;
+  }> => {
+    const [row] = await db.orm
+      .select({
+        responded: sql<number>`count(*)::int`,
+        accepted: sql<number>`count(*) filter (where ${poPiAgreements.status} <> 'po_rejected')::int`,
+        // null over zero rows, which the service reports as "no data" rather than 0 hours.
+        avgResponseHours: sql<
+          number | null
+        >`avg(extract(epoch from ${poPiAgreements.poRespondedAt} - ${poPiAgreements.poIssuedAt})) / 3600`.mapWith(
+          (value: string | null) => (value === null ? null : Number(value)),
+        ),
+      })
+      .from(poPiAgreements)
+      .where(
+        and(
+          eq(poPiAgreements.vendorOrgId, vendorOrgId),
+          isNotNull(poPiAgreements.poRespondedAt),
+          gte(poPiAgreements.poRespondedAt, period.from),
+          lt(poPiAgreements.poRespondedAt, period.to),
+        ),
+      );
+    return row;
+  },
+
+  /**
+   * Σ of the vendor's orders' installments settled in the period, in minor units. Bucketed by
+   * the installment's `updated_at` because it has no paid-at column: settlement is the last
+   * write to a `paid` installment, so the two coincide. This is what customers paid the
+   * platform on the vendor's orders — there is no payout record yet to report instead.
+   */
+  sumPaidInstallments: async (sellerOrgId: string, period: Period): Promise<number> => {
+    const [row] = await db.orm
+      .select({
+        total: sql<number>`coalesce(sum(${orderInstallments.amount}), 0)`.mapWith(Number),
+      })
+      .from(orderInstallments)
+      .innerJoin(orders, eq(orders.id, orderInstallments.orderId))
+      .where(
+        and(
+          eq(orders.sellerOrgId, sellerOrgId),
+          eq(orderInstallments.status, 'paid'),
+          gte(orderInstallments.updatedAt, period.from),
+          lt(orderInstallments.updatedAt, period.to),
+        ),
+      );
+    return row.total;
+  },
+});
+
+export type VendorOverviewRepository = ReturnType<typeof createVendorOverviewRepository>;

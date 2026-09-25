@@ -1161,6 +1161,14 @@
       "description": "Change the published capability profile."
     },
     {
+      "id": "perm_vendor_vendor_overview_view",
+      "key": "vendor-overview:view",
+      "resource": "vendor-overview",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View the vendor home page: counters, recent activity and this month's performance."
+    },
+    {
       "id": "perm_vendor_organization_view",
       "key": "organization:view",
       "resource": "organization",
@@ -2459,6 +2467,14 @@
       "description": "The public capability profile customers browse."
     },
     {
+      "id": "grp_vendor_overview",
+      "key": "vendor-overview",
+      "name": "Overview",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "The vendor home page summary across RFQs, POs, orders, customers, inventory and locations."
+    },
+    {
       "id": "grp_vendor_organization",
       "key": "vendor-organization",
       "name": "Organization",
@@ -3599,6 +3615,10 @@
       "permissionId": "perm_vendor_vendor_profile_update"
     },
     {
+      "groupId": "grp_vendor_overview",
+      "permissionId": "perm_vendor_vendor_overview_view"
+    },
+    {
       "groupId": "grp_vendor_organization",
       "permissionId": "perm_vendor_organization_view"
     },
@@ -4689,6 +4709,10 @@
     {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_facility_bin_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_vendor_overview_view"
     },
     {
       "groupId": "grp_customer_ncr",

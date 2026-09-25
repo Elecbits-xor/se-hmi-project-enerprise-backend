@@ -572,6 +572,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'upload:delete': ['DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
+    'vendor-overview:view': ['GET /api/v1/vendor/orgs/:orgId/overview'],
     'vendor-profile:create': ['POST /api/v1/vendor/orgs/:orgId/profile'],
     'vendor-profile:update': ['PUT /api/v1/vendor/orgs/:orgId/profile'],
     'vendor-profile:view': ['GET /api/v1/vendor/orgs/:orgId/profile'],
