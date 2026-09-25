@@ -1,0 +1,213 @@
+import { LOT_KINDS, QUALITY_STATES } from '../../shared/constants/constants.js';
+import { z } from '../../shared/zod.js';
+
+/**
+ * Request and response schemas for stock.
+ *
+ * There is deliberately NO field named `available` anywhere in this file. `quantity` is ON
+ * HAND — physical, including quarantined, rejected and expired material — and what may actually
+ * be issued is a different question with its own filters. One word for two meanings is how a
+ * screen ends up authorising an issue against material somebody has already rejected.
+ */
+
+// --- Shared groups ----------------------------------------------------------
+
+/**
+ * Where a quantity is going, and how much of it.
+ *
+ * `quantity` is an INTEGER in the item's base unit — mm for wire, grams for paste. A request
+ * in any other unit is refused rather than converted: conversions live on a table that does not
+ * exist yet, and a silent guess at what "2 reels" means is worse than an error.
+ */
+const placementShape = {
+  toBinId: z.string().uuid(),
+  quantity: z.number().int().positive(),
+};
+
+export const putawaySchema = z
+  .object({
+    materialId: z.string().uuid(),
+    /** Required when the item is lot-tracked, refused when it is not. Enforced in the service. */
+    lotId: z.string().uuid().nullish(),
+    fromBinId: z.string().uuid(),
+    /**
+     * A SPLIT is allowed, because 5,000 pieces legitimately go to more than one bin. All of them
+     * post in one transaction: if any placement breaks a bin or zone rule the whole move is
+     * refused, rather than leaving half a reel on a shelf it should not be on.
+     */
+    placements: z.array(z.object(placementShape)).min(1).max(20),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .superRefine((body, ctx) => {
+    const seen = new Set<string>();
+    body.placements.forEach((p, i) => {
+      if (p.toBinId === body.fromBinId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['placements', i, 'toBinId'],
+          message: 'A put-away must move the material somewhere else',
+        });
+      }
+      if (seen.has(p.toBinId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['placements', i, 'toBinId'],
+          message: 'Name each destination bin once, with the total for that bin',
+        });
+      }
+      seen.add(p.toBinId);
+    });
+  });
+
+export const listPendingPutawayQuerySchema = z
+  .object({
+    warehouseId: z.string().uuid().optional(),
+    /**
+     * Narrow to one inspection. The IQC screen uses this to decide whether there is anything left
+     * to put away — a task whose material is already shelved returns nothing, which is what lets
+     * the button disappear instead of being offered forever.
+     */
+    iqcTaskId: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const listPositionsQuerySchema = z
+  .object({
+    materialId: z.string().uuid().optional(),
+    binId: z.string().uuid().optional(),
+    warehouseId: z.string().uuid().optional(),
+    lotId: z.string().uuid().optional(),
+    qualityState: z.enum(QUALITY_STATES).optional(),
+    // Everything one inspection produced, resolved through the lot it created. What the IQC
+    // screen asks with, since a task id is all it has.
+    iqcTaskId: z.string().uuid().optional(),
+    // `free_issue` is the free-issue register: customer material we hold. Filtering on the lot
+    // means lot-less stock drops out, which is correct — stock with no lot is ours.
+    lotKind: z.enum(LOT_KINDS).optional(),
+    // A zeroed position is kept for its ageing history; a picking screen wants it hidden, a
+    // reconciliation wants to see the bin that has just emptied.
+    includeEmpty: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
+  })
+  .strict();
+
+// --- Responses --------------------------------------------------------------
+
+export const stockPositionSchema = z
+  .object({
+    id: z.string().uuid(),
+    materialId: z.string().uuid(),
+    itemName: z.string(),
+    materialCode: z.string(),
+    binId: z.string().uuid(),
+    binCode: z.string(),
+    warehouseId: z.string().uuid(),
+    lotId: z.string().uuid().nullable(),
+    lotCode: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    qualityState: z.enum(QUALITY_STATES),
+    /**
+     * WHO OWNS THIS STOCK. `free_issue` is the customer's material held for their project: it
+     * must not be sold, valued as ours, or issued to a different project. NULL `lotKind` means
+     * the position carries no lot, which only happens for an item tracked as `none` — and that
+     * stock is ours.
+     */
+    lotKind: z.enum(LOT_KINDS).nullable(),
+    ownerOrgId: z.string().uuid().nullable(),
+    ownerProjectId: z.string().uuid().nullable(),
+    /** ON HAND, in the item's base unit. Never a figure anything may be issued against. */
+    quantity: z.number().int(),
+    firstReceivedAt: z.string().nullable(),
+    lastMovementAt: z.string().nullable(),
+  })
+  .openapi('StockPosition');
+
+export const stockPositionListSchema = z
+  .object({ positions: z.array(stockPositionSchema) })
+  .openapi('StockPositionList');
+
+export const pendingPutawaySchema = z
+  .object({
+    positionId: z.string().uuid(),
+    materialId: z.string().uuid(),
+    itemName: z.string(),
+    materialCode: z.string(),
+    mpn: z.string().nullable(),
+    binId: z.string().uuid(),
+    binCode: z.string(),
+    warehouseId: z.string().uuid(),
+    lotId: z.string().uuid().nullable(),
+    lotCode: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    qualityState: z.enum(QUALITY_STATES),
+    /**
+     * WHO OWNS THIS STOCK. `free_issue` is the customer's material held for their project: it
+     * must not be sold, valued as ours, or issued to a different project. NULL `lotKind` means
+     * the position carries no lot, which only happens for an item tracked as `none` — and that
+     * stock is ours.
+     */
+    lotKind: z.enum(LOT_KINDS).nullable(),
+    ownerOrgId: z.string().uuid().nullable(),
+    ownerProjectId: z.string().uuid().nullable(),
+    quantity: z.number().int(),
+    firstReceivedAt: z.string().nullable(),
+  })
+  .openapi('PendingPutaway');
+
+export const pendingPutawayListSchema = z
+  .object({ pending: z.array(pendingPutawaySchema) })
+  .openapi('PendingPutawayList');
+
+export const putawayResultSchema = z
+  .object({
+    transactionId: z.string().uuid(),
+    /** `STX-EL-000001`. Null only when a posting from before numbering is reused. */
+    transactionNo: z.string().nullable(),
+    /** False when an identical put-away had already been posted and this call changed nothing. */
+    posted: z.boolean(),
+    positions: z.array(stockPositionSchema),
+  })
+  .openapi('PutawayResult');
+
+export const listMovementsQuerySchema = z
+  .object({
+    materialId: z.string().uuid(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+
+export const stockMovementSchema = z
+  .object({
+    id: z.string().uuid(),
+    transactionId: z.string().uuid(),
+    transactionNo: z.string().nullable(),
+    kind: z.string(),
+    binCode: z.string(),
+    lotCode: z.string().nullable(),
+    qualityState: z.enum(QUALITY_STATES),
+    /** Signed: positive into the bin, negative out of it. */
+    quantity: z.number().int(),
+    balanceAfter: z.number().int(),
+    createdAt: z.string().datetime(),
+  })
+  .openapi('StockMovement');
+
+export const stockMovementListSchema = z
+  .object({
+    movements: z.array(stockMovementSchema),
+    pagination: z.object({
+      total: z.number().int(),
+      limit: z.number().int(),
+      offset: z.number().int(),
+    }),
+  })
+  .openapi('StockMovementList');
+
+export type PutawayInput = z.infer<typeof putawaySchema>;
+export type ListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;
+export type ListPendingPutawayQuery = z.infer<typeof listPendingPutawayQuerySchema>;
+export type ListPositionsQuery = z.infer<typeof listPositionsQuerySchema>;

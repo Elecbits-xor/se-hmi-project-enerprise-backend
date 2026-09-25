@@ -1887,6 +1887,102 @@
       "action": "close",
       "portalType": "customer",
       "description": "Close ncrs."
+    },
+    {
+      "id": "perm_customer_item_type_view",
+      "key": "item-type:view",
+      "resource": "item-type",
+      "action": "view",
+      "portalType": "customer",
+      "description": "Read the kinds of item an org stocks."
+    },
+    {
+      "id": "perm_customer_item_type_create",
+      "key": "item-type:create",
+      "resource": "item-type",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Add a kind of item, with the defaults its items inherit."
+    },
+    {
+      "id": "perm_customer_item_type_update",
+      "key": "item-type:update",
+      "resource": "item-type",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Change a kind of item, or retire it."
+    },
+    {
+      "id": "perm_customer_stock_view",
+      "key": "stock:view",
+      "resource": "stock",
+      "action": "view",
+      "portalType": "customer",
+      "description": "Read stock positions, lots and the movement ledger."
+    },
+    {
+      "id": "perm_customer_stock_putaway",
+      "key": "stock:putaway",
+      "resource": "stock",
+      "action": "putaway",
+      "portalType": "customer",
+      "description": "Move received material from a receiving bin to storage."
+    },
+    {
+      "id": "perm_customer_stock_adjust",
+      "key": "stock:adjust",
+      "resource": "stock",
+      "action": "adjust",
+      "portalType": "customer",
+      "description": "Change a stock quantity outside the receiving flow. Privileged: an adjustment has no vendor, invoice or inspection behind it."
+    },
+    {
+      "id": "perm_vendor_item_type_view",
+      "key": "item-type:view",
+      "resource": "item-type",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "Read the kinds of item an org stocks."
+    },
+    {
+      "id": "perm_vendor_item_type_create",
+      "key": "item-type:create",
+      "resource": "item-type",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Add a kind of item, with the defaults its items inherit."
+    },
+    {
+      "id": "perm_vendor_item_type_update",
+      "key": "item-type:update",
+      "resource": "item-type",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Change a kind of item, or retire it."
+    },
+    {
+      "id": "perm_vendor_stock_view",
+      "key": "stock:view",
+      "resource": "stock",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "Read stock positions, lots and the movement ledger."
+    },
+    {
+      "id": "perm_vendor_stock_putaway",
+      "key": "stock:putaway",
+      "resource": "stock",
+      "action": "putaway",
+      "portalType": "vendor",
+      "description": "Move received material from a receiving bin to storage."
+    },
+    {
+      "id": "perm_vendor_stock_adjust",
+      "key": "stock:adjust",
+      "resource": "stock",
+      "action": "adjust",
+      "portalType": "vendor",
+      "description": "Change a stock quantity outside the receiving flow. Privileged: an adjustment has no vendor, invoice or inspection behind it."
     }
   ],
   "permissionGroups": [
@@ -2745,6 +2841,22 @@
       "portalType": "customer",
       "orgId": null,
       "description": "Create ncr from IQC."
+    },
+    {
+      "id": "grp_customer_stock",
+      "key": "customer-stock",
+      "name": "Stock",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Positions, put-away and stock adjustments."
+    },
+    {
+      "id": "grp_vendor_stock",
+      "key": "vendor-stock",
+      "name": "Stock",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Positions, put-away and stock adjustments."
     }
   ],
   "permissionGroupChildren": [
@@ -3015,6 +3127,14 @@
     {
       "parentGroupId": "grp_customer_ncr",
       "childGroupId": "grp_customer_ncr_from_iqc"
+    },
+    {
+      "parentGroupId": "grp_customer_inventory",
+      "childGroupId": "grp_customer_stock"
+    },
+    {
+      "parentGroupId": "grp_vendor_inventory",
+      "childGroupId": "grp_vendor_stock"
     }
   ],
   "permissionGroupPermissions": [
@@ -4753,6 +4873,94 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_ncr_close"
+    },
+    {
+      "groupId": "grp_customer_inventory_items",
+      "permissionId": "perm_customer_item_type_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_item_type_view"
+    },
+    {
+      "groupId": "grp_customer_inventory_items",
+      "permissionId": "perm_customer_item_type_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_item_type_create"
+    },
+    {
+      "groupId": "grp_customer_inventory_items",
+      "permissionId": "perm_customer_item_type_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_item_type_update"
+    },
+    {
+      "groupId": "grp_customer_stock",
+      "permissionId": "perm_customer_stock_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_stock_view"
+    },
+    {
+      "groupId": "grp_customer_stock",
+      "permissionId": "perm_customer_stock_putaway"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_stock_putaway"
+    },
+    {
+      "groupId": "grp_customer_stock",
+      "permissionId": "perm_customer_stock_adjust"
+    },
+    {
+      "groupId": "grp_vendor_inventory_items",
+      "permissionId": "perm_vendor_item_type_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_item_type_view"
+    },
+    {
+      "groupId": "grp_vendor_inventory_items",
+      "permissionId": "perm_vendor_item_type_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_item_type_create"
+    },
+    {
+      "groupId": "grp_vendor_inventory_items",
+      "permissionId": "perm_vendor_item_type_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_item_type_update"
+    },
+    {
+      "groupId": "grp_vendor_stock",
+      "permissionId": "perm_vendor_stock_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_stock_view"
+    },
+    {
+      "groupId": "grp_vendor_stock",
+      "permissionId": "perm_vendor_stock_putaway"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_stock_putaway"
+    },
+    {
+      "groupId": "grp_vendor_stock",
+      "permissionId": "perm_vendor_stock_adjust"
     }
   ],
   "permissionDependencies": [

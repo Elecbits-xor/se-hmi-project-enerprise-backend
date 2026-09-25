@@ -1,6 +1,8 @@
+import type { MaterialItemType } from '../../shared/constants/constants.js';
 import {
-  COMPONENT_PACKAGING_TYPES,
   CURRENCIES,
+  ITEM_TRACKING_METHODS,
+  MATERIAL_ITEM_TYPES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
@@ -46,21 +48,28 @@ const priceBreaksSchema = z
   });
 
 /**
- * A packaging form's stock and pricing.
+ * A packaging form's PRICING. There is no quantity here any more.
  *
- * `packaging` is a closed set, matching the `component_packaging` pg enum behind it: this
- * is the org's own declaration of the form it holds, and stock and price hang off it, so
- * an unrecognised value would be a pile nothing can price or reorder from. There is no
- * catch-all — a form that isn't listed is added to COMPONENT_PACKAGING_TYPES.
+ * `packagingId` names a row in the platform's `packagings` master rather than a pgEnum value.
+ * The enum's defence was that "stock and price hang off it, so an unrecognised value would be a
+ * pile nothing can price" — half of that left with the stock column, and the platform already
+ * maintains one list of physical forms that `containers` reads too. A form the list lacks is
+ * requested through `catalogue_requests`, not added by migration.
+ *
+ * The id is validated for SHAPE here and for EXISTENCE in the service: a uuid that names no
+ * form is a 422 about the form, not a foreign-key error about a constraint.
  */
 const packagingInputShape = {
-  packaging: z.enum(COMPONENT_PACKAGING_TYPES),
-  supplierPartNumber: z.string().trim().max(100).optional(),
-  stock: z.number().int().min(0),
+  packagingId: z.string().uuid(),
   moq: z.number().int().positive().optional(),
   leadTimeDays: z.number().int().min(0).optional(),
   currency: z.enum(CURRENCIES),
   priceBreaks: priceBreaksSchema,
+  /**
+   * Fields that exist only for this material's type — a component's distributor SKU, a board's
+   * panel count. Checked against `PACKAGING_SPECS_BY_ITEM_TYPE` once the part's type is known.
+   */
+  specs: z.record(z.string(), z.unknown()).optional(),
 };
 
 export const createPackagingSchema = z.object(packagingInputShape).strict();
@@ -74,41 +83,79 @@ export const createPackagingSchema = z.object(packagingInputShape).strict();
  * here, as a 400 pointing at the offending index. Every duplicate is flagged rather than
  * just the first, so a long form is fixed in one pass.
  */
-const uniquePackagingForms = <T extends { packaging: string }>(
+const uniquePackagingForms = <T extends { packagingId: string }>(
   forms: T[],
   ctx: z.RefinementCtx,
 ): void => {
   const seen = new Set<string>();
   forms.forEach((form, i) => {
-    if (seen.has(form.packaging)) {
+    if (seen.has(form.packagingId)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: [i, 'packaging'],
-        message: `Duplicate packaging form '${form.packaging}' — each form may appear once`,
+        path: [i, 'packagingId'],
+        message: 'Duplicate packaging form — each form may appear once',
       });
     }
-    seen.add(form.packaging);
+    seen.add(form.packagingId);
   });
 };
 
 /**
- * Every field optional — a stock correction sends `stock` alone — but at least one must
- * be present, so an empty body is a 400 rather than a write that changes nothing and
- * still records an event saying it did.
+ * Every field optional, but at least one present, so an empty body is a 400 rather than a write
+ * that changes nothing and still records an event saying it did.
+ *
+ * `stock` IS GONE, and this is the most consequential endpoint change in the whole redesign: it
+ * is "no stock-edit shortcuts" becoming real rather than intended. A quantity is now only ever
+ * changed by a posting that names its reason and leaves a signed movement behind.
+ *
+ * `.strict()` alone would reject a `stock` key with a generic "unrecognized key", which tells a
+ * caller nothing about where the capability went — so the refinement below fires first and names
+ * the replacement. That matters because the old behaviour was an absolute `PATCH { stock: N }`,
+ * and a client still sending one deserves an answer rather than a shrug.
  */
 export const updatePackagingSchema = z
   .object({
-    packaging: packagingInputShape.packaging.optional(),
-    supplierPartNumber: packagingInputShape.supplierPartNumber,
-    stock: z.number().int().min(0).optional(),
+    packagingId: packagingInputShape.packagingId.optional(),
     moq: packagingInputShape.moq,
     leadTimeDays: packagingInputShape.leadTimeDays,
     currency: packagingInputShape.currency.optional(),
     priceBreaks: priceBreaksSchema.optional(),
+    specs: packagingInputShape.specs,
   })
-  .strict()
-  .refine((body) => Object.keys(body).length > 0, {
-    message: 'At least one field must be provided',
+  .passthrough()
+  .superRefine((body, ctx) => {
+    if ('stock' in body) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['stock'],
+        message:
+          'Stock is no longer editable here. Post a stock adjustment instead, which records the reason and the movement.',
+      });
+    }
+    const known = new Set([
+      'packagingId',
+      'moq',
+      'leadTimeDays',
+      'currency',
+      'priceBreaks',
+      'specs',
+    ]);
+    const provided = Object.keys(body).filter((k) => known.has(k));
+    for (const key of Object.keys(body)) {
+      if (!known.has(key) && key !== 'stock') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.unrecognized_keys,
+          keys: [key],
+          message: `Unrecognized key '${key}'`,
+        });
+      }
+    }
+    if (provided.length === 0 && !('stock' in body)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'At least one field must be provided',
+      });
+    }
   });
 
 // --- Create / update item ---------------------------------------------------
@@ -118,18 +165,42 @@ export const updatePackagingSchema = z
  * forms, so a part created without one would be an inventory row holding nothing at no
  * price — more forms are added afterwards via POST /items/:itemId/packagings.
  *
- * `internalPartNumber` is NOT accepted here — the server allocates it from the org's own
- * counter (IPN-000001, IPN-000002, …) inside the create transaction. That is what lets
+ * `materialCode` is NOT accepted here — the server allocates it from the org's own
+ * counter (`CPN-EL-000001` for a component, `PCB-` for a board, `ENC-` for an enclosure)
+ * inside the create transaction. That is what lets
  * stock arrive automatically from a vendor dispatch: an arriving part nobody has listed
  * still gets a number, where a required user-entered field would fail the delivery. It is
  * not editable afterwards either — see `updateInventoryItemSchema`.
  */
 export const createInventoryItemSchema = z
   .object({
-    mpn: z.string().trim().min(1).max(200),
     manufacturer: z.string().trim().max(200).optional(),
     description: z.string().trim().max(2000).optional(),
-    location: z.string().trim().max(200).optional(),
+    // What a human calls the part, and the other half of identity now that mpn is nullable.
+    name: z.string().trim().min(1).max(200),
+    revision: z.string().trim().max(20).optional(),
+    // WHICH KIND of thing this is — a closed enum, not a per-org row.
+    itemType: z.enum(MATERIAL_ITEM_TYPES),
+    /**
+     * REQUIRED, and it cannot be defaulted: every quantity anywhere is an integer in this unit,
+     * so an item without one holds stock figures that mean nothing. It used to be inherited from
+     * the item type's `default_base_uom_id`; with the type reduced to an enum there is nowhere for
+     * that default to live, so the caller states it.
+     */
+    baseUomId: z.string().uuid(),
+    /**
+     * Policy, formerly inherited from the item type. Each is optional and falls back to the
+     * COLUMN default, which is the conservative reading: lot-tracked, inspected, not ESD-sensitive,
+     * stockable, no shelf life.
+     */
+    trackingMethod: z.enum(ITEM_TRACKING_METHODS).optional(),
+    shelfLifeApplicable: z.boolean().optional(),
+    shelfLifeDays: z.number().int().positive().nullish(),
+    inspectionRequired: z.boolean().optional(),
+    isEsdSensitive: z.boolean().optional(),
+    isStockable: z.boolean().optional(),
+    // `location` is GONE. Free text could not say which bin, and a quantity now names one —
+    // where material sits is `stock_positions.bin_id`, written by a posting.
     // At least one form, and at most one row per form. A part with no form has no stock
     // and no price, so it is a row nothing can answer a question about; two "cut tape"
     // entries is one pile described twice, with two conflicting counts.
@@ -138,13 +209,44 @@ export const createInventoryItemSchema = z
       .min(1)
       .max(20)
       .superRefine(uniquePackagingForms),
+    /**
+     * The type-specific fields. Validated against the shape for THIS `itemType` in the refinement
+     * below, not here: a flat request body cannot be a discriminated union, so the discriminant is
+     * read first and the shape looked up from it.
+     */
+    specs: z.record(z.string(), z.unknown()).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((body, ctx) => {
+    /**
+     * `specs` is checked against `SPECS_BY_ITEM_TYPE[body.itemType]`, and the failures are
+     * re-reported under `specs.<field>` so the caller sees which field is wrong rather than being
+     * told the object as a whole is invalid.
+     *
+     * Absent `specs` is legal — a part can be listed before anyone knows its package — EXCEPT
+     * where the shape has a required field, which the parse below reports on its own.
+     */
+    const shape = SPECS_BY_ITEM_TYPE[body.itemType];
+    const parsed = shape.safeParse(body.specs ?? {});
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({ ...issue, path: ['specs', ...issue.path] });
+      }
+    }
+    const packagingShape = PACKAGING_SPECS_BY_ITEM_TYPE[body.itemType];
+    body.packagings.forEach((form, i) => {
+      const packagingParsed = packagingShape.safeParse(form.specs ?? {});
+      if (packagingParsed.success) return;
+      for (const issue of packagingParsed.error.issues) {
+        ctx.addIssue({ ...issue, path: ['packagings', i, 'specs', ...issue.path] });
+      }
+    });
+  });
 
 /**
  * Only the descriptive fields are editable. Both identifiers are deliberately absent:
  *
- *  - `internalPartNumber` is allocated by the server from the org's gap-free counter, so
+ *  - `materialCode` is allocated by the server from the org's gap-free counter, so
  *    letting it be edited would hand back the one guarantee generating it bought — that
  *    every part carries a number nobody had to type and no two can collide.
  *  - `mpn` is the part's identity, the key the catalog link and the automatic-receipt
@@ -158,7 +260,8 @@ export const updateInventoryItemSchema = z
   .object({
     manufacturer: z.string().trim().max(200).nullish(),
     description: z.string().trim().max(2000).nullish(),
-    location: z.string().trim().max(200).nullish(),
+    name: z.string().trim().min(1).max(200).optional(),
+    revision: z.string().trim().max(20).nullish(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -184,15 +287,10 @@ const booleanFlag = z
 export const listInventoryQuerySchema = z.object({
   search: z.string().trim().optional(),
   inStock: booleanFlag,
-  packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
+  packagingId: z.string().uuid().optional(),
   lowStock: booleanFlag,
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  offset: z.coerce.number().int().min(0).default(0),
-});
-
-export const listEventsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
 
@@ -201,16 +299,18 @@ export type UpdateInventoryItemInput = z.infer<typeof updateInventoryItemSchema>
 export type CreatePackagingInput = z.infer<typeof createPackagingSchema>;
 export type UpdatePackagingInput = z.infer<typeof updatePackagingSchema>;
 export type ListInventoryQuery = z.infer<typeof listInventoryQuerySchema>;
-export type ListEventsQuery = z.infer<typeof listEventsQuerySchema>;
 
 // --- Responses --------------------------------------------------------------
 
 export const inventoryPackagingSchema = z
   .object({
     id: z.string().uuid(),
-    packaging: z.enum(COMPONENT_PACKAGING_TYPES),
+    packagingId: z.string().uuid(),
+    /** Projected from `specs.supplierPartNumber` when this material's type has one. */
     supplierPartNumber: z.string().nullable(),
-    stock: z.number().int(),
+    /** Type-specific packaging fields. A component's distributor SKU is not a board's panel count. */
+    specs: z.record(z.string(), z.unknown()),
+
     moq: z.number().int().nullable(),
     leadTimeDays: z.number().int().nullable(),
     currency: z.enum(CURRENCIES),
@@ -227,11 +327,22 @@ const inventoryItemBase = {
   // The catalog row this part resolved to, or null for one the catalog has never seen.
   // Present so a client can decide whether a datasheet/classification is available.
   componentId: z.string().uuid().nullable(),
-  mpn: z.string(),
+  // Projected from `specs.mpn` for a component. Null for a board or an enclosure, which have
+  // no manufacturer part number.
+  mpn: z.string().nullable(),
   manufacturer: z.string().nullable(),
-  internalPartNumber: z.string(),
+  materialCode: z.string(),
+  // WHAT KIND of thing, and the discriminant for `specs` below.
+  itemType: z.enum(MATERIAL_ITEM_TYPES),
+  /**
+   * The type-specific fields, shaped per `itemType`. Typed as an open record on the way OUT
+   * rather than as the union: a response asserts what was stored, and a row written before a
+   * shape gained a field must still be readable rather than failing to serialise.
+   */
+  specs: z.record(z.string(), z.unknown()),
   description: z.string().nullable(),
-  location: z.string().nullable(),
+  name: z.string(),
+  revision: z.string().nullable(),
   // The member who added the part, as { id, name } — resolved server-side so a list
   // doesn't have to fetch a member per row to render one. Null once that membership is
   // removed; `name` is separately nullable, since the membership can outlive the user's
@@ -260,6 +371,8 @@ export const inventoryItemSummarySchema = z
     ...inventoryItemBase,
     totalStock: z.number().int(),
     packagingCount: z.number().int(),
+    /** Bin codes holding a quantity of this part, joined for the list. Empty when none. */
+    stockLocations: z.string(),
   })
   .openapi('InventoryItemSummary');
 
@@ -274,31 +387,122 @@ export const inventoryListSchema = z
   })
   .openapi('InventoryList');
 
-/**
- * One entry in a part's history. `actor` is null for the automatic path — nobody
- * authored it — which is what the UI renders as the "System" badge, so the client needs
- * no separate flag to tell the two entry routes apart.
- */
-export const inventoryItemEventSchema = z
-  .object({
-    id: z.string().uuid(),
-    eventType: z.string(),
-    actor: z
-      .object({ membershipId: z.string().uuid(), name: z.string().nullable() })
-      .nullable(),
-    details: z.unknown().nullable(),
-    note: z.string().nullable(),
-    createdAt: z.string().datetime(),
-  })
-  .openapi('InventoryItemEvent');
+// --- Type-specific `specs` ---------------------------------------------------
 
-export const inventoryEventListSchema = z
+/**
+ * WHAT EACH KIND OF MATERIAL ACTUALLY HAS, keyed on `item_type`.
+ *
+ * `specs` is one jsonb column holding fields that differ per kind — a PCB's layer count means
+ * nothing on a resistor, and a resistor's tolerance means nothing on an enclosure. One shape per
+ * kind is what keeps that column from becoming a bag anything can be dropped into.
+ *
+ * `.strict()` on each is the point: an unknown key is REJECTED rather than stored. A typo like
+ * `layer` for `layers` would otherwise be written, read back as absent, and silently ignored
+ * forever. The database only checks that the column is a JSON object; the shape is checked here.
+ */
+const componentSpecs = z
   .object({
-    events: z.array(inventoryItemEventSchema),
-    pagination: z.object({
-      total: z.number().int(),
-      limit: z.number().int(),
-      offset: z.number().int(),
-    }),
+    // A component's manufacturer part number. A board and an enclosure have none, so it is not
+    // a column on the material: only this shape accepts it.
+    mpn: z.string().trim().min(1).max(200).optional(),
+    package: z.string().trim().max(60).optional(), // footprint: 0402, SOT-23, QFN-48
+    mounting: z.enum(['smt', 'tht', 'press_fit']).optional(),
+    pinCount: z.number().int().positive().optional(),
+    value: z.string().trim().max(60).optional(), // "10k", "100nF"
+    tolerancePercent: z.number().positive().optional(),
+    voltageRatingV: z.number().positive().optional(),
+    currentRatingA: z.number().positive().optional(),
+    powerRatingW: z.number().positive().optional(),
   })
-  .openapi('InventoryEventList');
+  .strict();
+
+const pcbSpecs = z
+  .object({
+    // The one REQUIRED spec anywhere: a board without a layer count cannot be quoted or built,
+    // and a null here would be a PCB nobody can price.
+    layers: z.number().int().positive(),
+    lengthMm: z.number().positive().optional(),
+    widthMm: z.number().positive().optional(),
+    thicknessMm: z.number().positive().optional(),
+    baseMaterial: z.enum(['fr4', 'aluminium', 'rogers', 'polyimide']).optional(),
+    surfaceFinish: z
+      .enum(['hasl', 'hasl_lead_free', 'enig', 'osp', 'immersion_silver'])
+      .optional(),
+    copperWeightOz: z.number().positive().optional(),
+    solderMaskColour: z.string().trim().max(30).optional(),
+  })
+  .strict();
+
+const enclosureSpecs = z
+  .object({
+    material: z.enum(['abs', 'aluminium', 'steel', 'polycarbonate']).optional(),
+    ipRating: z.string().trim().max(10).optional(), // IP65, IP67
+    lengthMm: z.number().positive().optional(),
+    widthMm: z.number().positive().optional(),
+    heightMm: z.number().positive().optional(),
+    mounting: z.enum(['wall', 'din_rail', 'panel', 'free_standing']).optional(),
+    colour: z.string().trim().max(30).optional(),
+  })
+  .strict();
+
+/**
+ * The union, discriminated on `item_type` — the reason that column is a closed enum rather than a
+ * per-org row. A discriminated union cannot key on a value the type system has never seen.
+ *
+ * Exported so the docs and any future consumer read the same definition, and kept beside the map
+ * below so adding a kind is one entry in each rather than a search.
+ */
+export const materialSpecsSchema = z.discriminatedUnion('itemType', [
+  z.object({ itemType: z.literal('component'), specs: componentSpecs }),
+  z.object({ itemType: z.literal('pcb'), specs: pcbSpecs }),
+  z.object({ itemType: z.literal('enclosure'), specs: enclosureSpecs }),
+]);
+
+/**
+ * The same shapes by key, which is what a request actually validates against: the create body is
+ * FLAT (mpn, name, packagings, ...), so it cannot itself be a discriminated union. `superRefine`
+ * on the create schema looks the shape up here and reports the failure under `specs`, which is
+ * where the caller can see it.
+ */
+export const SPECS_BY_ITEM_TYPE = {
+  component: componentSpecs,
+  pcb: pcbSpecs,
+  enclosure: enclosureSpecs,
+} as const satisfies Record<MaterialItemType, z.ZodTypeAny>;
+
+/**
+ * Packaging fields that are not shared by every material. Price, currency, MOQ and lead time
+ * stay columns — every purchased form has them. What differs by type lives here.
+ */
+const componentPackagingSpecs = z
+  .object({
+    supplierPartNumber: z.string().trim().max(100).optional(),
+    // Pieces this form usually holds — 5,000 on a reel. A hint, never a stock quantity.
+    typicalQuantity: z.number().int().positive().optional(),
+  })
+  .strict();
+
+const pcbPackagingSpecs = z
+  .object({
+    panelCount: z.number().int().positive().optional(),
+    xOutAllowed: z.boolean().optional(),
+  })
+  .strict();
+
+const enclosurePackagingSpecs = z
+  .object({
+    unitsPerCarton: z.number().int().positive().optional(),
+  })
+  .strict();
+
+export const packagingSpecsSchema = z.discriminatedUnion('itemType', [
+  z.object({ itemType: z.literal('component'), specs: componentPackagingSpecs }),
+  z.object({ itemType: z.literal('pcb'), specs: pcbPackagingSpecs }),
+  z.object({ itemType: z.literal('enclosure'), specs: enclosurePackagingSpecs }),
+]);
+
+export const PACKAGING_SPECS_BY_ITEM_TYPE = {
+  component: componentPackagingSpecs,
+  pcb: pcbPackagingSpecs,
+  enclosure: enclosurePackagingSpecs,
+} as const satisfies Record<MaterialItemType, z.ZodTypeAny>;

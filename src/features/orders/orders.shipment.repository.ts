@@ -67,7 +67,7 @@ export type NewShipmentItem = {
   manufacturer: string | null;
   dateCode: string | null;
   lotNumber: string | null;
-  manufacturerLotNumber: string | null;
+  manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
   packaging: string | null;
 };
@@ -235,7 +235,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shippedMpn: item.shippedMpn,
           manufacturer: item.manufacturer,
           dateCode: item.dateCode,
-          manufacturerLotNumber: item.manufacturerLotNumber,
+          manufacturerLotCode: item.manufacturerLotCode,
           lotNumber: item.lotNumber,
           countryOfOrigin: item.countryOfOrigin,
           packaging: item.packaging,
@@ -395,7 +395,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             shippedMpn: item.shippedMpn,
             manufacturer: item.manufacturer,
             dateCode: item.dateCode,
-            manufacturerLotNumber: item.manufacturerLotNumber,
+            manufacturerLotCode: item.manufacturerLotCode,
             lotNumber: item.lotNumber,
             countryOfOrigin: item.countryOfOrigin,
             packaging: item.packaging,
@@ -731,7 +731,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             // The label, carried across to the receipt so the gate sees what the vendor declared
             // rather than an empty column with a join available.
             lotNumber: shipmentItems.lotNumber,
-            manufacturerLotNumber: shipmentItems.manufacturerLotNumber,
+            manufacturerLotCode: shipmentItems.manufacturerLotCode,
             dateCode: shipmentItems.dateCode,
             name: orderItems.name,
             serviceType: orderItems.serviceType,

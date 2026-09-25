@@ -327,7 +327,7 @@ export const shipmentItems = pgTable(
      * Optional, like its neighbours: a board, a built product or a service line has no
      * manufacturer lot, and a vendor may not have it to hand.
      */
-    manufacturerLotNumber: text('manufacturer_lot_number'),
+    manufacturerLotCode: text('manufacturer_lot_number'),
 
     countryOfOrigin: text('country_of_origin'),
     packaging: text('packaging'),

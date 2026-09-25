@@ -1,20 +1,26 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint,
+  boolean,
   char,
+  check,
   foreignKey,
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { components } from './components.js';
-import { componentPackaging } from './enums.js';
+import { itemStatus, itemTrackingMethod, materialItemType, rohsStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
+import { globalMslLevels } from './msl.js';
+import { globalPackagings } from './packaging.js';
+import { globalUoms } from './uom.js';
 
 /**
  * An organization's own parts inventory — what it physically holds, in what form,
@@ -32,34 +38,6 @@ import { memberships, organizations } from './identity.js';
  */
 
 /**
- * inventory_part_number_sequences — the per-org counter behind generated internal part
- * numbers (IPN-000001, IPN-000002, …).
- *
- * Deliberately NOT a row in `number_sequences`: that table is global on purpose ("the
- * platform is the sole seller and issues all documents, so the series are seller-wide"),
- * and internal part numbers are the opposite — every org numbers its own shelves, starting
- * at 1, with no relationship to anyone else's. Bolting an org_id onto the document series
- * would widen its unique key for every existing kind to serve one that isn't a document.
- *
- * `org_id` IS the primary key: one series per org, so allocation is a single upsert that
- * both creates the series on first use and bumps it under a row lock. See
- * inventory.repository.ts — the allocation runs inside the transaction that inserts the
- * part, so a rollback releases the number and the series stays gap-free.
- */
-export const inventoryPartNumberSequences = pgTable('inventory_part_number_sequences', {
-  orgId: uuid('org_id')
-    .primaryKey()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  // Last value handed out; allocation bumps then returns it, so numbers start at 1.
-  nextValue: bigint('next_value', { mode: 'number' }).notNull().default(0),
-  // Per-org so an org that wants its own scheme ("ACME-") can have one without a
-  // migration. Set on first allocation and left alone afterwards — changing it would
-  // make two parts numbered under different prefixes look unrelated.
-  prefix: text('prefix').notNull().default('IPN-'),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
-/**
  * inventory_items — one row per part an org stocks. Identity and description only;
  * every quantity and price lives on the packaging rows beneath it.
  *
@@ -70,8 +48,8 @@ export const inventoryPartNumberSequences = pgTable('inventory_part_number_seque
  * without that add failing. `mpn_key` is therefore stored HERE as well, so the row
  * identifies its part whether or not the catalog knows it.
  */
-export const inventoryItems = pgTable(
-  'inventory_items',
+export const materials = pgTable(
+  'materials',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     orgId: uuid('org_id')
@@ -85,15 +63,27 @@ export const inventoryItems = pgTable(
       onDelete: 'set null',
     }),
 
-    // The normalized dedupe key — normalize(mpn), same rule as components.mpn_key — and
-    // half of this table's uniqueness. Denormalized rather than reached through
-    // `component_id` because that link is nullable: without a local copy, two spellings
-    // of an uncatalogued part would both insert.
-    mpnKey: text('mpn_key').notNull(),
-    // Kept raw for display, like the catalog's. `manufacturer` is nullable here (it is
-    // NOT NULL in `components`): an org adding a part by hand may only know the number.
-    mpn: text('mpn').notNull(),
     manufacturer: text('manufacturer'),
+
+    /**
+     * What a human calls this part — 'RES 10k 0402 1%', 'PCB Soundbox v2 Rev C'. NOT NULL, and
+     * the other half of identity now that `mpn_key` is not.
+     *
+     * A part with no MPN still has a name, which is the whole reason this column exists: it is
+     * what makes a row nameable without borrowing a manufacturer's string.
+     */
+    name: text('name').notNull(),
+
+    /**
+     * What KIND of thing this is, and therefore which policy defaults it was created with and
+     * which Zod member validates `specs`.
+     *
+     * NOT NULL, with a seeded `GEN` type as the fallback: the automatic arrival path cannot
+     * know what an unlisted part is, and blocking a delivery over a classification is exactly
+     * what `internal_part_number` below refuses to do. Reclassifying afterwards is one column,
+     * because the IPN carries no class.
+     */
+    itemType: materialItemType('item_type').notNull(),
 
     // The org's OWN code for this part — the number printed on its bins and used in its
     // ERP. Distinct from the MPN, which belongs to the manufacturer.
@@ -105,18 +95,141 @@ export const inventoryItems = pgTable(
     // endpoint accepts or edits it, which is what makes it trustworthy as a label on a bin.
     //
     // Same raw/key split as mpn above — `internal_part_number_key` is
-    // normalize(internalPartNumber) (trim + lowercase) and carries the uniqueness. Nothing
+    // normalize(materialCode) (trim + lowercase) and carries the uniqueness. Nothing
     // can collide today, since the counter only moves forward; the key is the backstop for
     // a counter rolled back by a restore, and the shape a per-org prefix change would need.
-    internalPartNumber: text('internal_part_number').notNull(),
-    internalPartNumberKey: text('internal_part_number_key').notNull(),
+    materialCode: text('material_code').notNull(),
+    materialCodeKey: text('material_code_key').notNull(),
 
     // The org's own words, not the catalog's — a note about THIS stock ("from the
     // cancelled X run"), which is why it does not defer to components.description.
     description: text('description'),
-    // Where it physically sits: warehouse, rack, bin. Free text; every org shelves
-    // differently and none of them want a schema change to say so.
-    location: text('location'),
+
+    /**
+     * The part's revision — 'A', 'B', 'C'. Deliberately NOT baked into the part number.
+     *
+     * The rule it serves is form-fit-function: a change that leaves the part interchangeable
+     * bumps this, and a change that does NOT gets a new item with a new IPN. Two batches of
+     * the same board weeks apart are one item and two lots; a layout change that stops old
+     * boards fitting is a different item.
+     */
+    revision: text('revision'),
+
+    /**
+     * The unit EVERY quantity for this item is counted in — `stock_positions.quantity_base`,
+     * `stock_movements.quantity_base`, all of it. NOT NULL, because an integer quantity with
+     * no unit is not a number.
+     *
+     * A PLAIN foreign key, not the composite one tenant-scoped parents get: `globalUoms` is
+     * platform-wide and carries no `org_id`, the same reason `containers.capacity_uom_id` is
+     * plain. `restrict` because a unit is never deleted — a quantity already recorded against
+     * it has to keep reading.
+     *
+     * The service REFUSES a `packaging`-category unit here. Two reels of 5,000 is 10,000 pcs
+     * with packaging `reel`, never "2 reel", and a base unit that counts containers would make
+     * every stock figure depend on how the goods happened to arrive. A CHECK cannot express it
+     * — the category lives on the other table — so it is enforced against the joined row.
+     */
+    baseUomId: uuid('base_uom_id')
+      .notNull()
+      .references(() => globalUoms.id, { onDelete: 'restrict' }),
+
+    /* --- Storage and handling POLICY. Real columns, because put-away ENFORCES them ---
+     *
+     * Every one of these is compared against a `zones` limit or a `bins` flag when material is
+     * placed, which is precisely why none of them lives in `specs`: a comparison cannot be
+     * made from inside a jsonb blob. They are copied from `item_types` at creation and may then
+     * be overridden per item. */
+
+    // Whether a position for this item may exist without a lot. IMMUTABLE once any movement
+    // names the item — and the guard asks whether a movement EXISTS, never whether stock is
+    // above zero, because a zero balance does not erase the batch numbers already in history.
+    trackingMethod: itemTrackingMethod('tracking_method').notNull().default('lot'),
+    // Together these give `stock_lots.expires_at` its value. A lot with a NULL expiry never
+    // appears in FEFO or the expiry sweep, so the CHECK below refuses "applicable with no
+    // duration" rather than letting material silently drop out of both.
+    shelfLifeApplicable: boolean('shelf_life_applicable').notNull().default(false),
+    shelfLifeDays: integer('shelf_life_days'),
+    // An ELIGIBILITY input, distinct from expiry: a lot with 3 days left is on hand but must
+    // not be issued to a build that ships in a month. NULL means only a hard expiry applies.
+    minRemainingShelfLifeDays: integer('min_remaining_shelf_life_days'),
+
+    /**
+     * Moisture sensitivity, resolved — a row in `global_msl_levels`, carrying the floor life
+     * put-away reads to decide whether this may leave a dry cabinet at all.
+     *
+     * The same shape `components.msl_level_id` uses, and for the same stated reason: 'MSL3',
+     * 'msl 3' and '3 (168 Hours)' are three spellings of one answer, and something has to READ
+     * it. NULL means UNKNOWN, which is not the same as "no moisture sensitivity" — a part that
+     * genuinely has none resolves to the 'Not Applicable' level, because those two answers must
+     * not look alike to whoever is holding the bag.
+     *
+     * `restrict`, like the catalogue's: a level is withdrawn by disabling it, never deleted.
+     */
+    mslLevelId: uuid('msl_level_id').references(() => globalMslLevels.id, {
+      onDelete: 'restrict',
+    }),
+    // Checked against `zones.is_esd_protected` on placement. A part is only protected if the
+    // area AND the carrier are, which is why `containers.is_esd_safe` exists beside this.
+    isEsdSensitive: boolean('is_esd_sensitive').notNull().default(false),
+    // Checked against `zones.min_temperature_c` / `max_temperature_c`. NULL means no band
+    // applies — ambient is fine. Solder paste is the case these exist for.
+    minStorageTemperatureC: numeric('min_storage_temperature_c', {
+      precision: 5,
+      scale: 2,
+    }),
+    maxStorageTemperatureC: numeric('max_storage_temperature_c', {
+      precision: 5,
+      scale: 2,
+    }),
+    // Whether arriving material must pass IQC before it becomes issuable. FALSE lets a receipt
+    // release straight from quarantine to available in one posting.
+    inspectionRequired: boolean('inspection_required').notNull().default(true),
+    // FALSE for tooling, stencils, licences and services: catalogued and purchasable, never
+    // transacted. The posting path refuses a movement for one.
+    isStockable: boolean('is_stockable').notNull().default(true),
+
+    /**
+     * RoHS — a FALLBACK, authoritative only when `component_id IS NULL`.
+     *
+     * For a catalogued part `components.rohs_status` is the answer and this column is not read,
+     * because a copy of a catalogue fact drifts the moment the catalogue is re-enriched. It
+     * exists solely because the catalogue link is nullable and an uncatalogued part would
+     * otherwise have nowhere to record a compliance answer. Resolved in ONE function so the two
+     * can never be read differently in two places.
+     *
+     * Note this is the DESIGN-TIME answer — what the part is specified as. What a particular
+     * batch was DECLARED as is `stock_lots.rohs_status`, which is what an auditor asks about.
+     */
+    rohsStatus: rohsStatus('rohs_status').notNull().default('unknown'),
+    // Indian HSN tariff code. A soft reference to hsn_import_rules.hsn_code, deliberately not a
+    // hard FK — the same reasoning as components.hsn_code, and copied here for the same reason
+    // as rohs_status: the catalogue link is nullable.
+    hsnCode: char('hsn_code', { length: 8 }),
+
+    /**
+     * The descriptive long tail for THIS type of item — `{ resistance, tolerance, package }`
+     * for a resistor, `{ layers, thickness_mm, finish }` for a board.
+     *
+     * Validated by a Zod DISCRIMINATED UNION keyed on the item type's `code`, exactly as
+     * `addresses.details` carries "type-specific extras (validated by Zod per type)". Code
+     * rather than a stored schema, so a reader gets a typed object instead of an unknown shape.
+     *
+     * TWO THINGS DELIBERATELY DO NOT GO IN HERE, and the boundary is the whole point:
+     *   - anything put-away or FEFO enforces is a real column above; a jsonb key cannot be
+     *     compared against a zone limit.
+     *   - anything another table owns is NOT copied. Parametric specs for a catalogued part
+     *     stay in `components` (they arrive through enrichment and would go stale here), and a
+     *     custom board's build spec stays in `fab_projects.pcb_specification`.
+     * What is left is what genuinely has no other home: a reusable custom item outlives the
+     * project that specified it, and an enclosure or a cable assembly has neither a catalogue
+     * row nor a project spec.
+     */
+    specs: jsonb('specs').notNull().default({}),
+
+    // Retirement, never deletion — movements and lots name this item forever. `inactive` stops
+    // new references; `obsolete` records that it must not be reordered.
+    status: itemStatus('status').notNull().default('active'),
 
     createdByMembershipId: uuid('created_by_membership_id').references(
       () => memberships.id,
@@ -126,14 +239,44 @@ export const inventoryItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // One inventory row per part per org — the upsert target when an org adds stock of
-    // something it already carries. Keyed on mpn_key (not component_id, which is
-    // nullable, and not mpn, which varies by spelling).
-    unique('uq_inventory_items_org_mpn').on(t.orgId, t.mpnKey),
+    /**
+     * One inventory row per MPN per org — still the upsert target when an org receives
+     * something it already carries, and still keyed on mpn_key rather than component_id
+     * (nullable) or mpn (varies by spelling).
+     *
+     * NOW PARTIAL, because mpn_key is nullable. Under the default `unique` every NULL would be
+     * distinct, so the constraint would silently permit nothing useful while appearing to hold;
+     * a partial index states the rule that is actually true — among parts that HAVE an MPN, one
+     * row each.
+     *
+     * The consequence is deliberate and worth naming: two MPN-less items with the same name can
+     * both be created. Identity is `internal_part_number`, which is always unique, so they are
+     * two distinct traceable rows rather than a collision — and de-duplicating MPN-less items
+     * becomes a service concern (a "similar item exists" warning) instead of a constraint. That
+     * is the price of letting a PCB exist at all.
+     *
+     * This is also why supplier is NOT on this table: one row per MPN per org means the same
+     * resistor bought from two distributors is ONE item. A supplier column here would fork the
+     * part in two, splitting the stock total and breaking BOM matching. Manufacturer is identity
+     * and never changes; supplier changes every purchase, so it belongs on the lot.
+     */
+    // One component per manufacturer part number per org. The number lives in specs because a
+    // board and an enclosure do not have one; the index is partial so those rows are not in it.
+    uniqueIndex('uq_materials_org_spec_mpn')
+      .on(t.orgId, sql`(lower(${t.specs}->>'mpn'))`)
+      .where(sql`${t.itemType} = 'component' AND (${t.specs}->>'mpn') IS NOT NULL`),
+    // The item's type, and the composite that stops it borrowing another tenant's.
+    // Same pairing as item_types': "applicable with no duration" would hand the lot a NULL
+    // expiry and drop it out of FEFO without a word.
+    check(
+      'inventory_items_shelf_life_chk',
+      sql`(${t.shelfLifeApplicable} = false AND ${t.shelfLifeDays} IS NULL)
+          OR (${t.shelfLifeApplicable} = true AND ${t.shelfLifeDays} > 0)`,
+    ),
     // The org's own numbering is authoritative within the org: one internal part number
     // names exactly one part. Enforced on the normalized key, not the raw text, so case
     // and padding can't be used to register the same code twice.
-    unique('uq_inventory_items_org_internal_pn').on(t.orgId, t.internalPartNumberKey),
+    unique('uq_inventory_items_org_internal_pn').on(t.orgId, t.materialCodeKey),
     // Redundant as a key — `id` is unique on its own — and that is the point: the
     // packaging table keeps its own copy of org_id and points a COMPOSITE FK at this
     // pair, so a packaging row cannot claim an owner its item does not have. Same trick
@@ -144,20 +287,25 @@ export const inventoryItems = pgTable(
     // the catalog link is worth keeping even though mpn_key is stored locally.
     index('idx_inventory_items_component').on(t.componentId),
     // The same question for an uncatalogued part, which has no component_id to match on.
-    index('idx_inventory_items_mpn_key').on(t.mpnKey),
-    // Trigram GIN for the inventory list's substring search (mpn / internal part number
-    // / description ILIKE '%q%'). A leading wildcard can't use a btree, so trigram is what
-    // makes the search index-backed; separate per column so the OR can BitmapOr them.
+    // Trigram GIN for the inventory list's substring search. A component's MPN is inside specs.
     // Requires the pg_trgm extension (enabled in 0023).
-    index('idx_inventory_items_mpn_trgm').using('gin', sql`${t.mpn} gin_trgm_ops`),
+    index('idx_inventory_items_spec_mpn_trgm').using(
+      'gin',
+      sql`(${t.specs}->>'mpn') gin_trgm_ops`,
+    ),
     index('idx_inventory_items_internal_pn_trgm').using(
       'gin',
-      sql`${t.internalPartNumber} gin_trgm_ops`,
+      sql`${t.materialCode} gin_trgm_ops`,
     ),
     index('idx_inventory_items_description_trgm').using(
       'gin',
       sql`${t.description} gin_trgm_ops`,
     ),
+    // `name` joins the substring search, and is the only one of the four that every row has now
+    // that mpn is nullable.
+    index('idx_inventory_items_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
+    index('idx_inventory_items_type').on(t.orgId, t.itemType),
+    index('idx_inventory_items_status').on(t.orgId, t.status),
   ],
 );
 
@@ -165,36 +313,64 @@ export const inventoryItems = pgTable(
  * inventory_item_packagings — one orderable form of a stocked part: how much of it
  * there is, and what it costs.
  *
- * This is where stock and price actually live. A part held both as cut tape and as a
- * full reel has two rows here — separate quantities, separate price tiers — because
- * they are separately sellable and separately counted.
+ * PRICE AND FORM ONLY. The `stock integer NOT NULL DEFAULT 0` this table used to carry was
+ * the entire quantity model — one unitless number per (part, form), with no bin, no lot, no
+ * quality state and no floor at zero — and it is gone. It is also what the IQC release
+ * incremented in place and what the GRN cancel tried to walk back by casting
+ * `details->>'quantity'` out of the event log, which is how a corrected balance came to be
+ * reversed with a number that was never the delta.
  *
- * `packaging` is a pg ENUM (component_packaging), unlike bom_quote_offers.packaging,
- * which stores whatever string a distributor returned. The difference is who wrote the
- * row: that one mirrors an external feed, this one is an org's own declaration of what it
- * holds, and stock and price hang off it — so a spelling the app never agreed to would be
- * a pile nothing can price or reorder from. The database enforces the set; the automatic
- * dispatch path will have to map a distributor's string onto it at the boundary.
+ * A part held both as cut tape and as a full reel still has two rows here: separate price
+ * tiers, separate MOQs, separately orderable. What it does NOT have any more is two separate
+ * piles — those are `stock_positions`, keyed by bin, lot and quality state.
  */
-export const inventoryItemPackagings = pgTable(
-  'inventory_item_packagings',
+export const materialPackagings = pgTable(
+  'material_packagings',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    inventoryItemId: uuid('inventory_item_id').notNull(),
+    materialId: uuid('material_id').notNull(),
     // Denormalized from the parent so every tenant-scoped read of stock stays
     // single-table; the composite FK below is what keeps the copy honest.
     orgId: uuid('org_id').notNull(),
 
-    packaging: componentPackaging('packaging').notNull(),
+    /**
+     * The orderable form, as the id of a row in `globalPackagings` rather than a pgEnum value.
+     *
+     * WAS `component_packaging`. The enum's stated defence was that "stock and price hang off
+     * it — so a spelling the app never agreed to would be a pile nothing can price or reorder
+     * from"; half of that argument left with the `stock` column below, and the platform already
+     * maintains `globalPackagings` as the one list of physical forms, read by
+     * `containers.container_type_id` too. Two lists of overlapping values, one of them a
+     * migration to extend, was the duplication worth removing.
+     *
+     * A PLAIN FK with `restrict` — `globalPackagings` is platform-wide and has no `org_id`, and a
+     * form is retired by disabling it because last March's receipt names the form its goods
+     * arrived in.
+     */
+    packagingId: uuid('packaging_id')
+      .notNull()
+      .references(() => globalPackagings.id, { onDelete: 'restrict' }),
     // The distributor's code for THIS form, where the org tracks it — the same part is
     // a different orderable number on tape than on a reel, so it belongs here and not
     // on the item. Nullable: only useful to an org that reorders from a distributor.
-    supplierPartNumber: text('supplier_part_number'),
+    //
+    // Worth naming for what it is: the DISTRIBUTOR's SKU, fed from MouserPartNumber and
+    // DigiKeyProductNumber. Not our number (that is the IPN) and not the customer's (that is
+    // the CPN on the order line, which is per-order and so cannot live on an item at all).
+    /**
+     * Fields that are not common to every material's form. A component carries a distributor
+     * SKU and a usual reel quantity; a board carries a panel count. Validated by
+     * `PACKAGING_SPECS_BY_ITEM_TYPE` against the parent material's item type.
+     */
+    specs: jsonb('specs').notNull().default({}),
+    /**
+     * The form to order by default. At most one per material, enforced by a PARTIAL UNIQUE index
+     * below rather than a CHECK, because "at most one row where true" is not a per-row rule.
+     */
+    isDefaultPurchase: boolean('is_default_purchase').notNull().default(false),
+    // Retirement, never deletion: a disabled form still appears in the history of what arrived.
+    status: itemStatus('status').notNull().default('active'),
 
-    // How many are actually held, in this form. NOT NULL with a 0 default: an org
-    // managing its own shelves always knows the count, and NULL would make "none left"
-    // indistinguishable from "never counted" for the availability search.
-    stock: integer('stock').notNull().default(0),
     // The smallest quantity the org will sell in this form (a reel is often indivisible).
     moq: integer('moq'),
     // Only meaningful when stock runs out — how long a resupply of this form takes.
@@ -224,93 +400,31 @@ export const inventoryItemPackagings = pgTable(
     // unfalsifiable rather than merely conventional. Cascades, so removing a part from
     // inventory takes its packaging rows with it.
     foreignKey({
-      columns: [t.inventoryItemId, t.orgId],
-      foreignColumns: [inventoryItems.id, inventoryItems.orgId],
+      columns: [t.materialId, t.orgId],
+      foreignColumns: [materials.id, materials.orgId],
       name: 'inventory_item_packagings_item_fk',
     }).onDelete('cascade'),
-    // One row per form per item: "Tape & Reel" twice on one part is two conflicting
-    // stock counts, not two piles.
-    unique('uq_inventory_packagings_item_packaging').on(t.inventoryItemId, t.packaging),
-    index('idx_inventory_packagings_item').on(t.inventoryItemId),
-    index('idx_inventory_packagings_org').on(t.orgId),
-    // Serves the availability search — "who has this in stock" filters to rows that
-    // actually have some, so the partial index stays small as empty rows accumulate.
-    index('idx_inventory_packagings_in_stock')
-      .on(t.orgId, t.stock)
-      .where(sql`${t.stock} > 0`),
-  ],
-);
-
-/**
- * inventory_item_events — the append-only history of one stocked part.
- *
- * Stock reaches an org two ways: someone types it in, or it arrives on its own when a
- * vendor dispatches. Both have to be answerable later — "where did these 500 come from,
- * and who is accountable for the number" — and a column on the item cannot answer it,
- * because it would record only the latest reason while the count has moved a dozen times
- * since.
- *
- * Keyed per PART (per MPN), not per packaging: an event is something that happened to
- * this part in this org, and the form it landed in is a detail of the event rather than
- * its identity. If a per-form history is ever needed, the seam is a nullable
- * `inventory_item_packaging_id` column here — not a second table.
- *
- * `event_type` is TEXT with an open vocabulary, exactly like payment_events.event_type.
- * What is worth recording is not settled yet, and a pg enum would make every new kind of
- * entry a migration. The accepted set is enforced by Zod at the boundary, and `details`
- * carries whatever that kind of event needs to say — so a new event type is a mapper
- * change and nothing more. The same reasoning is why nothing here points at an order
- * yet: when the automatic path lands, whatever identifies the dispatch goes in `details`
- * until its shape is settled enough to earn a column and a foreign key.
- *
- * Append-only by convention: rows are inserted, never updated or deleted. That is the
- * whole value of the table — a history that can be rewritten is not evidence.
- */
-export const inventoryItemEvents = pgTable(
-  'inventory_item_events',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    inventoryItemId: uuid('inventory_item_id').notNull(),
-    // Denormalized from the parent so reading an org's history stays single-table; the
-    // composite FK below is what keeps the copy honest.
-    orgId: uuid('org_id').notNull(),
-
-    // What happened, e.g. 'stock_received' | 'stock_adjusted' | 'item_created'. Open on
-    // purpose — see the header.
-    eventType: text('event_type').notNull(),
-
-    // WHO is accountable, and the discriminator between the two entry paths: a member id
-    // means a person did this by hand, NULL means the system did it with no human author
-    // — the same idiom bom_quote_offers uses to tell a vendor-typed offer from an
-    // API-sourced one. Set null on delete so a departed member does not take the part's
-    // history with them.
-    createdByMembershipId: uuid('created_by_membership_id').references(
-      () => memberships.id,
-      { onDelete: 'set null' },
+    /**
+     * One row per form per item — and now that the quantity has left, this constraint is simply
+     * CORRECT rather than fatal.
+     *
+     * The contrast is the whole lesson of this change. On a table carrying stock, uniqueness on
+     * (item, form) meant one part could never be held in two bins, two lots, two quality states
+     * or two ownerships, because there was exactly one row available to hold the number — no
+     * amount of service code recovers a dimension the key has collapsed. On a PRICE table a
+     * second row for the same form would be two conflicting prices, so uniqueness is right.
+     * Quantity moved to `stock_positions`, whose grain names all of those dimensions.
+     */
+    unique('uq_inventory_packagings_item_packaging').on(t.materialId, t.packagingId),
+    index('idx_inventory_packagings_item').on(t.materialId),
+    // At most one default purchase form per material.
+    uniqueIndex('uq_inventory_packagings_default')
+      .on(t.materialId)
+      .where(sql`${t.isDefaultPurchase}`),
+    check(
+      'inventory_packagings_specs_object_chk',
+      sql`jsonb_typeof(${t.specs}) = 'object'`,
     ),
-
-    // Everything this kind of event needs to say — quantities, the packaging affected,
-    // before/after counts, whatever identifies an automatic arrival. jsonb because the
-    // shape follows `event_type`, which is still open; promote a field to a column once
-    // every event carries it and something needs to query on it.
-    details: jsonb('details'),
-    // A person's own note on a manual entry ("recount after the audit"). Distinct from
-    // `details`, which the system writes.
-    note: text('note'),
-
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    // The link to the part. Composite on purpose: matching (inventory_item_id, org_id)
-    // against the parent's unique (id, org_id) is what makes the denormalized org_id
-    // unfalsifiable rather than merely conventional.
-    foreignKey({
-      columns: [t.inventoryItemId, t.orgId],
-      foreignColumns: [inventoryItems.id, inventoryItems.orgId],
-      name: 'inventory_item_events_item_fk',
-    }).onDelete('cascade'),
-    // The history view: this part's events, newest first.
-    index('idx_inventory_item_events_item').on(t.inventoryItemId, t.createdAt),
-    index('idx_inventory_item_events_org').on(t.orgId),
+    index('idx_inventory_packagings_org').on(t.orgId),
   ],
 );

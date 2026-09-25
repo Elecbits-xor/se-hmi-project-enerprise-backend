@@ -939,6 +939,62 @@
       "when": 1790249339112,
       "tag": "0132_add-shipment-vehicle-and-receipt-links",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1790320862334,
+      "tag": "0133_rename-inventory-tables-to-doc-names",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1790321603271,
+      "tag": "0134_add-stock-ledger-and-material-fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1790321637888,
+      "tag": "0135_backfill-material-fields-and-positions",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1790321640155,
+      "tag": "0136_tighten-material-and-ledger-not-null",
+      "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1790330492969,
+      "tag": "0137_drop-inventory-event-and-part-number-tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1790331282298,
+      "tag": "0138_add-org-short-code-and-tagged-sequences",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1790335815104,
+      "tag": "0139_move-material-mpn-into-specs",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1790336139026,
+      "tag": "0140_move-packaging-type-fields-into-specs",
+      "breakpoints": true
     }
   ]
 }

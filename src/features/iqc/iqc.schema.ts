@@ -322,7 +322,33 @@ export type SubmitInspectionInput = z.infer<typeof submitInspectionSchema>;
 
 export const approveTaskSchema = z.object({
   notes: z.string().trim().optional().nullable(),
+  /**
+   * WHERE the released material lands, when the receipt does not already say.
+   *
+   * Approval is the right moment to ask: it is the decision that turns inspected goods into
+   * stock, and stock has to name a bin. Asking here rather than refusing means a quality verdict
+   * is never blocked because somebody left a field empty on a receipt days earlier — which is
+   * what an inspector standing at the bench would rightly find absurd.
+   *
+   * Ignored when the inward already names a warehouse; the receipt wins, because the rest of its
+   * lines have already landed there and splitting one receipt across buildings by accident is
+   * worse than the question being asked twice.
+   */
+  warehouseId: z.string().uuid().optional(),
 });
+
+/**
+ * The storage bin an approved lot is put away into.
+ *
+ * `binId` must name an active bin in this org. Receiving, quality-hold, and scrap bins are
+ * refused in the service: those are system bins, and passed quantity does not belong in them.
+ */
+export const putAwayTaskSchema = z
+  .object({
+    binId: z.string().uuid(),
+  })
+  .strict();
+export type PutAwayTaskInput = z.infer<typeof putAwayTaskSchema>;
 export type ApproveTaskInput = z.infer<typeof approveTaskSchema>;
 
 export const rejectTaskSchema = z.object({
@@ -389,8 +415,11 @@ export const iqcTaskResponseSchema = z
     msl: z.string().nullable(),
     rohsStatus: z.string().nullable(),
     unit: z.string().nullable(),
-    manufacturerLotNumber: z.string().nullable(),
+    manufacturerLotCode: z.string().nullable(),
     vendorName: z.string().nullable(),
+    // The receipt's destination warehouse, so the approve screen knows whether it still has to
+    // ask where the released material lands. Null means nobody has said yet.
+    warehouseId: z.string().uuid().nullable(),
     poNumber: z.string().nullable(),
     checklistId: z.string().uuid(),
     checklistCode: z.string(),
@@ -457,8 +486,11 @@ export const iqcTaskListItemSchema = z
     msl: z.string().nullable(),
     rohsStatus: z.string().nullable(),
     unit: z.string().nullable(),
-    manufacturerLotNumber: z.string().nullable(),
+    manufacturerLotCode: z.string().nullable(),
     vendorName: z.string().nullable(),
+    // The receipt's destination warehouse, so the approve screen knows whether it still has to
+    // ask where the released material lands. Null means nobody has said yet.
+    warehouseId: z.string().uuid().nullable(),
     poNumber: z.string().nullable(),
     checklistId: z.string().uuid(),
     checklistCode: z.string(),

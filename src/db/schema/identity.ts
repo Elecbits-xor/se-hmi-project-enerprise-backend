@@ -29,10 +29,24 @@ export const organizations = pgTable(
     website: text('website'),
     description: text('description'),
     annualTurnover: text('annual_turnover'),
+    /**
+     * Two characters taken from the name the first time this org is given a material or
+     * stock-transaction number (`EL` for Elecbits), then never changed.
+     *
+     * Printed inside those codes (`CPN-EL-000001`) so a label says which company it belongs
+     * to. Frozen on purpose: a later rename must not rewrite numbers already on reels and
+     * paperwork. Null until the first allocation. Unique because two orgs that both start
+     * with EL cannot share one printed pair — the second is given the next free pair.
+     */
+    shortCode: text('short_code').unique(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check(
+      'organizations_short_code_chk',
+      sql`${t.shortCode} IS NULL OR ${t.shortCode} ~ '^[A-Z0-9]{2}$'`,
+    ),
     // Trigram GIN indexes for the platform org-list substring search (name ILIKE '%q%' OR
     // slug ILIKE '%q%'). A leading wildcard can't use a btree — the slug's unique btree
     // included — so trigram is what makes the search index-backed. Separate per column so

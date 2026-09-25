@@ -8,19 +8,13 @@ import {
   grnLines,
   grnNumberSequences,
   grns,
-  inventoryItemEvents,
-  inventoryItemPackagings,
-  inventoryItems,
+  materials,
   inwardLines,
   inwards,
   memberships,
   users,
 } from '../../db/schema/index.js';
-import type {
-  ComponentPackagingType,
-  GrnStatus,
-} from '../../shared/constants/constants.js';
-import { recordEvent } from '../inventory/inventory.repository.js';
+import type { GrnStatus } from '../../shared/constants/constants.js';
 
 /**
  * GRN data access — the only place this feature touches the DB.
@@ -43,6 +37,9 @@ export type GrnWithInward = GrnRow & {
 
 /** A package row plus the identity read through its receipt line. */
 export type GrnLineWithPart = GrnLineRow & {
+  // The packaging form's NAME, resolved from `packaging_id` so the response keeps exposing a
+  // readable string rather than a uuid the client would have to look up.
+  packaging: string | null;
   mpn: string | null;
   manufacturer: string | null;
   description: string | null;
@@ -62,10 +59,11 @@ export type GrnSummaryRow = GrnWithInward & {
 export type NewGrnLine = {
   inwardLineId: string;
   lotNumber: string | null;
-  packaging?: ComponentPackagingType | null;
+  // The physical form, as a row in the platform's `packagings` master.
+  packagingId?: string | null;
   receivedQty: number;
   // The maker's own lot, where the package shows both. See the column comment on `grn_lines`.
-  manufacturerLotNumber?: string | null;
+  manufacturerLotCode?: string | null;
   manufacturerVerified?: boolean;
   physicalConditionVerified?: boolean;
   lotInformationVerified?: boolean;
@@ -362,11 +360,11 @@ export const createGrnRepository = (db: DbClient) => ({
             inwardLineId: line.inwardLineId,
             lineNo: index + 1,
             lotNumber: line.lotNumber,
-            manufacturerLotNumber: line.manufacturerLotNumber ?? null,
+            manufacturerLotCode: line.manufacturerLotCode ?? null,
             manufacturerVerified: line.manufacturerVerified ?? false,
             physicalConditionVerified: line.physicalConditionVerified ?? false,
             lotInformationVerified: line.lotInformationVerified ?? false,
-            packaging: line.packaging ?? null,
+            packaging: line.packagingId ?? null,
             receivedQty: line.receivedQty,
             acceptedQty: line.acceptedQty ?? null,
             rejectedQty: line.rejectedQty ?? null,
@@ -424,11 +422,18 @@ export const createGrnRepository = (db: DbClient) => ({
         inwardLineId: grnLines.inwardLineId,
         lineNo: grnLines.lineNo,
         lotNumber: grnLines.lotNumber,
-        manufacturerLotNumber: grnLines.manufacturerLotNumber,
+        manufacturerLotCode: grnLines.manufacturerLotCode,
         manufacturerVerified: grnLines.manufacturerVerified,
         physicalConditionVerified: grnLines.physicalConditionVerified,
         lotInformationVerified: grnLines.lotInformationVerified,
-        packaging: grnLines.packaging,
+        packagingId: grnLines.packagingId,
+        // The form's NAME, so the response keeps exposing a readable string now that the column
+        // is an id. Aliased inside the subquery, because an unqualified column in a select-list
+        // subquery resolves against the OUTER query first.
+        packaging: sql<
+          string | null
+        >`(SELECT p.name FROM global_packagings p WHERE p.id = ${grnLines.packagingId})`,
+        dateCode: grnLines.dateCode,
         receivedQty: grnLines.receivedQty,
         acceptedQty: grnLines.acceptedQty,
         rejectedQty: grnLines.rejectedQty,
@@ -446,15 +451,15 @@ export const createGrnRepository = (db: DbClient) => ({
         cpn: inwardLines.cpn,
         msl: inwardLines.msl,
         rohsStatus: inwardLines.rohsStatus,
-        materialCode: inventoryItems.internalPartNumber,
+        materialCode: materials.materialCode,
       })
       .from(grnLines)
       .innerJoin(inwardLines, eq(inwardLines.id, grnLines.inwardLineId))
       .leftJoin(
-        inventoryItems,
+        materials,
         and(
-          eq(inventoryItems.orgId, grnLines.orgId),
-          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+          eq(materials.orgId, grnLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
         ),
       )
       .where(and(eq(grnLines.grnId, grnId), eq(grnLines.orgId, orgId)))
@@ -496,7 +501,8 @@ export const createGrnRepository = (db: DbClient) => ({
     lineId: string,
     patch: {
       lotNumber?: string | null;
-      packaging?: ComponentPackagingType | null;
+      // The physical form, as a row in the platform's `packagings` master.
+      packagingId?: string | null;
       receivedQty?: number;
       acceptedQty?: number | null;
       rejectedQty?: number | null;
@@ -610,7 +616,7 @@ export const createGrnRepository = (db: DbClient) => ({
           inwardLineId: values.inwardLineId,
           lineNo: next,
           lotNumber: values.lotNumber,
-          packaging: values.packaging ?? null,
+          packagingId: values.packagingId ?? null,
           receivedQty: values.receivedQty,
           shelfLifeApplicable: values.shelfLifeApplicable ?? false,
           shelfLifeDuration: values.shelfLifeDuration ?? null,
@@ -677,78 +683,36 @@ export const createGrnRepository = (db: DbClient) => ({
    * The reversal is read from the events the issue wrote, not recomputed from the cartons: it can
    * then only ever undo what was actually credited, even if a carton was edited in between.
    */
+  /**
+   * Mark the document cancelled and name the lines whose postings must be reversed.
+   *
+   * DB WRITES ONLY. Reversing the stock is the stock service's job, and the GRN service calls it
+   * inside the same transaction — a repository reaching for a service would invert the layering.
+   *
+   * `txClient` is required, not defaulted: the status change and the reversal have to land
+   * together, or a cancelled GRN would leave its material credited.
+   */
   cancel: async (
     orgId: string,
     id: string,
     reason: string,
-  ): Promise<GrnRow | undefined> =>
-    db.transaction(async (tx) => {
-      const [grn] = await tx.orm
-        .update(grns)
-        .set({ status: 'cancelled', cancellationReason: reason, updatedAt: new Date() })
-        .where(and(eq(grns.id, id), eq(grns.orgId, orgId), ne(grns.status, 'cancelled')))
-        .returning();
+    txClient: DbClient,
+  ): Promise<{ grn: GrnRow; lineIds: string[] } | undefined> => {
+    const [grn] = await txClient.orm
+      .update(grns)
+      .set({ status: 'cancelled', cancellationReason: reason, updatedAt: new Date() })
+      .where(and(eq(grns.id, id), eq(grns.orgId, orgId), ne(grns.status, 'cancelled')))
+      .returning();
 
-      if (!grn) return undefined;
+    if (!grn) return undefined;
 
-      const pkgExpr = sql<ComponentPackagingType>`coalesce(${inventoryItemEvents.details}->>'packaging', 'bulk')`;
-      const credited = await tx.orm
-        .select({
-          inventoryItemId: inventoryItemEvents.inventoryItemId,
-          packaging: pkgExpr,
-          quantity: sql<number>`COALESCE(SUM((${inventoryItemEvents.details}->>'quantity')::integer), 0)`,
-        })
-        .from(inventoryItemEvents)
-        .where(
-          and(
-            eq(inventoryItemEvents.orgId, orgId),
-            eq(inventoryItemEvents.eventType, 'stock_received'),
-            sql`${inventoryItemEvents.details}->>'grnId' = ${grn.id}`,
-          ),
-        )
-        .groupBy(inventoryItemEvents.inventoryItemId, pkgExpr);
+    const lines = await txClient.orm
+      .select({ id: grnLines.id })
+      .from(grnLines)
+      .where(and(eq(grnLines.grnId, grn.id), eq(grnLines.orgId, orgId)));
 
-      for (const row of credited) {
-        await tx.orm
-          .update(inventoryItemPackagings)
-          .set({
-            stock: sql`${inventoryItemPackagings.stock} - ${row.quantity}`,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(inventoryItemPackagings.inventoryItemId, row.inventoryItemId),
-              eq(inventoryItemPackagings.orgId, orgId),
-              eq(inventoryItemPackagings.packaging, row.packaging),
-            ),
-          );
-
-        await recordEvent(tx, {
-          inventoryItemId: row.inventoryItemId,
-          orgId,
-          eventType: 'stock_reversed',
-          createdByMembershipId: grn.createdByMembershipId,
-          details: {
-            quantity: row.quantity,
-            packaging: row.packaging,
-            grnId: grn.id,
-            grnNumber: grn.grnNumber,
-            reason,
-          },
-        });
-      }
-
-      // The cartons still exist but no longer count, so every receipt line they touched is
-      // recomputed — `syncReceivedQty` ignores cancelled documents.
-      const touched = await tx.orm
-        .select({ inwardLineId: grnLines.inwardLineId })
-        .from(grnLines)
-        .where(and(eq(grnLines.grnId, grn.id), eq(grnLines.orgId, orgId)));
-
-      await syncReceivedQty(tx, orgId, [...new Set(touched.map((r) => r.inwardLineId))]);
-
-      return grn;
-    }),
+    return { grn, lineIds: lines.map((l) => l.id) };
+  },
 
   /** One page of the org's GRNs, with the count matching the same filters. */
   list: async (

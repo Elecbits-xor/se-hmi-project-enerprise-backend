@@ -144,6 +144,11 @@ export const PERMISSIONS = {
     UPDATE: 'inventory-item:update',
     VIEW: 'inventory-item:view',
   },
+  ITEM_TYPE: {
+    CREATE: 'item-type:create',
+    UPDATE: 'item-type:update',
+    VIEW: 'item-type:view',
+  },
   INVENTORY_PACKAGING: {
     CREATE: 'inventory-packaging:create',
     DELETE: 'inventory-packaging:delete',
@@ -272,6 +277,11 @@ export const PERMISSIONS = {
     FORWARD: 'sourcing-quote:forward',
     UPDATE: 'sourcing-quote:update',
     VIEW: 'sourcing-quote:view',
+  },
+  STOCK: {
+    ADJUST: 'stock:adjust',
+    PUTAWAY: 'stock:putaway',
+    VIEW: 'stock:view',
   },
   SUBMISSION: {
     CREATE: 'submission:create',

@@ -5,7 +5,6 @@ import { createInventoryRepository } from './inventory.repository.js';
 import type {
   CreateInventoryItemInput,
   CreatePackagingInput,
-  ListEventsQuery,
   ListInventoryQuery,
   UpdateInventoryItemInput,
   UpdatePackagingInput,
@@ -48,7 +47,7 @@ export const inventoryController = {
     req.log.info(
       {
         orgId: ctx.orgId,
-        inventoryItemId: item.id,
+        materialId: item.id,
         mpn: item.mpn,
         // Whether the global catalog knew this part — the two cases behave differently
         // downstream (no datasheet, no HSN), so it is worth being able to count them.
@@ -74,30 +73,29 @@ export const inventoryController = {
   },
 
   updateItem: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
+    const { orgId } = context(req);
     const data: UpdateInventoryItemInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const item = await service(req).updateItem(orgId, id, data, membershipId);
+    const item = await service(req).updateItem(orgId, id, data);
 
-    req.log.info({ orgId, inventoryItemId: id }, 'inventory item updated');
+    req.log.info({ orgId, materialId: id }, 'inventory item updated');
     res.json(item);
   },
 
   addPackaging: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
+    const { orgId } = context(req);
     const data: CreatePackagingInput = req.body;
     const itemId = uuidParam(req, 'itemId');
 
-    const packaging = await service(req).addPackaging(orgId, itemId, data, membershipId);
+    const packaging = await service(req).addPackaging(orgId, itemId, data);
 
     req.log.info(
       {
         orgId,
         inventoryItemId: itemId,
         packagingId: packaging.id,
-        packaging: packaging.packaging,
-        stock: packaging.stock,
+        formId: packaging.packagingId,
       },
       'inventory packaging added',
     );
@@ -106,7 +104,7 @@ export const inventoryController = {
   },
 
   updatePackaging: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
+    const { orgId } = context(req);
     const data: UpdatePackagingInput = req.body;
     const itemId = uuidParam(req, 'itemId');
     const packagingId = uuidParam(req, 'packagingId');
@@ -116,11 +114,10 @@ export const inventoryController = {
       itemId,
       packagingId,
       data,
-      membershipId,
     );
 
     req.log.info(
-      { orgId, inventoryItemId: itemId, packagingId, stock: packaging.stock },
+      { orgId, inventoryItemId: itemId, packagingId, formId: packaging.packagingId },
       'inventory packaging updated',
     );
 
@@ -128,11 +125,11 @@ export const inventoryController = {
   },
 
   removePackaging: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, membershipId } = context(req);
+    const { orgId } = context(req);
     const itemId = uuidParam(req, 'itemId');
     const packagingId = uuidParam(req, 'packagingId');
 
-    await service(req).removePackaging(orgId, itemId, packagingId, membershipId);
+    await service(req).removePackaging(orgId, itemId, packagingId);
 
     req.log.info(
       { orgId, inventoryItemId: itemId, packagingId },
@@ -140,11 +137,5 @@ export const inventoryController = {
     );
 
     res.status(204).send();
-  },
-
-  listEvents: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = context(req);
-    const query: ListEventsQuery = res.locals.query;
-    res.json(await service(req).listEvents(orgId, uuidParam(req, 'id'), query));
   },
 };

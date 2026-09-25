@@ -17,6 +17,7 @@ import {
   memberships,
   plants,
   users,
+  bins,
   warehouses,
 } from '../../db/schema/index.js';
 import type { AddressRow, PlantRow, WarehouseRow } from '../../db/schema/index.js';
@@ -188,6 +189,47 @@ const addressJoin = (
   facilityOrgId: typeof plants.orgId | typeof warehouses.orgId,
   facilityAddressId: typeof plants.addressId | typeof warehouses.addressId,
 ) => and(eq(addresses.id, facilityAddressId), eq(addresses.orgId, facilityOrgId));
+
+/**
+ * The bins every warehouse needs before it can hold anything.
+ *
+ * `receiving` is where a GRN posts and where an IQC release leaves material until somebody puts
+ * it away. `quality_hold` is where rejected material goes, as its own position rather than as a
+ * deduction, so an NCR has something to point at.
+ *
+ * Exported so the backfill script can give the same bins to warehouses that existed before this
+ * landed, and so there is exactly one definition of what "the system bins" are.
+ */
+export const SYSTEM_BINS = [
+  { purpose: 'receiving' as const, name: 'Receiving' },
+  { purpose: 'quality_hold' as const, name: 'Quality Hold' },
+];
+
+export const createSystemBins = async (
+  tx: DbClient,
+  warehouse: { id: string; orgId: string; warehouseCode: string },
+): Promise<void> => {
+  for (const spec of SYSTEM_BINS) {
+    const binCode = await allocateOrgCode(tx, warehouse.orgId, 'bin');
+    await tx.orm
+      .insert(bins)
+      .values({
+        orgId: warehouse.orgId,
+        warehouseId: warehouse.id,
+        binCode,
+        binCodeKey: orgCodeKey(binCode),
+        name: `${spec.name} — ${warehouse.warehouseCode}`,
+        purpose: spec.purpose,
+        isSystemDefault: true,
+        // Receiving and hold bins hold whatever arrives, so the single-item rule that protects a
+        // picking face would stop the first delivery of the day.
+        allowsMixedItems: true,
+      })
+      // `uq_bins_warehouse_system_purpose` is partial on is_system_default, so a re-run (the
+      // backfill over a warehouse that already has them) is a no-op rather than a 409.
+      .onConflictDoNothing();
+  }
+};
 
 export const createFacilitiesRepository = (db: DbClient) => ({
   /**
@@ -387,6 +429,22 @@ export const createFacilitiesRepository = (db: DbClient) => ({
   },
 
   /** Create a building, allocating its code in the same transaction. */
+  /**
+   * Create a warehouse AND the system bins it cannot receive without, in one transaction.
+   *
+   * A stock quantity names a bin — `stock_positions.bin_id` is NOT NULL, because booking material
+   * to "somewhere in the building" is not expressible — so a warehouse with no bins could accept
+   * no delivery at all. `docs/32` §4.4 flagged this as assumed and unsigned; creating the bins
+   * here is what signs it off.
+   *
+   * They are flagged `is_system_default` so they are not mistaken for shelving somebody laid out,
+   * and they hang directly off the warehouse rather than off a zone: a receiving dock is a marked
+   * area, not a slot on a rack, and `bins` already allows a bin with no parent level.
+   *
+   * `purpose` is a routing hint and NEVER an eligibility input — a `quality_hold` bin does not
+   * make its contents rejected. `stock_positions.quality_state` decides that alone, or moving a
+   * carton would become a quality decision no inspector made.
+   */
   createWarehouse: async (values: NewWarehouse): Promise<WarehouseRow> =>
     db.transaction(async (tx) => {
       const warehouseCode = await allocateOrgCode(tx, values.orgId, 'warehouse');
@@ -398,6 +456,8 @@ export const createFacilitiesRepository = (db: DbClient) => ({
           warehouseCodeKey: orgCodeKey(warehouseCode),
         })
         .returning();
+
+      await createSystemBins(tx, warehouse);
       return warehouse;
     }),
 

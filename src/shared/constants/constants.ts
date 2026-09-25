@@ -995,6 +995,11 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   // FY_STAMPED_ORG_CODE_KINDS.
   'po',
   'pi',
+  // One counter per item type (the series is `component` / `pcb` / `enclosure`), printed
+  // `CPN-EL-000001`. Stock postings are their own kind, printed `STX-EL-000001`. The two
+  // letters are the org's frozen short code, not part of this prefix.
+  'material',
+  'stock_transaction',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
 
@@ -1031,6 +1036,10 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   // quality record (NCR, CAPA, DISC) carries the calendar one.
   po: 'PO-',
   pi: 'PI-',
+  // Heads only. `allocateTaggedOrgCode` writes the org letters between the head and the
+  // number, so these are not the printed prefix.
+  material: 'CPN-',
+  stock_transaction: 'STX-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
@@ -1420,3 +1429,199 @@ export const IQC_AUDIT_EVENT_TYPES = [
   'sample_updated',
 ] as const;
 export type IqcAuditEventType = (typeof IQC_AUDIT_EVENT_TYPES)[number];
+
+/* ------------------------------------------------------------------------- *
+ * Inventory — the item master and the stock ledger
+ * ------------------------------------------------------------------------- */
+
+/**
+ * RoHS compliance, as a classification rather than a boolean. `exempt` is a real third
+ * answer under EU 2011/65/EU — a part may contain a restricted substance under a named
+ * exemption and still be legal to fit — and collapsing it into "non compliant" would
+ * block a build that is perfectly shippable. `unknown` is distinct from a NULL column:
+ * it records that somebody looked and could not find out.
+ */
+export const ROHS_STATUSES = ['compliant', 'non_compliant', 'exempt', 'unknown'] as const;
+export type RohsStatus = (typeof ROHS_STATUSES)[number];
+
+/**
+ * Retirement for an item or an item type. Never deletion: an item is named by movements,
+ * lots and receipts forever, so `inactive` stops NEW references while `obsolete` records
+ * that it is gone for good and must not be reordered. Two values rather than a boolean
+ * because "do not pick this any more" and "this part is dead" are different instructions
+ * to whoever is looking at the picker.
+ */
+export const ITEM_STATUSES = ['active', 'inactive', 'obsolete'] as const;
+export type ItemStatus = (typeof ITEM_STATUSES)[number];
+
+/**
+ * How closely an item's physical units are tracked, and therefore whether a stock
+ * position may exist without a lot.
+ *
+ *   none    a screw. One pile per bin; no batch identity to carry.
+ *   lot     the default for anything bought in batches — components, boards, paste.
+ *           A position MUST name a lot.
+ *   serial  one row per physical unit, quantity always 1. Reserved for finished
+ *           assemblies; a BARE board is lot-tracked, because boards off one panel are
+ *           interchangeable and a serial belongs to a unit that has been built.
+ *
+ * IMMUTABLE once any movement names the item — see the guard in the stock service. The
+ * test is whether a movement EXISTS, never whether current stock is above zero: a zero
+ * balance does not erase the batch numbers already in the history, which a later switch
+ * to `none` would orphan.
+ */
+export const ITEM_TRACKING_METHODS = ['none', 'lot', 'serial'] as const;
+export type ItemTrackingMethod = (typeof ITEM_TRACKING_METHODS)[number];
+
+/**
+ * The quality dimension of a stock position, and the reason rejected material stays
+ * VISIBLE instead of being subtracted away.
+ *
+ * Accepting 1,980 of 2,000 writes two positions — 1,980 `available` and 20 `rejected` —
+ * not one number with a deduction applied. The 20 keep a row, a bin and a quantity, so
+ * an NCR has something to point at and a concession has something to move. Subtract them
+ * instead and the information is simply gone.
+ *
+ *   quarantine  received, not yet inspected. Where a GRN posts.
+ *   available   passed inspection and issuable.
+ *   on_hold     quality or commercial hold applied after acceptance.
+ *   rejected    failed inspection; awaiting an NCR disposition.
+ *   scrapped    terminal. Retained for history, never issuable.
+ */
+export const QUALITY_STATES = [
+  'quarantine',
+  'available',
+  'on_hold',
+  'rejected',
+  'scrapped',
+] as const;
+export type QualityState = (typeof QUALITY_STATES)[number];
+
+/**
+ * A lot's own lifecycle, which is NOT the quality state of the stock in it. A lot goes
+ * `expired` when its shelf life runs out whatever bin its material sits in, and `blocked`
+ * when a vendor recalls the batch — both are statements about the BATCH, where
+ * `quality_state` is a statement about one pile of it.
+ */
+export const LOT_STATUSES = ['active', 'expired', 'consumed', 'blocked'] as const;
+export type LotStatus = (typeof LOT_STATUSES)[number];
+
+/**
+ * WHO OWNS a batch, which decides what may be DONE with it rather than describing it.
+ *
+ * `free_issue` is material the customer sent for their own project: we hold it, we never owned
+ * it, and it must not be sold, valued on our books, scrapped without permission, or issued to
+ * a DIFFERENT customer's project. The last rule is why ownership cannot be a bare boolean —
+ * stopping it needs to know WHOSE material this is and which project it came for.
+ *
+ * The two values mirror `INWARD_KINDS` deliberately, but this is a SEPARATE enum: a lot
+ * legitimately gains `production_output` and `opening_balance` later, and neither of those is
+ * a way goods can arrive at a gate.
+ */
+/**
+ * WHAT KIND OF THING a material is, and the discriminant its `specs` shape keys on.
+ *
+ * A FIXED LIST, the same for every org: adding a value is a migration. This replaced a per-org
+ * `item_types` TABLE, and the trade is deliberate — the table carried policy defaults a new
+ * material inherited and let an org name its own kinds, where this cannot. What it buys is that
+ * two orgs' materials are comparable, and that `specs` can be validated against a closed set.
+ *
+ * THREE VALUES FOR NOW, deliberately fewer than the doc's eight: `assembly`, `mechanical`,
+ * `consumable`, `tool` and `service` arrive when something actually reads them, since an enum
+ * value that ships before its consumer becomes a path nobody agreed on.
+ *
+ * Note the granularity it does NOT have: a resistor, a capacitor and an IC are all `component`.
+ */
+export const MATERIAL_ITEM_TYPES = ['component', 'pcb', 'enclosure'] as const;
+export type MaterialItemType = (typeof MATERIAL_ITEM_TYPES)[number];
+
+/** What a material code says the part is. The org's two letters and the counter follow it. */
+export const MATERIAL_CODE_HEADS: Record<MaterialItemType, string> = {
+  component: 'CPN',
+  pcb: 'PCB',
+  enclosure: 'ENC',
+};
+
+/** Stock-transaction numbers. One series per org, not one per posting kind. */
+export const STOCK_TRANSACTION_CODE_HEAD = 'STX';
+
+/** Digits after the org letters — `CPN-EL-000001`, `STX-EL-000001`. */
+export const TAGGED_CODE_PAD = 6;
+
+export const LOT_KINDS = ['purchase', 'free_issue'] as const;
+export type LotKind = (typeof LOT_KINDS)[number];
+
+/**
+ * Why a stock transaction happened. It sits on the transaction and not on the leg,
+ * because a putaway is one reason and two legs.
+ *
+ * Grouped by phase, and the grouping is the state machine: material enters at
+ * `grn_receipt` in `quarantine`, and every later value is a MOVE between two positions
+ * rather than an edit to a number.
+ *
+ * `use_as_is` is the only value that returns rejected material to `available`. It is a
+ * concession on non-conforming goods, which is why it is a first-class reason with a
+ * mandatory note rather than an adjustment someone can slip through.
+ *
+ * DELIBERATELY ABSENT: `return_to_vendor` and `rework`. Both are NCR dispositions that
+ * have not been decided, and an enum value is a cheap migration once they are — where a
+ * value shipped early becomes a path nobody agreed on.
+ */
+export const STOCK_TRANSACTION_KINDS = [
+  // Inbound. Stock begins at the GRN, not at the IQC release.
+  'grn_receipt',
+  'putaway',
+  'opening_balance',
+  'production_output',
+  // The quality decision, as a move between quality states.
+  'iqc_release',
+  'iqc_reject',
+  'use_as_is',
+  'scrap',
+  // Outbound.
+  'issue_to_project',
+  'return_from_project',
+  'transfer_in',
+  'transfer_out',
+  // Corrections.
+  'grn_cancel_reversal',
+  'adjustment_gain',
+  'adjustment_loss',
+  'cycle_count',
+] as const;
+export type StockTransactionKind = (typeof STOCK_TRANSACTION_KINDS)[number];
+
+/**
+ * WHICH KIND of document caused a transaction, naming the table that `source_id` points
+ * into. A pair of columns rather than one foreign key per kind, because a transaction has
+ * exactly one cause and Postgres cannot point one column at five tables.
+ *
+ * `manual` is what makes an unsourced posting auditable: an opening balance has no GRN,
+ * and the source is DECLARED rather than inferred from a null. Nothing in the service may
+ * read "grn_line_id IS NULL" as "somebody typed this in".
+ */
+export const STOCK_SOURCE_KINDS = [
+  'grn_line',
+  'iqc_task',
+  'project',
+  'cycle_count',
+  'manual',
+] as const;
+export type StockSourceKind = (typeof STOCK_SOURCE_KINDS)[number];
+
+/**
+ * What a bin is FOR, as a put-away routing hint and nothing more.
+ *
+ * It is NEVER an eligibility input. A bin named `quality_hold` does not make its contents
+ * ineligible — `stock_positions.quality_state` decides that and nothing else. The two must
+ * never be inferred from one another, or "move it to the accepted rack" becomes a quality
+ * decision that no inspector made.
+ */
+export const BIN_PURPOSES = [
+  'receiving',
+  'storage',
+  'quality_hold',
+  'staging',
+  'scrap',
+] as const;
+export type BinPurpose = (typeof BIN_PURPOSES)[number];

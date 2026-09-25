@@ -1,14 +1,80 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { orgCodeSequences } from '../../db/schema/index.js';
+import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
+import { organizations, orgCodeSequences } from '../../db/schema/index.js';
 import {
   FY_STAMPED_ORG_CODE_KINDS,
   ORG_CODE_PAD_WIDTH,
   ORG_CODE_PREFIXES,
   ORG_DOCUMENT_PAD_WIDTH,
+  TAGGED_CODE_PAD,
   type OrgCodeSequenceKind,
 } from '../../shared/constants/constants.js';
 import { NO_SERIES, financialYear } from '../../shared/helpers/document-series.js';
+
+const SHORT_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+/** First two letters or digits of the name. A one-character name is padded with X. */
+const shortCodeFromName = (name: string): string => {
+  const chars = name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return `${chars[0] ?? 'X'}${chars[1] ?? 'X'}`;
+};
+
+/**
+ * The pair this org will print, or the next free one if another org already took the
+ * obvious reading of the name. Stays on the same first character for as long as that
+ * column of 36 codes has a gap, then walks the whole alphabet.
+ */
+const pickOrgShortCode = (name: string, taken: ReadonlySet<string>): string => {
+  const base = shortCodeFromName(name);
+  if (!taken.has(base)) return base;
+  const first = base[0] ?? 'X';
+  for (const ch of SHORT_CODE_ALPHABET) {
+    const code = `${first}${ch}`;
+    if (!taken.has(code)) return code;
+  }
+  for (const a of SHORT_CODE_ALPHABET) {
+    for (const b of SHORT_CODE_ALPHABET) {
+      const code = `${a}${b}`;
+      if (!taken.has(code)) return code;
+    }
+  }
+  throw new Error('every two-character org code is already in use');
+};
+
+/**
+ * The org's two letters, assigned from its name the first time a tagged code is issued
+ * and kept after that. A rename does not move them: codes already printed would stop
+ * matching the company they name.
+ */
+const ensureOrgShortCode = async (tx: DbClient, orgId: string): Promise<string> => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [org] = await tx.orm
+      .select({ name: organizations.name, shortCode: organizations.shortCode })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1)
+      .for('update');
+    if (!org) throw new Error(`org ${orgId} not found while allocating a code`);
+    if (org.shortCode) return org.shortCode;
+
+    const used = await tx.orm
+      .select({ shortCode: organizations.shortCode })
+      .from(organizations);
+    const taken = new Set(used.flatMap((row) => (row.shortCode ? [row.shortCode] : [])));
+    const shortCode = pickOrgShortCode(org.name, taken);
+    try {
+      await tx.orm
+        .update(organizations)
+        .set({ shortCode, updatedAt: new Date() })
+        .where(eq(organizations.id, orgId));
+      return shortCode;
+    } catch (err) {
+      if (pgErrorOf(err)?.code !== UNIQUE_VIOLATION) throw err;
+    }
+  }
+  throw new Error(`could not assign a short code to org ${orgId}`);
+};
 
 /**
  * The per-org code allocator behind every number an org puts its own name to — the labels it
@@ -82,3 +148,42 @@ export const allocateOrgCode = async (
  * disagree with the keys already stored.
  */
 export const orgCodeKey = (code: string): string => code.trim().toLowerCase();
+
+/**
+ * A code that names its kind and its org: `CPN-EL-000001`, `STX-EL-000001`.
+ *
+ * `head` is the kind (`CPN`, `PCB`, `ENC`, `STX`). The two letters are the org's frozen
+ * short code. `series` splits one kind into several counters — a component and a board
+ * each start at 1 — and is `''` when the kind has only one counter.
+ *
+ * The prefix stored on the counter row is the whole `CPN-EL-`, set on the first issue and
+ * left alone afterwards, so a later change to how letters are chosen cannot renumber a
+ * series that has already started.
+ */
+export const allocateTaggedOrgCode = async (
+  tx: DbClient,
+  orgId: string,
+  kind: OrgCodeSequenceKind,
+  series: string,
+  head: string,
+): Promise<string> => {
+  const shortCode = await ensureOrgShortCode(tx, orgId);
+  const prefix = `${head}-${shortCode}-`;
+
+  const [row] = await tx.orm
+    .insert(orgCodeSequences)
+    .values({ orgId, kind, series, nextValue: 1, prefix })
+    .onConflictDoUpdate({
+      target: [orgCodeSequences.orgId, orgCodeSequences.kind, orgCodeSequences.series],
+      set: {
+        nextValue: sql`${orgCodeSequences.nextValue} + 1`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({
+      value: orgCodeSequences.nextValue,
+      prefix: orgCodeSequences.prefix,
+    });
+
+  return `${row.prefix}${String(row.value).padStart(TAGGED_CODE_PAD, '0')}`;
+};

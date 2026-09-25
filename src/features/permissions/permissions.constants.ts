@@ -191,7 +191,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'inventory-item:view': [
       'GET /api/v1/customer/orgs/:orgId/inventory/items',
       'GET /api/v1/customer/orgs/:orgId/inventory/items/:id',
-      'GET /api/v1/customer/orgs/:orgId/inventory/items/:id/events',
     ],
     'inventory-packaging:create': [
       'POST /api/v1/customer/orgs/:orgId/inventory/items/:itemId/packagings',
@@ -504,7 +503,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'inventory-item:view': [
       'GET /api/v1/vendor/orgs/:orgId/inventory/items',
       'GET /api/v1/vendor/orgs/:orgId/inventory/items/:id',
-      'GET /api/v1/vendor/orgs/:orgId/inventory/items/:id/events',
     ],
     'inventory-packaging:create': [
       'POST /api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings',

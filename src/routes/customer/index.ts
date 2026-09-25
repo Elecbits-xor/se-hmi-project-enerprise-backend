@@ -12,6 +12,7 @@ import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
+import { stockRoutes } from '../../features/stock/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
 import { iqcRoutes } from '../../features/iqc/index.js';
@@ -143,6 +144,10 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// What the org physically holds, and every movement that got it there. Mounted beside
+// /inventory and shared for the same reason: one company's stock is one fact whichever face is
+// looking at it, and nothing below reads portal_type.
+orgScoped.use('/stock', stockRoutes);
 // The org's physical geography: the sites it operates and the buildings in them. Shared for the
 // same reason as inventory — a plant is a plant whichever face is looking at it, and neither
 // table carries a portal_type — so the vendor tree mounts this same router.

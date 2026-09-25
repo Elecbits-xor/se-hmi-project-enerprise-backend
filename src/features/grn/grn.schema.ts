@@ -1,7 +1,4 @@
-import {
-  COMPONENT_PACKAGING_TYPES,
-  GRN_STATUSES,
-} from '../../shared/constants/constants.js';
+import { GRN_STATUSES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /** Request and response schemas for goods receiving notes. */
@@ -30,10 +27,10 @@ const createGrnLineSchema = z
      * `lotNumber` above traces only as far back as them — a manufacturer's recall names this one.
      * Optional, and best left empty by a clerk who cannot tell the two numbers apart.
      */
-    manufacturerLotNumber: z.string().trim().min(1).max(200).optional(),
+    manufacturerLotCode: z.string().trim().min(1).max(200).optional(),
     // The physical form this package arrived in (cut tape, reel, tray…).
     // Optional — defaults to 'bulk' when posted to inventory.
-    packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
+    packagingId: z.string().uuid().optional(),
     /*
      * The clerk's three bench checks on this package. Not the IQC verdict — these are recorded
      * when the carton is opened, and they are what an accepted/rejected split is reasoned from.
@@ -168,8 +165,8 @@ export const issueGrnSchema = z.object({}).strict();
 export const updateGrnLineSchema = z
   .object({
     lotNumber: z.string().trim().min(1).max(200).nullish(),
-    manufacturerLotNumber: z.string().trim().min(1).max(200).nullish(),
-    packaging: z.enum(COMPONENT_PACKAGING_TYPES).nullish(),
+    manufacturerLotCode: z.string().trim().min(1).max(200).nullish(),
+    packagingId: z.string().uuid().nullish(),
     manufacturerVerified: z.boolean().optional(),
     physicalConditionVerified: z.boolean().optional(),
     lotInformationVerified: z.boolean().optional(),
@@ -194,8 +191,8 @@ export const addGrnLineSchema = z
   .object({
     inwardLineId: z.string().uuid(),
     lotNumber: z.string().trim().min(1).max(200).optional(),
-    manufacturerLotNumber: z.string().trim().min(1).max(200).optional(),
-    packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
+    manufacturerLotCode: z.string().trim().min(1).max(200).optional(),
+    packagingId: z.string().uuid().optional(),
     receivedQty: z.number().int().positive(),
     manufacturerVerified: z.boolean().default(false),
     physicalConditionVerified: z.boolean().default(false),
@@ -299,11 +296,12 @@ export const grnLineSchema = z
     rohsStatus: z.string().nullable().optional(),
     materialCode: z.string().nullable().optional(),
     lotNumber: z.string().nullable(),
-    manufacturerLotNumber: z.string().nullable(),
+    manufacturerLotCode: z.string().nullable(),
     manufacturerVerified: z.boolean(),
     physicalConditionVerified: z.boolean(),
     lotInformationVerified: z.boolean(),
-    packaging: z.enum(COMPONENT_PACKAGING_TYPES).nullable(),
+    // The form's NAME, resolved from packaging_id — a uuid would make the client look it up.
+    packaging: z.string().nullable(),
     receivedQty: z.number().int(),
     // Null until inspected. NULL means "not yet judged", which is different from a judged zero:
     // zero accepted means the whole package was rejected.

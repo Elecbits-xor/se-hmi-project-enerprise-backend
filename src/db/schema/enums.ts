@@ -53,6 +53,16 @@ import {
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
   PACKAGING_STATUSES,
+  BIN_PURPOSES,
+  ITEM_STATUSES,
+  ITEM_TRACKING_METHODS,
+  LOT_KINDS,
+  MATERIAL_ITEM_TYPES,
+  LOT_STATUSES,
+  QUALITY_STATES,
+  ROHS_STATUSES,
+  STOCK_SOURCE_KINDS,
+  STOCK_TRANSACTION_KINDS,
   CATALOGUE_KINDS,
   CATALOGUE_REQUEST_STATUSES,
   MSL_LEVEL_STATUSES,
@@ -259,3 +269,43 @@ export const mslLevelStatus = pgEnum('msl_level_status', MSL_LEVEL_STATUSES);
 // --- Packaging (the platform-wide packaging list) ---
 // Retirement, not deletion — the same rule as a unit.
 export const packagingStatus = pgEnum('packaging_status', PACKAGING_STATUSES);
+
+// --- Inventory: the item master ---
+// RoHS as a classification, not a boolean: `exempt` is a legal third answer and `unknown`
+// records that somebody looked and could not find out. See ROHS_STATUSES.
+export const rohsStatus = pgEnum('rohs_status', ROHS_STATUSES);
+// Retirement, not deletion — an item is named by movements and lots forever. Shared by
+// `item_types` and `inventory_items`, which retire for the same reason and in the same words.
+export const itemStatus = pgEnum('item_status', ITEM_STATUSES);
+// Whether a stock position may exist without a lot. IMMUTABLE once a movement names the
+// item, and the guard tests whether a movement EXISTS rather than whether stock is above
+// zero — see ITEM_TRACKING_METHODS.
+export const itemTrackingMethod = pgEnum('item_tracking_method', ITEM_TRACKING_METHODS);
+
+// --- Inventory: the stock ledger ---
+// Part of the stock position GRAIN, which is what keeps rejected material visible as its own
+// row instead of being subtracted from the good pile. See QUALITY_STATES.
+export const qualityState = pgEnum('quality_state', QUALITY_STATES);
+// A statement about the BATCH (recalled, expired), distinct from the quality state of any one
+// pile of it.
+export const lotStatus = pgEnum('lot_status', LOT_STATUSES);
+// Purchased by us, or free-issued by the customer for their project. Ownership, not lifecycle.
+export const lotKind = pgEnum('lot_kind', LOT_KINDS);
+// What kind of thing a material is. Replaced the per-org `item_types` table.
+export const materialItemType = pgEnum('material_item_type', MATERIAL_ITEM_TYPES);
+// Why a posting happened. On the TRANSACTION, never on a leg: a putaway is one reason and two
+// legs, so a reason per leg would store it twice.
+export const stockTransactionKind = pgEnum(
+  'stock_transaction_kind',
+  STOCK_TRANSACTION_KINDS,
+);
+// Which table `stock_transactions.source_id` points into. A kind+id pair rather than one FK
+// per cause, because a transaction has exactly one cause and a column cannot reference five
+// tables. `manual` is what makes an unsourced posting auditable rather than merely null.
+export const stockSourceKind = pgEnum('stock_source_kind', STOCK_SOURCE_KINDS);
+
+// --- Storage: what a bin is for ---
+// A PUT-AWAY ROUTING HINT and never an eligibility input. A `quality_hold` bin does not make
+// its contents ineligible — `stock_positions.quality_state` decides that alone, and inferring
+// either from the other turns moving a box into a quality decision nobody made.
+export const binPurpose = pgEnum('bin_purpose', BIN_PURPOSES);

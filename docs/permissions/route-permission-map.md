@@ -79,7 +79,6 @@ report.md for the old-to-new mapping question.
 | POST | `/api/v1/customer/orgs/:orgId/inventory/items` | `src/features/inventory/inventory.routes.ts:45` | customer | `inventory-item:create` | — |
 | GET | `/api/v1/customer/orgs/:orgId/inventory/items/:id` | `src/features/inventory/inventory.routes.ts:57` | customer | `inventory-item:view` | — |
 | PATCH | `/api/v1/customer/orgs/:orgId/inventory/items/:id` | `src/features/inventory/inventory.routes.ts:59` | customer | `inventory-item:update` | — |
-| GET | `/api/v1/customer/orgs/:orgId/inventory/items/:id/events` | `src/features/inventory/inventory.routes.ts:65` | customer | `inventory-item:view` | — |
 | POST | `/api/v1/customer/orgs/:orgId/inventory/items/:itemId/packagings` | `src/features/inventory/inventory.routes.ts:71` | customer | `inventory-packaging:create` | — |
 | DELETE | `/api/v1/customer/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId` | `src/features/inventory/inventory.routes.ts:83` | customer | `inventory-packaging:delete` | — |
 | PATCH | `/api/v1/customer/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId` | `src/features/inventory/inventory.routes.ts:77` | customer | `inventory-packaging:update` | — |
@@ -191,7 +190,6 @@ report.md for the old-to-new mapping question.
 | POST | `/api/v1/vendor/orgs/:orgId/inventory/items` | `src/features/inventory/inventory.routes.ts:45` | vendor | `inventory-item:create` | — |
 | GET | `/api/v1/vendor/orgs/:orgId/inventory/items/:id` | `src/features/inventory/inventory.routes.ts:57` | vendor | `inventory-item:view` | — |
 | PATCH | `/api/v1/vendor/orgs/:orgId/inventory/items/:id` | `src/features/inventory/inventory.routes.ts:59` | vendor | `inventory-item:update` | — |
-| GET | `/api/v1/vendor/orgs/:orgId/inventory/items/:id/events` | `src/features/inventory/inventory.routes.ts:65` | vendor | `inventory-item:view` | — |
 | POST | `/api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings` | `src/features/inventory/inventory.routes.ts:71` | vendor | `inventory-packaging:create` | — |
 | DELETE | `/api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId` | `src/features/inventory/inventory.routes.ts:83` | vendor | `inventory-packaging:delete` | — |
 | PATCH | `/api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId` | `src/features/inventory/inventory.routes.ts:77` | vendor | `inventory-packaging:update` | — |

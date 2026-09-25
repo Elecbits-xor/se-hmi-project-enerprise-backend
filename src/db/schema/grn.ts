@@ -12,8 +12,9 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { componentPackaging, grnStatus } from './enums.js';
+import { grnStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
+import { globalPackagings } from './packaging.js';
 import { inwardLines, inwards } from './inward.js';
 import { DEFAULT_GRN_STATUS } from '../../shared/constants/constants.js';
 
@@ -234,13 +235,34 @@ export const grnLines = pgTable(
      * Optional, and usually absent — most reels show one number, and a clerk who cannot tell the
      * two apart should leave this empty rather than guess.
      */
-    manufacturerLotNumber: text('manufacturer_lot_number'),
+    manufacturerLotCode: text('manufacturer_lot_number'),
 
     /**
-     * The physical form this package arrived in (e.g. cut_tape, tape_and_reel, tray, tube, bulk).
-     * Optional — if omitted, defaults to 'bulk' when posted to inventory.
+     * The physical form this package arrived in — a row in `globalPackagings`, not a pgEnum value.
+     * Optional: 40 of the rows that exist today have none, and a missing form must not block a
+     * receipt.
+     *
+     * WAS `component_packaging`. The platform already maintains `globalPackagings` as the one list of
+     * physical forms — `containers.container_type_id` reads it too — and keeping a parallel enum
+     * meant two overlapping lists, one of which needed a migration to extend.
      */
-    packaging: componentPackaging('packaging'),
+    packagingId: uuid('packaging_id').references(() => globalPackagings.id, {
+      onDelete: 'restrict',
+    }),
+
+    /**
+     * The date code printed on the label — '2418' for week 18 of 2024.
+     *
+     * Captured HERE because this is the moment somebody has the carton open and the label in
+     * their hand; by put-away the box may be closed and back on a pallet. It is what
+     * `stock_lots.manufactured_at` is derived from for a part whose label carries no explicit
+     * manufacturing date, which is most of them.
+     *
+     * Unvalidated text, like the two lot numbers beside it: date-code formats are the
+     * manufacturer's business and vary by maker, so a CHECK would block receiving over a label
+     * nobody can change.
+     */
+    dateCode: text('date_code'),
 
     /**
      * The receiving clerk's three checks against the package in front of them: that the maker is
@@ -337,7 +359,7 @@ export const grnLines = pgTable(
     index('idx_grn_lines_org_lot').on(t.orgId, t.lotNumber),
     // The same recall query from the other end: a manufacturer's recall names THEIR lot, which is
     // not the number on a distributor's label and so cannot be answered by the index above.
-    index('idx_grn_lines_org_mfr_lot').on(t.orgId, t.manufacturerLotNumber),
+    index('idx_grn_lines_org_mfr_lot').on(t.orgId, t.manufacturerLotCode),
 
     check('grn_lines_line_no_positive', sql`${t.lineNo} > 0`),
     // A package holds something. See the column comment: a GRN line exists because material is in

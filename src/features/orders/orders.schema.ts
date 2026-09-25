@@ -298,7 +298,7 @@ export const shipmentItemSchema = z
     manufacturer: z.string().nullable(),
     dateCode: z.string().nullable(),
     lotNumber: z.string().nullable(),
-    manufacturerLotNumber: z.string().nullable(),
+    manufacturerLotCode: z.string().nullable(),
     countryOfOrigin: z.string().nullable(),
     packaging: z.string().nullable(),
     receivedQty: z.number().int().nullable(),
@@ -487,11 +487,11 @@ export const createShipmentItemSchema = z
     manufacturer: z.string().trim().min(1).max(120).nullish(),
     dateCode: z.string().trim().min(1).max(16).nullish(),
     // Two lots, not one. `lotNumber` is the VENDOR's own reference for what they picked;
-    // `manufacturerLotNumber` is what is printed on the reel by whoever made the part, and it is
+    // `manufacturerLotCode` is what is printed on the reel by whoever made the part, and it is
     // the one a recall names. Both are read off the same label at the same moment, which is why
     // they are entered here beside the date code rather than on a second screen.
     lotNumber: z.string().trim().min(1).max(64).nullish(),
-    manufacturerLotNumber: z.string().trim().min(1).max(64).nullish(),
+    manufacturerLotCode: z.string().trim().min(1).max(64).nullish(),
     countryOfOrigin: z.string().trim().min(1).max(64).nullish(),
     packaging: z.string().trim().min(1).max(64).nullish(),
   })

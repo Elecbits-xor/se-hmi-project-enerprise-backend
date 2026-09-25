@@ -100,4 +100,6 @@ export const toBin = (row: BinWithCreator): Bin => ({
   widthMm: row.widthMm,
   heightMm: row.heightMm,
   allowsMixedItems: row.allowsMixedItems,
+  isSystemDefault: row.isSystemDefault,
+  purpose: row.purpose,
 });

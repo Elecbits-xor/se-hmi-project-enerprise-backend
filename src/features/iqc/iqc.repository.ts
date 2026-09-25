@@ -17,12 +17,12 @@ import {
 import { memberships, users } from '../../db/schema/identity.js';
 import { grns, grnLines } from '../../db/schema/grn.js';
 import { inwards, inwardLines } from '../../db/schema/inward.js';
-import {
-  inventoryItems,
-  inventoryItemPackagings,
-  inventoryItemEvents,
-} from '../../db/schema/inventory.js';
+import { warehouses } from '../../db/schema/facilities.js';
+import { bins } from '../../db/schema/storage.js';
+import { materials } from '../../db/schema/inventory.js';
 import { allocateInternalPartNumber } from '../inventory/inventory.repository.js';
+import { globalUoms } from '../../db/schema/uom.js';
+import createHttpError from 'http-errors';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import {
   DEFAULT_AQL_PLANS,
@@ -37,6 +37,135 @@ import type {
   IqcEntityType,
   MaterialKind,
 } from './iqc.types.js';
+
+/**
+ * Resolve the inventory item an arriving package is, creating it if this org has never held it.
+ *
+ * This is the path `inventory_items.internal_part_number` was written for: "an arriving part
+ * nobody has listed still gets a number, where a required user-entered field would fail the
+ * delivery." Nothing here may throw for a missing classification, so an unrecognised arrival is
+ * filed under the seeded `GEN` type and someone classifies it later — the IPN carries no class,
+ * so reclassifying is one column.
+ *
+ * `mpn` is no longer required. A bare PCB has none, and `name` is what identifies it now.
+ */
+const resolveItemForArrival = async (
+  tx: DbClient,
+  orgId: string,
+  task: { mpn: string | null; manufacturer: string | null; description: string | null },
+  membershipId: string,
+): Promise<{ id: string }> => {
+  const mpnKey = task.mpn ? normalizeMpn(task.mpn) : null;
+
+  if (mpnKey) {
+    const [existing] = await tx.orm
+      .select({ id: materials.id })
+      .from(materials)
+      .where(
+        and(
+          eq(materials.orgId, orgId),
+          eq(materials.itemType, 'component'),
+          sql`lower(${materials.specs}->>'mpn') = ${mpnKey}`,
+        ),
+      )
+      .limit(1);
+    if (existing) return existing;
+  }
+
+  // Pieces is the base unit for anything arriving without a stated one. A part genuinely
+  // measured in metres or grams is corrected on the item, which is a one-column edit while it
+  // has no movements.
+  const [pcs] = await tx.orm
+    .select({ id: globalUoms.id })
+    .from(globalUoms)
+    .where(eq(globalUoms.code, 'uom-pieces'))
+    .limit(1);
+  if (!pcs) {
+    throw createHttpError(500, 'The unit master is missing "Pieces"', {
+      code: 'UOM_PIECES_MISSING',
+    });
+  }
+
+  const materialCode = await allocateInternalPartNumber(tx, orgId, 'component');
+  const [created] = await tx.orm
+    .insert(materials)
+    .values({
+      orgId,
+      /**
+       * `component` is the fallback for a part arriving that nobody listed.
+       *
+       * It used to resolve a per-org `GEN` item type, which could be missing and made receiving
+       * fail on a provisioning gap. A closed enum cannot be missing, so the receipt no longer
+       * depends on seed data — and reclassifying afterwards is one column while the material has
+       * no movements.
+       */
+      itemType: 'component',
+      baseUomId: pcs.id,
+      // Identity is the IPN plus the name now, so a part with no MPN is still a nameable row.
+      name: task.description?.trim() || task.mpn || materialCode,
+      specs: task.mpn ? { mpn: task.mpn } : {},
+      manufacturer: task.manufacturer,
+      materialCode,
+      materialCodeKey: materialCode.trim().toLowerCase(),
+      createdByMembershipId: membershipId,
+    })
+    .returning({ id: materials.id });
+  return created!;
+};
+
+/**
+ * Which warehouse this receipt's stock belongs to, read from the inward the GRN line came from.
+ *
+ * REFUSES rather than guessing. A quantity names a bin and a bin belongs to one building, so an
+ * unset warehouse is a question for whoever booked the delivery in — picking one would put real
+ * material in the wrong place, and a putaway is hard to unwind once somebody has walked there.
+ */
+const resolveReceiptWarehouse = async (
+  tx: DbClient,
+  orgId: string,
+  task: { grnLineId: string; grnNumber: string },
+  fallbackWarehouseId?: string,
+): Promise<string> => {
+  const [row] = await tx.orm
+    .select({ inwardId: grnLines.inwardId, warehouseId: inwards.warehouseId })
+    .from(grnLines)
+    .innerJoin(inwards, eq(inwards.id, grnLines.inwardId))
+    .where(and(eq(grnLines.id, task.grnLineId), eq(grnLines.orgId, orgId)))
+    .limit(1);
+
+  // The receipt wins where it names one: its other lines have already landed there, and
+  // splitting one delivery across buildings by accident is worse than asking twice.
+  if (row?.warehouseId) return row.warehouseId;
+
+  if (!fallbackWarehouseId) {
+    throw createHttpError(
+      422,
+      `${task.grnNumber} has no destination warehouse, so its stock has nowhere to land. Choose one when you approve.`,
+      { code: 'INWARD_WAREHOUSE_REQUIRED' },
+    );
+  }
+
+  const [warehouse] = await tx.orm
+    .select({ id: warehouses.id })
+    .from(warehouses)
+    .where(and(eq(warehouses.id, fallbackWarehouseId), eq(warehouses.orgId, orgId)))
+    .limit(1);
+  if (!warehouse) {
+    throw createHttpError(404, 'Warehouse not found', { code: 'WAREHOUSE_NOT_FOUND' });
+  }
+
+  // Written back to the RECEIPT, not just used for this line: the next task from the same
+  // delivery must land in the same building without asking again, and a receipt that knows where
+  // it went is the only place that answer belongs.
+  if (row?.inwardId) {
+    await tx.orm
+      .update(inwards)
+      .set({ warehouseId: warehouse.id, updatedAt: new Date() })
+      .where(and(eq(inwards.id, row.inwardId), eq(inwards.orgId, orgId)));
+  }
+
+  return warehouse.id;
+};
 
 const inspectorMembership = alias(memberships, 'task_inspector_membership');
 const inspectorUser = alias(users, 'task_inspector_user');
@@ -72,6 +201,7 @@ export type IqcTaskWithDetails = Omit<
   lotNumber: string | null;
   manufacturingDate?: Date | null;
   expiryDate?: Date | null;
+  packagingId: string | null;
   packaging: string | null;
   receivedQty: number;
   acceptedQty?: number | null;
@@ -87,8 +217,9 @@ export type IqcTaskWithDetails = Omit<
   rohsStatus: string | null;
   unit: string | null;
   materialCode?: string | null;
-  manufacturerLotNumber: string | null;
+  manufacturerLotCode: string | null;
   vendorName: string | null;
+  warehouseId: string | null;
   poNumber: string | null;
   checklistCode: string;
   checklistName: string;
@@ -837,7 +968,14 @@ export const createIqcRepository = (db: DbClient) => {
           lotNumber: grnLines.lotNumber,
           manufacturingDate: grnLines.manufacturingDate,
           expiryDate: grnLines.expiryDate,
-          packaging: grnLines.packaging,
+          packagingId: grnLines.packagingId,
+          // The form's NAME, so the response keeps exposing a readable string after the
+          // column became an id. Explicitly aliased inside the subquery: an unqualified
+          // column in a select-list subquery resolves against the OUTER query first, which
+          // is how a count in this repo once silently returned the wrong table's rows.
+          packaging: sql<
+            string | null
+          >`(SELECT p.name FROM global_packagings p WHERE p.id = ${grnLines.packagingId})`,
           receivedQty: grnLines.receivedQty,
           acceptedQty: grnLines.acceptedQty,
           rejectedQty: grnLines.rejectedQty,
@@ -849,8 +987,9 @@ export const createIqcRepository = (db: DbClient) => {
           msl: inwardLines.msl,
           rohsStatus: inwardLines.rohsStatus,
           unit: inwardLines.unit,
-          manufacturerLotNumber: grnLines.manufacturerLotNumber,
+          manufacturerLotCode: grnLines.manufacturerLotCode,
           vendorName: inwards.vendorName,
+          warehouseId: inwards.warehouseId,
           poNumber: inwards.poNumber,
           checklistCode: iqcChecklists.code,
           checklistName: iqcChecklists.name,
@@ -1001,7 +1140,10 @@ export const createIqcRepository = (db: DbClient) => {
             lotNumber: grnLines.lotNumber,
             manufacturingDate: grnLines.manufacturingDate,
             expiryDate: grnLines.expiryDate,
-            packaging: grnLines.packaging,
+            packagingId: grnLines.packagingId,
+            packaging: sql<
+              string | null
+            >`(SELECT p.name FROM global_packagings p WHERE p.id = ${grnLines.packagingId})`,
             receivedQty: grnLines.receivedQty,
             acceptedQty: grnLines.acceptedQty,
             rejectedQty: grnLines.rejectedQty,
@@ -1009,6 +1151,7 @@ export const createIqcRepository = (db: DbClient) => {
             manufacturer: inwardLines.manufacturer,
             materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
             vendorName: inwards.vendorName,
+            warehouseId: inwards.warehouseId,
             poNumber: inwards.poNumber,
             checklistCode: iqcChecklists.code,
             checklistName: iqcChecklists.name,
@@ -1192,95 +1335,20 @@ export const createIqcRepository = (db: DbClient) => {
       return checklist ?? null;
     },
 
-    postAcceptedStockToInventory: async (
-      orgId: string,
-      taskWithDetails: IqcTaskWithDetails,
-      membershipId: string,
-      txClient: DbClient = db,
-    ): Promise<string | null> => {
-      if (!taskWithDetails.mpn || taskWithDetails.passedQty <= 0) {
-        return null;
-      }
-
-      const mpnKey = normalizeMpn(taskWithDetails.mpn);
-      const packaging = taskWithDetails.packaging ?? 'bulk';
-
-      const [existing] = await txClient.orm
-        .select({ id: inventoryItems.id })
-        .from(inventoryItems)
-        .where(and(eq(inventoryItems.orgId, orgId), eq(inventoryItems.mpnKey, mpnKey)))
-        .limit(1);
-
-      let item = existing;
-      if (!item) {
-        const internalPartNumber = await allocateInternalPartNumber(txClient, orgId);
-        [item] = await txClient.orm
-          .insert(inventoryItems)
-          .values({
-            orgId,
-            mpnKey,
-            mpn: taskWithDetails.mpn,
-            manufacturer: taskWithDetails.manufacturer,
-            internalPartNumber,
-            internalPartNumberKey: internalPartNumber.trim().toLowerCase(),
-            createdByMembershipId: membershipId,
-          })
-          .onConflictDoUpdate({
-            target: [inventoryItems.orgId, inventoryItems.mpnKey],
-            set: { updatedAt: new Date() },
-          })
-          .returning({ id: inventoryItems.id });
-      }
-
-      await txClient.orm
-        .insert(inventoryItemPackagings)
-        .values({
-          inventoryItemId: item.id,
-          orgId,
-          packaging: packaging as any,
-          stock: taskWithDetails.passedQty,
-          currency: 'INR',
-          priceBreaks: [{ qty: 1, unitPrice: 0 }],
-        })
-        .onConflictDoUpdate({
-          target: [
-            inventoryItemPackagings.inventoryItemId,
-            inventoryItemPackagings.packaging,
-          ],
-          set: {
-            stock: sql`${inventoryItemPackagings.stock} + ${taskWithDetails.passedQty}`,
-            updatedAt: new Date(),
-          },
-        });
-
-      await txClient.orm.insert(inventoryItemEvents).values({
-        inventoryItemId: item.id,
-        orgId,
-        eventType: 'stock_received',
-        createdByMembershipId: membershipId,
-        details: {
-          quantity: taskWithDetails.passedQty,
-          packaging,
-          iqcTaskId: taskWithDetails.id,
-          taskNumber: taskWithDetails.taskNumber,
-          grnId: taskWithDetails.grnId,
-          grnNumber: taskWithDetails.grnNumber,
-          grnLineId: taskWithDetails.grnLineId,
-          lotNumber: taskWithDetails.lotNumber,
-          source: 'iqc_release',
-        },
-      });
-
-      return item.id;
-    },
-
     findGrnLinesForTaskCreation: async (orgId: string, grnId: string) => {
       return db.orm
         .select({
           grnLineId: grnLines.id,
           lineNo: grnLines.lineNo,
           lotNumber: grnLines.lotNumber,
-          packaging: grnLines.packaging,
+          packagingId: grnLines.packagingId,
+          // The form's NAME, so the response keeps exposing a readable string after the
+          // column became an id. Explicitly aliased inside the subquery: an unqualified
+          // column in a select-list subquery resolves against the OUTER query first, which
+          // is how a count in this repo once silently returned the wrong table's rows.
+          packaging: sql<
+            string | null
+          >`(SELECT p.name FROM global_packagings p WHERE p.id = ${grnLines.packagingId})`,
           receivedQty: grnLines.receivedQty,
           acceptedQty: grnLines.acceptedQty,
           rejectedQty: grnLines.rejectedQty,
@@ -1310,10 +1378,20 @@ export const createIqcRepository = (db: DbClient) => {
         .where(and(eq(grnLines.id, grnLineId), eq(grnLines.orgId, orgId)));
     },
 
-    executeReleaseTransaction: async (
+    /**
+     * Apply the inspector's verdict to the task and to the GRN line it judged.
+     *
+     * DB WRITES ONLY. Posting the stock that follows a release is business logic and lives in
+     * `iqc.service`, which opens the transaction and calls the stock service inside it — a
+     * repository that reached for a service would invert the layering, and this function used to
+     * do exactly that.
+     *
+     * `txClient` is required rather than defaulted: the task update and the stock legs must land
+     * in one transaction, so a caller that forgot to open one would silently write half a release.
+     */
+    applyReleaseToTask: async (
       orgId: string,
       taskId: string,
-      taskWithDetails: IqcTaskWithDetails,
       patch: {
         status: string;
         qualityHold: boolean;
@@ -1321,123 +1399,63 @@ export const createIqcRepository = (db: DbClient) => {
         managerApprovedAt?: Date | null;
         managerNotes?: string | null;
       },
-      membershipId: string,
+      grnLineVerdict: { grnLineId: string; acceptedQty: number; rejectedQty: number },
+      txClient: DbClient,
     ): Promise<IqcTaskRow | null> => {
-      return db.transaction(async (tx) => {
-        const [updated] = await tx.orm
-          .update(iqcTasks)
-          .set({
-            ...patch,
-            updatedAt: new Date(),
-          })
-          .where(and(eq(iqcTasks.id, taskId), eq(iqcTasks.orgId, orgId)))
-          .returning();
+      const [updated] = await txClient.orm
+        .update(iqcTasks)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(and(eq(iqcTasks.id, taskId), eq(iqcTasks.orgId, orgId)))
+        .returning();
 
-        const lotQty =
-          taskWithDetails.acceptedQty !== null &&
-          taskWithDetails.acceptedQty !== undefined
-            ? taskWithDetails.acceptedQty
-            : taskWithDetails.receivedQty;
+      await txClient.orm
+        .update(grnLines)
+        .set({
+          acceptedQty: grnLineVerdict.acceptedQty,
+          rejectedQty: grnLineVerdict.rejectedQty,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(grnLines.id, grnLineVerdict.grnLineId), eq(grnLines.orgId, orgId)));
 
-        const releasedQty =
-          taskWithDetails.inspectionMethod === '100_percent'
-            ? taskWithDetails.passedQty
-            : Math.max(0, lotQty - taskWithDetails.failedQty);
+      return updated ?? null;
+    },
 
-        if (releasedQty > 0 && taskWithDetails.mpn) {
-          const mpnKey = normalizeMpn(taskWithDetails.mpn);
-          const packaging = taskWithDetails.packaging ?? 'bulk';
+    /**
+     * Resolve WHAT arrived and WHERE it belongs, so the service can post it.
+     *
+     * Both halves are reads (plus the item insert that an unlisted arrival needs), which is why
+     * they sit in the repository; deciding what to do with the answer is the service's job.
+     */
+    /** The shelf an approval wants the passed quantity put into. Org-scoped. */
+    findBin: async (orgId: string, binId: string, txClient: DbClient) => {
+      const [bin] = await txClient.orm
+        .select({
+          id: bins.id,
+          warehouseId: bins.warehouseId,
+          purpose: bins.purpose,
+          status: bins.status,
+        })
+        .from(bins)
+        .where(and(eq(bins.id, binId), eq(bins.orgId, orgId)))
+        .limit(1);
+      return bin;
+    },
 
-          const [existing] = await tx.orm
-            .select({ id: inventoryItems.id })
-            .from(inventoryItems)
-            .where(
-              and(eq(inventoryItems.orgId, orgId), eq(inventoryItems.mpnKey, mpnKey)),
-            )
-            .limit(1);
-
-          let item = existing;
-          if (!item) {
-            const internalPartNumber = await allocateInternalPartNumber(tx, orgId);
-            [item] = await tx.orm
-              .insert(inventoryItems)
-              .values({
-                orgId,
-                mpnKey,
-                mpn: taskWithDetails.mpn,
-                manufacturer: taskWithDetails.manufacturer,
-                internalPartNumber,
-                internalPartNumberKey: internalPartNumber.trim().toLowerCase(),
-                createdByMembershipId: membershipId,
-              })
-              .onConflictDoUpdate({
-                target: [inventoryItems.orgId, inventoryItems.mpnKey],
-                set: { updatedAt: new Date() },
-              })
-              .returning({ id: inventoryItems.id });
-          }
-
-          await tx.orm
-            .insert(inventoryItemPackagings)
-            .values({
-              inventoryItemId: item.id,
-              orgId,
-              packaging: packaging as any,
-              stock: releasedQty,
-              currency: 'INR',
-              priceBreaks: [{ qty: 1, unitPrice: 0 }],
-            })
-            .onConflictDoUpdate({
-              target: [
-                inventoryItemPackagings.inventoryItemId,
-                inventoryItemPackagings.packaging,
-              ],
-              set: {
-                stock: sql`${inventoryItemPackagings.stock} + ${releasedQty}`,
-                updatedAt: new Date(),
-              },
-            });
-
-          await tx.orm.insert(inventoryItemEvents).values({
-            inventoryItemId: item.id,
-            orgId,
-            eventType: 'stock_received',
-            createdByMembershipId: membershipId,
-            details: {
-              quantity: releasedQty,
-              samplePassedQty: taskWithDetails.passedQty,
-              sampleFailedQty: taskWithDetails.failedQty,
-              packaging,
-              iqcTaskId: taskWithDetails.id,
-              taskNumber: taskWithDetails.taskNumber,
-              grnId: taskWithDetails.grnId,
-              grnNumber: taskWithDetails.grnNumber,
-              grnLineId: taskWithDetails.grnLineId,
-              lotNumber: taskWithDetails.lotNumber,
-              manufacturingDate: taskWithDetails.manufacturingDate
-                ? taskWithDetails.manufacturingDate.toISOString()
-                : null,
-              expiryDate: taskWithDetails.expiryDate
-                ? taskWithDetails.expiryDate.toISOString()
-                : null,
-              source: 'iqc_release',
-            },
-          });
-        }
-
-        await tx.orm
-          .update(grnLines)
-          .set({
-            acceptedQty: releasedQty,
-            rejectedQty: (taskWithDetails.rejectedQty ?? 0) + taskWithDetails.failedQty,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(eq(grnLines.id, taskWithDetails.grnLineId), eq(grnLines.orgId, orgId)),
-          );
-
-        return updated ?? null;
-      });
+    resolveArrivalContext: async (
+      orgId: string,
+      task: IqcTaskWithDetails,
+      membershipId: string,
+      txClient: DbClient,
+      fallbackWarehouseId?: string,
+    ): Promise<{ itemId: string; warehouseId: string }> => {
+      const item = await resolveItemForArrival(txClient, orgId, task, membershipId);
+      const warehouseId = await resolveReceiptWarehouse(
+        txClient,
+        orgId,
+        task,
+        fallbackWarehouseId,
+      );
+      return { itemId: item.id, warehouseId };
     },
   };
 };

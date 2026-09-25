@@ -3,6 +3,7 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
   approveTaskSchema,
+  putAwayTaskSchema,
   aqlPlanListResponseSchema,
   aqlPlanResponseSchema,
   assignTaskSchema,
@@ -464,7 +465,14 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
     tags: ['IQC Tasks & Bench Execution'],
     summary: 'QC Manager electronic release sign-off',
     description:
-      'QC Manager signs off and approves the lot. Lifts quality hold (quality_hold = false), sets status to approved, and releases accepted units into usable inventory stock.',
+      'QC Manager signs off and approves the lot. Lifts quality hold (quality_hold = false), sets ' +
+      'status to approved, and MOVES the released units from quarantine to available in the ' +
+      "warehouse's receiving bin — the material was already posted at the GRN, so this is a move " +
+      'rather than a credit. Failed units move to rejected in the hold bin, as their own position ' +
+      'rather than a deduction.\n\n' +
+      'Stock is posted into the receiving bin when that warehouse has one. Put-away, a separate ' +
+      'call, moves the passed quantity onto the bin the operator picks. The posting is idempotent ' +
+      'on the task, so a retried or double-clicked approval credits once.',
     security: [{ bearerAuth: [] }],
     request: {
       params: itemParam,
@@ -474,6 +482,36 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
       200: jsonResponse('Approved IQC task with stock released', iqcTaskResponseSchema),
       404: errorResponse('Task not found'),
       409: errorResponse('Task already approved'),
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/iqc/tasks/{id}/putaway',
+    tags: ['IQC Tasks & Bench Execution'],
+    summary: 'Put an approved lot into a bin',
+    description:
+      'After approval. Moves the passed quantity into `binId` when it is already in a receiving ' +
+      'bin. When approval could not post stock, this call creates the lot, the transaction and ' +
+      'the movements in the chosen bin. Any active bin the org owns is accepted.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: itemParam,
+      body: jsonBody(putAwayTaskSchema),
+    },
+    responses: {
+      200: jsonResponse('The approved task', iqcTaskResponseSchema),
+      400: errorResponse(
+        'binId is missing, not a uuid, or the body has an unknown field',
+      ),
+      404: errorResponse('Task or bin not found'),
+      409: errorResponse(
+        'Inspection is not approved yet, or the lot is already in that bin',
+      ),
+      422: errorResponse(
+        'Nothing passed, the bin is inactive, it is a receiving, quality-hold, or scrap bin, or it is in a different warehouse from the receipt',
+      ),
       ...commonErrors,
     },
   });

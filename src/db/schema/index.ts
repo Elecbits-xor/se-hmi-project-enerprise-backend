@@ -41,6 +41,7 @@ export * from './relationships.js';
 export * from './rfq.js';
 export * from './sequences.js';
 export * from './shipments.js';
+export * from './stock.js';
 export * from './storage.js';
 export * from './submissions.js';
 export * from './uom.js';

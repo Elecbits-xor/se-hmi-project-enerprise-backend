@@ -37,7 +37,7 @@ export const toInwardLine = (
   description: row.description,
   cpn: row.cpn,
   lotNumber: row.lotNumber,
-  manufacturerLotNumber: row.manufacturerLotNumber,
+  manufacturerLotCode: row.manufacturerLotCode,
   dateCode: row.dateCode,
   msl: row.msl,
   rohsStatus: row.rohsStatus,

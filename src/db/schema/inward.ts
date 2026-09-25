@@ -24,6 +24,7 @@ import {
   materialKind,
   unitOfMeasure,
 } from './enums.js';
+import { warehouses } from './facilities.js';
 import { memberships, organizations } from './identity.js';
 import { orderItems, orders } from './orders.js';
 import { projects } from './projects.js';
@@ -137,6 +138,26 @@ export const inwards = pgTable(
      * The CHECK below therefore requires at least one of the two, not exactly one.
      */
     vendorName: text('vendor_name'),
+
+    /**
+     * WHICH OF OUR WAREHOUSES this delivery lands in.
+     *
+     * Added because stock has to name a place: `stock_positions.bin_id` is NOT NULL, so posting
+     * a receipt means resolving a receiving bin, and a bin is reached through a warehouse. The
+     * gate previously recorded that goods arrived "at one of our docks" without saying which,
+     * which was answerable while stock was one unitless number and is not any more.
+     *
+     * NULLABLE, for the same reason `vendor_org_id` is: the gate must never be blocked. A truck
+     * arrives and is booked in; an org with several sites may not have said which one yet. The
+     * posting path is where it becomes required — it refuses with a named error rather than
+     * guessing a warehouse, because guessing puts real material in the wrong building.
+     *
+     * `restrict`, not `set null`: this column is what attributes stock to a site, and losing it
+     * would strand every position posted against the receipt.
+     */
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, {
+      onDelete: 'restrict',
+    }),
 
     /**
      * The consignment this receipt is for. NULLABLE for exactly one reason — a manual receipt
@@ -534,7 +555,7 @@ export const inwardLines = pgTable(
      * lot — a board, a built product, a service line.
      */
     lotNumber: text('lot_number'),
-    manufacturerLotNumber: text('manufacturer_lot_number'),
+    manufacturerLotCode: text('manufacturer_lot_number'),
     // Travels with the lot because it is the same label. See `shipment_items.date_code` for why
     // it is unconstrained text.
     dateCode: text('date_code'),

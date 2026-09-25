@@ -1,21 +1,25 @@
 import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
-import type { ComponentPackagingType } from '../../shared/constants/constants.js';
 import {
+  bins,
   components,
-  inventoryItemEvents,
-  inventoryItemPackagings,
-  inventoryItems,
-  inventoryPartNumberSequences,
+  materialPackagings,
+  materials,
   memberships,
+  globalUoms,
+  stockPositions,
   users,
 } from '../../db/schema/index.js';
-import type { InventoryEventType } from './inventory.types.js';
+import {
+  MATERIAL_CODE_HEADS,
+  type MaterialItemType,
+} from '../../shared/constants/constants.js';
+import { allocateTaggedOrgCode } from '../org-codes/org-code.repository.js';
 
 /** Inventory data access — the only place this feature touches the DB. */
-export type InventoryItemRow = typeof inventoryItems.$inferSelect;
-export type InventoryPackagingRow = typeof inventoryItemPackagings.$inferSelect;
+export type MaterialRow = typeof materials.$inferSelect;
+export type MaterialPackagingRow = typeof materialPackagings.$inferSelect;
 
 /**
  * An item row with its creator's name resolved through membership -> user. Every read
@@ -24,19 +28,42 @@ export type InventoryPackagingRow = typeof inventoryItemPackagings.$inferSelect;
  * Null when the membership has been removed (the FK is set-null), which is why the join
  * is LEFT and the name is nullable independently of the id.
  */
-export type InventoryItemWithCreator = InventoryItemRow & {
+export type InventoryItemWithCreator = MaterialRow & {
   createdByName: string | null;
 };
 
-/** A summary row plus the two roll-ups the list renders, computed in SQL. */
-export type InventoryItemSummaryRow = InventoryItemWithCreator & {
+/**
+ * A LIST row: the identity fields the list renders, plus the two roll-ups computed in SQL.
+ *
+ * Narrowed with `Pick` rather than being the whole row, because the item now carries sixteen
+ * policy and classification columns that the list neither shows nor needs. Spreading the full
+ * row type would have made every new column a silent requirement on a query that has no use for
+ * it, and the compiler would have asked for it without anyone gaining anything.
+ */
+export type MaterialIdentityRow = Pick<
+  InventoryItemWithCreator,
+  | 'id'
+  | 'orgId'
+  | 'componentId'
+  | 'manufacturer'
+  | 'materialCode'
+  | 'materialCodeKey'
+  | 'itemType'
+  | 'specs'
+  | 'description'
+  | 'name'
+  | 'revision'
+  | 'createdByMembershipId'
+  | 'createdByName'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
+export type InventoryItemSummaryRow = MaterialIdentityRow & {
   totalStock: number;
   packagingCount: number;
-};
-
-/** An event joined to its author's name; `createdByMembershipId` null = the system. */
-export type InventoryEventRow = typeof inventoryItemEvents.$inferSelect & {
-  actorName: string | null;
+  /** Bin codes that currently hold a quantity, comma-separated. Empty when nothing is on hand. */
+  stockLocations: string;
 };
 
 /**
@@ -45,8 +72,8 @@ export type InventoryEventRow = typeof inventoryItemEvents.$inferSelect & {
  * so there is no way for a caller to supply or collide with one.
  */
 export type NewInventoryItem = Omit<
-  typeof inventoryItems.$inferInsert,
-  'id' | 'createdAt' | 'updatedAt' | 'internalPartNumber' | 'internalPartNumberKey'
+  typeof materials.$inferInsert,
+  'id' | 'createdAt' | 'updatedAt' | 'materialCode' | 'materialCodeKey'
 >;
 
 /**
@@ -58,18 +85,16 @@ export type NewInventoryItem = Omit<
  * `mpn` is what the catalog link and the automatic-receipt match resolve from.
  */
 export type InventoryItemEdit = Partial<
-  Pick<typeof inventoryItems.$inferInsert, 'manufacturer' | 'description' | 'location'>
+  Pick<
+    typeof materials.$inferInsert,
+    'manufacturer' | 'description' | 'name' | 'revision'
+  >
 >;
-
-/** How many digits a generated internal part number is padded to — IPN-000001. Six
- *  carries an org to a million parts before the width changes, and a fixed width is what
- *  makes the numbers sort lexically the way they sort numerically. */
-const IPN_PAD = 6;
 
 /** What the service supplies for one packaging form; the item link is added here. */
 export type NewPackaging = Omit<
-  typeof inventoryItemPackagings.$inferInsert,
-  'id' | 'inventoryItemId' | 'orgId' | 'createdAt' | 'updatedAt'
+  typeof materialPackagings.$inferInsert,
+  'id' | 'materialId' | 'orgId' | 'createdAt' | 'updatedAt'
 >;
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally. */
@@ -77,7 +102,7 @@ const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
 /** Which of the feature's uniqueness rules a write collided on. */
-export type InventoryConflict = 'mpn' | 'internalPartNumber' | 'packaging';
+export type InventoryConflict = 'mpn' | 'materialCode' | 'packaging';
 
 /**
  * Name WHICH identity a unique violation collided on, or undefined for any other error.
@@ -96,14 +121,14 @@ export const inventoryConflictOf = (err: unknown): InventoryConflict | undefined
   if (pgError?.code !== UNIQUE_VIOLATION) return undefined;
 
   switch (pgError.constraint) {
-    case 'uq_inventory_items_org_mpn':
+    case 'uq_materials_org_spec_mpn':
       return 'mpn';
     // Unreachable in normal operation — internal part numbers are server-allocated from a
     // counter that only moves forward, and no endpoint accepts one. Kept as the backstop
     // for the case that WOULD produce a collision: a counter rolled back with a restore,
     // handing out a number an existing part already holds. Better a named 409 than a 500.
     case 'uq_inventory_items_org_internal_pn':
-      return 'internalPartNumber';
+      return 'materialCode';
     case 'uq_inventory_packagings_item_packaging':
       return 'packaging';
     default:
@@ -112,102 +137,17 @@ export const inventoryConflictOf = (err: unknown): InventoryConflict | undefined
 };
 
 /**
- * Allocate the org's next internal part number — atomic, gap-free, concurrency-safe.
+ * Allocate the org's next material code — `CPN-EL-000001`, `PCB-EL-000001`, `ENC-EL-000001`.
  *
- * One upsert does both jobs: it creates the org's series on first use and, on every call
- * after, bumps `next_value` under a row lock, which serializes concurrent allocations for
- * the same org. Mirrors the document numbering in payment.numbering.repository.ts.
- *
- * Takes the transaction rather than the pool on purpose: the number is allocated in the
- * SAME transaction that inserts the part, so a rollback releases it and the series never
- * gains a hole for a part that was never created.
+ * One counter per item type, so the seventh component and the seventh board are not the
+ * same number. Issued in the same transaction as the insert, so a rollback releases it.
  */
 export const allocateInternalPartNumber = async (
   tx: DbClient,
   orgId: string,
-): Promise<string> => {
-  const [row] = await tx.orm
-    .insert(inventoryPartNumberSequences)
-    .values({ orgId, nextValue: 1 })
-    .onConflictDoUpdate({
-      target: inventoryPartNumberSequences.orgId,
-      // Keep the prefix set on first insert; just bump the counter.
-      set: {
-        nextValue: sql`${inventoryPartNumberSequences.nextValue} + 1`,
-        updatedAt: new Date(),
-      },
-    })
-    .returning({
-      value: inventoryPartNumberSequences.nextValue,
-      prefix: inventoryPartNumberSequences.prefix,
-    });
-
-  return `${row.prefix}${String(row.value).padStart(IPN_PAD, '0')}`;
-};
-
-/**
- * The full commercial terms of a packaging form, as stored.
- *
- * Written whole on the events where nothing else preserves them: a form's first
- * appearance, and its removal, after which the row is gone. The price ladder is included
- * for the same reason — the table only ever holds the CURRENT one, so if the opening terms
- * aren't in the history they exist nowhere once someone edits the price.
- */
-const packagingTerms = (row: InventoryPackagingRow) => ({
-  packaging: row.packaging,
-  supplierPartNumber: row.supplierPartNumber,
-  stock: row.stock,
-  moq: row.moq,
-  leadTimeDays: row.leadTimeDays,
-  currency: row.currency,
-  priceBreaks: row.priceBreaks,
-});
-
-/**
- * before/after for each field the request sent, values recorded whole.
- *
- * Whole values, not a `priceChanged` boolean: a flag says a price moved without saying
- * from what, which makes the one question a price history exists to answer unanswerable.
- * Keyed off what the request sent rather than a computed diff, so "sent the same value
- * again" still appears — the history records the action taken, not just its net effect.
- */
-const changedTerms = (
-  before: InventoryPackagingRow,
-  after: InventoryPackagingRow,
-  sent: Partial<NewPackaging>,
-): Record<string, { from: unknown; to: unknown }> =>
-  Object.fromEntries(
-    Object.keys(sent).map((key) => [
-      key,
-      {
-        from: before[key as keyof InventoryPackagingRow] ?? null,
-        to: after[key as keyof InventoryPackagingRow] ?? null,
-      },
-    ]),
-  );
-
-/** Append one history row. Always called inside the transaction that made the change, so
- *  a change can never land without the record of who made it. */
-export const recordEvent = async (
-  tx: DbClient,
-  values: {
-    inventoryItemId: string;
-    orgId: string;
-    eventType: InventoryEventType;
-    createdByMembershipId: string | null;
-    details?: unknown;
-    note?: string | null;
-  },
-): Promise<void> => {
-  await tx.orm.insert(inventoryItemEvents).values({
-    inventoryItemId: values.inventoryItemId,
-    orgId: values.orgId,
-    eventType: values.eventType,
-    createdByMembershipId: values.createdByMembershipId,
-    details: values.details ?? null,
-    note: values.note ?? null,
-  });
-};
+  itemType: MaterialItemType,
+): Promise<string> =>
+  allocateTaggedOrgCode(tx, orgId, 'material', itemType, MATERIAL_CODE_HEADS[itemType]);
 
 export const createInventoryRepository = (db: DbClient) => ({
   /** The catalog id for a normalized MPN, if the global catalog knows the part. Used to
@@ -222,57 +162,46 @@ export const createInventoryRepository = (db: DbClient) => ({
   },
 
   /**
-   * Create a part and its initial packaging forms, in one transaction, with the
-   * `item_created` event. All of it lands or none does — an item whose forms failed
-   * halfway would report a stock total that was never true, and the internal part number
-   * allocated below would be spent on a part that doesn't exist.
+   * Create a part and its initial packaging forms, in one transaction. All of it lands or
+   * none does — an item whose forms failed halfway would report a stock total that was
+   * never true, and the internal part number allocated below would be spent on a part
+   * that doesn't exist.
    */
   create: async (
     values: NewInventoryItem,
     packagings: NewPackaging[],
-    membershipId: string,
-  ): Promise<{ item: InventoryItemRow; packagings: InventoryPackagingRow[] }> =>
+  ): Promise<{ item: MaterialRow; packagings: MaterialPackagingRow[] }> =>
     db.transaction(async (tx) => {
-      const internalPartNumber = await allocateInternalPartNumber(tx, values.orgId);
+      const materialCode = await allocateInternalPartNumber(
+        tx,
+        values.orgId,
+        values.itemType,
+      );
 
       const [item] = await tx.orm
-        .insert(inventoryItems)
+        .insert(materials)
         .values({
           ...values,
-          internalPartNumber,
+          materialCode,
           // Generated numbers are already normalized, but the key is derived the same
           // way a renamed one will be — so the two paths can't disagree about what the
           // uniqueness is computed from.
-          internalPartNumberKey: internalPartNumber.trim().toLowerCase(),
+          materialCodeKey: materialCode.trim().toLowerCase(),
         })
         .returning();
 
       const created = packagings.length
         ? await tx.orm
-            .insert(inventoryItemPackagings)
+            .insert(materialPackagings)
             .values(
               packagings.map((p) => ({
                 ...p,
-                inventoryItemId: item.id,
+                materialId: item.id,
                 orgId: item.orgId,
               })),
             )
             .returning()
         : [];
-
-      await recordEvent(tx, {
-        inventoryItemId: item.id,
-        orgId: item.orgId,
-        eventType: 'item_created',
-        createdByMembershipId: membershipId,
-        details: {
-          mpn: item.mpn,
-          internalPartNumber: item.internalPartNumber,
-          // Full terms per form: this is where those forms first appeared, so it is the
-          // only record of the price they were entered at.
-          packagings: created.map(packagingTerms),
-        },
-      });
 
       return { item, packagings: created };
     }),
@@ -284,14 +213,14 @@ export const createInventoryRepository = (db: DbClient) => ({
   ): Promise<InventoryItemWithCreator | undefined> => {
     const rows = await db.orm
       .select({
-        ...getTableColumns(inventoryItems),
+        ...getTableColumns(materials),
         createdByName: users.fullName,
       })
-      .from(inventoryItems)
+      .from(materials)
       // Left: the membership may be gone (set null on delete), and the part outlives it.
-      .leftJoin(memberships, eq(memberships.id, inventoryItems.createdByMembershipId))
+      .leftJoin(memberships, eq(memberships.id, materials.createdByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
-      .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
+      .where(and(eq(materials.id, id), eq(materials.orgId, orgId)))
       .limit(1);
     return rows[0];
   },
@@ -300,17 +229,17 @@ export const createInventoryRepository = (db: DbClient) => ({
   findPackagings: async (
     orgId: string,
     itemId: string,
-  ): Promise<InventoryPackagingRow[]> =>
+  ): Promise<MaterialPackagingRow[]> =>
     db.orm
       .select()
-      .from(inventoryItemPackagings)
+      .from(materialPackagings)
       .where(
         and(
-          eq(inventoryItemPackagings.inventoryItemId, itemId),
-          eq(inventoryItemPackagings.orgId, orgId),
+          eq(materialPackagings.materialId, itemId),
+          eq(materialPackagings.orgId, orgId),
         ),
       )
-      .orderBy(asc(inventoryItemPackagings.createdAt)),
+      .orderBy(asc(materialPackagings.createdAt)),
 
   /**
    * A page of the org's inventory with its roll-ups. The totals come from a correlated
@@ -322,7 +251,7 @@ export const createInventoryRepository = (db: DbClient) => ({
     opts: {
       search?: string;
       inStock?: boolean;
-      packaging?: ComponentPackagingType;
+      packagingId?: string;
       lowStock?: boolean;
       sort: 'asc' | 'desc';
       limit: number;
@@ -331,330 +260,236 @@ export const createInventoryRepository = (db: DbClient) => ({
   ): Promise<{ rows: InventoryItemSummaryRow[]; total: number }> => {
     const dir = opts.sort === 'asc' ? asc : desc;
 
+    /**
+     * ON HAND, summed from the ledger's projection rather than stored on the item.
+     *
+     * It was `sum(inventory_item_packagings.stock)` — a number somebody could PATCH. It is now
+     * derived, which is what makes "no stock-edit shortcuts" true rather than merely intended:
+     * there is no column left to write.
+     *
+     * This is ON HAND and not "available": it includes quarantined, rejected and expired
+     * material. What may actually be issued is a different question with its own filters, and
+     * deliberately has no field of this name anywhere.
+     */
     const totalStock = sql<number>`coalesce((
-      select sum(${inventoryItemPackagings.stock})::int
-      from ${inventoryItemPackagings}
-      where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
+      select sum(${stockPositions.quantity})::int
+      from ${stockPositions}
+      where ${stockPositions.materialId} = ${materials.id}
+        and ${stockPositions.orgId} = ${materials.orgId}
     ), 0)`;
     const packagingCount = sql<number>`coalesce((
       select count(*)::int
-      from ${inventoryItemPackagings}
-      where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
+      from ${materialPackagings}
+      where ${materialPackagings.materialId} = ${materials.id}
     ), 0)`;
+    // Where the on-hand quantity actually sits, so the list can show the bin put-away chose
+    // without a second request per row. Distinct because one bin can hold several lots.
+    const stockLocations = sql<string>`coalesce((
+      select string_agg(distinct ${bins.binCode}, ', ' order by ${bins.binCode})
+      from ${stockPositions}
+      inner join ${bins} on ${bins.id} = ${stockPositions.binId}
+      where ${stockPositions.materialId} = ${materials.id}
+        and ${stockPositions.orgId} = ${materials.orgId}
+        and ${stockPositions.quantity} > 0
+    ), '')`;
 
     const scope = and(
-      eq(inventoryItems.orgId, orgId),
+      eq(materials.orgId, orgId),
       opts.search
         ? or(
-            ilike(inventoryItems.mpn, likePattern(opts.search)),
-            ilike(inventoryItems.internalPartNumber, likePattern(opts.search)),
-            ilike(inventoryItems.description, likePattern(opts.search)),
+            ilike(sql`${materials.specs}->>'mpn'`, likePattern(opts.search)),
+            ilike(materials.materialCode, likePattern(opts.search)),
+            ilike(materials.description, likePattern(opts.search)),
           )
         : undefined,
       // "Has any of it" — an EXISTS rather than a total > 0, so it can stop at the first
       // form holding stock and can use the partial in-stock index.
+      // "Has any of it" — an EXISTS rather than a total > 0, so it stops at the first position
+      // holding stock instead of summing every bin and lot the item sits in.
       opts.inStock === true
         ? sql`exists (
-            select 1 from ${inventoryItemPackagings}
-            where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
-              and ${inventoryItemPackagings.stock} > 0
+            select 1 from ${stockPositions}
+            where ${stockPositions.materialId} = ${materials.id}
+              and ${stockPositions.orgId} = ${materials.orgId}
+              and ${stockPositions.quantity} > 0
           )`
         : undefined,
       opts.inStock === false
         ? sql`not exists (
-            select 1 from ${inventoryItemPackagings}
-            where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
-              and ${inventoryItemPackagings.stock} > 0
+            select 1 from ${stockPositions}
+            where ${stockPositions.materialId} = ${materials.id}
+              and ${stockPositions.orgId} = ${materials.orgId}
+              and ${stockPositions.quantity} > 0
           )`
         : undefined,
       // "Held in this form at all" — the item matches if ANY of its forms is the one
       // asked for. The parameter is cast to the enum explicitly so Postgres compares
       // enum-to-enum rather than having to infer the type of a bare placeholder.
-      opts.packaging
+      opts.packagingId
         ? sql`exists (
-            select 1 from ${inventoryItemPackagings}
-            where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
-              and ${inventoryItemPackagings.packaging} = ${opts.packaging}::component_packaging
+            select 1 from ${materialPackagings}
+            where ${materialPackagings.materialId} = ${materials.id}
+              and ${materialPackagings.packagingId} = ${opts.packagingId}::uuid
           )`
         : undefined,
       // The reorder list: any form sitting below the minimum the org will sell it in.
       // `moq IS NOT NULL` is load-bearing — a form with no MOQ declared has no threshold
       // to be under, and `stock < NULL` is NULL (never true) rather than a match, so
       // without the guard the filter would silently mean something narrower than it says.
+      /**
+       * The reorder list: on hand below the smallest quantity the org will sell the part in.
+       *
+       * THE COMPARISON CHANGED SHAPE with the model, and deliberately. It used to ask whether
+       * any FORM's own pile was under that form's MOQ, which was only ever meaningful because
+       * stock was stored per form. On hand is a property of the ITEM, so the question is now
+       * "is the item short", compared against the lowest MOQ any of its forms declares.
+       *
+       * `moq IS NOT NULL` stays load-bearing: a form with no MOQ has no threshold to be under,
+       * and `x < NULL` is NULL rather than false, so without the guard the filter would quietly
+       * mean something narrower than it says.
+       */
       opts.lowStock === true
-        ? sql`exists (
-            select 1 from ${inventoryItemPackagings}
-            where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
-              and ${inventoryItemPackagings.moq} is not null
-              and ${inventoryItemPackagings.stock} < ${inventoryItemPackagings.moq}
-          )`
+        ? sql`(select min(${materialPackagings.moq})
+                 from ${materialPackagings}
+                where ${materialPackagings.materialId} = ${materials.id}
+                  and ${materialPackagings.moq} is not null) > ${totalStock}`
         : undefined,
       opts.lowStock === false
-        ? sql`not exists (
-            select 1 from ${inventoryItemPackagings}
-            where ${inventoryItemPackagings.inventoryItemId} = ${inventoryItems.id}
-              and ${inventoryItemPackagings.moq} is not null
-              and ${inventoryItemPackagings.stock} < ${inventoryItemPackagings.moq}
-          )`
+        ? sql`coalesce((select min(${materialPackagings.moq})
+                          from ${materialPackagings}
+                         where ${materialPackagings.materialId} = ${materials.id}
+                           and ${materialPackagings.moq} is not null) <= ${totalStock}, true)`
         : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
       db.orm
         .select({
-          id: inventoryItems.id,
-          orgId: inventoryItems.orgId,
-          componentId: inventoryItems.componentId,
-          mpnKey: inventoryItems.mpnKey,
-          mpn: inventoryItems.mpn,
-          manufacturer: inventoryItems.manufacturer,
-          internalPartNumber: inventoryItems.internalPartNumber,
-          internalPartNumberKey: inventoryItems.internalPartNumberKey,
-          description: inventoryItems.description,
-          location: inventoryItems.location,
-          createdByMembershipId: inventoryItems.createdByMembershipId,
+          id: materials.id,
+          orgId: materials.orgId,
+          componentId: materials.componentId,
+
+          manufacturer: materials.manufacturer,
+          materialCode: materials.materialCode,
+          materialCodeKey: materials.materialCodeKey,
+          itemType: materials.itemType,
+          specs: materials.specs,
+          description: materials.description,
+          name: materials.name,
+          revision: materials.revision,
+          createdByMembershipId: materials.createdByMembershipId,
           createdByName: users.fullName,
-          createdAt: inventoryItems.createdAt,
-          updatedAt: inventoryItems.updatedAt,
+          createdAt: materials.createdAt,
+          updatedAt: materials.updatedAt,
           totalStock,
           packagingCount,
+          stockLocations,
         })
-        .from(inventoryItems)
+        .from(materials)
         // Resolve the creator's name via membership -> user (left: the membership may be
         // gone). Joined rather than fetched per row so the list stays one query.
-        .leftJoin(memberships, eq(memberships.id, inventoryItems.createdByMembershipId))
+        .leftJoin(memberships, eq(memberships.id, materials.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
         // id is the unique tiebreaker: created_at can tie on bulk import, and with offset
         // paging a non-unique sort key can skip or duplicate rows across pages.
-        .orderBy(dir(inventoryItems.createdAt), dir(inventoryItems.id))
+        .orderBy(dir(materials.createdAt), dir(materials.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
         .select({ total: sql<number>`count(*)::int` })
-        .from(inventoryItems)
+        .from(materials)
         .where(scope),
     ]);
 
     return { rows, total };
   },
 
-  /** Update a part's descriptive fields and record it. Returns undefined if the org owns
-   *  no such part, so the caller can 404 without a prior read. */
+  /**
+   * A unit, for the base-unit rule. `category` is the reason this read exists: a `packaging`
+   * unit cannot be an item's base unit, and no foreign key can say so because the category
+   * lives on `globalUoms` rather than on the referencing row.
+   */
+  findUomById: async (id: string) => {
+    const rows = await db.orm
+      .select({
+        id: globalUoms.id,
+        code: globalUoms.code,
+        category: globalUoms.category,
+        status: globalUoms.status,
+      })
+      .from(globalUoms)
+      .where(eq(globalUoms.id, id))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Update a part's descriptive fields. Returns undefined if the org owns no such part,
+   *  so the caller can 404 without a prior read. */
   update: async (
     orgId: string,
     id: string,
     values: InventoryItemEdit,
-    membershipId: string,
-  ): Promise<InventoryItemRow | undefined> =>
-    db.transaction(async (tx) => {
-      // FOR UPDATE for the same reason updatePackaging takes it: two concurrent edits
-      // would otherwise both read the same `before` and each record a "from" that
-      // disagrees with what the other actually replaced.
-      const [before] = await tx.orm
-        .select()
-        .from(inventoryItems)
-        .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
-        .limit(1)
-        .for('update');
-      if (!before) return undefined;
+  ): Promise<MaterialRow | undefined> => {
+    const [item] = await db.orm
+      .update(materials)
+      .set({ ...values, updatedAt: new Date() })
+      .where(and(eq(materials.id, id), eq(materials.orgId, orgId)))
+      .returning();
+    return item;
+  },
 
-      const [item] = await tx.orm
-        .update(inventoryItems)
-        .set({ ...values, updatedAt: new Date() })
-        .where(and(eq(inventoryItems.id, id), eq(inventoryItems.orgId, orgId)))
-        .returning();
-
-      await recordEvent(tx, {
-        inventoryItemId: id,
-        orgId,
-        eventType: 'item_updated',
-        createdByMembershipId: membershipId,
-        // Only what actually moved, with its previous value — the history is meant to
-        // answer "what changed", which a full row snapshot buries.
-        details: {
-          changed: Object.fromEntries(
-            Object.keys(values).map((k) => [
-              k,
-              {
-                from: before[k as keyof InventoryItemRow] ?? null,
-                to: item[k as keyof InventoryItemRow] ?? null,
-              },
-            ]),
-          ),
-        },
-      });
-
-      return item;
-    }),
-
-  /** Add a packaging form to a part, with its event. */
+  /** Add a packaging form to a part. */
   addPackaging: async (
     orgId: string,
     itemId: string,
     values: NewPackaging,
-    membershipId: string,
-  ): Promise<InventoryPackagingRow> =>
-    db.transaction(async (tx) => {
-      const [packaging] = await tx.orm
-        .insert(inventoryItemPackagings)
-        .values({ ...values, inventoryItemId: itemId, orgId })
-        .returning();
+  ): Promise<MaterialPackagingRow> => {
+    const [packaging] = await db.orm
+      .insert(materialPackagings)
+      .values({ ...values, materialId: itemId, orgId })
+      .returning();
+    return packaging;
+  },
 
-      await recordEvent(tx, {
-        inventoryItemId: itemId,
-        orgId,
-        eventType: 'packaging_added',
-        createdByMembershipId: membershipId,
-        details: packagingTerms(packaging),
-      });
-
-      return packaging;
-    }),
-
-  /**
-   * Update a form's stock and/or pricing, recording the before/after.
-   *
-   * The read is `FOR UPDATE`: two people correcting the same count would otherwise both
-   * read 4,800 and both write their own answer, and the history would show two events
-   * whose "from" values agree with neither the other nor the result. The row lock makes
-   * the pair sequential, so each event's `from` is genuinely what the previous one left.
-   */
+  /** Update a form's pricing. Quantity changes go through stock movements, not this row. */
   updatePackaging: async (
     orgId: string,
     itemId: string,
     packagingId: string,
     values: Partial<NewPackaging>,
-    membershipId: string,
-  ): Promise<InventoryPackagingRow | undefined> =>
-    db.transaction(async (tx) => {
-      const [before] = await tx.orm
-        .select()
-        .from(inventoryItemPackagings)
-        .where(
-          and(
-            eq(inventoryItemPackagings.id, packagingId),
-            eq(inventoryItemPackagings.inventoryItemId, itemId),
-            eq(inventoryItemPackagings.orgId, orgId),
-          ),
-        )
-        .limit(1)
-        .for('update');
-      if (!before) return undefined;
+  ): Promise<MaterialPackagingRow | undefined> => {
+    const [packaging] = await db.orm
+      .update(materialPackagings)
+      .set({ ...values, updatedAt: new Date() })
+      .where(
+        and(
+          eq(materialPackagings.id, packagingId),
+          eq(materialPackagings.materialId, itemId),
+          eq(materialPackagings.orgId, orgId),
+        ),
+      )
+      .returning();
+    return packaging;
+  },
 
-      const [packaging] = await tx.orm
-        .update(inventoryItemPackagings)
-        .set({ ...values, updatedAt: new Date() })
-        // Re-stated rather than relying on the locked read above having proved ownership:
-        // every write in this feature carries its own tenant predicate, so none of them
-        // depends on a reader three lines up to stay correct.
-        .where(
-          and(
-            eq(inventoryItemPackagings.id, packagingId),
-            eq(inventoryItemPackagings.inventoryItemId, itemId),
-            eq(inventoryItemPackagings.orgId, orgId),
-          ),
-        )
-        .returning();
-
-      await recordEvent(tx, {
-        inventoryItemId: itemId,
-        orgId,
-        eventType: 'packaging_updated',
-        createdByMembershipId: membershipId,
-        details: {
-          // Which pile this was about, named as it was BEFORE the edit — when the form
-          // itself was reassigned, `changed.packaging` carries the move.
-          packaging: before.packaging,
-          changed: {
-            ...changedTerms(before, packaging, values),
-            // Always present, even when the request didn't touch it: the stock figure is
-            // the thing the history exists to explain, so every entry states where it
-            // stood.
-            stock: { from: before.stock, to: packaging.stock },
-          },
-        },
-      });
-
-      return packaging;
-    }),
-
-  /** Remove a packaging form, recording what it held when it went. */
+  /** Remove a packaging form. */
   removePackaging: async (
     orgId: string,
     itemId: string,
     packagingId: string,
-    membershipId: string,
-  ): Promise<boolean> =>
-    db.transaction(async (tx) => {
-      const [removed] = await tx.orm
-        .delete(inventoryItemPackagings)
-        .where(
-          and(
-            eq(inventoryItemPackagings.id, packagingId),
-            eq(inventoryItemPackagings.inventoryItemId, itemId),
-            eq(inventoryItemPackagings.orgId, orgId),
-          ),
-        )
-        .returning();
-      if (!removed) return false;
-
-      await recordEvent(tx, {
-        inventoryItemId: itemId,
-        orgId,
-        eventType: 'packaging_removed',
-        createdByMembershipId: membershipId,
-        // The whole row, because the row is gone: the stock it carried would otherwise
-        // vanish from the totals with nothing explaining it, and the terms it was held at
-        // are the last thing anyone can still ask about a form that no longer exists.
-        details: packagingTerms(removed),
-      });
-
-      return true;
-    }),
-
-  /** A page of a part's history, newest first, with each author's name resolved. */
-  listEvents: async (
-    orgId: string,
-    itemId: string,
-    opts: { limit: number; offset: number },
-  ): Promise<{ rows: InventoryEventRow[]; total: number }> => {
-    const scope = and(
-      eq(inventoryItemEvents.inventoryItemId, itemId),
-      eq(inventoryItemEvents.orgId, orgId),
-    );
-
-    const [rows, [{ total }]] = await Promise.all([
-      db.orm
-        .select({
-          id: inventoryItemEvents.id,
-          inventoryItemId: inventoryItemEvents.inventoryItemId,
-          orgId: inventoryItemEvents.orgId,
-          eventType: inventoryItemEvents.eventType,
-          createdByMembershipId: inventoryItemEvents.createdByMembershipId,
-          details: inventoryItemEvents.details,
-          note: inventoryItemEvents.note,
-          createdAt: inventoryItemEvents.createdAt,
-          actorName: users.fullName,
-        })
-        .from(inventoryItemEvents)
-        // Left: the membership may be gone (set null), and a system event never had one.
-        .leftJoin(
-          memberships,
-          eq(memberships.id, inventoryItemEvents.createdByMembershipId),
-        )
-        .leftJoin(users, eq(users.id, memberships.userId))
-        .where(scope)
-        .orderBy(desc(inventoryItemEvents.createdAt), desc(inventoryItemEvents.id))
-        .limit(opts.limit)
-        .offset(opts.offset),
-      db.orm
-        .select({ total: sql<number>`count(*)::int` })
-        .from(inventoryItemEvents)
-        .where(scope),
-    ]);
-
-    return { rows, total };
+  ): Promise<boolean> => {
+    const [removed] = await db.orm
+      .delete(materialPackagings)
+      .where(
+        and(
+          eq(materialPackagings.id, packagingId),
+          eq(materialPackagings.materialId, itemId),
+          eq(materialPackagings.orgId, orgId),
+        ),
+      )
+      .returning({ id: materialPackagings.id });
+    return removed !== undefined;
   },
 });
 

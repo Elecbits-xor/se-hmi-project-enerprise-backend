@@ -7,6 +7,7 @@ import { validateQuery } from '../../middleware/validateQuery.js';
 import { iqcController } from './iqc.controller.js';
 import {
   approveTaskSchema,
+  putAwayTaskSchema,
   assignTaskSchema,
   createAqlPlanSchema,
   createChecklistSchema,
@@ -185,6 +186,12 @@ iqcRoutes.post(
   checkPermission(PERMISSIONS.IQC_TASK.APPROVE),
   validateBody(approveTaskSchema),
   iqcController.approveTask,
+);
+iqcRoutes.post(
+  '/tasks/:id/putaway',
+  checkPermission(PERMISSIONS.IQC_TASK.APPROVE),
+  validateBody(putAwayTaskSchema),
+  iqcController.putAwayTask,
 );
 iqcRoutes.post(
   '/tasks/:id/reject',

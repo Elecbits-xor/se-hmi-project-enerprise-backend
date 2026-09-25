@@ -1,11 +1,9 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
-import { COMPONENT_PACKAGING_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   createInventoryItemSchema,
   createPackagingSchema,
-  inventoryEventListSchema,
   inventoryItemSchema,
   inventoryListSchema,
   inventoryPackagingSchema,
@@ -52,7 +50,8 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         'Creates the part and its packaging forms in one transaction. At least one form ' +
         'is required — stock and price live on the forms, so a part without one holds ' +
         'nothing at no price. The internal part number is NOT supplied — the server allocates it ' +
-        "from the org's own gap-free counter (IPN-000001, IPN-000002, …) and returns it, " +
+        "from the org's own gap-free counter (CPN-EL-000001 for a component, PCB- for a " +
+        "board, ENC- for an enclosure, with the org name's two letters in the middle) and returns it, " +
         'and it is not editable afterwards. The global component catalog is consulted by MPN and ' +
         'linked when it knows the part, so the row inherits its datasheet and ' +
         'classification; a part the catalog has never seen is still accepted, with a ' +
@@ -75,20 +74,21 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
       tags,
       summary: "List the org's inventory",
       description:
-        'Each row carries `totalStock` (summed across every packaging form) and ' +
-        '`packagingCount`, both computed in SQL. `search` matches MPN, internal part ' +
-        'number or description; `inStock=true` narrows to parts with at least one form ' +
-        'actually holding something; `packaging` to parts held in that form at all; ' +
-        '`lowStock=true` to parts with any form below its own MOQ — the reorder list ' +
-        '(forms with no MOQ declared have no threshold, so they never count as low). ' +
-        'All filters combine.',
+        'Each row carries `totalStock` — ON HAND, summed from the stock positions the ledger ' +
+        'projects, so it includes quarantined, rejected and expired material and is not editable ' +
+        'anywhere. `packagingCount` is the number of orderable forms. `search` matches MPN, ' +
+        'internal part number, name or description; `inStock=true` narrows to parts with at ' +
+        'least one position actually holding something; `packagingId` to parts offered in that ' +
+        'form; `lowStock=true` to parts whose on-hand is below the smallest MOQ any of their ' +
+        'forms declares — the reorder list (a form with no MOQ has no threshold, so it never ' +
+        'counts as low). All filters combine.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgParam,
         query: z.object({
           search: z.string().optional(),
           inStock: z.enum(['true', 'false']).optional(),
-          packaging: z.enum(COMPONENT_PACKAGING_TYPES).optional(),
+          packagingId: z.string().uuid().optional(),
           lowStock: z.enum(['true', 'false']).optional(),
           sort: z.enum(['asc', 'desc']).optional(),
           limit: z.number().int().optional(),
@@ -133,37 +133,8 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
       responses: {
         200: jsonResponse('The updated item', inventoryItemSchema),
         400: errorResponse(
-          'Validation error, invalid id, an empty body, or an attempt to edit mpn / internalPartNumber',
+          'Validation error, invalid id, an empty body, or an attempt to edit mpn / materialCode',
         ),
-        404: errorResponse('Inventory item not found'),
-        ...commonErrors,
-      },
-    });
-
-    registry.registerPath({
-      method: 'get',
-      path: `${base}/items/{id}/events`,
-      tags,
-      summary: "A part's history, newest first",
-      description:
-        'The append-only record of how this stock got here. `actor` is null for entries ' +
-        'the system wrote with no human author (the automatic path) — that field alone ' +
-        'distinguishes a manual entry from an automatic one. `details` shape follows ' +
-        '`eventType`: the two events that create or destroy a packaging form carry its ' +
-        'full terms (price ladder included, since the table only holds the current one), ' +
-        'and `packaging_updated` carries `changed.<field>: { from, to }` for every field ' +
-        'the request sent, with `stock` always present.',
-      security: [{ bearerAuth: [] }],
-      request: {
-        params: itemParam,
-        query: z.object({
-          limit: z.number().int().optional(),
-          offset: z.number().int().optional(),
-        }),
-      },
-      responses: {
-        200: jsonResponse('A page of history entries', inventoryEventListSchema),
-        400: errorResponse('Invalid id or query parameters'),
         404: errorResponse('Inventory item not found'),
         ...commonErrors,
       },

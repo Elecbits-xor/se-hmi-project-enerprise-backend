@@ -9,6 +9,7 @@ import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
+import { stockRoutes } from '../../features/stock/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -147,6 +148,10 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // company's stock either way, so this is shared data like billing below, not a face-specific
 // table. `inventory_items` carries no portal_type precisely because none is wanted here.
 orgScoped.use('/inventory', inventoryRoutes);
+// What the org physically holds, and every movement that got it there. Mounted beside
+// /inventory and shared for the same reason: one company's stock is one fact whichever face is
+// looking at it, and nothing below reads portal_type.
+orgScoped.use('/stock', stockRoutes);
 // The org's sites and buildings — the SAME router the customer tree mounts, and shared for the
 // same reason as inventory above: a vendor's warehouse and a customer's warehouse are one
 // company's building, and `plants`/`warehouses` carry no portal_type because none is wanted.

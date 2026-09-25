@@ -32,7 +32,10 @@
     "validate:permissions": "tsx src/scripts/validate-route-permissions.ts",
     "sync:permissions": "tsx src/scripts/sync-route-permissions.ts",
     "db:studio": "drizzle-kit studio --config=drizzle.config.ts",
-    "prepare": "husky"
+    "prepare": "husky",
+    "db:backfill-system-bins": "tsx src/scripts/backfill-system-bins.ts",
+    "db:export-legacy-stock": "tsx src/scripts/export-legacy-stock.ts",
+    "db:repair-org-code-sequences": "tsx src/scripts/repair-org-code-sequences.ts"
   },
   "lint-staged": {
     "*.{ts,js,json,md,yml,yaml}": "prettier --write"

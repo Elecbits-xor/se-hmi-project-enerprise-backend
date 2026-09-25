@@ -19,7 +19,12 @@ const service = (req: Request) =>
   createGrnService({
     repo: createGrnRepository(req.db),
     inwardRepo: createInwardRepository(req.db),
-    iqcService: createIqcService({ repo: createIqcRepository(req.db) }),
+    db: req.db,
+    iqcService: createIqcService({
+      repo: createIqcRepository(req.db),
+      db: req.db,
+      log: req.log,
+    }),
   });
 
 const uuidParam = (req: Request, name: string): string => {

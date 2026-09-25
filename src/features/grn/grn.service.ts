@@ -1,6 +1,9 @@
 import createError from 'http-errors';
 import { toGrn, toGrnLine, toGrnList } from './grn.dto.js';
-import { grnConflictOf } from './grn.repository.js';
+import type { DbClient } from '../../db/client.js';
+import { createGrnRepository, grnConflictOf } from './grn.repository.js';
+import { createStockRepository } from '../stock/stock.repository.js';
+import { createStockService } from '../stock/stock.service.js';
 import type { GrnRefusal, GrnRepository } from './grn.repository.js';
 import type {
   AddGrnLineInput,
@@ -53,6 +56,12 @@ const refusalError = (refusal: GrnRefusal) => {
 export type GrnServiceDeps = {
   repo: GrnRepository;
   inwardRepo: InwardRepository;
+  /**
+   * The request-scoped client, so cancelling can put the status change and the stock reversal in
+   * one transaction. The repository cannot own that: reversing belongs to the stock service, and
+   * a repository calling a service would invert the layering.
+   */
+  db: DbClient;
   iqcService?: {
     generateTasksFromGrn: (
       orgId: string,
@@ -63,7 +72,7 @@ export type GrnServiceDeps = {
 };
 
 export const createGrnService = (deps: GrnServiceDeps) => {
-  const { repo, inwardRepo, iqcService } = deps;
+  const { repo, inwardRepo, iqcService, db } = deps;
 
   /**
    * Create a document against a receipt.
@@ -113,11 +122,11 @@ export const createGrnService = (deps: GrnServiceDeps) => {
         data.lines.map((line) => ({
           inwardLineId: line.inwardLineId,
           lotNumber: line.lotNumber ?? null,
-          manufacturerLotNumber: line.manufacturerLotNumber ?? null,
+          manufacturerLotCode: line.manufacturerLotCode ?? null,
           manufacturerVerified: line.manufacturerVerified,
           physicalConditionVerified: line.physicalConditionVerified,
           lotInformationVerified: line.lotInformationVerified,
-          packaging: line.packaging ?? null,
+          packagingId: line.packagingId ?? null,
           receivedQty: line.receivedQty,
           acceptedQty: line.acceptedQty ?? null,
           rejectedQty: line.rejectedQty ?? null,
@@ -283,9 +292,9 @@ export const createGrnService = (deps: GrnServiceDeps) => {
 
     const updated = await repo.updateLine(orgId, grnId, lineId, {
       ...(data.lotNumber === undefined ? {} : { lotNumber: data.lotNumber }),
-      ...(data.manufacturerLotNumber === undefined
+      ...(data.manufacturerLotCode === undefined
         ? {}
-        : { manufacturerLotNumber: data.manufacturerLotNumber }),
+        : { manufacturerLotCode: data.manufacturerLotCode }),
       ...(data.manufacturerVerified === undefined
         ? {}
         : { manufacturerVerified: data.manufacturerVerified }),
@@ -295,7 +304,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       ...(data.lotInformationVerified === undefined
         ? {}
         : { lotInformationVerified: data.lotInformationVerified }),
-      ...(data.packaging === undefined ? {} : { packaging: data.packaging }),
+      ...(data.packagingId === undefined ? {} : { packaging: data.packagingId }),
       ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
       ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
       ...(data.rejectedQty === undefined ? {} : { rejectedQty: data.rejectedQty }),
@@ -332,11 +341,11 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     const result = await repo.addLine(orgId, grnId, {
       inwardLineId: data.inwardLineId,
       lotNumber: data.lotNumber ?? null,
-      manufacturerLotNumber: data.manufacturerLotNumber ?? null,
+      manufacturerLotCode: data.manufacturerLotCode ?? null,
       manufacturerVerified: data.manufacturerVerified,
       physicalConditionVerified: data.physicalConditionVerified,
       lotInformationVerified: data.lotInformationVerified,
-      packaging: data.packaging ?? null,
+      packagingId: data.packagingId ?? null,
       receivedQty: data.receivedQty,
       acceptedQty: data.acceptedQty ?? null,
       rejectedQty: data.rejectedQty ?? null,
@@ -382,14 +391,42 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     if (!result) throw await notDraftError(orgId, grnId, 'edited');
   };
 
-  /** Void a document, reversing whatever stock it credited. */
+  /**
+   * Void a document, reversing whatever stock it posted.
+   *
+   * THE REVERSAL IS READ FROM THE LEDGER, not reconstructed. What this replaced rebuilt the
+   * credit by casting `details->>'quantity'` out of `inventory_item_events` — a replay over a
+   * narrative log that did not recognise a manual stock edit, so a corrected balance was reversed
+   * with a number that had never been the delta.
+   *
+   * It REFUSES rather than going negative: if any of the material has already been issued, the
+   * reversing leg takes its position below zero and the posting path throws, rolling the whole
+   * cancellation back. A GRN whose goods are half-consumed cannot be un-received, and reversing
+   * only what is left would leave a balance describing material nobody can find.
+   */
   const cancel = async (
     orgId: string,
     id: string,
     data: CancelGrnInput,
   ): Promise<Grn> => {
     const reason = data.reason;
-    const cancelled = await repo.cancel(orgId, id, reason);
+    const cancelled = await db.transaction(async (tx) => {
+      const result = await createGrnRepository(tx).cancel(orgId, id, reason, tx);
+      if (!result) return undefined;
+
+      const stock = createStockService({ repo: createStockRepository(tx), db: tx });
+      await stock.reverseForSources({
+        orgId,
+        sourceKind: 'grn_line',
+        sourceIds: result.lineIds,
+        reason: 'grn_cancel_reversal',
+        note: `Cancelled ${result.grn.grnNumber}`,
+        membershipId: result.grn.createdByMembershipId,
+        // One reversal per GRN, so a retried cancellation cannot double-reverse.
+        idempotencyKey: `grn-cancel:${result.grn.id}`,
+      });
+      return result.grn;
+    });
     if (cancelled) return get(orgId, id);
 
     const existing = await repo.findById(orgId, id);

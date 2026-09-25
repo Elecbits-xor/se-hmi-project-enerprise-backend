@@ -24,7 +24,7 @@ import {
   globalMslLevels,
   grnLines,
   grns,
-  inventoryItems,
+  materials,
   inwardDiscrepancies,
   inwardDiscrepancyNumberSequences,
   inwardDocuments,
@@ -193,7 +193,7 @@ export type NewDispatchInwardLine = Pick<
   | 'manufacturer'
   | 'description'
   | 'lotNumber'
-  | 'manufacturerLotNumber'
+  | 'manufacturerLotCode'
   | 'dateCode'
   | 'msl'
   | 'rohsStatus'
@@ -683,14 +683,14 @@ export const createInwardRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select({
         line: inwardLines,
-        materialCode: inventoryItems.internalPartNumber,
+        materialCode: materials.materialCode,
       })
       .from(inwardLines)
       .leftJoin(
-        inventoryItems,
+        materials,
         and(
-          eq(inventoryItems.orgId, inwardLines.orgId),
-          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+          eq(materials.orgId, inwardLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
         ),
       )
       .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)))
@@ -711,14 +711,14 @@ export const createInwardRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select({
         line: inwardLines,
-        materialCode: inventoryItems.internalPartNumber,
+        materialCode: materials.materialCode,
       })
       .from(inwardLines)
       .leftJoin(
-        inventoryItems,
+        materials,
         and(
-          eq(inventoryItems.orgId, inwardLines.orgId),
-          sql`lower(trim(${inwardLines.mpn})) = ${inventoryItems.mpnKey}`,
+          eq(materials.orgId, inwardLines.orgId),
+          sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
         ),
       )
       .where(

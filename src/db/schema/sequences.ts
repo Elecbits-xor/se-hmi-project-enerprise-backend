@@ -48,9 +48,8 @@ export type NumberSequenceRow = typeof numberSequences.$inferSelect;
  *
  * `(org_id, kind, series)` IS the primary key: one counter per kind per org per series, so
  * allocation is a single upsert that both creates the counter on first use and bumps it under a
- * row lock. The allocation runs inside the transaction that inserts the plant/warehouse or the
- * agreement, so a rollback releases the code and the series stays gap-free — the same mechanics
- * as `inventory_part_number_sequences`.
+ * row lock. The allocation runs inside the transaction that inserts the plant/warehouse, the
+ * agreement, or the material, so a rollback releases the code and the series stays gap-free.
  *
  * `series` is what makes a document number restart each April while a bin number never does. It
  * was added for `po` and `pi`; every kind that came before them stores `''` and keeps one counter
@@ -58,8 +57,10 @@ export type NumberSequenceRow = typeof numberSequences.$inferSelect;
  * FY_STAMPED_ORG_CODE_KINDS for which kinds are which, and `shared/helpers/document-series.ts`
  * for the one definition of the string itself.
  *
- * That table is not generalised into this one: it predates it, and a second counter for a
- * neighbouring purpose is cheaper than migrating live part numbers.
+ * Material codes are one kind, split by series (`component`, `pcb`, `enclosure`) so a
+ * component and a board each start at 1. Stock transactions are another kind, one series per
+ * org. Both print the org's two-letter short code in the middle: `CPN-EL-000001`,
+ * `STX-EL-000001`.
  */
 export const orgCodeSequences = pgTable(
   'org_code_sequences',

@@ -35,7 +35,7 @@ export type DispatchedLine = {
    * the date code. All three travel together because they are one label.
    */
   lotNumber: string | null;
-  manufacturerLotNumber: string | null;
+  manufacturerLotCode: string | null;
   dateCode: string | null;
   /** The ordered line's title — the identity a board or a built product arrives under. */
   name: string;
@@ -190,7 +190,7 @@ export const createDispatchReceipt = async (
        * column would let the second reading quietly erase the first.
        */
       lotNumber: line.lotNumber,
-      manufacturerLotNumber: line.manufacturerLotNumber,
+      manufacturerLotCode: line.manufacturerLotCode,
       dateCode: line.dateCode,
       rohsStatus: match?.rohsStatus ?? null,
       /**

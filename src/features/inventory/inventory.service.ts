@@ -1,8 +1,8 @@
 import createError from 'http-errors';
+import type { MaterialItemType } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import {
   toInventoryItem,
-  toInventoryItemEvent,
   toInventoryItemSummary,
   toInventoryPackaging,
 } from './inventory.dto.js';
@@ -12,16 +12,15 @@ import type {
   InventoryRepository,
   NewPackaging,
 } from './inventory.repository.js';
+import { PACKAGING_SPECS_BY_ITEM_TYPE } from './inventory.schema.js';
 import type {
   CreateInventoryItemInput,
   CreatePackagingInput,
-  ListEventsQuery,
   ListInventoryQuery,
   UpdateInventoryItemInput,
   UpdatePackagingInput,
 } from './inventory.schema.js';
 import type {
-  InventoryEventList,
   InventoryItem,
   InventoryList,
   InventoryPackaging,
@@ -64,23 +63,46 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
   ): Promise<InventoryItem> => {
     // The same normalization `components.mpn_key` uses, so an org's row and the catalog
     // entry it links to are keyed identically.
-    const mpnKey = normalizeMpn(input.mpn);
-    const componentId = (await repo.findComponentIdByMpnKey(mpnKey)) ?? null;
+    /**
+     * The caller now states the base unit, where it used to be inherited from the item type — so
+     * the countable-unit check moves HERE. It is not optional politeness: an item based on a
+     * packaging unit ("reel") reports a quantity whose meaning changes with every delivery.
+     */
+    await assertUsableBaseUom(input.baseUomId);
+
+    const specs = { ...(input.specs ?? {}) };
+    const rawMpn =
+      input.itemType === 'component' && typeof specs.mpn === 'string' ? specs.mpn : null;
+    const mpnKey = rawMpn ? normalizeMpn(rawMpn) : null;
+    const componentId = mpnKey
+      ? ((await repo.findComponentIdByMpnKey(mpnKey)) ?? null)
+      : null;
 
     const { item } = await withConflict(() =>
       repo.create(
         {
           orgId: ctx.orgId,
           componentId,
-          mpnKey,
-          mpn: input.mpn,
           manufacturer: input.manufacturer,
           description: input.description,
-          location: input.location,
+          name: input.name,
+          revision: input.revision,
+          itemType: input.itemType,
+          // Already validated against the shape for this itemType by the request schema, so it is
+          // stored as given. `{}` rather than null: the column is NOT NULL with an object CHECK.
+          specs,
+          // Stated by the caller now that no item-type row carries defaults. The optional ones
+          // fall through to the column defaults rather than being guessed here.
+          baseUomId: input.baseUomId,
+          trackingMethod: input.trackingMethod,
+          shelfLifeApplicable: input.shelfLifeApplicable,
+          shelfLifeDays: input.shelfLifeDays,
+          inspectionRequired: input.inspectionRequired,
+          isEsdSensitive: input.isEsdSensitive,
+          isStockable: input.isStockable,
           createdByMembershipId: ctx.membershipId,
         },
-        input.packagings.map(toPackagingValues),
-        ctx.membershipId,
+        input.packagings.map((form) => toPackagingValues(form, input.itemType)),
       ),
     );
 
@@ -96,11 +118,11 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     orgId: string,
     query: ListInventoryQuery,
   ): Promise<InventoryList> => {
-    const { search, inStock, packaging, lowStock, sort, limit, offset } = query;
+    const { search, inStock, packagingId, lowStock, sort, limit, offset } = query;
     const { rows, total } = await repo.list(orgId, {
       search,
       inStock,
-      packaging,
+      packagingId,
       lowStock,
       sort,
       limit,
@@ -113,18 +135,17 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
   };
 
   /**
-   * Edit a part's descriptive fields. Neither identifier (`mpn`, `internalPartNumber`) is
+   * Edit a part's descriptive fields. Neither identifier (`mpn`, `materialCode`) is
    * editable — see the schema for why.
    */
   const updateItem = async (
     orgId: string,
     id: string,
     input: UpdateInventoryItemInput,
-    membershipId: string,
   ): Promise<InventoryItem> => {
     // No key derivation here: the schema accepts descriptive fields only, so neither
     // identifier — and therefore neither normalized key — can move.
-    const row = await withConflict(() => repo.update(orgId, id, input, membershipId));
+    const row = await withConflict(() => repo.update(orgId, id, input));
     if (!row) throw createError(404, 'Inventory item not found');
 
     // Re-read for the joined creator name — same reason as createItem above.
@@ -136,7 +157,6 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     orgId: string,
     itemId: string,
     input: CreatePackagingInput,
-    membershipId: string,
   ): Promise<InventoryPackaging> => {
     // Prove the part exists in THIS org first. Without it the insert would fail on the
     // composite FK, which is a 500-shaped error for what is really a 404.
@@ -144,7 +164,7 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     if (!item) throw createError(404, 'Inventory item not found');
 
     const row = await withConflict(() =>
-      repo.addPackaging(orgId, itemId, toPackagingValues(input), membershipId),
+      repo.addPackaging(orgId, itemId, toPackagingValues(input, item.itemType)),
     );
     return toInventoryPackaging(row);
   };
@@ -155,10 +175,17 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     itemId: string,
     packagingId: string,
     input: UpdatePackagingInput,
-    membershipId: string,
   ): Promise<InventoryPackaging> => {
+    const item = await repo.findById(orgId, itemId);
+    if (!item) throw createError(404, 'Inventory item not found');
+    const { specs: rawSpecs, ...pricing } = input;
+    const specs =
+      rawSpecs === undefined ? undefined : parsePackagingSpecs(item.itemType, rawSpecs);
     const row = await withConflict(() =>
-      repo.updatePackaging(orgId, itemId, packagingId, input, membershipId),
+      repo.updatePackaging(orgId, itemId, packagingId, {
+        ...pricing,
+        ...(specs ? { specs } : {}),
+      }),
     );
     if (!row) throw createError(404, 'Packaging not found');
 
@@ -170,29 +197,34 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     orgId: string,
     itemId: string,
     packagingId: string,
-    membershipId: string,
   ): Promise<void> => {
-    const removed = await repo.removePackaging(orgId, itemId, packagingId, membershipId);
+    const removed = await repo.removePackaging(orgId, itemId, packagingId);
     if (!removed) throw createError(404, 'Packaging not found');
   };
 
-  /** A page of a part's history, newest first. */
-  const listEvents = async (
-    orgId: string,
-    itemId: string,
-    query: ListEventsQuery,
-  ): Promise<InventoryEventList> => {
-    // Scope to the org before reading history, so a cross-org id 404s rather than
-    // returning an empty timeline that implies the part exists elsewhere.
-    const item = await repo.findById(orgId, itemId);
-    if (!item) throw createError(404, 'Inventory item not found');
-
-    const { limit, offset } = query;
-    const { rows, total } = await repo.listEvents(orgId, itemId, { limit, offset });
-    return {
-      events: rows.map(toInventoryItemEvent),
-      pagination: { total, limit, offset },
-    };
+  // --- Item types -----------------------------------------------------------
+  /**
+   * An item's base unit must be COUNTABLE. A `packaging` unit ("reel", "box") describes how goods
+   * arrived, not how many there are, so an item based on one would report a quantity that changes
+   * meaning with every delivery.
+   */
+  const assertUsableBaseUom = async (uomId: string): Promise<void> => {
+    const uom = await repo.findUomById(uomId);
+    if (!uom) {
+      throw createError(404, 'Unit of measure not found', { code: 'UOM_NOT_FOUND' });
+    }
+    if (uom.status !== 'active') {
+      throw createError(422, `Unit ${uom.code} is no longer in use`, {
+        code: 'UOM_INACTIVE',
+      });
+    }
+    if (uom.category === 'packaging') {
+      throw createError(
+        422,
+        `${uom.code} is a packaging unit and cannot be a base unit — stock is counted in what is inside the packaging, not in packages`,
+        { code: 'UOM_CATEGORY_NOT_COUNTABLE' },
+      );
+    }
   };
 
   return {
@@ -203,7 +235,6 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     addPackaging,
     updatePackaging,
     removePackaging,
-    listEvents,
   };
 };
 
@@ -213,7 +244,7 @@ const CONFLICT_RESPONSES: Record<InventoryConflict, { message: string; code: str
     message: 'This part is already in your inventory',
     code: 'INVENTORY_MPN_EXISTS',
   },
-  internalPartNumber: {
+  materialCode: {
     message: 'That internal part number is already in use',
     code: 'INVENTORY_INTERNAL_PN_EXISTS',
   },
@@ -234,6 +265,7 @@ const CONFLICT_RESPONSES: Record<InventoryConflict, { message: string; code: str
  * Anything that isn't one of those rules is re-thrown untouched — a genuine failure must
  * not be dressed up as a 409.
  */
+
 const withConflict = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
     return await run();
@@ -248,14 +280,26 @@ const withConflict = async <T>(run: () => Promise<T>): Promise<T> => {
 
 /** Validated packaging input -> the column values. Kept out of the service body because
  *  both create paths (with the item, and on its own) need exactly the same mapping. */
-const toPackagingValues = (input: CreatePackagingInput): NewPackaging => ({
-  packaging: input.packaging,
-  supplierPartNumber: input.supplierPartNumber,
-  stock: input.stock,
+const parsePackagingSpecs = (itemType: MaterialItemType, specs: unknown) => {
+  const parsed = PACKAGING_SPECS_BY_ITEM_TYPE[itemType].safeParse(specs ?? {});
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw createError(400, issue?.message ?? 'Invalid packaging specs', {
+    code: 'INVALID_PACKAGING_SPECS',
+    details: { itemType, path: issue?.path },
+  });
+};
+
+const toPackagingValues = (
+  input: CreatePackagingInput,
+  itemType: MaterialItemType,
+): NewPackaging => ({
+  packagingId: input.packagingId,
   moq: input.moq,
   leadTimeDays: input.leadTimeDays,
   currency: input.currency,
   priceBreaks: input.priceBreaks,
+  specs: parsePackagingSpecs(itemType, input.specs),
 });
 
 export type InventoryService = ReturnType<typeof createInventoryService>;

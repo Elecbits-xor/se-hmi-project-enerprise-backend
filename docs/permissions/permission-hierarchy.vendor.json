@@ -862,8 +862,7 @@
               "description": "Read stocked parts and their quantities.",
               "routes": [
                 "GET /api/v1/vendor/orgs/:orgId/inventory/items",
-                "GET /api/v1/vendor/orgs/:orgId/inventory/items/:id",
-                "GET /api/v1/vendor/orgs/:orgId/inventory/items/:id/events"
+                "GET /api/v1/vendor/orgs/:orgId/inventory/items/:id"
               ],
               "dependsOn": []
             },

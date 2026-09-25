@@ -218,7 +218,7 @@ export type ShipmentItemDetailRow = {
   manufacturer: string | null;
   dateCode: string | null;
   lotNumber: string | null;
-  manufacturerLotNumber: string | null;
+  manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
   packaging: string | null;
   receivedQty: number | null;
@@ -756,7 +756,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         manufacturer: shipmentItems.manufacturer,
         dateCode: shipmentItems.dateCode,
         lotNumber: shipmentItems.lotNumber,
-        manufacturerLotNumber: shipmentItems.manufacturerLotNumber,
+        manufacturerLotCode: shipmentItems.manufacturerLotCode,
         countryOfOrigin: shipmentItems.countryOfOrigin,
         packaging: shipmentItems.packaging,
         receivedQty: shipmentItems.receivedQty,

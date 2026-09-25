@@ -4,7 +4,8 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createIqcRepository } from './iqc.repository.js';
 import { createIqcService } from './iqc.service.js';
 
-const service = (req: Request) => createIqcService({ repo: createIqcRepository(req.db) });
+const service = (req: Request) =>
+  createIqcService({ repo: createIqcRepository(req.db), db: req.db, log: req.log });
 
 const context = (req: Request): { orgId: string; membershipId: string } => {
   if (!req.membership) throw createError(403, 'No organization membership');
@@ -216,6 +217,17 @@ export const iqcController = {
   approveTask: async (req: Request, res: Response): Promise<void> => {
     const { orgId, membershipId } = context(req);
     const result = await service(req).approveTask(
+      orgId,
+      uuidParam(req, 'id'),
+      req.body,
+      membershipId,
+    );
+    res.json(result);
+  },
+
+  putAwayTask: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const result = await service(req).putAwayTask(
       orgId,
       uuidParam(req, 'id'),
       req.body,

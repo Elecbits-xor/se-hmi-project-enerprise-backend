@@ -1,12 +1,11 @@
 import type {
-  InventoryEventRow,
   InventoryItemSummaryRow,
+  MaterialIdentityRow,
   InventoryItemWithCreator,
-  InventoryPackagingRow,
+  MaterialPackagingRow,
 } from './inventory.repository.js';
 import type {
   InventoryItem,
-  InventoryItemEvent,
   InventoryItemSummary,
   InventoryPackaging,
 } from './inventory.types.js';
@@ -20,11 +19,19 @@ import type {
  * both were validated by Zod on write, so they are narrowed rather than re-parsed.
  */
 
-export const toInventoryPackaging = (row: InventoryPackagingRow): InventoryPackaging => ({
+const specString = (specs: unknown, key: string): string | null =>
+  specs &&
+  typeof specs === 'object' &&
+  key in specs &&
+  typeof (specs as Record<string, unknown>)[key] === 'string'
+    ? ((specs as Record<string, unknown>)[key] as string)
+    : null;
+
+export const toInventoryPackaging = (row: MaterialPackagingRow): InventoryPackaging => ({
   id: row.id,
-  packaging: row.packaging,
-  supplierPartNumber: row.supplierPartNumber,
-  stock: row.stock,
+  packagingId: row.packagingId,
+  supplierPartNumber: specString(row.specs, 'supplierPartNumber'),
+  specs: (row.specs ?? {}) as InventoryPackaging['specs'],
   moq: row.moq,
   leadTimeDays: row.leadTimeDays,
   currency: row.currency as InventoryPackaging['currency'],
@@ -34,15 +41,25 @@ export const toInventoryPackaging = (row: InventoryPackagingRow): InventoryPacka
 });
 
 /** The identity half, shared by the detail and summary shapes. */
-const baseFields = (row: InventoryItemWithCreator) => ({
+const baseFields = (row: MaterialIdentityRow) => ({
   id: row.id,
   orgId: row.orgId,
   componentId: row.componentId,
-  mpn: row.mpn,
+  mpn:
+    row.specs &&
+    typeof row.specs === 'object' &&
+    'mpn' in row.specs &&
+    typeof row.specs.mpn === 'string'
+      ? row.specs.mpn
+      : null,
   manufacturer: row.manufacturer,
-  internalPartNumber: row.internalPartNumber,
+  materialCode: row.materialCode,
+  itemType: row.itemType,
+  // Stored as a validated object; passed through untouched, as the numbers are.
+  specs: (row.specs ?? {}) as Record<string, unknown>,
   description: row.description,
-  location: row.location,
+  name: row.name,
+  revision: row.revision,
   // The id is what decides whether there is a creator at all — the name is joined and can
   // be null on its own, so keying off it would drop a creator whose user has no full name.
   createdByMembership: row.createdByMembershipId
@@ -54,7 +71,7 @@ const baseFields = (row: InventoryItemWithCreator) => ({
 
 export const toInventoryItem = (
   row: InventoryItemWithCreator,
-  packagings: InventoryPackagingRow[],
+  packagings: MaterialPackagingRow[],
 ): InventoryItem => ({
   ...baseFields(row),
   packagings: packagings.map(toInventoryPackaging),
@@ -66,21 +83,5 @@ export const toInventoryItemSummary = (
   ...baseFields(row),
   totalStock: row.totalStock,
   packagingCount: row.packagingCount,
-});
-
-/**
- * An event row -> its timeline entry. `actor` collapses the membership id and the
- * resolved name into one nullable object: null is the automatic path (nobody authored
- * it), which is exactly what the UI renders as the System badge — so the client reads one
- * field instead of inferring the entry route from two.
- */
-export const toInventoryItemEvent = (row: InventoryEventRow): InventoryItemEvent => ({
-  id: row.id,
-  eventType: row.eventType,
-  actor: row.createdByMembershipId
-    ? { membershipId: row.createdByMembershipId, name: row.actorName }
-    : null,
-  details: row.details ?? null,
-  note: row.note,
-  createdAt: row.createdAt.toISOString(),
+  stockLocations: row.stockLocations,
 });

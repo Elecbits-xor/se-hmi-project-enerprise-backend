@@ -10,9 +10,10 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { storageLocationStatus } from './enums.js';
+import { binPurpose, storageLocationStatus } from './enums.js';
 import { warehouses } from './facilities.js';
 import { memberships, organizations } from './identity.js';
 
@@ -360,6 +361,30 @@ export const bins = pgTable(
     // already in the bin from here.
     allowsMixedItems: boolean('allows_mixed_items').notNull().default(false),
 
+    /**
+     * The bin a warehouse can receive into before anyone has built shelving.
+     *
+     * A stock quantity names a bin and `stock_positions.bin_id` is NOT NULL, so booking to
+     * "somewhere in the building" is not expressible — which would make a brand-new warehouse
+     * unable to accept a delivery at all. Creating a warehouse therefore creates its system
+     * bins in the same transaction, and this flags them so they are not mistaken for shelving
+     * somebody laid out.
+     */
+    isSystemDefault: boolean('is_system_default').notNull().default(false),
+
+    /**
+     * What this bin is FOR — a PUT-AWAY ROUTING HINT, and never an eligibility input.
+     *
+     * A bin with `purpose = 'quality_hold'` does not make its contents ineligible:
+     * `stock_positions.quality_state` decides that alone, and the two must never be inferred
+     * from one another. Otherwise moving a carton onto the accepted rack becomes a quality
+     * decision that no inspector made, and a rejection can be laundered by a forklift.
+     *
+     * Nullable, because a bin somebody laid out on a shelf is just storage and does not need a
+     * declared purpose.
+     */
+    purpose: binPurpose('purpose'),
+
     status: storageLocationStatus('status').notNull().default('active'),
 
     createdByMembershipId: uuid('created_by_membership_id').references(
@@ -408,6 +433,15 @@ export const bins = pgTable(
     index('idx_bins_rack').on(t.rackId),
     index('idx_bins_aisle').on(t.aisleId),
     index('idx_bins_zone').on(t.zoneId),
+    /**
+     * ONE system bin per purpose per warehouse. Partial, so the constraint applies only to the
+     * generated ones and leaves hand-laid bins alone — and unique, so the receipt path can
+     * resolve "the receiving bin for this warehouse" to exactly one row rather than picking
+     * arbitrarily from several.
+     */
+    uniqueIndex('uq_bins_warehouse_system_purpose')
+      .on(t.warehouseId, t.purpose)
+      .where(sql`${t.isSystemDefault} = true`),
   ],
 );
 

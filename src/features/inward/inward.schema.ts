@@ -464,7 +464,7 @@ export const inwardLineSchema = z
     // The label as the VENDOR declared it at dispatch, carried onto the receipt. What the gate
     // reads off the reel itself is the GRN's own record, so the two can be compared.
     lotNumber: z.string().nullable().optional(),
-    manufacturerLotNumber: z.string().nullable().optional(),
+    manufacturerLotCode: z.string().nullable().optional(),
     dateCode: z.string().nullable().optional(),
     msl: z.string().nullable().optional(),
     rohsStatus: z.string().nullable().optional(),

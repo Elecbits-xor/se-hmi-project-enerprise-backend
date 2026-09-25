@@ -1,4 +1,7 @@
-import { STORAGE_LOCATION_STATUSES } from '../../shared/constants/constants.js';
+import {
+  BIN_PURPOSES,
+  STORAGE_LOCATION_STATUSES,
+} from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -441,6 +444,12 @@ export const binSchema = z
     widthMm: z.number().int().nullable(),
     heightMm: z.number().int().nullable(),
     allowsMixedItems: z.boolean(),
+    // Created with the warehouse so it can receive before anyone has built shelving. Flagged so a
+    // picker can tell a generated bin from one somebody laid out.
+    isSystemDefault: z.boolean(),
+    // A PUT-AWAY ROUTING HINT and never an eligibility input: a `quality_hold` bin does not make
+    // its contents rejected — `quality_state` on the position decides that alone.
+    purpose: z.enum(BIN_PURPOSES).nullable(),
   })
   .openapi('Bin');
 

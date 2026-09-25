@@ -1,4 +1,10 @@
 import createError from 'http-errors';
+import type { Logger } from 'pino';
+import type { DbClient } from '../../db/client.js';
+import { createIqcRepository } from './iqc.repository.js';
+import type { IqcTaskWithDetails } from './iqc.repository.js';
+import { createStockRepository } from '../stock/stock.repository.js';
+import { createStockService } from '../stock/stock.service.js';
 import {
   toAqlPlanDto,
   toChecklistDto,
@@ -8,7 +14,7 @@ import {
   toIqcTaskListItemDto,
 } from './iqc.dto.js';
 import type { AqlBracket, ChecklistItem, MaterialKind } from './iqc.types.js';
-import type { IqcAqlPlanRow, IqcChecklistRow } from '../../db/schema/iqc.js';
+import type { IqcAqlPlanRow, IqcChecklistRow, IqcTaskRow } from '../../db/schema/iqc.js';
 import type { IqcRepository } from './iqc.repository.js';
 import type {
   ApproveTaskInput,
@@ -29,6 +35,7 @@ import type {
   ListChecklistsQuery,
   ListIqcAuditLogsQuery,
   ListIqcTasksQuery,
+  PutAwayTaskInput,
   RejectTaskInput,
   RequestReinspectionInput,
   SamplingResolutionResponse,
@@ -100,8 +107,230 @@ const evidenceCount = (row: {
   (row.documentId ? 1 : 0) +
   (row.attachment?.documentId ? 1 : 0);
 
-export const createIqcService = (deps: { repo: IqcRepository }) => {
-  const { repo } = deps;
+export const createIqcService = (deps: {
+  repo: IqcRepository;
+  /** Request-scoped where there is one, so a late receipt is traceable to the call that made it. */
+  log?: Logger;
+  /**
+   * The request-scoped client, so the service can open the transaction a release needs. The
+   * repository cannot own it: releasing stock spans the task, the GRN line and the stock ledger,
+   * and the posting path belongs to the stock SERVICE — a repository reaching for a service
+   * would invert the layering this file's header describes.
+   */
+  db: DbClient;
+}) => {
+  const { repo, db, log } = deps;
+
+  /**
+   * Release an inspected lot: record the verdict and move the stock it judged, in ONE transaction.
+   *
+   * THE RELEASE IS A MOVE, not a credit. The material was already posted at the GRN into the
+   * warehouse's receiving bin at `quarantine`; passing moves it to `available`, failing moves it
+   * to `rejected` in the hold bin. Both are balanced pairs of legs, because nothing enters or
+   * leaves the building at the moment somebody makes a decision about it.
+   *
+   * What this replaced incremented `inventory_item_packagings.stock` in place, inventing a price
+   * row to carry a stock number, and did it from inside the repository.
+   */
+  const releaseTask = async (
+    orgId: string,
+    taskId: string,
+    task: IqcTaskWithDetails,
+    patch: {
+      status: string;
+      qualityHold: boolean;
+      managerApprovedByMembershipId?: string | null;
+      managerApprovedAt?: Date | null;
+      managerNotes?: string | null;
+    },
+    membershipId: string,
+    /**
+     * Where to land the stock when the receipt does not say. Used only as a fallback — the
+     * inward wins if it names one, because its other lines have already landed there.
+     */
+    fallbackWarehouseId?: string,
+  ): Promise<IqcTaskRow | null> => {
+    /**
+     * How much of the LOT the sample's verdict releases.
+     *
+     * A 100% inspection releases exactly what passed. A sampled inspection judges the whole lot
+     * from a sample, so everything not found defective is released — which is the point of
+     * sampling and why `passedQty` (a sample figure) is not the released quantity.
+     */
+    const lotQty = task.acceptedQty ?? task.receivedQty;
+    const releasedQty =
+      task.inspectionMethod === '100_percent'
+        ? task.passedQty
+        : Math.max(0, lotQty - task.failedQty);
+
+    return db.transaction(async (tx) => {
+      const txRepo = createIqcRepository(tx);
+      const stock = createStockService({ repo: createStockRepository(tx), db: tx });
+
+      if (releasedQty > 0 || task.failedQty > 0) {
+        try {
+          const { itemId, warehouseId } = await txRepo.resolveArrivalContext(
+            orgId,
+            task,
+            membershipId,
+            tx,
+            fallbackWarehouseId,
+          );
+          const receivingBinId = await stock.resolveSystemBin(
+            orgId,
+            warehouseId,
+            'receiving',
+          );
+          const lotId = await stock.resolveLot({
+            orgId,
+            materialId: itemId,
+            supplierLotCode: task.lotNumber,
+            manufacturerLotCode: task.manufacturerLotCode,
+            manufacturedAt: task.manufacturingDate ?? null,
+            expiresAt: task.expiryDate ?? null,
+            supplierName: task.vendorName,
+            grnLineId: task.grnLineId,
+            iqcTaskId: task.id,
+            membershipId,
+          });
+
+          /**
+           * THE RECEIPT MUST EXIST BEFORE IT CAN BE RELEASED.
+           *
+           * Stock begins at the GRN: material posts into the receiving bin at `quarantine`, and
+           * this release is a MOVE out of it. Where the receipt was never posted — every GRN issued
+           * before the ledger existed, and any path that has not been rewired yet — there is
+           * nothing in quarantine to move, and the release would drive the position negative.
+           *
+           * So the receipt is posted first, for what the GRN line actually recorded as received.
+           * That is not a fudge: the goods WERE received, and the ledger simply had nowhere to say
+           * so. Recording it late is honest; releasing material the ledger never received is not.
+           *
+           * Idempotent on the GRN line, so a second inspection against the same line finds the
+           * receipt already posted and adds nothing.
+           */
+          const onHandInQuarantine = (
+            await stock.listPositions(orgId, {
+              iqcTaskId: task.id,
+              qualityState: 'quarantine',
+            })
+          ).positions.reduce((sum, p) => sum + p.quantity, 0);
+
+          const shortfall = releasedQty + task.failedQty - onHandInQuarantine;
+          if (shortfall > 0) {
+            log?.warn(
+              { orgId, taskId: task.id, grnLineId: task.grnLineId, shortfall },
+              'receipt was never posted for this GRN line; posting it before the release',
+            );
+            await stock.postTransaction({
+              orgId,
+              reason: 'grn_receipt',
+              sourceKind: 'grn_line',
+              sourceId: task.grnLineId,
+              idempotencyKey: `grn-receipt:${task.grnLineId}`,
+              membershipId,
+              legs: [
+                {
+                  materialId: itemId,
+                  binId: receivingBinId,
+                  lotId,
+                  qualityState: 'quarantine',
+                  quantity: shortfall,
+                },
+              ],
+            });
+          }
+
+          if (releasedQty > 0) {
+            await stock.postTransaction({
+              orgId,
+              reason: 'iqc_release',
+              sourceKind: 'iqc_task',
+              sourceId: task.id,
+              // Derived from the INTENT, so a retry or a double-clicked approval resolves to the
+              // same key and posts once. This closes the window where the caller checks the task
+              // status in application code while the UPDATE carries no predicate.
+              idempotencyKey: `iqc-release:${task.id}`,
+              membershipId,
+              legs: [
+                {
+                  materialId: itemId,
+                  binId: receivingBinId,
+                  lotId,
+                  qualityState: 'quarantine',
+                  quantity: -releasedQty,
+                },
+                {
+                  materialId: itemId,
+                  binId: receivingBinId,
+                  lotId,
+                  qualityState: 'available',
+                  quantity: releasedQty,
+                },
+              ],
+            });
+          }
+
+          if (task.failedQty > 0) {
+            // Rejected material becomes its own POSITION rather than a deduction: it keeps a bin
+            // and a quantity, so an NCR has something to point at and a concession something to
+            // move. Falls back to the receiving bin where a warehouse has no hold bin yet.
+            const holdBinId = await stock
+              .resolveSystemBin(orgId, warehouseId, 'quality_hold')
+              .catch(() => receivingBinId);
+
+            await stock.postTransaction({
+              orgId,
+              reason: 'iqc_reject',
+              sourceKind: 'iqc_task',
+              sourceId: task.id,
+              idempotencyKey: `iqc-reject:${task.id}`,
+              membershipId,
+              legs: [
+                {
+                  materialId: itemId,
+                  binId: receivingBinId,
+                  lotId,
+                  qualityState: 'quarantine',
+                  quantity: -task.failedQty,
+                },
+                {
+                  materialId: itemId,
+                  binId: holdBinId,
+                  lotId,
+                  qualityState: 'rejected',
+                  quantity: task.failedQty,
+                },
+              ],
+            });
+          }
+        } catch (err) {
+          // No building, or a building with no receiving bin. The verdict still stands;
+          // put-away places the passed quantity once a bin is chosen.
+          const code =
+            err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+          if (code !== 'INWARD_WAREHOUSE_REQUIRED' && code !== 'SYSTEM_BIN_MISSING')
+            throw err;
+          log?.warn(
+            { orgId, taskId: task.id, code },
+            'approved without posting stock; put-away will place the passed quantity',
+          );
+        }
+      }
+
+      return txRepo.applyReleaseToTask(
+        orgId,
+        taskId,
+        patch,
+        {
+          grnLineId: task.grnLineId,
+          acceptedQty: releasedQty,
+          rejectedQty: (task.rejectedQty ?? 0) + task.failedQty,
+        },
+        tx,
+      );
+    });
+  };
 
   const ensureSeeded = async (
     orgId: string,
@@ -1120,7 +1349,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
 
     // If auto-approved (mgrApproval: false and clean pass), post stock immediately inside transaction
     if (targetStatus === 'approved') {
-      await repo.executeReleaseTransaction(
+      await releaseTask(
         orgId,
         taskId,
         {
@@ -1186,7 +1415,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
       throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
     }
 
-    const updated = await repo.executeReleaseTransaction(
+    const updated = await releaseTask(
       orgId,
       taskId,
       taskWithDetails,
@@ -1198,6 +1427,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
         managerNotes: input.notes ?? null,
       },
       membershipId,
+      input.warehouseId,
     );
 
     if (!updated) {
@@ -1479,6 +1709,171 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     };
   };
 
+  /**
+   * Place an approved lot into a bin the org owns.
+   *
+   * When approval already posted the quantity into receiving, this moves it. When approval
+   * could not post — no warehouse, or no receiving bin — this is the receipt: the lot, the
+   * transaction and the movements are created here, in the bin that was picked.
+   */
+  const putAwayTask = async (
+    orgId: string,
+    taskId: string,
+    input: PutAwayTaskInput,
+    membershipId: string,
+  ): Promise<IqcTaskResponse> => {
+    const task = await repo.findTaskById(orgId, taskId);
+    if (!task)
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    if (task.status !== 'approved') {
+      throw createError(409, 'Approve the inspection before putting it away', {
+        code: 'INVALID_TASK_STATUS',
+      });
+    }
+    if (task.passedQty <= 0) {
+      throw createError(422, 'Nothing passed to put away', {
+        code: 'NOTHING_TO_PUT_AWAY',
+      });
+    }
+
+    await db.transaction(async (tx) => {
+      const txRepo = createIqcRepository(tx);
+      const stock = createStockService({ repo: createStockRepository(tx), db: tx });
+      const bin = await txRepo.findBin(orgId, input.binId, tx);
+      if (!bin) {
+        throw createError(404, 'Bin not found', { code: 'BIN_NOT_FOUND' });
+      }
+      if (bin.status !== 'active') {
+        throw createError(422, 'That bin is not active', { code: 'BIN_NOT_ACTIVE' });
+      }
+      if (
+        bin.purpose === 'receiving' ||
+        bin.purpose === 'quality_hold' ||
+        bin.purpose === 'scrap'
+      ) {
+        throw createError(
+          422,
+          'Passed quantity goes to a storage bin, not receiving, quality hold, or scrap',
+          { code: 'BIN_NOT_STORABLE' },
+        );
+      }
+      if (task.warehouseId && bin.warehouseId !== task.warehouseId) {
+        throw createError(422, 'That bin is in a different warehouse from this receipt', {
+          code: 'BIN_WAREHOUSE_MISMATCH',
+        });
+      }
+
+      const available = (
+        await stock.listPositions(orgId, {
+          iqcTaskId: task.id,
+          qualityState: 'available',
+        })
+      ).positions.filter((position) => position.quantity > 0);
+
+      const sources = available.filter((position) => position.binId !== bin.id);
+      if (sources.length > 0) {
+        for (const source of sources) {
+          await stock.putaway(
+            orgId,
+            {
+              materialId: source.materialId,
+              lotId: source.lotId,
+              fromBinId: source.binId,
+              placements: [{ toBinId: bin.id, quantity: source.quantity }],
+            },
+            membershipId,
+          );
+        }
+        return;
+      }
+      if (available.some((position) => position.binId === bin.id)) {
+        throw createError(409, 'This lot is already in that bin', {
+          code: 'ALREADY_PUT_AWAY',
+        });
+      }
+
+      const lotQty = task.acceptedQty ?? task.receivedQty;
+      const releasedQty =
+        task.inspectionMethod === '100_percent'
+          ? task.passedQty
+          : Math.max(0, lotQty - task.failedQty);
+      const { itemId } = await txRepo.resolveArrivalContext(
+        orgId,
+        task,
+        membershipId,
+        tx,
+        bin.warehouseId,
+      );
+      const lotId = await stock.resolveLot({
+        orgId,
+        materialId: itemId,
+        supplierLotCode: task.lotNumber,
+        manufacturerLotCode: task.manufacturerLotCode,
+        manufacturedAt: task.manufacturingDate ?? null,
+        expiresAt: task.expiryDate ?? null,
+        supplierName: task.vendorName,
+        grnLineId: task.grnLineId,
+        iqcTaskId: task.id,
+        membershipId,
+      });
+      const onHandInQuarantine = (
+        await stock.listPositions(orgId, {
+          iqcTaskId: task.id,
+          qualityState: 'quarantine',
+        })
+      ).positions.reduce((sum, position) => sum + position.quantity, 0);
+      const shortfall = releasedQty + task.failedQty - onHandInQuarantine;
+      if (shortfall > 0) {
+        await stock.postTransaction({
+          orgId,
+          reason: 'grn_receipt',
+          sourceKind: 'grn_line',
+          sourceId: task.grnLineId,
+          idempotencyKey: `grn-receipt:${task.grnLineId}`,
+          membershipId,
+          legs: [
+            {
+              materialId: itemId,
+              binId: bin.id,
+              lotId,
+              qualityState: 'quarantine',
+              quantity: shortfall,
+            },
+          ],
+        });
+      }
+      if (releasedQty > 0) {
+        await stock.postTransaction({
+          orgId,
+          reason: 'iqc_release',
+          sourceKind: 'iqc_task',
+          sourceId: task.id,
+          idempotencyKey: `iqc-release:${task.id}`,
+          membershipId,
+          legs: [
+            {
+              materialId: itemId,
+              binId: bin.id,
+              lotId,
+              qualityState: 'quarantine',
+              quantity: -releasedQty,
+            },
+            {
+              materialId: itemId,
+              binId: bin.id,
+              lotId,
+              qualityState: 'available',
+              quantity: releasedQty,
+            },
+          ],
+        });
+      }
+    });
+
+    const refreshed = await repo.findTaskById(orgId, taskId);
+    return toIqcTaskDto(refreshed!);
+  };
+
   return {
     getSettings,
     updateSettings,
@@ -1504,6 +1899,7 @@ export const createIqcService = (deps: { repo: IqcRepository }) => {
     startTask,
     submitInspection,
     approveTask,
+    putAwayTask,
     rejectTask,
     requestReinspection,
     generateTasksFromGrn,
