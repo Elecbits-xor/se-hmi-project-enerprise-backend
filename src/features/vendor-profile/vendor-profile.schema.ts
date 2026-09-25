@@ -446,7 +446,10 @@ export const vendorOverviewSchema = z
         invitesPending: z.number().int(),
         incomingInvites: z.number().int(),
       }),
-      inventory: z.object({ items: z.number().int(), outOfStock: z.number().int() }),
+      // Null while the inventory reads are disabled (see the overview service).
+      inventory: z
+        .object({ items: z.number().int(), outOfStock: z.number().int() })
+        .nullable(),
       locations: z.object({ plants: z.number().int(), warehouses: z.number().int() }),
     }),
     recentRfqs: recentListSchema(rfqInboxItemSchema),

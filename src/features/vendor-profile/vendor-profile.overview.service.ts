@@ -76,7 +76,7 @@ export const createVendorOverviewService = (deps: {
     ordersRepo,
     relationshipsRepo,
     orgInvitesRepo,
-    inventoryRepo,
+    // inventoryRepo, — see the note in `get`.
     facilitiesRepo,
     log,
     now = () => new Date(),
@@ -127,8 +127,8 @@ export const createVendorOverviewService = (deps: {
       invitesPending,
       invitesOrgSelected,
       incomingInvites,
-      inventoryItems,
-      inventoryOutOfStock,
+      // inventoryItems,
+      // inventoryOutOfStock,
       plants,
       warehouses,
       poStats,
@@ -184,9 +184,13 @@ export const createVendorOverviewService = (deps: {
         inviteeRole: 'vendor',
         ...COUNT_ONLY,
       }),
-      inventoryRepo.list(orgId, { sort: 'desc', ...COUNT_ONLY }),
-      // "Out of stock" is the inventory page's own `inStock=false` filter: no packaging holds any.
-      inventoryRepo.list(orgId, { inStock: false, sort: 'desc', ...COUNT_ONLY }),
+      // TEMPORARILY DISABLED: the shared dev database has another branch's inventory rework
+      // applied (no `inventory_items.location`), so `inventoryRepo.list` fails there and would
+      // 500 the whole overview. Restore these, the destructured names above and `stats.inventory`
+      // below once that database matches main's schema again.
+      // inventoryRepo.list(orgId, { sort: 'desc', ...COUNT_ONLY }),
+      // // "Out of stock" is the inventory page's own `inStock=false` filter: no packaging holds any.
+      // inventoryRepo.list(orgId, { inStock: false, sort: 'desc', ...COUNT_ONLY }),
       facilitiesRepo.listPlants(orgId, { status: 'active', sort: 'desc', ...COUNT_ONLY }),
       facilitiesRepo.listWarehouses(orgId, {
         status: 'active',
@@ -218,7 +222,8 @@ export const createVendorOverviewService = (deps: {
           invitesPending: invitesPending.total + invitesOrgSelected.total,
           incomingInvites: incomingInvites.total,
         },
-        inventory: { items: inventoryItems.total, outOfStock: inventoryOutOfStock.total },
+        // inventory: { items: inventoryItems.total, outOfStock: inventoryOutOfStock.total },
+        inventory: null, // see the TEMPORARILY DISABLED note in the reads above
         locations: { plants: plants.total, warehouses: warehouses.total },
       },
       recentRfqs: { total: rfqsRecent.total, items: rfqsRecent.rows.map(toRfqInboxItem) },
