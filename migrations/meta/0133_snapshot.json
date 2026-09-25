@@ -1,5 +1,5 @@
 {
-  "id": "4ad307b2-e809-4e31-9089-86f3ed081224",
+  "id": "a0336c3a-ec04-4730-b7f8-a681c28a3338",
   "prevId": "3b4bd823-e393-4d15-be8c-edaaa4b4e92f",
   "version": "7",
   "dialect": "postgresql",
@@ -6662,7 +6662,7 @@
         "inventory_item_events_item_fk": {
           "name": "inventory_item_events_item_fk",
           "tableFrom": "inventory_item_events",
-          "tableTo": "materials",
+          "tableTo": "inventory_items",
           "columnsFrom": [
             "inventory_item_id",
             "org_id"
@@ -6681,62 +6681,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.inventory_part_number_sequences": {
-      "name": "inventory_part_number_sequences",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "next_value": {
-          "name": "next_value",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "prefix": {
-          "name": "prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'IPN-'"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "inventory_part_number_sequences_org_id_organizations_id_fk": {
-          "name": "inventory_part_number_sequences_org_id_organizations_id_fk",
-          "tableFrom": "inventory_part_number_sequences",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.material_packagings": {
-      "name": "material_packagings",
+    "public.inventory_item_packagings": {
+      "name": "inventory_item_packagings",
       "schema": "",
       "columns": {
         "id": {
@@ -6746,8 +6692,8 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "material_id": {
-          "name": "material_id",
+        "inventory_item_id": {
+          "name": "inventory_item_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -6822,7 +6768,7 @@
           "name": "idx_inventory_packagings_item",
           "columns": [
             {
-              "expression": "material_id",
+              "expression": "inventory_item_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -6865,7 +6811,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"material_packagings\".\"stock\" > 0",
+          "where": "\"inventory_item_packagings\".\"stock\" > 0",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6874,10 +6820,10 @@
       "foreignKeys": {
         "inventory_item_packagings_item_fk": {
           "name": "inventory_item_packagings_item_fk",
-          "tableFrom": "material_packagings",
-          "tableTo": "materials",
+          "tableFrom": "inventory_item_packagings",
+          "tableTo": "inventory_items",
           "columnsFrom": [
-            "material_id",
+            "inventory_item_id",
             "org_id"
           ],
           "columnsTo": [
@@ -6894,7 +6840,7 @@
           "name": "uq_inventory_packagings_item_packaging",
           "nullsNotDistinct": false,
           "columns": [
-            "material_id",
+            "inventory_item_id",
             "packaging"
           ]
         }
@@ -6903,8 +6849,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.materials": {
-      "name": "materials",
+    "public.inventory_items": {
+      "name": "inventory_items",
       "schema": "",
       "columns": {
         "id": {
@@ -6944,14 +6890,14 @@
           "primaryKey": false,
           "notNull": false
         },
-        "material_code": {
-          "name": "material_code",
+        "internal_part_number": {
+          "name": "internal_part_number",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "material_code_key": {
-          "name": "material_code_key",
+        "internal_part_number_key": {
+          "name": "internal_part_number_key",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -7054,7 +7000,7 @@
           "name": "idx_inventory_items_internal_pn_trgm",
           "columns": [
             {
-              "expression": "\"material_code\" gin_trgm_ops",
+              "expression": "\"internal_part_number\" gin_trgm_ops",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -7082,9 +7028,9 @@
         }
       },
       "foreignKeys": {
-        "materials_org_id_organizations_id_fk": {
-          "name": "materials_org_id_organizations_id_fk",
-          "tableFrom": "materials",
+        "inventory_items_org_id_organizations_id_fk": {
+          "name": "inventory_items_org_id_organizations_id_fk",
+          "tableFrom": "inventory_items",
           "tableTo": "organizations",
           "columnsFrom": [
             "org_id"
@@ -7095,9 +7041,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "materials_component_id_components_id_fk": {
-          "name": "materials_component_id_components_id_fk",
-          "tableFrom": "materials",
+        "inventory_items_component_id_components_id_fk": {
+          "name": "inventory_items_component_id_components_id_fk",
+          "tableFrom": "inventory_items",
           "tableTo": "components",
           "columnsFrom": [
             "component_id"
@@ -7108,9 +7054,9 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "materials_created_by_membership_id_memberships_id_fk": {
-          "name": "materials_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "materials",
+        "inventory_items_created_by_membership_id_memberships_id_fk": {
+          "name": "inventory_items_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "inventory_items",
           "tableTo": "memberships",
           "columnsFrom": [
             "created_by_membership_id"
@@ -7137,7 +7083,7 @@
           "nullsNotDistinct": false,
           "columns": [
             "org_id",
-            "material_code_key"
+            "internal_part_number_key"
           ]
         },
         "uq_inventory_items_id_org": {
@@ -7149,6 +7095,60 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.inventory_part_number_sequences": {
+      "name": "inventory_part_number_sequences",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "next_value": {
+          "name": "next_value",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "prefix": {
+          "name": "prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'IPN-'"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "inventory_part_number_sequences_org_id_organizations_id_fk": {
+          "name": "inventory_part_number_sequences_org_id_organizations_id_fk",
+          "tableFrom": "inventory_part_number_sequences",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -12739,6 +12739,178 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.org_terms": {
+      "name": "org_terms",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "org_terms_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effective_date": {
+          "name": "effective_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_default": {
+          "name": "is_default",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "status": {
+          "name": "status",
+          "type": "org_terms_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_by_membership_id": {
+          "name": "created_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uq_org_terms_default": {
+          "name": "uq_org_terms_default",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"org_terms\".\"is_default\" AND \"org_terms\".\"status\" = 'active'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_org_terms_org_kind_status": {
+          "name": "idx_org_terms_org_kind_status",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "org_terms_org_id_organizations_id_fk": {
+          "name": "org_terms_org_id_organizations_id_fk",
+          "tableFrom": "org_terms",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "org_terms_created_by_membership_id_memberships_id_fk": {
+          "name": "org_terms_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "org_terms",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "created_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "org_terms_title_chk": {
+          "name": "org_terms_title_chk",
+          "value": "char_length(\"org_terms\".\"title\") BETWEEN 1 AND 200 AND \"org_terms\".\"title\" = btrim(\"org_terms\".\"title\")"
+        },
+        "org_terms_content_chk": {
+          "name": "org_terms_content_chk",
+          "value": "char_length(\"org_terms\".\"content\") BETWEEN 1 AND 20000"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.po_pi_agreements": {
       "name": "po_pi_agreements",
       "schema": "",
@@ -12844,6 +13016,18 @@
         },
         "seller_ship_from_snapshot": {
           "name": "seller_ship_from_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "buyer_terms_snapshot": {
+          "name": "buyer_terms_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seller_terms_snapshot": {
+          "name": "seller_terms_snapshot",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -18373,6 +18557,22 @@
         "accepted",
         "rejected",
         "revoked"
+      ]
+    },
+    "public.org_terms_kind": {
+      "name": "org_terms_kind",
+      "schema": "public",
+      "values": [
+        "purchase",
+        "sales"
+      ]
+    },
+    "public.org_terms_status": {
+      "name": "org_terms_status",
+      "schema": "public",
+      "values": [
+        "active",
+        "disabled"
       ]
     },
     "public.packaging_status": {

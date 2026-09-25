@@ -1,4 +1,6 @@
 import createError from 'http-errors';
+import type { OrgTermsKind } from '../../shared/constants/constants.js';
+import type { OrgTermsRepository } from '../org-terms/index.js';
 import {
   assertAddressComplete,
   assertBillingProfileComplete,
@@ -38,9 +40,10 @@ export const createPoPiService = (deps: {
     BillingRepository,
     'findBillingProfile' | 'findShippingAddress' | 'findShipFromAddress'
   >;
+  orgTerms: Pick<OrgTermsRepository, 'findById'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
 }) => {
-  const { repo, projects, acceptedOffer, billing, rfq } = deps;
+  const { repo, projects, acceptedOffer, billing, rfq, orgTerms } = deps;
 
   /** Resolve a customer's project + kind, restricted to the kinds the PO/PI flow supports — which
    *  is exactly the kinds with a (non-null) accepted-offer resolver. 404 if not the caller's; 400
@@ -156,6 +159,10 @@ export const createPoPiService = (deps: {
       message: 'That shipping address is missing fields the PO has to print',
     });
 
+    // The buyer's terms — its OWN `purchase` set, named by id. Scoped by org and kind inside the
+    // lookup, so a customer naming its sales terms simply finds nothing.
+    const terms = await resolveTerms(orgTerms, ctx.orgId, 'purchase', input.buyerTermsId);
+
     await repo.issuePo(
       {
         projectId,
@@ -167,6 +174,7 @@ export const createPoPiService = (deps: {
         placeOfSupply: shipping.stateCode ?? null,
         buyerTaxId: profile.taxId ?? null,
         buyerTaxIdType: profile.taxIdType ?? null,
+        buyerTermsSnapshot: terms,
       },
       {
         // Both run under the project's commercial lock (see the repository), so an accept that
@@ -384,6 +392,14 @@ export const createPoPiService = (deps: {
       message: 'That ship-from address is missing fields the PI has to print',
     });
 
+    // The seller's terms — its own `sales` set.
+    const terms = await resolveTerms(
+      orgTerms,
+      ctx.vendorOrgId,
+      'sales',
+      input.sellerTermsId,
+    );
+
     const updated = await repo.issuePi({
       id: row.id,
       membershipId: ctx.membershipId,
@@ -391,6 +407,7 @@ export const createPoPiService = (deps: {
       sellerTaxIdType: profile.taxIdType ?? null,
       sellerBillingSnapshot: { ...profile },
       sellerShipFromSnapshot: { ...shipFrom },
+      sellerTermsSnapshot: terms,
     });
     if (!updated) throw stale();
 
@@ -441,6 +458,30 @@ export const createPoPiService = (deps: {
     issuePi,
     listForVendor,
   };
+};
+
+/**
+ * Turn a terms id into the row to freeze — `buyerTermsId` on the PO, `sellerTermsId` on the PI.
+ *
+ * The id is REQUIRED by both schemas, so an absent one never reaches here; what this guards is an
+ * id that does not resolve. The lookup is scoped by org AND kind, so another org's set, or this
+ * org's other kind, is a 404 rather than a document printed under terms never meant for it.
+ *
+ * There is deliberately no fallback to the org's default. Preselecting it belongs to the form,
+ * the way `defaultShipTo` prefills an address the client still sends explicitly — a server-side
+ * fallback would let wording nobody chose reach a signed document.
+ */
+const resolveTerms = async (
+  repo: Pick<OrgTermsRepository, 'findById'>,
+  orgId: string,
+  kind: OrgTermsKind,
+  termsId: string,
+): Promise<Record<string, unknown>> => {
+  const terms = await repo.findById(orgId, kind, termsId);
+  if (!terms) {
+    throw createError(404, 'Terms not found', { code: 'PO_PI_TERMS_NOT_FOUND' });
+  }
+  return { ...terms };
 };
 
 export type PoPiService = ReturnType<typeof createPoPiService>;

@@ -61,7 +61,15 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       'form rather than saying "incomplete". The check runs at ISSUE, not when the profile is ' +
       'saved — an address kept for a courier does not need a GSTIN until it is about to be ' +
       'printed on a tax document. Agreements issued before this rule existed are not ' +
-      'revisited.',
+      'revisited.\n\n' +
+      '**Terms & conditions** are chosen by **id** (`buyerTermsId`) from the org\u2019s own sets — ' +
+      '`GET /{portal}/orgs/{orgId}/terms` — never posted as text. The chosen set is frozen onto ' +
+      'the agreement, so editing or retiring it afterwards never rewrites a document already ' +
+      'issued. **Required**: a formal commitment issued under no stated terms is a document ' +
+      'nobody can point at later, so an org with none must write a set before it can issue. ' +
+      'Omitting it is a 400. The server does not fall back to the default — preselecting it ' +
+      'is the form’s job. An id belonging to another org, or to the other kind, is a 404 ' +
+      '`PO_PI_TERMS_NOT_FOUND`.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePoSchema) },
     responses: {
@@ -70,7 +78,7 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner of the organization'),
       404: errorResponse(
-        'Project not found, PO_PI_BILLING_PROFILE_NOT_FOUND, or PO_PI_SHIPPING_ADDRESS_NOT_FOUND',
+        'Project not found, PO_PI_BILLING_PROFILE_NOT_FOUND, PO_PI_SHIPPING_ADDRESS_NOT_FOUND, or PO_PI_TERMS_NOT_FOUND',
       ),
       409: errorResponse(
         'No accepted quote, a PO/PI is already active, or QUOTE_CURRENCY_MIXED — the vendor quoted in more than one currency',
@@ -220,7 +228,15 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       'form rather than saying "incomplete". The check runs at ISSUE, not when the profile is ' +
       'saved — an address kept for a courier does not need a GSTIN until it is about to be ' +
       'printed on a tax document. Agreements issued before this rule existed are not ' +
-      'revisited.',
+      'revisited.\n\n' +
+      '**Terms & conditions** are chosen by **id** (`sellerTermsId`) from the org\u2019s own sets — ' +
+      '`GET /{portal}/orgs/{orgId}/terms` — never posted as text. The chosen set is frozen onto ' +
+      'the agreement, so editing or retiring it afterwards never rewrites a document already ' +
+      'issued. **Required**: a formal commitment issued under no stated terms is a document ' +
+      'nobody can point at later, so an org with none must write a set before it can issue. ' +
+      'Omitting it is a 400. The server does not fall back to the default — preselecting it ' +
+      'is the form’s job. An id belonging to another org, or to the other kind, is a 404 ' +
+      '`PO_PI_TERMS_NOT_FOUND`.',
     security: [{ bearerAuth: [] }],
     request: { params: projectParam, body: jsonBody(issuePiSchema) },
     responses: {
@@ -229,7 +245,7 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not an owner / project no longer shared'),
       404: errorResponse(
-        'No PO for this project, PO_PI_BILLING_PROFILE_NOT_FOUND, or PO_PI_SHIP_FROM_ADDRESS_NOT_FOUND',
+        'No PO for this project, PO_PI_BILLING_PROFILE_NOT_FOUND, PO_PI_SHIP_FROM_ADDRESS_NOT_FOUND, or PO_PI_TERMS_NOT_FOUND',
       ),
       409: errorResponse(
         'Stale — the PO is not accepted; or, on a box build, the vendor has not approved every ' +

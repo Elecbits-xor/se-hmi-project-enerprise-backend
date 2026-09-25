@@ -3,6 +3,7 @@ import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import { vendorBoxbuildRoutes } from '../../features/boxbuild/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
+import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
@@ -172,6 +173,9 @@ orgScoped.use('/containers', containersRoutes);
 // identity per company (one GSTIN), so it's the SAME shared data as the customer face — the
 // vendor needs it to supply its seller tax id on the PI. Mounted on both trees for that reason.
 orgScoped.use(billingRoutes);
+// The terms this org prints on the PIs it ISSUES (`sales`) — the kind is derived from the
+// caller's portal inside the feature, not passed in here.
+orgScoped.use('/terms', orgTermsRoutes);
 // The org profile (Company tab) IS the org resource, answering at the org root
 // (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
 // it doesn't shadow the feature subpaths above.

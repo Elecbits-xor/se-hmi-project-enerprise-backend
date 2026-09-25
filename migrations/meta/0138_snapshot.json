@@ -1,6 +1,6 @@
 {
-  "id": "3c25f816-b0a1-41b5-af20-cceb29f83b77",
-  "prevId": "7d16cc85-8e44-47d6-a9fd-ccd42feb5bd0",
+  "id": "7d16cc85-8e44-47d6-a9fd-ccd42feb5bd0",
+  "prevId": "6881f488-f3a4-42a9-b12a-b8d6c28be0f5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6422,12 +6422,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "short_code": {
-          "name": "short_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6484,22 +6478,10 @@
           "columns": [
             "slug"
           ]
-        },
-        "organizations_short_code_unique": {
-          "name": "organizations_short_code_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "short_code"
-          ]
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "organizations_short_code_chk": {
-          "name": "organizations_short_code_chk",
-          "value": "\"organizations\".\"short_code\" IS NULL OR \"organizations\".\"short_code\" ~ '^[A-Z0-9]{2}$'"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.users": {
@@ -17459,28 +17441,6 @@
           "method": "btree",
           "with": {}
         },
-        "uq_stock_transactions_no": {
-          "name": "uq_stock_transactions_no",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "transaction_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"stock_transactions\".\"transaction_no\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_stock_transactions_source": {
           "name": "idx_stock_transactions_source",
           "columns": [
@@ -19882,8 +19842,7 @@
         "container",
         "po",
         "pi",
-        "material",
-        "stock_transaction"
+        "material"
       ]
     },
     "public.org_invite_role": {

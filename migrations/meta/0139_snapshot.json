@@ -1,6 +1,6 @@
 {
-  "id": "3f979c2f-ded4-42b1-b2dc-9d269d40683e",
-  "prevId": "3c25f816-b0a1-41b5-af20-cceb29f83b77",
+  "id": "3c25f816-b0a1-41b5-af20-cceb29f83b77",
+  "prevId": "7d16cc85-8e44-47d6-a9fd-ccd42feb5bd0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6815,6 +6815,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "mpn_key": {
+          "name": "mpn_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mpn": {
+          "name": "mpn",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "manufacturer": {
           "name": "manufacturer",
           "type": "text",
@@ -6981,8 +6993,8 @@
         }
       },
       "indexes": {
-        "uq_materials_org_spec_mpn": {
-          "name": "uq_materials_org_spec_mpn",
+        "uq_inventory_items_org_mpn": {
+          "name": "uq_inventory_items_org_mpn",
           "columns": [
             {
               "expression": "org_id",
@@ -6991,14 +7003,14 @@
               "nulls": "last"
             },
             {
-              "expression": "(lower(\"specs\"->>'mpn'))",
+              "expression": "mpn_key",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"materials\".\"item_type\" = 'component' AND (\"materials\".\"specs\"->>'mpn') IS NOT NULL",
+          "where": "\"materials\".\"mpn_key\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7033,11 +7045,26 @@
           "method": "btree",
           "with": {}
         },
-        "idx_inventory_items_spec_mpn_trgm": {
-          "name": "idx_inventory_items_spec_mpn_trgm",
+        "idx_inventory_items_mpn_key": {
+          "name": "idx_inventory_items_mpn_key",
           "columns": [
             {
-              "expression": "(\"specs\"->>'mpn') gin_trgm_ops",
+              "expression": "mpn_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_inventory_items_mpn_trgm": {
+          "name": "idx_inventory_items_mpn_trgm",
+          "columns": [
+            {
+              "expression": "\"mpn\" gin_trgm_ops",
               "asc": true,
               "isExpression": true,
               "nulls": "last"

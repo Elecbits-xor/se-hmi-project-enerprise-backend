@@ -26,6 +26,8 @@ export const toPoPiAgreement = (
   shippingSnapshot: row.shippingSnapshot ?? null,
   sellerBillingSnapshot: row.sellerBillingSnapshot ?? null,
   sellerShipFromSnapshot: row.sellerShipFromSnapshot ?? null,
+  buyerTermsSnapshot: row.buyerTermsSnapshot ?? null,
+  sellerTermsSnapshot: row.sellerTermsSnapshot ?? null,
   placeOfSupply: row.placeOfSupply,
   buyerTaxId: row.buyerTaxId,
   buyerTaxIdType: row.buyerTaxIdType,

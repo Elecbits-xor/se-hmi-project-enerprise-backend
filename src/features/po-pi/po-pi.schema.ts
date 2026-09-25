@@ -27,6 +27,20 @@ export const issuePoSchema = z
     vendorOrgId: z.string().uuid(),
     billingProfileId: z.string().uuid(),
     shippingAddressId: z.string().uuid(),
+    /**
+     * Which of the org's own `purchase` terms this PO is raised under — an ID, never text, the
+     * same way the billing profile and the shipping address are named. Different wording for one
+     * project means creating a set and passing that id, not posting a document body here.
+     *
+     * REQUIRED, like the two ids above it: a PO is a formal commitment, and one issued under no
+     * stated terms is a document nobody can point at later. An org with no terms yet cannot raise
+     * a PO until it writes some — which is the intended consequence, not a side effect.
+     *
+     * Still no server-side default. Preselecting the org's default set is the form's job, exactly
+     * as `defaultShipTo` prefills an address that is nonetheless sent explicitly — a silent
+     * fallback would put wording nobody chose on a signed document.
+     */
+    buyerTermsId: z.string().uuid(),
   })
   .strict()
   .openapi('IssuePo');
@@ -50,6 +64,11 @@ export const issuePiSchema = z
     // A `shipping` or `registered` address of the vendor's. Not a `facility` — see
     // `findShipFromAddress` for why a building's address is not a dispatch origin.
     shipFromAddressId: z.string().uuid(),
+    // One of the vendor's own `sales` terms. REQUIRED, and an id rather than text — see
+    // `issuePoSchema` above for both reasons. Named for its side, like the seller snapshots
+    // it lands in; `billingProfileId` and `shipFromAddressId` keep their names because the
+    // frontend already sends them.
+    sellerTermsId: z.string().uuid(),
   })
   .strict()
   .openapi('IssuePi');
@@ -174,6 +193,10 @@ export const poPiAgreementSchema = z
     // agreement whose PI was issued before the PI carried a seller side at all.
     sellerBillingSnapshot: z.unknown().nullable(),
     sellerShipFromSnapshot: z.unknown().nullable(),
+    // The terms each side printed, frozen from the `org_terms` set it chose. The whole row, so it
+    // carries its own id — render it as-is; the content was sanitised when it was stored.
+    buyerTermsSnapshot: z.unknown().nullable(),
+    sellerTermsSnapshot: z.unknown().nullable(),
     placeOfSupply: z.string().nullable(),
     buyerTaxId: z.string().nullable(),
     buyerTaxIdType: z.string().nullable(),

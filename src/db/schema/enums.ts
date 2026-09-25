@@ -66,6 +66,8 @@ import {
   CATALOGUE_KINDS,
   CATALOGUE_REQUEST_STATUSES,
   MSL_LEVEL_STATUSES,
+  ORG_TERMS_KINDS,
+  ORG_TERMS_STATUSES,
   UOM_CATEGORIES,
   UOM_STATUSES,
   VENDOR_VERIFICATION_STAGES,
@@ -309,3 +311,9 @@ export const stockSourceKind = pgEnum('stock_source_kind', STOCK_SOURCE_KINDS);
 // its contents ineligible — `stock_positions.quality_state` decides that alone, and inferring
 // either from the other turns moving a box into a quality decision nobody made.
 export const binPurpose = pgEnum('bin_purpose', BIN_PURPOSES);
+// --- Terms & conditions (per-org, printed on the documents it issues) ---
+// `kind` records the MEANING, not the portal it arrived through: there is a third portal
+// (platform), and the portal is recoverable via the creating membership anyway. See note 59 §3.1.
+export const orgTermsKind = pgEnum('org_terms_kind', ORG_TERMS_KINDS);
+// Retirement, not deletion — the same rule as every other list.
+export const orgTermsStatus = pgEnum('org_terms_status', ORG_TERMS_STATUSES);

@@ -1,6 +1,6 @@
 {
-  "id": "7d8d46ba-e012-438e-a958-974025aa0a64",
-  "prevId": "3f979c2f-ded4-42b1-b2dc-9d269d40683e",
+  "id": "3f979c2f-ded4-42b1-b2dc-9d269d40683e",
+  "prevId": "3c25f816-b0a1-41b5-af20-cceb29f83b77",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6617,6 +6617,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "typical_quantity": {
+          "name": "typical_quantity",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "specs": {
           "name": "specs",
           "type": "jsonb",
@@ -6638,6 +6644,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
+        },
+        "supplier_part_number": {
+          "name": "supplier_part_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "moq": {
           "name": "moq",
@@ -6772,6 +6784,10 @@
         "inventory_packagings_specs_object_chk": {
           "name": "inventory_packagings_specs_object_chk",
           "value": "jsonb_typeof(\"material_packagings\".\"specs\") = 'object'"
+        },
+        "inventory_packagings_typical_qty_chk": {
+          "name": "inventory_packagings_typical_qty_chk",
+          "value": "\"material_packagings\".\"typical_quantity\" IS NULL OR \"material_packagings\".\"typical_quantity\" > 0"
         }
       },
       "isRLSEnabled": false
