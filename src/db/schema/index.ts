@@ -34,6 +34,7 @@ export * from './packaging.js';
 export * from './payments.js';
 export * from './permissions.js';
 export * from './pnp.js';
+export * from './org-terms.js';
 export * from './po-pi.js';
 export * from './projects.js';
 export * from './quotes.js';

@@ -3,6 +3,7 @@ import { assemblyRoutes } from '../../features/assembly/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { boxbuildRoutes } from '../../features/boxbuild/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
+import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { customerChatRoutes } from '../../features/chat/index.js';
 import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
@@ -183,5 +184,8 @@ orgScoped.use(orgProfileRoutes);
 // Billing profiles + shipping addresses define their own paths (/billing-profiles,
 // /addresses), so mount at the org root.
 orgScoped.use(billingRoutes);
+// The terms this org prints on the POs it RAISES. Which KIND that is (`purchase`) is derived
+// from the caller's portal inside the feature, not passed in here — see org-terms.routes.ts.
+orgScoped.use('/terms', orgTermsRoutes);
 
 customerRoutes.use('/orgs/:orgId', orgScoped);

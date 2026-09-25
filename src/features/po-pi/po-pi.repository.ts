@@ -288,6 +288,7 @@ export const createPoPiRepository = (db: DbClient) => ({
       placeOfSupply: string | null;
       buyerTaxId: string | null;
       buyerTaxIdType: string | null;
+      buyerTermsSnapshot: Record<string, unknown> | null;
     },
     rules: IssuePoRules,
   ): Promise<PoPiAgreementRow> =>
@@ -297,6 +298,7 @@ export const createPoPiRepository = (db: DbClient) => ({
 
       const now = new Date();
       const buyer = {
+        buyerTermsSnapshot: input.buyerTermsSnapshot,
         billingSnapshot: input.billingSnapshot,
         shippingSnapshot: input.shippingSnapshot,
         placeOfSupply: input.placeOfSupply,
@@ -364,6 +366,7 @@ export const createPoPiRepository = (db: DbClient) => ({
             sellerTaxIdType: null,
             sellerBillingSnapshot: null,
             sellerShipFromSnapshot: null,
+            sellerTermsSnapshot: null,
             updatedAt: now,
           },
         })
@@ -419,6 +422,7 @@ export const createPoPiRepository = (db: DbClient) => ({
     sellerTaxIdType: string | null;
     sellerBillingSnapshot: Record<string, unknown>;
     sellerShipFromSnapshot: Record<string, unknown>;
+    sellerTermsSnapshot: Record<string, unknown> | null;
   }): Promise<PoPiAgreementRow | undefined> =>
     db.transaction(async (tx) => {
       const now = new Date();
@@ -467,6 +471,7 @@ export const createPoPiRepository = (db: DbClient) => ({
           // address between a rejected PI and this one meant the correction to appear.
           sellerBillingSnapshot: input.sellerBillingSnapshot,
           sellerShipFromSnapshot: input.sellerShipFromSnapshot,
+          sellerTermsSnapshot: input.sellerTermsSnapshot,
           updatedAt: now,
         })
         .where(
