@@ -3247,10 +3247,6 @@
       "permissionId": "perm_customer_inward_gate_entry"
     },
     {
-      "groupId": "grp_customer_inwards",
-      "permissionId": "perm_customer_inward_verify"
-    },
-    {
       "groupId": "grp_customer_inward_discrepancies",
       "permissionId": "perm_customer_inward_discrepancy_view"
     },
@@ -3873,10 +3869,6 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_inward_gate_entry"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_inward_verify"
     },
     {
       "groupId": "grp_customer_standard_access",
@@ -4878,10 +4870,6 @@
     },
     {
       "permissionId": "perm_customer_inward_gate_entry",
-      "dependsOnPermissionId": "perm_customer_inward_view"
-    },
-    {
-      "permissionId": "perm_customer_inward_verify",
       "dependsOnPermissionId": "perm_customer_inward_view"
     },
     {
