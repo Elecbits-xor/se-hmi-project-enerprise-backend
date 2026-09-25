@@ -69,12 +69,20 @@ export const updateOrgTermsSchema = z
   .openapi('UpdateOrgTerms');
 
 /**
- * List the org's sets for this portal's kind. Defaults to ACTIVE only: the list is what a picker
- * offers, and a retired set is by definition not offerable. `status=disabled` is how the
- * management section shows what has been retired.
+ * List the org's sets for this portal's kind.
+ *
+ * **Defaults to ACTIVE**, and the default is the safety: this list is what a picker offers, so a
+ * screen that forgets the filter must not quietly start offering retired sets.
+ *
+ * `all` is the third value, and it exists because the management section genuinely needs one call
+ * that returns everything — without it a screen showing live and retired sets together has to make
+ * two requests and merge them. It is not a status a row can hold; it means "do not filter".
  */
 export const listOrgTermsQuerySchema = z.object({
-  status: z.enum(ORG_TERMS_STATUSES).optional().default('active'),
+  status: z
+    .enum([...ORG_TERMS_STATUSES, 'all'])
+    .optional()
+    .default('active'),
 });
 
 export type CreateOrgTermsInput = z.infer<typeof createOrgTermsSchema>;

@@ -38,7 +38,8 @@ export const createOrgTermsRepository = (db: DbClient) => ({
   list: async (
     orgId: string,
     kind: OrgTermsKind,
-    status: OrgTermsStatus,
+    // `undefined` means every status — what the service passes for `?status=all`.
+    status: OrgTermsStatus | undefined,
   ): Promise<OrgTermsRow[]> =>
     db.orm
       .select()
@@ -47,7 +48,7 @@ export const createOrgTermsRepository = (db: DbClient) => ({
         and(
           eq(orgTerms.orgId, orgId),
           eq(orgTerms.kind, kind),
-          eq(orgTerms.status, status),
+          status ? eq(orgTerms.status, status) : undefined,
         ),
       )
       .orderBy(desc(orgTerms.isDefault), desc(orgTerms.createdAt)),

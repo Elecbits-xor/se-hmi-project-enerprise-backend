@@ -38,7 +38,11 @@ export const createOrgTermsService = (deps: { repo: OrgTermsRepository }) => {
     kind: OrgTermsKind,
     query: ListOrgTermsQuery,
   ): Promise<OrgTermsList> => ({
-    terms: (await repo.list(orgId, kind, query.status)).map(toOrgTerms),
+    // `all` is a query value, not a stored status, so it becomes "no filter" here rather than
+    // reaching the repository as a value it would have to know is special.
+    terms: (
+      await repo.list(orgId, kind, query.status === 'all' ? undefined : query.status)
+    ).map(toOrgTerms),
   });
 
   /** One set. 404 when it belongs to another org, or is of the other kind — see repo.findById. */

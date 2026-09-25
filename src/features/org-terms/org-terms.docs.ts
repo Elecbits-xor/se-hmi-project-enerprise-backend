@@ -19,7 +19,9 @@ const security = [{ bearerAuth: [] }];
 
 const orgParam = z.object({ orgId: z.string().uuid() });
 const orgIdParam = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
-const statusQuery = { status: z.enum(ORG_TERMS_STATUSES).optional() };
+const statusQuery = {
+  status: z.enum([...ORG_TERMS_STATUSES, 'all']).optional(),
+};
 
 const common = {
   400: errorResponse('Invalid id or body'),
