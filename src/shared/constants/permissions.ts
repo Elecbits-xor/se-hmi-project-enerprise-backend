@@ -294,6 +294,9 @@ export const PERMISSIONS = {
     REMOVE: 'vendor-link:remove',
     VIEW: 'vendor-link:view',
   },
+  VENDOR_OVERVIEW: {
+    VIEW: 'vendor-overview:view',
+  },
   VENDOR_PROFILE: {
     CREATE: 'vendor-profile:create',
     UPDATE: 'vendor-profile:update',

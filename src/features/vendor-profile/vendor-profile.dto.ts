@@ -3,7 +3,15 @@ import type {
   VendorServiceOfferingRow,
 } from '../../db/schema/vendor.js';
 import type { VendorServiceCategory } from '../../shared/constants/constants.js';
-import type { VendorProfileResponse, VendorReviewItem } from './vendor-profile.schema.js';
+import { toOrderSummary } from '../orders/orders.dto.js';
+import type { OrderListRow } from '../orders/orders.repository.js';
+import type { RecentShipmentRow } from './vendor-profile.overview.repository.js';
+import type {
+  VendorOverviewOrder,
+  VendorOverviewShipment,
+  VendorProfileResponse,
+  VendorReviewItem,
+} from './vendor-profile.schema.js';
 import type { VendorReviewRow } from './vendor-profile.repository.js';
 
 /**
@@ -95,3 +103,23 @@ export const collectOwnFileKeys = (profile: VendorProfileResponse): string[] => 
   walk(profile.services);
   return [...keys];
 };
+
+/** A recent order for the home page: the OMS list row, plus the hold marker it does not carry. */
+export const toVendorOverviewOrder = (row: OrderListRow): VendorOverviewOrder => ({
+  ...toOrderSummary(row),
+  onHold: row.heldAt !== null,
+});
+
+export const toVendorOverviewShipment = (
+  row: RecentShipmentRow,
+): VendorOverviewShipment => ({
+  id: row.id,
+  orderId: row.orderId,
+  shipmentNumber: row.shipmentNumber,
+  orderNumber: row.orderNumber,
+  status: row.status,
+  trackingStatus: row.trackingStatus,
+  carrier: row.carrier,
+  trackingNumber: row.trackingNumber,
+  expectedDeliveryAt: row.expectedDeliveryAt?.toISOString() ?? null,
+});
