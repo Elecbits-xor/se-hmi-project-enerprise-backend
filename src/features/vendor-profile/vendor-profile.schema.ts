@@ -458,7 +458,7 @@ export const vendorOverviewSchema = z
     recentShipments: recentListSchema(vendorOverviewShipmentSchema),
     performance: z.object({
       period: z.string().regex(/^\d{4}-\d{2}$/), // YYYY-MM
-      poAcceptanceRate: z.number().nullable(), // percent, one decimal
+      quoteWinRate: z.number().nullable(), // percent, one decimal
       avgPoResponseHours: z.number().nullable(), // one decimal
       paymentsReceived: z.number().int(),
       currency: z.string(),

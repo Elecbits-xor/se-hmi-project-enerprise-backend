@@ -1,9 +1,10 @@
-import { and, desc, eq, gte, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   orderInstallments,
   orders,
   poPiAgreements,
+  rfqRecipients,
   shipments,
   type ShipmentRow,
 } from '../../db/schema/index.js';
@@ -15,7 +16,7 @@ import {
  * page is computed by the same query as the page it links to.
  *
  * Every read is bounded by the vendor's org: `seller_org_id` on orders and shipments,
- * `vendor_org_id` on PO/PI agreements.
+ * `vendor_org_id` on PO/PI agreements and RFQ recipients.
  */
 
 /** One consignment for the home page's "recent shipments" — the fields its row renders. */
@@ -111,10 +112,37 @@ export const createVendorOverviewRepository = (db: DbClient) => ({
   },
 
   /**
-   * How the vendor answered the POs they responded to in the period: how many, how many were
-   * accepted, and the mean time to answer. "Accepted" is anything but `po_rejected` — a PO the
-   * vendor accepted keeps moving (`pi_issued`, `pi_accepted`, `pi_rejected`), and all of those
-   * began as an acceptance.
+   * The vendor's quotes decided in the period: how many they quoted (`submitted` or `accepted`)
+   * and how many the customer accepted. Bucketed by the recipient's `updated_at` because it has
+   * no quoted-at or accepted-at column: the last status write is the submission or the
+   * acceptance, so it dates the outcome being counted.
+   *
+   * Known blur: a vendor that was accepted and then switched away from reverts to `submitted`,
+   * so it counts as a quote that did not win — which is what it now is.
+   */
+  quoteStats: async (
+    vendorOrgId: string,
+    period: Period,
+  ): Promise<{ quoted: number; won: number }> => {
+    const [row] = await db.orm
+      .select({
+        quoted: sql<number>`count(*)::int`,
+        won: sql<number>`count(*) filter (where ${rfqRecipients.status} = 'accepted')::int`,
+      })
+      .from(rfqRecipients)
+      .where(
+        and(
+          eq(rfqRecipients.vendorOrgId, vendorOrgId),
+          inArray(rfqRecipients.status, ['submitted', 'accepted']),
+          gte(rfqRecipients.updatedAt, period.from),
+          lt(rfqRecipients.updatedAt, period.to),
+        ),
+      );
+    return row;
+  },
+
+  /**
+   * How many POs the vendor answered in the period and the mean time it took them to answer.
    *
    * Known undercount: a re-issued PO reuses its row and clears the earlier response, so a
    * rejection the customer answered with a new PO is no longer visible here.
@@ -122,15 +150,10 @@ export const createVendorOverviewRepository = (db: DbClient) => ({
   poResponseStats: async (
     vendorOrgId: string,
     period: Period,
-  ): Promise<{
-    responded: number;
-    accepted: number;
-    avgResponseHours: number | null;
-  }> => {
+  ): Promise<{ responded: number; avgResponseHours: number | null }> => {
     const [row] = await db.orm
       .select({
         responded: sql<number>`count(*)::int`,
-        accepted: sql<number>`count(*) filter (where ${poPiAgreements.status} <> 'po_rejected')::int`,
         // null over zero rows, which the service reports as "no data" rather than 0 hours.
         avgResponseHours: sql<
           number | null

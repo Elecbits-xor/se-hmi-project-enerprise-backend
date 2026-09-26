@@ -251,7 +251,8 @@ export const registerVendorProfileDocs = (registry: OpenAPIRegistry): void => {
       '**Recent lists** hold at most 5 rows, most recent first, with `total` for "View all". ' +
       'RFQ, PO and order rows are the same items those list endpoints return; orders are `open` ' +
       'ones by last update, and shipments exclude `cancelled`.\n\n' +
-      '**Performance** is the current calendar month (UTC): `poAcceptanceRate` and ' +
+      '**Performance** is the current calendar month (UTC): `quoteWinRate` = `accepted` / ' +
+      '(`submitted` + `accepted`) over RFQs whose status changed this month, ' +
       '`avgPoResponseHours` over POs answered this month, `paymentsReceived` = installments ' +
       "paid this month on this vendor's orders. A rate is `null` when there was nothing to " +
       'measure. Money is integer minor units (paise) beside `currency`.',

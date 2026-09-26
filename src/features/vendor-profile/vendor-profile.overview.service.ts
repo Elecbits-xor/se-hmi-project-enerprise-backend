@@ -48,7 +48,7 @@ const percent = (part: number, whole: number): number | null =>
  * that list's `total` under the matching filter, and the recent rows are that list's first page
  * mapped by that module's own DTO — so the home page and the page it links to cannot disagree.
  * Only what no module answers (the open-order value, shipment counters, the vendor-wide shipment
- * list, and the month's PO and payment figures) comes from the overview repository.
+ * list, and the month's quote, PO and payment figures) comes from the overview repository.
  *
  * Read-only, so no transaction: each read is independent and runs concurrently, and a counter
  * being a few milliseconds apart from its neighbour is harmless on a dashboard.
@@ -131,6 +131,7 @@ export const createVendorOverviewService = (deps: {
       // inventoryOutOfStock,
       plants,
       warehouses,
+      quoteStats,
       poStats,
       paymentsReceived,
     ] = await Promise.all([
@@ -197,6 +198,7 @@ export const createVendorOverviewService = (deps: {
         sort: 'desc',
         ...COUNT_ONLY,
       }),
+      overviewRepo.quoteStats(orgId, period),
       overviewRepo.poResponseStats(orgId, period),
       overviewRepo.sumPaidInstallments(orgId, period),
     ]);
@@ -238,7 +240,7 @@ export const createVendorOverviewService = (deps: {
       },
       performance: {
         period: period.label,
-        poAcceptanceRate: percent(poStats.accepted, poStats.responded),
+        quoteWinRate: percent(quoteStats.won, quoteStats.quoted),
         avgPoResponseHours:
           poStats.avgResponseHours === null ? null : oneDecimal(poStats.avgResponseHours),
         paymentsReceived,
