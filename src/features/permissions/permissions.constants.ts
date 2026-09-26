@@ -89,7 +89,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/reviews',
     ],
     'capa:close': ['POST /api/v1/customer/orgs/:orgId/capas/:id/close'],
-    'capa:create': ['POST /api/v1/customer/orgs/:orgId/capas'],
+    'capa:create': [
+      'GET /api/v1/customer/orgs/:orgId/capas/eligible-ncrs',
+      'POST /api/v1/customer/orgs/:orgId/capas',
+    ],
     'capa:update': ['PATCH /api/v1/customer/orgs/:orgId/capas/:id'],
     'capa:view': [
       'GET /api/v1/customer/orgs/:orgId/capas',
@@ -101,6 +104,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/projects/:projectId/chat/threads/:threadId/messages',
       'GET /api/v1/customer/orgs/:orgId/projects/:projectId/chat/unread-count',
       'POST /api/v1/customer/orgs/:orgId/projects/:projectId/chat/threads/:threadId/read',
+    ],
+    'container:create': ['POST /api/v1/customer/orgs/:orgId/containers'],
+    'container:update': ['PATCH /api/v1/customer/orgs/:orgId/containers/:id'],
+    'container:view': [
+      'GET /api/v1/customer/orgs/:orgId/containers',
+      'GET /api/v1/customer/orgs/:orgId/containers/:id',
     ],
     'document:revoke-share': [
       'DELETE /api/v1/customer/orgs/:orgId/documents/:id/shares/:shareId',
@@ -256,7 +265,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'iqc-failure-reason:view': ['GET /api/v1/customer/orgs/:orgId/iqc/failure-reasons'],
     'iqc-setting:update': ['PATCH /api/v1/customer/orgs/:orgId/iqc/settings'],
     'iqc-setting:view': ['GET /api/v1/customer/orgs/:orgId/iqc/settings'],
-    'iqc-task:approve': ['POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/approve'],
+    'iqc-task:approve': [
+      'POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/approve',
+      'POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/putaway',
+    ],
     'iqc-task:assign': ['POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/assign'],
     'iqc-task:create': ['POST /api/v1/customer/orgs/:orgId/iqc/tasks/generate-from-grn'],
     'iqc-task:reject': ['POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/reject'],
@@ -286,7 +298,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'ncr-from-iqc:create': ['POST /api/v1/customer/orgs/:orgId/ncrs/from-iqc/:iqcTaskId'],
     'ncr-summary:view': ['GET /api/v1/customer/orgs/:orgId/ncrs/summary'],
     'ncr:close': ['POST /api/v1/customer/orgs/:orgId/ncrs/:id/close'],
-    'ncr:create': ['POST /api/v1/customer/orgs/:orgId/ncrs'],
+    'ncr:create': [
+      'GET /api/v1/customer/orgs/:orgId/ncrs/eligible-iqc-tasks',
+      'POST /api/v1/customer/orgs/:orgId/ncrs',
+    ],
     'ncr:disposition': ['POST /api/v1/customer/orgs/:orgId/ncrs/:id/disposition'],
     'ncr:update': ['PATCH /api/v1/customer/orgs/:orgId/ncrs/:id'],
     'ncr:view': [
@@ -296,6 +311,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'order:view': [
       'GET /api/v1/customer/orgs/:orgId/orders',
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId',
+    ],
+    'org-term:create': ['POST /api/v1/customer/orgs/:orgId/terms'],
+    'org-term:update': ['PATCH /api/v1/customer/orgs/:orgId/terms/:id'],
+    'org-term:view': [
+      'GET /api/v1/customer/orgs/:orgId/terms',
+      'GET /api/v1/customer/orgs/:orgId/terms/:id',
     ],
     'organization:enable-face': ['POST /api/v1/customer/orgs/:orgId/enable-vendor-face'],
     'organization:update': ['PATCH /api/v1/customer/orgs/:orgId'],
@@ -343,6 +364,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'sourcing-quote:view': [
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/bom-files/:bomFileId/quotations',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
+    ],
+    'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
+    'stock:view': [
+      'GET /api/v1/customer/orgs/:orgId/stock/movements',
+      'GET /api/v1/customer/orgs/:orgId/stock/positions',
+      'GET /api/v1/customer/orgs/:orgId/stock/putaway/pending',
     ],
     'submission:create': ['POST /api/v1/customer/orgs/:orgId/submissions'],
     'upload:delete': ['DELETE /api/v1/customer/orgs/:orgId/uploads/:fileType'],
@@ -421,6 +448,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/threads/:threadId/messages',
       'GET /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/unread-count',
       'POST /api/v1/vendor/orgs/:orgId/projects/:projectId/chat/threads/:threadId/read',
+    ],
+    'container:create': ['POST /api/v1/vendor/orgs/:orgId/containers'],
+    'container:update': ['PATCH /api/v1/vendor/orgs/:orgId/containers/:id'],
+    'container:view': [
+      'GET /api/v1/vendor/orgs/:orgId/containers',
+      'GET /api/v1/vendor/orgs/:orgId/containers/:id',
     ],
     'customer-link:view': ['GET /api/v1/vendor/orgs/:orgId/customers'],
     'document:revoke-share': [
@@ -526,6 +559,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/orders',
       'GET /api/v1/vendor/orgs/:orgId/orders/:orderId',
     ],
+    'org-term:create': ['POST /api/v1/vendor/orgs/:orgId/terms'],
+    'org-term:update': ['PATCH /api/v1/vendor/orgs/:orgId/terms/:id'],
+    'org-term:view': [
+      'GET /api/v1/vendor/orgs/:orgId/terms',
+      'GET /api/v1/vendor/orgs/:orgId/terms/:id',
+    ],
     'organization:enable-face': ['POST /api/v1/vendor/orgs/:orgId/enable-customer-face'],
     'organization:update': ['PATCH /api/v1/vendor/orgs/:orgId'],
     'organization:view': ['GET /api/v1/vendor/orgs/:orgId'],
@@ -567,6 +606,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'sourcing-quote:view': [
       'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
+    ],
+    'stock:putaway': ['POST /api/v1/vendor/orgs/:orgId/stock/putaway'],
+    'stock:view': [
+      'GET /api/v1/vendor/orgs/:orgId/stock/movements',
+      'GET /api/v1/vendor/orgs/:orgId/stock/positions',
+      'GET /api/v1/vendor/orgs/:orgId/stock/putaway/pending',
     ],
     'upload:delete': ['DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/vendor/orgs/:orgId/uploads/:fileType'],

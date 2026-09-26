@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership } from '../../middleware/authorize.js';
+import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { containersController } from './containers.controller.js';
@@ -45,20 +46,27 @@ containersRoutes.use(authenticate, loadMembership);
 
 containersRoutes.post(
   '/',
+  checkPermission(PERMISSIONS.CONTAINER.CREATE),
   validateBody(createContainerSchema),
   containersController.createContainer,
 );
 
 containersRoutes.get(
   '/',
+  checkPermission(PERMISSIONS.CONTAINER.VIEW),
   validateQuery(listContainersQuerySchema),
   containersController.listContainers,
 );
 
-containersRoutes.get('/:id', containersController.getContainer);
+containersRoutes.get(
+  '/:id',
+  checkPermission(PERMISSIONS.CONTAINER.VIEW),
+  containersController.getContainer,
+);
 
 containersRoutes.patch(
   '/:id',
+  checkPermission(PERMISSIONS.CONTAINER.UPDATE),
   validateBody(updateContainerSchema),
   containersController.updateContainer,
 );

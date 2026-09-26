@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loadMembership, requireOwner } from '../../middleware/authorize.js';
+import {
+  checkPermission,
+  loadMembership,
+  requireOwner,
+} from '../../middleware/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { orgTermsController } from './org-terms.controller.js';
@@ -37,17 +42,28 @@ export const orgTermsRoutes = Router({ mergeParams: true });
 
 orgTermsRoutes.use(authenticate, loadMembership);
 
-orgTermsRoutes.get('/', validateQuery(listOrgTermsQuerySchema), orgTermsController.list);
-orgTermsRoutes.get('/:id', orgTermsController.get);
+orgTermsRoutes.get(
+  '/',
+  checkPermission(PERMISSIONS.ORG_TERM.VIEW),
+  validateQuery(listOrgTermsQuerySchema),
+  orgTermsController.list,
+);
+orgTermsRoutes.get(
+  '/:id',
+  checkPermission(PERMISSIONS.ORG_TERM.VIEW),
+  orgTermsController.get,
+);
 
 orgTermsRoutes.post(
   '/',
+  checkPermission(PERMISSIONS.ORG_TERM.CREATE),
   requireOwner,
   validateBody(createOrgTermsSchema),
   orgTermsController.create,
 );
 orgTermsRoutes.patch(
   '/:id',
+  checkPermission(PERMISSIONS.ORG_TERM.UPDATE),
   requireOwner,
   validateBody(updateOrgTermsSchema),
   orgTermsController.update,
