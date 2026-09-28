@@ -166,7 +166,7 @@ export const fabQuoteOfferSchema = z
           label: z.string(),
           requested: z.string(),
           applied: z.string().nullable(),
-          kind: z.enum(['omitted', 'substituted']),
+          kind: z.enum(['omitted', 'substituted', 'defaulted']),
         }),
       )
       .nullable(),

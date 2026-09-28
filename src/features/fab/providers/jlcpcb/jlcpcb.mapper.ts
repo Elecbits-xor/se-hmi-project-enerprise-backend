@@ -156,6 +156,39 @@ const commonParams = (input: CreateFabProjectInput, log?: AdjustmentLog) => {
 };
 
 /**
+ * JLCPCB's standard outer copper, in oz.
+ *
+ * `outerCopperWeight` is OPTIONAL on our side for five of the six substrates, and MANDATORY to
+ * JLCPCB: a payload without it is refused outright with `pcb_copper_weight_error` (code 2107).
+ * FR4 and flex sent `el.outerCopperWeight` straight through, so a customer who left the field
+ * alone — the commonest FR4 configuration there is — produced a request with no `copperWeight`
+ * key at all, because an `undefined` property simply disappears in `JSON.stringify`. The board
+ * never got priced and nothing said why.
+ *
+ * 1 oz is JLCPCB's own default for these tiers, so the board priced is the board the customer
+ * described. It is recorded all the same: a weight nobody chose is still a weight the price
+ * depends on, and Elecbits should see that it was assumed rather than asked for.
+ *
+ * Note this is NOT the blocking path. `outerCopperWeight` is in BLOCKING_PARAMS, which covers a
+ * customer choosing a weight JLC cannot build — that still refuses the quote. This covers the
+ * opposite case: no choice to honour at all.
+ */
+const JLCPCB_DEFAULT_OUTER_COPPER_OZ = 1;
+
+const outerCopperWeight = (chosen: number | undefined, log?: AdjustmentLog): number => {
+  if (chosen !== undefined) return chosen;
+
+  log?.record({
+    param: 'outerCopperWeight',
+    label: 'Outer copper weight',
+    requested: 'not specified',
+    applied: `${JLCPCB_DEFAULT_OUTER_COPPER_OZ} oz`,
+    kind: 'defaulted',
+  });
+  return JLCPCB_DEFAULT_OUTER_COPPER_OZ;
+};
+
+/**
  * Add an option only when the customer's choice differs from JLCPCB's default.
  *
  * The whole point of the module: a default-valued option is a no-op on price, and on the
@@ -282,7 +315,9 @@ export const mapToJlcpcbParams = (
     case 'fr4': {
       const { pcbSpecification: spec, electricalAndSurface: el } = input;
       params.pcbColor = PCB_COLOR_CODE[el.pcbColor];
-      params.copperWeight = el.outerCopperWeight;
+      params.copperWeight = outerCopperWeight(el.outerCopperWeight, log);
+      // Inner copper only exists at 4+ layers, and the FR4 schema refuses it below that — so an
+      // undefined value on a 2-layer board is correct and the key rightly disappears.
       params.insideCuprumThickness = el.innerCopperWeight;
       params.viaCovering = VIA_COVERING_CODE[input.viasAndDrill.viaCovering];
       params.goldFinger = input.edgeAndMechanical.goldFingers ? 1 : 0;
@@ -353,7 +388,7 @@ export const mapToJlcpcbParams = (
     case 'aluminum': {
       const { electricalAndSurface: el } = input;
       params.pcbColor = PCB_COLOR_CODE[el.pcbColor];
-      params.copperWeight = el.outerCopperWeight ?? 1;
+      params.copperWeight = outerCopperWeight(el.outerCopperWeight, log);
       params.goldFinger = input.edgeAndMechanical.goldFingers ? 1 : 0;
 
       svc.add('thermalConductivity', MATERIAL_CONSTANTS.aluminum.thermalConductivity);
@@ -374,7 +409,7 @@ export const mapToJlcpcbParams = (
     case 'copper': {
       const { electricalAndSurface: el } = input;
       params.pcbColor = PCB_COLOR_CODE[el.pcbColor];
-      params.copperWeight = el.outerCopperWeight;
+      params.copperWeight = outerCopperWeight(el.outerCopperWeight, log);
       params.goldFinger = 0;
 
       svc.add('thermalConductivity', MATERIAL_CONSTANTS.copper.thermalConductivity);
@@ -391,7 +426,7 @@ export const mapToJlcpcbParams = (
         el.coverlayColor === 'transparent'
           ? PCB_COLOR_CODE.yellow
           : PCB_COLOR_CODE[el.coverlayColor];
-      params.copperWeight = el.outerCopperWeight;
+      params.copperWeight = outerCopperWeight(el.outerCopperWeight, log);
       params.goldThickness = spec.goldThickness;
       params.goldFinger = input.edgeAndMechanical.goldFingers.present ? 1 : 0;
 
@@ -410,7 +445,7 @@ export const mapToJlcpcbParams = (
     case 'rogers': {
       const { pcbSpecification: spec, electricalAndSurface: el } = input;
       params.pcbColor = PCB_COLOR_CODE[el.pcbColor];
-      params.copperWeight = el.outerCopperWeight ?? 1;
+      params.copperWeight = outerCopperWeight(el.outerCopperWeight, log);
       params.goldThickness = spec.goldThickness;
       params.viaCovering = VIA_COVERING_CODE[input.viasAndDrill.viaCovering];
       params.goldFinger = 0;
@@ -428,7 +463,7 @@ export const mapToJlcpcbParams = (
     case 'ptfe_teflon': {
       const { pcbSpecification: spec, electricalAndSurface: el } = input;
       params.pcbColor = PCB_COLOR_CODE[el.pcbColor];
-      params.copperWeight = el.outerCopperWeight ?? 1;
+      params.copperWeight = outerCopperWeight(el.outerCopperWeight, log);
       params.goldThickness = spec.goldThickness;
       if (input.viasAndDrill.viaCovering) {
         params.viaCovering = VIA_COVERING_CODE[input.viasAndDrill.viaCovering];
