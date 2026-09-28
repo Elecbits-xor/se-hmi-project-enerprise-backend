@@ -97,7 +97,8 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         'Every signed movement of one material, newest first. A put-away is two rows: a ' +
         'negative quantity leaving the source bin and a positive quantity entering the ' +
         "destination. `balanceAfter` is that position's balance after the leg, not the " +
-        "part's total.",
+        "part's total. Paged by transaction: `limit`, `offset` and `pagination.total` count " +
+        'postings, and every leg of a posting on the page is returned with it.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgParam,

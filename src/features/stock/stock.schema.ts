@@ -179,6 +179,7 @@ export const putawayResultSchema = z
 export const listMovementsQuerySchema = z
   .object({
     materialId: z.string().uuid(),
+    // Counted in postings, not legs: a two-leg move is one entry and never split across pages.
     limit: z.coerce.number().int().min(1).max(100).default(50),
     offset: z.coerce.number().int().min(0).default(0),
   })

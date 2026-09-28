@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { CHECK_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
@@ -572,8 +572,13 @@ export const createStockRepository = (db: DbClient) => ({
       .orderBy(stockPositions.firstReceivedAt),
 
   /**
-   * The ledger for one part, newest leg first. Each row is one signed movement, joined to the
-   * transaction that posted it so the screen can show the number and the reason.
+   * The ledger for one part, a page of POSTINGS at a time, newest first. Each row is one signed
+   * movement, joined to the transaction that posted it so the screen can show the number and the
+   * reason.
+   *
+   * PAGED BY TRANSACTION, NOT BY LEG. A move or an IQC decision is two legs; a limit on legs cut
+   * such a posting in half at a page edge, so one page showed its "out of" and the next its
+   * "into". The page is chosen as a set of transactions first, then every leg of each is read.
    */
   listMovements: async (
     orgId: string,
@@ -584,60 +589,75 @@ export const createStockRepository = (db: DbClient) => ({
       eq(stockMovements.orgId, orgId),
       eq(stockMovements.materialId, materialId),
     );
-    const [rows, [{ total }]] = await Promise.all([
+    const [page, [{ total }]] = await Promise.all([
       db.orm
-        .select({
-          id: stockMovements.id,
-          transactionId: stockMovements.transactionId,
+        .selectDistinct({
+          id: stockTransactions.id,
+          postedAt: stockTransactions.postedAt,
           transactionNo: stockTransactions.transactionNo,
-          kind: stockTransactions.kind,
-          binCode: bins.binCode,
-          binPurpose: bins.purpose,
-          lotCode: lots.lotCode,
-          qualityState: stockMovements.qualityState,
-          quantity: stockMovements.quantity,
-          balanceAfter: stockMovements.balanceAfter,
-          createdAt: stockMovements.createdAt,
         })
         .from(stockMovements)
         .innerJoin(
           stockTransactions,
           eq(stockTransactions.id, stockMovements.transactionId),
         )
-        .innerJoin(bins, eq(bins.id, stockMovements.binId))
-        .leftJoin(lots, eq(lots.id, stockMovements.lotId))
         .where(scope)
         /*
-         * NEWEST TRANSACTION FIRST, AND ITS LEGS TOGETHER.
-         *
-         * Every leg of one posting shares a `created_at` to the microsecond, so ordering by that
-         * and then by a random uuid interleaved the legs of transactions posted in the same
-         * instant — a move's "out of" row could appear three rows below an unrelated posting's,
-         * and the reader had to match transaction numbers by eye to see what had happened.
-         *
-         * Grouping by the transaction fixes that, and ordering legs by quantity within it puts
-         * the negative before the positive, so a move reads out-of then into.
+         * The transaction NUMBER breaks ties, not its uuid. Several postings routinely share a
+         * `posted_at` to the microsecond, and a uuid tiebreak ordered them at random - so a
+         * history read top to bottom jumped between postings made seconds apart. The number is
+         * allocated in order, so sorting on it is chronological.
          */
-        .orderBy(
-          desc(stockTransactions.postedAt),
-          /*
-           * The transaction NUMBER, not its uuid. Several postings routinely share a `posted_at`
-           * to the microsecond, and a uuid tiebreak ordered them at random - so a history read
-           * top to bottom jumped back and forth between postings made seconds apart. The number
-           * is allocated in order, so sorting on it is chronological.
-           */
-          desc(stockTransactions.transactionNo),
-          // Within one posting: out of a position before into one, so a move reads from -> to.
-          asc(stockMovements.quantity),
-          asc(stockMovements.id),
-        )
+        .orderBy(desc(stockTransactions.postedAt), desc(stockTransactions.transactionNo))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
-        .select({ total: sql<number>`count(*)::int` })
+        .select({
+          total: sql<number>`count(DISTINCT ${stockMovements.transactionId})::int`,
+        })
         .from(stockMovements)
         .where(scope),
     ]);
+    if (page.length === 0) return { rows: [], total };
+
+    const rows = await db.orm
+      .select({
+        id: stockMovements.id,
+        transactionId: stockMovements.transactionId,
+        transactionNo: stockTransactions.transactionNo,
+        kind: stockTransactions.kind,
+        binCode: bins.binCode,
+        binPurpose: bins.purpose,
+        lotCode: lots.lotCode,
+        qualityState: stockMovements.qualityState,
+        quantity: stockMovements.quantity,
+        balanceAfter: stockMovements.balanceAfter,
+        createdAt: stockMovements.createdAt,
+      })
+      .from(stockMovements)
+      .innerJoin(
+        stockTransactions,
+        eq(stockTransactions.id, stockMovements.transactionId),
+      )
+      .innerJoin(bins, eq(bins.id, stockMovements.binId))
+      .leftJoin(lots, eq(lots.id, stockMovements.lotId))
+      .where(
+        and(
+          scope,
+          inArray(
+            stockMovements.transactionId,
+            page.map((transaction) => transaction.id),
+          ),
+        ),
+      )
+      // Same order as the page, with a posting's legs together: out of a position before into
+      // one, so a move reads from -> to.
+      .orderBy(
+        desc(stockTransactions.postedAt),
+        desc(stockTransactions.transactionNo),
+        asc(stockMovements.quantity),
+        asc(stockMovements.id),
+      );
     return { rows, total };
   },
 
