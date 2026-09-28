@@ -78,16 +78,19 @@ export const hsnImportRules = pgTable(
     bcdPercent: numeric('bcd_percent', { precision: 6, scale: 2 }), // effective rate: notified where one applies
 
     /*
-     * The social welfare surcharge, as a rate ON THE DUTY — 10% of BCD, not 10% of the board.
+     * The social welfare surcharge, as percentage POINTS OF ASSESSABLE VALUE — not a rate on
+     * the duty. 0.75 against a 7.5% BCD, 1.50 against 15%.
      *
-     * The comment here used to say the opposite: "percentage POINTS of assessable value, NOT a
-     * rate: 3.0 against a 30% BCD". The loaded data disagrees — every one of the 619 tariff
-     * lines carries 10.00, which is the statutory SWS rate on the duty and cannot be a point
-     * value against BCDs that range from 0% to 40%.
+     * It is usually 10% of the BCD, and it is tempting to treat it as exactly that. Do not:
+     * **49 of the 1,934 tariff lines do not follow the rule.** Some are exempt (SWS 0.00 against
+     * a 7.5%, 15% or 20% BCD), others sit at 13.33%, 20%, 26.67% or 30% of the duty. Three carry
+     * an SWS with a ZERO BCD, which a rate-on-duty cannot express at all.
      *
-     * It matters because the same field feeds `basicCustomsDutyPct` / `socialWelfareSurchargePct`
-     * on a quote line, where fabrication already computes SWS on the duty. Reading this as
-     * points of assessable value would have made the surcharge wrong by the size of the BCD.
+     * So the points value is the authoritative figure and the one to compute from:
+     *
+     *     sws amount = sws_percent% × assessable value
+     *
+     * NOT `10% × bcd amount`, which would be wrong on those 49 lines and undefined on 3 of them.
      */
     swsPercent: numeric('sws_percent', { precision: 6, scale: 2 }),
     // IGST on the import — the tax component sourcing's checkout currently snapshots as 0.
