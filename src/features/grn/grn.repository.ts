@@ -64,6 +64,8 @@ export type NewGrnLine = {
   receivedQty: number;
   // The maker's own lot, where the package shows both. See the column comment on `grn_lines`.
   manufacturerLotCode?: string | null;
+  // The date code printed on THIS package — two cartons of one part often carry two.
+  dateCode?: string | null;
   manufacturerVerified?: boolean;
   physicalConditionVerified?: boolean;
   lotInformationVerified?: boolean;
@@ -361,10 +363,17 @@ export const createGrnRepository = (db: DbClient) => ({
             lineNo: index + 1,
             lotNumber: line.lotNumber,
             manufacturerLotCode: line.manufacturerLotCode ?? null,
+            dateCode: line.dateCode ?? null,
             manufacturerVerified: line.manufacturerVerified ?? false,
             physicalConditionVerified: line.physicalConditionVerified ?? false,
             lotInformationVerified: line.lotInformationVerified ?? false,
-            packaging: line.packagingId ?? null,
+            /*
+             * `packagingId`, not `packaging`. The column was renamed when packaging became a
+             * master row, and this insert kept the old key — which Drizzle does not reject on the
+             * ARRAY form of `.values()`, so every carton created through this path silently
+             * stored a null form and every label printed "-" for Package Type.
+             */
+            packagingId: line.packagingId ?? null,
             receivedQty: line.receivedQty,
             acceptedQty: line.acceptedQty ?? null,
             rejectedQty: line.rejectedQty ?? null,
@@ -433,7 +442,16 @@ export const createGrnRepository = (db: DbClient) => ({
         packaging: sql<
           string | null
         >`(SELECT p.name FROM global_packagings p WHERE p.id = ${grnLines.packagingId})`,
-        dateCode: grnLines.dateCode,
+        /*
+         * The package's own date code, falling back to what the GATE read off the consignment.
+         *
+         * Per-package on purpose — two reels in one delivery legitimately carry different codes —
+         * but nothing at the bench captures it yet, so every row would otherwise be null and the
+         * receiving label would print a dash for a code the gate had already written down.
+         */
+        dateCode: sql<
+          string | null
+        >`coalesce(${grnLines.dateCode}, ${inwardLines.dateCode})`,
         receivedQty: grnLines.receivedQty,
         acceptedQty: grnLines.acceptedQty,
         rejectedQty: grnLines.rejectedQty,
@@ -501,6 +519,7 @@ export const createGrnRepository = (db: DbClient) => ({
     lineId: string,
     patch: {
       lotNumber?: string | null;
+      dateCode?: string | null;
       // The physical form, as a row in the platform's `packagings` master.
       packagingId?: string | null;
       receivedQty?: number;
@@ -616,6 +635,8 @@ export const createGrnRepository = (db: DbClient) => ({
           inwardLineId: values.inwardLineId,
           lineNo: next,
           lotNumber: values.lotNumber,
+          manufacturerLotCode: values.manufacturerLotCode ?? null,
+          dateCode: values.dateCode ?? null,
           packagingId: values.packagingId ?? null,
           receivedQty: values.receivedQty,
           shelfLifeApplicable: values.shelfLifeApplicable ?? false,

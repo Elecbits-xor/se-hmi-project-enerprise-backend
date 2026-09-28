@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { memberships, users } from '../../db/schema/index.js';
 import { ORG_FACES, type PortalType } from '../../shared/constants/constants.js';
@@ -9,6 +9,9 @@ import { ORG_FACES, type PortalType } from '../../shared/constants/constants.js'
  */
 export type UserRow = typeof users.$inferSelect;
 export type MembershipRow = typeof memberships.$inferSelect;
+
+/** A membership row plus the human's own name, which is what a document prints. */
+export type MembershipWithUserName = MembershipRow & { userName: string | null };
 
 export const createIdentityRepository = (db: DbClient) => ({
   /** Map a verified Cognito `sub` to our user row. */
@@ -31,10 +34,22 @@ export const createIdentityRepository = (db: DbClient) => ({
     userId: string,
     orgId: string,
     portalType: PortalType,
-  ): Promise<MembershipRow | undefined> => {
+  ): Promise<MembershipWithUserName | undefined> => {
     const rows = await db.orm
-      .select()
+      .select({
+        ...getTableColumns(memberships),
+        /*
+         * The human's own name, joined here rather than derived downstream.
+         *
+         * Documents that record WHO acted — an NCR's issuer, a CAPA's owner, a GRN's receiver —
+         * otherwise fall back to the email's local part, which prints a mail handle where a
+         * person's name belongs. This is one join on a query every authenticated request already
+         * runs, so resolving it here fixes that label for every feature at once.
+         */
+        userName: users.fullName,
+      })
       .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
       .where(
         and(
           eq(memberships.userId, userId),
@@ -63,10 +78,15 @@ export const createIdentityRepository = (db: DbClient) => ({
   findOrgMembership: async (
     userId: string,
     orgId: string,
-  ): Promise<MembershipRow | undefined> => {
+  ): Promise<MembershipWithUserName | undefined> => {
     const rows = await db.orm
-      .select()
+      .select({
+        ...getTableColumns(memberships),
+        // See `findMembership`: a document prints the human's name, not their email's prefix.
+        userName: users.fullName,
+      })
       .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
       .where(
         and(
           eq(memberships.userId, userId),
@@ -79,10 +99,17 @@ export const createIdentityRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  findPlatformMembership: async (userId: string): Promise<MembershipRow | undefined> => {
+  findPlatformMembership: async (
+    userId: string,
+  ): Promise<MembershipWithUserName | undefined> => {
     const rows = await db.orm
-      .select()
+      .select({
+        ...getTableColumns(memberships),
+        // See `findMembership`: a document prints the human's name, not their email's prefix.
+        userName: users.fullName,
+      })
       .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
       .where(and(eq(memberships.userId, userId), eq(memberships.portalType, 'platform')))
       .limit(1);
     return rows[0];

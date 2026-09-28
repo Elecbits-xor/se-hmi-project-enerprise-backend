@@ -17,8 +17,10 @@ const service = (req: Request) =>
 
 const context = (req: Request): { orgId: string; userName: string } => {
   if (!req.membership) throw createError(403, 'No organization membership');
+  // The person's own name — see the note in `ncr.controller.ts`. The email's local part is the
+  // last resort, for a user who has never set one.
   const userName =
-    req.auth?.email?.split('@')[0] || req.membership.role || 'Quality Engineer';
+    req.membership.userName?.trim() || req.auth?.email?.split('@')[0] || 'Unknown user';
   return { orgId: req.membership.orgId, userName };
 };
 

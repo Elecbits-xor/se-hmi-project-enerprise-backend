@@ -26,6 +26,11 @@ export interface MembershipContext {
   portalType: PortalType;
   role: RoleName;
   isOwner: boolean;
+  /*
+   * The caller's own name, for documents that record WHO acted. Null where the user has never
+   * set one — the only case where a caller may fall back to something derived from the email.
+   */
+  userName: string | null;
 }
 
 /**

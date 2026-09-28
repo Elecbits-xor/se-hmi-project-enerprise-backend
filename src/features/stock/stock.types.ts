@@ -3,6 +3,7 @@ import type {
   pendingPutawayListSchema,
   pendingPutawaySchema,
   putawayResultSchema,
+  stockMovementSchema,
   stockPositionListSchema,
   stockPositionSchema,
 } from './stock.schema.js';
@@ -71,6 +72,7 @@ export type PostStockResult = {
  */
 export type StockPosition = z.infer<typeof stockPositionSchema>;
 export type StockPositionList = z.infer<typeof stockPositionListSchema>;
+export type StockMovement = z.infer<typeof stockMovementSchema>;
 export type PendingPutaway = z.infer<typeof pendingPutawaySchema>;
 export type PendingPutawayList = z.infer<typeof pendingPutawayListSchema>;
 export type PutawayResult = z.infer<typeof putawayResultSchema>;

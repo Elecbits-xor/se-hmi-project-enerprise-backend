@@ -8,6 +8,9 @@
  */
 export { stockRoutes } from './stock.routes.js';
 export { registerStockDocs } from './stock.docs.js';
+// Vendor-only: what the projects shared with a vendor need, against its stock.
+export { stockDemandRoutes } from './stock.demand.routes.js';
+export { registerStockDemandDocs } from './stock.demand.docs.js';
 export { createStockRepository, type StockRepository } from './stock.repository.js';
 export { createStockService, type StockService } from './stock.service.js';
 export type {

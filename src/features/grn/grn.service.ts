@@ -123,6 +123,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
           inwardLineId: line.inwardLineId,
           lotNumber: line.lotNumber ?? null,
           manufacturerLotCode: line.manufacturerLotCode ?? null,
+          dateCode: line.dateCode ?? null,
           manufacturerVerified: line.manufacturerVerified,
           physicalConditionVerified: line.physicalConditionVerified,
           lotInformationVerified: line.lotInformationVerified,
@@ -292,6 +293,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
 
     const updated = await repo.updateLine(orgId, grnId, lineId, {
       ...(data.lotNumber === undefined ? {} : { lotNumber: data.lotNumber }),
+      ...(data.dateCode === undefined ? {} : { dateCode: data.dateCode }),
       ...(data.manufacturerLotCode === undefined
         ? {}
         : { manufacturerLotCode: data.manufacturerLotCode }),
@@ -342,6 +344,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       inwardLineId: data.inwardLineId,
       lotNumber: data.lotNumber ?? null,
       manufacturerLotCode: data.manufacturerLotCode ?? null,
+      dateCode: data.dateCode ?? null,
       manufacturerVerified: data.manufacturerVerified,
       physicalConditionVerified: data.physicalConditionVerified,
       lotInformationVerified: data.lotInformationVerified,

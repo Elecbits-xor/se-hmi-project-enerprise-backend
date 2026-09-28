@@ -19,6 +19,7 @@ export const toGrnLine = (row: GrnLineWithPart): GrnLine => ({
   materialCode: row.materialCode ?? null,
   lotNumber: row.lotNumber,
   manufacturerLotCode: row.manufacturerLotCode,
+  dateCode: row.dateCode ?? null,
   manufacturerVerified: row.manufacturerVerified,
   physicalConditionVerified: row.physicalConditionVerified,
   lotInformationVerified: row.lotInformationVerified,

@@ -1,6 +1,15 @@
 import createError from 'http-errors';
+import type { Logger } from 'pino';
+import type { DbClient } from '../../db/client.js';
 import type { NewNcrRow } from '../../db/schema/ncr.js';
-import { toEligibleIqcTaskDto, toNcrDto } from './ncr.dto.js';
+import type {
+  QualityState,
+  StockTransactionKind,
+} from '../../shared/constants/constants.js';
+import { createStockRepository } from '../stock/stock.repository.js';
+import { createStockService } from '../stock/stock.service.js';
+import { toEligibleIqcTaskDto, toNcrDto, toNcrMaterialOutcome } from './ncr.dto.js';
+import { createNcrRepository } from './ncr.repository.js';
 import type { IqcTaskForNcr, NcrRepository } from './ncr.repository.js';
 import type {
   ApproveDispositionInput,
@@ -12,6 +21,7 @@ import type {
   NcrResponse,
   NcrSummaryResponse,
   NcrSeverity,
+  NcrDisposition,
   UpdateNcrInput,
 } from './ncr.schema.js';
 
@@ -85,7 +95,50 @@ const hasFailures = (task: IqcTaskForNcr): boolean => {
  *   - Guarding mandatory disposition approval prior to closure
  *   - Ensuring immutability on closed NCR records
  */
-export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
+/**
+ * WHAT EACH DISPOSITION DOES TO THE MATERIAL.
+ *
+ * The rejected stock an inspection left behind sits in `rejected`, visible and countable,
+ * waiting for exactly this decision. Each disposition is one posting out of that state:
+ *
+ *   use_as_is         -> available   a concession; the goods are used despite the deviation
+ *   scrap             -> scrapped    terminal, kept for history and never issuable again
+ *   return_to_vendor  -> (gone)      they leave the building, so the posting is one negative leg
+ *   rework            -> on_hold     held while the defect is worked on, then re-inspected
+ *   sorting           -> available   only the quantity found good; the rest stays `rejected`
+ *
+ * The state a disposition lands in, or null where the material leaves us entirely.
+ */
+const DISPOSITION_OUTCOME: Record<
+  NcrDisposition,
+  {
+    reason: StockTransactionKind;
+    to: QualityState | null;
+    /*
+     * The bin the material MOVES to, where the decision puts it somewhere else physically.
+     * Scrap is the only one: condemned stock has to leave the hold rack, or it sits beside
+     * material still awaiting a decision and the two get picked from the same shelf. The rest
+     * change state where they stand — a concession does not move a box.
+     */
+    toBin?: 'scrap';
+  }
+> = {
+  use_as_is: { reason: 'use_as_is', to: 'available' },
+  scrap: { reason: 'scrap', to: 'scrapped', toBin: 'scrap' },
+  return_to_vendor: { reason: 'return_to_vendor', to: null },
+  rework: { reason: 'rework', to: 'on_hold' },
+  sorting: { reason: 'sorting', to: 'available' },
+};
+
+export const createNcrService = ({
+  repo,
+  db,
+  log,
+}: {
+  repo: NcrRepository;
+  db: DbClient;
+  log?: Logger;
+}) => {
   const getDefaultDueDate = (): string => {
     const d = new Date();
     d.setDate(d.getDate() + 14);
@@ -188,7 +241,10 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
     if (!row) {
       throw createError(404, 'NCR not found', { code: 'NCR_NOT_FOUND' });
     }
-    return toNcrDto(row);
+    // The single-NCR read carries the material outcome; the list does not, because a list of
+    // fifty would be fifty ledger reads for a column nobody renders there.
+    const posting = await repo.findDispositionPosting(orgId, id);
+    return toNcrDto({ ...row, materialOutcome: toNcrMaterialOutcome(posting) });
   };
 
   const listNcrs = async (
@@ -265,6 +321,9 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
     orgId: string,
     id: string,
     userName: string,
+    membershipId: string,
+    sortedGoodQty?: number,
+    scrapBinId?: string,
   ): Promise<NcrResponse> => {
     const existing = await repo.findNcrById(orgId, id);
     if (!existing) {
@@ -285,13 +344,196 @@ export const createNcrService = ({ repo }: { repo: NcrRepository }) => {
       );
     }
 
-    const updated = await repo.updateNcr(orgId, id, {
-      status: 'closed',
-      closedAt: new Date(),
-      closedByName: userName,
+    const disposition = existing.disposition as NcrDisposition;
+    const outcome = DISPOSITION_OUTCOME[disposition];
+    if (!outcome) {
+      throw createError(422, `Unknown disposition "${existing.disposition}"`, {
+        code: 'DISPOSITION_UNKNOWN',
+      });
+    }
+
+    /*
+     * THE MATERIAL MOVES HERE, NOT AT APPROVAL.
+     *
+     * Approving a disposition decides what SHOULD happen to the goods; closing says the physical
+     * work is done. Posting at approval would state in the ledger that material had been scrapped
+     * or shipped back while it was still sitting on the quality-hold rack, which is precisely the
+     * kind of claim a ledger exists to make impossible.
+     *
+     * The close and the posting share one transaction: an NCR that reads closed while its stock
+     * never moved is the same lie in the other direction.
+     */
+    const updated = await db.transaction(async (tx) => {
+      const txRepo = createNcrRepository(tx);
+      const stock = createStockService({ repo: createStockRepository(tx), db: tx });
+
+      /*
+       * Only what this very inspection rejected. An NCR has no quantity column of its own — the
+       * rejected positions ARE the quantity, which is why IQC leaves them visible instead of
+       * subtracting them away.
+       */
+      const rejected = existing.iqcTaskId
+        ? (
+            await stock.listPositions(orgId, {
+              iqcTaskId: existing.iqcTaskId,
+              qualityState: 'rejected',
+            })
+          ).positions.filter((position) => position.quantity > 0)
+        : [];
+
+      if (rejected.length > 0) {
+        const available = rejected.reduce((sum, position) => sum + position.quantity, 0);
+
+        /*
+         * Sorting is the one disposition whose outcome is two piles. The caller says how many
+         * were found good; the remainder keeps its `rejected` state and waits for its own
+         * disposition, which is the whole reason a sort was ordered.
+         */
+        if (disposition === 'sorting' && sortedGoodQty === undefined) {
+          throw createError(422, 'Say how many units the sort found good', {
+            code: 'SORTED_QTY_REQUIRED',
+          });
+        }
+        const moving = disposition === 'sorting' ? sortedGoodQty! : available;
+        if (moving > available) {
+          throw createError(
+            422,
+            `Only ${available} units are rejected against this NCR; cannot release ${moving}`,
+            { code: 'SORTED_QTY_TOO_HIGH' },
+          );
+        }
+
+        /*
+         * Resolved once for the whole posting: every leg of one transaction goes to the same
+         * place. `resolveSystemBin` refuses rather than inventing a bin, and that refusal must
+         * not block a disposition somebody has already carried out on the floor — a warehouse
+         * without the bin keeps the state change where the stock stands.
+         */
+        let destinationBin: string | null = null;
+        if (outcome.toBin) {
+          const choices = await stock.listBinsForPurpose(
+            orgId,
+            rejected[0].warehouseId,
+            outcome.toBin,
+          );
+          /*
+           * Only one bin needs no decision. Several DO — falling back to the system default
+           * there would file condemned stock in a place nobody nominated, which is the quiet
+           * assumption this refusal exists to prevent.
+           */
+          const chosen = scrapBinId
+            ? choices.find((bin) => bin.id === scrapBinId)
+            : choices.length === 1
+              ? choices[0]
+              : undefined;
+
+          if (scrapBinId && !chosen) {
+            throw createError(
+              422,
+              'That bin is not a scrap location in the warehouse holding this material',
+              { code: 'SCRAP_BIN_INVALID' },
+            );
+          }
+          /*
+           * ASK, DO NOT GUESS, WHEN THERE IS A CHOICE.
+           *
+           * A site with one scrap cage has nothing to decide. A site with a cage per line does,
+           * and picking the default for them would put condemned stock in a place nobody
+           * nominated — which is exactly the kind of quiet assumption a scrap record must not
+           * contain. The options travel with the refusal so the caller can offer them.
+           */
+          if (!chosen && choices.length > 1) {
+            throw createError(422, 'Choose which scrap location this material goes to', {
+              code: 'SCRAP_BIN_REQUIRED',
+              details: {
+                bins: choices.map((bin) => ({
+                  id: bin.id,
+                  binCode: bin.binCode,
+                  name: bin.name,
+                })),
+              },
+            });
+          }
+          // No scrap bin at all is a provisioning gap, and must not block a disposition that
+          // has already happened on the floor: the state change stands where the stock is.
+          destinationBin = chosen?.id ?? null;
+        }
+
+        if (moving > 0) {
+          /*
+           * Taken from the positions in order until the quantity is met, so a lot split across
+           * two bins is drawn down bin by bin rather than posted against whichever row happened
+           * to come back first.
+           */
+          const legs: Array<{
+            materialId: string;
+            binId: string;
+            lotId: string | null;
+            qualityState: QualityState;
+            quantity: number;
+          }> = [];
+          let remaining = moving;
+          for (const position of rejected) {
+            if (remaining <= 0) break;
+            const take = Math.min(position.quantity, remaining);
+            remaining -= take;
+            legs.push({
+              materialId: position.materialId,
+              binId: position.binId,
+              lotId: position.lotId,
+              qualityState: 'rejected',
+              quantity: -take,
+            });
+            if (outcome.to) {
+              legs.push({
+                materialId: position.materialId,
+                binId: destinationBin ?? position.binId,
+                lotId: position.lotId,
+                qualityState: outcome.to,
+                quantity: take,
+              });
+            }
+          }
+
+          await stock.postTransaction({
+            orgId,
+            reason: outcome.reason,
+            sourceKind: 'ncr',
+            sourceId: existing.id,
+            // Derived from the NCR, so a retried close finds the posting already made and adds
+            // nothing rather than moving the same goods twice.
+            idempotencyKey: `ncr-disposition:${existing.id}`,
+            membershipId,
+            // `use_as_is` requires one, and the approver's own words are the honest note: it is a
+            // concession on non-conforming goods and the ledger should carry why.
+            note:
+              existing.dispositionNotes ?? `NCR ${existing.ncrNumber}: ${disposition}`,
+            legs,
+          });
+
+          log?.info(
+            { orgId, ncrId: existing.id, disposition, quantity: moving },
+            'ncr disposition posted to stock',
+          );
+        }
+      }
+
+      const closed = await txRepo.updateNcr(orgId, id, {
+        status: 'closed',
+        closedAt: new Date(),
+        closedByName: userName,
+      });
+      // Read back inside the same transaction, so the response states what was actually written
+      // rather than what the caller asked for.
+      const posting = await txRepo.findDispositionPosting(orgId, id);
+      return { closed, outcome: toNcrMaterialOutcome(posting) };
     });
 
-    return toNcrDto({ ...updated!, iqcTaskNumber: existing.iqcTaskNumber });
+    return toNcrDto({
+      ...updated.closed!,
+      iqcTaskNumber: existing.iqcTaskNumber,
+      materialOutcome: updated.outcome,
+    });
   };
 
   return {

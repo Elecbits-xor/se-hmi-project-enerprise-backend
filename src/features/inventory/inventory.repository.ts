@@ -4,10 +4,12 @@ import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
   bins,
   components,
+  globalMslLevels,
   materialPackagings,
   materials,
   memberships,
   globalUoms,
+  stockMovements,
   stockPositions,
   users,
 } from '../../db/schema/index.js';
@@ -21,6 +23,11 @@ import { allocateTaggedOrgCode } from '../org-codes/org-code.repository.js';
 export type MaterialRow = typeof materials.$inferSelect;
 export type MaterialPackagingRow = typeof materialPackagings.$inferSelect;
 
+/** A form plus the master's own name for it, which is what a screen prints. */
+export type MaterialPackagingWithName = MaterialPackagingRow & {
+  packagingName: string | null;
+};
+
 /**
  * An item row with its creator's name resolved through membership -> user. Every read
  * that becomes a response carries it, because the API reports the creator as
@@ -30,6 +37,20 @@ export type MaterialPackagingRow = typeof materialPackagings.$inferSelect;
  */
 export type InventoryItemWithCreator = MaterialRow & {
   createdByName: string | null;
+};
+
+/**
+ * The detail read: the creator, plus the two masters the full record prints by name — the base
+ * unit (always present; the FK is NOT NULL) and the MSL level (optional, so its fields are null
+ * together when the item has none).
+ */
+export type InventoryItemDetailRow = InventoryItemWithCreator & {
+  baseUomCode: string;
+  baseUomName: string;
+  baseUomSymbol: string;
+  mslCode: string | null;
+  mslName: string | null;
+  mslFloorLife: string | null;
 };
 
 /**
@@ -87,7 +108,23 @@ export type NewInventoryItem = Omit<
 export type InventoryItemEdit = Partial<
   Pick<
     typeof materials.$inferInsert,
-    'manufacturer' | 'description' | 'name' | 'revision'
+    | 'manufacturer'
+    | 'description'
+    | 'name'
+    | 'revision'
+    | 'trackingMethod'
+    | 'shelfLifeApplicable'
+    | 'shelfLifeDays'
+    | 'minRemainingShelfLifeDays'
+    | 'mslLevelId'
+    | 'rohsStatus'
+    | 'hsnCode'
+    | 'minStorageTemperatureC'
+    | 'maxStorageTemperatureC'
+    | 'inspectionRequired'
+    | 'isEsdSensitive'
+    | 'isStockable'
+    | 'specs'
   >
 >;
 
@@ -206,17 +243,28 @@ export const createInventoryRepository = (db: DbClient) => ({
       return { item, packagings: created };
     }),
 
-  /** One part, scoped to its org (tenant isolation on read), with its creator's name. */
+  /**
+   * One part, scoped to its org (tenant isolation on read), with its creator's name and the unit
+   * and MSL level resolved to the words a screen prints.
+   */
   findById: async (
     orgId: string,
     id: string,
-  ): Promise<InventoryItemWithCreator | undefined> => {
+  ): Promise<InventoryItemDetailRow | undefined> => {
     const rows = await db.orm
       .select({
         ...getTableColumns(materials),
         createdByName: users.fullName,
+        baseUomCode: globalUoms.code,
+        baseUomName: globalUoms.name,
+        baseUomSymbol: globalUoms.symbol,
+        mslCode: globalMslLevels.code,
+        mslName: globalMslLevels.name,
+        mslFloorLife: globalMslLevels.floorLife,
       })
       .from(materials)
+      .innerJoin(globalUoms, eq(globalUoms.id, materials.baseUomId))
+      .leftJoin(globalMslLevels, eq(globalMslLevels.id, materials.mslLevelId))
       // Left: the membership may be gone (set null on delete), and the part outlives it.
       .leftJoin(memberships, eq(memberships.id, materials.createdByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
@@ -225,13 +273,49 @@ export const createInventoryRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** A part's packaging forms, oldest first. Scoped by org as well as item. */
+  /** An MSL level, for the existence check an edit needs before the FK would refuse it. */
+  findMslLevelById: async (id: string) => {
+    const rows = await db.orm
+      .select({ id: globalMslLevels.id, status: globalMslLevels.status })
+      .from(globalMslLevels)
+      .where(eq(globalMslLevels.id, id))
+      .limit(1);
+    return rows[0];
+  },
+
+  /**
+   * Whether the ledger has ever moved this item. A zeroed position still counts — the history
+   * is what a tracking-method change would contradict, not the current balance.
+   */
+  hasStockHistory: async (orgId: string, materialId: string): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: stockMovements.id })
+      .from(stockMovements)
+      .where(
+        and(eq(stockMovements.orgId, orgId), eq(stockMovements.materialId, materialId)),
+      )
+      .limit(1);
+    return rows.length > 0;
+  },
+
+  /**
+   * A part's packaging forms, oldest first. Scoped by org as well as item.
+   *
+   * The form's NAME is resolved here alongside its id: the client renders "Tape & Reel", and
+   * making it fetch the packaging master to turn a uuid into a word would be a second request
+   * for something this query already has in reach.
+   */
   findPackagings: async (
     orgId: string,
     itemId: string,
-  ): Promise<MaterialPackagingRow[]> =>
+  ): Promise<MaterialPackagingWithName[]> =>
     db.orm
-      .select()
+      .select({
+        ...getTableColumns(materialPackagings),
+        packagingName: sql<
+          string | null
+        >`(SELECT p.name FROM global_packagings p WHERE p.id = ${materialPackagings.packagingId})`,
+      })
       .from(materialPackagings)
       .where(
         and(
@@ -424,8 +508,8 @@ export const createInventoryRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** Update a part's descriptive fields. Returns undefined if the org owns no such part,
-   *  so the caller can 404 without a prior read. */
+  /** Update a part's descriptive and policy fields. Returns undefined if the org owns no such
+   *  part, so the caller can 404 without a prior read. */
   update: async (
     orgId: string,
     id: string,
@@ -444,11 +528,18 @@ export const createInventoryRepository = (db: DbClient) => ({
     orgId: string,
     itemId: string,
     values: NewPackaging,
-  ): Promise<MaterialPackagingRow> => {
+  ): Promise<MaterialPackagingWithName> => {
     const [packaging] = await db.orm
       .insert(materialPackagings)
       .values({ ...values, materialId: itemId, orgId })
-      .returning();
+      // The form's name comes back with the row, so the response a client renders straight into
+      // a list is the same shape as the one a re-read would give it.
+      .returning({
+        ...getTableColumns(materialPackagings),
+        packagingName: sql<
+          string | null
+        >`(SELECT p.name FROM global_packagings p WHERE p.id = ${materialPackagings.packagingId})`,
+      });
     return packaging;
   },
 
@@ -458,7 +549,7 @@ export const createInventoryRepository = (db: DbClient) => ({
     itemId: string,
     packagingId: string,
     values: Partial<NewPackaging>,
-  ): Promise<MaterialPackagingRow | undefined> => {
+  ): Promise<MaterialPackagingWithName | undefined> => {
     const [packaging] = await db.orm
       .update(materialPackagings)
       .set({ ...values, updatedAt: new Date() })
@@ -469,7 +560,12 @@ export const createInventoryRepository = (db: DbClient) => ({
           eq(materialPackagings.orgId, orgId),
         ),
       )
-      .returning();
+      .returning({
+        ...getTableColumns(materialPackagings),
+        packagingName: sql<
+          string | null
+        >`(SELECT p.name FROM global_packagings p WHERE p.id = ${materialPackagings.packagingId})`,
+      });
     return packaging;
   },
 

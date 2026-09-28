@@ -1,5 +1,5 @@
-import type { LotKind } from '../../shared/constants/constants.js';
-import type { PendingPutaway, StockPosition } from './stock.types.js';
+import type { BinPurpose, LotKind } from '../../shared/constants/constants.js';
+import type { PendingPutaway, StockMovement, StockPosition } from './stock.types.js';
 
 /**
  * Row -> response mappers for stock. Pure: no awaits, no repository, no logger.
@@ -73,4 +73,32 @@ export const toPendingPutaway = (row: PendingRow): PendingPutaway => ({
   ownerProjectId: row.ownerProjectId,
   quantity: row.quantity,
   firstReceivedAt: row.firstReceivedAt?.toISOString() ?? null,
+});
+
+type MovementRow = {
+  id: string;
+  transactionId: string;
+  transactionNo: string | null;
+  kind: string;
+  binCode: string;
+  binPurpose: BinPurpose | null;
+  lotCode: string | null;
+  qualityState: StockMovement['qualityState'];
+  quantity: number;
+  balanceAfter: number;
+  createdAt: Date;
+};
+
+export const toStockMovement = (row: MovementRow): StockMovement => ({
+  id: row.id,
+  transactionId: row.transactionId,
+  transactionNo: row.transactionNo,
+  kind: row.kind,
+  binCode: row.binCode,
+  binPurpose: row.binPurpose,
+  lotCode: row.lotCode,
+  qualityState: row.qualityState,
+  quantity: row.quantity,
+  balanceAfter: row.balanceAfter,
+  createdAt: row.createdAt.toISOString(),
 });

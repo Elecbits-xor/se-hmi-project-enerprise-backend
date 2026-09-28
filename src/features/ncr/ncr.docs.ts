@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from '../../shared/zod.js';
 import {
   approveDispositionSchema,
+  closeNcrSchema,
   createNcrSchema,
   eligibleIqcTaskListResponseSchema,
   listEligibleIqcTasksQuerySchema,
@@ -167,12 +168,25 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
     path: '/customer/orgs/{orgId}/ncrs/{id}/close',
     tags: ['Quality - Non-Conformance Reports (NCR)'],
     summary: 'Close NCR after disposition execution',
+    description:
+      'Closing is when the material actually moves: the approved disposition is posted to the ' +
+      'stock ledger out of `rejected` in the same transaction that closes the report. A ' +
+      '`sorting` disposition requires `sortedGoodQty` — the units the sort found good are ' +
+      'released and the remainder stays rejected, awaiting its own disposition. The response ' +
+      'carries `materialOutcome`, read back from the ledger.',
     security: [{ bearerAuth: [] }],
-    request: { params: itemParam },
+    request: {
+      params: itemParam,
+      body: { content: { 'application/json': { schema: closeNcrSchema } } },
+    },
     responses: {
       200: {
-        description: 'Closed NCR',
+        description: 'Closed NCR, with what its disposition did to the material',
         content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+      422: {
+        description:
+          'No disposition approved yet, or a sorting close without a valid `sortedGoodQty`',
       },
     },
   });

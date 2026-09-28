@@ -121,21 +121,30 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
       method: 'patch',
       path: `${base}/items/{id}`,
       tags,
-      summary: "Edit a part's descriptive fields",
+      summary: "Edit a part's details, storage policy and specs",
       description:
-        'Manufacturer, description and location only. Neither identifier is editable: ' +
-        "the internal part number is server-allocated from the org's gap-free counter, " +
-        'and the MPN is the key the catalog link and the automatic-receipt match both ' +
-        'resolve from — changing it would repoint an existing stock history at a ' +
-        'different physical part. Sending either is a 400.',
+        'Descriptive fields, shelf life, MSL level, RoHS, HSN, storage temperature range, the ' +
+        'inspection / ESD / stockable flags, and `specs` as a merge patch (a key sets it, ' +
+        '`null` removes it, an absent key is kept; the result is validated against the item ' +
+        "type's shape). Cross-field rules are checked against the stored row merged with the " +
+        'patch; turning shelf life off clears its duration and receipt minimum. ' +
+        'Not editable: the internal part number (server-allocated), the MPN (the key the ' +
+        'catalog link and receipt matching resolve from — it may be sent only unchanged), and ' +
+        'the base unit (every stored quantity is denominated in it). `trackingMethod` may ' +
+        'change only while the item has no stock history.',
       security: [{ bearerAuth: [] }],
       request: { params: itemParam, body: jsonBody(updateInventoryItemSchema) },
       responses: {
         200: jsonResponse('The updated item', inventoryItemSchema),
         400: errorResponse(
-          'Validation error, invalid id, an empty body, or an attempt to edit mpn / materialCode',
+          'Validation error, invalid id, an empty body, or specs that do not fit the item type',
         ),
-        404: errorResponse('Inventory item not found'),
+        404: errorResponse('Inventory item or MSL level not found'),
+        409: errorResponse('Tracking method change on an item with stock history'),
+        422: errorResponse(
+          'Incoherent policy (shelf life, receipt minimum, temperature range), an inactive MSL ' +
+            'level, or a changed MPN',
+        ),
         ...commonErrors,
       },
     });

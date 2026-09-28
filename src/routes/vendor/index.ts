@@ -10,7 +10,7 @@ import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { stockRoutes } from '../../features/stock/index.js';
+import { stockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -155,6 +155,10 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // company's stock either way, so this is shared data like billing below, not a face-specific
 // table. `inventory_items` carries no portal_type precisely because none is wanted here.
 orgScoped.use('/inventory', inventoryRoutes);
+// What the projects shared with this vendor need, held against its stock. Vendor-only (it is
+// scoped by the RFQ share, which only this side has), so it is a router of its own under /stock
+// rather than paths on the shared one — and mounted BEFORE it, so the more specific prefix wins.
+orgScoped.use('/stock/demand', stockDemandRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.

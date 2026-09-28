@@ -4,9 +4,21 @@ import { grnLines, grns } from '../../db/schema/grn.js';
 import { inwardLines, inwards } from '../../db/schema/inward.js';
 import { iqcNumberSequences, iqcTasks } from '../../db/schema/iqc.js';
 import { ncrs, type NcrRow, type NewNcrRow } from '../../db/schema/ncr.js';
+import type { QualityState } from '../../shared/constants/constants.js';
 import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
 
 export type NcrRowWithIqc = NcrRow & { iqcTaskNumber?: string | null };
+
+/** One leg of the posting a disposition made, joined to the names a screen prints. */
+export type DispositionPostingRow = {
+  transactionNo: string | null;
+  reason: string;
+  postedAt: Date;
+  binCode: string;
+  lotCode: string | null;
+  qualityState: QualityState;
+  quantity: number;
+};
 
 /*
  * The inspection, flattened across the chain that gives it an identity: task -> GRN line -> GRN
@@ -301,6 +313,37 @@ export const createNcrRepository = (db: DbClient) => {
 
       return { all, open, dispositionApproved, closed, major, minor };
     },
+
+    /**
+     * What the disposition actually did to the material, read back from the ledger.
+     *
+     * The NCR page states the outcome from the POSTING rather than from the disposition column,
+     * so the screen cannot claim material was scrapped when the transaction that would have
+     * scrapped it was never written. One row per leg, oldest first, as the ledger recorded them.
+     */
+    findDispositionPosting: async (
+      orgId: string,
+      ncrId: string,
+    ): Promise<DispositionPostingRow[]> =>
+      db.query<DispositionPostingRow>(
+        `SELECT t.transaction_no      AS "transactionNo",
+                -- kind is the enum the posting was made under; the reason COLUMN is free text.
+                t.kind::text          AS "reason",
+                t.posted_at           AS "postedAt",
+                b.bin_code            AS "binCode",
+                l.lot_code            AS "lotCode",
+                m.quality_state::text AS "qualityState",
+                m.quantity::int       AS "quantity"
+           FROM stock_movements m
+           JOIN stock_transactions t ON t.id = m.transaction_id AND t.org_id = m.org_id
+           JOIN bins b ON b.id = m.bin_id
+           LEFT JOIN lots l ON l.id = m.lot_id
+          WHERE m.org_id = $1
+            AND t.source_type = 'ncr'::stock_source_kind
+            AND t.source_id = $2
+          ORDER BY m.created_at ASC, m.id ASC`,
+        [orgId, ncrId],
+      ),
 
     updateNcr: async (
       orgId: string,

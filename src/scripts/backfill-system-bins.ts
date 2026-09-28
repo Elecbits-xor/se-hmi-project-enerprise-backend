@@ -10,7 +10,10 @@
  * run inserts nothing. Dry by default — pass `--apply` to write.
  */
 import { createDbClient } from '../db/client.js';
-import { createSystemBins } from '../features/facilities/facilities.repository.js';
+import {
+  createSystemBins,
+  SYSTEM_BINS,
+} from '../features/facilities/facilities.repository.js';
 import { logger } from '../config/logger.js';
 
 const apply = process.argv.includes('--apply');
@@ -31,7 +34,12 @@ const run = async (): Promise<void> => {
         ORDER BY w.warehouse_code`,
     );
 
-    const missing = warehouses.filter((w) => Number(w.existing) === 0);
+    /*
+     * A warehouse is short whenever it holds FEWER system bins than the list defines, not only
+     * when it holds none. Testing for zero meant a purpose added later never reached any
+     * warehouse that already existed — which is how a new system bin silently never appears.
+     */
+    const missing = warehouses.filter((w) => Number(w.existing) < SYSTEM_BINS.length);
     logger.info(
       { warehouses: warehouses.length, missing: missing.length, apply },
       'system bin backfill',

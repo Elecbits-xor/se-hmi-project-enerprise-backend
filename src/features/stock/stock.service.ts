@@ -1,10 +1,14 @@
 import createError from 'http-errors';
-import type { StockRepository } from './stock.repository.js';
+import {
+  createStockRepository,
+  isInsufficientStockError,
+  type StockRepository,
+} from './stock.repository.js';
 import type { ListPendingPutawayQuery, ListPositionsQuery } from './stock.schema.js';
 import type { PostStockInput, PostStockResult, StockLeg } from './stock.types.js';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
-import { toPendingPutaway, toStockPosition } from './stock.dto.js';
+import { toPendingPutaway, toStockMovement, toStockPosition } from './stock.dto.js';
 import type {
   PendingPutawayList,
   PutawayResult,
@@ -50,7 +54,15 @@ const BALANCED_REASONS = new Set<StockTransactionKind>([
   'iqc_reject',
   'use_as_is',
   'scrap',
+  // NCR dispositions that keep the material: it changes quality state, it does not leave.
+  'rework',
+  'sorting',
 ]);
+/*
+ * `return_to_vendor` is DELIBERATELY not balanced. The goods physically leave the building, so
+ * the posting is a single negative leg — requiring it to net to zero would force an invented
+ * destination position for material we no longer hold.
+ */
 
 /** Adjustments carry no document, so the note is the only evidence they will ever have. */
 const NOTE_REQUIRED_REASONS = new Set<StockTransactionKind>([
@@ -306,21 +318,37 @@ export const createStockService = (deps: {
       const bin = binByLeg.get(leg)!;
       // The upsert takes the row lock and returns the new balance in one statement, so there is
       // no window between reading a balance and writing it.
-      const position = await repo.upsertPosition({
-        orgId,
-        materialId: leg.materialId,
-        binId: leg.binId,
-        warehouseId: bin.warehouseId,
-        lotId: leg.lotId ?? null,
-        materialPackagingId: leg.materialPackagingId ?? null,
-        containerId: leg.containerId ?? null,
-        qualityState: leg.qualityState,
-        delta: leg.quantity,
-        at,
-      });
+      const position = await repo
+        .upsertPosition({
+          orgId,
+          materialId: leg.materialId,
+          binId: leg.binId,
+          warehouseId: bin.warehouseId,
+          lotId: leg.lotId ?? null,
+          materialPackagingId: leg.materialPackagingId ?? null,
+          containerId: leg.containerId ?? null,
+          qualityState: leg.qualityState,
+          delta: leg.quantity,
+          at,
+        })
+        .catch((err: unknown) => {
+          /*
+           * The pile is short. The column CHECK fires inside the upsert, before the balance
+           * test below can run, so this is where a withdrawal from an empty or missing pile
+           * lands — and without it the caller got a bare 500. The pile is the whole grain, so
+           * the message names it: stock held on a reel is not in the "no form" pile.
+           */
+          if (!isInsufficientStockError(err)) throw err;
+          throw createError(
+            409,
+            `Bin ${bin.binCode} does not hold ${-leg.quantity} of this item in that lot, ` +
+              'packaging form and quality state.',
+            { code: 'STOCK_INSUFFICIENT' },
+          );
+        });
       const balanceAfter = position.quantity;
 
-      // The CHECK on the column is the backstop; this is the message a person can act on.
+      // A second line of defence, for a store without the column CHECK.
       if (balanceAfter < 0) {
         throw createError(
           409,
@@ -571,18 +599,7 @@ export const createStockService = (deps: {
       offset: query.offset,
     });
     return {
-      movements: rows.map((row) => ({
-        id: row.id,
-        transactionId: row.transactionId,
-        transactionNo: row.transactionNo,
-        kind: row.kind,
-        binCode: row.binCode,
-        lotCode: row.lotCode,
-        qualityState: row.qualityState,
-        quantity: row.quantity,
-        balanceAfter: row.balanceAfter,
-        createdAt: row.createdAt.toISOString(),
-      })),
+      movements: rows.map(toStockMovement),
       pagination: { total, limit: query.limit, offset: query.offset },
     };
   };
@@ -619,7 +636,16 @@ export const createStockService = (deps: {
   ): Promise<PutawayResult> => {
     const lotId = input.lotId ?? null;
 
-    const result = await db.transaction(async () => {
+    /*
+     * The posting runs on the TRANSACTION's client, through a service built on it. The callback
+     * used to ignore `tx` and call the outer `postTransaction`, whose repository is bound to the
+     * request's plain pool client — so every leg committed on its own. A put-away whose second
+     * leg failed (an empty source pile trips the non-negative CHECK) had already credited the
+     * destination, leaving a position with no movement behind it: the one state this ledger
+     * exists to prevent.
+     */
+    const result = await db.transaction(async (tx) => {
+      const inTx = createStockService({ repo: createStockRepository(tx), db: tx, log });
       const legs = input.placements.flatMap((p) => [
         {
           materialId: input.materialId,
@@ -637,7 +663,7 @@ export const createStockService = (deps: {
         },
       ]);
 
-      return postTransaction({
+      return inTx.postTransaction({
         orgId,
         reason: 'putaway',
         // No source document: a put-away is an operator's decision about where material lives,
@@ -675,6 +701,7 @@ export const createStockService = (deps: {
     putaway,
     resolveLot,
     resolveSystemBin,
+    listBinsForPurpose: repo.listBinsForPurpose,
     onHandForItem: repo.sumOnHand,
     onHandForItems: repo.sumOnHandForItems,
     listPositionsForItem: repo.listPositionsForItem,

@@ -1,6 +1,8 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
+import { CHECK_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
+  aisles,
   bins,
   grnLines,
   grns,
@@ -11,9 +13,26 @@ import {
   stockPositions,
   stockTransactions,
   globalUoms,
+  racks,
+  shelves,
   zones,
 } from '../../db/schema/index.js';
 import type { LotKind, QualityState } from '../../shared/constants/constants.js';
+
+/**
+ * Whether a write was refused because it would take a pile below zero.
+ *
+ * The position upsert applies the delta and the column CHECK fires in the same statement, so
+ * this — not the service's own balance test after it — is what a withdrawal from an empty or
+ * missing pile actually hits. Recognising it here keeps constraint names in the repository.
+ */
+export const isInsufficientStockError = (err: unknown): boolean => {
+  const pgError = pgErrorOf(err);
+  return (
+    pgError?.code === CHECK_VIOLATION &&
+    pgError.constraint === 'stock_positions_quantity_chk'
+  );
+};
 
 /**
  * Stock data access — the only place the stock tables are touched.
@@ -96,6 +115,12 @@ export const createStockRepository = (db: DbClient) => ({
    * hang off any level of the grid — a marked floor square belongs to a zone directly, a slot
    * on a shelf reaches one through its rack — and a bin with no zone simply has no conditions
    * to check against.
+   *
+   * THE ZONE IS RESOLVED UP THE CHAIN, not read off the bin. A location stores only its direct
+   * parent (the storage schema allows at most one), so a slot on a shelf has a NULL `zone_id`
+   * of its own. Reading `bins.zone_id` alone made every such bin look zoneless, and "no zone"
+   * is treated as "unknown, therefore allowed" — which quietly switched the ESD and temperature
+   * checks off for nearly every real bin. Each level's own parent wins over the one above it.
    */
   findBinContext: async (
     orgId: string,
@@ -114,7 +139,22 @@ export const createStockRepository = (db: DbClient) => ({
         zoneMaxRelativeHumidityPercent: zones.maxRelativeHumidityPercent,
       })
       .from(bins)
-      .leftJoin(zones, eq(zones.id, bins.zoneId))
+      .leftJoin(shelves, eq(shelves.id, bins.shelfId))
+      .leftJoin(racks, eq(racks.id, sql`coalesce(${bins.rackId}, ${shelves.rackId})`))
+      .leftJoin(
+        aisles,
+        eq(
+          aisles.id,
+          sql`coalesce(${bins.aisleId}, ${shelves.aisleId}, ${racks.aisleId})`,
+        ),
+      )
+      .leftJoin(
+        zones,
+        eq(
+          zones.id,
+          sql`coalesce(${bins.zoneId}, ${shelves.zoneId}, ${racks.zoneId}, ${aisles.zoneId})`,
+        ),
+      )
       .where(and(eq(bins.orgId, orgId), eq(bins.id, binId)))
       .limit(1);
     return rows[0];
@@ -386,6 +426,23 @@ export const createStockRepository = (db: DbClient) => ({
    * stockroom with no shelving can still accept a delivery on day one — `stock_positions.bin_id`
    * is NOT NULL, so "somewhere in the building" is not a place a quantity can be.
    */
+  /**
+   * Every ACTIVE bin in a warehouse marked for a purpose, the system's own first.
+   *
+   * `findSystemBin` answers "where does this go by default"; this answers "what are the
+   * choices". A site with one scrap cage wants the first; a site with a cage per line has to be
+   * asked, and cannot be unless the options can be listed.
+   */
+  listBinsForPurpose: async (orgId: string, warehouseId: string, purpose: string) =>
+    db.query<{ id: string; binCode: string; name: string; isSystemDefault: boolean }>(
+      `SELECT id, bin_code AS "binCode", name, is_system_default AS "isSystemDefault"
+         FROM bins
+        WHERE org_id = $1 AND warehouse_id = $2 AND purpose = $3::bin_purpose
+          AND status = 'active'
+        ORDER BY is_system_default DESC, bin_code`,
+      [orgId, warehouseId, purpose],
+    ),
+
   findSystemBin: async (orgId: string, warehouseId: string, purpose: string) => {
     const rows = await db.query<{ id: string }>(
       `SELECT id FROM bins
@@ -535,6 +592,7 @@ export const createStockRepository = (db: DbClient) => ({
           transactionNo: stockTransactions.transactionNo,
           kind: stockTransactions.kind,
           binCode: bins.binCode,
+          binPurpose: bins.purpose,
           lotCode: lots.lotCode,
           qualityState: stockMovements.qualityState,
           quantity: stockMovements.quantity,
@@ -549,7 +607,30 @@ export const createStockRepository = (db: DbClient) => ({
         .innerJoin(bins, eq(bins.id, stockMovements.binId))
         .leftJoin(lots, eq(lots.id, stockMovements.lotId))
         .where(scope)
-        .orderBy(desc(stockMovements.createdAt), desc(stockMovements.id))
+        /*
+         * NEWEST TRANSACTION FIRST, AND ITS LEGS TOGETHER.
+         *
+         * Every leg of one posting shares a `created_at` to the microsecond, so ordering by that
+         * and then by a random uuid interleaved the legs of transactions posted in the same
+         * instant — a move's "out of" row could appear three rows below an unrelated posting's,
+         * and the reader had to match transaction numbers by eye to see what had happened.
+         *
+         * Grouping by the transaction fixes that, and ordering legs by quantity within it puts
+         * the negative before the positive, so a move reads out-of then into.
+         */
+        .orderBy(
+          desc(stockTransactions.postedAt),
+          /*
+           * The transaction NUMBER, not its uuid. Several postings routinely share a `posted_at`
+           * to the microsecond, and a uuid tiebreak ordered them at random - so a history read
+           * top to bottom jumped back and forth between postings made seconds apart. The number
+           * is allocated in order, so sorting on it is chronological.
+           */
+          desc(stockTransactions.transactionNo),
+          // Within one posting: out of a position before into one, so a move reads from -> to.
+          asc(stockMovements.quantity),
+          asc(stockMovements.id),
+        )
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
@@ -713,6 +794,67 @@ export const createStockRepository = (db: DbClient) => ({
       );
     return rows.length;
   },
+
+  /**
+   * What each item holds, split by whether it can SHIP. The one read that answers "how much of
+   * this could leave the building today", for demand and shortage.
+   *
+   *   usable      quality-cleared, in date, unblocked, less what is already reserved
+   *   reserved    that same stock's promised part
+   *   quarantine  received, waiting on IQC
+   *   onHold      on hold or rejected, plus cleared stock in a blocked lot
+   *   expired     cleared stock whose lot has expired
+   *
+   * Only the org's OWN material: free-issue lots belong to a customer and are held, not owned.
+   * A lot is expired when the sweep marked it so OR its date has passed and the sweep has not run
+   * yet. The lot join is LEFT: an untracked item has no lot and nothing expires.
+   */
+  sumShippableByMaterial: async (
+    orgId: string,
+    materialIds: string[],
+  ): Promise<ShippableStockRow[]> => {
+    if (materialIds.length === 0) return [];
+    const expired = `(lot.status::text = 'expired'
+                      OR (lot.expiry_date IS NOT NULL AND lot.expiry_date < current_date))`;
+    const blocked = `(lot.status::text = 'blocked')`;
+    return db.query<ShippableStockRow>(
+      `SELECT sp.material_id AS "materialId",
+              coalesce(sum(sp.quantity - sp.reserved_quantity) FILTER (
+                WHERE sp.quality_state = 'available' AND NOT ${expired} AND NOT ${blocked}
+              ), 0)::int AS "usable",
+              coalesce(sum(sp.reserved_quantity) FILTER (
+                WHERE sp.quality_state = 'available' AND NOT ${expired} AND NOT ${blocked}
+              ), 0)::int AS "reserved",
+              coalesce(sum(sp.quantity) FILTER (
+                WHERE sp.quality_state = 'quarantine'
+              ), 0)::int AS "quarantine",
+              coalesce(sum(sp.quantity) FILTER (
+                WHERE sp.quality_state IN ('on_hold', 'rejected')
+                   OR (sp.quality_state = 'available' AND ${blocked} AND NOT ${expired})
+              ), 0)::int AS "onHold",
+              coalesce(sum(sp.quantity) FILTER (
+                WHERE sp.quality_state = 'available' AND ${expired}
+              ), 0)::int AS "expired"
+         FROM stock_positions sp
+         LEFT JOIN lots lot ON lot.id = sp.lot_id
+        WHERE sp.org_id = $1
+          AND sp.material_id = ANY($2::uuid[])
+          AND sp.quantity > 0
+          AND coalesce(lot.kind::text, 'purchase') <> 'free_issue'
+        GROUP BY sp.material_id`,
+      [orgId, materialIds],
+    );
+  },
 });
+
+/** One item's stock by whether it can ship. See `sumShippableByMaterial`. */
+export type ShippableStockRow = {
+  materialId: string;
+  usable: number;
+  reserved: number;
+  quarantine: number;
+  onHold: number;
+  expired: number;
+};
 
 export type StockRepository = ReturnType<typeof createStockRepository>;

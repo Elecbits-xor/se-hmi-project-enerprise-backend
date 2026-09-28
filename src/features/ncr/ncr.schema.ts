@@ -1,3 +1,4 @@
+import { QUALITY_STATES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 export const NCR_SEVERITIES = ['major', 'minor'] as const;
@@ -58,6 +59,28 @@ export const approveDispositionSchema = z.object({
 });
 export type ApproveDispositionInput = z.infer<typeof approveDispositionSchema>;
 
+/**
+ * Closing says the physical work is done, and that is when the material actually moves.
+ *
+ * `sortedGoodQty` is required for a `sorting` disposition and meaningless for the others: a sort
+ * ends in TWO piles, and the quantity found good is the only part of that outcome nobody can
+ * derive. The rest stays `rejected` and waits for its own disposition.
+ */
+export const closeNcrSchema = z
+  .object({
+    sortedGoodQty: z.number().int().nonnegative().optional(),
+    /*
+     * Which scrap location the condemned material goes to.
+     *
+     * Required only where the warehouse has more than one, which the close refuses until it is
+     * named (`SCRAP_BIN_REQUIRED`, carrying the options). One cage needs no decision, and no
+     * cage at all leaves the stock where it stands rather than blocking the disposition.
+     */
+    scrapBinId: z.string().uuid().optional(),
+  })
+  .strict();
+export type CloseNcrInput = z.infer<typeof closeNcrSchema>;
+
 export const listNcrsQuerySchema = z.object({
   status: z.enum(NCR_STATUSES).optional(),
   severity: z.enum(NCR_SEVERITIES).optional(),
@@ -71,6 +94,36 @@ export const listNcrsQuerySchema = z.object({
 export type ListNcrsQuery = z.infer<typeof listNcrsQuerySchema>;
 
 // --- Response Schemas -------------------------------------------------------
+
+/**
+ * WHAT THE DISPOSITION DID TO THE MATERIAL, read back from the stock ledger.
+ *
+ * Present only once the NCR is closed, because that is when the goods move. Stated from the
+ * posting rather than from the disposition column so the page cannot claim material was scrapped
+ * when the transaction that would have scrapped it was never written.
+ *
+ * `movements` is one row per leg exactly as the ledger recorded them: a negative out of
+ * `rejected` and, for every disposition except a return to the vendor, a positive into whatever
+ * state the decision lands in.
+ */
+export const ncrMaterialOutcomeSchema = z
+  .object({
+    transactionNo: z.string().nullable(),
+    reason: z.string(),
+    postedAt: z.string(),
+    /** Units that left `rejected`. The sum of the negative legs, as a positive number. */
+    quantity: z.number().int(),
+    movements: z.array(
+      z.object({
+        binCode: z.string(),
+        lotCode: z.string().nullable(),
+        qualityState: z.enum(QUALITY_STATES),
+        quantity: z.number().int(),
+      }),
+    ),
+  })
+  .openapi('NcrMaterialOutcome');
+export type NcrMaterialOutcome = z.infer<typeof ncrMaterialOutcomeSchema>;
 
 export const ncrResponseSchema = z
   .object({
@@ -96,6 +149,8 @@ export const ncrResponseSchema = z
     closedByName: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
+    /** Null until the NCR is closed, and null on a list row, which does not read the ledger. */
+    materialOutcome: ncrMaterialOutcomeSchema.nullable().optional(),
   })
   .openapi('NcrResponse');
 export type NcrResponse = z.infer<typeof ncrResponseSchema>;
