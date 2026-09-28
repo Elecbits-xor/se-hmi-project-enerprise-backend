@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
+import { CHECK_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
+  aisles,
   bins,
   grnLines,
   grns,
@@ -11,9 +13,26 @@ import {
   stockPositions,
   stockTransactions,
   globalUoms,
+  racks,
+  shelves,
   zones,
 } from '../../db/schema/index.js';
 import type { LotKind, QualityState } from '../../shared/constants/constants.js';
+
+/**
+ * Whether a write was refused because it would take a pile below zero.
+ *
+ * The position upsert applies the delta and the column CHECK fires in the same statement, so
+ * this — not the service's own balance test after it — is what a withdrawal from an empty or
+ * missing pile actually hits. Recognising it here keeps constraint names in the repository.
+ */
+export const isInsufficientStockError = (err: unknown): boolean => {
+  const pgError = pgErrorOf(err);
+  return (
+    pgError?.code === CHECK_VIOLATION &&
+    pgError.constraint === 'stock_positions_quantity_chk'
+  );
+};
 
 /**
  * Stock data access — the only place the stock tables are touched.
@@ -96,6 +115,12 @@ export const createStockRepository = (db: DbClient) => ({
    * hang off any level of the grid — a marked floor square belongs to a zone directly, a slot
    * on a shelf reaches one through its rack — and a bin with no zone simply has no conditions
    * to check against.
+   *
+   * THE ZONE IS RESOLVED UP THE CHAIN, not read off the bin. A location stores only its direct
+   * parent (the storage schema allows at most one), so a slot on a shelf has a NULL `zone_id`
+   * of its own. Reading `bins.zone_id` alone made every such bin look zoneless, and "no zone"
+   * is treated as "unknown, therefore allowed" — which quietly switched the ESD and temperature
+   * checks off for nearly every real bin. Each level's own parent wins over the one above it.
    */
   findBinContext: async (
     orgId: string,
@@ -114,7 +139,22 @@ export const createStockRepository = (db: DbClient) => ({
         zoneMaxRelativeHumidityPercent: zones.maxRelativeHumidityPercent,
       })
       .from(bins)
-      .leftJoin(zones, eq(zones.id, bins.zoneId))
+      .leftJoin(shelves, eq(shelves.id, bins.shelfId))
+      .leftJoin(racks, eq(racks.id, sql`coalesce(${bins.rackId}, ${shelves.rackId})`))
+      .leftJoin(
+        aisles,
+        eq(
+          aisles.id,
+          sql`coalesce(${bins.aisleId}, ${shelves.aisleId}, ${racks.aisleId})`,
+        ),
+      )
+      .leftJoin(
+        zones,
+        eq(
+          zones.id,
+          sql`coalesce(${bins.zoneId}, ${shelves.zoneId}, ${racks.zoneId}, ${aisles.zoneId})`,
+        ),
+      )
       .where(and(eq(bins.orgId, orgId), eq(bins.id, binId)))
       .limit(1);
     return rows[0];
