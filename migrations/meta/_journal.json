@@ -1006,8 +1006,22 @@
     {
       "idx": 142,
       "version": "7",
-      "when": 1790404352494,
-      "tag": "0142_add-ncr-disposition-stock-kinds",
+      "when": 1790572816925,
+      "tag": "0142_boxbuild-per-line-mcma-and-total-naming",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1790574654965,
+      "tag": "0143_rebuild-legacy-boxbuild-cost-breakdown",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1790574714965,
+      "tag": "0144_rebuild-legacy-assembly-cost-breakdown",
       "breakpoints": true
     }
   ]

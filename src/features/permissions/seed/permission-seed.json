@@ -1161,6 +1161,14 @@
       "description": "Change the published capability profile."
     },
     {
+      "id": "perm_vendor_vendor_overview_view",
+      "key": "vendor-overview:view",
+      "resource": "vendor-overview",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View the vendor home page: counters, recent activity and this month's performance."
+    },
+    {
       "id": "perm_vendor_organization_view",
       "key": "organization:view",
       "resource": "organization",
@@ -1983,6 +1991,102 @@
       "action": "adjust",
       "portalType": "vendor",
       "description": "Change a stock quantity outside the receiving flow. Privileged: an adjustment has no vendor, invoice or inspection behind it."
+    },
+    {
+      "id": "perm_customer_container_create",
+      "key": "container:create",
+      "resource": "container",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create containers."
+    },
+    {
+      "id": "perm_vendor_container_create",
+      "key": "container:create",
+      "resource": "container",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create containers."
+    },
+    {
+      "id": "perm_customer_container_view",
+      "key": "container:view",
+      "resource": "container",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View containers."
+    },
+    {
+      "id": "perm_vendor_container_view",
+      "key": "container:view",
+      "resource": "container",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View containers."
+    },
+    {
+      "id": "perm_customer_container_update",
+      "key": "container:update",
+      "resource": "container",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit containers."
+    },
+    {
+      "id": "perm_vendor_container_update",
+      "key": "container:update",
+      "resource": "container",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit containers."
+    },
+    {
+      "id": "perm_customer_org_term_view",
+      "key": "org-term:view",
+      "resource": "org-term",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View org terms."
+    },
+    {
+      "id": "perm_vendor_org_term_view",
+      "key": "org-term:view",
+      "resource": "org-term",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View org terms."
+    },
+    {
+      "id": "perm_customer_org_term_create",
+      "key": "org-term:create",
+      "resource": "org-term",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create org terms."
+    },
+    {
+      "id": "perm_vendor_org_term_create",
+      "key": "org-term:create",
+      "resource": "org-term",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create org terms."
+    },
+    {
+      "id": "perm_customer_org_term_update",
+      "key": "org-term:update",
+      "resource": "org-term",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit org terms."
+    },
+    {
+      "id": "perm_vendor_org_term_update",
+      "key": "org-term:update",
+      "resource": "org-term",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit org terms."
     }
   ],
   "permissionGroups": [
@@ -2555,6 +2659,14 @@
       "description": "The public capability profile customers browse."
     },
     {
+      "id": "grp_vendor_overview",
+      "key": "vendor-overview",
+      "name": "Overview",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "The vendor home page summary across RFQs, POs, orders, customers, inventory and locations."
+    },
+    {
       "id": "grp_vendor_organization",
       "key": "vendor-organization",
       "name": "Organization",
@@ -2857,6 +2969,38 @@
       "portalType": "vendor",
       "orgId": null,
       "description": "Positions, put-away and stock adjustments."
+    },
+    {
+      "id": "grp_customer_container",
+      "key": "customer-container",
+      "name": "Containers",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create, view and edit containers."
+    },
+    {
+      "id": "grp_vendor_container",
+      "key": "vendor-container",
+      "name": "Containers",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create, view and edit containers."
+    },
+    {
+      "id": "grp_customer_org_term",
+      "key": "customer-org-term",
+      "name": "Org Terms",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create and edit org terms."
+    },
+    {
+      "id": "grp_vendor_org_term",
+      "key": "vendor-org-term",
+      "name": "Org Terms",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "View, create and edit org terms."
     }
   ],
   "permissionGroupChildren": [
@@ -3367,10 +3511,6 @@
       "permissionId": "perm_customer_inward_gate_entry"
     },
     {
-      "groupId": "grp_customer_inwards",
-      "permissionId": "perm_customer_inward_verify"
-    },
-    {
       "groupId": "grp_customer_inward_discrepancies",
       "permissionId": "perm_customer_inward_discrepancy_view"
     },
@@ -3723,6 +3863,10 @@
       "permissionId": "perm_vendor_vendor_profile_update"
     },
     {
+      "groupId": "grp_vendor_overview",
+      "permissionId": "perm_vendor_vendor_overview_view"
+    },
+    {
       "groupId": "grp_vendor_organization",
       "permissionId": "perm_vendor_organization_view"
     },
@@ -3993,10 +4137,6 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_inward_gate_entry"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_inward_verify"
     },
     {
       "groupId": "grp_customer_standard_access",
@@ -4819,6 +4959,10 @@
       "permissionId": "perm_vendor_facility_bin_update"
     },
     {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_vendor_overview_view"
+    },
+    {
       "groupId": "grp_customer_ncr",
       "permissionId": "perm_customer_ncr_view"
     },
@@ -4961,6 +5105,102 @@
     {
       "groupId": "grp_vendor_stock",
       "permissionId": "perm_vendor_stock_adjust"
+    },
+    {
+      "groupId": "grp_customer_container",
+      "permissionId": "perm_customer_container_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_container_create"
+    },
+    {
+      "groupId": "grp_vendor_container",
+      "permissionId": "perm_vendor_container_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_container_create"
+    },
+    {
+      "groupId": "grp_customer_container",
+      "permissionId": "perm_customer_container_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_container_view"
+    },
+    {
+      "groupId": "grp_vendor_container",
+      "permissionId": "perm_vendor_container_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_container_view"
+    },
+    {
+      "groupId": "grp_customer_container",
+      "permissionId": "perm_customer_container_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_container_update"
+    },
+    {
+      "groupId": "grp_vendor_container",
+      "permissionId": "perm_vendor_container_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_container_update"
+    },
+    {
+      "groupId": "grp_customer_org_term",
+      "permissionId": "perm_customer_org_term_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_org_term_view"
+    },
+    {
+      "groupId": "grp_vendor_org_term",
+      "permissionId": "perm_vendor_org_term_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_org_term_view"
+    },
+    {
+      "groupId": "grp_customer_org_term",
+      "permissionId": "perm_customer_org_term_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_org_term_create"
+    },
+    {
+      "groupId": "grp_vendor_org_term",
+      "permissionId": "perm_vendor_org_term_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_org_term_create"
+    },
+    {
+      "groupId": "grp_customer_org_term",
+      "permissionId": "perm_customer_org_term_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_org_term_update"
+    },
+    {
+      "groupId": "grp_vendor_org_term",
+      "permissionId": "perm_vendor_org_term_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_org_term_update"
     }
   ],
   "permissionDependencies": [
@@ -5086,10 +5326,6 @@
     },
     {
       "permissionId": "perm_customer_inward_gate_entry",
-      "dependsOnPermissionId": "perm_customer_inward_view"
-    },
-    {
-      "permissionId": "perm_customer_inward_verify",
       "dependsOnPermissionId": "perm_customer_inward_view"
     },
     {
@@ -5575,6 +5811,38 @@
     {
       "permissionId": "perm_customer_ncr_close",
       "dependsOnPermissionId": "perm_customer_ncr_view"
+    },
+    {
+      "permissionId": "perm_customer_container_create",
+      "dependsOnPermissionId": "perm_customer_container_view"
+    },
+    {
+      "permissionId": "perm_vendor_container_create",
+      "dependsOnPermissionId": "perm_vendor_container_view"
+    },
+    {
+      "permissionId": "perm_customer_container_update",
+      "dependsOnPermissionId": "perm_customer_container_view"
+    },
+    {
+      "permissionId": "perm_vendor_container_update",
+      "dependsOnPermissionId": "perm_vendor_container_view"
+    },
+    {
+      "permissionId": "perm_customer_org_term_create",
+      "dependsOnPermissionId": "perm_customer_org_term_view"
+    },
+    {
+      "permissionId": "perm_vendor_org_term_create",
+      "dependsOnPermissionId": "perm_vendor_org_term_view"
+    },
+    {
+      "permissionId": "perm_customer_org_term_update",
+      "dependsOnPermissionId": "perm_customer_org_term_view"
+    },
+    {
+      "permissionId": "perm_vendor_org_term_update",
+      "dependsOnPermissionId": "perm_vendor_org_term_view"
     }
   ]
 }

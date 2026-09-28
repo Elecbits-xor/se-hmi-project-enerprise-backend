@@ -67,6 +67,11 @@ export const PERMISSIONS = {
     SEND: 'chat:send',
     VIEW: 'chat:view',
   },
+  CONTAINER: {
+    CREATE: 'container:create',
+    UPDATE: 'container:update',
+    VIEW: 'container:view',
+  },
   CUSTOMER_LINK: {
     VIEW: 'customer-link:view',
   },
@@ -144,11 +149,6 @@ export const PERMISSIONS = {
     UPDATE: 'inventory-item:update',
     VIEW: 'inventory-item:view',
   },
-  ITEM_TYPE: {
-    CREATE: 'item-type:create',
-    UPDATE: 'item-type:update',
-    VIEW: 'item-type:view',
-  },
   INVENTORY_PACKAGING: {
     CREATE: 'inventory-packaging:create',
     DELETE: 'inventory-packaging:delete',
@@ -195,6 +195,11 @@ export const PERMISSIONS = {
     SUBMIT: 'iqc-task:submit',
     VIEW: 'iqc-task:view',
   },
+  ITEM_TYPE: {
+    CREATE: 'item-type:create',
+    UPDATE: 'item-type:update',
+    VIEW: 'item-type:view',
+  },
   MEMBER: {
     REMOVE: 'member:remove',
     UPDATE: 'member:update',
@@ -228,6 +233,11 @@ export const PERMISSIONS = {
     ENABLE_FACE: 'organization:enable-face',
     UPDATE: 'organization:update',
     VIEW: 'organization:view',
+  },
+  ORG_TERM: {
+    CREATE: 'org-term:create',
+    UPDATE: 'org-term:update',
+    VIEW: 'org-term:view',
   },
   PARTNER_INVITE: {
     CREATE: 'partner-invite:create',
@@ -293,6 +303,9 @@ export const PERMISSIONS = {
   VENDOR_LINK: {
     REMOVE: 'vendor-link:remove',
     VIEW: 'vendor-link:view',
+  },
+  VENDOR_OVERVIEW: {
+    VIEW: 'vendor-overview:view',
   },
   VENDOR_PROFILE: {
     CREATE: 'vendor-profile:create',

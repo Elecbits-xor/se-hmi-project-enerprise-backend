@@ -118,6 +118,15 @@ export type OrderSummaryRow = {
 };
 
 /**
+ * A list row: the summary plus the hold marker. Kept off `OrderSummaryRow` because the detail
+ * builds its summary from a header that does not select it, and nothing in the summary DTO shows it.
+ */
+export type OrderListRow = OrderSummaryRow & {
+  // Set while the order refuses new dispatches; the order itself stays `open`.
+  heldAt: Date | null;
+};
+
+/**
  * The order header for the detail read: everything `OrderSummaryRow` carries EXCEPT the counts,
  * plus the two columns only the detail exposes.
  *
@@ -327,9 +336,14 @@ export const createOrdersRepository = (db: DbClient) => ({
     sellerOrgId?: string;
     buyerOrgId?: string;
     search?: string;
+    // `createdAt` for the order list; `updatedAt` for a "recent activity" view, where an order
+    // that just moved should surface above one that was merely placed recently.
+    orderBy?: 'createdAt' | 'updatedAt';
     limit: number;
     offset: number;
-  }): Promise<{ rows: OrderSummaryRow[]; total: number }> => {
+  }): Promise<{ rows: OrderListRow[]; total: number }> => {
+    const orderColumn =
+      opts.orderBy === 'updatedAt' ? orders.updatedAt : orders.createdAt;
     const scope = and(
       // The caller's own side, first and non-negotiable. `scopeColumn` is what makes the two
       // portals one query: the customer is the buyer, the vendor the seller, and the filters
@@ -414,6 +428,7 @@ export const createOrdersRepository = (db: DbClient) => ({
           shipmentsInTransit: sql<number>`coalesce(${shipmentCounts.inTransit}, 0)::int`,
           shipmentsDelivered: sql<number>`coalesce(${shipmentCounts.delivered}, 0)::int`,
           shipmentsReceived: sql<number>`coalesce(${shipmentCounts.received}, 0)::int`,
+          heldAt: orders.heldAt,
           createdAt: orders.createdAt,
         })
         .from(orders)
@@ -426,7 +441,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         .leftJoin(lineCounts, eq(lineCounts.orderId, orders.id))
         .leftJoin(shipmentCounts, eq(shipmentCounts.orderId, orders.id))
         .where(scope)
-        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .orderBy(desc(orderColumn), desc(orders.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm

@@ -1,5 +1,5 @@
 {
-  "id": "12ff5305-e843-40b7-9607-5a1fdfbf3d8c",
+  "id": "5fc284dd-f2f3-4bd1-942c-78adbb8ba34b",
   "prevId": "7d8d46ba-e012-438e-a958-974025aa0a64",
   "version": "7",
   "dialect": "postgresql",
@@ -1759,38 +1759,32 @@
           "primaryKey": false,
           "notNull": true
         },
-        "cost_amount": {
-          "name": "cost_amount",
+        "total_sourced_cost": {
+          "name": "total_sourced_cost",
           "type": "numeric(14, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": "'0'"
         },
-        "margin_bps": {
-          "name": "margin_bps",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "margin_amount": {
-          "name": "margin_amount",
+        "total_landed_cost": {
+          "name": "total_landed_cost",
           "type": "numeric(14, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": "'0'"
         },
-        "total_amount": {
-          "name": "total_amount",
+        "total_margin": {
+          "name": "total_margin",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "total_quoted_amount": {
+          "name": "total_quoted_amount",
           "type": "numeric(14, 2)",
           "primaryKey": false,
           "notNull": true
-        },
-        "tax_code": {
-          "name": "tax_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "cost_breakdown": {
           "name": "cost_breakdown",
@@ -1850,15 +1844,15 @@
       "checkConstraints": {
         "boxbuild_quote_lines_amounts_non_negative": {
           "name": "boxbuild_quote_lines_amounts_non_negative",
-          "value": "\"boxbuild_quote_lines\".\"cost_amount\" >= 0 AND \"boxbuild_quote_lines\".\"margin_amount\" >= 0 AND \"boxbuild_quote_lines\".\"total_amount\" >= 0"
+          "value": "\"boxbuild_quote_lines\".\"total_sourced_cost\" >= 0 AND \"boxbuild_quote_lines\".\"total_landed_cost\" >= 0 AND \"boxbuild_quote_lines\".\"total_margin\" >= 0 AND \"boxbuild_quote_lines\".\"total_quoted_amount\" >= 0"
         },
         "boxbuild_quote_lines_total_derived": {
           "name": "boxbuild_quote_lines_total_derived",
-          "value": "\"boxbuild_quote_lines\".\"total_amount\" = \"boxbuild_quote_lines\".\"cost_amount\" + \"boxbuild_quote_lines\".\"margin_amount\""
+          "value": "\"boxbuild_quote_lines\".\"total_quoted_amount\" = \"boxbuild_quote_lines\".\"total_landed_cost\" + \"boxbuild_quote_lines\".\"total_margin\""
         },
-        "boxbuild_quote_lines_margin_non_negative": {
-          "name": "boxbuild_quote_lines_margin_non_negative",
-          "value": "\"boxbuild_quote_lines\".\"margin_bps\" >= 0"
+        "boxbuild_quote_lines_landed_covers_sourced": {
+          "name": "boxbuild_quote_lines_landed_covers_sourced",
+          "value": "\"boxbuild_quote_lines\".\"total_landed_cost\" >= \"boxbuild_quote_lines\".\"total_sourced_cost\""
         }
       },
       "isRLSEnabled": false
@@ -20242,7 +20236,6 @@
         "iqc_task",
         "project",
         "cycle_count",
-        "ncr",
         "manual"
       ]
     },
@@ -20258,9 +20251,6 @@
         "iqc_reject",
         "use_as_is",
         "scrap",
-        "return_to_vendor",
-        "rework",
-        "sorting",
         "issue_to_project",
         "return_from_project",
         "transfer_in",

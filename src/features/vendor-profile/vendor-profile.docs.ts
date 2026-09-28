@@ -8,6 +8,7 @@ import {
   platformVendorProfileSchema,
   rejectVendorProfileSchema,
   updateVendorProfileSchema,
+  vendorOverviewSchema,
   vendorProfileSchema,
   vendorReviewListSchema,
 } from './vendor-profile.schema.js';
@@ -226,6 +227,44 @@ export const registerVendorProfileDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('No platform access'),
       404: errorResponse('Organization or vendor profile not found'),
       409: errorResponse('The profile is not waiting for review'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/overview',
+    tags: ['Vendor Overview'],
+    summary:
+      'The vendor home page: counters, recent activity and this month — vendor-overview:view',
+    description:
+      "One read for the vendor home page, scoped to the caller's org. Needs " +
+      '`vendor-overview:view` (owners always pass); it carries counts and list rows only, never ' +
+      "the profile's bank or tax data.\n\n" +
+      '**Counters** use the same filters as the page each one links to: `rfqs.open` = pending + ' +
+      'submitted RFQs, `needResponse` = pending; `pos.pending` = `po_issued` (awaiting the ' +
+      'vendor), `piToIssue` = `po_accepted`; `orders.active` = `open` orders and `activeValue` ' +
+      'their total; `shipments.readyToDispatch` = `ready_to_dispatch`, `delayed` = tracking ' +
+      'status `delayed`; `customers.active` = active links, `invitesPending` = sent invites ' +
+      'still `pending` or `org_selected`, `incomingInvites` = invites awaiting an owner here; ' +
+      '`inventory.outOfStock` = items with no stock in any packaging; `locations` count ' +
+      '`active` plants and warehouses.\n\n' +
+      '**Recent lists** hold at most 5 rows, most recent first, with `total` for "View all". ' +
+      'RFQ, PO and order rows are the same items those list endpoints return; orders are `open` ' +
+      'ones by last update, and shipments exclude `cancelled`.\n\n' +
+      '**Performance** is the current calendar month (UTC): `quoteWinRate` = `accepted` / ' +
+      '(`submitted` + `accepted`) over RFQs whose status changed this month, ' +
+      '`avgPoResponseHours` over POs answered this month, `paymentsReceived` = installments ' +
+      "paid this month on this vendor's orders. A rate is `null` when there was nothing to " +
+      'measure. Money is integer minor units (paise) beside `currency`.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgParam },
+    responses: {
+      200: jsonResponse('The vendor overview', vendorOverviewSchema),
+      400: errorResponse('Invalid organization id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this vendor org, or missing vendor-overview:view',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });

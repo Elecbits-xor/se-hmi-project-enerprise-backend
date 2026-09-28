@@ -1,4 +1,5 @@
 import { BOX_BUILD_LINE_KINDS, CURRENCIES } from '../../shared/constants/constants.js';
+import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -9,19 +10,6 @@ import { z } from '../../shared/zod.js';
  * multiplying and summing sub-lines exactly, and the sheet's printed lines must add up to its
  * printed total. Totals are never accepted from a client — the server derives them.
  */
-
-/** A rupee amount to two places, as a string. */
-const moneySchema = z.string().openapi({ example: '35757.00' });
-
-/** A money amount a client sends: non-negative, at most 12 whole digits and 2 decimals — what a
- *  numeric(14,2) column can hold. "107", "107.5" and "107.50" are all accepted. */
-const moneyInputSchema = z
-  .string()
-  .regex(
-    /^\d{1,12}(\.\d{1,2})?$/,
-    'must be a non-negative amount with at most 2 decimal places',
-  )
-  .openapi({ example: '107.50' });
 
 /** One tax rate for the whole sheet, in basis points (1800 = 18%). The bounds only keep it a real
  *  percentage (0–100%); they cannot tell 18 bps from a mistyped 18%, so a client must always
@@ -72,14 +60,31 @@ export type UpdateBoxBuildQuoteOfferInput = z.infer<
 /** One sub-line of a category's cost, as a client sends it. Keys match assembly's cost lines. */
 export const boxbuildQuoteCostLineInputSchema = z
   .object({
-    unitType: z.string().trim().min(1).max(64), // e.g. "assembly_smt", "tooling"
+    // IDs in, snapshots out. The client picks from the global lists and sends only the id; the
+    // service resolves each one and freezes code/name/symbol onto the stored sub-line. Accepting
+    // the snapshot itself would let a caller print a unit the catalogue never had.
+    uomId: z.string().uuid(),
+    packagingId: z.string().uuid().nullable().default(null),
     label: z.string().trim().min(1).max(200),
     quantity: z.number().int().positive().max(1_000_000_000),
-    unitCost: moneyInputSchema,
+    // What the vendor pays per unit — the only money accepted from the client. `landedUnitCost`
+    // and `quotedUnitPrice` are derived on save and would be ignored if sent.
+    sourcedUnitCost: moneyInputSchema,
+    // Markup on the landed cost in bps (1700 = 17%), PER SUB-LINE. A category mixes parts with
+    // different markups, so a single category rate could not express what a vendor actually
+    // quotes. Floor only: 100% markup (10000) is ordinary, but a negative markup is a discount,
+    // which this schema deliberately does not model. This replaces the dropped
+    // `boxbuild_quote_lines.margin_bps` CHECK, so the floor now lives here.
+    marginBps: z.number().int().min(0).max(1_000_000).default(0),
+    // HSN (goods) or SAC (services) for THIS sub-line — one category can mix a connector and an
+    // MCU under different codes, which a single category-level code could not say.
+    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
     // A one-time cost (tooling, setup, a fixture) rather than a per-unit one. Informational: it
     // does not change the sum.
     amortization: z.boolean().default(false),
-    note: z.string().trim().max(500).optional(),
+    // `description`, not `note`: the CATEGORY has a `note` of its own, and two fields a word
+    // apart at different levels is how someone writes to the wrong one.
+    description: z.string().trim().max(500).optional(),
   })
   .strict()
   .openapi('BoxBuildQuoteCostLineInput');
@@ -100,11 +105,9 @@ export const saveBoxBuildQuoteLineSchema = z
       .max(100)
       .nullable()
       .default(null),
-    // Markup on cost in basis points (1000 = 10%). Above 10000 is ordinary for a markup; the
-    // ceiling only keeps the value inside an integer column.
-    marginBps: z.number().int().min(0).max(1_000_000).default(0),
-    // HSN (goods) or SAC (services) — what the category supplies.
-    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    // No `marginBps` and no `taxCode` here any more — both moved INTO each sub-line, because a
+    // category mixes parts with different markups and different HSN/SAC codes. The category's
+    // margin is now an outcome (Σ of the sub-lines), not an input.
     note: z.string().trim().max(2000).nullable().default(null),
   })
   .strict()
@@ -112,28 +115,57 @@ export const saveBoxBuildQuoteLineSchema = z
 
 export type SaveBoxBuildQuoteLineInput = z.infer<typeof saveBoxBuildQuoteLineSchema>;
 
-/** One sub-line of a category's cost, as returned. Keys match assembly's cost lines. */
+/** A UOM as frozen onto a sub-line. Shared by the vendor and customer shapes — a unit is not
+ *  commercially sensitive, so both sides see the same one. */
+export const quoteUomSnapshotSchema = z
+  .object({
+    id: z.string().uuid(),
+    code: z.string(),
+    name: z.string(),
+    symbol: z.string(),
+    category: z.string(),
+  })
+  .openapi('QuoteUomSnapshot');
+
+export const quotePackagingSnapshotSchema = z
+  .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+  .openapi('QuotePackagingSnapshot');
+
+/** One sub-line as the VENDOR gets it back: the whole chain, sourced through quoted, so the
+ *  seller can see the buyer's number without recomputing it. */
 export const boxbuildQuoteCostLineSchema = z
   .object({
-    unitType: z.string(),
+    uom: quoteUomSnapshotSchema,
+    packaging: quotePackagingSnapshotSchema.nullable(),
     label: z.string(),
     quantity: z.number().int(),
-    unitCost: moneySchema,
+    sourcedUnitCost: moneySchema,
+    landedUnitCost: moneySchema,
+    marginBps: z.number().int(),
+    quotedUnitPrice: moneySchema,
+    taxCode: z.string().nullable().optional(),
     amortization: z.boolean(),
-    note: z.string().optional(),
+    description: z.string().optional(),
   })
   .openapi('BoxBuildQuoteCostLine');
 
-/** One saved category of an offer: cost + margin, with the working behind the cost. */
+/**
+ * One saved category as the VENDOR sees it: the three amounts plus the working behind them.
+ *
+ * No `marginBps` and no `taxCode` at this level — both are per sub-line now. A category no
+ * longer has a single margin RATE, only an amount; a sheet wanting to print "17%" has to derive
+ * it (`totalMargin / totalLandedCost`) rather than read it.
+ */
 export const boxbuildQuoteLineSchema = z
   .object({
     id: z.string().uuid(),
     lineKind: z.enum(BOX_BUILD_LINE_KINDS),
-    costAmount: moneySchema,
-    marginBps: z.number().int(),
-    marginAmount: moneySchema,
-    totalAmount: moneySchema,
-    taxCode: z.string().nullable(),
+    // Named for which side of the markup each sits on. Only `totalQuotedAmount` ever reaches
+    // the customer — see `boxbuildCustomerQuoteLineSchema`.
+    totalSourcedCost: moneySchema,
+    totalLandedCost: moneySchema,
+    totalMargin: moneySchema,
+    totalQuotedAmount: moneySchema,
     costBreakdown: z.array(boxbuildQuoteCostLineSchema).nullable(),
     note: z.string().nullable(),
     createdAt: z.string().datetime(),
@@ -203,17 +235,76 @@ export type SetBoxBuildForwardedOfferInput = z.infer<
 >;
 
 /**
- * A forwarded offer as the CUSTOMER compares it: the quoting org, the priced sheet and every
- * category, plus `selectionId` — the vendor org's forward, which is what the customer accepts.
- * The vendor's internal author and quote-sheet id are left out, and so is `missingLineKinds`:
- * only a complete offer can be forwarded.
+ * One sub-line as the BUYER sees it: what it is, how many, what each costs them, what the row
+ * comes to. `quantity × quotedUnitPrice === quotedAmount` exactly, because the markup was
+ * applied to the unit on save — that multiply-out is the check a buyer actually performs.
  *
- * Every category is shown as the vendor priced it, margin and pre-margin working included, as
- * assembly shows its offers. That discloses the vendor's markup, so expect this shape to narrow.
+ * Absent by design: `sourcedUnitCost`, `landedUnitCost`, `marginBps`. Those are the seller's buy
+ * price and its markup, and disclosing them to the buyer is the bug this shape exists to close
+ * (note 62 §4).
  */
-export const boxbuildCustomerQuoteSchema = boxbuildQuoteOfferSchema
-  .omit({ boxbuildQuoteId: true, quotedByMembership: true, missingLineKinds: true })
-  .extend({ selectionId: z.string().uuid() })
+export const boxbuildCustomerCostLineSchema = z
+  .object({
+    uom: quoteUomSnapshotSchema,
+    packaging: quotePackagingSnapshotSchema.nullable(),
+    label: z.string(),
+    quantity: z.number().int(),
+    quotedUnitPrice: moneySchema,
+    quotedAmount: moneySchema,
+    // Kept: it declares WHAT IS SUPPLIED, which the buyer needs for its own tax treatment. It
+    // says nothing about price.
+    taxCode: z.string().nullable().optional(),
+    amortization: z.boolean(),
+    description: z.string().optional(),
+  })
+  .openapi('BoxBuildCustomerCostLine');
+
+export type BoxBuildCustomerCostLine = z.infer<typeof boxbuildCustomerCostLineSchema>;
+
+/** One priced category as the buyer sees it: the price and the working, never the cost. */
+export const boxbuildCustomerQuoteLineSchema = z
+  .object({
+    id: z.string().uuid(),
+    lineKind: z.enum(BOX_BUILD_LINE_KINDS),
+    quotedAmount: moneySchema,
+    breakdown: z.array(boxbuildCustomerCostLineSchema).nullable(),
+    note: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('BoxBuildCustomerQuoteLine');
+
+export type BoxBuildCustomerQuoteLine = z.infer<typeof boxbuildCustomerQuoteLineSchema>;
+
+/**
+ * A forwarded offer as the customer sees it.
+ *
+ * Written out field by field rather than `.omit()`-ed off the vendor shape ON PURPOSE. An omit
+ * list is a denylist: every field added to the vendor schema later would appear here too,
+ * silently, and the only thing between a new internal field and the buyer is whoever remembers
+ * to extend the omit. An allowlist fails the other way — a new field stays invisible until
+ * someone publishes it deliberately.
+ *
+ * The header's `subtotalAmount` / `taxAmount` / `totalAmount` stay: those ARE the price.
+ */
+export const boxbuildCustomerQuoteSchema = z
+  .object({
+    id: z.string().uuid(),
+    selectionId: z.string().uuid(),
+    projectId: z.string().uuid(),
+    quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    currency: z.string(),
+    totalUnits: z.number().int(),
+    boardsCount: z.number().int(),
+    subtotalAmount: moneySchema,
+    taxRateBps: z.number().int(),
+    taxAmount: moneySchema,
+    totalAmount: moneySchema,
+    note: z.string().nullable(),
+    lines: z.array(boxbuildCustomerQuoteLineSchema),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
   .openapi('BoxBuildCustomerQuote');
 
 export type BoxBuildCustomerQuote = z.infer<typeof boxbuildCustomerQuoteSchema>;

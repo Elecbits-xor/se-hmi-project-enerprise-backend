@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import { globalUoms } from '../../db/schema/index.js';
-import type { UomRow } from '../../db/schema/index.js';
+import type { QuoteUomSnapshot, UomRow } from '../../db/schema/index.js';
 import type { UomCategory, UomStatus } from '../../shared/constants/constants.js';
 
 /**
@@ -88,6 +88,32 @@ const searchMatch = (term: string) =>
   );
 
 export const createUomRepository = (db: DbClient) => ({
+  /**
+   * The ACTIVE units behind a set of ids, keyed by id, for freezing onto a quote's cost lines.
+   *
+   * Only active rows come back, so a retired unit reads as missing and the quoting service can
+   * refuse the save rather than snapshotting something the catalogue has withdrawn. One query
+   * however many lines are being priced — a 100-line offer must not become 100 round trips.
+   *
+   * It returns the snapshot shape rather than the whole row because that is what a quote stores:
+   * handing back a `UomRow` would invite a caller to freeze `status` or `updatedAt` into a
+   * commercial document, where they would be a lie the moment the catalogue moved on.
+   */
+  findActiveByIds: async (ids: string[]): Promise<Map<string, QuoteUomSnapshot>> => {
+    if (ids.length === 0) return new Map();
+    const rows = await db.orm
+      .select({
+        id: globalUoms.id,
+        code: globalUoms.code,
+        name: globalUoms.name,
+        symbol: globalUoms.symbol,
+        category: globalUoms.category,
+      })
+      .from(globalUoms)
+      .where(and(inArray(globalUoms.id, ids), eq(globalUoms.status, 'active')));
+    return new Map(rows.map((r) => [r.id, r]));
+  },
+
   /** One unit by its code. The code is canonical in the column, so the caller normalises first. */
   findByCode: async (code: string): Promise<UomRow | undefined> => {
     const rows = await db.orm

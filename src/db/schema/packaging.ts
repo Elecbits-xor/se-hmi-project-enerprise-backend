@@ -114,3 +114,10 @@ export const globalPackagings = pgTable(
 );
 
 export type PackagingRow = typeof globalPackagings.$inferSelect;
+
+/** How the sub-line is supplied, frozen from `global_packagings`. Same reasoning as the UOM. */
+export type QuotePackagingSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+};

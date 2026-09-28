@@ -1,5 +1,15 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import { createFacilitiesRepository } from '../facilities/facilities.repository.js';
+import { createInventoryRepository } from '../inventory/inventory.repository.js';
+import { createOrdersRepository } from '../orders/orders.repository.js';
+import { createOrganizationsRepository } from '../organizations/organizations.repository.js';
+import { createOrgInvitesRepository } from '../org-invites/org-invites.repository.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import { createRelationshipsRepository } from '../relationships/relationships.repository.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createVendorOverviewRepository } from './vendor-profile.overview.repository.js';
+import { createVendorOverviewService } from './vendor-profile.overview.service.js';
 import { createVendorProfileRepository } from './vendor-profile.repository.js';
 import type {
   CreateVendorProfileInput,
@@ -12,6 +22,25 @@ import { createVendorProfileService } from './vendor-profile.service.js';
 /** Composition root: wire the service with the repository bound to the request-scoped db. */
 const service = (req: Request) =>
   createVendorProfileService({ repo: createVendorProfileRepository(req.db) });
+
+/**
+ * Composition root for the home page: every module's repository it reuses, bound to the
+ * request-scoped db, beside the overview's own reads.
+ */
+const overviewService = (req: Request) =>
+  createVendorOverviewService({
+    overviewRepo: createVendorOverviewRepository(req.db),
+    profileRepo: createVendorProfileRepository(req.db),
+    organizationsRepo: createOrganizationsRepository(req.db),
+    rfqRepo: createRfqRepository(req.db),
+    poPiRepo: createPoPiRepository(req.db),
+    ordersRepo: createOrdersRepository(req.db),
+    relationshipsRepo: createRelationshipsRepository(req.db),
+    orgInvitesRepo: createOrgInvitesRepository(req.db),
+    inventoryRepo: createInventoryRepository(req.db),
+    facilitiesRepo: createFacilitiesRepository(req.db),
+    log: req.log,
+  });
 
 /**
  * HTTP layer for the vendor profile. The route chain has authenticated the caller, resolved
@@ -44,6 +73,13 @@ export const vendorProfileController = {
       'vendor profile resubmitted for review',
     );
     res.json(profile);
+  },
+
+  // Gated on `vendor-overview:view` rather than the owner-only profile keys: it returns counts
+  // and list rows the caller's other pages already show, never the profile's bank or tax data.
+  overview: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    res.json(await overviewService(req).get(req.membership.orgId));
   },
 };
 
