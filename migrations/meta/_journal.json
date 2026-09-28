@@ -1023,6 +1023,13 @@
       "when": 1790574714965,
       "tag": "0144_rebuild-legacy-assembly-cost-breakdown",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1790588211486,
+      "tag": "0145_add-assembly-offer-tax",
+      "breakpoints": true
     }
   ]
 }

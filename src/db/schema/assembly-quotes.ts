@@ -1,6 +1,8 @@
+import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   char,
+  check,
   foreignKey,
   index,
   integer,
@@ -165,6 +167,19 @@ export const assemblyQuoteOffers = pgTable(
     // `total_amount` equals `subtotal_amount`; both are kept because checkout and PO/PI read
     // them by name.
     subtotalAmount: numeric('subtotal_amount', { precision: 14, scale: 2 }).notNull(),
+
+    // Tax on the GRAND TOTAL, not per line — an assembly job is invoiced as a single supply
+    // rather than one invoice per cost line. `taxCode` stays on each line to record WHAT is
+    // supplied; this is the one rate charged on the lot. Summing a per-line tax instead would
+    // add a rounding step per line and let the printed tax drift from `subtotal × rate`.
+    //
+    // Defaults to 0, so every offer written before this existed reads back exactly as it was
+    // quoted: their `total_amount` already equalled their subtotal.
+    taxRateBps: integer('tax_rate_bps').notNull().default(0),
+    // `subtotal × bps/10000`, a rounded product, so it is stored rather than derived — that is
+    // what keeps `total = subtotal + tax` exact addition the CHECK below can hold.
+    taxAmount: numeric('tax_amount', { precision: 14, scale: 2 }).notNull().default('0'),
+
     totalAmount: numeric('total_amount', { precision: 14, scale: 2 }).notNull(),
     note: text('note'),
 
@@ -185,6 +200,23 @@ export const assemblyQuoteOffers = pgTable(
     ),
     index('idx_assembly_quote_offers_quote').on(t.assemblyQuoteId),
     index('idx_assembly_quote_offers_quoted_by_org').on(t.quotedByOrgId),
+    // A real percentage, 0–100%. It cannot tell 18 bps from a mistyped 18%, so a client must
+    // always send basis points — the Zod boundary carries that half of the contract.
+    check(
+      'assembly_quote_offers_tax_rate_bps_range',
+      sql`${t.taxRateBps} BETWEEN 0 AND 10000`,
+    ),
+    // The offer's total is exact addition of two stored figures, so the database holds it — on
+    // the number PO/PI and checkout charge. `tax_amount` is NOT checked against `tax_rate_bps`:
+    // it is a rounded product, and re-deriving it here would fail on the rounding.
+    check(
+      'assembly_quote_offers_total_derived',
+      sql`${t.totalAmount} = ${t.subtotalAmount} + ${t.taxAmount}`,
+    ),
+    check(
+      'assembly_quote_offers_amounts_non_negative',
+      sql`${t.subtotalAmount} >= 0 AND ${t.taxAmount} >= 0 AND ${t.totalAmount} >= 0`,
+    ),
   ],
 );
 

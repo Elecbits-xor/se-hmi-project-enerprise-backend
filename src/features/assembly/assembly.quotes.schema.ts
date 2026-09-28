@@ -97,6 +97,16 @@ export const addAssemblyQuoteSchema = z
     currency: z.enum(CURRENCIES),
     boardsCount: z.number().int().positive(),
     note: z.string().trim().max(2000).optional(),
+    /*
+     * One tax rate for the whole offer, in basis points (1800 = 18%). The bounds only keep it a
+     * real percentage (0–100%); they cannot tell 18 bps from a mistyped 18%, so a client must
+     * always send basis points.
+     *
+     * Defaults to 0 rather than to a GST slab: the server has no business assuming a rate, and
+     * an offer written before this field existed reads back exactly as it was quoted. The
+     * vendor's form is what opens at 18%.
+     */
+    taxRateBps: z.number().int().min(0).max(10000).default(0),
     costBreakdown: z.array(costLineInputSchema).min(1).max(100),
   })
   .strict()
@@ -120,7 +130,9 @@ export const assemblyQuoteOfferSchema = z
     costBreakdown: z.array(costLineSchema), // the priced lines, full chain
     // Rupees, as a number — the header's existing contract, read by checkout and PO/PI.
     subtotalAmount: z.number(), // Σ quantity × quotedUnitPrice
-    totalAmount: z.number(), // no tax on an assembly offer, so equal to the subtotal
+    taxRateBps: z.number().int(), // one rate on the whole offer
+    taxAmount: z.number(), // subtotal × rate, rounded once
+    totalAmount: z.number(), // subtotal + tax
     note: z.string().nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
@@ -221,7 +233,10 @@ export const customerForwardedQuoteSchema = z
     currency: z.string(),
     boardsCount: z.number().int(),
     costBreakdown: z.array(customerAssemblyCostLineSchema),
+    // The price, the tax on it and what is owed. All three ARE the price, so all three cross.
     subtotalAmount: z.number(),
+    taxRateBps: z.number().int(),
+    taxAmount: z.number(),
     totalAmount: z.number(),
     note: z.string().nullable(),
     createdAt: z.string().datetime(),

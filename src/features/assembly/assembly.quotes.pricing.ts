@@ -54,9 +54,13 @@ export type ResolvedAssemblyCostLineInput = Omit<
  * product, so the three figures add up exactly however the individual rows round. Rounding
  * happens once, on each unit price, never again on the way up.
  *
- * There is no tax here: an assembly offer carries none, so its total IS its subtotal. `fits` is
- * false when the total would not fit `numeric(14,2)`, which the caller must refuse rather than
- * let the database reject.
+ * Tax is NOT applied here. It is one rate on the whole offer rather than anything per line, so
+ * `totalQuotedAmount` is the SUBTOTAL and `priceAssemblyTax` below turns it into the total.
+ * Summing a per-line tax instead would add a rounding step per line and let the printed tax
+ * drift from `subtotal × rate`.
+ *
+ * `fits` is false when the subtotal would not fit `numeric(14,2)`, which the caller must refuse
+ * rather than let the database reject.
  */
 export const priceAssemblyOffer = (costBreakdown: ResolvedAssemblyCostLineInput[]) => {
   const priced: AssemblyCostLine[] = costBreakdown.map((line) => {
@@ -100,5 +104,33 @@ export const priceAssemblyOffer = (costBreakdown: ResolvedAssemblyCostLineInput[
     costBreakdown: priced,
     isPositive: totalQuotedAmount > 0n,
     fits: totalQuotedAmount <= MAX_AMOUNT_PAISE,
+  };
+};
+
+/**
+ * Tax the offer: ONE rate, applied once, to the whole subtotal.
+ *
+ * Deliberately separate from `priceAssemblyOffer` and deliberately not per line. An assembly job
+ * is invoiced as a single supply, not one invoice per cost line, so there is one rate on the
+ * lot. `taxCode` stays on each line to record WHAT is supplied, which is a different question
+ * from what rate is charged.
+ *
+ * `tax` is a rounded product, which is why it is returned (and stored) rather than re-derived:
+ * that leaves `total = subtotal + tax` as exact addition, which the table's CHECK can hold.
+ *
+ * `fits` is against the TOTAL, not the subtotal — the tax is what can push an offer over the
+ * column, and a subtotal that fits with a total that does not is exactly the case the caller
+ * has to refuse.
+ */
+export const priceAssemblyTax = (subtotalAmount: string, taxRateBps: number) => {
+  const subtotal = toPaise(subtotalAmount);
+  const tax = applyBps(subtotal, taxRateBps);
+  const total = subtotal + tax;
+
+  return {
+    subtotalAmount: toDecimal(subtotal),
+    taxAmount: toDecimal(tax),
+    totalAmount: toDecimal(total),
+    fits: total <= MAX_AMOUNT_PAISE,
   };
 };

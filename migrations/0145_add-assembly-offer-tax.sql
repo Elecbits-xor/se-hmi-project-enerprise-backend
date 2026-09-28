@@ -1,0 +1,5 @@
+ALTER TABLE "assembly_quote_offers" ADD COLUMN "tax_rate_bps" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "assembly_quote_offers" ADD COLUMN "tax_amount" numeric(14, 2) DEFAULT '0' NOT NULL;--> statement-breakpoint
+ALTER TABLE "assembly_quote_offers" ADD CONSTRAINT "assembly_quote_offers_tax_rate_bps_range" CHECK ("assembly_quote_offers"."tax_rate_bps" BETWEEN 0 AND 10000);--> statement-breakpoint
+ALTER TABLE "assembly_quote_offers" ADD CONSTRAINT "assembly_quote_offers_total_derived" CHECK ("assembly_quote_offers"."total_amount" = "assembly_quote_offers"."subtotal_amount" + "assembly_quote_offers"."tax_amount");--> statement-breakpoint
+ALTER TABLE "assembly_quote_offers" ADD CONSTRAINT "assembly_quote_offers_amounts_non_negative" CHECK ("assembly_quote_offers"."subtotal_amount" >= 0 AND "assembly_quote_offers"."tax_amount" >= 0 AND "assembly_quote_offers"."total_amount" >= 0);
