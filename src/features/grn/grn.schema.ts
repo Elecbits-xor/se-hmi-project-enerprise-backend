@@ -28,6 +28,14 @@ const createGrnLineSchema = z
      * Optional, and best left empty by a clerk who cannot tell the two numbers apart.
      */
     manufacturerLotCode: z.string().trim().min(1).max(200).optional(),
+    /*
+     * The manufacturing date code READ OFF THIS PACKAGE — "2625" for week 25 of 2026.
+     *
+     * It belongs on the carton, not only on the receipt line: a receipt line covers what was
+     * ordered, and two cartons of the same part routinely carry two different date codes. Without
+     * it here the label could only print a code somebody typed at the gate, or none at all.
+     */
+    dateCode: z.string().trim().min(1).max(50).optional(),
     // The physical form this package arrived in (cut tape, reel, tray…).
     // Optional — defaults to 'bulk' when posted to inventory.
     packagingId: z.string().uuid().optional(),
@@ -166,6 +174,8 @@ export const updateGrnLineSchema = z
   .object({
     lotNumber: z.string().trim().min(1).max(200).nullish(),
     manufacturerLotCode: z.string().trim().min(1).max(200).nullish(),
+    // Read off this package; see the create schema. Nullable, to clear a code typed in error.
+    dateCode: z.string().trim().min(1).max(50).nullish(),
     packagingId: z.string().uuid().nullish(),
     manufacturerVerified: z.boolean().optional(),
     physicalConditionVerified: z.boolean().optional(),
@@ -192,6 +202,8 @@ export const addGrnLineSchema = z
     inwardLineId: z.string().uuid(),
     lotNumber: z.string().trim().min(1).max(200).optional(),
     manufacturerLotCode: z.string().trim().min(1).max(200).optional(),
+    // Read off this package; kept in step with `createGrnLineSchema` for the reason below.
+    dateCode: z.string().trim().min(1).max(50).optional(),
     packagingId: z.string().uuid().optional(),
     receivedQty: z.number().int().positive(),
     manufacturerVerified: z.boolean().default(false),
@@ -297,6 +309,8 @@ export const grnLineSchema = z
     materialCode: z.string().nullable().optional(),
     lotNumber: z.string().nullable(),
     manufacturerLotCode: z.string().nullable(),
+    /** The maker's YYWW marking. The package's own, or the gate's reading where it has none. */
+    dateCode: z.string().nullable().optional(),
     manufacturerVerified: z.boolean(),
     physicalConditionVerified: z.boolean(),
     lotInformationVerified: z.boolean(),
