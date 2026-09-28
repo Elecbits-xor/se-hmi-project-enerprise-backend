@@ -27,7 +27,15 @@ export type JlcpcbAdjustment = {
    * priced without it, a substituted one means JLC priced a different choice.
    */
   applied: string | null;
-  kind: 'omitted' | 'substituted';
+  /**
+   * `omitted`     — the customer chose something JLC cannot express, so it was left out.
+   * `substituted` — the customer chose something JLC cannot express, so JLC's default was sent.
+   * `defaulted`   — the customer chose NOTHING, and JLC requires a value, so its default was
+   *                 sent. Distinct from the other two because nothing was overridden: there is
+   *                 no `requested` choice to compare against. It still has to be recorded, since
+   *                 a value nobody chose is still one the price depends on.
+   */
+  kind: 'omitted' | 'substituted' | 'defaulted';
 };
 
 /**

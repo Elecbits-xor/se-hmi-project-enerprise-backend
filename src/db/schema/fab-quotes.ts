@@ -94,10 +94,13 @@ export const fabQuotes = pgTable(
 export type ProviderAdjustment = {
   param: string;
   label: string;
+  /** What the customer configured, or a marker that they configured nothing — see `kind`. */
   requested: string;
   /** Null when the option was left out entirely rather than swapped for something else. */
   applied: string | null;
-  kind: 'omitted' | 'substituted';
+  /** `omitted` / `substituted` both mean a customer choice could not be honoured. `defaulted`
+   *  means there was no choice to honour and the provider demanded a value anyway. */
+  kind: 'omitted' | 'substituted' | 'defaulted';
 };
 
 /**
