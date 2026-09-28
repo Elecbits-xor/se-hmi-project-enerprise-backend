@@ -230,7 +230,9 @@ const RESOLVER_FACTORIES: {
             .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
             .join(' '),
           quantity: 1,
-          unitCost: Number(l.totalAmount),
+          // The QUOTED amount: a PO is raised on what the customer was charged, never on
+          // the seller's cost.
+          unitCost: Number(l.totalQuotedAmount),
           amortization: false,
         }));
         return {

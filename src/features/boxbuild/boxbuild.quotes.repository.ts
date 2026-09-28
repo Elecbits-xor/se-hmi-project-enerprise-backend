@@ -6,6 +6,8 @@ import {
   boxbuildQuoteOffers,
   boxbuildQuoteOrgSelections,
   boxbuildQuotes,
+  globalPackagings,
+  globalUoms,
   memberships,
   organizations,
   users,
@@ -13,6 +15,8 @@ import {
   type BoxBuildQuoteOfferRow,
   type BoxBuildQuoteOrgSelectionRow,
   type QuoteCostLine,
+  type QuotePackagingSnapshot,
+  type QuoteUomSnapshot,
 } from '../../db/schema/index.js';
 import type { BoxBuildLineKind } from '../../shared/constants/constants.js';
 import {
@@ -65,11 +69,10 @@ export interface UpdateBoxBuildQuoteOfferValues {
 export interface SaveBoxBuildQuoteLineValues {
   offerId: string;
   lineKind: BoxBuildLineKind;
-  costAmount: string;
-  marginBps: number;
-  marginAmount: string;
-  totalAmount: string;
-  taxCode: string | null;
+  totalSourcedCost: string;
+  totalLandedCost: string;
+  totalMargin: string;
+  totalQuotedAmount: string;
   costBreakdown: QuoteCostLine[] | null;
   note: string | null;
 }
@@ -287,10 +290,10 @@ export const withdrawForwardTx = async (
 /** The total of every category saved on an offer — what its sheet totals derive from. */
 const savedLineTotals = async (tx: DbClient, offerId: string): Promise<string[]> => {
   const rows = await tx.orm
-    .select({ totalAmount: boxbuildQuoteLines.totalAmount })
+    .select({ totalQuotedAmount: boxbuildQuoteLines.totalQuotedAmount })
     .from(boxbuildQuoteLines)
     .where(eq(boxbuildQuoteLines.offerId, offerId));
-  return rows.map((row) => row.totalAmount);
+  return rows.map((row) => row.totalQuotedAmount);
 };
 
 /**
@@ -467,11 +470,10 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
         .limit(1);
 
       const line = {
-        costAmount: values.costAmount,
-        marginBps: values.marginBps,
-        marginAmount: values.marginAmount,
-        totalAmount: values.totalAmount,
-        taxCode: values.taxCode,
+        totalSourcedCost: values.totalSourcedCost,
+        totalLandedCost: values.totalLandedCost,
+        totalMargin: values.totalMargin,
+        totalQuotedAmount: values.totalQuotedAmount,
         costBreakdown: values.costBreakdown,
         note: values.note,
       };
@@ -768,6 +770,57 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
       )
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * The global UOMs and packagings behind a set of ids, for freezing onto a quote's sub-lines.
+   *
+   * Only ACTIVE rows are returned, so a retired entry reads back as missing and the service
+   * refuses the save rather than snapshotting something the catalogue has withdrawn. One query
+   * per catalogue however many sub-lines there are — a 100-line category must not become 200
+   * round trips.
+   */
+  findCatalogueEntries: async (
+    uomIds: string[],
+    packagingIds: string[],
+  ): Promise<{
+    uoms: Map<string, QuoteUomSnapshot>;
+    packagings: Map<string, QuotePackagingSnapshot>;
+  }> => {
+    const [uomRows, packagingRows] = await Promise.all([
+      uomIds.length
+        ? db.orm
+            .select({
+              id: globalUoms.id,
+              code: globalUoms.code,
+              name: globalUoms.name,
+              symbol: globalUoms.symbol,
+              category: globalUoms.category,
+            })
+            .from(globalUoms)
+            .where(and(inArray(globalUoms.id, uomIds), eq(globalUoms.status, 'active')))
+        : Promise.resolve([]),
+      packagingIds.length
+        ? db.orm
+            .select({
+              id: globalPackagings.id,
+              code: globalPackagings.code,
+              name: globalPackagings.name,
+            })
+            .from(globalPackagings)
+            .where(
+              and(
+                inArray(globalPackagings.id, packagingIds),
+                eq(globalPackagings.status, 'active'),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      uoms: new Map(uomRows.map((r) => [r.id, r])),
+      packagings: new Map(packagingRows.map((r) => [r.id, r])),
+    };
   },
 
   /**

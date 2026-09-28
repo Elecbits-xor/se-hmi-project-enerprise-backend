@@ -186,11 +186,19 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
     tags: ['Box Build'],
     summary: 'Save one category of a box build offer (vendor, author or org owner)',
     description:
-      'Creates or replaces one category of the offer. The server derives `costAmount` as ' +
-      'Σ quantity × unitCost over `costBreakdown` (none = priced at nothing), `marginAmount` as ' +
-      'cost × marginBps / 10000 rounded half-up, and re-derives the offer subtotal, tax and ' +
-      'total from every saved line. Returns the whole updated offer. Only the offer author or an ' +
-      'org owner may save; a forwarded or accepted offer cannot be edited.',
+      'Creates or replaces one category of the offer. Margin and tax code are PER SUB-LINE, ' +
+      'not per category. For each sub-line the server resolves `uomId` / `packagingId` against ' +
+      'the global catalogues and freezes the snapshots, then derives ' +
+      '`landedUnitCost` (= `sourcedUnitCost`; box build applies no MCMA uplifts) and ' +
+      '`quotedUnitPrice` = landed × (1 + marginBps/10000), rounded half-up ONCE, on the unit. ' +
+      'The category then derives `totalSourcedCost` = Σ quantity × sourcedUnitCost, ' +
+      '`totalLandedCost` = Σ quantity × landedUnitCost, ' +
+      '`totalQuotedAmount` = Σ quantity × quotedUnitPrice, and `totalMargin` as the residual, ' +
+      'so totalQuotedAmount = totalLandedCost + totalMargin exactly. Only `totalQuotedAmount` ' +
+      'reaches the customer. The offer subtotal, tax and total are re-derived from ' +
+      'every saved line. Returns the whole updated offer. Only the offer author or an org owner ' +
+      'may save; a forwarded or accepted offer cannot be edited. A retired or unknown UOM or ' +
+      'packaging is a 400.',
     security: [{ bearerAuth: [] }],
     request: {
       params: vendorProjectParams.extend({
