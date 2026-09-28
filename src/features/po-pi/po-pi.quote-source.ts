@@ -111,11 +111,34 @@ const RESOLVER_FACTORIES: {
         }
         const [currency] = currencies as [string];
 
-        // Summed in JavaScript now that there is no aggregate query, then rounded once to the
-        // cent. Float error at this scale is around 1e-15 and never survives `toFixed(2)`.
-        const total = Number(
-          lines.reduce((sum, l) => sum + l.quantity * Number(l.unitPrice), 0).toFixed(2),
-        );
+        /*
+         * Subtotal and IGST, both accumulated PER LINE — and rounded in exactly the order
+         * checkout rounds in, because the two have to agree to the paisa.
+         *
+         * Checkout converts and rounds each line's amount to minor units FIRST, then taxes that
+         * rounded figure (`component-sourcing.checkout.ts`). Summing the unrounded amounts and
+         * taxing the sum gives a different answer — it was three cents adrift on a 66-line
+         * project — and the customer signs this document before they see that invoice.
+         *
+         * The tax is per line rather than one rate on the total because a BOM legitimately spans
+         * tariff headings: there is no single rate that could state what is owed.
+         *
+         * This block reported `subtotal === total` until component sourcing gained a tax pass,
+         * on the then-true grounds that checkout snapshotted a zero rate. Leaving it that way
+         * would have had the customer agree to one figure and be invoiced a larger one.
+         */
+        const round2 = (n: number): number => Number(n.toFixed(2));
+
+        let subtotal = 0;
+        let taxAmount = 0;
+        for (const l of lines) {
+          const amount = round2(l.quantity * Number(l.quotedUnitPrice));
+          subtotal += amount;
+          taxAmount += round2((amount * Number(l.igstPercent)) / 100);
+        }
+        subtotal = round2(subtotal);
+        taxAmount = round2(taxAmount);
+        const total = round2(subtotal + taxAmount);
 
         // The accepted lines themselves, in BOM order. This used to be null on the reasoning
         // that fabrication's cost parameters mean nothing for a per-line basket — true, but it
@@ -129,7 +152,7 @@ const RESOLVER_FACTORIES: {
           unitType: 'component',
           label: l.mpn,
           quantity: l.quantity,
-          unitCost: Number(l.unitPrice),
+          unitCost: Number(l.quotedUnitPrice),
           amortization: false,
           // Beyond the five shared fields, what a buyer checks before signing for a part: how it
           // ships (the offer's packaging) and whether it can legally and sensibly be built into a
@@ -155,9 +178,7 @@ const RESOLVER_FACTORIES: {
           offerId: null,
           vendorOrgId,
           currency,
-          // Identical by design — component sourcing has no tax pass yet (checkout snapshots
-          // taxRateBps 0), so reporting a distinct subtotal would be inventing one.
-          subtotalAmount: total,
+          subtotalAmount: subtotal,
           totalAmount: total,
           costBreakdown,
         };

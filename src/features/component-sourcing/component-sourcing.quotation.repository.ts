@@ -46,17 +46,18 @@ export interface QuoteOfferRow {
   quotedByOrgName: string;
   selectedOfferId: string | null;
   componentId: string | null;
-  source: string;
   reason: OfferReason | null;
   currency: string | null;
-  unitPrice: string | null;
+  /** The QUOTED unit price. `unit_price` — what we pay — is deliberately not read here: this
+   *  row feeds the customer's quotations screen, and a field that is never selected cannot be
+   *  published by a later edit that reaches for the nearest price-shaped column. */
+  quotedUnitPrice: string | null;
   quantity: number;
   adjustedQty: number | null;
   stock: number | null;
   moq: number | null;
   packaging: string | null;
   leadTimeDays: number | null;
-  priceBreaks: unknown;
   flags: OfferFlag[];
 }
 
@@ -121,17 +122,15 @@ export const createQuotationRepository = (db: DbClient) => ({
           quotedByOrgName: organizations.name,
           selectedOfferId: acceptedSelection.selectedOfferId,
           componentId: bomQuoteOffers.componentId,
-          source: bomQuoteOffers.source,
           reason: bomQuoteOffers.reason,
           currency: bomQuoteOffers.currency,
-          unitPrice: bomQuoteOffers.unitPrice,
+          quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
           quantity: bomQuoteOffers.quantity,
           adjustedQty: bomQuoteOffers.adjustedQty,
           stock: bomQuoteOffers.stock,
           moq: bomQuoteOffers.moq,
           packaging: bomQuoteOffers.packaging,
           leadTimeDays: bomQuoteOffers.leadTimeDays,
-          priceBreaks: bomQuoteOffers.priceBreaks,
           flags: bomQuoteOffers.flags,
         })
         .from(bomQuoteOffers)

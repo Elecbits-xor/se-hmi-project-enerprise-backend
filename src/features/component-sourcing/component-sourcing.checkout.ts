@@ -11,14 +11,21 @@ import { MAX_CHECKOUT_LINES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { createCheckoutMoney } from '../payments/checkout.money.js';
 import { createCsCheckoutRepository } from './component-sourcing.checkout.repository.js';
+import { percentToBps } from './component-sourcing.pricing.js';
 
 /**
  * Component-sourcing checkout: turn the selected offers into frozen order_items, and
- * (later) fulfil them once paid. Deliberately MINIMAL for now — line amount is the frozen
- * `unit_price × billed qty`, converted from the offer's currency into the settlement
- * currency (INR); tax is snapshotted as 0 (a real tax/margin pass is added later without
- * touching the payment core). Everything is frozen at checkout so a later change to the live
- * offer cache can't alter what was billed.
+ * (later) fulfil them once paid. The line amount is the frozen `quoted_unit_price × billed
+ * qty`, converted from the offer's currency into the settlement currency (INR), plus IGST at
+ * the rate the offer snapshotted from its tariff line. Everything is frozen at checkout so a
+ * later change to the live offer cache can't alter what was billed.
+ *
+ * Both of those used to be missing, and they were missing together: the line was the
+ * DISTRIBUTOR's price with `taxRateBps: 0` beside it, so the customer was billed our cost with
+ * no markup and no tax. Margin now lives on the offer (`quoted_unit_price`, see
+ * component-sourcing.uplifts.ts) and the tax rate travels with it, which is why neither is
+ * computed here — what was QUOTED is what is BILLED, even if the tariff or the platform margin
+ * has moved since.
  */
 
 /** This service's slice of the checkout payload (validated here, not by the core). The
@@ -105,12 +112,32 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
         });
       }
 
+      // An offer with no reason code but no quoted price either is a row that predates MCMA or
+      // was written by a path that did not price it. Billing it would mean falling back to some
+      // other number, and every candidate is the wrong one — refuse instead.
+      if (offer.quotedUnitPrice == null) {
+        throw createError(
+          422,
+          `Offer ${offerId} has no quoted price, so it cannot be billed`,
+          {
+            code: 'OFFER_NOT_PRICED',
+          },
+        );
+      }
+
       const quantity = offer.adjustedQty ?? offer.quantity; // qty actually ordered/priced
-      // Convert the offer's price from its own currency (DigiKey/Mouser price in USD) into
-      // the settlement currency before billing — never charge a USD amount as INR.
+      // Convert the offer's QUOTED price from its own currency (a DigiKey line is priced in USD)
+      // into the settlement currency before billing — never charge a USD amount as INR.
       // The LINE is the billed figure and is rounded once; the unit amount is derived from it for
       // display, so `unitAmount × quantity` can be a paisa or two off `lineTotal` by design.
-      const gross = money.toMinorUnits(offer.unitPrice, rate, quantity);
+      const taxable = money.toMinorUnits(offer.quotedUnitPrice, rate, quantity);
+
+      // IGST, at the rate frozen on the offer. Per LINE rather than per order: the rate is a
+      // property of the part's tariff heading, and one BOM legitimately mixes headings, so a
+      // single order-level rate could not state what is actually owed.
+      const taxRateBps = percentToBps(Number(offer.igstPercent));
+      const taxAmount = Math.round((taxable * taxRateBps) / 10_000);
+      const gross = taxable + taxAmount;
       const unitAmount = Math.round(gross / quantity);
 
       // The catalogue's MPN, or what the customer typed on the BOM line — and nothing else.
@@ -142,9 +169,9 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
         unitAmount,
         grossAmount: gross,
         discountAmount: 0,
-        taxableAmount: gross,
-        taxRateBps: 0, // tax computed/snapshotted in a later pass
-        taxAmount: 0,
+        taxableAmount: taxable,
+        taxRateBps,
+        taxAmount,
         taxComponents: null,
         lineTotal: gross,
         // Frozen provenance — which offer/source/packaging this line was billed from, plus
@@ -156,8 +183,16 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
           packaging: offer.packaging,
           // The original price and how it became a rupee figure: currency, amount, rate, the day
           // that rate belongs to and who published it. Same block on every service's lines.
-          ...money.provenance(offer.unitPrice, rate, 'unit'),
-          unitPrice: offer.unitPrice, // kept under its own name: this one is PER UNIT
+          ...money.provenance(offer.quotedUnitPrice, rate, 'unit'),
+          // The QUOTED unit, under a name that says which side of the boundary it is on.
+          // It used to be `unitPrice` and used to hold the DISTRIBUTOR's price; both the value
+          // and the name changed, so keeping the old key would have left rows written before
+          // and after this change looking identical while meaning opposite things.
+          //
+          // Our buy price is deliberately not here at all. The margin stays recoverable from
+          // `bom_quote_offers`, which `refId` names, so nothing is lost by keeping it off a
+          // record the customer's order owns.
+          quotedUnitPrice: offer.quotedUnitPrice,
         },
       } satisfies OrderItemDraft;
     });

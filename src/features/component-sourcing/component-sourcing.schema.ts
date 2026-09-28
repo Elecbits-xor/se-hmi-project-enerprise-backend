@@ -91,23 +91,35 @@ export const projectSchema = z
 
 // --- Quotations (read model) -----------------------------------------------
 
-const priceBreakSchema = z.object({
-  qty: z.number(),
-  unitPrice: z.number(),
-  totalPrice: z.number().optional(),
-});
-
+/*
+ * What the CUSTOMER sees of an offer. Built field by field as an ALLOWLIST, and it has to stay
+ * one: the previous version published `unitPrice` (what Elecbits pays), `source` (which
+ * distributor it was bought from) and `priceBreaks` (that distributor's entire tier table). The
+ * buy price, labelled with the supplier.
+ *
+ * Three fields are gone and none of them can come back by accident, because nothing here is
+ * derived from the row — an `.omit()` list would be a denylist, and the next column added to
+ * `bom_quote_offers` would publish itself.
+ *
+ *   unitPrice   -> replaced by `quotedUnitPrice`, the landed-and-marked-up figure
+ *   source      -> `quotedByOrg` already says whose offer it is; `source` said where we buy
+ *   priceBreaks -> the distributor's cost curve, from which the margin is trivially recoverable
+ *
+ * What stays is what a buyer needs to DECIDE: availability, minimum, packaging and lead time.
+ * None of those is a price, and PO/PI already publishes packaging and lifecycle deliberately.
+ */
 const quoteOfferSchema = z
   .object({
     id: z.string().uuid(), // this frozen offer's id — the handle for manual selection
-    // WHOSE price this is. Distinct from `source`: a DigiKey price is sourced from DigiKey but
-    // quoted BY the default vendor. Without it two vendors' cells on the same line are
-    // indistinguishable, so the comparison grid has no columns.
+    // WHOSE offer this is — the vendor standing behind the price, which is what gives the
+    // comparison grid its columns. Two vendors' cells on the same line are otherwise
+    // indistinguishable. It does NOT name where the vendor sourced the part.
     quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
-    source: z.string(),
     reason: z.enum(OFFER_REASONS).nullable(), // null = priced
     currency: z.string().nullable(),
-    unitPrice: z.number().nullable(),
+    // What the customer pays per unit: the sourced price landed (freight, insurance, duty,
+    // surcharge, inland) and marked up. Null only on an offer that carries no price at all.
+    quotedUnitPrice: z.number().nullable(),
     // The real order qty this offer was quoted against (per-board qty × board count).
     quantity: z.number().int(),
     // The qty this offer was priced at — usually `quantity`, but bumped to the
@@ -118,7 +130,6 @@ const quoteOfferSchema = z
     // The chosen variation's packaging form (Cut Tape / Tape & Reel / Tray…).
     packaging: z.string().nullable(),
     leadTimeDays: z.number().int().nullable(),
-    priceBreaks: z.array(priceBreakSchema).nullable(),
     // Caveats on an otherwise-priced offer; empty = clean. Distinct from `reason`.
     flags: z.array(z.enum(OFFER_FLAGS)),
     isSelected: z.boolean(),
@@ -245,10 +256,17 @@ export const vendorTotalsSchema = z
       z.object({
         vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
         lineCount: z.number().int(),
+        // Decimal strings throughout — no float rounding in transit.
         totals: z.array(
           z.object({
             currency: z.string(),
-            total: z.string(), // decimal string — no float rounding in transit
+            /** The quoted lines summed, before tax. */
+            subtotal: z.string(),
+            /** IGST, at each line's own rate. A BOM spans tariff headings, so there is no
+             *  single rate that could be reported here instead. */
+            taxAmount: z.string(),
+            /** `subtotal + taxAmount` — what the customer actually pays. */
+            total: z.string(),
           }),
         ),
       }),

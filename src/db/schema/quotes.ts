@@ -244,6 +244,82 @@ export const bomQuoteOffers = pgTable(
     unitPrice: numeric('unit_price'), // per-unit at the applicable break for adjusted_qty
     priceBreaks: jsonb('price_breaks'), // the chosen variation's full tier table, frozen
 
+    /*
+     * ── MCMA: what turns a SOURCED price into a QUOTED one ────────────────────────────
+     *
+     * `unit_price` above is what Elecbits PAYS — the distributor's price at the applicable
+     * break. Every column below exists because, until now, that was also what the customer was
+     * shown and what checkout charged: no margin, no duty, no tax, and `source: 'digikey'`
+     * published beside it. The buy price, labelled with the supplier.
+     *
+     * Component sourcing takes the FULL model (note 62 §2): one line is one MPN, so it has an
+     * HSN code, a country of origin and a single source currency, and every input below has a
+     * well-defined value.
+     *
+     *     unit_price
+     *       + freight + insurance   → the assessable (CIF) value
+     *       + BCD                   → basic_customs_duty_pct OF the assessable value
+     *       + SWS                   → sws_percent, POINTS of the assessable value
+     *       + inland
+     *       = landed_unit_price
+     *       + margin (margin_bps)   = quoted_unit_price
+     *
+     * ONE CURRENCY throughout — the offer's own. A DigiKey line is USD and a vendor's is INR;
+     * the uplifts are applied in whichever it is, so nothing here mixes monies. Converting is a
+     * separate decision taken at ORDER time, at the checkout boundary that already does it.
+     *
+     * The duty rates and IGST are defaulted per line from `hsn_import_rules`, keyed on the
+     * component's classified `hsn_code`. Freight, insurance and inland default to ZERO: they are
+     * per-consignment logistics, not tariff facts, and must not move a price until someone
+     * applies them deliberately.
+     *
+     * SIX decimal places on the money below, not the two or four the rest of the system uses.
+     * `unit_price` is an unconstrained numeric holding whatever the distributor published, and
+     * DigiKey and Mouser quote high-volume passives at five: 0.00868, 0.10666. Rounding those to
+     * 4dp moves a price that has already been quoted, and multiplied by a 40,000-board run the
+     * difference is real money. 6dp holds every observed price with headroom; the rounding to
+     * paise happens once, at checkout, where the line total is formed.
+     */
+
+    // Per unit, in the offer's own currency. The CIF block.
+    freight: numeric('freight', { precision: 14, scale: 6 }).notNull().default('0'),
+    insurance: numeric('insurance', { precision: 14, scale: 6 }).notNull().default('0'),
+
+    // Basic customs duty, as a rate ON the assessable value. From the tariff line.
+    basicCustomsDutyPct: numeric('basic_customs_duty_pct', { precision: 6, scale: 2 })
+      .notNull()
+      .default('0'),
+    /*
+     * The social welfare surcharge, as percentage POINTS OF ASSESSABLE VALUE — 0.75 against a
+     * 7.5% BCD — which is how `hsn_import_rules` carries it and the only form that can express
+     * the whole tariff. It is USUALLY 10% of the duty, and treating it as exactly that would be
+     * wrong on 49 of the 1,934 lines and undefined on the 3 that levy it against a zero BCD.
+     *
+     * NOTE the divergence from fabrication, which takes its SWS as a rate ON THE DUTY. Fab has
+     * no classifier and no HSN link, so its rate is typed by a human where "10% of the duty" is
+     * the natural way to say it; here the number is read from the tariff and must mean what the
+     * tariff means. Deliberate, and recorded so the two are not "fixed" into agreement by
+     * someone who sees only one of them.
+     */
+    swsPercent: numeric('sws_percent', { precision: 6, scale: 2 }).notNull().default('0'),
+    // Inland freight and handling this side of the border, per unit.
+    inland: numeric('inland', { precision: 14, scale: 6 }).notNull().default('0'),
+
+    // Markup on the LANDED cost, in bps (1500 = 15%). Defaults to the platform's 15%.
+    marginBps: integer('margin_bps').notNull().default(1500),
+
+    // IGST on the import, from the tariff line. Carried on the offer rather than derived at
+    // checkout so the rate that was QUOTED is the rate that is BILLED, even if the tariff moves.
+    igstPercent: numeric('igst_percent', { precision: 6, scale: 2 })
+      .notNull()
+      .default('0'),
+
+    // Derived on write from everything above, never accepted from a client. Null only on an
+    // offer that carries no price at all (a not-found or out-of-stock row).
+    landedUnitPrice: numeric('landed_unit_price', { precision: 14, scale: 6 }),
+    // What the customer is shown and charged. The ONLY unit figure that crosses the boundary.
+    quotedUnitPrice: numeric('quoted_unit_price', { precision: 14, scale: 6 }),
+
     // Frozen availability of the chosen variation, so the comparison reproduces later.
     stock: integer('stock'),
     moq: integer('moq'),

@@ -48,8 +48,25 @@ export const hsnImportRules = pgTable(
     // almost no tokens ("OTHR FXD CAPACITORS,CERAMIC DIELECTRIC,MULTILAYER" vs
     // "CAP CER 0.1UF X7R 0603"), so that vocabulary is what makes either half of
     // the search reach the right row.
-    embedText: text('embed_text').notNull(),
-    embedding: vector('embedding', { dimensions: 1024 }).notNull(),
+    /*
+     * NULLABLE, which they were not.
+     *
+     * A row in this table answers two different questions, and only one of them needs a vector:
+     *
+     *   "what duty does code 85044030 attract?"      -> the rate columns below, keyed by code
+     *   "which code does 'CAP CER 0.1UF X7R' mean?"  -> the hybrid search, which needs both
+     *
+     * MCMA only ever asks the first, because a component already carries a classified
+     * `hsn_code`. So the tariff rates can be seeded on their own, from a rates file, without the
+     * ~1,900 Bedrock calls that producing the vectors costs — and the demo database can price an
+     * import correctly while the classifier corpus is not loaded.
+     *
+     * A row without a vector is reachable BY CODE and invisible TO SEARCH, which is exactly the
+     * right failure: duty is computed from a code someone already assigned, and classification
+     * simply will not offer a row it cannot embed.
+     */
+    embedText: text('embed_text'),
+    embedding: vector('embedding', { dimensions: 1024 }),
 
     // Terms that DISQUALIFY a code, applied as a scoring penalty at query time.
     // Deliberately absent from search_tsv: indexing "multilayer" as an exclusion
@@ -59,8 +76,24 @@ export const hsnImportRules = pgTable(
     // Import duty, from CBIC's CUSTADA-IGST 2025-26 schedule. numeric rather
     // than float: these are financial values.
     bcdPercent: numeric('bcd_percent', { precision: 6, scale: 2 }), // effective rate: notified where one applies
-    // Percentage POINTS of assessable value, NOT a rate: 3.0 against a 30% BCD.
+
+    /*
+     * The social welfare surcharge, as percentage POINTS OF ASSESSABLE VALUE — not a rate on
+     * the duty. 0.75 against a 7.5% BCD, 1.50 against 15%.
+     *
+     * It is usually 10% of the BCD, and it is tempting to treat it as exactly that. Do not:
+     * **49 of the 1,934 tariff lines do not follow the rule.** Some are exempt (SWS 0.00 against
+     * a 7.5%, 15% or 20% BCD), others sit at 13.33%, 20%, 26.67% or 30% of the duty. Three carry
+     * an SWS with a ZERO BCD, which a rate-on-duty cannot express at all.
+     *
+     * So the points value is the authoritative figure and the one to compute from:
+     *
+     *     sws amount = sws_percent% × assessable value
+     *
+     * NOT `10% × bcd amount`, which would be wrong on those 49 lines and undefined on 3 of them.
+     */
     swsPercent: numeric('sws_percent', { precision: 6, scale: 2 }),
+    // IGST on the import — the tax component sourcing's checkout currently snapshots as 0.
     igstPercent: numeric('igst_percent', { precision: 6, scale: 2 }),
 
     // Lexical half of the hybrid search. Generated, so it can never drift from

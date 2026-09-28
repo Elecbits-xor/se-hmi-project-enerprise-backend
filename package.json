@@ -35,7 +35,8 @@
     "prepare": "husky",
     "db:backfill-system-bins": "tsx src/scripts/backfill-system-bins.ts",
     "db:export-legacy-stock": "tsx src/scripts/export-legacy-stock.ts",
-    "db:repair-org-code-sequences": "tsx src/scripts/repair-org-code-sequences.ts"
+    "db:repair-org-code-sequences": "tsx src/scripts/repair-org-code-sequences.ts",
+    "db:seed-hsn-rates": "tsx src/scripts/seed-hsn-rates.ts"
   },
   "lint-staged": {
     "*.{ts,js,json,md,yml,yaml}": "prettier --write"

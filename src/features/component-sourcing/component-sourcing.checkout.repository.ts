@@ -11,15 +11,23 @@ import type { OfferReason } from '../../shared/constants/constants.js';
 /**
  * Read side for building a component-sourcing checkout: the frozen chosen offers
  * (bom_quote_offers) plus the component's identity (mpn / hsn / description). Scoped by
- * org. The offer's `unit_price` / `quantity` / `adjusted_qty` are already FROZEN at
- * sourcing time, so checkout snapshots what the user reviewed, not the live cache.
+ * org. The offer's price / `quantity` / `adjusted_qty` are already FROZEN at sourcing time,
+ * so checkout snapshots what the user reviewed, not the live cache.
+ *
+ * `unit_price` is deliberately NOT selected. It is the SOURCED cost — what Elecbits pays the
+ * distributor — and checkout bills `quoted_unit_price`, the landed-and-marked-up figure the
+ * customer was shown. Leaving the cost out of the read means no later edit to the contributor
+ * can bill it or write it onto an order record by reaching for the nearest price-shaped field.
  */
 export interface CheckoutOfferRow {
   offerId: string;
   quoteLineId: string;
   reason: OfferReason | null; // must be null (priced) to be checkout-able
   currency: string | null;
-  unitPrice: string | null; // numeric, per unit, in `currency`
+  /** The QUOTED price per unit, in `currency` — what the customer pays, never what we paid. */
+  quotedUnitPrice: string | null;
+  /** IGST on this line, snapshotted from the tariff when the offer was priced. */
+  igstPercent: string;
   quantity: number;
   adjustedQty: number | null;
   source: string;
@@ -47,7 +55,8 @@ export const createCsCheckoutRepository = (db: DbClient) => ({
           quoteLineId: bomQuoteOffers.quoteLineId,
           reason: bomQuoteOffers.reason,
           currency: bomQuoteOffers.currency,
-          unitPrice: bomQuoteOffers.unitPrice,
+          quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
+          igstPercent: bomQuoteOffers.igstPercent,
           quantity: bomQuoteOffers.quantity,
           adjustedQty: bomQuoteOffers.adjustedQty,
           source: bomQuoteOffers.source,

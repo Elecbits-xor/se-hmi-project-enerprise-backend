@@ -15,7 +15,12 @@ export interface RankableOffer {
   source: string;
   reason: OfferReason | null;
   currency: string | null;
-  unitPrice: string | null; // numeric column: comes back as a string
+  /** The QUOTED unit — numeric column, so a string from the driver. Ranking is done on what the
+   *  customer pays, not on what we pay: the forward is the cell they compare, so the cheapest
+   *  offer has to be the cheapest one FOR THEM. The two agree today, because every offer on a
+   *  line shares its component and therefore its duty and margin — but that is a property of
+   *  today's defaults, not a rule, and per-source margins would silently invert the ranking. */
+  quotedUnitPrice: string | null;
   quantity: number;
   adjustedQty: number | null;
   leadTimeDays: number | null;
@@ -30,7 +35,7 @@ export interface RankableOffer {
  * where that happened), so it is the honest basis.
  */
 const lineTotal = (offer: RankableOffer): number =>
-  Number(offer.unitPrice) * (offer.adjustedQty ?? offer.quantity);
+  Number(offer.quotedUnitPrice) * (offer.adjustedQty ?? offer.quantity);
 
 // An unknown lead time is not a fast one — rank nulls last rather than treating them as zero.
 const leadRank = (offer: RankableOffer): number =>
@@ -55,7 +60,7 @@ const moqRank = (offer: RankableOffer): number => offer.moq ?? 1;
  */
 export const pickBestOffer = (offers: RankableOffer[]): RankableOffer | undefined => {
   const priced = offers.filter(
-    (offer) => offer.reason === null && offer.unitPrice !== null,
+    (offer) => offer.reason === null && offer.quotedUnitPrice !== null,
   );
   if (priced.length === 0) return undefined;
 

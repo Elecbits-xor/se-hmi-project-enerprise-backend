@@ -121,7 +121,12 @@ export const createComponentSourcingService = (deps: {
         totals: [],
       };
       entry.lineCount += row.lineCount;
-      entry.totals.push({ currency: row.currency, total: row.total });
+      entry.totals.push({
+        currency: row.currency,
+        subtotal: row.subtotal,
+        taxAmount: row.taxAmount,
+        total: row.total,
+      });
       byVendor.set(row.vendorOrgId, entry);
     }
     return { projectId, vendors: [...byVendor.values()] };
