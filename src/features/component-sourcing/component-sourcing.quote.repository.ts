@@ -15,6 +15,7 @@ import {
   setRecipientStatusTx,
 } from '../rfq/rfq.repository.js';
 import { pickBestOffer } from './component-sourcing.best-offer.js';
+import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
 
 /**
  * Quote write-side data access for a BOM line's quote (`bom_quote_lines` +
@@ -162,7 +163,12 @@ export const createQuoteRepository = (db: DbClient) => ({
     {
       mpn: string;
       currency: string | null;
-      unitPrice: string;
+      /** What the CUSTOMER pays per unit. Named for the side of the boundary it is on: this
+       *  feeds the PO and the PI, both of which the customer signs. */
+      quotedUnitPrice: string;
+      /** IGST on this line, frozen from the part's tariff heading when the offer was priced.
+       *  Per line because one BOM legitimately mixes headings. */
+      igstPercent: string;
       quantity: number;
       packaging: string | null;
       lifecycleStatus: string | null;
@@ -175,7 +181,11 @@ export const createQuoteRepository = (db: DbClient) => ({
       .select({
         mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn})`,
         currency: bomQuoteOffers.currency,
-        unitPrice: bomQuoteOffers.unitPrice,
+        // The QUOTED unit. This document goes to the customer and is what checkout bills, so it
+        // carries the marked-up price, not `unit_price` — which is what we pay the distributor.
+        quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
+        // Carried so the PI can state the tax the invoice will actually charge.
+        igstPercent: bomQuoteOffers.igstPercent,
         // The qty actually priced — the same basis the grid and the auto-forward use, so a PO
         // can never disagree with the cell the customer accepted.
         quantity: sql<number>`coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity})::int`,
@@ -224,7 +234,8 @@ export const createQuoteRepository = (db: DbClient) => ({
     return rows.map((r) => ({
       mpn: r.mpn,
       currency: r.currency,
-      unitPrice: r.unitPrice ?? '0',
+      quotedUnitPrice: r.quotedUnitPrice ?? '0',
+      igstPercent: r.igstPercent,
       quantity: r.quantity,
       packaging: r.packaging,
       lifecycleStatus: r.lifecycleStatus,
@@ -318,6 +329,15 @@ export const createQuoteRepository = (db: DbClient) => ({
 
       let offerIds: string[] = [];
       if (input.offers.length > 0) {
+        // MCMA. The distributor's price is what we PAY; what the customer is shown is that price
+        // landed and marked up. Applied here, inside the transaction that decides each offer's
+        // `component_id`, so an offer's duty rates can never belong to a different part than its
+        // id — see component-sourcing.uplifts.ts.
+        const tariffs = await findTariffDefaults(
+          tx,
+          input.offers.map((o) => o.componentId).filter((id): id is string => id != null),
+        );
+
         // `quotedByMembershipId` stays null: nobody authored these, which is also what tells an
         // API-sourced offer apart from a vendor's hand-entered price (see the partial indexes).
         const inserted = await tx.orm
@@ -325,6 +345,7 @@ export const createQuoteRepository = (db: DbClient) => ({
           .values(
             input.offers.map((o) => ({
               ...o,
+              ...mcmaFor(o.unitPrice, o.componentId, tariffs),
               quoteLineId: line.id,
               quotedByOrgId: elecbits.id,
             })),
@@ -334,7 +355,7 @@ export const createQuoteRepository = (db: DbClient) => ({
             source: bomQuoteOffers.source,
             reason: bomQuoteOffers.reason,
             currency: bomQuoteOffers.currency,
-            unitPrice: bomQuoteOffers.unitPrice,
+            quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
             quantity: bomQuoteOffers.quantity,
             adjustedQty: bomQuoteOffers.adjustedQty,
             leadTimeDays: bomQuoteOffers.leadTimeDays,
@@ -411,6 +432,11 @@ export const createQuoteRepository = (db: DbClient) => ({
       vendorOrgId: string;
       vendorName: string;
       currency: string;
+      /** Pre-tax: the quoted lines summed. */
+      subtotal: string;
+      /** IGST, at each line's OWN rate — a BOM mixes tariff headings. */
+      taxAmount: string;
+      /** What the customer actually pays: `subtotal + taxAmount`. */
       total: string;
       lineCount: number;
     }[]
@@ -420,7 +446,17 @@ export const createQuoteRepository = (db: DbClient) => ({
         vendorOrgId: bomQuoteOrgSelections.quotedByOrgId,
         vendorName: organizations.name,
         currency: bomQuoteOffers.currency,
-        amount: sql<string>`sum(${bomQuoteOffers.unitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}))`,
+        // Summed over the QUOTED unit, so this roll-up equals what the PO states and what
+        // checkout charges. Summing `unit_price` would quote the customer our own cost.
+        //
+        // Each line's amount is rounded to the cent BEFORE it is summed or taxed, which is the
+        // order checkout rounds in — it converts a line to minor units first, then taxes that
+        // figure. Summing unrounded and taxing the sum puts this roll-up a few cents away from
+        // the invoice, and this is the number the customer reads before raising the PO.
+        amount: sql<string>`sum(round(${bomQuoteOffers.quotedUnitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}), 2))`,
+        // IGST at EACH LINE's own rate. One rate on the grand total could not state what is
+        // owed on a BOM that spans tariff headings.
+        tax: sql<string>`sum(round(round(${bomQuoteOffers.quotedUnitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}), 2) * ${bomQuoteOffers.igstPercent} / 100, 2))`,
         lineCount: count(),
       })
       .from(bomLineItems)
@@ -447,13 +483,19 @@ export const createQuoteRepository = (db: DbClient) => ({
       )
       .orderBy(asc(organizations.name));
 
-    return rows.map((r) => ({
-      vendorOrgId: r.vendorOrgId,
-      vendorName: r.vendorName,
-      currency: r.currency ?? '',
-      total: Number(r.amount).toFixed(2),
-      lineCount: r.lineCount,
-    }));
+    return rows.map((r) => {
+      const subtotal = Number(r.amount);
+      const taxAmount = Number(r.tax);
+      return {
+        vendorOrgId: r.vendorOrgId,
+        vendorName: r.vendorName,
+        currency: r.currency ?? '',
+        subtotal: subtotal.toFixed(2),
+        taxAmount: taxAmount.toFixed(2),
+        total: (subtotal + taxAmount).toFixed(2),
+        lineCount: r.lineCount,
+      };
+    });
   },
 
   /**

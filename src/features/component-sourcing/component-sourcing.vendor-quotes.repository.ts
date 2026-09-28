@@ -17,6 +17,7 @@ import {
   type EnrichmentStatus,
   type OfferReason,
 } from '../../shared/constants/constants.js';
+import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
 
 /**
  * Vendor-side data access for component-sourcing quotes. Everything here is scoped by BOTH the
@@ -270,6 +271,15 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         );
       const componentIdByLine = new Map(lineComponents.map((r) => [r.id, r.componentId]));
 
+      // MCMA, on the same terms as a distributor offer (component-sourcing.uplifts.ts): a
+      // vendor's price is a SOURCED cost like any other, and what the customer sees is it
+      // landed and marked up. Resolved here, from the component ids this transaction just
+      // pinned, so the rates and the id on a row always describe the same part.
+      const tariffs = await findTariffDefaults(
+        tx,
+        [...componentIdByLine.values()].filter((id): id is string => id != null),
+      );
+
       const inserted = await tx.orm
         .insert(bomQuoteOffers)
         .values(
@@ -285,6 +295,11 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
             adjustedQty: entry.moq ? Math.max(entry.orderQuantity, entry.moq) : null,
             currency: entry.currency,
             unitPrice: String(entry.unitPrice),
+            ...mcmaFor(
+              String(entry.unitPrice),
+              componentIdByLine.get(entry.lineId),
+              tariffs,
+            ),
             leadTimeDays: entry.leadTimeDays ?? null,
             moq: entry.moq ?? null,
             stock: entry.stock ?? null,
@@ -308,6 +323,19 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
             // since this vendor first priced it, and the offer should follow rather than keep
             // pointing at what the line used to be.
             componentId: sql`excluded.component_id`,
+            // And so must everything derived from the price and that part. A revision that
+            // updated `unit_price` while leaving `quoted_unit_price` at the old row's value
+            // would show the customer the previous quote and bill them for it — the stale
+            // figure is the one that crosses the boundary, so it is the one that must move.
+            freight: sql`excluded.freight`,
+            insurance: sql`excluded.insurance`,
+            inland: sql`excluded.inland`,
+            basicCustomsDutyPct: sql`excluded.basic_customs_duty_pct`,
+            swsPercent: sql`excluded.sws_percent`,
+            igstPercent: sql`excluded.igst_percent`,
+            marginBps: sql`excluded.margin_bps`,
+            landedUnitPrice: sql`excluded.landed_unit_price`,
+            quotedUnitPrice: sql`excluded.quoted_unit_price`,
             updatedAt: new Date(),
           },
         })

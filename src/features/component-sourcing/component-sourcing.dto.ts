@@ -69,21 +69,26 @@ const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
   htsusCode: row.htsusCode,
 });
 
+/**
+ * One offer as the CUSTOMER sees it — an allowlist, field by field.
+ *
+ * The row it maps from no longer carries `unit_price`, `source` or `price_breaks` either (the
+ * repository stopped selecting them), so the buy price is two layers away from this response
+ * rather than one `.omit()` away. See the note on `quoteOfferSchema`.
+ */
 const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
   id: row.offerId,
   quotedByOrg: { id: row.quotedByOrgId, name: row.quotedByOrgName },
-  source: row.source,
   reason: row.reason,
   currency: row.currency,
   // numeric comes back as a string from the driver.
-  unitPrice: row.unitPrice != null ? Number(row.unitPrice) : null,
+  quotedUnitPrice: row.quotedUnitPrice != null ? Number(row.quotedUnitPrice) : null,
   quantity: row.quantity,
   adjustedQty: row.adjustedQty,
   stock: row.stock,
   moq: row.moq,
   packaging: row.packaging,
   leadTimeDays: row.leadTimeDays,
-  priceBreaks: (row.priceBreaks as QuotationOffer['priceBreaks']) ?? null,
   flags: row.flags,
   isSelected: row.offerId === row.selectedOfferId,
 });
