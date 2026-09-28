@@ -12,7 +12,11 @@ import {
   toBoxBuildCustomerQuote,
   toBoxBuildQuoteOffer,
 } from './boxbuild.quotes.dto.js';
-import { priceLine, priceSheet } from './boxbuild.quotes.pricing.js';
+import {
+  priceLine,
+  priceSheet,
+  type ResolvedCostLineInput,
+} from './boxbuild.quotes.pricing.js';
 import type {
   BoxBuildQuotesRepository,
   OfferEditRules,
@@ -336,6 +340,51 @@ export const createBoxBuildQuotesService = (deps: {
   };
 
   /**
+   * Turn each sub-line's `uomId` / `packagingId` into a frozen snapshot.
+   *
+   * Both catalogues are read in one query each, whatever the sub-line count. An id that does not
+   * come back is either unknown or retired — the repository filters to active — and either way
+   * the save is refused here, naming the offending id, rather than storing a snapshot the
+   * catalogue would not recognise.
+   */
+  const resolveCostLineCatalogues = async (
+    lines: SaveBoxBuildQuoteLineInput['costBreakdown'],
+  ): Promise<ResolvedCostLineInput[] | null> => {
+    if (!lines?.length) return null;
+
+    const { uoms, packagings } = await repo.findCatalogueEntries(
+      [...new Set(lines.map((l) => l.uomId))],
+      [...new Set(lines.flatMap((l) => (l.packagingId ? [l.packagingId] : [])))],
+    );
+
+    return lines.map((line) => {
+      const uom = uoms.get(line.uomId);
+      if (!uom) {
+        throw createError(
+          400,
+          `Unit of measure ${line.uomId} is unknown or no longer active`,
+          {
+            code: 'BOXBUILD_QUOTE_UOM_INVALID',
+          },
+        );
+      }
+      const packaging = line.packagingId ? packagings.get(line.packagingId) : null;
+      if (line.packagingId && !packaging) {
+        throw createError(
+          400,
+          `Packaging ${line.packagingId} is unknown or no longer active`,
+          {
+            code: 'BOXBUILD_QUOTE_PACKAGING_INVALID',
+          },
+        );
+      }
+
+      const { uomId: _uomId, packagingId: _packagingId, ...rest } = line;
+      return { ...rest, uom, packaging: packaging ?? null };
+    });
+  };
+
+  /**
    * Save one category of an offer, replacing whatever that category held, and re-derive the
    * offer's totals. Only the offer's author or an org owner may edit it, and not while it is
    * forwarded or accepted (see `editRules`).
@@ -351,10 +400,13 @@ export const createBoxBuildQuotesService = (deps: {
     await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
     const offer = await resolveEditableOffer(ctx);
 
-    const priced = priceLine({
-      costBreakdown: input.costBreakdown,
-      marginBps: input.marginBps,
-    });
+    // Resolve every UOM and packaging id ONCE for the whole category, then freeze the snapshots
+    // onto the sub-lines. Done here rather than in `priceLine` because pricing is pure and must
+    // not read the catalogues — and because this is where an unknown or retired entry is refused
+    // with a sentence instead of surfacing later as a broken snapshot.
+    const resolvedBreakdown = await resolveCostLineCatalogues(input.costBreakdown);
+
+    const priced = priceLine({ costBreakdown: resolvedBreakdown });
     if (!priced.fits) {
       throw createError(400, "This category's total is larger than a quote can hold", {
         code: 'BOXBUILD_QUOTE_AMOUNT_TOO_LARGE',
@@ -365,11 +417,10 @@ export const createBoxBuildQuotesService = (deps: {
       {
         offerId: offer.id,
         lineKind: ctx.lineKind,
-        costAmount: priced.costAmount,
-        marginBps: input.marginBps,
-        marginAmount: priced.marginAmount,
-        totalAmount: priced.totalAmount,
-        taxCode: input.taxCode,
+        totalSourcedCost: priced.totalSourcedCost,
+        totalLandedCost: priced.totalLandedCost,
+        totalMargin: priced.totalMargin,
+        totalQuotedAmount: priced.totalQuotedAmount,
         costBreakdown: priced.costBreakdown,
         note: input.note,
       },

@@ -1,4 +1,4 @@
-import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
+import type { BoxBuildQuoteLineRow, QuoteCostLine } from '../../db/schema/index.js';
 import {
   BOX_BUILD_LINE_KINDS,
   type BoxBuildLineKind,
@@ -8,10 +8,13 @@ import type {
   BoxBuildQuoteOfferWithMemberRow,
 } from './boxbuild.quotes.repository.js';
 import type {
+  BoxBuildCustomerCostLine,
   BoxBuildCustomerQuote,
+  BoxBuildCustomerQuoteLine,
   BoxBuildQuoteLine,
   BoxBuildQuoteOffer,
 } from './boxbuild.quotes.schema.js';
+import { multiplyMoney } from './boxbuild.quotes.pricing.js';
 
 /**
  * Pure row -> response mappers for box build quotes. The return types are the `z.infer<>` DTOs,
@@ -39,11 +42,10 @@ export const missingLineKinds = (
 export const toBoxBuildQuoteLine = (l: BoxBuildQuoteLineRow): BoxBuildQuoteLine => ({
   id: l.id,
   lineKind: l.lineKind,
-  costAmount: l.costAmount,
-  marginBps: l.marginBps,
-  marginAmount: l.marginAmount,
-  totalAmount: l.totalAmount,
-  taxCode: l.taxCode,
+  totalSourcedCost: l.totalSourcedCost,
+  totalLandedCost: l.totalLandedCost,
+  totalMargin: l.totalMargin,
+  totalQuotedAmount: l.totalQuotedAmount,
   costBreakdown: l.costBreakdown,
   note: l.note,
   createdAt: l.createdAt.toISOString(),
@@ -84,8 +86,55 @@ export const toBoxBuildQuoteOffer = (
   updatedAt: o.updatedAt.toISOString(),
 });
 
-/** A forwarded offer for the customer's compare list: the quoting org and the whole sheet, with
- *  the selection that forwards it, and none of the vendor's internal ids. */
+/**
+ * One sub-line as the buyer sees it.
+ *
+ * `quotedAmount` is `quantity × quotedUnitPrice`, recomputed here rather than stored, because
+ * the markup was applied to the unit on save — so the multiplication is exact and the customer's
+ * arithmetic reconciles with ours. Note what is NOT copied across: `sourcedUnitCost`,
+ * `landedUnitCost`, `marginBps`.
+ */
+const toBoxBuildCustomerCostLine = (l: QuoteCostLine): BoxBuildCustomerCostLine => ({
+  uom: l.uom,
+  packaging: l.packaging,
+  label: l.label,
+  quantity: l.quantity,
+  quotedUnitPrice: l.quotedUnitPrice,
+  quotedAmount: multiplyMoney(l.quotedUnitPrice, l.quantity),
+  ...(l.taxCode === undefined ? {} : { taxCode: l.taxCode }),
+  amortization: l.amortization,
+  ...(l.description === undefined ? {} : { description: l.description }),
+});
+
+/** One category as the buyer sees it: the price, and the working in quoted money. */
+const toBoxBuildCustomerQuoteLine = (
+  l: BoxBuildQuoteLineRow,
+): BoxBuildCustomerQuoteLine => ({
+  id: l.id,
+  lineKind: l.lineKind,
+  quotedAmount: l.totalQuotedAmount,
+  breakdown: l.costBreakdown?.map(toBoxBuildCustomerCostLine) ?? null,
+  note: l.note,
+  createdAt: l.createdAt.toISOString(),
+  updatedAt: l.updatedAt.toISOString(),
+});
+
+/** The customer's sheet lines, in the vendor sheet's own order. */
+const toCustomerSheetLines = (
+  lines: BoxBuildQuoteLineRow[],
+): BoxBuildCustomerQuoteLine[] =>
+  [...lines]
+    .sort(
+      (a, b) => (SHEET_ORDER.get(a.lineKind) ?? 0) - (SHEET_ORDER.get(b.lineKind) ?? 0),
+    )
+    .map(toBoxBuildCustomerQuoteLine);
+
+/**
+ * A forwarded offer for the customer's compare list.
+ *
+ * Maps through its own line type rather than reusing `toSheetLines`: sharing the vendor mapper
+ * is what put the seller's cost and markup in front of the buyer in the first place.
+ */
 export const toBoxBuildCustomerQuote = (
   o: BoxBuildCustomerQuoteRow,
   lines: BoxBuildQuoteLineRow[],
@@ -102,7 +151,7 @@ export const toBoxBuildCustomerQuote = (
   taxAmount: o.taxAmount,
   totalAmount: o.totalAmount,
   note: o.note,
-  lines: toSheetLines(lines),
+  lines: toCustomerSheetLines(lines),
   createdAt: o.createdAt.toISOString(),
   updatedAt: o.updatedAt.toISOString(),
 });

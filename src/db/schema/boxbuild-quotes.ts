@@ -46,25 +46,77 @@ import { boxbuildProjects } from './projects.js';
  */
 
 /**
- * One sub-line of a category's cost — "SMD, 1000 boards at ₹500". Keys match assembly's cost
- * lines (`unitType`, `label`, `quantity`, `unitCost`, `amortization`) so the two breakdowns read
- * alike. `cost_amount` is Σ `quantity × unitCost` over these; margin applies to that sum, not
- * here, because the vendor negotiates markup per CATEGORY. The per-sub-line total the sheet shows
- * is exactly `quantity × unitCost`, so it is displayed, never stored.
+ * One sub-line of a category's cost, and the unit of MCMA — "SMD, 1000 boards at ₹500, +17%".
  *
- * `unitCost` is a 2dp decimal STRING, unlike assembly's number: this is money inside jsonb, and a
+ * Margin, tax code and the priced outcome all live HERE rather than on the category, because a
+ * category is not one thing: `component_procurement` covers a connector and an MCU with
+ * different HSN codes and different markups. `boxbuild_quote_lines.margin_bps` and `.tax_code`
+ * were dropped when this moved down (note 62).
+ *
+ * The chain, all per unit, computed on save and never accepted from the client:
+ *
+ *     sourcedUnitCost  ->  landedUnitCost  ->  quotedUnitPrice
+ *                          (+ MCMA uplifts)    (+ margin)
+ *
+ * `landedUnitCost` is carried even though box build applies no uplifts, so it always equals
+ * `sourcedUnitCost` today. It is kept because margin attaches to the LANDED figure in every
+ * service (note 62 §1) — dropping it here would give box build a different margin formula from
+ * component sourcing, and `component_procurement` is the one category expected to grow real
+ * uplifts later.
+ *
+ * Money is a 2dp decimal STRING, unlike assembly's number: this is money inside jsonb and a
  * float would not survive the round trip exactly. `amortization` marks a ONE-TIME cost (tooling,
- * an NRE charge) rather than a per-unit one; the service that reduces the breakdown owns what
- * that does to the sum. `unitType` stays a loose string because the allowed set is a UI concern
- * the Zod boundary owns — narrow it to a union once that list is settled.
+ * an NRE charge) rather than a per-unit one. `unitType` stays a loose string because the allowed
+ * set is a UI concern the Zod boundary owns — narrow it to a union once that list is settled.
  */
+/**
+ * The unit a sub-line is priced in, FROZEN from `global_uoms` at save time.
+ *
+ * A snapshot, not a foreign key — which diverges from `containers` and `catalogue_requests`,
+ * where a `uom_id` is stored and joined at read. Deliberate: a quote is a commercial document,
+ * and this codebase already freezes the other things one is made of (`billingSnapshot`,
+ * `shippingSnapshot`, the terms snapshots). If someone renames a UOM next year, a quote already
+ * sent must still print what it printed. It also could not be a real FK here — it lives inside
+ * `cost_breakdown` jsonb, where Postgres cannot enforce one.
+ */
+export type QuoteUomSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+  symbol: string;
+  category: string;
+};
+
+/** How the sub-line is supplied, frozen from `global_packagings`. Same reasoning as the UOM. */
+export type QuotePackagingSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+};
+
 export type QuoteCostLine = {
-  unitType: string;
+  /** Replaces the old free-text `unitType`: a real unit from the global list, frozen. */
+  uom: QuoteUomSnapshot;
+  packaging: QuotePackagingSnapshot | null;
   label: string;
   quantity: number;
-  unitCost: string;
+  /** What the vendor pays, per unit. The only money the vendor types. */
+  sourcedUnitCost: string;
+  /** `sourcedUnitCost` plus MCMA uplifts. Equal to it for box build, which has none. */
+  landedUnitCost: string;
+  /** Markup on the landed cost, in bps (1700 = 17%). Per sub-line, not per category. */
+  marginBps: number;
+  /** `round(landedUnitCost × (1 + marginBps/10000))`. The only unit figure the customer sees. */
+  quotedUnitPrice: string;
+  /** HSN (goods) or SAC (services) for THIS sub-line — a category can mix both. */
+  taxCode?: string | null;
   amortization: boolean;
-  note?: string;
+  /**
+   * Free text about THIS sub-line. Called `description` rather than `note` because the category
+   * row it lives under already has a `note` column of its own — two fields one word apart, at
+   * two different levels, is how someone eventually writes to the wrong one.
+   */
+  description?: string;
 };
 
 /**
@@ -144,12 +196,12 @@ export const boxbuildQuoteOffers = pgTable(
      * product it was written for, so a later change to the project reads as a DIFFERENT basis
      * rather than silently revaluing a stored total. `boards_count` matters more here than
      * elsewhere because the three per-board categories roll up into one line each, whose
-     * `cost_amount` is the sum across boards.
+     * `total_sourced_cost` is the sum across boards.
      */
     totalUnits: integer('total_units').notNull(),
     boardsCount: integer('boards_count').notNull(),
 
-    subtotalAmount: numeric('subtotal_amount', { precision: 14, scale: 2 }).notNull(), // Σ line total_amount (each already cost + margin)
+    subtotalAmount: numeric('subtotal_amount', { precision: 14, scale: 2 }).notNull(), // Σ line total_quoted_amount
     // Tax on the GRAND TOTAL, not per line — one rate for the whole box build, because it is
     // invoiced as a single supply rather than eight. `tax_code` stays on each line to record
     // what is supplied. `tax_amount` is `subtotal × bps/10000`, a rounded product, so it is
@@ -193,7 +245,7 @@ export const boxbuildQuoteOffers = pgTable(
       sql`${t.taxRateBps} BETWEEN 0 AND 10000`,
     ),
     // The sheet's total is exact addition of two stored figures, so the database holds it — the
-    // same guarantee a line gets for cost + margin, on the number PO/PI and checkout charge.
+    // same guarantee a line gets for landed + margin, on the number PO/PI and checkout charge.
     // `tax_amount` is NOT checked against `tax_rate_bps`: it is a rounded product.
     check(
       'boxbuild_quote_offers_total_derived',
@@ -225,7 +277,7 @@ export const boxbuildQuoteOffers = pgTable(
  * skips the zero rows.
  *
  * THERE IS NO `board_index`. Three `pcbFabrication` requirement sections still produce ONE
- * `pcb_fabrication` line, whose `cost_amount` sums across boards and whose `cost_breakdown`
+ * `pcb_fabrication` line, whose `total_sourced_cost` sums across boards and whose `cost_breakdown`
  * carries the per-board working as sub-lines — a board is an internal decomposition of one
  * deliverable, which is also why the line does not point at a `fab_projects` row.
  * If per-board pricing is ever needed, the breakdown holds the numbers to split on.
@@ -240,42 +292,50 @@ export const boxbuildQuoteLines = pgTable(
 
     lineKind: boxBuildLineKind('line_kind').notNull(),
 
-    // Cost before margin: Σ `quantity × unitCost` over `cost_breakdown`. There is no
-    // `quantity`/`unit_amount` on this row on purpose — a category is not priced by one quantity
-    // at one rate (the sheet prices 1000 SMD boards beside 100 resistors), so the basis is per
-    // SUB-LINE and any header pair would be a blend of rates, not a unit price.
-    costAmount: numeric('cost_amount', { precision: 14, scale: 2 })
+    // The three amounts follow the sub-line chain, so a reader never has to ask which side of
+    // the markup a figure is on: sourced is what we PAY, landed adds the MCMA uplifts, quoted is
+    // what the customer is CHARGED. Only the last one crosses the org boundary.
+    //
+    // Σ `quantity × sourcedUnitCost` over `cost_breakdown`. There is no `quantity`/`unit_amount`
+    // on this row on purpose — a category is not priced by one quantity at one rate (the sheet
+    // prices 1000 SMD boards beside 100 resistors), so the basis is per SUB-LINE and any header
+    // pair would be a blend of rates, not a unit price.
+    totalSourcedCost: numeric('total_sourced_cost', { precision: 14, scale: 2 })
       .notNull()
       .default('0'),
 
-    // Markup ON COST in bps (1000 = 10%), so `margin_amount = cost × bps/10000`. A markup, not a
-    // gross-margin percentage: 100% means the customer pays twice cost, which is ordinary here —
-    // hence no upper bound, unlike a tax rate.
-    marginBps: integer('margin_bps').notNull().default(0),
-
-    // The margin in money — what the sheet shows the vendor on its own line. Stored rather than
-    // derived because `cost × bps/10000` is a rounded product; keeping it leaves `total_amount`
-    // as exact addition, which a CHECK can hold.
-    marginAmount: numeric('margin_amount', { precision: 14, scale: 2 })
+    // Σ `quantity × landedUnitCost`. Equal to `total_sourced_cost` for box build, which applies
+    // no uplifts — carried anyway because margin attaches to the LANDED figure in every service
+    // (note 62 §2), and the CHECK below is only correct when it is present.
+    totalLandedCost: numeric('total_landed_cost', { precision: 14, scale: 2 })
       .notNull()
       .default('0'),
 
-    // `cost_amount + margin_amount`. No default, unlike its two operands: a total is always
-    // computed, and a silent 0 is the one value a bad insert should not be able to mean.
-    totalAmount: numeric('total_amount', { precision: 14, scale: 2 }).notNull(),
+    // The margin in money, as the RESIDUAL `total_quoted_amount − total_landed_cost`, because
+    // markup is applied per sub-line unit rather than to this category's summed cost. A residual
+    // rather than its own rounded product is what keeps the CHECK below exact. There is no
+    // `margin_bps` beside it: the rate is per sub-line, inside `cost_breakdown`.
+    totalMargin: numeric('total_margin', { precision: 14, scale: 2 })
+      .notNull()
+      .default('0'),
 
-    // HSN or SAC — `component_procurement` supplies GOODS and carries an HSN code, the other
-    // seven carry SAC codes. Kept despite there being no per-line tax: it declares WHAT IS
-    // SUPPLIED, only the quoting vendor knows it, and checkout needs it for
-    // `order_items.tax_code`.
-    taxCode: text('tax_code'),
+    // Σ `quantity × quotedUnitPrice`. An AMOUNT, not a cost — it is what the buyer pays, and
+    // naming it a cost is how the seller's buy price and the customer's price get confused for
+    // each other. No default, unlike its operands: a total is always computed, and a silent 0 is
+    // the one value a bad insert should not be able to mean.
+    totalQuotedAmount: numeric('total_quoted_amount', {
+      precision: 14,
+      scale: 2,
+    }).notNull(),
 
-    // The working behind `cost_amount`: this category's sub-lines, Zod-validated at the boundary.
-    // jsonb rather than a child table, unlike the categories themselves, because a sub-line does
-    // not become an `order_items` row — the CATEGORY is the billing line — and this is how fab
-    // and assembly already store their working. AUTHORITATIVE when present: `cost_amount` is
-    // reduced from it and never accepted from the client. Nullable, because a vendor quoting ₹0
-    // for five of eight categories should not have to justify each zero.
+    // The working behind all three amounts: this category's sub-lines, Zod-validated at the
+    // boundary. jsonb rather than a child table, unlike the categories themselves, because a
+    // sub-line does not become an `order_items` row, and this is how fab and assembly already
+    // store their working. AUTHORITATIVE when present: every amount above is reduced from it and
+    // none is accepted from the client. Nullable, because a vendor quoting ₹0 for five of eight
+    // categories should not have to justify each zero.
+    //
+    // It now also carries the per-sub-line margin and tax code — see `QuoteCostLine`.
     costBreakdown: jsonb('cost_breakdown').$type<QuoteCostLine[]>(),
     note: text('note'),
 
@@ -295,15 +355,25 @@ export const boxbuildQuoteLines = pgTable(
     // paisa.
     check(
       'boxbuild_quote_lines_amounts_non_negative',
-      sql`${t.costAmount} >= 0 AND ${t.marginAmount} >= 0 AND ${t.totalAmount} >= 0`,
+      sql`${t.totalSourcedCost} >= 0 AND ${t.totalLandedCost} >= 0 AND ${t.totalMargin} >= 0 AND ${t.totalQuotedAmount} >= 0`,
     ),
+    // Margin attaches to the LANDED cost, not the sourced one. The old form
+    // (`total = cost + margin`) happened to hold only because box build has no uplifts; it would
+    // have become false by the size of the duty the moment one was added. This states the
+    // relationship that is true for every service.
     check(
       'boxbuild_quote_lines_total_derived',
-      sql`${t.totalAmount} = ${t.costAmount} + ${t.marginAmount}`,
+      sql`${t.totalQuotedAmount} = ${t.totalLandedCost} + ${t.totalMargin}`,
     ),
-    // Floor only: 100% markup (10000) is ordinary, but a negative markup is a discount, which
-    // this schema deliberately does not model.
-    check('boxbuild_quote_lines_margin_non_negative', sql`${t.marginBps} >= 0`),
+    // Landed is sourced plus uplifts, so it can never be the smaller of the two.
+    check(
+      'boxbuild_quote_lines_landed_covers_sourced',
+      sql`${t.totalLandedCost} >= ${t.totalSourcedCost}`,
+    ),
+    // There is no `margin_bps >= 0` CHECK any more: the rate moved into `cost_breakdown`, so
+    // the floor is now a Zod rule on the sub-line rather than a database one. A guarantee moved
+    // from Postgres to the application — deliberate, and the reason the amounts above are still
+    // columns with a CHECK of their own.
   ],
 );
 
