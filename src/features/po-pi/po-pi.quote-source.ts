@@ -56,39 +56,19 @@ export interface AcceptedQuoteResolver {
   ) => Promise<void>;
 }
 
-/** The common offer fields quote kinds expose — mapped to the shared view. */
-const toView = (offer: {
-  id: string;
-  quotedByOrgId: string;
-  currency: string;
-  subtotalAmount: string;
-  totalAmount: string;
-  costBreakdown?: unknown;
-}): AcceptedQuoteView => ({
-  offerId: offer.id,
-  vendorOrgId: offer.quotedByOrgId,
-  currency: offer.currency,
-  subtotalAmount: Number(offer.subtotalAmount),
-  totalAmount: Number(offer.totalAmount),
-  costBreakdown: offer.costBreakdown ?? null,
-});
-
-/** Both single-acceptance kinds answer identically off their one accepted offer: it counts only
- *  for the vendor that authored it. */
-const singleAcceptance = (
-  findAcceptedOffer: (
-    orgId: string,
-    projectId: string,
-  ) => Promise<Parameters<typeof toView>[0] | undefined>,
-): AcceptedQuoteResolver => ({
-  forVendor: async (orgId, projectId, vendorOrgId) => {
-    const offer = await findAcceptedOffer(orgId, projectId);
-    // Only if it is still THIS vendor's. A terminal agreement can outlive its acceptance (the
-    // customer moved to another vendor), so returning "whatever is accepted now" would render
-    // vendor A's rejected agreement with vendor B's price.
-    return offer && offer.quotedByOrgId === vendorOrgId ? toView(offer) : null;
-  },
-});
+/*
+ * There is no shared "just pass the offer through" helper any more, and that is deliberate.
+ *
+ * `singleAcceptance` used to build the view for fabrication and assembly by echoing the stored
+ * `costBreakdown` straight onto the agreement. That was safe only while a breakdown held nothing
+ * but quoted figures. Under MCMA every kind's lines carry the seller's cost, its markup and —
+ * for fabrication — its duty rates, and the agreement is read by BOTH sides. Echoing the stored
+ * line put the seller's cost in front of the buyer.
+ *
+ * So each kind now maps its own rows, into the same five fields, and the mapping is written out
+ * where a reviewer can see which figure is being published. A helper that made passing the whole
+ * row through the easy default is exactly what let the leak in.
+ */
 
 const RESOLVER_FACTORIES: {
   [T in ProjectType]: ((db: DbClient) => AcceptedQuoteResolver) | null;
@@ -185,14 +165,10 @@ const RESOLVER_FACTORIES: {
     };
   },
   /*
-   * Assembly cannot use `singleAcceptance` as it stands, because that passes `costBreakdown`
-   * through untouched — and an assembly line now carries the vendor's `sourcedUnitCost` and its
-   * `marginBps`. The agreement is read by BOTH sides, so echoing the stored line here would put
-   * the seller's cost in front of the buyer on the PO/PI screen, which is the same leak the
-   * customer quote list just had closed (note 62 §4).
-   *
-   * So the rows are rebuilt from the QUOTED figures only, in the five fields component sourcing
-   * and box build also return.
+   * An assembly line carries the vendor's `sourcedUnitCost` and its `marginBps`, and the
+   * agreement is read by BOTH sides — so the rows are rebuilt from the QUOTED figures only,
+   * in the five fields the other kinds also return. Echoing the stored line would put the
+   * seller's cost in front of the buyer (note 62 §4).
    */
   pcb_assembly: (db) => {
     const repo = createAssemblyQuotesRepository(db);
@@ -228,10 +204,43 @@ const RESOLVER_FACTORIES: {
       },
     };
   },
-  pcb_fabrication: (db) =>
-    singleAcceptance((orgId, projectId) =>
-      createFabQuoteRepository(db).findAcceptedOffer(orgId, projectId),
-    ),
+  /*
+   * Same as assembly, and more so: a fab line carries the seller's `sourcedUnitCost`, its
+   * `marginBps` AND its whole duty block. Rebuilt from the QUOTED figures only.
+   */
+  pcb_fabrication: (db) => {
+    const repo = createFabQuoteRepository(db);
+    const forOffer = (offer: Awaited<ReturnType<typeof repo.findAcceptedOffer>>) => {
+      if (!offer) return null;
+      return {
+        offerId: offer.id,
+        vendorOrgId: offer.quotedByOrgId,
+        currency: offer.currency,
+        subtotalAmount: Number(offer.subtotalAmount),
+        totalAmount: Number(offer.totalAmount),
+        costBreakdown: offer.costBreakdown.map((l) => ({
+          // The unit the line was priced in, from its frozen snapshot.
+          unitType: l.uom.symbol,
+          label: l.label,
+          quantity: l.quantity,
+          // The QUOTED unit price: a PO is raised on what the customer was charged, never on
+          // the seller's cost.
+          unitCost: Number(l.quotedUnitPrice),
+          amortization: l.amortization,
+        })),
+      };
+    };
+
+    return {
+      forVendor: async (orgId, projectId, vendorOrgId) => {
+        const offer = await repo.findAcceptedOffer(orgId, projectId);
+        // Only if it is still THIS vendor's. A terminal agreement can outlive its acceptance
+        // (the customer moved to another vendor), so returning "whatever is accepted now" would
+        // render vendor A's rejected agreement with vendor B's price.
+        return offer && offer.quotedByOrgId === vendorOrgId ? forOffer(offer) : null;
+      },
+    };
+  },
   boxbuild: (db) => {
     const repo = createBoxBuildQuotesRepository(db);
     const reviews = createBoxBuildReviewsRepository(db);

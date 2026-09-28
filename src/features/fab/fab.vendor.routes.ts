@@ -11,6 +11,7 @@ import { addFabQuoteSchema, setFabForwardedOfferSchema } from './fab.quotes.sche
  *
  *   GET  /projects/:projectId/quotes            list the vendor org's offers (team's + own) + pick
  *   POST /projects/:projectId/quotes            add the caller's quote (offer) to a project
+ *   POST /projects/:projectId/quotes/refresh    re-fetch the providers' prices (platform only)
  *   PUT  /projects/:projectId/quotes/selection  set/clear the forwarded offer (admin/owner)
  *   PUT  /projects/:projectId/quotes/:offerId   modify an offer (ONLY its author)
  *
@@ -36,6 +37,15 @@ vendorFabRoutes.post(
   checkPermission(PERMISSIONS.FAB_QUOTE.CREATE),
   validateBody(addFabQuoteSchema),
   fabQuotesController.addOfferAsVendor,
+);
+
+// Re-fetch the external providers' prices. Registered BEFORE /quotes/:offerId so the literal
+// path isn't captured by it. Gated on CREATE rather than a permission of its own: it produces
+// offers, and the service refuses anyone but the platform vendor regardless.
+vendorFabRoutes.post(
+  '/projects/:projectId/quotes/refresh',
+  checkPermission(PERMISSIONS.FAB_QUOTE.CREATE),
+  fabQuotesController.refreshProviderQuotesAsVendor,
 );
 
 // Setting/clearing which offer is forwarded is an org-admin decision — gate to owner. `offerId:

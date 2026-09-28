@@ -26,6 +26,7 @@ const service = (req: Request) =>
       poPi: createPoPiRepository(req.db),
       uoms: createUomRepository(req.db),
       packagings: createPackagingRepository(req.db),
+      projects: createFabRepository(req.db),
     }),
   });
 

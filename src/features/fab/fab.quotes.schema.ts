@@ -76,6 +76,26 @@ export const fabCostLineInputSchema = z
 
 export type FabCostLineInput = z.infer<typeof fabCostLineInputSchema>;
 
+/**
+ * What a provider refresh run produced.
+ *
+ * Counts as well as the offers, so the caller can say "2 priced, 1 refused" without reloading
+ * and comparing. A run that prices nothing is a 200 with `priced: 0` — the providers answered,
+ * they just would not quote this board, which is an ordinary outcome and not an error.
+ */
+export const refreshFabQuotesResultSchema = z
+  .object({
+    priced: z.number().int(),
+    failed: z.number().int(),
+    /* False when the customer has already accepted the current pick: the prices were fetched
+     * and stored, but the forwarded offer was deliberately left alone. */
+    forwarded: z.boolean(),
+    offers: z.array(z.lazy(() => fabQuoteOfferSchema)),
+  })
+  .openapi('RefreshFabQuotesResult');
+
+export type RefreshFabQuotesResult = z.infer<typeof refreshFabQuotesResultSchema>;
+
 /** One cost line as the VENDOR gets it back: the whole chain, sourced through quoted. */
 export const fabCostLineSchema = z
   .object({
@@ -130,6 +150,26 @@ export const fabQuoteOfferSchema = z
     quotedByMembershipId: z.string().uuid().nullable(), // the person (null for API / removed)
     currency: z.string(),
     costBreakdown: z.array(fabCostLineSchema), // the priced lines, full chain
+    /*
+     * What an external provider could not take as the customer configured it. Null or empty
+     * means this price is for exactly the board specified; anything in it means a near
+     * neighbour, and whoever forwards the quote decides whether that is the same board.
+     *
+     * VENDOR-SIDE ONLY — deliberately absent from `customerFabForwardedQuoteSchema`. The
+     * customer sees one price from Elecbits, not that it came from a board house that would not
+     * do the 3oz copper.
+     */
+    providerAdjustments: z
+      .array(
+        z.object({
+          param: z.string(),
+          label: z.string(),
+          requested: z.string(),
+          applied: z.string().nullable(),
+          kind: z.enum(['omitted', 'substituted']),
+        }),
+      )
+      .nullable(),
     subtotalAmount: z.number(), // Σ quantity × quotedUnitPrice
     taxRateBps: z.number().int(), // one rate on the whole offer
     taxAmount: z.number(), // subtotal × rate, rounded once
@@ -169,15 +209,64 @@ export const fabQuoteListSchema = z
 
 export type FabQuoteList = z.infer<typeof fabQuoteListSchema>;
 
-/** A forwarded quote as the CUSTOMER sees it: the quoting ORG + `source` (which provider/vendor)
- *  + the offer pricing, keyed by the tier-2 `selectionId` (the accept target). The vendor's
- *  internal fields (quote-sheet id, quoted-by-org id, author membership) are dropped — the org
- *  is surfaced as `quotedByOrg`. */
-export const customerFabForwardedQuoteSchema = fabQuoteOfferSchema
-  .omit({ fabQuoteId: true, quotedByOrgId: true, quotedByMembershipId: true })
-  .extend({
+/**
+ * One cost line as the BUYER sees it.
+ *
+ * `quantity × quotedUnitPrice === quotedAmount` exactly, because the markup was applied to the
+ * unit on save — that multiply-out is the check a buyer actually performs.
+ *
+ * Absent by design: `sourcedUnitCost`, `landedUnitCost`, `marginBps`, and the whole uplift block
+ * (`freight`, `insurance`, `basicCustomsDutyPct`, `socialWelfareSurchargePct`, `inland`). Those
+ * are the seller's cost and how it was built up; the buyer is owed the price, not the working.
+ */
+export const customerFabCostLineSchema = z
+  .object({
+    uom: uomSnapshotSchema,
+    packaging: packagingSnapshotSchema.nullable(),
+    label: z.string(),
+    quantity: z.number().int(),
+    quotedUnitPrice: moneySchema,
+    quotedAmount: moneySchema,
+    // Kept: it declares WHAT IS SUPPLIED, which the buyer needs for its own tax treatment, and
+    // says nothing about price.
+    taxCode: z.string().nullable().optional(),
+    amortization: z.boolean(),
+    description: z.string().optional(),
+  })
+  .openapi('CustomerFabCostLine');
+
+export type CustomerFabCostLine = z.infer<typeof customerFabCostLineSchema>;
+
+/**
+ * A forwarded quote as the CUSTOMER sees it: the quoting ORG + `source` + the offer's price,
+ * keyed by the tier-2 `selectionId` (the accept target).
+ *
+ * Written out field by field rather than `.omit()`-ed off the vendor shape ON PURPOSE. The omit
+ * form stripped only the internal IDS, so the whole `costBreakdown` crossed with the seller's
+ * cost, its markup and its duty rates in it. An omit list is a denylist: every field added to
+ * the vendor schema later appears here too, silently. An allowlist fails the other way — a new
+ * field stays invisible until someone publishes it deliberately.
+ *
+ * `subtotalAmount` / `taxRateBps` / `taxAmount` / `totalAmount` stay: those ARE the price.
+ */
+export const customerFabForwardedQuoteSchema = z
+  .object({
+    id: z.string().uuid(),
     selectionId: z.string().uuid(),
+    projectId: z.string().uuid(),
+    // Which board house or vendor priced it. Not a secret — and the customer is entitled to
+    // know a bare board came from an external fab rather than from Elecbits' own line.
+    source: z.string(),
     quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    currency: z.string(),
+    costBreakdown: z.array(customerFabCostLineSchema),
+    subtotalAmount: z.number(),
+    taxRateBps: z.number().int(),
+    taxAmount: z.number(),
+    totalAmount: z.number(),
+    note: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
   })
   .openapi('CustomerFabForwardedQuote');
 

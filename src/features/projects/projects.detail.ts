@@ -69,6 +69,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
         poPi: createPoPiRepository(db),
         uoms: createUomRepository(db),
         packagings: createPackagingRepository(db),
+        projects: createFabRepository(db),
       }),
     });
     return async (orgId, id) => ({

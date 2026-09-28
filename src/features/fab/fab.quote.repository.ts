@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   fabProjects,
@@ -142,6 +142,48 @@ export const createFabQuoteRepository = (db: DbClient) => ({
     values: typeof fabQuoteOffers.$inferInsert,
   ): Promise<FabQuoteOfferRow> => {
     const [row] = await db.orm.insert(fabQuoteOffers).values(values).returning();
+    return row;
+  },
+
+  /**
+   * Write an API-fetched offer, replacing this provider's previous one.
+   *
+   * `uq_fab_quote_offer_api_source` allows ONE row per (sheet, org, source), so a re-fetch
+   * cannot insert a second `jlcpcb` row — it has to move the existing one. A plain insert throws
+   * on the second run, which is exactly what a refresh is.
+   *
+   * The offer is therefore the provider's CURRENT price, not a history of its prices. The
+   * history lives in `fab_quote_attempts`, which is append-only and records every run including
+   * the ones that produced nothing — so "it failed at 10:02 and priced at 10:05" is still
+   * answerable, from the place that was built to answer it.
+   */
+  upsertApiOffer: async (
+    values: typeof fabQuoteOffers.$inferInsert,
+  ): Promise<FabQuoteOfferRow> => {
+    const [row] = await db.orm
+      .insert(fabQuoteOffers)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [
+          fabQuoteOffers.fabQuoteId,
+          fabQuoteOffers.quotedByOrgId,
+          fabQuoteOffers.source,
+        ],
+        targetWhere: sql`${fabQuoteOffers.quotedByMembershipId} IS NULL`,
+        set: {
+          requestParams: values.requestParams,
+          response: values.response,
+          providerAdjustments: values.providerAdjustments,
+          currency: values.currency,
+          costBreakdown: values.costBreakdown,
+          subtotalAmount: values.subtotalAmount,
+          taxRateBps: values.taxRateBps,
+          taxAmount: values.taxAmount,
+          totalAmount: values.totalAmount,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
     return row;
   },
 

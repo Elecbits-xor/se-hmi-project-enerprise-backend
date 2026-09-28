@@ -12,6 +12,7 @@ import {
   toFabQuoteOrgSelection,
 } from './fab.quote.dto.js';
 import type { FabQuoteOfferRow, FabQuoteRepository } from './fab.quote.repository.js';
+import type { FabRepository } from './fab.repository.js';
 import {
   priceFabOfferLines,
   priceFabTax,
@@ -43,10 +44,12 @@ export const createFabQuoteService = (deps: {
   log: Logger;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  /** The project read, so a refresh re-prices the board ON RECORD rather than one a caller sent. */
+  projects: Pick<FabRepository, 'findById'>;
   uoms: Pick<UomRepository, 'findActiveByIds' | 'findByCode'>;
   packagings: Pick<PackagingRepository, 'findActiveByIds'>;
 }) => {
-  const { repo, log, rfq, poPi, uoms, packagings } = deps;
+  const { repo, log, rfq, poPi, projects, uoms, packagings } = deps;
 
   // --- Vendor-submitted offers (assembly-quote pattern) ---------------------
 
@@ -253,7 +256,10 @@ export const createFabQuoteService = (deps: {
         ],
       });
 
-      return await repo.insertOffer({
+      // Upsert, not insert: one API offer per (sheet, org, source) is a unique index, so a
+      // re-fetch moves the existing row rather than adding a second one. The run history lives
+      // in `fab_quote_attempts`, which records every call including the ones that priced.
+      return await repo.upsertApiOffer({
         fabQuoteId: ctx.fabQuoteId,
         projectId: ctx.projectId,
         orgId: ctx.customerOrgId,
@@ -359,6 +365,143 @@ export const createFabQuoteService = (deps: {
       // must not bubble into the create response either.
       log.error({ err, projectId: ctx.projectId }, 'API fab quoting failed');
     }
+  };
+
+  /**
+   * Re-fetch the API prices for a project that already exists.
+   *
+   * The automatic run happens once, on create. That is not enough on its own: a provider can be
+   * down, rate-limited, or refusing a spec that has since been corrected — and until now the
+   * only way to get a price after that was to create the project again.
+   *
+   * It re-runs the SAME path as create, so a refreshed price is produced, attributed and
+   * auto-forwarded exactly as the original would have been, and each run lands as either an
+   * offer or a recorded attempt. The history stays readable: nothing is overwritten in place,
+   * so a board that started failing and then priced reads as both rows, in order.
+   *
+   * REFUSES rather than silently doing nothing, unlike `quoteProjectByApi` — this one was asked
+   * for by a person who is waiting for an answer, so "no providers configured" and "elecbits is
+   * not seeded" are errors here where they are log lines there.
+   *
+   * Returns what the run produced, so the caller can say "2 priced, 1 refused" rather than
+   * making the vendor reload and compare.
+   */
+  const refreshApiQuotes = async (ctx: {
+    projectId: string;
+    vendorOrgId: string;
+  }): Promise<{
+    priced: number;
+    failed: number;
+    forwarded: boolean;
+    offers: FabQuoteOffer[];
+  }> => {
+    const configured = fabQuoteProviders.filter((p) => p.isConfigured());
+    if (configured.length === 0) {
+      throw createError(409, 'No quote providers are configured on this deployment', {
+        code: 'FAB_NO_PROVIDERS_CONFIGURED',
+      });
+    }
+
+    // API offers belong to elecbits, so only elecbits may ask for more of them. A different
+    // vendor refreshing would produce offers attributed to an org that is not theirs.
+    const elecbitsOrgId = await repo.findElecbitsOrgId();
+    if (!elecbitsOrgId) {
+      throw createError(409, 'The platform vendor org is not seeded', {
+        code: 'FAB_ELECBITS_ORG_MISSING',
+      });
+    }
+    if (ctx.vendorOrgId !== elecbitsOrgId) {
+      throw createError(403, 'Only the platform vendor can refresh provider prices', {
+        code: 'FAB_REFRESH_NOT_PLATFORM',
+      });
+    }
+
+    // The customer org comes from the RFQ share, exactly as every other vendor entry point:
+    // 404 when the project was never shared, 403 when the relationship was revoked.
+    const customerOrgId = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    const project = await projects.findById(customerOrgId, ctx.projectId);
+    if (!project) {
+      throw createError(404, 'Fabrication project not found');
+    }
+
+    /*
+     * Rebuild the provider input from what was STORED, not from anything the caller sent. A
+     * refresh re-prices the board on record; letting a request carry a spec would make this an
+     * undocumented way to quote a different board than the customer configured.
+     */
+    const input = {
+      name: project.name,
+      description: project.description ?? undefined,
+      baseMaterial: project.baseMaterial,
+      pcbQuantity: project.pcbQuantity,
+      buildType: project.buildType ?? undefined,
+      orderPreferences: project.orderPreferences,
+      pcbSpecification: project.pcbSpecification,
+      testingQualityAndIdentification: project.testingQualityAndIdentification,
+      electricalAndSurface: project.electricalAndSurface,
+      edgeAndMechanical: project.edgeAndMechanical,
+      viasAndDrill: project.viasAndDrill,
+      packagingAndHandling: project.packagingAndHandling,
+    } as CreateFabProjectInput;
+
+    const quote = await repo.getOrCreateQuote(customerOrgId, ctx.projectId);
+    const settled = await Promise.allSettled(
+      configured.map((provider) =>
+        storeProviderQuote(provider, input, {
+          fabQuoteId: quote.id,
+          projectId: ctx.projectId,
+          customerOrgId,
+          elecbitsOrgId,
+        }),
+      ),
+    );
+
+    const rows = settled.flatMap((r) =>
+      r.status === 'fulfilled' && r.value ? [r.value] : [],
+    );
+
+    /*
+     * The accept-lock, which `quoteProjectByApi` does not need and this does.
+     *
+     * At create time nothing can have been accepted yet, so that path forwards unconditionally.
+     * A refresh runs against a live project, where the customer may already have accepted the
+     * current selection — and moving the pointer then would silently swap the offer out from
+     * under a quote they have committed to, changing the price they agreed.
+     *
+     * So the new prices are still fetched and stored (they are useful, and the attempt history
+     * should record the run either way), but the forwarded pick is left alone. Releasing the
+     * acceptance and refreshing again is the way to move it, which is the same rule
+     * `setForwardedOffer` enforces with a 409.
+     */
+    const existing = await repo.findOrgSelectionByOrg(ctx.projectId, elecbitsOrgId);
+    const isLocked = Boolean(existing && (await repo.isSelectionAccepted(existing.id)));
+
+    if (rows.length > 0 && !isLocked) {
+      // Same auto-forward as create: the cheapest of THIS run becomes elecbits' forwarded pick,
+      // so a refreshed price reaches the customer without a second action.
+      const cheapest = rows.reduce((a, b) =>
+        Number(b.totalAmount) < Number(a.totalAmount) ? b : a,
+      );
+      await repo.upsertOrgSelection({
+        fabQuoteId: quote.id,
+        projectId: ctx.projectId,
+        orgId: customerOrgId,
+        quotedByOrgId: elecbitsOrgId,
+        selectedByMembershipId: null, // automated forward, not a person
+        selectedOfferId: cheapest.id,
+      });
+      await rfq.markSubmitted(ctx.projectId, elecbitsOrgId);
+    }
+
+    return {
+      priced: rows.length,
+      failed: configured.length - rows.length,
+      // False when the customer has accepted the current pick, so the caller can say the prices
+      // were fetched but not forwarded rather than leaving someone to wonder why nothing moved.
+      forwarded: rows.length > 0 && !isLocked,
+      offers: rows.map(toFabQuoteOffer),
+    };
   };
 
   /**
@@ -676,6 +819,7 @@ export const createFabQuoteService = (deps: {
     listForwardedOffers,
     setAcceptedQuote,
     quoteProjectByApi,
+    refreshApiQuotes,
   };
 };
 
