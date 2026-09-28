@@ -422,10 +422,9 @@ export const createInwardRepository = (db: DbClient) => ({
    * `in_progress` is permitted as a source as well as the target: re-sending corrected values is
    * the same operation, not a different one.
    *
-   * ONE transaction with the documents, because the gate slip and the papers it was written from
-   * are a single statement about one truck. Splitting them would let a crash leave a receipt
-   * recorded as arrived with no invoice behind it — exactly the state the required
-   * `invoiceDocumentId` exists to make impossible.
+   * ONE transaction with the documents, because the gate slip and the assertion written from the
+   * papers are a single statement about one truck. Splitting them would let a crash leave a
+   * receipt recorded as arrived with no record of what the gate actually checked.
    *
    * `documents` is the FULL desired set, not a patch: a kind absent from it has its row removed,
    * because the screen that calls this opens pre-filled with what is already attached, so an

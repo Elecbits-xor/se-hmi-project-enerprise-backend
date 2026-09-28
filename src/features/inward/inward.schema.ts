@@ -201,11 +201,10 @@ export type UpdateInwardLineInput = z.infer<typeof updateInwardLineSchema>;
  * writer of `expected -> in_progress`, so calling it is the statement that material has arrived
  * and is sitting in quarantine.
  *
- * The one required field is `invoiceDocumentId`, and it is the exception on purpose. Every other
- * fact here can be corrected later from the receipt itself; the supplier's invoice cannot, because
- * the only reliable moment to get it is while the driver is still standing there. A receipt
- * reconciled months later against an invoice nobody collected is the failure this refuses to
- * allow, so the gate cannot be recorded without it. `vehicleNumber` used to sit here too and no
+ * NO FILE IS REQUIRED, and none is accepted. The gate scans each paper's barcode and ticks what
+ * it checked; the invoice and challan go back out with the driver. Requiring a scan taught the
+ * gate to upload something — anything — to clear the field, which is a worse record than an
+ * honest assertion. `vehicleNumber` used to sit here too and no longer does — a hand-carried
  * longer does — a hand-carried delivery or a courier drop has no vehicle to note, and refusing
  * those pushed the gate into typing "NA".
  *
@@ -233,24 +232,15 @@ export const gateEntrySchema = z
     // worth recording, not a write worth refusing. Mirrors `inwards_carton_counts_non_negative`.
     receivedCartonCount: z.number().int().min(0).optional(),
 
-    // --- The three papers. See INWARD_DOCUMENT_KINDS. ---
-    // Ids of `documents` rows already uploaded through POST /uploads/document. Taking an id
-    // rather than the bytes keeps this endpoint a JSON transition: the upload is its own request,
-    // already tenant-scoped, and a multipart gate entry would have to redo all of it.
-    invoiceDocumentId: z.string().uuid(),
-    deliveryChallanDocumentId: z.string().uuid().optional(),
     /*
-     * Whether the gate asserts each paper is correct. Separate from attaching it, because they
-     * are separate acts by frequently different people — the file can be filed now and matched
-     * against the consignment afterwards. Defaulting these to true would make the assertion
-     * automatic and therefore worthless.
+     * --- The three papers, as ASSERTIONS rather than files. ---
      *
-     * `deliveryChallanVerified` stands on its own, WITHOUT a file: the gate is routinely handed a
-     * challan, checks it against the cartons and hands it back with the driver. The check
-     * happened; there is simply no scan, and refusing to record it taught the gate to either
-     * upload something meaningless or leave a real verification off the receipt. A row is then
-     * written for the challan carrying the assertion and no document — which is why
-     * `inward_documents_file_matches_kind` singles this kind out.
+     * NOTHING IS UPLOADED HERE. The gate scans the barcode on the invoice, the challan and the PO
+     * and ticks what it checked; the paper itself leaves with the driver. Taking a file taught the
+     * gate to upload something — anything — to clear a required field, which is a worse record
+     * than an honest assertion with no scan behind it.
+     *
+     * Defaulting these to true would make the assertion automatic and therefore worthless.
      */
     invoiceVerified: z.boolean().default(false),
     deliveryChallanVerified: z.boolean().default(false),

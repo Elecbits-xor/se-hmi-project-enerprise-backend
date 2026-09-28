@@ -197,11 +197,11 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
       'to `in_progress`. `arrivedAt` defaults to server time, because a client clock can be out ' +
       'and this timestamp is evidence. If `documentMatched` is false, an open discrepancy note ' +
       'is automatically recorded with category `doc_mismatch`.\n\n' +
-      '`invoiceDocumentId` is the one REQUIRED field: upload the supplier invoice through ' +
-      '`POST /uploads/document` first and quote the `documentId` it returns. The delivery ' +
-      'challan is optional and attached the same way; the purchase order carries no file, so ' +
-      '`purchaseOrderVerified` alone records that the gate compared the delivery against our ' +
-      'PO. Vehicle number is optional — a hand-carried or courier delivery has none.\n\n' +
+      'NOTHING IS UPLOADED HERE. The gate scans the barcode on the invoice, the challan and the ' +
+      'PO and ticks what it checked; the papers leave with the driver. Only the purchase order ' +
+      'is filed, and it carries no file — our PO is already on the platform, so ' +
+      '`purchaseOrderVerified` alone records that the gate compared the delivery against it. ' +
+      'Vehicle number is optional — a hand-carried or courier delivery has none.\n\n' +
       'The documents are the FULL set, not a patch: a kind left out of the body has its row ' +
       'removed, so re-send what should stay attached. An existing verification keeps its ' +
       'original actor and timestamp rather than being re-stamped.\n\n' +

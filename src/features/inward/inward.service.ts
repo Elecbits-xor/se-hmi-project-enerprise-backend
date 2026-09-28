@@ -383,31 +383,16 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     membershipId?: string,
   ): Promise<Inward> => {
     /*
-     * The desired set of papers, assembled here rather than in the repository because which rows
-     * SHOULD exist is a rule about the gate, not about storage. The invoice is always present —
-     * the schema requires its id — while the other two appear only when the gate has something to
-     * say about them: an untouched challan means no challan row, and an unticked PO means the gate
-     * has not compared it to ours, which is different from having compared it and found it wrong.
+     * ONLY THE PURCHASE ORDER IS FILED, and it carries no document by construction: ours is already
+     * on the platform, so the row IS the assertion that the gate compared the two.
+     *
+     * The invoice and the challan are checked at the gate — `invoiceVerified` and
+     * `deliveryChallanVerified` record that — but the papers leave with the driver, so there is
+     * nothing of them to keep. Nothing is uploaded here any more: a required file taught the gate
+     * to attach something, anything, to clear the field.
      */
-    const papers: GateDocumentWrite[] = [
-      {
-        kind: 'invoice',
-        documentId: data.invoiceDocumentId,
-        verified: data.invoiceVerified,
-      },
-    ];
-    // Either half is reason enough for a row: a scan with nobody's assertion on it yet, or an
-    // assertion about a challan that went back out with the driver. Only the absence of both
-    // means the gate had nothing to say about it.
-    if (data.deliveryChallanDocumentId || data.deliveryChallanVerified) {
-      papers.push({
-        kind: 'delivery_challan',
-        documentId: data.deliveryChallanDocumentId ?? null,
-        verified: data.deliveryChallanVerified,
-      });
-    }
+    const papers: GateDocumentWrite[] = [];
     if (data.purchaseOrderVerified) {
-      // No file by construction: ours is already on the platform, so the row IS the assertion.
       papers.push({ kind: 'purchase_order', documentId: null, verified: true });
     }
 
