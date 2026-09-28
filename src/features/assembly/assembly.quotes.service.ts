@@ -6,6 +6,7 @@ import type { RfqService } from '../rfq/rfq.service.js';
 import type { UomRepository } from '../uom/uom.repository.js';
 import {
   priceAssemblyOffer,
+  priceAssemblyTax,
   type ResolvedAssemblyCostLineInput,
 } from './assembly.quotes.pricing.js';
 import {
@@ -112,12 +113,22 @@ export const createAssemblyQuotesService = (deps: {
       });
     }
 
+    // Tax is one rate on the whole offer, applied once to the subtotal. Done after the lines
+    // rather than inside them: summing a per-line tax would add a rounding step per line and
+    // let the printed tax drift from `subtotal × rate`.
+    const taxed = priceAssemblyTax(priced.totalQuotedAmount, input.taxRateBps);
+    if (!taxed.fits) {
+      throw createError(400, 'This quote total is larger than a quote can hold', {
+        code: 'ASSEMBLY_QUOTE_AMOUNT_TOO_LARGE',
+      });
+    }
+
     return {
       costBreakdown: priced.costBreakdown,
-      // No tax on an assembly offer, so the total IS the subtotal. Both columns are written
-      // because checkout and PO/PI read them by name.
-      subtotalAmount: priced.totalQuotedAmount,
-      totalAmount: priced.totalQuotedAmount,
+      subtotalAmount: taxed.subtotalAmount,
+      taxRateBps: input.taxRateBps,
+      taxAmount: taxed.taxAmount,
+      totalAmount: taxed.totalAmount,
     };
   };
 
@@ -184,6 +195,8 @@ export const createAssemblyQuotesService = (deps: {
       costBreakdown: priced.costBreakdown,
       // numeric(14,2) columns — already exact 2dp strings out of the pricing engine.
       subtotalAmount: priced.subtotalAmount,
+      taxRateBps: priced.taxRateBps,
+      taxAmount: priced.taxAmount,
       totalAmount: priced.totalAmount,
       note: input.note ?? null,
     });
@@ -377,6 +390,8 @@ export const createAssemblyQuotesService = (deps: {
       boardsCount: input.boardsCount,
       costBreakdown: priced.costBreakdown,
       subtotalAmount: priced.subtotalAmount,
+      taxRateBps: priced.taxRateBps,
+      taxAmount: priced.taxAmount,
       totalAmount: priced.totalAmount,
       note: input.note ?? null,
       updatedAt: new Date(),

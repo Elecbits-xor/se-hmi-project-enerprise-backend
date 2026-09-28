@@ -1,5 +1,5 @@
 {
-  "id": "5ce3ff4a-5d0d-4b0b-baa1-0c87f85382bc",
+  "id": "9ef3121a-7683-42cc-94c7-83dc4614bd31",
   "prevId": "d07c8077-babe-4a8b-b314-c6ea83d8a968",
   "version": "7",
   "dialect": "postgresql",
@@ -424,6 +424,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "tax_rate_bps": {
+          "name": "tax_rate_bps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tax_amount": {
+          "name": "tax_amount",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
         "total_amount": {
           "name": "total_amount",
           "type": "numeric(14, 2)",
@@ -551,7 +565,20 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "assembly_quote_offers_tax_rate_bps_range": {
+          "name": "assembly_quote_offers_tax_rate_bps_range",
+          "value": "\"assembly_quote_offers\".\"tax_rate_bps\" BETWEEN 0 AND 10000"
+        },
+        "assembly_quote_offers_total_derived": {
+          "name": "assembly_quote_offers_total_derived",
+          "value": "\"assembly_quote_offers\".\"total_amount\" = \"assembly_quote_offers\".\"subtotal_amount\" + \"assembly_quote_offers\".\"tax_amount\""
+        },
+        "assembly_quote_offers_amounts_non_negative": {
+          "name": "assembly_quote_offers_amounts_non_negative",
+          "value": "\"assembly_quote_offers\".\"subtotal_amount\" >= 0 AND \"assembly_quote_offers\".\"tax_amount\" >= 0 AND \"assembly_quote_offers\".\"total_amount\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.assembly_quote_org_selections": {
@@ -20236,7 +20263,6 @@
         "iqc_task",
         "project",
         "cycle_count",
-        "ncr",
         "manual"
       ]
     },
@@ -20252,9 +20278,6 @@
         "iqc_reject",
         "use_as_is",
         "scrap",
-        "return_to_vendor",
-        "rework",
-        "sorting",
         "issue_to_project",
         "return_from_project",
         "transfer_in",

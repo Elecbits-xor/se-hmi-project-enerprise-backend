@@ -1,6 +1,7 @@
 import type { CreateFabProjectInput } from '../../fab-schemas/index.js';
 import type { FabProviderResult, FabQuoteProvider } from '../fab-provider.types.js';
 import { isJlcpcbConfigured, requestJlcpcbQuote } from './jlcpcb.api.js';
+import { UnsupportedBoardOption } from './jlcpcb.adjustments.js';
 import { buildJlcpcbRequest } from './jlcpcb.mapper.js';
 
 /**
@@ -87,21 +88,33 @@ export const jlcpcbProvider: FabQuoteProvider = {
     // A deliberate refusal (`VENDOR_OPTION_UNSUPPORTED`) is a rejected spec; anything else
     // out of the mapper is OUR bug — a missing lookup, a bad narrowing — and must not be
     // filed as though the customer chose badly.
-    let request: ReturnType<typeof buildJlcpcbRequest>;
+    let built: ReturnType<typeof buildJlcpcbRequest>;
     try {
-      request = buildJlcpcbRequest(input);
+      built = buildJlcpcbRequest(input);
     } catch (error) {
-      const refusedOption =
-        (error as { code?: string } | null)?.code === 'VENDOR_OPTION_UNSUPPORTED';
+      /*
+       * Only a BLOCKING option reaches here now — one that changes the board's electrical or
+       * material identity. Everything cosmetic is substituted and recorded instead, which is
+       * why this integration used to produce nothing but `invalid_params`.
+       *
+       * The offending option is named on the attempt. "The parameters were bad" is not a
+       * thing anyone can act on; "JLCPCB does not support surfaceFinish immersion_silver" is.
+       */
+      const unsupported = error instanceof UnsupportedBoardOption;
       return {
         ok: false,
-        reason: refusedOption ? 'invalid_params' : 'server_error',
+        reason: unsupported ? 'invalid_params' : 'server_error',
         response: {
           source: 'mapper',
           error: error instanceof Error ? error.message : 'request mapping failed',
+          ...(unsupported
+            ? { param: error.param, requested: error.requested, blocking: true }
+            : {}),
         },
       };
     }
+
+    const { request, adjustments } = built;
 
     const result = await requestJlcpcbQuote(request);
     if (!result.ok) {
@@ -111,6 +124,7 @@ export const jlcpcbProvider: FabQuoteProvider = {
         ok: false,
         reason: result.reason,
         requestParams: request,
+        adjustments,
         response: result.data ?? (result.detail ? { error: result.detail } : undefined),
       };
     }
@@ -122,6 +136,7 @@ export const jlcpcbProvider: FabQuoteProvider = {
         ok: false,
         reason: 'no_price',
         requestParams: request,
+        adjustments,
         response: result.data,
       };
     }
@@ -129,6 +144,10 @@ export const jlcpcbProvider: FabQuoteProvider = {
     return {
       ok: true,
       requestParams: request,
+      // What JLC could not take as configured. Empty means the price is for exactly the board
+      // the customer specified; anything in it means the price is for a near neighbour, and
+      // whoever forwards the quote has to decide whether that is the same board.
+      adjustments,
       response: result.data,
       priceWithoutFreight,
       freight,

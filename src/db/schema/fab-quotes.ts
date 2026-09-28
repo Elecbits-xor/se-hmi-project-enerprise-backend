@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { integer } from 'drizzle-orm/pg-core';
 import {
   type AnyPgColumn,
   char,
@@ -14,6 +15,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { memberships, organizations } from './identity.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
+import type { QuoteUomSnapshot } from './uom.js';
 import { fabProjects } from './projects.js';
 
 /**
@@ -76,6 +79,87 @@ export const fabQuotes = pgTable(
  * orphaned, not deleted). Uniqueness keys on the member: one quote per person, add-once then
  * modify.
  */
+/**
+ * One option an external board house could not take as the customer configured it.
+ *
+ * A price with a non-empty list is a price for a NEAR NEIGHBOUR of the board that was asked
+ * for, not for that board. Providers substitute rather than refuse for anything cosmetic,
+ * because refusing over a silkscreen mark loses the quote entirely — but the divergence has to
+ * travel with the price, or nobody downstream can tell the two cases apart.
+ *
+ * Declared here rather than in the provider folder because this is the shape the OFFER stores,
+ * and JLCPCB is only the first provider to write it: NextPCB and PCBWay will have their own
+ * unsupported sets and the column holds one shape whichever produced it.
+ */
+export type ProviderAdjustment = {
+  param: string;
+  label: string;
+  requested: string;
+  /** Null when the option was left out entirely rather than swapped for something else. */
+  applied: string | null;
+  kind: 'omitted' | 'substituted';
+};
+
+/**
+ * One priced line of a fabrication offer, and the unit of MCMA.
+ *
+ * The SAME shape assembly and box build use — uom, packaging, label, quantity, the sourced ->
+ * landed -> quoted chain, margin per line — plus the uplift block those two do not carry. A fab
+ * line is one board: it has an HSN code, a country of origin and a single source currency, so
+ * every MCMA input has a well-defined value (note 62 §2). Assembly's component cost is one
+ * blended line covering hundreds of parts, which is why it gets margin only.
+ *
+ * `cost_breakdown` was a single keyed object — one set of named costs for the whole offer. It is
+ * an ARRAY now, like the other two services, because a vendor quoting by hand has more than one
+ * thing to price and a fixed set of eight names could not hold it.
+ *
+ * The chain, all per unit, computed on save and never accepted from the client:
+ *
+ *     sourcedUnitCost
+ *       + freight + insurance       -> the assessable (CIF) value
+ *       + BCD                       -> basicCustomsDutyPct OF the assessable value
+ *       + SWS                       -> socialWelfareSurchargePct OF THE DUTY, not of the board
+ *       + inland
+ *       = landedUnitCost
+ *       + margin (marginBps)        -> quotedUnitPrice
+ *
+ * ONE CURRENCY throughout — the offer's own. Whatever JLCPCB prices in, the uplifts are applied
+ * in that same currency, so nothing here mixes monies and the chain needs no exchange rate. A
+ * vendor pricing by hand quotes in our currency for that project. Converting is a separate
+ * decision taken at ORDER time, at the checkout boundary that already does it, which is also the
+ * only place a rate of the day can be recorded against a real transaction.
+ *
+ * Money is a 2dp decimal STRING: this is money inside jsonb and a float would not survive
+ * multiplying and summing the lines exactly.
+ */
+export type FabCostLine = {
+  uom: QuoteUomSnapshot;
+  packaging: QuotePackagingSnapshot | null;
+  label: string;
+  quantity: number;
+  /** What the vendor pays, per unit, in the OFFER'S currency. The only money the vendor types. */
+  sourcedUnitCost: string;
+  /** Per unit, in the same currency as everything else here. The CIF block. */
+  freight: string;
+  insurance: string;
+  /** Basic customs duty, as a RATE on the assessable value — a stored amount drifts from it. */
+  basicCustomsDutyPct: number;
+  /** The social welfare surcharge, as a rate ON THE DUTY. 10% of BCD, not 10% of the board. */
+  socialWelfareSurchargePct: number;
+  /** Inland freight and handling this side of the border, per unit. */
+  inland: string;
+  /** The whole chain above, per unit. Derived. */
+  landedUnitCost: string;
+  /** Markup on the LANDED cost, in bps (1500 = 15%). Per line. */
+  marginBps: number;
+  /** `round(landedUnitCost × (1 + marginBps/10000))`. The only unit figure the customer sees. */
+  quotedUnitPrice: string;
+  /** HSN (goods) or SAC (services) for THIS line. */
+  taxCode?: string | null;
+  amortization: boolean;
+  description?: string;
+};
+
 export const fabQuoteOffers = pgTable(
   'fab_quote_offers',
   {
@@ -107,12 +191,40 @@ export const fabQuoteOffers = pgTable(
     // provider's raw payload as received.
     requestParams: jsonb('request_params'),
     response: jsonb('response'),
+    /*
+     * What the provider could not take as the customer configured it.
+     *
+     * A provider substitutes rather than refuses for anything cosmetic — refusing over a
+     * silkscreen mark loses the whole quote, which is exactly what this integration did for
+     * seven attempts and zero offers. So the price stands, and this records what it is a price
+     * FOR: an empty list means the board asked for, a non-empty one means a near neighbour.
+     *
+     * Vendor-side only. It never reaches the customer: they see one price from Elecbits, not
+     * that it was sourced from a board house that would not do the 3oz copper.
+     */
+    providerAdjustments: jsonb('provider_adjustments').$type<ProviderAdjustment[]>(),
 
     currency: char('currency', { length: 3 }).notNull(),
-    costBreakdown: jsonb('cost_breakdown').notNull(), // frozen line detail, Zod-validated
+    // The priced lines. AUTHORITATIVE: every amount below is reduced from it and none is
+    // accepted from the client. Typed, so a mapper reaching for a field this shape does not
+    // have fails to compile rather than handing a client `undefined`.
+    costBreakdown: jsonb('cost_breakdown').$type<FabCostLine[]>().notNull(),
     // Major units (rupees) as the vendor quoted — Σ quantity × unitCost. The fab checkout
     // contributor converts to paise when it builds the order. numeric(14,2) keeps the paise.
     subtotalAmount: numeric('subtotal_amount', { precision: 14, scale: 2 }).notNull(),
+
+    // Tax on the GRAND TOTAL, not per line — a fabrication job is invoiced as a single supply,
+    // exactly as assembly and box build are. `taxCode` stays on each line to record WHAT is
+    // supplied. Summing a per-line tax instead would add a rounding step per line and let the
+    // printed tax drift from `subtotal × rate`.
+    //
+    // Defaults to 0 so every offer written before this reads back as it was quoted; the GST
+    // those carry is inside `total_amount` already.
+    taxRateBps: integer('tax_rate_bps').notNull().default(0),
+    // `subtotal × bps/10000`, a rounded product, so it is stored rather than derived — that is
+    // what keeps the total exact addition the CHECK can hold.
+    taxAmount: numeric('tax_amount', { precision: 14, scale: 2 }).notNull().default('0'),
+
     totalAmount: numeric('total_amount', { precision: 14, scale: 2 }).notNull(),
     note: text('note'),
 
@@ -214,6 +326,9 @@ export const fabQuoteAttempts = pgTable(
 
     requestParams: jsonb('request_params'), // exactly what we sent the provider
     response: jsonb('response'), // raw provider payload / error detail
+    // What the mapper had to change before sending — recorded even on a failure, because the
+    // substitutions are often the context for why the provider then refused.
+    providerAdjustments: jsonb('provider_adjustments').$type<ProviderAdjustment[]>(),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

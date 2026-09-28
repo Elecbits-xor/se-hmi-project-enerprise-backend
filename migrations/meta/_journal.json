@@ -1027,8 +1027,22 @@
     {
       "idx": 145,
       "version": "7",
+      "when": 1790588211486,
+      "tag": "0145_add-assembly-offer-tax",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
       "when": 1790590273946,
-      "tag": "0145_add-ncr-disposition-stock-kinds",
+      "tag": "0146_add-ncr-disposition-stock-kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1790593590287,
+      "tag": "0147_fab-per-line-mcma",
       "breakpoints": true
     }
   ]

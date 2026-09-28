@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createFabQuoteRepository } from './fab.quote.repository.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createUomRepository } from '../uom/uom.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
@@ -22,6 +24,9 @@ const service = (req: Request) =>
       log: req.log,
       rfq: createRfqService({ repo: createRfqRepository(req.db) }),
       poPi: createPoPiRepository(req.db),
+      uoms: createUomRepository(req.db),
+      packagings: createPackagingRepository(req.db),
+      projects: createFabRepository(req.db),
     }),
   });
 

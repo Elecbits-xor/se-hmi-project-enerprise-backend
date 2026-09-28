@@ -9,6 +9,7 @@ import {
   fabQuoteListSchema,
   fabQuoteOfferSchema,
   fabQuoteOrgSelectionSchema,
+  refreshFabQuotesResultSchema,
   setFabAcceptedQuoteSchema,
   setFabForwardedOfferSchema,
 } from './fab.quotes.schema.js';
@@ -143,8 +144,18 @@ export const registerFabDocs = (registry: OpenAPIRegistry): void => {
     tags: ['PCB Fabrication'],
     summary: "Add the caller's quote (offer) to a customer's fab project (vendor)",
     description:
-      'Identified by the fixed cost parameters (`costBreakdown`); the backend derives ' +
-      'subtotal (Σ params) and total (subtotal + GST). One offer per member.',
+      '`costBreakdown` is an ARRAY of priced lines, the same shape assembly and box build use. ' +
+      'For each line the server resolves `uomId` / `packagingId` against the global catalogues ' +
+      'and freezes the snapshots, then runs the MCMA chain per unit: ' +
+      'sourcedUnitCost + freight + insurance = the assessable value, + BCD (a rate ON that ' +
+      'value), + SWS (a rate ON THE DUTY, not on the board), + inland = `landedUnitCost`, then ' +
+      '× (1 + marginBps/10000) = `quotedUnitPrice`, rounded half-up ONCE at the end. ' +
+      'The offer subtotal is Σ quantity × quotedUnitPrice, and `taxRateBps` is applied to that ' +
+      'subtotal once — a fabrication job is invoiced as a single supply, so the tax is not per ' +
+      'line. ONE CURRENCY throughout: whatever a provider priced in, the uplifts apply in that ' +
+      'same currency; converting is a separate decision taken at order time. Totals are never ' +
+      'accepted from the client. One offer per member. A retired or unknown UOM or packaging ' +
+      'is a 400.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -157,6 +168,41 @@ export const registerFabDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not a vendor member of this org'),
       404: errorResponse('Fabrication project not found'),
       409: errorResponse('You already have a quote for this project (modify instead)'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // Vendor (platform only): re-fetch the external providers' prices for an existing project.
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/fab/projects/{projectId}/quotes/refresh',
+    tags: ['PCB Fabrication'],
+    summary: "Re-fetch the board houses' prices for a project (platform vendor only)",
+    description:
+      'Providers are asked automatically once, when the project is created. This asks again — ' +
+      'for a provider that was down, rate-limited, or refusing a spec that has since been ' +
+      'corrected. It re-runs the same path as create: the board is re-priced FROM THE STORED ' +
+      'PROJECT (the request carries no spec, so this cannot be used to price a different board), ' +
+      'each provider lands as either an offer or a recorded attempt, and the cheapest of the ' +
+      "run becomes the platform org's forwarded pick. Nothing is overwritten — a board that " +
+      'failed and then priced reads as both rows, in order. ' +
+      'Only the platform vendor may call it, because the offers it produces are attributed to ' +
+      'that org. `priced: 0` with a 200 is an ordinary outcome: the providers answered and ' +
+      'would not quote this board. `forwarded: false` with `priced > 0` means the customer has ' +
+      'already ACCEPTED the current pick — the new prices are stored but the forwarded offer is ' +
+      'left alone, because moving it would swap the offer out from under a quote they have ' +
+      'committed to. Release the acceptance and refresh again to move it.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('What the run produced', refreshFabQuotesResultSchema),
+      400: errorResponse('Invalid project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a vendor member, or not the platform vendor'),
+      404: errorResponse('Fabrication project not found, or not shared with this vendor'),
+      409: errorResponse('No providers configured, or the platform org is not seeded'),
       default: errorResponse('Unexpected error'),
     },
   });

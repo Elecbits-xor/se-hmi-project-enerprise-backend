@@ -9,6 +9,8 @@ import { createComponentSourcingRepository } from '../component-sourcing/compone
 import { createQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
 import { createComponentSourcingService } from '../component-sourcing/component-sourcing.service.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createUomRepository } from '../uom/uom.repository.js';
 import { createFabQuoteService } from '../fab/fab.quote.service.js';
 import { createFabRepository } from '../fab/fab.repository.js';
 import { createFabService } from '../fab/fab.service.js';
@@ -65,6 +67,9 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
         // deps are required, so wire the real ones from the same db.
         rfq: createRfqService({ repo: createRfqRepository(db) }),
         poPi: createPoPiRepository(db),
+        uoms: createUomRepository(db),
+        packagings: createPackagingRepository(db),
+        projects: createFabRepository(db),
       }),
     });
     return async (orgId, id) => ({

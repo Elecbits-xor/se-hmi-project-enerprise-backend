@@ -4,9 +4,11 @@ import type {
   FabQuoteOfferWithMemberRow,
   FabQuoteOrgSelectionRow,
 } from './fab.quote.repository.js';
+import type { FabCostLine } from '../../db/schema/index.js';
+import { multiplyMoney } from '../../shared/helpers/money.js';
 import type {
+  CustomerFabCostLine,
   CustomerFabForwardedQuote,
-  FabCostBreakdown,
   FabQuoteOffer,
   FabQuoteOfferWithMember,
   FabQuoteOrgSelection,
@@ -15,7 +17,9 @@ import type {
 /**
  * Pure row -> response mapper for fab-quote offers (mirrors assembly's). The return type is the
  * `z.infer<>` DTO, so a schema change fails to compile here until the mapper is updated.
- * `costBreakdown` is stored jsonb (typed `unknown`); it's echoed as the schema's keyed shape.
+ * `costBreakdown` is stored jsonb, typed as `FabCostLine[]` on the column, so it needs no cast —
+ * and a mapper reaching for a field the shape does not have now fails to compile rather than
+ * handing a client `undefined`.
  */
 export const toFabQuoteOffer = (o: FabQuoteOfferRow): FabQuoteOffer => ({
   id: o.id,
@@ -25,17 +29,45 @@ export const toFabQuoteOffer = (o: FabQuoteOfferRow): FabQuoteOffer => ({
   quotedByOrgId: o.quotedByOrgId,
   quotedByMembershipId: o.quotedByMembershipId,
   currency: o.currency,
-  costBreakdown: o.costBreakdown as FabCostBreakdown,
+  costBreakdown: o.costBreakdown,
+  providerAdjustments: o.providerAdjustments,
   // numeric columns come back as strings — return rupees as numbers for the client.
   subtotalAmount: Number(o.subtotalAmount),
+  taxRateBps: o.taxRateBps,
+  taxAmount: Number(o.taxAmount),
   totalAmount: Number(o.totalAmount),
   note: o.note,
   createdAt: o.createdAt.toISOString(),
   updatedAt: o.updatedAt.toISOString(),
 });
 
-/** A forwarded quote as the customer sees it — the quoting org + `source` + offer pricing, keyed
- *  by the tier-2 `selectionId` (the accept target). The vendor's internal author is not exposed. */
+/**
+ * One cost line as the buyer sees it.
+ *
+ * `quotedAmount` is `quantity × quotedUnitPrice`, recomputed here rather than stored, because
+ * the markup was applied to the unit on save — so the multiplication is exact and the customer's
+ * arithmetic reconciles with ours. Note what is NOT copied across: the sourced and landed costs,
+ * the margin, and the whole uplift block.
+ */
+const toCustomerFabCostLine = (l: FabCostLine): CustomerFabCostLine => ({
+  uom: l.uom,
+  packaging: l.packaging,
+  label: l.label,
+  quantity: l.quantity,
+  quotedUnitPrice: l.quotedUnitPrice,
+  quotedAmount: multiplyMoney(l.quotedUnitPrice, l.quantity),
+  ...(l.taxCode === undefined ? {} : { taxCode: l.taxCode }),
+  amortization: l.amortization,
+  ...(l.description === undefined ? {} : { description: l.description }),
+});
+
+/**
+ * A forwarded quote as the customer sees it — the quoting org + `source` + the offer's price,
+ * keyed by the tier-2 `selectionId` (the accept target).
+ *
+ * Every line is mapped through its own customer type rather than echoed from the row. Echoing it
+ * is what sent the seller's cost, its markup and its duty rates to the buyer (note 62 §4).
+ */
 export const toCustomerFabForwardedQuote = (
   r: CustomerFabForwardedOfferRow,
 ): CustomerFabForwardedQuote => ({
@@ -45,8 +77,10 @@ export const toCustomerFabForwardedQuote = (
   projectId: r.projectId,
   source: r.source,
   currency: r.currency,
-  costBreakdown: r.costBreakdown as FabCostBreakdown,
+  costBreakdown: r.costBreakdown.map(toCustomerFabCostLine),
   subtotalAmount: Number(r.subtotalAmount),
+  taxRateBps: r.taxRateBps,
+  taxAmount: Number(r.taxAmount),
   totalAmount: Number(r.totalAmount),
   note: r.note,
   createdAt: r.createdAt.toISOString(),
@@ -81,8 +115,11 @@ export const toFabQuoteOfferWithMember = (
     ? { id: o.quotedByMembershipId, name: o.memberName }
     : null,
   currency: o.currency,
-  costBreakdown: o.costBreakdown as FabCostBreakdown,
+  costBreakdown: o.costBreakdown,
+  providerAdjustments: o.providerAdjustments,
   subtotalAmount: Number(o.subtotalAmount),
+  taxRateBps: o.taxRateBps,
+  taxAmount: Number(o.taxAmount),
   totalAmount: Number(o.totalAmount),
   note: o.note,
   createdAt: o.createdAt.toISOString(),

@@ -12,27 +12,44 @@ import {
   toFabQuoteOrgSelection,
 } from './fab.quote.dto.js';
 import type { FabQuoteOfferRow, FabQuoteRepository } from './fab.quote.repository.js';
+import type { FabRepository } from './fab.repository.js';
+import {
+  priceFabOfferLines,
+  priceFabTax,
+  type ResolvedFabCostLineInput,
+} from './fab.quotes.pricing.js';
 import type {
   AcceptedFabQuoteResult,
   AddFabQuoteInput,
   CustomerFabQuoteList,
-  FabCostBreakdown,
   FabQuoteList,
   FabQuoteOffer,
   FabQuoteOrgSelection,
   SetFabAcceptedQuoteInput,
   SetFabForwardedOfferInput,
 } from './fab.quotes.schema.js';
+import type { ProviderAdjustment } from '../../db/schema/index.js';
+import type { PackagingRepository } from '../packaging/packaging.repository.js';
+import type { UomRepository } from '../uom/uom.repository.js';
 import type { FabQuoteProvider } from './providers/index.js';
 import { fabQuoteProviders } from './providers/index.js';
+
+/** The unit a fetched bare-board line is priced in. A board is a countable thing, so the
+ *  catalogue's plain count unit is the honest answer — and it is the one every other service's
+ *  legacy rows were mapped onto, so the four trees stay comparable. */
+const BOARDS_UOM_CODE = 'uom-numbers';
 
 export const createFabQuoteService = (deps: {
   repo: FabQuoteRepository;
   log: Logger;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  /** The project read, so a refresh re-prices the board ON RECORD rather than one a caller sent. */
+  projects: Pick<FabRepository, 'findById'>;
+  uoms: Pick<UomRepository, 'findActiveByIds' | 'findByCode'>;
+  packagings: Pick<PackagingRepository, 'findActiveByIds'>;
 }) => {
-  const { repo, log, rfq, poPi } = deps;
+  const { repo, log, rfq, poPi, projects, uoms, packagings } = deps;
 
   // --- Vendor-submitted offers (assembly-quote pattern) ---------------------
 
@@ -44,23 +61,81 @@ export const createFabQuoteService = (deps: {
     vendorOrgId: string,
   ): Promise<string> => rfq.resolveInvitedVendor(projectId, vendorOrgId);
 
-  /** Price a fab offer from its fixed parameters: Σ cost params, then add GST. */
-  const priceFabOffer = (b: FabCostBreakdown): { subtotal: number; total: number } => {
-    const subtotal =
-      b.pcbCost +
-      b.freightShipping +
-      b.insurance +
-      b.antiDumpingDuty +
-      b.margin +
-      b.deliveryFee +
-      b.platformFee;
-    const total = subtotal + (subtotal * b.gstPct) / 100;
-    if (!Number.isFinite(total) || total <= 0) {
+  /**
+   * Turn each line's `uomId` / `packagingId` into a frozen snapshot.
+   *
+   * Both catalogues are read in one query each, whatever the line count. An id that does not
+   * come back is either unknown or retired — the repositories filter to active — and either way
+   * the save is refused here, naming the offending id, rather than storing a snapshot the
+   * catalogue would not recognise.
+   */
+  const resolveCostLineCatalogues = async (
+    lines: AddFabQuoteInput['costBreakdown'],
+  ): Promise<ResolvedFabCostLineInput[]> => {
+    const [uomById, packagingById] = await Promise.all([
+      uoms.findActiveByIds([...new Set(lines.map((l) => l.uomId))]),
+      packagings.findActiveByIds([
+        ...new Set(lines.flatMap((l) => (l.packagingId ? [l.packagingId] : []))),
+      ]),
+    ]);
+
+    return lines.map((line) => {
+      const uom = uomById.get(line.uomId);
+      if (!uom) {
+        throw createError(
+          400,
+          `Unit of measure ${line.uomId} is unknown or no longer active`,
+          { code: 'FAB_QUOTE_UOM_INVALID' },
+        );
+      }
+      const packaging = line.packagingId ? packagingById.get(line.packagingId) : null;
+      if (line.packagingId && !packaging) {
+        throw createError(
+          400,
+          `Packaging ${line.packagingId} is unknown or no longer active`,
+          {
+            code: 'FAB_QUOTE_PACKAGING_INVALID',
+          },
+        );
+      }
+
+      const { uomId: _uomId, packagingId: _packagingId, ...rest } = line;
+      return { ...rest, uom, packaging: packaging ?? null };
+    });
+  };
+
+  /**
+   * Resolve the catalogues, run the MCMA chain per line, then tax the offer once.
+   *
+   * Shared by add + update so both price the same way — the one thing about this pair that must
+   * never diverge. Returns the offer's columns in the shapes they are stored in.
+   */
+  const priceFabOffer = async (input: AddFabQuoteInput) => {
+    const resolved = await resolveCostLineCatalogues(input.costBreakdown);
+    const priced = priceFabOfferLines(resolved);
+
+    // An offer that comes to nothing is a mis-typed offer, not a free one: the customer can
+    // accept it and checkout would then charge zero.
+    if (!priced.isPositive) {
       throw createError(400, 'Quote total must be a positive amount', {
         code: 'FAB_QUOTE_BAD_TOTAL',
       });
     }
-    return { subtotal, total };
+
+    const taxed = priceFabTax(priced.totalQuotedAmount, input.taxRateBps);
+    if (!priced.fits || !taxed.fits) {
+      throw createError(400, 'This quote total is larger than a quote can hold', {
+        code: 'FAB_QUOTE_AMOUNT_TOO_LARGE',
+      });
+    }
+
+    return {
+      costBreakdown: priced.costBreakdown,
+      subtotalAmount: taxed.subtotalAmount,
+      taxRateBps: input.taxRateBps,
+      taxAmount: taxed.taxAmount,
+      totalAmount: taxed.totalAmount,
+    };
   };
 
   // --- API-fetched offers (elecbits, at project create) ---------------------
@@ -85,6 +160,7 @@ export const createFabQuoteService = (deps: {
       reason: FabQuoteFailureReason,
       requestParams: unknown,
       response: unknown,
+      adjustments?: ProviderAdjustment[],
     ) =>
       repo.insertAttempt({
         fabQuoteId: ctx.fabQuoteId,
@@ -94,6 +170,9 @@ export const createFabQuoteService = (deps: {
         reason,
         requestParams: requestParams ?? null,
         response: response ?? null,
+        // Recorded on a failure too: the substitutions are often the context for why the
+        // provider then refused.
+        providerAdjustments: adjustments ?? null,
       });
 
     try {
@@ -113,28 +192,74 @@ export const createFabQuoteService = (deps: {
           },
           'fab API quote produced no price',
         );
-        await recordFailure(result.reason, result.requestParams, result.response);
+        await recordFailure(
+          result.reason,
+          result.requestParams,
+          result.response,
+          result.adjustments,
+        );
         return null;
       }
 
-      // Store the provider's price in its native currency (USD for JLC) — like BOM keeps a
-      // distributor offer in its own currency and normalises to INR only at checkout. The
-      // board price (without freight) and DHL freight come straight from the provider;
-      // margin and the other fees are elecbits' to add later.
-      const costBreakdown: FabCostBreakdown = {
-        pcbCost: result.priceWithoutFreight,
-        freightShipping: result.freight,
-        insurance: 0,
-        antiDumpingDuty: 0,
-        margin: 0,
-        deliveryFee: 0,
-        platformFee: 0,
-        gstPct: 18,
-      };
+      /*
+       * ONE line: the boards. A fetched price is a single supply — the whole run of bare boards
+       * at one unit price — so it is one line, not the eight named fields the keyed breakdown
+       * used to carry.
+       *
+       * Everything except the board price and DHL freight is ZERO, exactly as the margin was
+       * before: the duty block and the markup are Elecbits' to set, and the server has no
+       * business assuming a tariff or a margin on the customer's behalf. A fetched offer is a
+       * raw board price until someone prices it.
+       *
+       * Stored in the provider's native currency (USD for JLC), like BOM keeps a distributor
+       * offer in its own. The uplifts are applied in that same currency — converting is a
+       * separate decision taken at order time.
+       *
+       * The freight JLC returns is for the whole shipment, so it is divided across the run to
+       * become a per-unit figure the MCMA chain can add. A zero quantity would divide by zero.
+       */
+      const boardsUom = await uoms.findByCode(BOARDS_UOM_CODE);
+      if (!boardsUom) {
+        // The catalogue is seeded, so this is a broken deployment rather than a bad board.
+        // Recorded as a failure so the run is visible, not swallowed.
+        await recordFailure(
+          'server_error',
+          result.requestParams,
+          { source: 'service', error: `the ${BOARDS_UOM_CODE} unit is missing` },
+          result.adjustments,
+        );
+        return null;
+      }
 
-      const { subtotal, total } = priceFabOffer(costBreakdown);
+      const boards = input.pcbQuantity > 0 ? input.pcbQuantity : 1;
+      const perUnit = (whole: number) => (whole / boards).toFixed(2);
 
-      return await repo.insertOffer({
+      const priced = await priceFabOffer({
+        currency: result.currency as AddFabQuoteInput['currency'],
+        taxRateBps: 0,
+        costBreakdown: [
+          {
+            uomId: boardsUom.id,
+            packagingId: null,
+            label: `Bare boards — ${provider.source}`,
+            quantity: boards,
+            sourcedUnitCost: perUnit(result.priceWithoutFreight),
+            freight: perUnit(result.freight),
+            insurance: '0',
+            basicCustomsDutyPct: 0,
+            socialWelfareSurchargePct: 0,
+            inland: '0',
+            marginBps: 0,
+            taxCode: null,
+            amortization: false,
+          },
+        ],
+      });
+
+      // Upsert, not insert: one API offer per (sheet, org, source) is a unique index, so a
+      // re-fetch moves the existing row rather than adding a second one. The run history lives
+      // in `fab_quote_attempts`, which records every call including the ones that priced.
+      return await repo.upsertApiOffer({
         fabQuoteId: ctx.fabQuoteId,
         projectId: ctx.projectId,
         orgId: ctx.customerOrgId,
@@ -143,10 +268,16 @@ export const createFabQuoteService = (deps: {
         source: provider.source,
         requestParams: result.requestParams,
         response: result.response,
+        // What JLC could not take as configured. Empty means this price is for exactly the
+        // board the customer specified; anything in it means a near neighbour, and the vendor
+        // sheet says so before anyone forwards it.
+        providerAdjustments: result.adjustments,
         currency: result.currency, // the provider's native currency (USD for JLC)
-        costBreakdown,
-        subtotalAmount: subtotal.toFixed(2),
-        totalAmount: total.toFixed(2),
+        costBreakdown: priced.costBreakdown,
+        subtotalAmount: priced.subtotalAmount,
+        taxRateBps: priced.taxRateBps,
+        taxAmount: priced.taxAmount,
+        totalAmount: priced.totalAmount,
         note: null,
       });
     } catch (err) {
@@ -237,6 +368,143 @@ export const createFabQuoteService = (deps: {
   };
 
   /**
+   * Re-fetch the API prices for a project that already exists.
+   *
+   * The automatic run happens once, on create. That is not enough on its own: a provider can be
+   * down, rate-limited, or refusing a spec that has since been corrected — and until now the
+   * only way to get a price after that was to create the project again.
+   *
+   * It re-runs the SAME path as create, so a refreshed price is produced, attributed and
+   * auto-forwarded exactly as the original would have been, and each run lands as either an
+   * offer or a recorded attempt. The history stays readable: nothing is overwritten in place,
+   * so a board that started failing and then priced reads as both rows, in order.
+   *
+   * REFUSES rather than silently doing nothing, unlike `quoteProjectByApi` — this one was asked
+   * for by a person who is waiting for an answer, so "no providers configured" and "elecbits is
+   * not seeded" are errors here where they are log lines there.
+   *
+   * Returns what the run produced, so the caller can say "2 priced, 1 refused" rather than
+   * making the vendor reload and compare.
+   */
+  const refreshApiQuotes = async (ctx: {
+    projectId: string;
+    vendorOrgId: string;
+  }): Promise<{
+    priced: number;
+    failed: number;
+    forwarded: boolean;
+    offers: FabQuoteOffer[];
+  }> => {
+    const configured = fabQuoteProviders.filter((p) => p.isConfigured());
+    if (configured.length === 0) {
+      throw createError(409, 'No quote providers are configured on this deployment', {
+        code: 'FAB_NO_PROVIDERS_CONFIGURED',
+      });
+    }
+
+    // API offers belong to elecbits, so only elecbits may ask for more of them. A different
+    // vendor refreshing would produce offers attributed to an org that is not theirs.
+    const elecbitsOrgId = await repo.findElecbitsOrgId();
+    if (!elecbitsOrgId) {
+      throw createError(409, 'The platform vendor org is not seeded', {
+        code: 'FAB_ELECBITS_ORG_MISSING',
+      });
+    }
+    if (ctx.vendorOrgId !== elecbitsOrgId) {
+      throw createError(403, 'Only the platform vendor can refresh provider prices', {
+        code: 'FAB_REFRESH_NOT_PLATFORM',
+      });
+    }
+
+    // The customer org comes from the RFQ share, exactly as every other vendor entry point:
+    // 404 when the project was never shared, 403 when the relationship was revoked.
+    const customerOrgId = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    const project = await projects.findById(customerOrgId, ctx.projectId);
+    if (!project) {
+      throw createError(404, 'Fabrication project not found');
+    }
+
+    /*
+     * Rebuild the provider input from what was STORED, not from anything the caller sent. A
+     * refresh re-prices the board on record; letting a request carry a spec would make this an
+     * undocumented way to quote a different board than the customer configured.
+     */
+    const input = {
+      name: project.name,
+      description: project.description ?? undefined,
+      baseMaterial: project.baseMaterial,
+      pcbQuantity: project.pcbQuantity,
+      buildType: project.buildType ?? undefined,
+      orderPreferences: project.orderPreferences,
+      pcbSpecification: project.pcbSpecification,
+      testingQualityAndIdentification: project.testingQualityAndIdentification,
+      electricalAndSurface: project.electricalAndSurface,
+      edgeAndMechanical: project.edgeAndMechanical,
+      viasAndDrill: project.viasAndDrill,
+      packagingAndHandling: project.packagingAndHandling,
+    } as CreateFabProjectInput;
+
+    const quote = await repo.getOrCreateQuote(customerOrgId, ctx.projectId);
+    const settled = await Promise.allSettled(
+      configured.map((provider) =>
+        storeProviderQuote(provider, input, {
+          fabQuoteId: quote.id,
+          projectId: ctx.projectId,
+          customerOrgId,
+          elecbitsOrgId,
+        }),
+      ),
+    );
+
+    const rows = settled.flatMap((r) =>
+      r.status === 'fulfilled' && r.value ? [r.value] : [],
+    );
+
+    /*
+     * The accept-lock, which `quoteProjectByApi` does not need and this does.
+     *
+     * At create time nothing can have been accepted yet, so that path forwards unconditionally.
+     * A refresh runs against a live project, where the customer may already have accepted the
+     * current selection — and moving the pointer then would silently swap the offer out from
+     * under a quote they have committed to, changing the price they agreed.
+     *
+     * So the new prices are still fetched and stored (they are useful, and the attempt history
+     * should record the run either way), but the forwarded pick is left alone. Releasing the
+     * acceptance and refreshing again is the way to move it, which is the same rule
+     * `setForwardedOffer` enforces with a 409.
+     */
+    const existing = await repo.findOrgSelectionByOrg(ctx.projectId, elecbitsOrgId);
+    const isLocked = Boolean(existing && (await repo.isSelectionAccepted(existing.id)));
+
+    if (rows.length > 0 && !isLocked) {
+      // Same auto-forward as create: the cheapest of THIS run becomes elecbits' forwarded pick,
+      // so a refreshed price reaches the customer without a second action.
+      const cheapest = rows.reduce((a, b) =>
+        Number(b.totalAmount) < Number(a.totalAmount) ? b : a,
+      );
+      await repo.upsertOrgSelection({
+        fabQuoteId: quote.id,
+        projectId: ctx.projectId,
+        orgId: customerOrgId,
+        quotedByOrgId: elecbitsOrgId,
+        selectedByMembershipId: null, // automated forward, not a person
+        selectedOfferId: cheapest.id,
+      });
+      await rfq.markSubmitted(ctx.projectId, elecbitsOrgId);
+    }
+
+    return {
+      priced: rows.length,
+      failed: configured.length - rows.length,
+      // False when the customer has accepted the current pick, so the caller can say the prices
+      // were fetched but not forwarded rather than leaving someone to wonder why nothing moved.
+      forwarded: rows.length > 0 && !isLocked,
+      offers: rows.map(toFabQuoteOffer),
+    };
+  };
+
+  /**
    * Add the caller's offer to a project's fab quote (source = 'vendor'). The project has already
    * been resolved by the vendor entry point, so this just get-or-creates the sheet, guards the
    * one-offer-per-member rule, prices, and inserts. One offer per member — a second is a 409.
@@ -260,7 +528,7 @@ export const createFabQuoteService = (deps: {
       );
     }
 
-    const { subtotal, total } = priceFabOffer(input.costBreakdown);
+    const priced = await priceFabOffer(input);
     const offer = await repo.insertOffer({
       fabQuoteId: quote.id,
       projectId: ctx.projectId,
@@ -269,10 +537,12 @@ export const createFabQuoteService = (deps: {
       quotedByMembershipId: ctx.membershipId,
       source: 'vendor',
       currency: input.currency,
-      costBreakdown: input.costBreakdown,
-      // numeric(14,2) columns — store as fixed-2 strings so the paise are exact.
-      subtotalAmount: subtotal.toFixed(2),
-      totalAmount: total.toFixed(2),
+      costBreakdown: priced.costBreakdown,
+      // numeric(14,2) columns — already exact 2dp strings out of the pricing engine.
+      subtotalAmount: priced.subtotalAmount,
+      taxRateBps: priced.taxRateBps,
+      taxAmount: priced.taxAmount,
+      totalAmount: priced.totalAmount,
       note: input.note ?? null,
     });
 
@@ -344,12 +614,14 @@ export const createFabQuoteService = (deps: {
       );
     }
 
-    const { subtotal, total } = priceFabOffer(input.costBreakdown);
+    const priced = await priceFabOffer(input);
     const updated = await repo.updateOffer(ctx.offerId, {
       currency: input.currency,
-      costBreakdown: input.costBreakdown,
-      subtotalAmount: subtotal.toFixed(2),
-      totalAmount: total.toFixed(2),
+      costBreakdown: priced.costBreakdown,
+      subtotalAmount: priced.subtotalAmount,
+      taxRateBps: priced.taxRateBps,
+      taxAmount: priced.taxAmount,
+      totalAmount: priced.totalAmount,
       note: input.note ?? null,
       updatedAt: new Date(),
     });
@@ -547,6 +819,7 @@ export const createFabQuoteService = (deps: {
     listForwardedOffers,
     setAcceptedQuote,
     quoteProjectByApi,
+    refreshApiQuotes,
   };
 };
 

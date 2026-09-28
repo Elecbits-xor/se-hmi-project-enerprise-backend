@@ -5,6 +5,9 @@ import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createFabQuoteRepository } from './fab.quote.repository.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createUomRepository } from '../uom/uom.repository.js';
+import { createFabRepository } from './fab.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
 import type {
   AddFabQuoteInput,
@@ -20,6 +23,9 @@ const service = (req: Request) =>
     log: req.log,
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     poPi: createPoPiRepository(req.db),
+    uoms: createUomRepository(req.db),
+    packagings: createPackagingRepository(req.db),
+    projects: createFabRepository(req.db),
   });
 
 /**
@@ -102,6 +108,30 @@ export const fabQuotesController = {
 
     res.json(
       await service(req).listOffersAsVendor({
+        vendorOrgId: req.membership.orgId,
+        projectId,
+      }),
+    );
+  },
+
+  /**
+   * Re-fetch the external providers' prices for a project that already exists.
+   *
+   * The automatic run happens once, on create — this is the way back when a provider was down,
+   * rate-limited, or refusing a spec that has since been corrected. Only the platform vendor may
+   * call it, because the offers it produces are attributed to that org.
+   *
+   * 200 with a count rather than 202: the providers are called inline and the caller is a person
+   * waiting to see whether a price appeared.
+   */
+  refreshProviderQuotesAsVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No vendor membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(
+      await service(req).refreshApiQuotes({
         vendorOrgId: req.membership.orgId,
         projectId,
       }),
