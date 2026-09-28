@@ -1,7 +1,7 @@
 import type {
+  InventoryItemDetailRow,
   InventoryItemSummaryRow,
   MaterialIdentityRow,
-  InventoryItemWithCreator,
   MaterialPackagingRow,
 } from './inventory.repository.js';
 import type {
@@ -27,9 +27,13 @@ const specString = (specs: unknown, key: string): string | null =>
     ? ((specs as Record<string, unknown>)[key] as string)
     : null;
 
-export const toInventoryPackaging = (row: MaterialPackagingRow): InventoryPackaging => ({
+export const toInventoryPackaging = (
+  row: MaterialPackagingRow & { packagingName?: string | null },
+): InventoryPackaging => ({
   id: row.id,
   packagingId: row.packagingId,
+  // The master's word for this form. Null only where the row outlived the form it names.
+  packaging: row.packagingName ?? null,
   supplierPartNumber: specString(row.specs, 'supplierPartNumber'),
   specs: (row.specs ?? {}) as InventoryPackaging['specs'],
   moq: row.moq,
@@ -69,11 +73,44 @@ const baseFields = (row: MaterialIdentityRow) => ({
   updatedAt: row.updatedAt.toISOString(),
 });
 
+/** `numeric` arrives from the driver as a string, to keep its precision; the API speaks numbers. */
+const numericOrNull = (value: string | null): number | null =>
+  value === null ? null : Number(value);
+
 export const toInventoryItem = (
-  row: InventoryItemWithCreator,
+  row: InventoryItemDetailRow,
   packagings: MaterialPackagingRow[],
 ): InventoryItem => ({
   ...baseFields(row),
+  baseUom: {
+    id: row.baseUomId,
+    code: row.baseUomCode,
+    name: row.baseUomName,
+    symbol: row.baseUomSymbol,
+  },
+  trackingMethod: row.trackingMethod,
+  shelfLifeApplicable: row.shelfLifeApplicable,
+  shelfLifeDays: row.shelfLifeDays,
+  minRemainingShelfLifeDays: row.minRemainingShelfLifeDays,
+  // The joined fields are null together exactly when the item has no level.
+  mslLevel:
+    row.mslLevelId && row.mslCode && row.mslName && row.mslFloorLife
+      ? {
+          id: row.mslLevelId,
+          code: row.mslCode,
+          name: row.mslName,
+          floorLife: row.mslFloorLife,
+        }
+      : null,
+  rohsStatus: row.rohsStatus,
+  // `char(8)` pads a 4- or 6-digit code with spaces; the code is the digits.
+  hsnCode: row.hsnCode?.trim() || null,
+  minStorageTemperatureC: numericOrNull(row.minStorageTemperatureC),
+  maxStorageTemperatureC: numericOrNull(row.maxStorageTemperatureC),
+  inspectionRequired: row.inspectionRequired,
+  isEsdSensitive: row.isEsdSensitive,
+  isStockable: row.isStockable,
+  status: row.status,
   packagings: packagings.map(toInventoryPackaging),
 });
 

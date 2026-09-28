@@ -1,8 +1,10 @@
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import {
   CURRENCIES,
+  ITEM_STATUSES,
   ITEM_TRACKING_METHODS,
   MATERIAL_ITEM_TYPES,
+  ROHS_STATUSES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
@@ -172,6 +174,71 @@ export const updatePackagingSchema = z
  * still gets a number, where a required user-entered field would fail the delivery. It is
  * not editable afterwards either — see `updateInventoryItemSchema`.
  */
+// --- Classification & storage policy ---------------------------------------
+
+/**
+ * An Indian HSN tariff code: 4, 6 or 8 digits, the chapter-heading-subheading ladder. Nothing
+ * in between is a code, and a letter anywhere means somebody pasted the description.
+ */
+const hsnCodeField = z
+  .string()
+  .trim()
+  .regex(/^(\d{4}|\d{6}|\d{8})$/, 'An HSN code is 4, 6 or 8 digits');
+
+/** The column is numeric(5,2), so two decimals and a bound the column can actually hold. */
+const storageTemperatureField = z.number().min(-273.15).max(999.99).multipleOf(0.01);
+
+/**
+ * Cross-field rules that hold on create AND on the merged result of an edit. Declared once so
+ * the two paths cannot disagree about what a coherent policy is; the service applies the same
+ * function to "stored row + patch" before it writes.
+ */
+export const policyIssues = (policy: {
+  shelfLifeApplicable?: boolean | null;
+  shelfLifeDays?: number | null;
+  minRemainingShelfLifeDays?: number | null;
+  minStorageTemperatureC?: number | null;
+  maxStorageTemperatureC?: number | null;
+}): { path: string; message: string }[] => {
+  const issues: { path: string; message: string }[] = [];
+  // Mirrors `inventory_items_shelf_life_chk`, so the caller gets a field error rather than a
+  // constraint name.
+  if (policy.shelfLifeApplicable && !policy.shelfLifeDays) {
+    issues.push({
+      path: 'shelfLifeDays',
+      message: 'Shelf life needs a duration in days',
+    });
+  }
+  if (!policy.shelfLifeApplicable && policy.shelfLifeDays) {
+    issues.push({
+      path: 'shelfLifeApplicable',
+      message: 'Turn shelf life on to give it a duration',
+    });
+  }
+  // A receipt floor at or above the whole shelf life would refuse every delivery ever made.
+  if (
+    policy.minRemainingShelfLifeDays != null &&
+    policy.shelfLifeDays &&
+    policy.minRemainingShelfLifeDays >= policy.shelfLifeDays
+  ) {
+    issues.push({
+      path: 'minRemainingShelfLifeDays',
+      message: 'The minimum left at receipt must be shorter than the shelf life itself',
+    });
+  }
+  if (
+    policy.minStorageTemperatureC != null &&
+    policy.maxStorageTemperatureC != null &&
+    policy.minStorageTemperatureC > policy.maxStorageTemperatureC
+  ) {
+    issues.push({
+      path: 'minStorageTemperatureC',
+      message: 'Min storage temperature must not exceed the max',
+    });
+  }
+  return issues;
+};
+
 export const createInventoryItemSchema = z
   .object({
     manufacturer: z.string().trim().max(200).optional(),
@@ -199,6 +266,17 @@ export const createInventoryItemSchema = z
     inspectionRequired: z.boolean().optional(),
     isEsdSensitive: z.boolean().optional(),
     isStockable: z.boolean().optional(),
+    /*
+     * The rest of the record. All optional: a part can be listed before anyone has read its
+     * datasheet, and each falls back to its column default (NULL, or `unknown` for RoHS).
+     * Storage temperature is not decoration — put-away refuses a bin whose zone runs outside it.
+     */
+    minRemainingShelfLifeDays: z.number().int().min(0).nullish(),
+    mslLevelId: z.string().uuid().nullish(),
+    rohsStatus: z.enum(ROHS_STATUSES).optional(),
+    hsnCode: hsnCodeField.nullish(),
+    minStorageTemperatureC: storageTemperatureField.nullish(),
+    maxStorageTemperatureC: storageTemperatureField.nullish(),
     // `location` is GONE. Free text could not say which bin, and a quantity now names one —
     // where material sits is `stock_positions.bin_id`, written by a posting.
     // At least one form, and at most one row per form. A part with no form has no stock
@@ -218,6 +296,13 @@ export const createInventoryItemSchema = z
   })
   .strict()
   .superRefine((body, ctx) => {
+    for (const issue of policyIssues(body)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [issue.path],
+        message: issue.message,
+      });
+    }
     /**
      * `specs` is checked against `SPECS_BY_ITEM_TYPE[body.itemType]`, and the failures are
      * re-reported under `specs.<field>` so the caller sees which field is wrong rather than being
@@ -244,7 +329,8 @@ export const createInventoryItemSchema = z
   });
 
 /**
- * Only the descriptive fields are editable. Both identifiers are deliberately absent:
+ * The descriptive fields, the storage and quality policy, and `specs`. Both identifiers are
+ * deliberately absent:
  *
  *  - `materialCode` is allocated by the server from the org's gap-free counter, so
  *    letting it be edited would hand back the one guarantee generating it bought — that
@@ -262,6 +348,35 @@ export const updateInventoryItemSchema = z
     description: z.string().trim().max(2000).nullish(),
     name: z.string().trim().min(1).max(200).optional(),
     revision: z.string().trim().max(20).nullish(),
+    /*
+     * Policy. Validated field by field here; the cross-field rules (`policyIssues`) run in the
+     * service against the STORED row merged with this patch, because "shelf life on" is only
+     * coherent or not once you know the duration that is already saved.
+     *
+     * `trackingMethod` is accepted but refused once the item has any stock history — see the
+     * service. `baseUomId` is not editable at all: every stored quantity is an integer in that
+     * unit, so changing it would silently re-denominate the ledger.
+     */
+    trackingMethod: z.enum(ITEM_TRACKING_METHODS).optional(),
+    shelfLifeApplicable: z.boolean().optional(),
+    shelfLifeDays: z.number().int().positive().nullish(),
+    minRemainingShelfLifeDays: z.number().int().min(0).nullish(),
+    mslLevelId: z.string().uuid().nullish(),
+    rohsStatus: z.enum(ROHS_STATUSES).optional(),
+    hsnCode: hsnCodeField.nullish(),
+    minStorageTemperatureC: storageTemperatureField.nullish(),
+    maxStorageTemperatureC: storageTemperatureField.nullish(),
+    inspectionRequired: z.boolean().optional(),
+    isEsdSensitive: z.boolean().optional(),
+    isStockable: z.boolean().optional(),
+    /**
+     * A MERGE PATCH of the type-specific fields: a key sets that field, `null` removes it, and
+     * a key left out keeps its stored value. The merged object is then validated against this
+     * item type's shape in the service, so the result is exactly as strict as a create.
+     *
+     * `mpn` may be sent only unchanged — it is the part's identity (see above).
+     */
+    specs: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {
@@ -306,6 +421,8 @@ export const inventoryPackagingSchema = z
   .object({
     id: z.string().uuid(),
     packagingId: z.string().uuid(),
+    /** The form's NAME, resolved from `packagingId` — a uuid would make the client look it up. */
+    packaging: z.string().nullable(),
     /** Projected from `specs.supplierPartNumber` when this material's type has one. */
     supplierPartNumber: z.string().nullable(),
     /** Type-specific packaging fields. A component's distributor SKU is not a board's panel count. */
@@ -354,9 +471,53 @@ const inventoryItemBase = {
   updatedAt: z.string().datetime(),
 };
 
+/**
+ * The full record: storage, quality and classification policy. On the DETAIL shape only — the
+ * list row is kept narrow on purpose (see `MaterialIdentityRow`), and none of this is rendered
+ * in a table.
+ *
+ * The unit and the MSL level are returned resolved, not as bare ids, for the same reason the
+ * creator is: a screen prints "Pieces" and "MSL 3", and making it fetch two masters to turn
+ * uuids into words would be requests for something this read already has in reach.
+ */
+const materialPolicyShape = {
+  baseUom: z.object({
+    id: z.string().uuid(),
+    code: z.string(),
+    name: z.string(),
+    symbol: z.string(),
+  }),
+  trackingMethod: z.enum(ITEM_TRACKING_METHODS),
+  shelfLifeApplicable: z.boolean(),
+  shelfLifeDays: z.number().int().nullable(),
+  minRemainingShelfLifeDays: z.number().int().nullable(),
+  mslLevel: z
+    .object({
+      id: z.string().uuid(),
+      code: z.string(),
+      name: z.string(),
+      floorLife: z.string(),
+    })
+    .nullable(),
+  /**
+   * The ITEM's own answer. For a catalogued part the catalogue's `components.rohs_status` is the
+   * authority (see the column comment); this is what the org recorded, and is the only answer
+   * an uncatalogued part has.
+   */
+  rohsStatus: z.enum(ROHS_STATUSES),
+  hsnCode: z.string().nullable(),
+  minStorageTemperatureC: z.number().nullable(),
+  maxStorageTemperatureC: z.number().nullable(),
+  inspectionRequired: z.boolean(),
+  isEsdSensitive: z.boolean(),
+  isStockable: z.boolean(),
+  status: z.enum(ITEM_STATUSES),
+};
+
 export const inventoryItemSchema = z
   .object({
     ...inventoryItemBase,
+    ...materialPolicyShape,
     packagings: z.array(inventoryPackagingSchema),
   })
   .openapi('InventoryItem');
@@ -405,6 +566,14 @@ const componentSpecs = z
     // A component's manufacturer part number. A board and an enclosure have none, so it is not
     // a column on the material: only this shape accepts it.
     mpn: z.string().trim().min(1).max(200).optional(),
+    /*
+     * The manufacturer's datasheet, as a URL rather than an upload: the document lives on the
+     * manufacturer's site, is revised there, and a copy taken today is a copy that goes stale
+     * silently. Sourcing already carries one per catalogued part (`components.datasheet_url`);
+     * this is for the parts nobody sourced — typed straight into the item master — which have
+     * nowhere else to record it.
+     */
+    datasheetUrl: z.string().trim().url().max(2000).optional(),
     package: z.string().trim().max(60).optional(), // footprint: 0402, SOT-23, QFN-48
     mounting: z.enum(['smt', 'tht', 'press_fit']).optional(),
     pinCount: z.number().int().positive().optional(),

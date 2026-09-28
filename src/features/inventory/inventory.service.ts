@@ -9,10 +9,15 @@ import {
 import { inventoryConflictOf } from './inventory.repository.js';
 import type {
   InventoryConflict,
+  InventoryItemEdit,
   InventoryRepository,
   NewPackaging,
 } from './inventory.repository.js';
-import { PACKAGING_SPECS_BY_ITEM_TYPE } from './inventory.schema.js';
+import {
+  PACKAGING_SPECS_BY_ITEM_TYPE,
+  SPECS_BY_ITEM_TYPE,
+  policyIssues,
+} from './inventory.schema.js';
 import type {
   CreateInventoryItemInput,
   CreatePackagingInput,
@@ -69,6 +74,7 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
      * packaging unit ("reel") reports a quantity whose meaning changes with every delivery.
      */
     await assertUsableBaseUom(input.baseUomId);
+    if (input.mslLevelId) await assertUsableMslLevel(input.mslLevelId);
 
     const specs = { ...(input.specs ?? {}) };
     const rawMpn =
@@ -100,6 +106,12 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
           inspectionRequired: input.inspectionRequired,
           isEsdSensitive: input.isEsdSensitive,
           isStockable: input.isStockable,
+          minRemainingShelfLifeDays: input.minRemainingShelfLifeDays,
+          mslLevelId: input.mslLevelId,
+          rohsStatus: input.rohsStatus,
+          hsnCode: input.hsnCode,
+          minStorageTemperatureC: toNumeric(input.minStorageTemperatureC),
+          maxStorageTemperatureC: toNumeric(input.maxStorageTemperatureC),
           createdByMembershipId: ctx.membershipId,
         },
         input.packagings.map((form) => toPackagingValues(form, input.itemType)),
@@ -135,17 +147,107 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
   };
 
   /**
-   * Edit a part's descriptive fields. Neither identifier (`mpn`, `materialCode`) is
-   * editable — see the schema for why.
+   * Edit a part's descriptive fields, its storage and quality policy, and its `specs`. Neither
+   * identifier (`mpn`, `materialCode`) can move — see the schema for why.
+   *
+   * The stored row is read first because most of these rules are about the RESULT, not the
+   * patch: "shelf life on" is valid or not depending on the duration already saved, and a specs
+   * merge has to be validated as the object it will become.
    */
   const updateItem = async (
     orgId: string,
     id: string,
     input: UpdateInventoryItemInput,
   ): Promise<InventoryItem> => {
-    // No key derivation here: the schema accepts descriptive fields only, so neither
-    // identifier — and therefore neither normalized key — can move.
-    const row = await withConflict(() => repo.update(orgId, id, input));
+    const current = await repo.findById(orgId, id);
+    if (!current) throw createError(404, 'Inventory item not found');
+
+    const {
+      specs: specsPatch,
+      shelfLifeApplicable,
+      shelfLifeDays,
+      minRemainingShelfLifeDays,
+      minStorageTemperatureC,
+      maxStorageTemperatureC,
+      ...plain
+    } = input;
+
+    /*
+     * Tracking method is part of the ledger's grain: a lot-tracked item's positions carry a lot,
+     * an untracked one's do not. Switching it with history in place would leave old positions
+     * that break the new rule, so it is only open while nothing has ever been posted.
+     */
+    if (
+      plain.trackingMethod &&
+      plain.trackingMethod !== current.trackingMethod &&
+      (await repo.hasStockHistory(orgId, id))
+    ) {
+      throw createError(
+        409,
+        'Tracking method cannot change once the item has stock history',
+        { code: 'INVENTORY_TRACKING_METHOD_LOCKED' },
+      );
+    }
+    if (plain.mslLevelId) await assertUsableMslLevel(plain.mslLevelId);
+
+    // Turning shelf life OFF takes its duration and receipt floor with it: both are meaningless
+    // without it, and the table's CHECK refuses a duration on an item that has none.
+    const isShelfLifeOff = shelfLifeApplicable === false;
+    const next = {
+      shelfLifeApplicable: shelfLifeApplicable ?? current.shelfLifeApplicable,
+      shelfLifeDays: isShelfLifeOff
+        ? null
+        : shelfLifeDays !== undefined
+          ? shelfLifeDays
+          : current.shelfLifeDays,
+      minRemainingShelfLifeDays: isShelfLifeOff
+        ? null
+        : minRemainingShelfLifeDays !== undefined
+          ? minRemainingShelfLifeDays
+          : current.minRemainingShelfLifeDays,
+      minStorageTemperatureC:
+        minStorageTemperatureC !== undefined
+          ? minStorageTemperatureC
+          : numericOrNull(current.minStorageTemperatureC),
+      maxStorageTemperatureC:
+        maxStorageTemperatureC !== undefined
+          ? maxStorageTemperatureC
+          : numericOrNull(current.maxStorageTemperatureC),
+    };
+    const [issue] = policyIssues(next);
+    if (issue) {
+      throw createError(422, issue.message, {
+        code: 'INVENTORY_POLICY_INVALID',
+        details: { path: issue.path },
+      });
+    }
+
+    const touchesShelfLife = [
+      shelfLifeApplicable,
+      shelfLifeDays,
+      minRemainingShelfLifeDays,
+    ].some((value) => value !== undefined);
+    const values: InventoryItemEdit = {
+      ...definedOnly(plain),
+      ...(touchesShelfLife
+        ? {
+            shelfLifeApplicable: next.shelfLifeApplicable,
+            shelfLifeDays: next.shelfLifeDays,
+            minRemainingShelfLifeDays: next.minRemainingShelfLifeDays,
+          }
+        : {}),
+      ...(minStorageTemperatureC !== undefined
+        ? { minStorageTemperatureC: toNumeric(minStorageTemperatureC) }
+        : {}),
+      ...(maxStorageTemperatureC !== undefined
+        ? { maxStorageTemperatureC: toNumeric(maxStorageTemperatureC) }
+        : {}),
+      ...(specsPatch !== undefined
+        ? { specs: mergeSpecs(current.itemType, current.specs, specsPatch) }
+        : {}),
+    };
+
+    const row = await withConflict(() => repo.update(orgId, id, values));
     if (!row) throw createError(404, 'Inventory item not found');
 
     // Re-read for the joined creator name — same reason as createItem above.
@@ -227,6 +329,19 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     }
   };
 
+  /** The MSL level must exist and still be offered — the FK alone would answer with a 500. */
+  const assertUsableMslLevel = async (mslLevelId: string): Promise<void> => {
+    const level = await repo.findMslLevelById(mslLevelId);
+    if (!level) {
+      throw createError(404, 'MSL level not found', { code: 'MSL_LEVEL_NOT_FOUND' });
+    }
+    if (level.status !== 'active') {
+      throw createError(422, 'That MSL level is no longer in use', {
+        code: 'MSL_LEVEL_INACTIVE',
+      });
+    }
+  };
+
   return {
     createItem,
     listItems,
@@ -301,5 +416,56 @@ const toPackagingValues = (
   priceBreaks: input.priceBreaks,
   specs: parsePackagingSpecs(itemType, input.specs),
 });
+
+/** The API speaks numbers; a `numeric` column is written as a string to keep its precision. */
+const toNumeric = (value: number | null | undefined): string | null | undefined =>
+  value === undefined ? undefined : value === null ? null : String(value);
+
+const numericOrNull = (value: string | null): number | null =>
+  value === null ? null : Number(value);
+
+/** Keys the caller actually sent. `undefined` means "leave it", so it must not reach the SET. */
+const definedOnly = <T extends Record<string, unknown>>(values: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+
+/**
+ * Apply a merge patch to stored `specs` and validate the RESULT against the item type's shape.
+ *
+ * Validating the merged object rather than the patch is what makes an edit exactly as strict as
+ * a create: a patch that is fine on its own can still produce an object with an unknown key left
+ * over, or a board with its required layer count removed.
+ */
+const mergeSpecs = (
+  itemType: MaterialItemType,
+  stored: unknown,
+  patch: Record<string, unknown>,
+): Record<string, unknown> => {
+  const base =
+    stored && typeof stored === 'object'
+      ? { ...(stored as Record<string, unknown>) }
+      : {};
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete merged[key];
+    else merged[key] = value;
+  }
+
+  // The MPN is the part's identity — the catalogue link and receipt matching resolve from it.
+  if (itemType === 'component' && merged.mpn !== base.mpn) {
+    throw createError(422, 'The MPN cannot be changed; add the part again instead', {
+      code: 'INVENTORY_MPN_IMMUTABLE',
+    });
+  }
+
+  const parsed = SPECS_BY_ITEM_TYPE[itemType].safeParse(merged);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw createError(400, issue?.message ?? 'Invalid specs', {
+    code: 'INVALID_SPECS',
+    details: { itemType, path: ['specs', ...(issue?.path ?? [])] },
+  });
+};
 
 export type InventoryService = ReturnType<typeof createInventoryService>;

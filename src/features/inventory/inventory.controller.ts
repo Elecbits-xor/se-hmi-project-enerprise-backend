@@ -79,7 +79,12 @@ export const inventoryController = {
 
     const item = await service(req).updateItem(orgId, id, data);
 
-    req.log.info({ orgId, materialId: id }, 'inventory item updated');
+    // Field NAMES, not values: enough to see a policy change in the logs without copying the
+    // record into them.
+    req.log.info(
+      { orgId, materialId: id, fields: Object.keys(data) },
+      'inventory item updated',
+    );
     res.json(item);
   },
 
