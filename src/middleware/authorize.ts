@@ -53,6 +53,7 @@ export const loadMembership: RequestHandler = async (req, _res, next) => {
     // Resolved once here so nothing downstream re-implements the comparison, and so a
     // controller reading `isOwner` can never disagree with the gate that let it through.
     isOwner: isOwnerRole(membership.role),
+    userName: membership.userName,
   };
   next();
 };
@@ -86,6 +87,7 @@ export const loadOrgMembership: RequestHandler = async (req, _res, next) => {
     portalType: membership.portalType,
     role: membership.role,
     isOwner: isOwnerRole(membership.role),
+    userName: membership.userName,
   };
   next();
 };
@@ -194,6 +196,7 @@ export const loadPlatformMembership: RequestHandler = async (req, _res, next) =>
     portalType: membership.portalType,
     role: membership.role,
     isOwner: isOwnerRole(membership.role),
+    userName: membership.userName,
   };
   next();
 };
