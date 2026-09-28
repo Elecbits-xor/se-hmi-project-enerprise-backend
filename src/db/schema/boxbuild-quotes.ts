@@ -17,6 +17,8 @@ import {
 import { boxBuildLineKind } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { boxbuildProjects } from './projects.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
+import type { QuoteUomSnapshot } from './uom.js';
 
 /**
  * Box build quoting. Box build is the first COMPOSITE service: one project
@@ -69,31 +71,6 @@ import { boxbuildProjects } from './projects.js';
  * an NRE charge) rather than a per-unit one. `unitType` stays a loose string because the allowed
  * set is a UI concern the Zod boundary owns — narrow it to a union once that list is settled.
  */
-/**
- * The unit a sub-line is priced in, FROZEN from `global_uoms` at save time.
- *
- * A snapshot, not a foreign key — which diverges from `containers` and `catalogue_requests`,
- * where a `uom_id` is stored and joined at read. Deliberate: a quote is a commercial document,
- * and this codebase already freezes the other things one is made of (`billingSnapshot`,
- * `shippingSnapshot`, the terms snapshots). If someone renames a UOM next year, a quote already
- * sent must still print what it printed. It also could not be a real FK here — it lives inside
- * `cost_breakdown` jsonb, where Postgres cannot enforce one.
- */
-export type QuoteUomSnapshot = {
-  id: string;
-  code: string;
-  name: string;
-  symbol: string;
-  category: string;
-};
-
-/** How the sub-line is supplied, frozen from `global_packagings`. Same reasoning as the UOM. */
-export type QuotePackagingSnapshot = {
-  id: string;
-  code: string;
-  name: string;
-};
-
 export type QuoteCostLine = {
   /** Replaces the old free-text `unitType`: a real unit from the global list, frozen. */
   uom: QuoteUomSnapshot;

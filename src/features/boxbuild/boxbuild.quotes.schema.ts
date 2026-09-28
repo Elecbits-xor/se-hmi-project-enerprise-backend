@@ -1,4 +1,5 @@
 import { BOX_BUILD_LINE_KINDS, CURRENCIES } from '../../shared/constants/constants.js';
+import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -9,19 +10,6 @@ import { z } from '../../shared/zod.js';
  * multiplying and summing sub-lines exactly, and the sheet's printed lines must add up to its
  * printed total. Totals are never accepted from a client — the server derives them.
  */
-
-/** A rupee amount to two places, as a string. */
-const moneySchema = z.string().openapi({ example: '35757.00' });
-
-/** A money amount a client sends: non-negative, at most 12 whole digits and 2 decimals — what a
- *  numeric(14,2) column can hold. "107", "107.5" and "107.50" are all accepted. */
-const moneyInputSchema = z
-  .string()
-  .regex(
-    /^\d{1,12}(\.\d{1,2})?$/,
-    'must be a non-negative amount with at most 2 decimal places',
-  )
-  .openapi({ example: '107.50' });
 
 /** One tax rate for the whole sheet, in basis points (1800 = 18%). The bounds only keep it a real
  *  percentage (0–100%); they cannot tell 18 bps from a mistyped 18%, so a client must always

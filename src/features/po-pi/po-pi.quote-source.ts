@@ -184,10 +184,50 @@ const RESOLVER_FACTORIES: {
       },
     };
   },
-  pcb_assembly: (db) =>
-    singleAcceptance((orgId, projectId) =>
-      createAssemblyQuotesRepository(db).findAcceptedOffer(orgId, projectId),
-    ),
+  /*
+   * Assembly cannot use `singleAcceptance` as it stands, because that passes `costBreakdown`
+   * through untouched — and an assembly line now carries the vendor's `sourcedUnitCost` and its
+   * `marginBps`. The agreement is read by BOTH sides, so echoing the stored line here would put
+   * the seller's cost in front of the buyer on the PO/PI screen, which is the same leak the
+   * customer quote list just had closed (note 62 §4).
+   *
+   * So the rows are rebuilt from the QUOTED figures only, in the five fields component sourcing
+   * and box build also return.
+   */
+  pcb_assembly: (db) => {
+    const repo = createAssemblyQuotesRepository(db);
+    const forOffer = (offer: Awaited<ReturnType<typeof repo.findAcceptedOffer>>) => {
+      if (!offer) return null;
+      return {
+        offerId: offer.id,
+        vendorOrgId: offer.quotedByOrgId,
+        currency: offer.currency,
+        subtotalAmount: Number(offer.subtotalAmount),
+        totalAmount: Number(offer.totalAmount),
+        costBreakdown: offer.costBreakdown.map((l) => ({
+          // The unit the line was priced in, from its frozen snapshot — not the free-text slug
+          // the old shape carried.
+          unitType: l.uom.symbol,
+          label: l.label,
+          quantity: l.quantity,
+          // The QUOTED unit price: a PO is raised on what the customer was charged, never on
+          // the seller's cost.
+          unitCost: Number(l.quotedUnitPrice),
+          amortization: l.amortization,
+        })),
+      };
+    };
+
+    return {
+      forVendor: async (orgId, projectId, vendorOrgId) => {
+        const offer = await repo.findAcceptedOffer(orgId, projectId);
+        // Only if it is still THIS vendor's. A terminal agreement can outlive its acceptance
+        // (the customer moved to another vendor), so returning "whatever is accepted now" would
+        // render vendor A's rejected agreement with vendor B's price.
+        return offer && offer.quotedByOrgId === vendorOrgId ? forOffer(offer) : null;
+      },
+    };
+  },
   pcb_fabrication: (db) =>
     singleAcceptance((orgId, projectId) =>
       createFabQuoteRepository(db).findAcceptedOffer(orgId, projectId),

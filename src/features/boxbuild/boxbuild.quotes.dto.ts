@@ -1,4 +1,5 @@
 import type { BoxBuildQuoteLineRow, QuoteCostLine } from '../../db/schema/index.js';
+import { multiplyMoney } from '../../shared/helpers/money.js';
 import {
   BOX_BUILD_LINE_KINDS,
   type BoxBuildLineKind,
@@ -14,7 +15,6 @@ import type {
   BoxBuildQuoteLine,
   BoxBuildQuoteOffer,
 } from './boxbuild.quotes.schema.js';
-import { multiplyMoney } from './boxbuild.quotes.pricing.js';
 
 /**
  * Pure row -> response mappers for box build quotes. The return types are the `z.infer<>` DTOs,

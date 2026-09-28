@@ -3,45 +3,21 @@ import type {
   QuotePackagingSnapshot,
   QuoteUomSnapshot,
 } from '../../db/schema/index.js';
+import {
+  MAX_AMOUNT_PAISE,
+  applyBps,
+  toDecimal,
+  toPaise,
+} from '../../shared/helpers/money.js';
 import type { BoxBuildQuoteCostLineInput } from './boxbuild.quotes.schema.js';
 
 /**
- * Box build quote pricing — pure, exact, and the only place quote money is computed.
+ * Box build quote pricing — pure, exact, and the only place box build quote money is computed.
  *
- * Every figure is integer paise in BigInt. Amounts arrive and leave as 2dp decimal strings and
- * nothing in between is a float: a sub-line's quantity times its unit cost can outgrow
- * Number.MAX_SAFE_INTEGER long before it outgrows a numeric(14,2) column, and a float sum of
- * sub-lines is not guaranteed to equal the total printed beneath them.
- *
- * Rounding is half-up and happens once per derived figure — a line's margin, the sheet's tax —
- * never on the way through. For these non-negative amounts that is what Postgres ROUND() on
- * numeric does, so a figure recomputed in SQL would agree.
+ * The arithmetic itself lives in `shared/helpers/money`: every service's MCMA chain rounds the
+ * same way, and two copies of `applyBps` is two rounding rules waiting to disagree. What stays
+ * here is what is box-build-specific — the shape of a sub-line and how a category reduces.
  */
-
-// The largest amount a numeric(14,2) column holds, in paise.
-const MAX_AMOUNT_PAISE = 99_999_999_999_999n;
-
-/** "107.5" -> 10750n. The input is already validated as a non-negative decimal of <= 2 places. */
-const toPaise = (decimal: string): bigint => {
-  const [whole, fraction = ''] = decimal.split('.');
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
-};
-
-/** 10750n -> "107.50". */
-const toDecimal = (paise: bigint): string =>
-  `${paise / 100n}.${(paise % 100n).toString().padStart(2, '0')}`;
-
-/** `paise × bps / 10000`, rounded half-up. */
-const applyBps = (paise: bigint, bps: number): bigint =>
-  (paise * BigInt(bps) + 5_000n) / 10_000n;
-
-/**
- * `quantity × amount`, exactly. Exported because the customer DTO needs a sub-line's line total
- * and must not reach for floats to get it — `8 × "7654.00"` in JS arithmetic is how a quote
- * ends up a paisa out from the total printed above it.
- */
-export const multiplyMoney = (amount: string, quantity: number): string =>
-  toDecimal(BigInt(quantity) * toPaise(amount));
 
 /**
  * A sub-line whose UOM and packaging have already been looked up and frozen.

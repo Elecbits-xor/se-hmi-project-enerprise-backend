@@ -86,6 +86,13 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     path: '/customer/orgs/{orgId}/assembly/projects/{projectId}/quotes',
     tags: ['PCB Assembly'],
     summary: "List each org's forwarded quote for the project (customer compare list)",
+    description:
+      'Each forwarded offer carries the quoting org, the price and the priced cost lines. ' +
+      'A line shows `quotedUnitPrice` and `quotedAmount` (= quantity × quotedUnitPrice, exact), ' +
+      'its frozen unit and packaging, and its HSN/SAC. It does NOT carry the selling ' +
+      'side’s `sourcedUnitCost`, `landedUnitCost` or `marginBps`: this response is ' +
+      'built from an allowlist, so a field added to the vendor shape does not appear here ' +
+      'by default.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -134,6 +141,15 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     path: '/platform/organizations/{orgId}/assembly/projects/{projectId}/quotes',
     tags: ['PCB Assembly'],
     summary: "Add the caller's quote (offer) to an assembly project — god-mode",
+    description:
+      'Margin and tax code are PER COST LINE, not per offer. For each line the server resolves ' +
+      '`uomId` / `packagingId` against the global catalogues and freezes the snapshots, then derives ' +
+      '`landedUnitCost` (= `sourcedUnitCost`; assembly applies no MCMA uplifts) and ' +
+      '`quotedUnitPrice` = landed × (1 + marginBps/10000), rounded half-up ONCE, on the unit. ' +
+      'The offer total is Σ quantity × quotedUnitPrice, so a line multiplies out exactly. ' +
+      'Only the quoted figures reach the customer — `sourcedUnitCost`, `landedUnitCost` and ' +
+      '`marginBps` are vendor-only. Totals are never accepted from the client. A retired or ' +
+      'unknown UOM or packaging is a 400.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -202,6 +218,15 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     path: '/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes',
     tags: ['PCB Assembly'],
     summary: "Add the caller's quote (offer) to a customer's assembly project (vendor)",
+    description:
+      'Margin and tax code are PER COST LINE, not per offer. For each line the server resolves ' +
+      '`uomId` / `packagingId` against the global catalogues and freezes the snapshots, then derives ' +
+      '`landedUnitCost` (= `sourcedUnitCost`; assembly applies no MCMA uplifts) and ' +
+      '`quotedUnitPrice` = landed × (1 + marginBps/10000), rounded half-up ONCE, on the unit. ' +
+      'The offer total is Σ quantity × quotedUnitPrice, so a line multiplies out exactly. ' +
+      'Only the quoted figures reach the customer — `sourcedUnitCost`, `landedUnitCost` and ' +
+      '`marginBps` are vendor-only. Totals are never accepted from the client. A retired or ' +
+      'unknown UOM or packaging is a 400.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -226,6 +251,15 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     path: '/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes/{offerId}',
     tags: ['PCB Assembly'],
     summary: 'Modify an assembly offer — only the member who created it (vendor)',
+    description:
+      'Margin and tax code are PER COST LINE, not per offer. For each line the server resolves ' +
+      '`uomId` / `packagingId` against the global catalogues and freezes the snapshots, then derives ' +
+      '`landedUnitCost` (= `sourcedUnitCost`; assembly applies no MCMA uplifts) and ' +
+      '`quotedUnitPrice` = landed × (1 + marginBps/10000), rounded half-up ONCE, on the unit. ' +
+      'The offer total is Σ quantity × quotedUnitPrice, so a line multiplies out exactly. ' +
+      'Only the quoted figures reach the customer — `sourcedUnitCost`, `landedUnitCost` and ' +
+      '`marginBps` are vendor-only. Totals are never accepted from the client. A retired or ' +
+      'unknown UOM or packaging is a 400.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({
