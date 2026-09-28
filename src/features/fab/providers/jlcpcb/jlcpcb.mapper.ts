@@ -1,5 +1,11 @@
-import createError from 'http-errors';
 import type { CreateFabProjectInput } from '../../fab-schemas/index.js';
+import {
+  BLOCKING_PARAMS,
+  UnsupportedBoardOption,
+  adjustmentLog,
+  type AdjustmentLog,
+  type JlcpcbAdjustment,
+} from './jlcpcb.adjustments.js';
 import {
   APPEARANCE_QUALITY_LABEL,
   BOARD_OUTLINE_TOLERANCE_LABEL,
@@ -54,6 +60,24 @@ interface ServiceConfigVo {
   configOptionShow: string;
 }
 
+/**
+ * A positional `pcbParam` code that must exist.
+ *
+ * Unlike a service config there is no default to fall back to — the field is always sent — so an
+ * unmapped value would travel as `undefined` and JLC would reject the whole request with a code
+ * nobody could read back to a choice (`pcb_copper_weight_error` is one we have collected). These
+ * are the board's electrical and material identity, so refusing is right anyway.
+ */
+const requireCode = <T extends number | string>(
+  param: string,
+  value: string,
+  codes: Record<string, T>,
+): T => {
+  const code = codes[value];
+  if (code === undefined) throw new UnsupportedBoardOption(param, value);
+  return code;
+};
+
 /** Accumulates the serviceConfigVos array, skipping anything not chosen. */
 const serviceConfigs = () => {
   const items: ServiceConfigVo[] = [];
@@ -89,21 +113,27 @@ const panelParams = (packaging: {
  * The parameters every material sends the same way, so the six branches below stay
  * about what actually differs between substrates.
  */
-const commonParams = (input: CreateFabProjectInput) => {
+const commonParams = (input: CreateFabProjectInput, log?: AdjustmentLog) => {
   const spec = input.pcbSpecification;
   const packaging = input.packagingAndHandling;
 
-  if (!(packaging.markOnPcb in MARK_ON_PCB_CODE)) {
-    // Reachable for both order-number variants, which JLCPCB cannot mark (see
-    // MARK_ON_PCB_CODE). Refusing records an `invalid_params` attempt naming the option;
-    // sending a code JLCPCB rejects cost the whole quote and reported only that the
-    // parameters were bad. The project is still created -- a provider that cannot price a
-    // spec is not an error, just no price.
-    throw createError(
-      422,
-      `JLCPCB does not support the mark-on-PCB option "${packaging.markOnPcb}"`,
-      { code: 'VENDOR_OPTION_UNSUPPORTED' },
-    );
+  /*
+   * Mark-on-PCB: JLCPCB cannot mark either order-number variant (see MARK_ON_PCB_CODE).
+   *
+   * This used to throw, which cost the entire quote over a silkscreen mark — the single
+   * commonest reason this integration has never produced a price. It is cosmetic, so it is
+   * omitted and recorded instead: the board is the board, and Elecbits is told the mark is
+   * not on it.
+   */
+  const markOnPcb = MARK_ON_PCB_CODE[packaging.markOnPcb];
+  if (markOnPcb === undefined) {
+    log?.record({
+      param: 'markOnPcb',
+      label: 'Mark on PCB',
+      requested: packaging.markOnPcb,
+      applied: null,
+      kind: 'omitted',
+    });
   }
 
   return {
@@ -115,8 +145,12 @@ const commonParams = (input: CreateFabProjectInput) => {
     thickness: spec.pcbThickness,
     differentDesign: spec.differentDesign,
     materialDetails: 0,
-    surfaceFinish: SURFACE_FINISH_CODE[spec.surfaceFinish],
-    markOnPcb: MARK_ON_PCB_CODE[packaging.markOnPcb],
+    // Blocking: the pad finish changes solderability and cost, so a board JLC cannot finish
+    // the way the customer asked is not a board we price cheaply and forward.
+    surfaceFinish: requireCode('surfaceFinish', spec.surfaceFinish, SURFACE_FINISH_CODE),
+    // `remove_mark` is JLC's own "no mark", which is what an unsupported mark degrades to —
+    // recorded above.
+    markOnPcb: markOnPcb ?? MARK_ON_PCB_CODE.remove_mark,
     ...panelParams(packaging),
   };
 };
@@ -136,9 +170,32 @@ const addIfChosen = (
   value: string | undefined,
   jlcpcbDefault: string,
   label: Record<string, string>,
+  log?: AdjustmentLog,
 ): void => {
   if (value === undefined || value === jlcpcbDefault) return;
-  svc.add(key, label[value]);
+
+  const mapped = label[value];
+  if (mapped === undefined) {
+    /*
+     * JLCPCB has no equivalent for what the customer chose.
+     *
+     * This used to fall through to `svc.add(key, undefined)`, which returns early — so the
+     * option vanished and the quote came back priced for a board nobody had asked for, with
+     * nothing anywhere to say so. Now it is either refused or recorded.
+     */
+    if (BLOCKING_PARAMS.has(key)) throw new UnsupportedBoardOption(key, value);
+    log?.record({
+      param: key,
+      label: SERVICE_CODES[key].label,
+      requested: value,
+      // JLC prices it at its own default, which is what an absent service config means.
+      applied: jlcpcbDefault,
+      kind: 'substituted',
+    });
+    return;
+  }
+
+  svc.add(key, mapped);
 };
 
 /** The boolean shape: JLCPCB's default is always "No", so only a yes travels. */
@@ -154,6 +211,7 @@ const addIfYes = (
 const addCommonServiceConfigs = (
   svc: ReturnType<typeof serviceConfigs>,
   input: CreateFabProjectInput,
+  log?: AdjustmentLog,
 ): void => {
   const packaging = input.packagingAndHandling;
   addIfYes(svc, 'paperBetweenPcb', packaging.paperBetweenPcbs);
@@ -163,6 +221,7 @@ const addCommonServiceConfigs = (
     packaging.boxType,
     JLCPCB_DEFAULT_OPTION.boxType,
     BOX_TYPE_LABEL,
+    log,
   );
   // Flex's packaging group has no xOutBoard at all — the narrowing here is the union
   // doing its job, not a defensive check.
@@ -173,6 +232,7 @@ const addCommonServiceConfigs = (
       packaging.xOutBoard,
       JLCPCB_DEFAULT_OPTION.xOutBoard,
       X_OUT_BOARD_LABEL,
+      log,
     );
   }
   addIfChosen(
@@ -181,6 +241,7 @@ const addCommonServiceConfigs = (
     input.testingQualityAndIdentification.appearanceQuality,
     JLCPCB_DEFAULT_OPTION.appearanceQuality,
     APPEARANCE_QUALITY_LABEL,
+    log,
   );
   // Sent only when the customer opted in, never as an explicit "No".
   //
@@ -211,10 +272,11 @@ const addInspectionReports = (
  */
 export const mapToJlcpcbParams = (
   input: CreateFabProjectInput,
+  log?: AdjustmentLog,
 ): Record<string, unknown> => {
   const svc = serviceConfigs();
-  const params: Record<string, unknown> = commonParams(input);
-  addCommonServiceConfigs(svc, input);
+  const params: Record<string, unknown> = commonParams(input, log);
+  addCommonServiceConfigs(svc, input, log);
 
   switch (input.baseMaterial) {
     case 'fr4': {
@@ -242,6 +304,7 @@ export const mapToJlcpcbParams = (
         spec.boardOutlineTolerance,
         JLCPCB_DEFAULT_OPTION.boardOutlineTolerance,
         BOARD_OUTLINE_TOLERANCE_LABEL,
+        log,
       );
       addIfChosen(
         svc,
@@ -249,6 +312,7 @@ export const mapToJlcpcbParams = (
         input.viasAndDrill.minViaHoleSize,
         JLCPCB_DEFAULT_OPTION.minViaHoleSize,
         MIN_VIA_HOLE_SIZE_LABEL,
+        log,
       );
       addIfChosen(
         svc,
@@ -256,6 +320,7 @@ export const mapToJlcpcbParams = (
         input.viasAndDrill.viaPlatingMethod,
         JLCPCB_DEFAULT_OPTION.viaPlatingMethod,
         VIA_PLATING_METHOD_LABEL,
+        log,
       );
       addIfYes(svc, 'edgePlating', input.edgeAndMechanical.edgePlating);
       addIfYes(svc, 'backdrill', input.edgeAndMechanical.backdrill.enabled);
@@ -265,6 +330,7 @@ export const mapToJlcpcbParams = (
         input.edgeAndMechanical.pressFitHole,
         JLCPCB_DEFAULT_OPTION.pressFitHole,
         PRESS_FIT_HOLE_LABEL,
+        log,
       );
       addIfYes(
         svc,
@@ -278,6 +344,7 @@ export const mapToJlcpcbParams = (
         input.testingQualityAndIdentification.silkscreenTechnology,
         JLCPCB_DEFAULT_OPTION.silkscreenTechnology,
         SILKSCREEN_TECHNOLOGY_LABEL,
+        log,
       );
       addInspectionReports(svc, input.testingQualityAndIdentification.inspectionReports);
       break;
@@ -298,6 +365,7 @@ export const mapToJlcpcbParams = (
         input.testingQualityAndIdentification.silkscreenTechnology,
         JLCPCB_DEFAULT_OPTION.silkscreenTechnology,
         SILKSCREEN_TECHNOLOGY_LABEL,
+        log,
       );
       addInspectionReports(svc, input.testingQualityAndIdentification.inspectionReports);
       break;
@@ -382,12 +450,24 @@ export const mapToJlcpcbParams = (
  * no stencil); a stencil is not part of the fabrication quote. `achieveDate` is the one
  * order-level knob we vary: Express asks JLC for the shortest build.
  */
-export const buildJlcpcbRequest = (input: CreateFabProjectInput) => ({
-  // 1 = PCB only. Stencil (orderType 2) is intentionally not offered here.
-  orderType: 1,
-  // Target build days. Express asks for the shortest JLC offers.
-  achieveDate: input.packagingAndHandling.shippingSpeed === 'express' ? 2 : 5,
-  country: input.orderPreferences.destinationCountry === 'India' ? 'IN' : 'IN',
-  fileKey: '',
-  pcbParam: mapToJlcpcbParams(input),
-});
+export const buildJlcpcbRequest = (
+  input: CreateFabProjectInput,
+): { request: Record<string, unknown>; adjustments: JlcpcbAdjustment[] } => {
+  // The log travels with the build rather than being derived afterwards: only the mapper knows
+  // which of the customer's choices it could not express, and it knows it exactly once.
+  const log = adjustmentLog();
+  const pcbParam = mapToJlcpcbParams(input, log);
+
+  return {
+    request: {
+      // 1 = PCB only. Stencil (orderType 2) is intentionally not offered here.
+      orderType: 1,
+      // Target build days. Express asks for the shortest JLC offers.
+      achieveDate: input.packagingAndHandling.shippingSpeed === 'express' ? 2 : 5,
+      country: input.orderPreferences.destinationCountry === 'India' ? 'IN' : 'IN',
+      fileKey: '',
+      pcbParam,
+    },
+    adjustments: log.all(),
+  };
+};

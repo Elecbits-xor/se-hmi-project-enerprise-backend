@@ -1,41 +1,115 @@
 import { CURRENCIES } from '../../shared/constants/constants.js';
+import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
 import { z } from '../../shared/zod.js';
 
 /**
- * Fabrication-quote schemas (mirrors assembly.quotes.schema.ts). A quoting-side member submits
- * an OFFER for a fabrication project. Unlike assembly's free-form line ARRAY, a fab quote's
- * parameters are a FIXED, named set (the columns of the vendor-comparison sheet), so
- * `costBreakdown` is a keyed object. `subtotalAmount`/`totalAmount` are NOT accepted from the
- * client — the backend derives them from the breakdown.
+ * Fabrication-quote schemas. A quoting-side member submits an OFFER for a fabrication project.
+ *
+ * `costBreakdown` is an ARRAY of priced lines, the same shape assembly and box build use — it
+ * was a single keyed object of eight fixed names, which could not hold a vendor pricing more
+ * than one thing. A fab line carries the MCMA uplift block those two do not, because a fab line
+ * is one board: it has an HSN code, a country of origin and a single source currency, so every
+ * MCMA input has a well-defined value (note 62 §2).
+ *
+ * ONE CURRENCY throughout — the offer's own. Whatever a provider priced in, the uplifts are
+ * applied in that same currency; converting is a separate decision taken at order time.
+ *
+ * Totals are NOT accepted from the client — the backend derives every one of them.
  */
 
 /**
- * The fixed fab cost parameters (rupees). CIF, per-unit cost, and the rollup rows (Total /
- * Subtotal / Grand Total) from the older sheet are NOT stored: they're derivable, so storing
- * them would let the displayed numbers drift from the atomic ones. `gstPct` is the GST rate.
+ * The UOM and packaging a line is priced in, as returned: snapshots frozen at save time, not
+ * live lookups. Renaming a unit in the catalogue must not change what an issued quote says.
  */
-export const fabCostBreakdownSchema = z
+const uomSnapshotSchema = z
   .object({
-    pcbCost: z.number().nonnegative(), // PCB cost without freight
-    freightShipping: z.number().nonnegative().default(0),
-    insurance: z.number().nonnegative().default(0),
-    antiDumpingDuty: z.number().nonnegative().default(0),
-    margin: z.number().nonnegative().default(0),
-    deliveryFee: z.number().nonnegative().default(0),
-    platformFee: z.number().nonnegative().default(0),
-    gstPct: z.number().min(0).max(100).default(18),
+    id: z.string().uuid(),
+    code: z.string(),
+    name: z.string(),
+    symbol: z.string(),
+    category: z.string(),
+  })
+  .openapi('FabQuoteUomSnapshot');
+
+const packagingSnapshotSchema = z
+  .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+  .openapi('FabQuotePackagingSnapshot');
+
+/**
+ * One cost line as the frontend SENDS it.
+ *
+ * Ids in, snapshots out. `sourcedUnitCost` and the uplifts are the only money accepted;
+ * `landedUnitCost` and `quotedUnitPrice` are derived on save and ignored if sent.
+ */
+export const fabCostLineInputSchema = z
+  .object({
+    uomId: z.string().uuid(),
+    packagingId: z.string().uuid().nullable().default(null),
+    label: z.string().trim().min(1).max(200),
+    quantity: z.number().int().positive().max(1_000_000_000),
+    sourcedUnitCost: moneyInputSchema,
+
+    /*
+     * The MCMA uplift block, per unit and in the offer's own currency. Fabrication takes the
+     * FULL model (note 62 §2): an offshore bare board is dutiable goods, so a quote without the
+     * duty block is simply wrong.
+     */
+    freight: moneyInputSchema.default('0'),
+    insurance: moneyInputSchema.default('0'),
+    /* Basic customs duty, as a RATE on the assessable value. A rate, not an amount: an amount
+     * drifts from the rate that produced it the moment anything upstream changes. */
+    basicCustomsDutyPct: z.number().min(0).max(100).default(0),
+    /* The social welfare surcharge, as a rate ON THE DUTY — 10% of BCD, not 10% of the board. */
+    socialWelfareSurchargePct: z.number().min(0).max(100).default(0),
+    /* Inland freight and handling this side of the border. */
+    inland: moneyInputSchema.default('0'),
+
+    /* Markup on the LANDED cost in bps (1500 = 15%), per line. Floor only: 100% markup is
+     * ordinary, a negative markup is a discount this schema does not model. */
+    marginBps: z.number().int().min(0).max(1_000_000).default(0),
+    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    amortization: z.boolean().default(false),
+    description: z.string().trim().max(500).optional(),
   })
   .strict()
-  .openapi('FabCostBreakdown');
+  .openapi('FabCostLineInput');
 
-export type FabCostBreakdown = z.infer<typeof fabCostBreakdownSchema>;
+export type FabCostLineInput = z.infer<typeof fabCostLineInputSchema>;
+
+/** One cost line as the VENDOR gets it back: the whole chain, sourced through quoted. */
+export const fabCostLineSchema = z
+  .object({
+    uom: uomSnapshotSchema,
+    packaging: packagingSnapshotSchema.nullable(),
+    label: z.string(),
+    quantity: z.number().int(),
+    sourcedUnitCost: moneySchema,
+    freight: moneySchema,
+    insurance: moneySchema,
+    basicCustomsDutyPct: z.number(),
+    socialWelfareSurchargePct: z.number(),
+    inland: moneySchema,
+    landedUnitCost: moneySchema,
+    marginBps: z.number().int(),
+    quotedUnitPrice: moneySchema,
+    taxCode: z.string().nullable().optional(),
+    amortization: z.boolean(),
+    description: z.string().optional(),
+  })
+  .openapi('FabCostLine');
 
 /** Add / modify a fab offer. `currency` + `costBreakdown` describe the quote; the totals are
  *  priced server-side. `projectId`/org come from the path, the author from the caller. */
 export const addFabQuoteSchema = z
   .object({
     currency: z.enum(CURRENCIES),
-    costBreakdown: fabCostBreakdownSchema,
+    costBreakdown: z.array(fabCostLineInputSchema).min(1).max(100),
+    /*
+     * One tax rate for the whole offer, in basis points (1800 = 18%), exactly as assembly and
+     * box build carry it. A fabrication job is invoiced as a single supply, not one invoice per
+     * line. Defaults to 0: the server assumes no rate on the vendor's behalf.
+     */
+    taxRateBps: z.number().int().min(0).max(10000).default(0),
     note: z.string().trim().max(2000).optional(),
   })
   .strict()
@@ -55,9 +129,11 @@ export const fabQuoteOfferSchema = z
     quotedByOrgId: z.string().uuid(), // the vendor/platform org (elecbits for API sources)
     quotedByMembershipId: z.string().uuid().nullable(), // the person (null for API / removed)
     currency: z.string(),
-    costBreakdown: fabCostBreakdownSchema,
-    subtotalAmount: z.number(), // rupees — Σ of the cost parameters
-    totalAmount: z.number(), // rupees — subtotal + GST; converted to paise at checkout
+    costBreakdown: z.array(fabCostLineSchema), // the priced lines, full chain
+    subtotalAmount: z.number(), // Σ quantity × quotedUnitPrice
+    taxRateBps: z.number().int(), // one rate on the whole offer
+    taxAmount: z.number(), // subtotal × rate, rounded once
+    totalAmount: z.number(), // subtotal + tax; converted to paise at checkout
     note: z.string().nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),

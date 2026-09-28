@@ -5,6 +5,8 @@ import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createFabQuoteRepository } from './fab.quote.repository.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createUomRepository } from '../uom/uom.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
 import type {
   AddFabQuoteInput,
@@ -20,6 +22,8 @@ const service = (req: Request) =>
     log: req.log,
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     poPi: createPoPiRepository(req.db),
+    uoms: createUomRepository(req.db),
+    packagings: createPackagingRepository(req.db),
   });
 
 /**

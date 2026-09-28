@@ -6,7 +6,6 @@ import type {
 } from './fab.quote.repository.js';
 import type {
   CustomerFabForwardedQuote,
-  FabCostBreakdown,
   FabQuoteOffer,
   FabQuoteOfferWithMember,
   FabQuoteOrgSelection,
@@ -15,7 +14,9 @@ import type {
 /**
  * Pure row -> response mapper for fab-quote offers (mirrors assembly's). The return type is the
  * `z.infer<>` DTO, so a schema change fails to compile here until the mapper is updated.
- * `costBreakdown` is stored jsonb (typed `unknown`); it's echoed as the schema's keyed shape.
+ * `costBreakdown` is stored jsonb, typed as `FabCostLine[]` on the column, so it needs no cast —
+ * and a mapper reaching for a field the shape does not have now fails to compile rather than
+ * handing a client `undefined`.
  */
 export const toFabQuoteOffer = (o: FabQuoteOfferRow): FabQuoteOffer => ({
   id: o.id,
@@ -25,9 +26,11 @@ export const toFabQuoteOffer = (o: FabQuoteOfferRow): FabQuoteOffer => ({
   quotedByOrgId: o.quotedByOrgId,
   quotedByMembershipId: o.quotedByMembershipId,
   currency: o.currency,
-  costBreakdown: o.costBreakdown as FabCostBreakdown,
+  costBreakdown: o.costBreakdown,
   // numeric columns come back as strings — return rupees as numbers for the client.
   subtotalAmount: Number(o.subtotalAmount),
+  taxRateBps: o.taxRateBps,
+  taxAmount: Number(o.taxAmount),
   totalAmount: Number(o.totalAmount),
   note: o.note,
   createdAt: o.createdAt.toISOString(),
@@ -45,8 +48,10 @@ export const toCustomerFabForwardedQuote = (
   projectId: r.projectId,
   source: r.source,
   currency: r.currency,
-  costBreakdown: r.costBreakdown as FabCostBreakdown,
+  costBreakdown: r.costBreakdown,
   subtotalAmount: Number(r.subtotalAmount),
+  taxRateBps: r.taxRateBps,
+  taxAmount: Number(r.taxAmount),
   totalAmount: Number(r.totalAmount),
   note: r.note,
   createdAt: r.createdAt.toISOString(),
@@ -81,8 +86,10 @@ export const toFabQuoteOfferWithMember = (
     ? { id: o.quotedByMembershipId, name: o.memberName }
     : null,
   currency: o.currency,
-  costBreakdown: o.costBreakdown as FabCostBreakdown,
+  costBreakdown: o.costBreakdown,
   subtotalAmount: Number(o.subtotalAmount),
+  taxRateBps: o.taxRateBps,
+  taxAmount: Number(o.taxAmount),
   totalAmount: Number(o.totalAmount),
   note: o.note,
   createdAt: o.createdAt.toISOString(),

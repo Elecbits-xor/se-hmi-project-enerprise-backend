@@ -1,3 +1,4 @@
+import type { ProviderAdjustment } from '../../../db/schema/index.js';
 import type { FabQuoteFailureReason } from '../fab.constants.js';
 import type { CreateFabProjectInput } from '../fab-schemas/index.js';
 
@@ -16,6 +17,7 @@ export type FabProviderResult =
       ok: true;
       requestParams: unknown; // exactly what we sent (frozen onto the offer)
       response: unknown; // the provider's raw payload (frozen onto the offer)
+      adjustments: ProviderAdjustment[]; // what the provider could not take as configured
       priceWithoutFreight: number; // the board price WITHOUT freight, in `currency`
       freight: number; // freight in `currency` (0 when the provider returns none)
       currency: string; // the price's currency (e.g. 'USD')
@@ -24,8 +26,11 @@ export type FabProviderResult =
       ok: false;
       reason: FabQuoteFailureReason;
       requestParams?: unknown; // present once we've built the request
+      adjustments?: ProviderAdjustment[]; // present once we've built the request
       response?: unknown; // present when the provider answered but yielded no usable price
     };
+
+export type { ProviderAdjustment };
 
 export interface FabQuoteProvider {
   /** The `source` stored on the offer / attempt row (e.g. 'jlcpcb'). */

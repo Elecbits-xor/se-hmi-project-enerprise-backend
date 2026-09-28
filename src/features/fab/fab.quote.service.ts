@@ -12,27 +12,41 @@ import {
   toFabQuoteOrgSelection,
 } from './fab.quote.dto.js';
 import type { FabQuoteOfferRow, FabQuoteRepository } from './fab.quote.repository.js';
+import {
+  priceFabOfferLines,
+  priceFabTax,
+  type ResolvedFabCostLineInput,
+} from './fab.quotes.pricing.js';
 import type {
   AcceptedFabQuoteResult,
   AddFabQuoteInput,
   CustomerFabQuoteList,
-  FabCostBreakdown,
   FabQuoteList,
   FabQuoteOffer,
   FabQuoteOrgSelection,
   SetFabAcceptedQuoteInput,
   SetFabForwardedOfferInput,
 } from './fab.quotes.schema.js';
+import type { ProviderAdjustment } from '../../db/schema/index.js';
+import type { PackagingRepository } from '../packaging/packaging.repository.js';
+import type { UomRepository } from '../uom/uom.repository.js';
 import type { FabQuoteProvider } from './providers/index.js';
 import { fabQuoteProviders } from './providers/index.js';
+
+/** The unit a fetched bare-board line is priced in. A board is a countable thing, so the
+ *  catalogue's plain count unit is the honest answer — and it is the one every other service's
+ *  legacy rows were mapped onto, so the four trees stay comparable. */
+const BOARDS_UOM_CODE = 'uom-numbers';
 
 export const createFabQuoteService = (deps: {
   repo: FabQuoteRepository;
   log: Logger;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  uoms: Pick<UomRepository, 'findActiveByIds' | 'findByCode'>;
+  packagings: Pick<PackagingRepository, 'findActiveByIds'>;
 }) => {
-  const { repo, log, rfq, poPi } = deps;
+  const { repo, log, rfq, poPi, uoms, packagings } = deps;
 
   // --- Vendor-submitted offers (assembly-quote pattern) ---------------------
 
@@ -44,23 +58,81 @@ export const createFabQuoteService = (deps: {
     vendorOrgId: string,
   ): Promise<string> => rfq.resolveInvitedVendor(projectId, vendorOrgId);
 
-  /** Price a fab offer from its fixed parameters: Σ cost params, then add GST. */
-  const priceFabOffer = (b: FabCostBreakdown): { subtotal: number; total: number } => {
-    const subtotal =
-      b.pcbCost +
-      b.freightShipping +
-      b.insurance +
-      b.antiDumpingDuty +
-      b.margin +
-      b.deliveryFee +
-      b.platformFee;
-    const total = subtotal + (subtotal * b.gstPct) / 100;
-    if (!Number.isFinite(total) || total <= 0) {
+  /**
+   * Turn each line's `uomId` / `packagingId` into a frozen snapshot.
+   *
+   * Both catalogues are read in one query each, whatever the line count. An id that does not
+   * come back is either unknown or retired — the repositories filter to active — and either way
+   * the save is refused here, naming the offending id, rather than storing a snapshot the
+   * catalogue would not recognise.
+   */
+  const resolveCostLineCatalogues = async (
+    lines: AddFabQuoteInput['costBreakdown'],
+  ): Promise<ResolvedFabCostLineInput[]> => {
+    const [uomById, packagingById] = await Promise.all([
+      uoms.findActiveByIds([...new Set(lines.map((l) => l.uomId))]),
+      packagings.findActiveByIds([
+        ...new Set(lines.flatMap((l) => (l.packagingId ? [l.packagingId] : []))),
+      ]),
+    ]);
+
+    return lines.map((line) => {
+      const uom = uomById.get(line.uomId);
+      if (!uom) {
+        throw createError(
+          400,
+          `Unit of measure ${line.uomId} is unknown or no longer active`,
+          { code: 'FAB_QUOTE_UOM_INVALID' },
+        );
+      }
+      const packaging = line.packagingId ? packagingById.get(line.packagingId) : null;
+      if (line.packagingId && !packaging) {
+        throw createError(
+          400,
+          `Packaging ${line.packagingId} is unknown or no longer active`,
+          {
+            code: 'FAB_QUOTE_PACKAGING_INVALID',
+          },
+        );
+      }
+
+      const { uomId: _uomId, packagingId: _packagingId, ...rest } = line;
+      return { ...rest, uom, packaging: packaging ?? null };
+    });
+  };
+
+  /**
+   * Resolve the catalogues, run the MCMA chain per line, then tax the offer once.
+   *
+   * Shared by add + update so both price the same way — the one thing about this pair that must
+   * never diverge. Returns the offer's columns in the shapes they are stored in.
+   */
+  const priceFabOffer = async (input: AddFabQuoteInput) => {
+    const resolved = await resolveCostLineCatalogues(input.costBreakdown);
+    const priced = priceFabOfferLines(resolved);
+
+    // An offer that comes to nothing is a mis-typed offer, not a free one: the customer can
+    // accept it and checkout would then charge zero.
+    if (!priced.isPositive) {
       throw createError(400, 'Quote total must be a positive amount', {
         code: 'FAB_QUOTE_BAD_TOTAL',
       });
     }
-    return { subtotal, total };
+
+    const taxed = priceFabTax(priced.totalQuotedAmount, input.taxRateBps);
+    if (!priced.fits || !taxed.fits) {
+      throw createError(400, 'This quote total is larger than a quote can hold', {
+        code: 'FAB_QUOTE_AMOUNT_TOO_LARGE',
+      });
+    }
+
+    return {
+      costBreakdown: priced.costBreakdown,
+      subtotalAmount: taxed.subtotalAmount,
+      taxRateBps: input.taxRateBps,
+      taxAmount: taxed.taxAmount,
+      totalAmount: taxed.totalAmount,
+    };
   };
 
   // --- API-fetched offers (elecbits, at project create) ---------------------
@@ -85,6 +157,7 @@ export const createFabQuoteService = (deps: {
       reason: FabQuoteFailureReason,
       requestParams: unknown,
       response: unknown,
+      adjustments?: ProviderAdjustment[],
     ) =>
       repo.insertAttempt({
         fabQuoteId: ctx.fabQuoteId,
@@ -94,6 +167,9 @@ export const createFabQuoteService = (deps: {
         reason,
         requestParams: requestParams ?? null,
         response: response ?? null,
+        // Recorded on a failure too: the substitutions are often the context for why the
+        // provider then refused.
+        providerAdjustments: adjustments ?? null,
       });
 
     try {
@@ -113,26 +189,69 @@ export const createFabQuoteService = (deps: {
           },
           'fab API quote produced no price',
         );
-        await recordFailure(result.reason, result.requestParams, result.response);
+        await recordFailure(
+          result.reason,
+          result.requestParams,
+          result.response,
+          result.adjustments,
+        );
         return null;
       }
 
-      // Store the provider's price in its native currency (USD for JLC) — like BOM keeps a
-      // distributor offer in its own currency and normalises to INR only at checkout. The
-      // board price (without freight) and DHL freight come straight from the provider;
-      // margin and the other fees are elecbits' to add later.
-      const costBreakdown: FabCostBreakdown = {
-        pcbCost: result.priceWithoutFreight,
-        freightShipping: result.freight,
-        insurance: 0,
-        antiDumpingDuty: 0,
-        margin: 0,
-        deliveryFee: 0,
-        platformFee: 0,
-        gstPct: 18,
-      };
+      /*
+       * ONE line: the boards. A fetched price is a single supply — the whole run of bare boards
+       * at one unit price — so it is one line, not the eight named fields the keyed breakdown
+       * used to carry.
+       *
+       * Everything except the board price and DHL freight is ZERO, exactly as the margin was
+       * before: the duty block and the markup are Elecbits' to set, and the server has no
+       * business assuming a tariff or a margin on the customer's behalf. A fetched offer is a
+       * raw board price until someone prices it.
+       *
+       * Stored in the provider's native currency (USD for JLC), like BOM keeps a distributor
+       * offer in its own. The uplifts are applied in that same currency — converting is a
+       * separate decision taken at order time.
+       *
+       * The freight JLC returns is for the whole shipment, so it is divided across the run to
+       * become a per-unit figure the MCMA chain can add. A zero quantity would divide by zero.
+       */
+      const boardsUom = await uoms.findByCode(BOARDS_UOM_CODE);
+      if (!boardsUom) {
+        // The catalogue is seeded, so this is a broken deployment rather than a bad board.
+        // Recorded as a failure so the run is visible, not swallowed.
+        await recordFailure(
+          'server_error',
+          result.requestParams,
+          { source: 'service', error: `the ${BOARDS_UOM_CODE} unit is missing` },
+          result.adjustments,
+        );
+        return null;
+      }
 
-      const { subtotal, total } = priceFabOffer(costBreakdown);
+      const boards = input.pcbQuantity > 0 ? input.pcbQuantity : 1;
+      const perUnit = (whole: number) => (whole / boards).toFixed(2);
+
+      const priced = await priceFabOffer({
+        currency: result.currency as AddFabQuoteInput['currency'],
+        taxRateBps: 0,
+        costBreakdown: [
+          {
+            uomId: boardsUom.id,
+            packagingId: null,
+            label: `Bare boards — ${provider.source}`,
+            quantity: boards,
+            sourcedUnitCost: perUnit(result.priceWithoutFreight),
+            freight: perUnit(result.freight),
+            insurance: '0',
+            basicCustomsDutyPct: 0,
+            socialWelfareSurchargePct: 0,
+            inland: '0',
+            marginBps: 0,
+            taxCode: null,
+            amortization: false,
+          },
+        ],
+      });
 
       return await repo.insertOffer({
         fabQuoteId: ctx.fabQuoteId,
@@ -143,10 +262,16 @@ export const createFabQuoteService = (deps: {
         source: provider.source,
         requestParams: result.requestParams,
         response: result.response,
+        // What JLC could not take as configured. Empty means this price is for exactly the
+        // board the customer specified; anything in it means a near neighbour, and the vendor
+        // sheet says so before anyone forwards it.
+        providerAdjustments: result.adjustments,
         currency: result.currency, // the provider's native currency (USD for JLC)
-        costBreakdown,
-        subtotalAmount: subtotal.toFixed(2),
-        totalAmount: total.toFixed(2),
+        costBreakdown: priced.costBreakdown,
+        subtotalAmount: priced.subtotalAmount,
+        taxRateBps: priced.taxRateBps,
+        taxAmount: priced.taxAmount,
+        totalAmount: priced.totalAmount,
         note: null,
       });
     } catch (err) {
@@ -260,7 +385,7 @@ export const createFabQuoteService = (deps: {
       );
     }
 
-    const { subtotal, total } = priceFabOffer(input.costBreakdown);
+    const priced = await priceFabOffer(input);
     const offer = await repo.insertOffer({
       fabQuoteId: quote.id,
       projectId: ctx.projectId,
@@ -269,10 +394,12 @@ export const createFabQuoteService = (deps: {
       quotedByMembershipId: ctx.membershipId,
       source: 'vendor',
       currency: input.currency,
-      costBreakdown: input.costBreakdown,
-      // numeric(14,2) columns — store as fixed-2 strings so the paise are exact.
-      subtotalAmount: subtotal.toFixed(2),
-      totalAmount: total.toFixed(2),
+      costBreakdown: priced.costBreakdown,
+      // numeric(14,2) columns — already exact 2dp strings out of the pricing engine.
+      subtotalAmount: priced.subtotalAmount,
+      taxRateBps: priced.taxRateBps,
+      taxAmount: priced.taxAmount,
+      totalAmount: priced.totalAmount,
       note: input.note ?? null,
     });
 
@@ -344,12 +471,14 @@ export const createFabQuoteService = (deps: {
       );
     }
 
-    const { subtotal, total } = priceFabOffer(input.costBreakdown);
+    const priced = await priceFabOffer(input);
     const updated = await repo.updateOffer(ctx.offerId, {
       currency: input.currency,
-      costBreakdown: input.costBreakdown,
-      subtotalAmount: subtotal.toFixed(2),
-      totalAmount: total.toFixed(2),
+      costBreakdown: priced.costBreakdown,
+      subtotalAmount: priced.subtotalAmount,
+      taxRateBps: priced.taxRateBps,
+      taxAmount: priced.taxAmount,
+      totalAmount: priced.totalAmount,
       note: input.note ?? null,
       updatedAt: new Date(),
     });

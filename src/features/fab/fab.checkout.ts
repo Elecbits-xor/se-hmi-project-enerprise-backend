@@ -59,17 +59,35 @@ export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor 
     // Converted from the vendor's own currency on the stored rate of the day, rounded once, and
     // refused outright when the rate is missing, unsupported or too old to bill on.
     const rate = await money.rateFor(acceptedOffer.currency);
-    const total = money.toMinorUnits(acceptedOffer.totalAmount, rate);
 
-    // The fab total is GST-INCLUSIVE — `fab.quote.service` computes it as subtotal + GST, and the
-    // API path hardcodes 18%. Billing that figure as `taxableAmount` with zero tax would overstate
-    // the order's taxable value by the GST and report none of it, which lands on the PI; a later
-    // tax pass would then apply GST on top of GST. The tax is therefore derived from the two
-    // amounts the offer already carries, rather than trusted from the jsonb breakdown, so a
-    // vendor-entered row with no GST simply comes out as zero tax.
+    /*
+     * Converted once each, and the TOTAL derived from them rather than converted separately: a
+     * third independent rounding could leave `lineTotal` a paisa off `taxable + tax`, which is a
+     * row whose own arithmetic does not hold. Same shape box build and assembly use.
+     *
+     * The tax is now READ from the offer rather than inferred from the gap between its two
+     * amounts. It used to be derived, because the offer carried only a subtotal and a
+     * GST-inclusive total; it carries `tax_rate_bps` and `tax_amount` of its own now, so the
+     * figure billed is the figure quoted instead of one reconstructed by subtraction.
+     */
     const taxable = money.toMinorUnits(acceptedOffer.subtotalAmount, rate);
-    const tax = Math.max(0, total - taxable);
-    const taxRateBps = taxable > 0 ? Math.round((tax * 10_000) / taxable) : 0;
+    const tax = money.toMinorUnits(acceptedOffer.taxAmount, rate);
+    const total = taxable + tax;
+    const taxRateBps = acceptedOffer.taxRateBps;
+
+    // The quote's own total must agree with its parts. It always does for an offer written by
+    // the pricing code, which derives one from the other — but a seeded or hand-corrected row
+    // could disagree, and then the customer is billed a figure the offer does not state.
+    if (money.toMinorUnits(acceptedOffer.totalAmount, rate) !== total) {
+      throw createError(422, 'This quote does not add up: total is not subtotal + tax', {
+        code: 'QUOTE_TOTAL_MISMATCH',
+        details: {
+          subtotal: acceptedOffer.subtotalAmount,
+          tax: acceptedOffer.taxAmount,
+          total: acceptedOffer.totalAmount,
+        },
+      });
+    }
     // What was ordered. A zero would make the derived unit amount a division by zero, and a
     // fabrication project with no boards is not a thing anyone can bill.
     const quantity = project.pcbQuantity > 0 ? project.pcbQuantity : 1;
