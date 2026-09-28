@@ -794,6 +794,67 @@ export const createStockRepository = (db: DbClient) => ({
       );
     return rows.length;
   },
+
+  /**
+   * What each item holds, split by whether it can SHIP. The one read that answers "how much of
+   * this could leave the building today", for demand and shortage.
+   *
+   *   usable      quality-cleared, in date, unblocked, less what is already reserved
+   *   reserved    that same stock's promised part
+   *   quarantine  received, waiting on IQC
+   *   onHold      on hold or rejected, plus cleared stock in a blocked lot
+   *   expired     cleared stock whose lot has expired
+   *
+   * Only the org's OWN material: free-issue lots belong to a customer and are held, not owned.
+   * A lot is expired when the sweep marked it so OR its date has passed and the sweep has not run
+   * yet. The lot join is LEFT: an untracked item has no lot and nothing expires.
+   */
+  sumShippableByMaterial: async (
+    orgId: string,
+    materialIds: string[],
+  ): Promise<ShippableStockRow[]> => {
+    if (materialIds.length === 0) return [];
+    const expired = `(lot.status::text = 'expired'
+                      OR (lot.expiry_date IS NOT NULL AND lot.expiry_date < current_date))`;
+    const blocked = `(lot.status::text = 'blocked')`;
+    return db.query<ShippableStockRow>(
+      `SELECT sp.material_id AS "materialId",
+              coalesce(sum(sp.quantity - sp.reserved_quantity) FILTER (
+                WHERE sp.quality_state = 'available' AND NOT ${expired} AND NOT ${blocked}
+              ), 0)::int AS "usable",
+              coalesce(sum(sp.reserved_quantity) FILTER (
+                WHERE sp.quality_state = 'available' AND NOT ${expired} AND NOT ${blocked}
+              ), 0)::int AS "reserved",
+              coalesce(sum(sp.quantity) FILTER (
+                WHERE sp.quality_state = 'quarantine'
+              ), 0)::int AS "quarantine",
+              coalesce(sum(sp.quantity) FILTER (
+                WHERE sp.quality_state IN ('on_hold', 'rejected')
+                   OR (sp.quality_state = 'available' AND ${blocked} AND NOT ${expired})
+              ), 0)::int AS "onHold",
+              coalesce(sum(sp.quantity) FILTER (
+                WHERE sp.quality_state = 'available' AND ${expired}
+              ), 0)::int AS "expired"
+         FROM stock_positions sp
+         LEFT JOIN lots lot ON lot.id = sp.lot_id
+        WHERE sp.org_id = $1
+          AND sp.material_id = ANY($2::uuid[])
+          AND sp.quantity > 0
+          AND coalesce(lot.kind::text, 'purchase') <> 'free_issue'
+        GROUP BY sp.material_id`,
+      [orgId, materialIds],
+    );
+  },
 });
+
+/** One item's stock by whether it can ship. See `sumShippableByMaterial`. */
+export type ShippableStockRow = {
+  materialId: string;
+  usable: number;
+  reserved: number;
+  quarantine: number;
+  onHold: number;
+  expired: number;
+};
 
 export type StockRepository = ReturnType<typeof createStockRepository>;

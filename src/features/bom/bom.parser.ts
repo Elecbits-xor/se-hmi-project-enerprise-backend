@@ -169,6 +169,14 @@ const classifyHeaderCell = (cell: string): BomHeaderKey | undefined => {
 };
 
 /**
+ * The same classification, for a caller holding an already-extracted BOM: `extracted_bom` rows
+ * are keyed by the file's own header text, so reading one back means asking again which key is
+ * the MPN and which the quantity. Exported rather than copied so the two can never disagree.
+ */
+export const classifyBomHeader = (header: string): BomHeaderKey | undefined =>
+  classifyHeaderCell(header);
+
+/**
  * Locate the header row: the FIRST row that exposes BOTH anchor columns (MPN and
  * quantity). A BOM must have both, so the first row that has them is the header;
  * earlier rows (titles, notes, blank rows) are skipped. Only the first
