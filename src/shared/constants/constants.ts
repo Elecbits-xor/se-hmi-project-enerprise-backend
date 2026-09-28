@@ -1563,9 +1563,14 @@ export type LotKind = (typeof LOT_KINDS)[number];
  * concession on non-conforming goods, which is why it is a first-class reason with a
  * mandatory note rather than an adjustment someone can slip through.
  *
- * DELIBERATELY ABSENT: `return_to_vendor` and `rework`. Both are NCR dispositions that
- * have not been decided, and an enum value is a cheap migration once they are — where a
- * value shipped early becomes a path nobody agreed on.
+ * The last three are the NCR dispositions, posted when the NCR is CLOSED rather than when the
+ * disposition is approved: approval decides what should happen to the material, and closing says
+ * the physical work is done. Posting at approval would state in the ledger that goods had been
+ * returned or scrapped while they were still sitting on the quality-hold rack.
+ *
+ * `sorting` is a partial `use_as_is`: the quantity found good is released and the remainder stays
+ * `rejected`, awaiting its own disposition. That remainder is the point — sorting is the one
+ * disposition whose outcome is two piles, and collapsing it to one would lose the bad half.
  */
 export const STOCK_TRANSACTION_KINDS = [
   // Inbound. Stock begins at the GRN, not at the IQC release.
@@ -1578,6 +1583,9 @@ export const STOCK_TRANSACTION_KINDS = [
   'iqc_reject',
   'use_as_is',
   'scrap',
+  'return_to_vendor',
+  'rework',
+  'sorting',
   // Outbound.
   'issue_to_project',
   'return_from_project',
@@ -1605,6 +1613,8 @@ export const STOCK_SOURCE_KINDS = [
   'iqc_task',
   'project',
   'cycle_count',
+  // An NCR's disposition, posted on close. The NCR is the document that authorised the move.
+  'ncr',
   'manual',
 ] as const;
 export type StockSourceKind = (typeof STOCK_SOURCE_KINDS)[number];
