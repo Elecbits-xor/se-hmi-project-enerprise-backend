@@ -149,7 +149,15 @@ certs/*.pem
 # HSN seed artifact (~18 MB of embeddings). A build output of the classifier
 # corpus pipeline, not source — `npm run db:seed-hsn` reads data/hsn-seed.json.gz
 # and it has to be supplied to each environment out of band.
-data/
+#
+# `data/*` rather than `data/`: git does not descend into an ignored DIRECTORY, so the
+# negation below would never be reached. Ignoring the contents leaves the directory itself
+# visible and the one exception re-includable.
+data/*
+# The tariff RATES are source, and small (~115 KB of plain JSON): 619 CBIC duty lines, not a
+# build output. `db:seed-hsn-rates` is useless without them and component sourcing prices every
+# import off them, so they are tracked — an environment can compute duty with no embedding corpus.
+!data/hsn-tariff-rates.json
 
 # Editor / OS
 .DS_Store

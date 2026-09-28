@@ -1,0 +1,4335 @@
+[
+  {
+    "hsnCode": "85011011",
+    "description": "Micro motor",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85011012",
+    "description": "Stepper motor",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85011013",
+    "description": "Wiper motor",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85011019",
+    "description": "Other (under DC motor)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85011020",
+    "description": "AC motor",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85012000",
+    "description": "Universal AC or DC motors of an output exceeding 37.5W",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013111",
+    "description": "Micro motor (under DC motors, output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013112",
+    "description": "Stepper motor (under DC motors, output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013113",
+    "description": "Wiper motor (under DC motors, output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013119",
+    "description": "Other (under DC motors, output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013120",
+    "description": "DC generators (output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013210",
+    "description": "DC motor (output exceeding 750 W but not exceeding 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013220",
+    "description": "DC generators (output exceeding 750 W but not exceeding 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013310",
+    "description": "DC motors (output exceeding 75 kW but not exceeding 375 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013320",
+    "description": "DC generators (output exceeding 75 kW but not exceeding 375 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013410",
+    "description": "Of an output exceeding 375 kW but not exceeding 1,000 kW",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013420",
+    "description": "Of an output exceeding 1,000 kW but not exceeding 2,000 kW",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013430",
+    "description": "Of an output exceeding 2,000 kW but not exceeding 5,000 kW",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013440",
+    "description": "Of an output exceeding 5,000 kW but not exceeding 10,000 kW",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85013450",
+    "description": "Of an output exceeding 10,000 kW",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85014010",
+    "description": "Fractional horse power motor (Other AC motors, single-phase)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85014090",
+    "description": "Other (Other AC motors, single-phase)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015110",
+    "description": "Squirrel cage induction motor, 3 phase type (output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015120",
+    "description": "Slipring motor (output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015190",
+    "description": "Other (output not exceeding 750 W)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015210",
+    "description": "Squirrel cage induction motor, 3 phase type (output 750 W to 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015220",
+    "description": "Slipring motor (output 750 W to 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015290",
+    "description": "Other (output 750 W to 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015310",
+    "description": "Squirrel cage induction motor, 3 phase type (output exceeding 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015320",
+    "description": "Slipring motor (output exceeding 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015330",
+    "description": "Traction motor (output exceeding 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85015390",
+    "description": "Other (output exceeding 75 kW)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016100",
+    "description": "Of an output not exceeding 75 kVA (AC generators)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016200",
+    "description": "Of an output exceeding 75 kVA but not exceeding 375 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016300",
+    "description": "Of an output exceeding 375 kVA but not exceeding 750 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016410",
+    "description": "Of an output exceeding 750 kVA but not exceeding 2,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016420",
+    "description": "Of an output exceeding 2,000 kVA but not exceeding 5,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016430",
+    "description": "Of an output exceeding 5,000 kVA but not exceeding 15,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016440",
+    "description": "Of an output exceeding 15,000 kVA but not exceeding 37,500 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016450",
+    "description": "Of an output exceeding 37,500 kVA but not exceeding 75,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016460",
+    "description": "Of an output exceeding 75,000 kVA but not exceeding 1,37,500 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016470",
+    "description": "Of an output exceeding 1,37,500 kVA but not exceeding 3,12,500 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85016480",
+    "description": "Of an output exceeding 3,12,500 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85017100",
+    "description": "Photovoltaic DC generators: Of an output not exceeding 50 W",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85017200",
+    "description": "Photovoltaic DC generators: Of an output exceeding 50 W",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85018000",
+    "description": "Photovoltaic AC generators",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021100",
+    "description": "Of an output not exceeding 75 kVA (Compression-ignition generating sets)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021200",
+    "description": "Of an output exceeding 75 kVA but not exceeding 375 kVA (Compression-ignition generating sets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021310",
+    "description": "Of an output exceeding 375 kVA but not exceeding 1,000 kVA",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021320",
+    "description": "Of an output exceeding 1,000 kVA but not exceeding 1,500 kVA",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021340",
+    "description": "Of an output exceeding 2,000 kVA but not exceeding 5,000 kVA",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021350",
+    "description": "Of an output exceeding 5,000 kVA but not exceeding 10,000 kVA",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85021360",
+    "description": "Of an output exceeding 10,000 kVA",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85022010",
+    "description": "Electric portable generators of an output not exceeding 3.5 kVA (Spark-ignition generating sets)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85022090",
+    "description": "Other (Spark-ignition generating sets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85023100",
+    "description": "Wind-powered (Other generating sets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85023910",
+    "description": "Powered by steam engine (Other generating sets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85023920",
+    "description": "Powered by water turbine (Other generating sets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85023990",
+    "description": "Other (Other generating sets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85024000",
+    "description": "Electric rotary converters",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85030010",
+    "description": "Parts of generator (AC or DC)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85030021",
+    "description": "Of DC motor (Parts of electric motor)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85030029",
+    "description": "Other (Parts of electric motor)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85030090",
+    "description": "Other (Parts for 8501 or 8502)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85041010",
+    "description": "Conventional type (Ballasts for discharge lamps or tubes)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85041020",
+    "description": "For compact fluorescent lamps (Ballasts for discharge lamps or tubes)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85041090",
+    "description": "Other (Ballasts for discharge lamps or tubes)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85042100",
+    "description": "Having a power handling capacity not exceeding 650 kVA (Liquid dielectric transformers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85042200",
+    "description": "Having a power handling capacity exceeding 650 kVA but not exceeding 10,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85042310",
+    "description": "Having a power handling capacity exceeding 10,000 kVA but not exceeding 50,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85042320",
+    "description": "Having a power handling capacity exceeding 50,000 kVA but not exceeding 1,00,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85042330",
+    "description": "Having a power handling capacity exceeding 1,00,000 kVA but not exceeding 2,50,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85042340",
+    "description": "Having a power handling capacity exceeding 2,50,000 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85043100",
+    "description": "Having a power handling capacity not exceeding 1 kVA (Other transformers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85043200",
+    "description": "Having a power handling capacity exceeding 1 kVA but not exceeding 16 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85043300",
+    "description": "Having a power handling capacity exceeding 16 kVA but not exceeding 500 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85043400",
+    "description": "Having a power handling capacity exceeding 500 kVA",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85044010",
+    "description": "Electric inverter (Static converters)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85044021",
+    "description": "Dip bridge rectifier (Rectifier)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85044029",
+    "description": "Other (Rectifier)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85044030",
+    "description": "Battery chargers (Static converters)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85044040",
+    "description": "Voltage regulator and stabilizers (other than automatic)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85044090",
+    "description": "Other (Static converters)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85045010",
+    "description": "Choke coils (chokes) (Other inductors)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85045090",
+    "description": "Other (Other inductors)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85049010",
+    "description": "Of transformers (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85049090",
+    "description": "Other (Parts)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85051110",
+    "description": "Ferrite cores (Permanent magnets: Of metal)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85051190",
+    "description": "Other (Permanent magnets: Of metal)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85051900",
+    "description": "Other (Permanent magnets)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85052000",
+    "description": "Electro-magnetic couplings, clutches and brakes",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85059000",
+    "description": "Other, including parts",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85061000",
+    "description": "Manganese dioxide (Primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85063000",
+    "description": "Mercuric oxide (Primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85064000",
+    "description": "Silver oxide (Primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85065000",
+    "description": "Lithium (Primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85066000",
+    "description": "Air-zinc (Primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85068010",
+    "description": "Button Cells (Other primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85068090",
+    "description": "Other (Other primary cells and batteries)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85069000",
+    "description": "Parts (Primary cells and batteries)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85071000",
+    "description": "Lead-acid, of a kind used for starting piston engines",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85072000",
+    "description": "Other lead-acid accumulators",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85073000",
+    "description": "Nickel-cadmium (Electric accumulators)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85075000",
+    "description": "Nickel-metal hydride (Electric accumulators)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85076000",
+    "description": "Lithium-ion (Electric accumulators)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85078000",
+    "description": "Other accumulators",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85079010",
+    "description": "Accumulator cases made of hard rubber and separators (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85079090",
+    "description": "Other (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85081100",
+    "description": "Of a power not exceeding 1,500 W and having a dust bag or other receptacle capacity not exceeding 20 l (Vacuum cleaners with motor)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85081900",
+    "description": "Other (Vacuum cleaners with motor)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85086000",
+    "description": "Other vacuum cleaners",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85087000",
+    "description": "Parts (Vacuum cleaners)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85094010",
+    "description": "Food grinders (Electro-mechanical domestic appliances)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85094090",
+    "description": "Other (Food grinders and mixers; fruit or vegetable juice extractors)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85098000",
+    "description": "Other appliances (Electro-mechanical domestic appliances)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85099000",
+    "description": "Parts (Electro-mechanical domestic appliances)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85101000",
+    "description": "Shavers (with self-contained electric motor)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85102000",
+    "description": "Hair clippers (with self-contained electric motor)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85103000",
+    "description": "Hair-removing appliances (with self-contained electric motor)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85109000",
+    "description": "Parts (Shavers, Hair clippers, etc.)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85111000",
+    "description": "Sparking plugs (Electrical ignition/starting equipment)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85112010",
+    "description": "Electronic ignition magnetos (Ignition magnetos)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85112090",
+    "description": "Other (Ignition magnetos)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85113010",
+    "description": "Distributors",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85113020",
+    "description": "Ignition coils",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85114000",
+    "description": "Starter motors and dual purpose starter-generators",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85115000",
+    "description": "Other generators",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85118000",
+    "description": "Other equipment",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85119000",
+    "description": "Parts",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85121000",
+    "description": "Lighting or visual signalling equipment of a kind used on bicycles",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85122010",
+    "description": "Head lamps, tail lamps, stop lamps, side lamps and blinkers (Other visual signalling equipment)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85122020",
+    "description": "Other automobile lighting equipment (Other visual signalling equipment)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85122090",
+    "description": "Other (Other visual signalling equipment)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85123010",
+    "description": "Horns (Sound signalling equipment)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85123090",
+    "description": "Other (Sound signalling equipment)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85124000",
+    "description": "Windscreen wipers, defrosters and demisters",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85129000",
+    "description": "Parts",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85131010",
+    "description": "Torch (Portable electric lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85131020",
+    "description": "Other flash-lights excluding those for photographic purposes",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85131030",
+    "description": "Miners safety lamps",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85131040",
+    "description": "Magneto lamps",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85131090",
+    "description": "Other (Portable electric lamps)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85139000",
+    "description": "Parts (Portable electric lamps)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85141100",
+    "description": "Hot isostatic presses (Resistance heated furnaces and ovens)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85141900",
+    "description": "Other (Resistance heated furnaces and ovens)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85142000",
+    "description": "Furnaces and ovens functioning by induction or dielectric loss",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85143100",
+    "description": "Electron beam furnaces (Other furnaces and ovens)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85143200",
+    "description": "Plasma and vacuum arc furnaces (Other furnaces and ovens)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85143900",
+    "description": "Other (Other furnaces and ovens)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85144000",
+    "description": "Other equipment for the heat treatment of materials by induction or dielectric loss",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85149000",
+    "description": "Parts",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85151100",
+    "description": "Soldering irons and guns (Brazing or soldering machines)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85151900",
+    "description": "Other (Brazing or soldering machines)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85152110",
+    "description": "Automatic spot welding machinery (Resistance welding: Fully or partly automatic)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85152120",
+    "description": "Automatic butt welding machinery (Resistance welding: Fully or partly automatic)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85152190",
+    "description": "Other (Resistance welding: Fully or partly automatic)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85152900",
+    "description": "Other (Resistance welding machines)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85153100",
+    "description": "Fully or partly automatic (Arc welding of metals)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85153910",
+    "description": "AC arc welding machinery (Other arc welding)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85153920",
+    "description": "Argon arc welding machinery (Other arc welding)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85153990",
+    "description": "Other (Other arc welding)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85158010",
+    "description": "High-frequency plastic welding machine (Other machines and apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85158090",
+    "description": "Other (Other machines and apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85159000",
+    "description": "Parts",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85161000",
+    "description": "Electric instantaneous or storage water heaters and immersion heaters",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85162100",
+    "description": "Storage heating radiators (Electric space heating apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85162900",
+    "description": "Other (Electric space heating apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85163100",
+    "description": "Hair dryers (Electro-thermic hair-dressing or hand-drying apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85163200",
+    "description": "Other hair-dressing apparatus (Electro-thermic hair-dressing or hand-drying apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85163300",
+    "description": "Hand-drying apparatus (Electro-thermic hair-dressing or hand-drying apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85164000",
+    "description": "Electric smoothing irons",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85165000",
+    "description": "Microwave ovens",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85166000",
+    "description": "Other ovens; cookers, cooking plates, boiling rings, grillers and roasters",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85167100",
+    "description": "Coffee or tea makers (Other electro-thermic appliances)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85167200",
+    "description": "Toasters (Other electro-thermic appliances)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85167910",
+    "description": "Electro-thermic fluid heaters (Other electro-thermic appliances)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85167920",
+    "description": "Electrical or electronic devices for repelling insects (for example, mosquitoes or other similar kind of insects)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85167990",
+    "description": "Other (Other electro-thermic appliances)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85168000",
+    "description": "Electric heating resistors",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85169000",
+    "description": "Parts",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85171110",
+    "description": "Push button type (Line telephone sets with cordless handsets)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85171190",
+    "description": "Other (Line telephone sets with cordless handsets)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85171300",
+    "description": "Smartphones",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85171400",
+    "description": "Other telephones for cellular networks or for other wireless networks",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85171810",
+    "description": "Push button type (Other telephone sets)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85171890",
+    "description": "Other (Other telephone sets)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176100",
+    "description": "Base stations",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176210",
+    "description": "PLCC equipment (Machines for reception/conversion/transmission)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176220",
+    "description": "Voice frequency telegraphy (Machines for reception/conversion/transmission)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176230",
+    "description": "Modems (modulators-demodulators) for xDSL based Wireline Telephony",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176250",
+    "description": "Digital loop carrier system(DLC)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176260",
+    "description": "Synchronous digital hierarchy system(SDH)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176270",
+    "description": "Multiplexers, statistical multiplexers for PDH based Wireline Telephony",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176290",
+    "description": "Other (Machines for reception/conversion/transmission)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176910",
+    "description": "ISDN System (Other transmission/reception apparatus)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176920",
+    "description": "ISDN terminal adaptor (Other transmission/reception apparatus)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176940",
+    "description": "X 25 Pads (Other transmission/reception apparatus)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176960",
+    "description": "Set top boxes for gaining access to internet for Wireline Telephony",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176970",
+    "description": "Attachments for telephones (Other transmission/reception apparatus)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85176990",
+    "description": "Other (Other transmission/reception apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85177100",
+    "description": "Aerials and aerial reflectors of all kinds; parts suitable for use therewith (Parts)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85177910",
+    "description": "Populated, loaded or stuffed printed circuit boards (Other Parts)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85177990",
+    "description": "Other (Other Parts)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85181000",
+    "description": "Microphones and stands therefor",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85182110",
+    "description": "Wireless (Single loudspeakers, mounted in their enclosures)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85182190",
+    "description": "Other (Single loudspeakers, mounted in their enclosures)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85182210",
+    "description": "Wireless (Multiple loudspeakers, mounted in the same enclosure)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85182290",
+    "description": "Other (Multiple loudspeakers, mounted in the same enclosure)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85182910",
+    "description": "Wireless (Other Loudspeakers)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85182990",
+    "description": "Other (Other Loudspeakers)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85183011",
+    "description": "True Wireless Stereo [TWS] Sound channel not connected by wire] (Headphones/earphones)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85183019",
+    "description": "Other (Headphones/earphones)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85183090",
+    "description": "Other (Headphones and earphones)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85184000",
+    "description": "Audio-frequency electric amplifiers",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85185000",
+    "description": "Electric sound amplifier sets",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85189000",
+    "description": "Parts",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85192000",
+    "description": "Apparatus operated by coins, banknotes, bank cards, tokens or by other means of payment (Sound recording/reproducing)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85193000",
+    "description": "Turntables (record-decks)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85198100",
+    "description": "Using magnetic, optical or semiconductor media (Other apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85198910",
+    "description": "Audio Compact disc player (Other apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85198920",
+    "description": "Compact disc changer including mini disc player or laser disc player",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85198930",
+    "description": "Time Code recorder (Other apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85198940",
+    "description": "MP-3 player (Other apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85198990",
+    "description": "Others (Other apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211011",
+    "description": "Professional video tape recorders with ¾‖ or 1‖ tape (Magnetic tape-type: Cassette tape-type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211012",
+    "description": "Video recorders betacam or betacam SP or digital betacam S-VHS or digital-S (Cassette tape-type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211019",
+    "description": "Other (Cassette tape-type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211021",
+    "description": "Professional video tape recorders with ¾‖ or 1‖ tape (Magnetic tape-type: Spool type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211022",
+    "description": "Video recorders betacam or betacam SP or digital betacam S-VHS or digital-S (Spool type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211029",
+    "description": "Other (Spool type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211091",
+    "description": "Professional video tape recorders with ¾‖ or 1‖ tape solid state or otherwise (Other Magnetic tape-type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211092",
+    "description": "Video recorders betacam or betacam SP or digital betacam S-VHS or digital-S (Other Magnetic tape-type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85211099",
+    "description": "Other (Other Magnetic tape-type)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85219010",
+    "description": "Video duplicating system with master and slave control (Other video recording apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85219020",
+    "description": "DVD player (Other video recording apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85219090",
+    "description": "Other (Other video recording apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85221000",
+    "description": "Pick-up cartridges (Parts and accessories for 8519 or 8521)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85229000",
+    "description": "Other (Parts and accessories for 8519 or 8521)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232100",
+    "description": "Cards incorporating a magnetic stripe (Magnetic media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232910",
+    "description": "Audio cassettes (Other Magnetic media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232920",
+    "description": "Video cassettes (Other Magnetic media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232930",
+    "description": "Video magnetic tape including those in hubs and reels, rolls, pancakes and jumbo rolls",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232940",
+    "description": "¾‖ and 1‖ video cassettes",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232950",
+    "description": "½‖ video cassettes suitable to work with betacam, betacam SP/M II and VHS typeVCR",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232960",
+    "description": "Other video cassettes and tapes ¾‖ and 1‖ video cassettes",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232970",
+    "description": "All kinds of Magnetic discs",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232980",
+    "description": "Cartridge tape",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85232990",
+    "description": "Other (Other Magnetic media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234110",
+    "description": "Compact disc (Audio/video) (Optical media: Unrecorded)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234120",
+    "description": "Blank master discs (that is, substrate) for producing stamper for compact disc",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234130",
+    "description": "Matrices for production of records; prepared record blank",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234140",
+    "description": "Cartridge tape",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234150",
+    "description": "1/2\" Videocassette suitable to work with digital VCR",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234160",
+    "description": "DVD",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234190",
+    "description": "Other (Optical media: Unrecorded)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234910",
+    "description": "Compact disc (Audio) (Other Optical media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234920",
+    "description": "Compact disc (video) (Other Optical media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234930",
+    "description": "Stamper for CD audio, CD video and CD-ROM",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234940",
+    "description": "DVD",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234950",
+    "description": "Matrices for production of records; prepared record blank",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234960",
+    "description": "Cartridge tape",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234970",
+    "description": "1/2\" Videocassette suitable to work with digital VCR",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85234990",
+    "description": "Other (Other Optical media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85235210",
+    "description": "SIM cards (Smart cards)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85235220",
+    "description": "Memory Cards (Smart cards)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85235290",
+    "description": "Other (Smart cards)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85235910",
+    "description": "Proximity cards and tags (Other Semi-conductor media)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85235990",
+    "description": "Other (Other Semi-conductor media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238010",
+    "description": "Gramophone records (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238020",
+    "description": "Information technology software (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238030",
+    "description": "Audio-visual news or audio visual views (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238040",
+    "description": "Children‗s video films (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238050",
+    "description": "Video tapes of educational nature (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238060",
+    "description": "2-D/ 3D computer graphics (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85238090",
+    "description": "Other (Other media)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241110",
+    "description": "For the goods of sub-heading 8471 30 or 8471 41 (LCD, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241120",
+    "description": "For the goods of sub-heading 8517 13 or 8517 14 (LCD, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241130",
+    "description": "For the goods of sub-heading 8528 72 or 8528 73 (LCD, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241190",
+    "description": "Other (LCD, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241210",
+    "description": "For the goods of sub-heading 8471 30 or 8471 41 (OLED, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241220",
+    "description": "For the goods of sub-heading 8517 13 or 8517 14 (OLED, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241230",
+    "description": "For the goods of sub-heading 8528 72 or 8528 73 (OLED, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241290",
+    "description": "Other (OLED, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241910",
+    "description": "For the goods of sub-heading 8471 30 or 8471 41 (Other technology, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241920",
+    "description": "For the goods of sub-heading 8517 13 or 8517 14 (Other technology, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241930",
+    "description": "For the goods of sub-heading 8528 72 or 8528 73 (Other technology, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85241990",
+    "description": "Other (Other technology, Without drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249110",
+    "description": "For the goods of sub-heading 8471 30 or 8471 41 (LCD, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249120",
+    "description": "For the goods of sub-heading 8517 13 or 8517 14 (LCD, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249130",
+    "description": "For the goods of sub-heading 8528 72 or 8528 73 (LCD, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249190",
+    "description": "Other (LCD, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249210",
+    "description": "For the goods of sub-heading 8471 30 or 8471 41 (OLED, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249220",
+    "description": "For the goods of sub-heading 8517 13 or 8517 14 (OLED, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249230",
+    "description": "For the goods of sub-heading 8528 72 or 8528 73 (OLED, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249290",
+    "description": "Other (OLED, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249910",
+    "description": "For the goods of sub-heading 8471 30 or 8471 41 (Other technology, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249920",
+    "description": "For the goods of sub-heading 8517 13 or 8517 14 (Other technology, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249930",
+    "description": "For the goods of sub-heading 8528 72 or 8528 73 (Other technology, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85249990",
+    "description": "Other (Other technology, Other, with drivers or control circuits)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85255010",
+    "description": "Radio broadcast transmitter (Transmission apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85255020",
+    "description": "TV broadcast transmitter (Transmission apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85255030",
+    "description": "Broadcast equipment sub-system (Transmission apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85255040",
+    "description": "Communication jamming equipment (Transmission apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85255090",
+    "description": "Other (Transmission apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85256000",
+    "description": "Transmission apparatus incorporating reception apparatus",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85258100",
+    "description": "High-speed goods as specified in sub-heading Note 1 to this Chapter (Television cameras, digital cameras, etc.)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85258200",
+    "description": "Other, radiation-hardened or radiation-tolerant goods as specified in sub-heading Note 2 to this Chapter",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85258300",
+    "description": "Other, night vision goods as specified in sub-heading Note 3 to this Chapter",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85258900",
+    "description": "Other (Television cameras, digital cameras, etc.)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85261000",
+    "description": "Radar apparatus",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269110",
+    "description": "Direction measuring equipment (Radio navigational aid apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269120",
+    "description": "Instrument landing system (Radio navigational aid apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269130",
+    "description": "Direction finding equipment (Radio navigational aid apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269140",
+    "description": "Non-directional beacon (Radio navigational aid apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269150",
+    "description": "VHF omni range equipment (Radio navigational aid apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269190",
+    "description": "Other (Radio navigational aid apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85269200",
+    "description": "Radio remote control apparatus",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85271200",
+    "description": "Pocket-size radio cassette-players (Portable radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85271300",
+    "description": "Other apparatus combined with sound recording or reproducing apparatus (Portable radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85271900",
+    "description": "Other (Portable radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85272100",
+    "description": "Combined with sound recording or reproducing apparatus (Motor vehicle radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85272900",
+    "description": "Other (Motor vehicle radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85279100",
+    "description": "Combined with sound recording or reproducing apparatus (Other radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85279200",
+    "description": "Not combined with sound recording or reproducing apparatus but combined with a clock (Other radio receivers)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85284200",
+    "description": "Capable of directly connecting to and designed for use with an automatic data processing machine of heading 8471 (Cathode-ray tube monitors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85284900",
+    "description": "Other (Cathode-ray tube monitors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85285200",
+    "description": "Capable of directly connecting to and designed for use with an automatic data processing machine of heading 8471 (Other monitors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85285900",
+    "description": "Other (Other monitors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85286200",
+    "description": "Capable of directly connecting to and designed for use with an automatic data processing machine of heading 8471 (Projectors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85286900",
+    "description": "Other (Projectors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287100",
+    "description": "Not designed to incorporate a video display or screen (Reception apparatus for television)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287211",
+    "description": "Television set of screen size upto 36 cm (Other, colour reception apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287212",
+    "description": "Television set of screen size exceeding 36 cm but not exceeding 54 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287213",
+    "description": "Television set of screen size exceeding 54 cm but not exceeding 68 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287214",
+    "description": "Television set of screen size exceeding 68 cm but not exceeding 74 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287215",
+    "description": "Television set of screen size exceeding 74 cm but not exceeding 87 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287216",
+    "description": "Television set of screen size exceeding 87 cm but not exceeding 105 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287217",
+    "description": "Television set of screen size exceeding 105 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287218",
+    "description": "Liquid crystal display television set of screen size below 63 cm",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287219",
+    "description": "Other (Other, colour reception apparatus)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287310",
+    "description": "Liquid crystal display television set of screen size below 25 cm (Other, Monochrome reception apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85287390",
+    "description": "Other (Other, Monochrome reception apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291011",
+    "description": "For communication jamming equipment (Dish antenna)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291012",
+    "description": "For amateur radio communication equipment (Dish antenna)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291019",
+    "description": "Other (Dish antenna)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291021",
+    "description": "For communication jamming equipment (Other aerials or antenna)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291022",
+    "description": "For amateur radio communication equipment (Other aerials or antenna)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291029",
+    "description": "Other (Other aerials or antenna)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291091",
+    "description": "For communication jamming equipment (Other aerials and reflectors)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291092",
+    "description": "For amateur radio communication equipment (Other aerials and reflectors)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85291099",
+    "description": "Other (Other aerials and reflectors)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85299010",
+    "description": "For communication jamming equipment (Other parts)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85299020",
+    "description": "For amateur radio communication equipment (Other parts)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85299090",
+    "description": "Other (Other parts)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85301010",
+    "description": "For railways (Equipment for railways or tramways)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85301020",
+    "description": "For tramways (Equipment for railways or tramways)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85308000",
+    "description": "Other equipment (Electrical signalling/control equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85309000",
+    "description": "Parts",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85311010",
+    "description": "Burglar alarm (Burglar or fire alarms and similar apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85311020",
+    "description": "Fire alarm (Burglar or fire alarms and similar apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85311090",
+    "description": "Other (Burglar or fire alarms and similar apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85312000",
+    "description": "Indicator panels incorporating liquid crystal devices (LCD) or light-emitting diodes (LED)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85318000",
+    "description": "Other apparatus (Electric sound or visual signalling apparatus)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85319000",
+    "description": "Parts",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85321000",
+    "description": "Fixed capacitors designed for use in 50 or 60 Hz circuits... (power capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322100",
+    "description": "Tantalum (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322200",
+    "description": "Aluminium electrolytic (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322300",
+    "description": "Ceramic dielectric, single layer (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322400",
+    "description": "Ceramic dielectric, multilayer (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322500",
+    "description": "Dielectric of paper or plastics (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322910",
+    "description": "Of dielectric of mica (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85322990",
+    "description": "Other (Other fixed capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85323000",
+    "description": "Variable or adjustable (pre-set) capacitors",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85329000",
+    "description": "Parts (Electrical capacitors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85331000",
+    "description": "Fixed carbon resistors, composition or film types",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332111",
+    "description": "Of nichrome (Fixed resistors: Of bare wire, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332119",
+    "description": "Other (Fixed resistors: Of bare wire, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332121",
+    "description": "Of nichrome (Fixed resistors: Of insulated wire, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332129",
+    "description": "Other (Fixed resistors: Of insulated wire, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332911",
+    "description": "Of nichrome (Fixed resistors: Of bare wire, Other)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332919",
+    "description": "Other (Fixed resistors: Of bare wire, Other)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332921",
+    "description": "Of nichrome (Fixed resistors: Of insulated wire, Other)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85332929",
+    "description": "Other (Fixed resistors: Of insulated wire, Other)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85333110",
+    "description": "Potentiometers (Wirewound variable resistors, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85333120",
+    "description": "Rheostats (Wirewound variable resistors, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85333190",
+    "description": "Other (Wirewound variable resistors, not exceeding 20 W)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85333910",
+    "description": "Potentiometers (Other Wirewound variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85333920",
+    "description": "Rheostats (Other Wirewound variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85333990",
+    "description": "Other (Other Wirewound variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85334010",
+    "description": "Potentiometers (Other variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85334020",
+    "description": "Rheostats (Other variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85334030",
+    "description": "Thermistors (Other variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85334090",
+    "description": "Other (Other variable resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85339000",
+    "description": "Parts (Electrical resistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85340000",
+    "description": "PRINTED CIRCUITS",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85351010",
+    "description": "For switches having rating upto 15 amps, rewireable (Fuses, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85351020",
+    "description": "For switches having rating above 15 amps, high rupturing capacity or rewireable",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85351030",
+    "description": "Other rewireable fuses (Fuses, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85351040",
+    "description": "Other high rupturing capacity fuses (Fuses, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85351050",
+    "description": "Fuses gear (Fuses, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85351090",
+    "description": "Other (Fuses, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352111",
+    "description": "For a voltage of 11 kV (SF6 circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352112",
+    "description": "For a voltage of 33 kV (SF6 circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352113",
+    "description": "For a voltage of 66 kV (SF6 circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352119",
+    "description": "Other (SF6 circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352121",
+    "description": "For a voltage of 11 kV (Vacuum circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352122",
+    "description": "For a voltage of 33 kV (Vacuum circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352123",
+    "description": "For a voltage of 66 kV (Vacuum circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352129",
+    "description": "Other (Vacuum circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352190",
+    "description": "Other (Automatic circuit breakers, <72.5 kV)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352911",
+    "description": "For a voltage of 132 kV (SF6 circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352912",
+    "description": "For a voltage of 220 kV (SF6 circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352913",
+    "description": "For a voltage of 400 kV (SF6 circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352919",
+    "description": "Other (SF6 circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352921",
+    "description": "For a voltage of 132 kV (Vacuum circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352922",
+    "description": "For a voltage of 220 kV (Vacuum circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352923",
+    "description": "For a voltage of 400 kV (Vacuum circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352929",
+    "description": "Other (Vacuum circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85352990",
+    "description": "Other (Automatic circuit breakers, Other)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85353010",
+    "description": "Of plastic (Isolating switches and make-and-break switches, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85353090",
+    "description": "Other (Isolating switches and make-and-break switches, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85354010",
+    "description": "Lightning arresters (Lightning arresters, voltage limiters and surge suppressors, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85354020",
+    "description": "Voltage limiters (Lightning arresters, voltage limiters and surge suppressors, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85354030",
+    "description": "Surge suppressors (Lightning arresters, voltage limiters and surge suppressors, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85359010",
+    "description": "Motor starters for AC motors (Other apparatus, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85359020",
+    "description": "Control gear and starters for DC motors (Other apparatus, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85359030",
+    "description": "Other control and switchgears (Other apparatus, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85359040",
+    "description": "Junction boxes (Other apparatus, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85359090",
+    "description": "Other (Other apparatus, >1,000V)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361010",
+    "description": "For switches having rating upto 15 amps, rewireable (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361020",
+    "description": "For switches having rating above 15 amps, high rupturing capacity or rewireable (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361030",
+    "description": "Other rewireable fuses (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361040",
+    "description": "Other high rupturing capacity fuses (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361050",
+    "description": "Fuses gear (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361060",
+    "description": "Electronic fuses (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85361090",
+    "description": "Other (Fuses, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85362010",
+    "description": "Air circuit breakers (Automatic circuit breakers, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85362020",
+    "description": "Moulded case circuit breakers (Automatic circuit breakers, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85362030",
+    "description": "Miniature circuit breakers (Automatic circuit breakers, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85362040",
+    "description": "Earth leak circuit breakers (Automatic circuit breakers, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85362090",
+    "description": "Other (Automatic circuit breakers, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85363000",
+    "description": "Other apparatus for protecting electrical circuits",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85364100",
+    "description": "For a voltage not exceeding 60 V (Relays)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85364900",
+    "description": "Other (Relays)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85365010",
+    "description": "Control and switch gears (Other switches)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85365020",
+    "description": "Other switches of plastic (Other switches)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85365090",
+    "description": "Other (Other switches)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85366110",
+    "description": "Of plastic (Lamp-holders)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85366190",
+    "description": "Of other materials (Lamp-holders)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85366910",
+    "description": "Of plastic (Plugs and sockets)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85366990",
+    "description": "Of other materials (Plugs and sockets)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85367000",
+    "description": "Connectors for optical fibres, optical fibre bundles or cables",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85369010",
+    "description": "Motor starters for AC motors (Other apparatus, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85369020",
+    "description": "Motor starters for DC motors (Other apparatus, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85369030",
+    "description": "Junction boxes (Other apparatus, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85369090",
+    "description": "Other (Other apparatus, <=1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85371000",
+    "description": "For a voltage not exceeding 1,000 V (Boards, Panels, Consoles, etc.)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85372000",
+    "description": "For a voltage exceeding 1,000 V (Boards, Panels, Consoles, etc.)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85381010",
+    "description": "For industrial use (Boards, panels, consoles... for 8537, not equipped)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85381090",
+    "description": "Other (Boards, panels, consoles... for 8537, not equipped)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85389000",
+    "description": "Other (Parts for 8535, 8536 or 8537)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85391000",
+    "description": "Sealed beam lamp units",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392110",
+    "description": "Miniature halogen lamps with fittings (Tungsten halogen)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392120",
+    "description": "Other for automobiles (Tungsten halogen)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392190",
+    "description": "Other (Tungsten halogen)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392200",
+    "description": "Other, of a power not exceeding 200 W and for a voltage exceeding 100 V (Other filament lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392910",
+    "description": "Of retail sale price not exceeding rupees 20 per bulb (Other filament lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392920",
+    "description": "Bulb, for torches (Other filament lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392930",
+    "description": "Miniature bulbs (Other filament lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392940",
+    "description": "Other for automobile lamps (Other filament lamps)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85392990",
+    "description": "Other (Other filament lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393110",
+    "description": "Compact fluorescent lamps (Fluorescent, hot cathode)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393190",
+    "description": "Other (Fluorescent, hot cathode)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393210",
+    "description": "Mercury vapour lamps (Discharge lamps: Mercury or sodium vapour lamps; metal halide lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393220",
+    "description": "Sodium vapour lamps (Discharge lamps: Mercury or sodium vapour lamps; metal halide lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393230",
+    "description": "Metal halide lamps (Discharge lamps: Mercury or sodium vapour lamps; metal halide lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393910",
+    "description": "Energy efficient triphosphor fluorescent lamps (Other Discharge lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85393990",
+    "description": "Other (Other Discharge lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85394100",
+    "description": "Arc-lamps (Ultra-violet or infra-red lamps; arc-lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85394900",
+    "description": "Other (Ultra-violet or infra-red lamps; arc-lamps)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85395100",
+    "description": "Light-emitting diode (LED) modules",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85395200",
+    "description": "Light-emitting diode (LED) lamps",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85399010",
+    "description": "Parts of fluorescent tube lamps (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85399020",
+    "description": "Parts of arc-lamps (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85399090",
+    "description": "Other (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85401110",
+    "description": "Television picture tubes of 20‖ and 21‖ size, except 21‖ flat and full square (F and FST) colour TV picture tubes (Colour Cathode-ray)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85401120",
+    "description": "Video monitor cathode-ray tubes (Colour Cathode-ray)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85401190",
+    "description": "Other (Colour Cathode-ray)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85401200",
+    "description": "Monochrome (Cathode-ray television picture tubes)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85402000",
+    "description": "Television camera tubes; image converters and intensifiers; other photos-cathode tubes",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85404010",
+    "description": "Data or graphic display tubes, monochrome",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85404020",
+    "description": "Data or graphic display tubes, colour, with a phosphor dot screen pitch smaller than 0.4 mm",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85406000",
+    "description": "Other cathode-ray tubes",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85407100",
+    "description": "Magnetrons (Microwave tubes)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85407900",
+    "description": "Other (Microwave tubes)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85408100",
+    "description": "Receiver or amplifier valves and tubes (Other valves and tubes)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85408900",
+    "description": "Other (Other valves and tubes)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85409100",
+    "description": "Of cathode-ray tubes (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85409900",
+    "description": "Other (Parts)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85411000",
+    "description": "Diodes, other than photosensitive or lightemitting diodes (LED)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85412100",
+    "description": "With a dissipation rate of less than 1 W (Transistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85412900",
+    "description": "Other (Transistors)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85413010",
+    "description": "Thyristors (Thyristors, diacs and triacs)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85413090",
+    "description": "Other (Thyristors, diacs and triacs)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85414100",
+    "description": "Light-emitting diodes (LED)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85414200",
+    "description": "Photovoltaic cells not assembled in modules or made up into panels",
+    "bcdPercent": "25.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85414300",
+    "description": "Photovoltaic cells assembled in modules or made up into panels",
+    "bcdPercent": "40.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85414900",
+    "description": "Other (Photosensitive semiconductor devices, including photovoltaic cells)",
+    "bcdPercent": "40.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85415100",
+    "description": "Semiconductor-based transducers (Other semiconductor devices)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85415900",
+    "description": "Other (Other semiconductor devices)",
+    "bcdPercent": "20.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85416000",
+    "description": "Mounted piezo-electric crystals",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85419000",
+    "description": "Parts",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85423100",
+    "description": "Processors and controllers, whether or not combined with memories, converters, logic circuits, amplifiers, clock and timing circuits, or other circuits (Electronic integrated circuits)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85423200",
+    "description": "Memories (Electronic integrated circuits)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85423300",
+    "description": "Amplifiers (Electronic integrated circuits)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85423900",
+    "description": "Other (Electronic integrated circuits)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85429000",
+    "description": "Parts",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85431010",
+    "description": "Ion implanters for doping semi-conductor material (Particle accelerators)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85431020",
+    "description": "Vane graff, cock-croft, Walton accelerators (Particle accelerators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85431030",
+    "description": "Synchrocyclotrons, synchrotrons (Particle accelerators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85431090",
+    "description": "Other including cyclotrons (Particle accelerators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85432010",
+    "description": "Sweep generators (Signal generators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85432020",
+    "description": "Impulse generators (Signal generators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85432030",
+    "description": "Tacho generators (Signal generators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85432090",
+    "description": "Other (Signal generators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85433000",
+    "description": "Machines and apparatus for electroplating, electrolysis or electrophoresis",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85434000",
+    "description": "Electronic cigarettes and similar personal electric vaporising devices",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437011",
+    "description": "Proximity card and tags (Other machines and apparatus)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437012",
+    "description": "Metal detector (Other machines and apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437013",
+    "description": "Mine detector (Other machines and apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437019",
+    "description": "Other (Other machines and apparatus)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437021",
+    "description": "Digital reverberators (Audio special effect equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437033",
+    "description": "Digital layering machine (Audio special effect equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437034",
+    "description": "Paint box (Audio special effect equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437035",
+    "description": "Video typewriter (Audio special effect equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437036",
+    "description": "Video matting machine (Audio special effect equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437039",
+    "description": "Other (Audio special effect equipment)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437041",
+    "description": "Computerised editing system controlling more than three video editing machines (Edit control Unit)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437042",
+    "description": "Other video control unit (Edit control Unit)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437049",
+    "description": "Other (Edit control Unit)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437050",
+    "description": "Colour corrector",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437061",
+    "description": "Broadcast amplifier (Amplifier)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437062",
+    "description": "Limiting amplifier, video distribution amplifier and stabilizing amplifiers (Amplifier)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437069",
+    "description": "Other (Amplifier)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437071",
+    "description": "Graphic equalizer (Graphic equalizer and synthesized receivers)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437072",
+    "description": "Synthesised receivers (Graphic equalizer and synthesized receivers)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437091",
+    "description": "RF(radio frequency) power amplifier and noise generators for communication jamming equipment, static and mobile or man-portable (Other)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437092",
+    "description": "Equipment gadgets based on solar energy (Other)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437093",
+    "description": "Professional beauty care equipment (Other)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437094",
+    "description": "Audio visual stereo encoders (Other)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437095",
+    "description": "Time code generator (Other)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85437099",
+    "description": "Other (Other)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85439000",
+    "description": "Parts",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85441110",
+    "description": "Enamelled (Winding wire: Of copper)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85441190",
+    "description": "Other (Winding wire: Of copper)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85441910",
+    "description": "Asbestos covered (Winding wire: Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85441920",
+    "description": "Plastic insulated (Winding wire: Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85441930",
+    "description": "Rubber insulated (Winding wire: Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85441990",
+    "description": "Other (Winding wire: Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85442010",
+    "description": "Co-axial cable (Co-axial electric conductors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85442090",
+    "description": "Other (Co-axial electric conductors)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85443000",
+    "description": "Ignition wiring sets and other wiring sets of a kind used in vehicles, aircraft or ships",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444291",
+    "description": "Paper insulated, of a kind used in telecommunication (Other electric conductors, <=1,000V)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444292",
+    "description": "Plastic insulated, of a kind used in telecommunication (Other electric conductors, <=1,000V)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444293",
+    "description": "Rubber insulated, of a kind used in telecommunication (Other electric conductors, <=1,000V)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444299",
+    "description": "Other (Other electric conductors, <=1,000V)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444910",
+    "description": "Paper insulated (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444920",
+    "description": "Plastic insulated (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444930",
+    "description": "Rubber insulated (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444991",
+    "description": "Paper insulated, of a kind used in telecommunication (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444992",
+    "description": "Plastic insulated, of a kind used in telecommunication (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444993",
+    "description": "Rubber insulated, of a kind used in telecommunication (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85444999",
+    "description": "Other (Other electric conductors, <=1,000V, Other)",
+    "bcdPercent": "15.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85446010",
+    "description": "Paper insulated (Other electric conductors, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85446020",
+    "description": "Plastic insulated (Other electric conductors, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85446030",
+    "description": "Rubber insulated (Other electric conductors, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85446090",
+    "description": "Other (Other electric conductors, >1,000V)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85447010",
+    "description": "Lead alloy sheathed cables for lighting purposes (Optical fibre cables)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85447090",
+    "description": "Other (Optical fibre cables)",
+    "bcdPercent": "0.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85451100",
+    "description": "Of a kind used for furnaces (Electrodes)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85451900",
+    "description": "Other (Electrodes)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85452000",
+    "description": "Brushes",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85459010",
+    "description": "Arc-lamp carbon (Other articles of carbon/graphite)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85459020",
+    "description": "Battery carbon (Other articles of carbon/graphite)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85459090",
+    "description": "Other (Other articles of carbon/graphite)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85461000",
+    "description": "Of glass (Electrical insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462011",
+    "description": "Porcelain below 6.6 kV (Porcelain discs and strings)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462019",
+    "description": "Other (Porcelain discs and strings)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462021",
+    "description": "Below 6.6 kV (Porcelain post insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462022",
+    "description": "6.6 kV or above but upto 11 kV (Porcelain post insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462023",
+    "description": "Above 11 kV but upto 66 kV (Porcelain post insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462024",
+    "description": "Above 66 kV but upto 132 kV (Porcelain post insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462029",
+    "description": "Above 132 kV (Porcelain post insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462039",
+    "description": "Above 66 kV (Porcelain post insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462040",
+    "description": "Other high tension procelain solid core insulators (Of ceramics)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462050",
+    "description": "Other low tension procelain insulators including telegraph and telephone insulators (Of ceramics)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85462090",
+    "description": "Other (Of ceramics)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85469010",
+    "description": "Heat shrinkable components (Other insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85469090",
+    "description": "Other (Other insulators)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85471010",
+    "description": "Porcelain bushing below 6.6 kV (Insulating fittings of ceramics)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85471020",
+    "description": "Porcelain bushings for voltage 6.6 kV or above but below 11 kV",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85471030",
+    "description": "Porcelain bushings for voltage 11 kV or above but below 66 kV",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85471040",
+    "description": "Porcelain bushings for voltage 66 kV or above",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85471090",
+    "description": "Other (Insulating fittings of ceramics)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85472000",
+    "description": "Insulating fittings of Plastics",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85479010",
+    "description": "Electrical insulating fittings of glass (Other insulating fittings)",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85479020",
+    "description": "Electrical conduit tubing and joints therefore, of base metal lined with insulating material",
+    "bcdPercent": "7.50",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85479090",
+    "description": "Other (Other insulating fittings)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85480000",
+    "description": "ELECTRICAL PARTS OF MACHINERY OR APPARATUS, NOT SPECIFIED OR INCLUDED ELSEWHERE IN THIS CHAPTER",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85491100",
+    "description": "Waste and scrap of lead-acid accumulators; spent lead-acid accumulators",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85491200",
+    "description": "Other, containing lead, cadmium or mercury (Waste and scrap of primary cells/batteries/accumulators)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85491300",
+    "description": "Sorted by chemical type and not containing lead, cadmium or mercury",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85491400",
+    "description": "Unsorted and not containing lead, cadmium or Mercury",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85491900",
+    "description": "Other (Waste and scrap of primary cells/batteries/accumulators)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85492100",
+    "description": "Containing primary cells, primary batteries... or electrical or electronic components containing cadmium, mercury, lead or polychlorinated biphenyls (PCBs) (Used for precious metal recovery)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85492900",
+    "description": "Other (Used for precious metal recovery)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85493900",
+    "description": "Other (Electrical and electronic assemblies and printed circuit boards)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85499100",
+    "description": "Containing primary cells, primary batteries... or electrical or electronic components containing cadmium, mercury, lead or polychlorinated biphenyls (PCBs) (Other electrical and electronic waste)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  },
+  {
+    "hsnCode": "85499900",
+    "description": "Other (Other electrical and electronic waste)",
+    "bcdPercent": "10.00",
+    "swsPercent": "10.00",
+    "igstPercent": "18.00"
+  }
+]
