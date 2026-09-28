@@ -10,15 +10,20 @@ import type {
   SetAcceptedQuoteInput,
   SetForwardedOfferInput,
 } from './assembly.quotes.schema.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createUomRepository } from '../uom/uom.repository.js';
 import { createAssemblyQuotesService } from './assembly.quotes.service.js';
 
-/** Composition root: build the assembly-quotes service with a request-scoped repository, and
- *  the RFQ service that gates vendor access + tracks submission status. */
+/** Composition root: build the assembly-quotes service with a request-scoped repository, the
+ *  RFQ service that gates vendor access + tracks submission status, and the two global
+ *  catalogues a priced cost line freezes its unit and packaging from. */
 const service = (req: Request) =>
   createAssemblyQuotesService({
     repo: createAssemblyQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     poPi: createPoPiRepository(req.db),
+    uoms: createUomRepository(req.db),
+    packagings: createPackagingRepository(req.db),
   });
 
 /**

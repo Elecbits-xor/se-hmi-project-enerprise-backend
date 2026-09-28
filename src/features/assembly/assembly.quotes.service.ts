@@ -1,7 +1,13 @@
 import createError from 'http-errors';
 import type { RoleName } from '../../shared/constants/constants.js';
+import type { PackagingRepository } from '../packaging/packaging.repository.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
+import type { UomRepository } from '../uom/uom.repository.js';
+import {
+  priceAssemblyOffer,
+  type ResolvedAssemblyCostLineInput,
+} from './assembly.quotes.pricing.js';
 import {
   toAssemblyQuoteOffer,
   toAssemblyQuoteOfferWithMember,
@@ -26,31 +32,93 @@ import type {
  * insert it. One offer per member — a second is a 409 (modify instead). Functions + DI.
  *
  * Amounts are kept in RUPEES (major units) as the vendor quoted; the assembly checkout
- * contributor converts to paise when it builds the order.
+ * contributor converts to paise when it builds the order. Under MCMA the offer's amounts are
+ * the QUOTED figures — what the customer is charged — and the vendor's own cost never leaves
+ * the cost breakdown.
  */
 export const createAssemblyQuotesService = (deps: {
   repo: AssemblyQuotesRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  uoms: Pick<UomRepository, 'findActiveByIds'>;
+  packagings: Pick<PackagingRepository, 'findActiveByIds'>;
 }) => {
-  const { repo, rfq, poPi } = deps;
+  const { repo, rfq, poPi, uoms, packagings } = deps;
 
-  /** Price an offer from its lines (Σ quantity × unitCost), in rupees; no margin yet. Rejects a
-   *  non-positive total. Shared by add + update so both price the same way. */
-  const priceOffer = (
-    input: AddAssemblyQuoteInput,
-  ): { subtotal: number; total: number } => {
-    const subtotal = input.costBreakdown.reduce(
-      (sum, line) => sum + line.unitCost * line.quantity,
-      0,
-    );
-    const total = subtotal;
-    if (!Number.isFinite(total) || total <= 0) {
+  /**
+   * Turn each cost line's `uomId` / `packagingId` into a frozen snapshot.
+   *
+   * Both catalogues are read in one query each, whatever the line count. An id that does not
+   * come back is either unknown or retired — the repositories filter to active — and either way
+   * the save is refused here, naming the offending id, rather than storing a snapshot the
+   * catalogue would not recognise.
+   */
+  const resolveCostLineCatalogues = async (
+    lines: AddAssemblyQuoteInput['costBreakdown'],
+  ): Promise<ResolvedAssemblyCostLineInput[]> => {
+    const [uomById, packagingById] = await Promise.all([
+      uoms.findActiveByIds([...new Set(lines.map((l) => l.uomId))]),
+      packagings.findActiveByIds([
+        ...new Set(lines.flatMap((l) => (l.packagingId ? [l.packagingId] : []))),
+      ]),
+    ]);
+
+    return lines.map((line) => {
+      const uom = uomById.get(line.uomId);
+      if (!uom) {
+        throw createError(
+          400,
+          `Unit of measure ${line.uomId} is unknown or no longer active`,
+          { code: 'ASSEMBLY_QUOTE_UOM_INVALID' },
+        );
+      }
+      const packaging = line.packagingId ? packagingById.get(line.packagingId) : null;
+      if (line.packagingId && !packaging) {
+        throw createError(
+          400,
+          `Packaging ${line.packagingId} is unknown or no longer active`,
+          { code: 'ASSEMBLY_QUOTE_PACKAGING_INVALID' },
+        );
+      }
+
+      const { uomId: _uomId, packagingId: _packagingId, ...rest } = line;
+      return { ...rest, uom, packaging: packaging ?? null };
+    });
+  };
+
+  /**
+   * Resolve the catalogues and price an offer from its lines. Shared by add + update so both
+   * price the same way — the one thing about this pair that must never diverge.
+   *
+   * Returns the offer's columns in the shapes they are stored in: the breakdown as priced lines,
+   * and the header amounts as rupee strings for `numeric(14,2)`. The totals are the QUOTED
+   * figures; `totalSourcedCost` and `totalMargin` are not stored, because the breakdown carries
+   * every number they are derived from and a stored copy is one more thing to keep true.
+   */
+  const priceOffer = async (input: AddAssemblyQuoteInput) => {
+    const resolved = await resolveCostLineCatalogues(input.costBreakdown);
+    const priced = priceAssemblyOffer(resolved);
+
+    // An offer that comes to nothing is a mis-typed offer, not a free one: the customer can
+    // accept it and checkout would then charge zero.
+    if (!priced.isPositive) {
       throw createError(400, 'Quote total must be a positive amount', {
         code: 'ASSEMBLY_QUOTE_BAD_TOTAL',
       });
     }
-    return { subtotal, total };
+    if (!priced.fits) {
+      throw createError(400, 'This quote total is larger than a quote can hold', {
+        code: 'ASSEMBLY_QUOTE_AMOUNT_TOO_LARGE',
+      });
+    }
+
+    return {
+      costBreakdown: priced.costBreakdown,
+      // No tax on an assembly offer, so the total IS the subtotal. Both columns are written
+      // because checkout and PO/PI read them by name.
+      subtotalAmount: priced.totalQuotedAmount,
+      totalAmount: priced.totalQuotedAmount,
+    };
   };
 
   /** A quote may be for FEWER boards than the project needs (a partial quote), but never MORE.
@@ -100,8 +168,10 @@ export const createAssemblyQuotesService = (deps: {
       );
     }
 
-    // Backend prices the offer from the lines (Σ quantity × unitCost), in rupees; no margin yet.
-    const { subtotal, total } = priceOffer(input);
+    // The backend prices the offer: it freezes each line's catalogue snapshots, marks the
+    // landed cost up per UNIT, and derives the totals. Nothing priced is accepted from the
+    // client.
+    const priced = await priceOffer(input);
 
     const offer = await repo.insertOffer({
       assemblyQuoteId: quote.id,
@@ -111,10 +181,10 @@ export const createAssemblyQuotesService = (deps: {
       quotedByMembershipId: ctx.membershipId,
       currency: input.currency,
       boardsCount: input.boardsCount,
-      costBreakdown: input.costBreakdown,
-      // numeric(14,2) columns — store as fixed-2 strings so the paise are exact.
-      subtotalAmount: subtotal.toFixed(2),
-      totalAmount: total.toFixed(2),
+      costBreakdown: priced.costBreakdown,
+      // numeric(14,2) columns — already exact 2dp strings out of the pricing engine.
+      subtotalAmount: priced.subtotalAmount,
+      totalAmount: priced.totalAmount,
       note: input.note ?? null,
     });
 
@@ -301,13 +371,13 @@ export const createAssemblyQuotesService = (deps: {
     }
 
     assertBoardsWithinProject(boardsCount, input.boardsCount);
-    const { subtotal, total } = priceOffer(input);
+    const priced = await priceOffer(input);
     const updated = await repo.updateOffer(ctx.offerId, {
       currency: input.currency,
       boardsCount: input.boardsCount,
-      costBreakdown: input.costBreakdown,
-      subtotalAmount: subtotal.toFixed(2),
-      totalAmount: total.toFixed(2),
+      costBreakdown: priced.costBreakdown,
+      subtotalAmount: priced.subtotalAmount,
+      totalAmount: priced.totalAmount,
       note: input.note ?? null,
       updatedAt: new Date(),
     });

@@ -1016,6 +1016,13 @@
       "when": 1790574654965,
       "tag": "0143_rebuild-legacy-boxbuild-cost-breakdown",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1790574714965,
+      "tag": "0144_rebuild-legacy-assembly-cost-breakdown",
+      "breakpoints": true
     }
   ]
 }

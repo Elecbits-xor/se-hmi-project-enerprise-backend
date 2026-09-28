@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import { globalPackagings } from '../../db/schema/index.js';
-import type { PackagingRow } from '../../db/schema/index.js';
+import type { PackagingRow, QuotePackagingSnapshot } from '../../db/schema/index.js';
 import type { PackagingStatus } from '../../shared/constants/constants.js';
 
 /**
@@ -63,6 +63,27 @@ const searchMatch = (term: string) =>
   );
 
 export const createPackagingRepository = (db: DbClient) => ({
+  /**
+   * The ACTIVE forms behind a set of ids, keyed by id, for freezing onto a quote's cost lines.
+   * Same contract and the same reasoning as the UOM catalogue's `findActiveByIds`.
+   */
+  findActiveByIds: async (
+    ids: string[],
+  ): Promise<Map<string, QuotePackagingSnapshot>> => {
+    if (ids.length === 0) return new Map();
+    const rows = await db.orm
+      .select({
+        id: globalPackagings.id,
+        code: globalPackagings.code,
+        name: globalPackagings.name,
+      })
+      .from(globalPackagings)
+      .where(
+        and(inArray(globalPackagings.id, ids), eq(globalPackagings.status, 'active')),
+      );
+    return new Map(rows.map((r) => [r.id, r]));
+  },
+
   /** One form by its code. The code is canonical in the column, so the caller normalises first. */
   findByCode: async (code: string): Promise<PackagingRow | undefined> => {
     const rows = await db.orm

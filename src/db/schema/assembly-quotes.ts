@@ -13,7 +13,9 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { memberships, organizations } from './identity.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
 import { assemblyProjects } from './projects.js';
+import type { QuoteUomSnapshot } from './uom.js';
 
 /**
  * Assembly quoting (see docs/14). The selling side (platform staff, vendor orgs) quotes a
@@ -75,6 +77,59 @@ export const assemblyQuotes = pgTable(
  * member's quote is orphaned, not deleted). Uniqueness keys on the member: one quote per
  * person, add-once then modify.
  */
+/**
+ * One sub-line of an assembly offer's working, and the unit of MCMA — "PCBA, 600 boards at
+ * ₹256, +15%".
+ *
+ * Margin and tax code live on the SUB-LINE, not on the offer. An assembly quote is not one
+ * thing either: the Balwaan trace priced BOM components, bare boards and the PCBA labour in one
+ * offer, three different supplies a vendor marks up differently. Before this, the only way to
+ * charge a markup was to type it as its own cost line — which is exactly how "Elecbits margin
+ * 15%" ended up itemised in front of the customer (note 62 §4).
+ *
+ * The chain, all per unit, computed on save and never accepted from the client:
+ *
+ *     sourcedUnitCost  ->  landedUnitCost  ->  quotedUnitPrice
+ *                          (+ MCMA uplifts)    (+ margin)
+ *
+ * `landedUnitCost` is carried even though assembly applies no uplifts, so it always equals
+ * `sourcedUnitCost` today. Assembly is domestic labour plus a blended component charge with no
+ * per-MPN granularity to apply duty or freight to, so the duty block sits at zero (note 62 §2).
+ * It is kept because margin attaches to the LANDED figure in every service — dropping it would
+ * give assembly a different margin formula from component sourcing.
+ *
+ * Money is a 2dp decimal STRING, unlike the offer header's `number`: this is money inside jsonb
+ * and a float would not survive the round trip exactly. The header keeps its existing `number`
+ * contract, which checkout and PO/PI already read; the service computes it in paise and emits
+ * it once, so nothing accumulates in floating point.
+ */
+export type AssemblyCostLine = {
+  /** Replaces the old free-text `unitType`: a real unit from the global list, frozen. */
+  uom: QuoteUomSnapshot;
+  packaging: QuotePackagingSnapshot | null;
+  label: string;
+  quantity: number;
+  /** What the vendor pays, per unit. The only money the vendor types. */
+  sourcedUnitCost: string;
+  /** `sourcedUnitCost` plus MCMA uplifts. Equal to it for assembly, which has none. */
+  landedUnitCost: string;
+  /** Markup on the landed cost, in bps (1500 = 15%). Per sub-line, not per offer. */
+  marginBps: number;
+  /** `round(landedUnitCost × (1 + marginBps/10000))`. The only unit figure the customer sees. */
+  quotedUnitPrice: string;
+  /** SAC (services) or HSN (goods) for THIS sub-line — an offer can mix both. */
+  taxCode?: string | null;
+  /** A one-time cost (setup, a stencil) rather than a per-unit one. Informational: the server
+   *  still multiplies by quantity, so charging once means a quantity of 1. */
+  amortization: boolean;
+  /**
+   * Free text about THIS sub-line. Called `description` rather than `note` because the offer it
+   * lives under already has a `note` column of its own — two fields one word apart, at two
+   * different levels, is how someone eventually writes to the wrong one.
+   */
+  description?: string;
+};
+
 export const assemblyQuoteOffers = pgTable(
   'assembly_quote_offers',
   {
@@ -99,9 +154,16 @@ export const assemblyQuoteOffers = pgTable(
 
     currency: char('currency', { length: 3 }).notNull(),
     boardsCount: integer('boards_count').notNull(), // the board qty this quote is priced for
-    costBreakdown: jsonb('cost_breakdown').notNull(), // frozen line detail, Zod-validated
-    // Major units (rupees) as the vendor quoted — Σ quantity × unitCost. The assembly checkout
-    // contributor converts to paise when it builds the order. numeric(14,2) keeps the paise.
+    // Frozen line detail, Zod-validated at the boundary. AUTHORITATIVE: the two amounts below
+    // are reduced from it and neither is accepted from the client. Typed now, so a mapper that
+    // reaches for a field this shape does not have fails to compile instead of returning
+    // `undefined` to a customer.
+    costBreakdown: jsonb('cost_breakdown').$type<AssemblyCostLine[]>().notNull(),
+    // Major units (rupees) as the vendor quoted — Σ quantity × quotedUnitPrice, the QUOTED
+    // figure, never the sourced one. The assembly checkout contributor converts to paise when it
+    // builds the order. numeric(14,2) keeps the paise. There is no tax on an assembly offer, so
+    // `total_amount` equals `subtotal_amount`; both are kept because checkout and PO/PI read
+    // them by name.
     subtotalAmount: numeric('subtotal_amount', { precision: 14, scale: 2 }).notNull(),
     totalAmount: numeric('total_amount', { precision: 14, scale: 2 }).notNull(),
     note: text('note'),

@@ -128,3 +128,21 @@ export const globalUoms = pgTable(
 );
 
 export type UomRow = typeof globalUoms.$inferSelect;
+
+/**
+ * The unit a sub-line is priced in, FROZEN from `global_uoms` at save time.
+ *
+ * A snapshot, not a foreign key — which diverges from `containers` and `catalogue_requests`,
+ * where a `uom_id` is stored and joined at read. Deliberate: a quote is a commercial document,
+ * and this codebase already freezes the other things one is made of (`billingSnapshot`,
+ * `shippingSnapshot`, the terms snapshots). If someone renames a UOM next year, a quote already
+ * sent must still print what it printed. It also could not be a real FK here — it lives inside
+ * `cost_breakdown` jsonb, where Postgres cannot enforce one.
+ */
+export type QuoteUomSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+  symbol: string;
+  category: string;
+};
