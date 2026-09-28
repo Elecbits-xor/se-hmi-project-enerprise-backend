@@ -4,7 +4,7 @@ import type { ListPendingPutawayQuery, ListPositionsQuery } from './stock.schema
 import type { PostStockInput, PostStockResult, StockLeg } from './stock.types.js';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
-import { toPendingPutaway, toStockPosition } from './stock.dto.js';
+import { toPendingPutaway, toStockMovement, toStockPosition } from './stock.dto.js';
 import type {
   PendingPutawayList,
   PutawayResult,
@@ -50,7 +50,15 @@ const BALANCED_REASONS = new Set<StockTransactionKind>([
   'iqc_reject',
   'use_as_is',
   'scrap',
+  // NCR dispositions that keep the material: it changes quality state, it does not leave.
+  'rework',
+  'sorting',
 ]);
+/*
+ * `return_to_vendor` is DELIBERATELY not balanced. The goods physically leave the building, so
+ * the posting is a single negative leg — requiring it to net to zero would force an invented
+ * destination position for material we no longer hold.
+ */
 
 /** Adjustments carry no document, so the note is the only evidence they will ever have. */
 const NOTE_REQUIRED_REASONS = new Set<StockTransactionKind>([
@@ -571,18 +579,7 @@ export const createStockService = (deps: {
       offset: query.offset,
     });
     return {
-      movements: rows.map((row) => ({
-        id: row.id,
-        transactionId: row.transactionId,
-        transactionNo: row.transactionNo,
-        kind: row.kind,
-        binCode: row.binCode,
-        lotCode: row.lotCode,
-        qualityState: row.qualityState,
-        quantity: row.quantity,
-        balanceAfter: row.balanceAfter,
-        createdAt: row.createdAt.toISOString(),
-      })),
+      movements: rows.map(toStockMovement),
       pagination: { total, limit: query.limit, offset: query.offset },
     };
   };
@@ -675,6 +672,7 @@ export const createStockService = (deps: {
     putaway,
     resolveLot,
     resolveSystemBin,
+    listBinsForPurpose: repo.listBinsForPurpose,
     onHandForItem: repo.sumOnHand,
     onHandForItems: repo.sumOnHandForItems,
     listPositionsForItem: repo.listPositionsForItem,

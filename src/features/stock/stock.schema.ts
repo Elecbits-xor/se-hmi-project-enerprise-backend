@@ -1,4 +1,8 @@
-import { LOT_KINDS, QUALITY_STATES } from '../../shared/constants/constants.js';
+import {
+  BIN_PURPOSES,
+  LOT_KINDS,
+  QUALITY_STATES,
+} from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -187,6 +191,13 @@ export const stockMovementSchema = z
     transactionNo: z.string().nullable(),
     kind: z.string(),
     binCode: z.string(),
+    /*
+     * What that bin is FOR, so a reader can tell the dock from a shelf. A receipt and an
+     * inspection both name the RECEIVING bin — the goods were at the dock, not on a rack — and
+     * without this the ledger prints a bin code that reads like any other storage location.
+     * Null for an ordinary bin the org named itself.
+     */
+    binPurpose: z.enum(BIN_PURPOSES).nullable(),
     lotCode: z.string().nullable(),
     qualityState: z.enum(QUALITY_STATES),
     /** Signed: positive into the bin, negative out of it. */

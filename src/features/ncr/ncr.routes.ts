@@ -7,6 +7,7 @@ import { validateQuery } from '../../middleware/validateQuery.js';
 import { ncrController } from './ncr.controller.js';
 import {
   approveDispositionSchema,
+  closeNcrSchema,
   createNcrSchema,
   listEligibleIqcTasksQuerySchema,
   listNcrsQuerySchema,
@@ -77,5 +78,6 @@ ncrRoutes.post(
 ncrRoutes.post(
   '/:id/close',
   checkPermission(PERMISSIONS.NCR.CLOSE),
+  validateBody(closeNcrSchema),
   ncrController.closeNcr,
 );

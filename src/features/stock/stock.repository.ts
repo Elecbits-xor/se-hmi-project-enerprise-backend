@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bins,
@@ -386,6 +386,23 @@ export const createStockRepository = (db: DbClient) => ({
    * stockroom with no shelving can still accept a delivery on day one — `stock_positions.bin_id`
    * is NOT NULL, so "somewhere in the building" is not a place a quantity can be.
    */
+  /**
+   * Every ACTIVE bin in a warehouse marked for a purpose, the system's own first.
+   *
+   * `findSystemBin` answers "where does this go by default"; this answers "what are the
+   * choices". A site with one scrap cage wants the first; a site with a cage per line has to be
+   * asked, and cannot be unless the options can be listed.
+   */
+  listBinsForPurpose: async (orgId: string, warehouseId: string, purpose: string) =>
+    db.query<{ id: string; binCode: string; name: string; isSystemDefault: boolean }>(
+      `SELECT id, bin_code AS "binCode", name, is_system_default AS "isSystemDefault"
+         FROM bins
+        WHERE org_id = $1 AND warehouse_id = $2 AND purpose = $3::bin_purpose
+          AND status = 'active'
+        ORDER BY is_system_default DESC, bin_code`,
+      [orgId, warehouseId, purpose],
+    ),
+
   findSystemBin: async (orgId: string, warehouseId: string, purpose: string) => {
     const rows = await db.query<{ id: string }>(
       `SELECT id FROM bins
@@ -535,6 +552,7 @@ export const createStockRepository = (db: DbClient) => ({
           transactionNo: stockTransactions.transactionNo,
           kind: stockTransactions.kind,
           binCode: bins.binCode,
+          binPurpose: bins.purpose,
           lotCode: lots.lotCode,
           qualityState: stockMovements.qualityState,
           quantity: stockMovements.quantity,
@@ -549,7 +567,30 @@ export const createStockRepository = (db: DbClient) => ({
         .innerJoin(bins, eq(bins.id, stockMovements.binId))
         .leftJoin(lots, eq(lots.id, stockMovements.lotId))
         .where(scope)
-        .orderBy(desc(stockMovements.createdAt), desc(stockMovements.id))
+        /*
+         * NEWEST TRANSACTION FIRST, AND ITS LEGS TOGETHER.
+         *
+         * Every leg of one posting shares a `created_at` to the microsecond, so ordering by that
+         * and then by a random uuid interleaved the legs of transactions posted in the same
+         * instant — a move's "out of" row could appear three rows below an unrelated posting's,
+         * and the reader had to match transaction numbers by eye to see what had happened.
+         *
+         * Grouping by the transaction fixes that, and ordering legs by quantity within it puts
+         * the negative before the positive, so a move reads out-of then into.
+         */
+        .orderBy(
+          desc(stockTransactions.postedAt),
+          /*
+           * The transaction NUMBER, not its uuid. Several postings routinely share a `posted_at`
+           * to the microsecond, and a uuid tiebreak ordered them at random - so a history read
+           * top to bottom jumped back and forth between postings made seconds apart. The number
+           * is allocated in order, so sorting on it is chronological.
+           */
+          desc(stockTransactions.transactionNo),
+          // Within one posting: out of a position before into one, so a move reads from -> to.
+          asc(stockMovements.quantity),
+          asc(stockMovements.id),
+        )
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm

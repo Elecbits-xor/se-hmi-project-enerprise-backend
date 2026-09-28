@@ -1713,8 +1713,18 @@ export const createIqcService = (deps: {
    * Place an approved lot into a bin the org owns.
    *
    * When approval already posted the quantity into receiving, this moves it. When approval
-   * could not post — no warehouse, or no receiving bin — this is the receipt: the lot, the
-   * transaction and the movements are created here, in the bin that was picked.
+   * could not post — it had no warehouse to resolve a receiving bin from — the receipt is
+   * back-posted here first, and then moved.
+   *
+   * The back-post goes into the RECEIVING bin of the warehouse the chosen bin belongs to, never
+   * into the chosen bin itself. Writing it into the storage bin would be quicker and would leave
+   * the same closing balance, but it would state in the ledger that the goods were on that shelf
+   * at receipt and at inspection, which is not where they were: they were at the dock, and the
+   * move to the shelf is this very action. The ledger is evidence about material that physically
+   * moved, so a row that names the wrong place is worse than no row.
+   *
+   * Only a warehouse with no receiving bin at all falls back to the chosen bin — a provisioning
+   * gap that must not block a delivery someone is holding in their hands.
    */
   const putAwayTask = async (
     orgId: string,
@@ -1816,6 +1826,15 @@ export const createIqcService = (deps: {
         iqcTaskId: task.id,
         membershipId,
       });
+      /*
+       * Where the goods WERE while they were being received and inspected. `resolveSystemBin`
+       * refuses rather than inventing one, and that refusal must not fail the put-away, so a
+       * warehouse without the bin falls back to the one the operator picked.
+       */
+      const arrivalBinId = await stock
+        .resolveSystemBin(orgId, bin.warehouseId, 'receiving')
+        .catch(() => bin.id);
+
       const onHandInQuarantine = (
         await stock.listPositions(orgId, {
           iqcTaskId: task.id,
@@ -1834,7 +1853,7 @@ export const createIqcService = (deps: {
           legs: [
             {
               materialId: itemId,
-              binId: bin.id,
+              binId: arrivalBinId,
               lotId,
               qualityState: 'quarantine',
               quantity: shortfall,
@@ -1853,20 +1872,76 @@ export const createIqcService = (deps: {
           legs: [
             {
               materialId: itemId,
-              binId: bin.id,
+              binId: arrivalBinId,
               lotId,
               qualityState: 'quarantine',
               quantity: -releasedQty,
             },
             {
               materialId: itemId,
-              binId: bin.id,
+              binId: arrivalBinId,
               lotId,
               qualityState: 'available',
               quantity: releasedQty,
             },
           ],
         });
+      }
+
+      /*
+       * THE FAILED UNITS MUST REACH `rejected`, on this path as much as on approval's.
+       *
+       * The back-posted receipt above covers `releasedQty + failedQty`, but only `releasedQty` is
+       * then released — so without this the failures sit in `quarantine` forever, and an NCR
+       * raised against the inspection finds nothing to scrap, return or concede. `rejected` stock
+       * is the quantity an NCR disposition acts on; leaving it in quarantine makes the whole
+       * quality trail inert.
+       */
+      if (task.failedQty > 0) {
+        const holdBinId = await stock
+          .resolveSystemBin(orgId, bin.warehouseId, 'quality_hold')
+          .catch(() => arrivalBinId);
+        await stock.postTransaction({
+          orgId,
+          reason: 'iqc_reject',
+          sourceKind: 'iqc_task',
+          sourceId: task.id,
+          idempotencyKey: `iqc-reject:${task.id}`,
+          membershipId,
+          legs: [
+            {
+              materialId: itemId,
+              binId: arrivalBinId,
+              lotId,
+              qualityState: 'quarantine',
+              quantity: -task.failedQty,
+            },
+            {
+              materialId: itemId,
+              binId: holdBinId,
+              lotId,
+              qualityState: 'rejected',
+              quantity: task.failedQty,
+            },
+          ],
+        });
+      }
+
+      /*
+       * The move the operator actually asked for. Skipped when the fallback above already put
+       * the material in the chosen bin, since a leg from a bin to itself is not a movement.
+       */
+      if (arrivalBinId !== bin.id && releasedQty > 0) {
+        await stock.putaway(
+          orgId,
+          {
+            materialId: itemId,
+            lotId,
+            fromBinId: arrivalBinId,
+            placements: [{ toBinId: bin.id, quantity: releasedQty }],
+          },
+          membershipId,
+        );
       }
     });
 

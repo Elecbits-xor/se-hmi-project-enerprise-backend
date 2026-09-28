@@ -3,18 +3,37 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createNcrRepository } from './ncr.repository.js';
 import { createNcrService } from './ncr.service.js';
-import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
+import type {
+  CloseNcrInput,
+  ListEligibleIqcTasksQuery,
+  ListNcrsQuery,
+} from './ncr.schema.js';
 
 /**
  * Composition root: instantiates request-scoped NCR service with injected repository.
  */
-const service = (req: Request) => createNcrService({ repo: createNcrRepository(req.db) });
+const service = (req: Request) =>
+  createNcrService({ repo: createNcrRepository(req.db), db: req.db, log: req.log });
 
-const context = (req: Request): { orgId: string; userName: string } => {
+const context = (
+  req: Request,
+): { orgId: string; userName: string; membershipId: string } => {
   if (!req.membership) throw createError(403, 'No organization membership');
+  /*
+   * The person's own name, as the report will print it forever.
+   *
+   * The email's local part is the LAST resort, for a user who has never set a name: deriving a
+   * label from an address puts a mail handle on a quality document instead of a person. A role
+   * is not a name at all, so it is not a fallback here.
+   */
   const userName =
-    req.auth?.email?.split('@')[0] || req.membership.role || 'Quality Inspector';
-  return { orgId: req.membership.orgId, userName };
+    req.membership.userName?.trim() || req.auth?.email?.split('@')[0] || 'Unknown user';
+  return {
+    orgId: req.membership.orgId,
+    userName,
+    // Stock postings are attributed to the membership, not to a display name.
+    membershipId: req.membership.membershipId,
+  };
 };
 
 const uuidParam = (req: Request, name: string): string => {
@@ -95,10 +114,21 @@ export const ncrController = {
   },
 
   closeNcr: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, userName } = context(req);
+    const { orgId, userName, membershipId } = context(req);
     const id = uuidParam(req, 'id');
-    const result = await service(req).closeNcr(orgId, id, userName);
-    req.log.info({ orgId, ncrId: id }, 'ncr closed');
+    const data: CloseNcrInput = req.body;
+    const result = await service(req).closeNcr(
+      orgId,
+      id,
+      userName,
+      membershipId,
+      data.sortedGoodQty,
+      data.scrapBinId,
+    );
+    req.log.info(
+      { orgId, ncrId: id, disposition: result.disposition },
+      'ncr closed and its disposition posted to stock',
+    );
     res.json(result);
   },
 };

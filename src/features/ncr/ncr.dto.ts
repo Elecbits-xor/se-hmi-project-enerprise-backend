@@ -1,6 +1,11 @@
 import type { NcrRow } from '../../db/schema/ncr.js';
-import type { IqcTaskForNcr } from './ncr.repository.js';
-import type { EligibleIqcTaskResponse, NcrResponse, NcrSeverity } from './ncr.schema.js';
+import type { DispositionPostingRow, IqcTaskForNcr } from './ncr.repository.js';
+import type {
+  EligibleIqcTaskResponse,
+  NcrMaterialOutcome,
+  NcrResponse,
+  NcrSeverity,
+} from './ncr.schema.js';
 
 /**
  * Pure row -> DTO mapper for Non-Conformance Reports.
@@ -8,8 +13,40 @@ import type { EligibleIqcTaskResponse, NcrResponse, NcrSeverity } from './ncr.sc
  * Keeps serialization rules isolated from business logic so changes to response contracts fail to
  * compile immediately if the mapper drifts.
  */
+/**
+ * The ledger's legs -> what the NCR page states about the material.
+ *
+ * `quantity` counts only what LEFT `rejected`, as a positive number: the legs balance for every
+ * disposition that keeps the goods, so summing all of them would always read zero and say
+ * nothing. Returns null for an NCR whose disposition was never posted, which is what lets the
+ * page stay silent rather than describe a move that did not happen.
+ */
+export const toNcrMaterialOutcome = (
+  rows: DispositionPostingRow[],
+): NcrMaterialOutcome | null => {
+  const first = rows[0];
+  if (!first) return null;
+  return {
+    transactionNo: first.transactionNo,
+    reason: first.reason,
+    postedAt: new Date(first.postedAt).toISOString(),
+    quantity: rows
+      .filter((r) => r.qualityState === 'rejected' && r.quantity < 0)
+      .reduce((sum, r) => sum - r.quantity, 0),
+    movements: rows.map((r) => ({
+      binCode: r.binCode,
+      lotCode: r.lotCode,
+      qualityState: r.qualityState,
+      quantity: r.quantity,
+    })),
+  };
+};
+
 export const toNcrDto = (
-  row: NcrRow & { iqcTaskNumber?: string | null },
+  row: NcrRow & {
+    iqcTaskNumber?: string | null;
+    materialOutcome?: NcrMaterialOutcome | null;
+  },
 ): NcrResponse => ({
   id: row.id,
   orgId: row.orgId,
@@ -35,6 +72,7 @@ export const toNcrDto = (
   closedByName: row.closedByName ?? null,
   createdAt: new Date(row.createdAt).toISOString(),
   updatedAt: new Date(row.updatedAt).toISOString(),
+  materialOutcome: row.materialOutcome ?? null,
 });
 
 /**
