@@ -195,7 +195,9 @@ const addressJoin = (
  *
  * `receiving` is where a GRN posts and where an IQC release leaves material until somebody puts
  * it away. `quality_hold` is where rejected material goes, as its own position rather than as a
- * deduction, so an NCR has something to point at.
+ * deduction, so an NCR has something to point at. `scrap` is where condemned material goes once
+ * an NCR says so — a state alone left it on the hold rack beside stock still awaiting a
+ * decision, which is exactly the mix a quality auditor asks about.
  *
  * Exported so the backfill script can give the same bins to warehouses that existed before this
  * landed, and so there is exactly one definition of what "the system bins" are.
@@ -203,6 +205,7 @@ const addressJoin = (
 export const SYSTEM_BINS = [
   { purpose: 'receiving' as const, name: 'Receiving' },
   { purpose: 'quality_hold' as const, name: 'Quality Hold' },
+  { purpose: 'scrap' as const, name: 'Scrap' },
 ];
 
 export const createSystemBins = async (

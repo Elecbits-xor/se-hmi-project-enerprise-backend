@@ -275,6 +275,18 @@ export const createBinSchema = z
     aisleId: z.string().uuid().optional(),
     zoneId: z.string().uuid().optional(),
     name: nameField,
+    /*
+     * WHAT THE BIN IS FOR — a routing hint, never an eligibility rule.
+     *
+     * It is what lets the system find a shelf on its own: the bin an NCR condemns stock into,
+     * the dock a receipt posts to. Optional because most bins are ordinary storage and marking
+     * every one would be noise; absent reads as storage.
+     *
+     * `isSystemDefault` is deliberately NOT settable here. One bin per purpose per warehouse is
+     * the system's own, chosen at provisioning, and a caller able to nominate a second would
+     * leave `resolveSystemBin` picking between two.
+     */
+    purpose: z.enum(BIN_PURPOSES).optional(),
     // Internal clear dimensions. Optional because a "bin" is often a marked floor square or a
     // drawer slot nobody has measured; where they are known they answer "will this reel fit"
     // before a picker walks there.
@@ -296,6 +308,8 @@ export const createBinSchema = z
 export const updateBinSchema = z
   .object({
     name: nameField.optional(),
+    // Nullable: a bin marked in error can be returned to plain storage.
+    purpose: z.enum(BIN_PURPOSES).nullish(),
     shelfId: z.string().uuid().nullish(),
     rackId: z.string().uuid().nullish(),
     aisleId: z.string().uuid().nullish(),

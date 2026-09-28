@@ -459,6 +459,7 @@ export const createStorageService = (deps: { repo: StorageRepository }) => {
         aisleId: input.aisleId,
         zoneId: input.zoneId,
         name: input.name,
+        purpose: input.purpose,
         lengthMm: input.lengthMm,
         widthMm: input.widthMm,
         heightMm: input.heightMm,
@@ -524,6 +525,8 @@ export const createStorageService = (deps: { repo: StorageRepository }) => {
       repo.updateBin(orgId, id, {
         name: input.name,
         ...parents,
+        // `undefined` leaves it alone; `null` clears it back to plain storage.
+        ...(input.purpose === undefined ? {} : { purpose: input.purpose }),
         lengthMm: input.lengthMm,
         widthMm: input.widthMm,
         heightMm: input.heightMm,
