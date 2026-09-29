@@ -21,8 +21,12 @@ import type {
  * Null when the offer carries no price — an out-of-stock or not-found row has nothing to total.
  */
 const lineTotal = (row: VendorOfferRow): string | null => {
-  if (row.unitPrice === null) return null;
-  return (Number(row.unitPrice) * (row.adjustedQty ?? row.quantity)).toFixed(2);
+  // Off the QUOTED unit, not the sourced cost. The comment above is the reason: this has to be
+  // the figure the auto-forward ranked on, and `pickBestOffer` ranks on what the customer pays.
+  // Totalling the cost instead would put a different number beside the pick it is meant to
+  // explain, on every line where the margin is not zero.
+  if (row.quotedUnitPrice === null) return null;
+  return (Number(row.quotedUnitPrice) * (row.adjustedQty ?? row.quantity)).toFixed(2);
 };
 
 /** `forwardedOfferId` is the line's, not the offer's — `isForwarded` is the comparison, which is
@@ -38,14 +42,28 @@ export const toCsQuoteOffer = (
     ? { id: row.quotedByMembershipId, name: row.memberName }
     : null,
   currency: row.currency,
-  unitPrice: row.unitPrice,
+  sourcedUnitCost: row.sourcedUnitCost,
+  freight: row.freight,
+  insurance: row.insurance,
+  inland: row.inland,
+  basicCustomsDutyPct: row.basicCustomsDutyPct,
+  swsPercent: row.swsPercent,
+  igstPercent: row.igstPercent,
+  taxRateBps: row.taxRateBps,
+  marginBps: row.marginBps,
+  landedUnitCost: row.landedUnitCost,
+  quotedUnitPrice: row.quotedUnitPrice,
   quantity: row.quantity,
   adjustedQty: row.adjustedQty,
   lineTotal: lineTotal(row),
   moq: row.moq,
   stock: row.stock,
   leadTimeDays: row.leadTimeDays,
+  uom: row.uom,
   packaging: row.packaging,
+  supplierPackaging: row.supplierPackaging,
+  taxCode: row.taxCode,
+  description: row.description,
   reason: row.reason,
   isForwarded: forwardedOfferId !== null && row.id === forwardedOfferId,
   createdAt: row.createdAt.toISOString(),

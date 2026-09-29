@@ -62,18 +62,18 @@ export type OfferUplifts = {
 };
 
 export type PricedOffer = {
-  landedUnitPrice: string;
+  landedUnitCost: string;
   quotedUnitPrice: string;
 };
 
 /**
  * Price one offer: sourced -> landed -> quoted, per unit.
  *
- *     unitPrice + freight + insurance   = the assessable (CIF) value
+ *     sourcedUnitCost + freight + insurance = the assessable (CIF) value
  *       + BCD    (basicCustomsDutyPct OF the assessable value)
  *       + SWS    (swsPercent POINTS of the assessable value)
  *       + inland
- *       = landedUnitPrice
+ *       = landedUnitCost
  *       + margin (marginBps)            = quotedUnitPrice
  *
  * Both duty components key off the SAME base — the assessable value — which is what makes the
@@ -82,9 +82,12 @@ export type PricedOffer = {
  *
  * Rounding happens once per derived figure, never on the way through.
  */
-export const priceOffer = (unitPrice: string, uplifts: OfferUplifts): PricedOffer => {
+export const priceOffer = (
+  sourcedUnitCost: string,
+  uplifts: OfferUplifts,
+): PricedOffer => {
   const assessable =
-    toScaled(unitPrice) + toScaled(uplifts.freight) + toScaled(uplifts.insurance);
+    toScaled(sourcedUnitCost) + toScaled(uplifts.freight) + toScaled(uplifts.insurance);
 
   const bcd = applyPercent(assessable, uplifts.basicCustomsDutyPct);
   const sws = applyPercent(assessable, uplifts.swsPercent);
@@ -92,7 +95,7 @@ export const priceOffer = (unitPrice: string, uplifts: OfferUplifts): PricedOffe
   const landed = assessable + bcd + sws + toScaled(uplifts.inland);
   const quoted = landed + applyBps(landed, uplifts.marginBps);
 
-  return { landedUnitPrice: toDecimal(landed), quotedUnitPrice: toDecimal(quoted) };
+  return { landedUnitCost: toDecimal(landed), quotedUnitPrice: toDecimal(quoted) };
 };
 
 /** Exported for the checkout contributor, which multiplies a quoted unit out by the order qty. */

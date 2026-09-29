@@ -4,6 +4,11 @@ import {
   OFFER_REASONS,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+// Shared rather than redeclared: a unit is a unit whichever service froze it.
+import {
+  quotePackagingSnapshotSchema,
+  quoteUomSnapshotSchema,
+} from '../boxbuild/boxbuild.quotes.schema.js';
 
 /**
  * Component-sourcing vendor-quoting schemas (mirrors fab.quotes.schema.ts). The shape differs
@@ -17,15 +22,79 @@ import { z } from '../../shared/zod.js';
 /** A price a vendor member enters for one BOM line. `quantity` is not accepted: it comes from the
  *  line (per-board qty × the project's board count), so a vendor cannot quote against a
  *  quantity the customer never asked for. */
+/**
+ * A rate stated as a percentage, to 2dp — the precision `hsn_import_rules` and the offer columns
+ * both carry. Bounded at 100 because a duty rate above par is a typo, not a tariff.
+ */
+const ratePercent = z.number().min(0).max(100).multipleOf(0.01);
+
+/**
+ * The MCMA a SELLER states for their own line, and the reason this is not just `unitPrice`.
+ *
+ * A vendor quoting component sourcing is a seller like a vendor quoting fabrication, assembly or
+ * box build: the cost is theirs, the uplifts are theirs and the margin is theirs. The only
+ * offers that take Elecbits' defaults are the ones with nobody to type them — the DigiKey and
+ * Mouser rows the enrichment worker fetches, which are Elecbits' own sourcing.
+ *
+ * Every uplift is OPTIONAL, and that is what makes it usable: a BOM runs to hundreds of lines,
+ * and note 62 rejected prompting for all six of them per line as "needlessly clever". Omit one
+ * and it falls back — duty, surcharge and IGST to the part's tariff line in `hsn_import_rules`,
+ * margin to the platform's 15%, logistics to zero. State one and it wins.
+ *
+ * `swsPercent` is POINTS OF ASSESSABLE VALUE (0.75 against a 7.5% BCD), matching the tariff
+ * column it displaces. Only component sourcing carries it — fabrication collects anti-dumping
+ * duty instead.
+ */
 export const csQuoteEntrySchema = z
   .object({
     lineId: z.string().uuid(),
-    unitPrice: z.number().positive(),
+    /** What the SELLER pays, per unit, in `currency`. Renamed from `unitPrice`: it is a cost,
+     *  and naming a cost like a price is how it came to be published as one. */
+    sourcedUnitCost: z.number().positive(),
     currency: z.enum(CURRENCIES),
+    // The CIF block, per unit, in the same currency as the cost.
+    freight: z.number().nonnegative().optional(),
+    insurance: z.number().nonnegative().optional(),
+    inland: z.number().nonnegative().optional(),
+    // Duty, surcharge and tax. Default to the part's tariff line when omitted.
+    basicCustomsDutyPct: ratePercent.optional(),
+    swsPercent: ratePercent.optional(),
+    /** IGST paid at CUSTOMS. Not billed to the customer — it is reclaimed as input tax credit. */
+    igstPercent: ratePercent.optional(),
+    /** Output GST on the SALE, in BPS (1800 = 18%) — the same field and unit box build,
+     *  assembly and fabrication use, here per line. THIS is what the customer is charged. */
+    taxRateBps: z.number().int().min(0).max(10000).optional(),
+    /**
+     * Markup on the LANDED cost, in bps (1500 = 15%).
+     *
+     * `.default(0)` and the 1,000,000 ceiling both match box build, assembly and fabrication
+     * exactly — a seller is a seller, and the same field should not behave differently depending
+     * on which service they are quoting.
+     *
+     * ZERO WHEN OMITTED, which is the important half. The platform's 15% exists for the
+     * DigiKey/Mouser rows nobody types; letting a blank field fall through to it would mark a
+     * vendor's price up by 15% they never asked for. Leaving this alone means "quote at cost",
+     * the same as everywhere else.
+     */
+    marginBps: z.number().int().min(0).max(1_000_000).default(0),
     leadTimeDays: z.number().int().nonnegative().optional(),
     moq: z.number().int().positive().optional(),
     stock: z.number().int().nonnegative().optional(),
-    packaging: z.string().trim().max(120).optional(),
+    /*
+     * What is being supplied, in the same vocabulary the other three services use — ids in,
+     * frozen snapshots out.
+     *
+     * `uomId` is OPTIONAL here where the other three require it, and deliberately so: a BOM runs
+     * to hundreds of lines and they are almost all pieces, so requiring it per line would be the
+     * per-line prompt note 62 rejected. Omit it and a fetched line's default count unit applies.
+     */
+    uomId: z.string().uuid().optional(),
+    packagingId: z.string().uuid().nullable().optional(),
+    /** HSN / SAC for this line. Optional: it defaults from the part's classified code. Worth
+     *  stating while the classifier returns `default_error` for most parts. */
+    taxCode: z.string().trim().min(1).max(16).nullable().optional(),
+    /** What is actually being supplied — for a vendor quoting an ALTERNATE part. */
+    description: z.string().trim().max(500).optional(),
   })
   .strict()
   .openapi('CsQuoteEntry');
@@ -83,14 +152,39 @@ export const csQuoteOfferSchema = z
       .object({ id: z.string().uuid(), name: z.string().nullable() })
       .nullable(),
     currency: z.string().nullable(),
-    unitPrice: z.string().nullable(), // numeric column, as stored — no float rounding in transit
+    // Numeric columns, as stored — strings, so no float rounding in transit.
+    //
+    // The whole chain is returned, not just the cost, because this is the SELLER's own view of
+    // their own line: they typed the uplifts, so they get to see what those made of their cost.
+    // The customer's view (`QuoteOffer`) carries `quotedUnitPrice` and nothing else.
+    sourcedUnitCost: z.string().nullable(),
+    freight: z.string(),
+    insurance: z.string(),
+    inland: z.string(),
+    basicCustomsDutyPct: z.string(),
+    /** POINTS of assessable value, not a rate on the duty. */
+    swsPercent: z.string(),
+    /** Import IGST — paid at customs, never billed. */
+    igstPercent: z.string(),
+    /** Output GST in bps — charged on `quotedUnitPrice`, this is what the customer pays. */
+    taxRateBps: z.number().int(),
+    marginBps: z.number().int(),
+    /** `sourced + freight + insurance + BCD + SWS + inland`. Null when there is no cost. */
+    landedUnitCost: z.string().nullable(),
+    /** `landed × (1 + marginBps/10000)` — the only unit figure that crosses to the customer. */
+    quotedUnitPrice: z.string().nullable(),
     quantity: z.number().int(), // the order qty this was priced against
     adjustedQty: z.number().int().nullable(), // qty actually priced at (bumped to MOQ if flagged)
     lineTotal: z.string().nullable(), // null when the offer carries no price
     moq: z.number().int().nullable(),
     stock: z.number().int().nullable(),
     leadTimeDays: z.number().int().nullable(),
-    packaging: z.string().nullable(),
+    uom: quoteUomSnapshotSchema.nullable(),
+    packaging: quotePackagingSnapshotSchema.nullable(),
+    /** The supplier's own wording, when the price came from a provider. */
+    supplierPackaging: z.string().nullable(),
+    taxCode: z.string().nullable(),
+    description: z.string().nullable(),
     // Why this is not a real price (out_of_stock / not_found / …). Null means priced.
     reason: z.enum(OFFER_REASONS).nullable(),
     isForwarded: z.boolean(),

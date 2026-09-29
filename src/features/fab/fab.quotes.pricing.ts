@@ -57,11 +57,10 @@ const landedUnit = (line: ResolvedFabCostLineInput): bigint => {
   const assessable =
     toPaise(line.sourcedUnitCost) + toPaise(line.freight) + toPaise(line.insurance);
 
-  const bcd = applyBps(assessable, line.basicCustomsDutyPct * BPS_PER_PERCENT);
-  // On the duty, not on the board.
-  const sws = applyBps(bcd, line.socialWelfareSurchargePct * BPS_PER_PERCENT);
+  // Anti-dumping duty, on the assessable value — the only duty fabrication models.
+  const antiDumping = applyBps(assessable, line.antiDumpingDuty * BPS_PER_PERCENT);
 
-  return assessable + bcd + sws + toPaise(line.inland);
+  return assessable + antiDumping + toPaise(line.inland);
 };
 
 /**
@@ -88,8 +87,7 @@ export const priceFabOfferLines = (costBreakdown: ResolvedFabCostLineInput[]) =>
       sourcedUnitCost: toDecimal(toPaise(line.sourcedUnitCost)),
       freight: toDecimal(toPaise(line.freight)),
       insurance: toDecimal(toPaise(line.insurance)),
-      basicCustomsDutyPct: line.basicCustomsDutyPct,
-      socialWelfareSurchargePct: line.socialWelfareSurchargePct,
+      antiDumpingDuty: line.antiDumpingDuty,
       inland: toDecimal(toPaise(line.inland)),
       landedUnitCost: toDecimal(landed),
       marginBps: line.marginBps,

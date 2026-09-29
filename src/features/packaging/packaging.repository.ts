@@ -62,7 +62,85 @@ const searchMatch = (term: string) =>
     ilike(globalPackagings.symbol, likePattern(term)),
   );
 
+/**
+ * Distributor wording that means a catalogue form but does not spell it that way.
+ *
+ * Deliberately tiny and literal. A distributor's variation names are marketing, not a taxonomy —
+ * "Digi-Reel®" is DigiKey's own reeling service and "Tape & Reel" is the industry phrase for what
+ * the catalogue simply calls a Reel. Anything not listed here and not matching a name, code or
+ * symbol resolves to NOTHING rather than to a guess: the supplier's original string is kept
+ * beside the snapshot, so an unmatched form loses no information, while a wrong match would put
+ * the buyer's name on a packaging they did not agree to.
+ */
+const PROVIDER_ALIASES: Record<string, string> = {
+  'tape & reel': 'pkg-reel',
+  'tape and reel': 'pkg-reel',
+  'digi-reel': 'pkg-reel',
+  digireel: 'pkg-reel',
+};
+
+/**
+ * A supplier's packaging label, reduced to something comparable with the catalogue.
+ *
+ * Strips the trailing abbreviation distributors append — "Cut Tape (CT)" — and the trademark
+ * marks they decorate with, then collapses whitespace and case.
+ */
+const normaliseLabel = (label: string): string =>
+  label
+    .toLowerCase()
+    .replace(/[®™]/g, '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export const createPackagingRepository = (db: DbClient) => ({
+  /**
+   * Best-effort resolution of SUPPLIER packaging labels to catalogue forms, keyed by the label
+   * exactly as it was given.
+   *
+   * Used where a price arrives from a provider rather than from a person — component sourcing's
+   * distributor offers — so a fetched line can carry the same catalogue snapshot a vendor picks
+   * by hand. A label with no confident match is simply absent from the map, which the caller
+   * stores as a null snapshot.
+   */
+  findActiveByProviderLabels: async (
+    labels: string[],
+  ): Promise<Map<string, QuotePackagingSnapshot>> => {
+    const wanted = [...new Set(labels.filter((l) => l.trim() !== ''))];
+    if (wanted.length === 0) return new Map();
+
+    const rows = await db.orm
+      .select({
+        id: globalPackagings.id,
+        code: globalPackagings.code,
+        name: globalPackagings.name,
+        symbol: globalPackagings.symbol,
+      })
+      .from(globalPackagings)
+      .where(eq(globalPackagings.status, 'active'));
+
+    // The catalogue is single digits of rows, so it is read whole and matched in memory rather
+    // than turned into a query per label.
+    const byKey = new Map<string, QuotePackagingSnapshot>();
+    for (const r of rows) {
+      const snapshot = { id: r.id, code: r.code, name: r.name };
+      for (const key of [r.name, r.code, r.symbol]) {
+        if (key) byKey.set(normaliseLabel(key), snapshot);
+      }
+    }
+
+    const resolved = new Map<string, QuotePackagingSnapshot>();
+    for (const label of wanted) {
+      const key = normaliseLabel(label);
+      // Direct match on name / code / symbol first; only then the alias table. An alias that
+      // names a code no longer in the catalogue simply misses, like any other unmatched label.
+      const alias = PROVIDER_ALIASES[key];
+      const hit = byKey.get(key) ?? (alias ? byKey.get(alias) : undefined);
+      if (hit) resolved.set(label, hit);
+    }
+    return resolved;
+  },
+
   /**
    * The ACTIVE forms behind a set of ids, keyed by id, for freezing onto a quote's cost lines.
    * Same contract and the same reasoning as the UOM catalogue's `findActiveByIds`.

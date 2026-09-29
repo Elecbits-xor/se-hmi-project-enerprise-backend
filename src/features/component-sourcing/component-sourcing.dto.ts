@@ -72,7 +72,7 @@ const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
 /**
  * One offer as the CUSTOMER sees it — an allowlist, field by field.
  *
- * The row it maps from no longer carries `unit_price`, `source` or `price_breaks` either (the
+ * The row it maps from no longer carries `sourced_unit_cost`, `source` or `price_breaks` either (the
  * repository stopped selecting them), so the buy price is two layers away from this response
  * rather than one `.omit()` away. See the note on `quoteOfferSchema`.
  */
@@ -87,7 +87,14 @@ const toOffer = (row: QuoteOfferRow): QuotationOffer => ({
   adjustedQty: row.adjustedQty,
   stock: row.stock,
   moq: row.moq,
+  // The catalogue snapshot, the same shape the other three services publish. The supplier's
+  // own wording rides beside it: the snapshot says which form this is, the supplier string says
+  // which orderable variation the price was frozen against.
+  uom: row.uom,
   packaging: row.packaging,
+  supplierPackaging: row.supplierPackaging,
+  taxCode: row.taxCode,
+  description: row.description,
   leadTimeDays: row.leadTimeDays,
   flags: row.flags,
   isSelected: row.offerId === row.selectedOfferId,

@@ -43,7 +43,9 @@ type TariffRate = {
   description: string;
   /** Effective BCD on the assessable value. */
   bcdPercent: string;
-  /** Social welfare surcharge, as a rate ON THE DUTY (10% of BCD, not of the goods). */
+  /** Social welfare surcharge, as percentage POINTS of assessable value — 0.75 against a 7.5%
+   *  BCD. NOT a rate on the duty: 49 of these lines are not 10% of it, and 3 levy it on a zero
+   *  BCD, which a rate-on-duty cannot express. */
   swsPercent: string;
   /** IGST on the import. */
   igstPercent: string;

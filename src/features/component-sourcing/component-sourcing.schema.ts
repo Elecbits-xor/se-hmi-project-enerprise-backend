@@ -91,6 +91,13 @@ export const projectSchema = z
 
 // --- Quotations (read model) -----------------------------------------------
 
+// Re-used rather than redeclared: a unit is a unit and a packaging form is a packaging form,
+// whichever service froze them, and a second definition is a second thing to keep in step.
+import {
+  quotePackagingSnapshotSchema,
+  quoteUomSnapshotSchema,
+} from '../boxbuild/boxbuild.quotes.schema.js';
+
 /*
  * What the CUSTOMER sees of an offer. Built field by field as an ALLOWLIST, and it has to stay
  * one: the previous version published `unitPrice` (what Elecbits pays), `source` (which
@@ -127,8 +134,19 @@ const quoteOfferSchema = z
     adjustedQty: z.number().int().nullable(),
     stock: z.number().int().nullable(),
     moq: z.number().int().nullable(),
-    // The chosen variation's packaging form (Cut Tape / Tape & Reel / Tray…).
-    packaging: z.string().nullable(),
+    /* What is being supplied, in the same vocabulary the other three services use. None of
+     * this is commercially sensitive — it is what the buyer needs to know they are getting the
+     * right thing in the right form. */
+    uom: quoteUomSnapshotSchema.nullable(),
+    packaging: quotePackagingSnapshotSchema.nullable(),
+    /** The supplier's own wording for the variation — "Cut Tape (CT)", "Digi-Reel®". Kept
+     *  beside the snapshot because a distributor's variation names do not all exist in a
+     *  catalogue, and the one the price was frozen against should never be lost. */
+    supplierPackaging: z.string().nullable(),
+    /** HSN / SAC for this line. */
+    taxCode: z.string().nullable(),
+    /** What is actually being supplied — set by a vendor quoting an alternate part. */
+    description: z.string().nullable(),
     leadTimeDays: z.number().int().nullable(),
     // Caveats on an otherwise-priced offer; empty = clean. Distinct from `reason`.
     flags: z.array(z.enum(OFFER_FLAGS)),
