@@ -4,6 +4,7 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
+import { boxbuildProductionController } from './boxbuild.production.controller.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
@@ -21,6 +22,11 @@ import {
  *
  *   GET  /projects/:projectId/quotes            every vendor org's forwarded quote (any member)
  *   PUT  /projects/:projectId/quotes/selection  accept one forwarded quote / clear it (owner)
+ *
+ * And the dashboard every tab of the project renders from � phase, stations, units, rework,
+ * media, the accepted quote and the payment milestones � read-only on this side:
+ *
+ *   GET  /projects/:projectId/dashboard
  *
  * The requirement gathering form saves each of its eight sections independently, and three
  * of the eight are filled once PER BOARD. That gives two save paths rather than one path
@@ -169,4 +175,10 @@ boxbuildRoutes.put(
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
   validateBody(setBoxBuildAcceptedQuoteSchema),
   boxbuildQuotesController.setAcceptedQuoteForCustomer,
+);
+
+boxbuildRoutes.get(
+  '/projects/:projectId/dashboard',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  boxbuildProductionController.getCustomerDashboard,
 );

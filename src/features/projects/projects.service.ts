@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { ProjectType } from '../../shared/constants/constants.js';
+import type { BoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
 import type { DetailFetcher } from './projects.detail.js';
 import { toProjectSummary } from './projects.dto.js';
 import type { ProjectsRepository } from './projects.repository.js';
@@ -16,8 +17,9 @@ export const createProjectsService = (deps: {
   sources: Record<ProjectType, ProjectSource>;
   repo: ProjectsRepository;
   detail: Record<ProjectType, DetailFetcher>;
+  boxbuildPhases: Pick<BoxBuildPhaseReader, 'statesOf'>;
 }) => {
-  const { sources, repo, detail } = deps;
+  const { sources, repo, detail, boxbuildPhases } = deps;
 
   /**
    * A page of the org's projects, newest first by default. With a `type` it pages that
@@ -42,8 +44,13 @@ export const createProjectsService = (deps: {
     }
 
     const { rows, total } = await repo.listAll(orgId, { search, sort, limit, offset });
+    // A box build summary carries its derived phase and lock; one query covers the page's box builds.
+    const states = await boxbuildPhases.statesOf(
+      orgId,
+      rows.filter((row) => row.type === 'boxbuild').map((row) => row.id),
+    );
     return {
-      projects: rows.map(toProjectSummary),
+      projects: rows.map((row) => toProjectSummary(row, states)),
       pagination: { total, limit, offset },
     };
   };

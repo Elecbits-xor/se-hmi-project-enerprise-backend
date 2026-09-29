@@ -33,6 +33,10 @@ export const PERMISSIONS = {
     UPDATE: 'bom-file:update',
     VIEW: 'bom-file:view',
   },
+  BOXBUILD_PRODUCTION: {
+    UPDATE: 'boxbuild-production:update',
+    VIEW: 'boxbuild-production:view',
+  },
   BOXBUILD_PROJECT: {
     CREATE: 'boxbuild-project:create',
     VENDOR_SPECS: 'boxbuild-project:vendor-specs',

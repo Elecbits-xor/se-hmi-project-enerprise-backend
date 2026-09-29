@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import { isBoxBuildRequirementsSubmitted } from '../../shared/constants/constants.js';
 import {
   BOXBUILD_SECTIONS,
   gerberFilesFrom,
@@ -18,6 +19,7 @@ import {
   toBoxBuildVendorSpecSaveResult,
 } from './boxbuild.dto.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
+import type { BoxBuildPhaseReader } from './boxbuild.production.service.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type {
   BoxBuildFirmwareBoardChoices,
@@ -82,8 +84,11 @@ export const createBoxBuildService = (deps: {
   /** Narrowed to the one read the section detail needs: has a vendor committed to this project,
    *  and which one. Everything else about PO/PI stays out of this service. */
   poPi: Pick<PoPiRepository, 'findActiveByProject'>;
+  /** The dashboard phase and production lock the project response carries beside the stored
+   *  phase, and the lock every customer edit checks first. */
+  phases: Pick<BoxBuildPhaseReader, 'stateOf' | 'assertNotInProduction'>;
 }) => {
-  const { repo, poPi } = deps;
+  const { repo, poPi, phases } = deps;
 
   /**
    * The project every handler below starts from, loaded ONCE per request and passed down.
@@ -106,7 +111,7 @@ export const createBoxBuildService = (deps: {
   /** Requirement gathering is closed once submitted. The gate for the writes that change the
    *  SHAPE of the form (the firmware selection, the submit itself). */
   const assertOpen = (project: BoxBuildProjectRow): void => {
-    if (project.phase === 'REQUIREMENTS_SUBMITTED') {
+    if (isBoxBuildRequirementsSubmitted(project.phase)) {
       throw createError(
         409,
         'Requirements have already been submitted for this project and can no longer be changed',
@@ -228,11 +233,17 @@ export const createBoxBuildService = (deps: {
       email: input.email,
     });
 
-    return toBoxBuildProject(row);
+    // A project just created has no quote, production or hold to derive anything else from.
+    return toBoxBuildProject(row, 'PROJECT_CREATED', false);
   };
 
-  const getProject = async (orgId: string, id: string): Promise<BoxBuildProject> =>
-    toBoxBuildProject(await loadProject(orgId, id));
+  const getProject = async (orgId: string, id: string): Promise<BoxBuildProject> => {
+    const [row, state] = await Promise.all([
+      loadProject(orgId, id),
+      phases.stateOf(orgId, id),
+    ]);
+    return toBoxBuildProject(row, state.dashboardPhase, state.isProductionLocked);
+  };
 
   /**
    * Every saved section plus how much of the form is left. The two travel together because
@@ -284,7 +295,7 @@ export const createBoxBuildService = (deps: {
   const committedVendorOrgId = async (
     project: BoxBuildProjectRow,
   ): Promise<string | null> => {
-    if (project.phase !== 'REQUIREMENTS_SUBMITTED') return null;
+    if (!isBoxBuildRequirementsSubmitted(project.phase)) return null;
     const agreement = await poPi.findActiveByProject(project.id);
     if (!agreement || agreement.status === 'po_issued') return null;
     return agreement.vendorOrgId;
@@ -349,13 +360,14 @@ export const createBoxBuildService = (deps: {
     membershipId: string;
   }): Promise<BoxBuildSection> => {
     const project = await loadProject(input.orgId, input.projectId);
+    await phases.assertNotInProduction(input.orgId, input.projectId);
 
     const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
 
     // Submitting freezes the ORIGINAL spec. Every vendor was handed the same one and quoted
     // against it, so it must not move under any of them; what a vendor asks for after that is
     // answered with a copy for that vendor alone, saved at the path named below.
-    if (project.phase === 'REQUIREMENTS_SUBMITTED') {
+    if (isBoxBuildRequirementsSubmitted(project.phase)) {
       throw createError(
         409,
         `Requirements have been submitted and this section can no longer be edited directly. To answer a vendor's change request, save that vendor's copy at ${vendorSpecPathFor(sectionScope(input.section), input.section)}`,
@@ -416,8 +428,9 @@ export const createBoxBuildService = (deps: {
     callerIsOwner: boolean;
   }): Promise<BoxBuildVendorSpecSaveResult> => {
     const project = await loadProject(input.orgId, input.projectId);
+    await phases.assertNotInProduction(input.orgId, input.projectId);
 
-    if (project.phase !== 'REQUIREMENTS_SUBMITTED') {
+    if (!isBoxBuildRequirementsSubmitted(project.phase)) {
       throw createError(
         409,
         'Requirements have not been submitted yet. Until they are, edit the section directly',
@@ -557,6 +570,7 @@ export const createBoxBuildService = (deps: {
     boardIndexes: number[],
   ): Promise<BoxBuildFirmwareBoards> => {
     const project = await loadProject(orgId, projectId);
+    await phases.assertNotInProduction(orgId, projectId);
     assertOpen(project);
 
     // The schema bounded these at the hard ceiling of 4; only here is the project's own
@@ -590,6 +604,7 @@ export const createBoxBuildService = (deps: {
     membershipId: string,
   ): Promise<BoxBuildProject> => {
     const project = await loadProject(orgId, projectId);
+    await phases.assertNotInProduction(orgId, projectId);
     assertOpen(project);
 
     const rows = await repo.listSections(orgId, projectId);
@@ -636,7 +651,8 @@ export const createBoxBuildService = (deps: {
     if (!updated) {
       throw createError(409, 'Requirements have already been submitted for this project');
     }
-    return toBoxBuildProject(updated);
+    // Nothing past submission can exist yet: offers are only accepted from a submitted project.
+    return toBoxBuildProject(updated, 'REQUIREMENTS_SUBMITTED', false);
   };
 
   return {

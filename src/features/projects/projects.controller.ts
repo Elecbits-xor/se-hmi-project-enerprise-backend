@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.production.repository.js';
+import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
 import { buildProjectDetailFetchers } from './projects.detail.js';
 import { createProjectsRepository } from './projects.repository.js';
 import type { ListProjectsQuery } from './projects.schema.js';
@@ -15,6 +17,7 @@ const service = (req: Request) =>
     sources: buildProjectSources(req.db),
     repo: createProjectsRepository(req.db),
     detail: buildProjectDetailFetchers(req.db),
+    boxbuildPhases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
   });
 
 /**

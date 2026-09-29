@@ -1,9 +1,12 @@
-import { PROJECT_TYPES } from "../../shared/constants/constants.js";
-import { z } from "../../shared/zod.js";
-import { assemblyProjectSchema } from "../assembly/assembly.schema.js";
-import { boxbuildProjectSchema } from "../boxbuild/boxbuild.schema.js";
-import { projectSchema as componentSourcingProjectSchema } from "../component-sourcing/component-sourcing.schema.js";
-import { fabProjectSchema } from "../fab/fab.schema.js";
+import {
+  BOX_BUILD_DASHBOARD_PHASES,
+  PROJECT_TYPES,
+} from '../../shared/constants/constants.js';
+import { z } from '../../shared/zod.js';
+import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
+import { boxbuildProjectSchema } from '../boxbuild/boxbuild.schema.js';
+import { projectSchema as componentSourcingProjectSchema } from '../component-sourcing/component-sourcing.schema.js';
+import { fabProjectSchema } from '../fab/fab.schema.js';
 
 /**
  * Cross-type projects listing. A project's TYPE is implied by its source table
@@ -27,10 +30,10 @@ import { fabProjectSchema } from "../fab/fab.schema.js";
 export const listProjectsQuerySchema = z.object({
   type: z.enum(PROJECT_TYPES).optional().openapi({
     description:
-      "Filter to one kind. Omit to list every kind in one page: component_sourcing, pcb_assembly, pcb_fabrication, boxbuild.",
+      'Filter to one kind. Omit to list every kind in one page: component_sourcing, pcb_assembly, pcb_fabrication, boxbuild.',
   }),
   search: z.string().trim().optional(),
-  sort: z.enum(["asc", "desc"]).default("desc"),
+  sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -61,9 +64,9 @@ const projectSummaryBase = {
 export const componentSourcingSummarySchema = z
   .object({
     ...projectSummaryBase,
-    type: z.literal("component_sourcing"),
+    type: z.literal('component_sourcing'),
   })
-  .openapi("ComponentSourcingProjectSummary");
+  .openapi('ComponentSourcingProjectSummary');
 
 /**
  * The `pcb_assembly` summary variant — the base today. Board quantity is not here:
@@ -73,9 +76,9 @@ export const componentSourcingSummarySchema = z
 export const pcbAssemblySummarySchema = z
   .object({
     ...projectSummaryBase,
-    type: z.literal("pcb_assembly"),
+    type: z.literal('pcb_assembly'),
   })
-  .openapi("PcbAssemblyProjectSummary");
+  .openapi('PcbAssemblyProjectSummary');
 
 /**
  * The `pcb_fabrication` variant — the base fields only, like the two above.
@@ -90,18 +93,21 @@ export const pcbAssemblySummarySchema = z
 export const pcbFabricationSummarySchema = z
   .object({
     ...projectSummaryBase,
-    type: z.literal("pcb_fabrication"),
+    type: z.literal('pcb_fabrication'),
   })
-  .openapi("PcbFabricationProjectSummary");
+  .openapi('PcbFabricationProjectSummary');
 
 export const boxBuildSummarySchema = z
   .object({
     ...projectSummaryBase,
-    type: z.literal("boxbuild"),
+    type: z.literal('boxbuild'),
+    dashboardPhase: z.enum(BOX_BUILD_DASHBOARD_PHASES),
+    isProductionLocked: z.boolean(),
   })
-  .openapi("BoxBuildProjectSummary", {
+  .openapi('BoxBuildProjectSummary', {
     description:
-      "Box Build row on GET /projects. `name` is boxbuild_projects.project_name.",
+      'Box Build row on GET /projects. `name` is boxbuild_projects.project_name; ' +
+      '`dashboardPhase` is the same derived phase the project and its dashboard carry.',
   });
 
 /**
@@ -109,13 +115,13 @@ export const boxBuildSummarySchema = z
  * project kind, so a kind can carry its own shape without widening the others.
  */
 export const projectSummarySchema = z
-  .discriminatedUnion("type", [
+  .discriminatedUnion('type', [
     componentSourcingSummarySchema,
     pcbAssemblySummarySchema,
     pcbFabricationSummarySchema,
     boxBuildSummarySchema,
   ])
-  .openapi("ProjectSummary");
+  .openapi('ProjectSummary');
 
 /** A page of project summaries plus the paging envelope. */
 export const projectListSchema = z
@@ -127,7 +133,7 @@ export const projectListSchema = z
       offset: z.number().int(),
     }),
   })
-  .openapi("ProjectList");
+  .openapi('ProjectList');
 
 /**
  * A single project's FULL detail, tagged with its kind — the platform (god-mode) detail
@@ -137,22 +143,22 @@ export const projectListSchema = z
  * member here and its fetcher in projects.detail.ts.
  */
 export const projectDetailSchema = z
-  .discriminatedUnion("type", [
+  .discriminatedUnion('type', [
     z.object({
-      type: z.literal("component_sourcing"),
+      type: z.literal('component_sourcing'),
       project: componentSourcingProjectSchema,
     }),
     z.object({
-      type: z.literal("pcb_assembly"),
+      type: z.literal('pcb_assembly'),
       project: assemblyProjectSchema,
     }),
     z.object({
-      type: z.literal("pcb_fabrication"),
+      type: z.literal('pcb_fabrication'),
       project: fabProjectSchema,
     }),
     z.object({
-      type: z.literal("boxbuild"),
+      type: z.literal('boxbuild'),
       project: boxbuildProjectSchema,
     }),
   ])
-  .openapi("ProjectDetail");
+  .openapi('ProjectDetail');

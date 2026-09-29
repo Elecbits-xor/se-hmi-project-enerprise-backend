@@ -279,8 +279,9 @@ export const boxbuildProjects = pgTable(
     phone: text('phone'),
     email: text('email'),
     ndaRequired: jsonb('nda_required').notNull().default(false),
-    // Where the project sits in the requirement gathering flow. Only two states today
-    // (see BOX_BUILD_PHASES); text + Zod so a third costs no migration.
+    // Where the project sits: requirement gathering, then production (see
+    // BOX_BUILD_PHASES). The quote states between are derived, not stored. Text + Zod,
+    // which is why the production states cost no migration.
     phase: text('phase').notNull().default('PROJECT_CREATED'),
     requirementsSubmittedAt: timestamp('requirements_submitted_at', {
       withTimezone: true,

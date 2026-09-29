@@ -81,7 +81,7 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
         'Project not found, PO_PI_BILLING_PROFILE_NOT_FOUND, PO_PI_SHIPPING_ADDRESS_NOT_FOUND, or PO_PI_TERMS_NOT_FOUND',
       ),
       409: errorResponse(
-        'No accepted quote, a PO/PI is already active, or QUOTE_CURRENCY_MIXED — the vendor quoted in more than one currency',
+        'No accepted quote, a PO/PI is already active, QUOTE_CURRENCY_MIXED — the vendor quoted in more than one currency — or, on a box build, production has started (BOXBUILD_IN_PRODUCTION)',
       ),
       422: errorResponse(
         'PO_PI_BILLING_PROFILE_INCOMPLETE or PO_PI_SHIPPING_ADDRESS_INCOMPLETE — details.missing names each field',
@@ -130,7 +130,7 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not an owner of the organization'),
       404: errorResponse('No PO/PI awaiting a response'),
       409: errorResponse(
-        'Stale (not awaiting your response), or the accepted offer changed',
+        'Stale (not awaiting your response), the accepted offer changed, or, on a box build, production has started (BOXBUILD_IN_PRODUCTION)',
       ),
       default: errorResponse('Unexpected error'),
     },
