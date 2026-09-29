@@ -134,7 +134,7 @@ const RESOLVER_FACTORIES: {
         for (const l of lines) {
           const amount = round2(l.quantity * Number(l.quotedUnitPrice));
           subtotal += amount;
-          taxAmount += round2((amount * Number(l.igstPercent)) / 100);
+          taxAmount += round2((amount * l.taxRateBps) / 10_000);
         }
         subtotal = round2(subtotal);
         taxAmount = round2(taxAmount);

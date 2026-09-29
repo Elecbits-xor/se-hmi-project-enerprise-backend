@@ -11,7 +11,6 @@ import { MAX_CHECKOUT_LINES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { createCheckoutMoney } from '../payments/checkout.money.js';
 import { createCsCheckoutRepository } from './component-sourcing.checkout.repository.js';
-import { percentToBps } from './component-sourcing.pricing.js';
 
 /**
  * Component-sourcing checkout: turn the selected offers into frozen order_items, and
@@ -132,10 +131,17 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
       // display, so `unitAmount × quantity` can be a paisa or two off `lineTotal` by design.
       const taxable = money.toMinorUnits(offer.quotedUnitPrice, rate, quantity);
 
-      // IGST, at the rate frozen on the offer. Per LINE rather than per order: the rate is a
-      // property of the part's tariff heading, and one BOM legitimately mixes headings, so a
-      // single order-level rate could not state what is actually owed.
-      const taxRateBps = percentToBps(Number(offer.igstPercent));
+      // Output GST, at the rate frozen on the offer — NOT `igst_percent`, which is the import
+      // tax we pay at customs and reclaim as input tax credit. Billing that one would charge the
+      // customer for a cost we do not bear; it happened to produce the right number only while
+      // the two rates matched.
+      //
+      // Per LINE rather than per order: the rate is a property of the part's HSN heading, and one
+      // BOM legitimately mixes headings, so a single order-level rate could not state what is
+      // owed. The other three services apply one rate to the offer subtotal because each of them
+      // is a single supply; this is the same rule one level down, in the same field and the same
+      // unit, so an order line reads identically whichever service produced it.
+      const { taxRateBps } = offer;
       const taxAmount = Math.round((taxable * taxRateBps) / 10_000);
       const gross = taxable + taxAmount;
       const unitAmount = Math.round(gross / quantity);
@@ -180,7 +186,7 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
         metadata: {
           offerId,
           source: offer.source,
-          packaging: offer.packaging,
+          packaging: offer.supplierPackaging,
           // The original price and how it became a rupee figure: currency, amount, rate, the day
           // that rate belongs to and who published it. Same block on every service's lines.
           ...money.provenance(offer.quotedUnitPrice, rate, 'unit'),

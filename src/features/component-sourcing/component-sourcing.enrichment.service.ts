@@ -191,11 +191,15 @@ const toFreezeOffer = (
     quantity: orderQty, // real order qty: per-board qty × the project's board count
     adjustedQty: s?.adjustedQty, // qty actually priced at (bumped to MOQ if flagged)
     currency: r.currency,
-    unitPrice: s ? String(s.unitPrice) : undefined,
+    // The variation's tier price is what we PAY — a sourced cost, whatever it is named on the
+    // provider payload.
+    sourcedUnitCost: s ? String(s.unitPrice) : undefined,
     priceBreaks: s?.priceBreaks,
     stock: s?.stock,
     moq: s?.moq,
-    packaging: s?.packaging, // the chosen variation's packaging form
+    // The provider's own wording. The catalogue snapshot is resolved at freeze time, where the
+    // packaging catalogue is reachable — see `freezeQuote`.
+    supplierPackaging: s?.packaging,
     leadTimeDays: r.leadTimeDays,
     flags: s?.flags ?? [],
   };

@@ -19,6 +19,8 @@ import { components } from './components.js';
 import { enrichmentStatus, offerFlag, offerReason, offerSource } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
+import type { QuoteUomSnapshot } from './uom.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
 
 /**
  * The quoting flow, in tiers: a parsed BOM line -> the quote line that records the customer's
@@ -241,28 +243,47 @@ export const bomQuoteOffers = pgTable(
     quantity: integer('quantity').notNull(),
     adjustedQty: integer('adjusted_qty'),
     currency: text('currency'),
-    unitPrice: numeric('unit_price'), // per-unit at the applicable break for adjusted_qty
+    /*
+     * What the SELLER pays, per unit, at the applicable break for `adjusted_qty`.
+     *
+     * Named `sourced_unit_cost` to match the cost lines fabrication, assembly and box build
+     * already store (`FabCostLine.sourcedUnitCost`). It was `unit_price`, which said nothing
+     * about which side of the boundary it sat on — and the whole disclosure bug this table had
+     * was that a *cost* named like a *price* got published as one.
+     */
+    sourcedUnitCost: numeric('sourced_unit_cost'),
     priceBreaks: jsonb('price_breaks'), // the chosen variation's full tier table, frozen
 
     /*
-     * ── MCMA: what turns a SOURCED price into a QUOTED one ────────────────────────────
+     * ── MCMA: what turns a SOURCED cost into a QUOTED price ───────────────────────────
      *
-     * `unit_price` above is what Elecbits PAYS — the distributor's price at the applicable
-     * break. Every column below exists because, until now, that was also what the customer was
-     * shown and what checkout charged: no margin, no duty, no tax, and `source: 'digikey'`
-     * published beside it. The buy price, labelled with the supplier.
+     * `sourced_unit_cost` above is what the SELLER pays — the distributor's price at the
+     * applicable break for an API offer, or the vendor's own cost for one they entered. Every
+     * column below exists because, until now, that was also what the customer was shown and what
+     * checkout charged: no margin, no duty, no tax, and `source: 'digikey'` published beside it.
+     * The buy price, labelled with the supplier.
      *
      * Component sourcing takes the FULL model (note 62 §2): one line is one MPN, so it has an
      * HSN code, a country of origin and a single source currency, and every input below has a
      * well-defined value.
      *
-     *     unit_price
+     *     sourced_unit_cost
      *       + freight + insurance   → the assessable (CIF) value
      *       + BCD                   → basic_customs_duty_pct OF the assessable value
      *       + SWS                   → sws_percent, POINTS of the assessable value
      *       + inland
-     *       = landed_unit_price
+     *       = landed_unit_cost
      *       + margin (margin_bps)   = quoted_unit_price
+     *
+     * WHO FILLS THESE IN depends on who is quoting, and that is the point:
+     *
+     *   - a VENDOR entering their own price states their own uplifts, exactly as they do on a
+     *     fabrication, assembly or box build cost line. They are the seller; the margin is
+     *     theirs.
+     *   - an API offer (digikey / mouser) has no one to type them, so it takes the platform
+     *     defaults: duty and IGST from `hsn_import_rules` keyed on the part's classified code,
+     *     margin 15%, logistics zero. Those defaults exist FOR the automatic path — they are not
+     *     a substitute for a vendor's own figures.
      *
      * ONE CURRENCY throughout — the offer's own. A DigiKey line is USD and a vendor's is INR;
      * the uplifts are applied in whichever it is, so nothing here mixes monies. Converting is a
@@ -274,7 +295,7 @@ export const bomQuoteOffers = pgTable(
      * applies them deliberately.
      *
      * SIX decimal places on the money below, not the two or four the rest of the system uses.
-     * `unit_price` is an unconstrained numeric holding whatever the distributor published, and
+     * `sourced_unit_cost` is an unconstrained numeric holding whatever the distributor published,
      * DigiKey and Mouser quote high-volume passives at five: 0.00868, 0.10666. Rounding those to
      * 4dp moves a price that has already been quoted, and multiplied by a 40,000-board run the
      * difference is real money. 6dp holds every observed price with headroom; the rounding to
@@ -295,11 +316,12 @@ export const bomQuoteOffers = pgTable(
      * the whole tariff. It is USUALLY 10% of the duty, and treating it as exactly that would be
      * wrong on 49 of the 1,934 lines and undefined on the 3 that levy it against a zero BCD.
      *
-     * NOTE the divergence from fabrication, which takes its SWS as a rate ON THE DUTY. Fab has
-     * no classifier and no HSN link, so its rate is typed by a human where "10% of the duty" is
-     * the natural way to say it; here the number is read from the tariff and must mean what the
-     * tariff means. Deliberate, and recorded so the two are not "fixed" into agreement by
-     * someone who sees only one of them.
+     * COMPONENT SOURCING IS THE ONLY SERVICE THAT CARRIES THIS. Fabrication briefly had a
+     * surcharge field and no longer does: it collects anti-dumping duty instead, because a bare
+     * board attracts that and its BCD/SWS were left at zero on every real quote. The difference
+     * is the classifier — component sourcing resolves every part to an HSN code and reads both
+     * rates from `hsn_import_rules`, so they cost nothing to populate and are right per part,
+     * while fabrication has no classifier and every rate there is typed by a human.
      */
     swsPercent: numeric('sws_percent', { precision: 6, scale: 2 }).notNull().default('0'),
     // Inland freight and handling this side of the border, per unit.
@@ -308,25 +330,89 @@ export const bomQuoteOffers = pgTable(
     // Markup on the LANDED cost, in bps (1500 = 15%). Defaults to the platform's 15%.
     marginBps: integer('margin_bps').notNull().default(1500),
 
-    // IGST on the import, from the tariff line. Carried on the offer rather than derived at
-    // checkout so the rate that was QUOTED is the rate that is BILLED, even if the tariff moves.
+    /*
+     * TWO TAXES, and they are not the same one. Keeping them in separate columns is the whole
+     * point: they have different bases, different payers and different consequences.
+     *
+     *   igst_percent — IGST paid at CUSTOMS, on (assessable + duty). We pay it and reclaim it as
+     *                  input tax credit, so it is NOT a cost, NOT part of `landed_unit_cost`, and
+     *                  NEVER billed. Carried for duty planning and cash flow.
+     *
+     *   tax_rate_bps — output GST on the SALE, charged on `quoted_unit_price`. This is the one
+     *                  the customer pays and the only one that reaches an invoice. Named and
+     *                  denominated exactly as box build, assembly and fabrication name it,
+     *                  because it is the same tax — they apply it to an offer subtotal and this
+     *                  applies it per line, but a difference of LEVEL is visible from where the
+     *                  field sits and does not need the name to carry it.
+     *
+     * They usually carry the same number, which is exactly why one column used to do both jobs —
+     * and why the amount happened to come out right while the model was wrong. The moment they
+     * diverge (a concessional import rate under notification, a part whose domestic rate differs)
+     * a single column bills the wrong one with nothing to flag it.
+     *
+     * Both default from the part's tariff line and are frozen here rather than derived at
+     * checkout, so the rate that was QUOTED is the rate that is BILLED even if the tariff moves.
+     */
     igstPercent: numeric('igst_percent', { precision: 6, scale: 2 })
       .notNull()
       .default('0'),
+    taxRateBps: integer('tax_rate_bps').notNull().default(0),
 
     // Derived on write from everything above, never accepted from a client. Null only on an
     // offer that carries no price at all (a not-found or out-of-stock row).
-    landedUnitPrice: numeric('landed_unit_price', { precision: 14, scale: 6 }),
+    landedUnitCost: numeric('landed_unit_cost', { precision: 14, scale: 6 }),
     // What the customer is shown and charged. The ONLY unit figure that crosses the boundary.
     quotedUnitPrice: numeric('quoted_unit_price', { precision: 14, scale: 6 }),
+
+    /*
+     * ── What is being supplied, in the same vocabulary the other three services use ──────
+     *
+     * These exist so a component-sourcing line describes its supply the way a box build,
+     * assembly or fabrication line does — same catalogues, same snapshots, one editor.
+     *
+     * Snapshots rather than ids: a catalogue entry can be renamed or retired, and a quote has
+     * to keep reading as it was quoted. Same reasoning as `QuoteUomSnapshot` everywhere else.
+     */
+
+    /**
+     * The unit this line is priced in, frozen from the global catalogue.
+     *
+     * Usually the plain count unit — a BOM line is usually pieces. Not always, which is why it
+     * is a real field and not an assumption: a BOM carries wire, sleeving and solder, measured
+     * in metres or grams.
+     */
+    uom: jsonb('uom').$type<QuoteUomSnapshot>(),
+
+    /**
+     * The catalogue packaging the part is supplied in, frozen. NULL when nothing in the
+     * catalogue matches — see `supplierPackaging`.
+     */
+    packaging: jsonb('packaging').$type<QuotePackagingSnapshot>(),
+
+    /**
+     * What the PROVIDER called the packaging, verbatim — "Cut Tape (CT)", "Digi-Reel®",
+     * "Tape & Reel (TR)".
+     *
+     * Kept beside the snapshot rather than replaced by it, because they are different facts.
+     * The snapshot says which catalogue form this is; this says which orderable variation the
+     * price and MOQ were frozen against, in the supplier's own words. A distributor's variation
+     * names do not all exist in a catalogue — "Digi-Reel®" is a DigiKey reeling service, "Each"
+     * is not a packaging at all — so resolving is best-effort and the original never gets lost.
+     */
+    supplierPackaging: text('supplier_packaging'),
+
+    /** HSN (goods) or SAC (services) for THIS line. Defaults from the part's classified
+     *  `hsn_code`; a vendor may state their own, which matters while the classifier is
+     *  returning `default_error` for most parts. */
+    taxCode: text('tax_code'),
+
+    /** Free text about what is actually being supplied — what a vendor writes when quoting an
+     *  ALTERNATE part rather than the exact MPN. Defaults from the catalogue for an API offer. */
+    description: text('description'),
 
     // Frozen availability of the chosen variation, so the comparison reproduces later.
     stock: integer('stock'),
     moq: integer('moq'),
-    // Which packaging variation this offer is for (Cut Tape / Tape & Reel / Tray…) —
-    // identifies the chosen variation among a part's several, so the frozen price/MOQ
-    // is traceable to a specific orderable form.
-    packaging: text('packaging'),
     leadTimeDays: integer('lead_time_days'),
 
     // Per-provider outcome. NULL = priced (a real offer with a unit_price). Otherwise
@@ -345,8 +431,11 @@ export const bomQuoteOffers = pgTable(
   },
   (t) => [
     index('idx_bom_quote_offers_line').on(t.quoteLineId),
-    // Cheapest-first within a line (the auto-select / comparison query).
-    index('idx_bom_quote_offers_line_price').on(t.quoteLineId, t.unitPrice),
+    // Cheapest-first within a line. Note the auto-forward no longer uses it: `pickBestOffer`
+    // ranks in memory over the rows the freeze just wrote, and it ranks on the QUOTED price
+    // now, not the cost indexed here. Kept for ad-hoc cost analysis, which is the only thing
+    // that still sorts a line's offers by what we pay.
+    index('idx_bom_quote_offers_line_price').on(t.quoteLineId, t.sourcedUnitCost),
     index('idx_bom_quote_offers_component').on(t.componentId),
     index('idx_bom_quote_offers_org').on(t.orgId),
     // The comparison grid reads a line's offers grouped by the org that quoted them.
