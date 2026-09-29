@@ -402,32 +402,67 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
     };
   },
 
-  /** Overwrite one offer's pricing. Scoped by org so a wrong-tenant id updates nothing. */
+  /**
+   * Overwrite one offer's pricing. Scoped by org so a wrong-tenant id updates nothing.
+   *
+   * Re-derives the MCMA block, for the same reason the bulk upsert does: `unit_price` is the
+   * SOURCED cost and `quoted_unit_price` is what the customer sees and what checkout bills.
+   * Writing one without the other leaves a revision that shows and charges the PREVIOUS quote —
+   * and the stale figure is the one that crosses the boundary, so it is the one that must move.
+   * If the vendor cut their price, we would keep billing the old higher one; if they raised it,
+   * the margin silently absorbs the difference and can go negative.
+   *
+   * In a transaction so the rates are read against the `component_id` this row actually holds,
+   * rather than one it might be re-pointed to in between (component-sourcing.uplifts.ts).
+   */
   updateOffer: async (
     offerId: string,
     vendorOrgId: string,
     values: UpsertOfferInput & { orderQuantity: number },
-  ): Promise<void> => {
-    await db.orm
-      .update(bomQuoteOffers)
-      .set({
-        currency: values.currency,
-        unitPrice: String(values.unitPrice),
-        quantity: values.orderQuantity,
-        adjustedQty: values.moq ? Math.max(values.orderQuantity, values.moq) : null,
-        leadTimeDays: values.leadTimeDays ?? null,
-        moq: values.moq ?? null,
-        stock: values.stock ?? null,
-        packaging: values.packaging ?? null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(bomQuoteOffers.id, offerId),
-          eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
-        ),
+  ): Promise<void> =>
+    db.transaction(async (tx) => {
+      // The part this offer is against. Read here rather than passed in: the caller identifies
+      // the offer, and which component it carries is this row's own fact.
+      const [row] = await tx.orm
+        .select({ componentId: bomQuoteOffers.componentId })
+        .from(bomQuoteOffers)
+        .where(
+          and(
+            eq(bomQuoteOffers.id, offerId),
+            eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          ),
+        )
+        .limit(1);
+      // No row for this (offer, vendor) pair — the update below would match nothing either, so
+      // there is nothing to price and nothing to write.
+      if (!row) return;
+
+      const tariffs = await findTariffDefaults(
+        tx,
+        row.componentId ? [row.componentId] : [],
       );
-  },
+
+      await tx.orm
+        .update(bomQuoteOffers)
+        .set({
+          currency: values.currency,
+          unitPrice: String(values.unitPrice),
+          ...mcmaFor(String(values.unitPrice), row.componentId, tariffs),
+          quantity: values.orderQuantity,
+          adjustedQty: values.moq ? Math.max(values.orderQuantity, values.moq) : null,
+          leadTimeDays: values.leadTimeDays ?? null,
+          moq: values.moq ?? null,
+          stock: values.stock ?? null,
+          packaging: values.packaging ?? null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(bomQuoteOffers.id, offerId),
+            eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          ),
+        );
+    }),
 
   /**
    * Apply N forwarding decisions in one transaction, then recompute the org's recipient status
