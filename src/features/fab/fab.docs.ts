@@ -147,8 +147,9 @@ export const registerFabDocs = (registry: OpenAPIRegistry): void => {
       '`costBreakdown` is an ARRAY of priced lines, the same shape assembly and box build use. ' +
       'For each line the server resolves `uomId` / `packagingId` against the global catalogues ' +
       'and freezes the snapshots, then runs the MCMA chain per unit: ' +
-      'sourcedUnitCost + freight + insurance = the assessable value, + BCD (a rate ON that ' +
-      'value), + SWS (a rate ON THE DUTY, not on the board), + inland = `landedUnitCost`, then ' +
+      'sourcedUnitCost + freight + insurance = the assessable (CIF) value, + antiDumpingDuty ' +
+      '(a rate ON that value), + inland (the domestic leg, added AFTER the duty because it is ' +
+      'not dutiable) = `landedUnitCost`, then ' +
       '× (1 + marginBps/10000) = `quotedUnitPrice`, rounded half-up ONCE at the end. ' +
       'The offer subtotal is Σ quantity × quotedUnitPrice, and `taxRateBps` is applied to that ' +
       'subtotal once — a fabrication job is invoiced as a single supply, so the tax is not per ' +

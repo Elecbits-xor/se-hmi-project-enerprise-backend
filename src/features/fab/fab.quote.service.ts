@@ -39,6 +39,15 @@ import { fabQuoteProviders } from './providers/index.js';
  *  legacy rows were mapped onto, so the four trees stay comparable. */
 const BOARDS_UOM_CODE = 'uom-numbers';
 
+/**
+ * Anti-dumping duty on a JLCPCB-sourced bare board, as a percentage of the assessable value.
+ *
+ * Applied to API-fetched lines only. A vendor quoting the same project by hand is quoting their
+ * own supply route and states their own rate — the schema defaults that to 0, so nobody is
+ * charged a duty they did not enter.
+ */
+const JLCPCB_ANTI_DUMPING_DUTY_PCT = 30;
+
 export const createFabQuoteService = (deps: {
   repo: FabQuoteRepository;
   log: Logger;
@@ -246,8 +255,11 @@ export const createFabQuoteService = (deps: {
             sourcedUnitCost: perUnit(result.priceWithoutFreight),
             freight: perUnit(result.freight),
             insurance: '0',
-            basicCustomsDutyPct: 0,
-            socialWelfareSurchargePct: 0,
+            // A board imported from JLCPCB attracts anti-dumping duty at 30% of the assessable
+            // value. Stated here rather than defaulted in the schema because it is a fact about
+            // THIS supply route, not about fabrication generally: a vendor pricing by hand is
+            // quoting their own supply chain and states their own rate.
+            antiDumpingDuty: JLCPCB_ANTI_DUMPING_DUTY_PCT,
             inland: '0',
             marginBps: 0,
             taxCode: null,
