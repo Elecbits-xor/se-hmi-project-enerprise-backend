@@ -59,6 +59,9 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'bom-file:update': ['PATCH /api/v1/customer/orgs/:orgId/bom-files/:id'],
     'bom-file:view': ['GET /api/v1/customer/orgs/:orgId/bom-files/:id'],
+    'boxbuild-production:view': [
+      'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/dashboard',
+    ],
     'boxbuild-project:create': ['POST /api/v1/customer/orgs/:orgId/boxbuild/projects'],
     'boxbuild-project:vendor-specs': [
       'PATCH /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/boards/:boardIndex/sections/:section/vendor-specs',
@@ -406,6 +409,19 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'billing-profile:view': [
       'GET /api/v1/vendor/orgs/:orgId/billing-profiles',
       'GET /api/v1/vendor/orgs/:orgId/billing-profiles/:id',
+    ],
+    'boxbuild-production:update': [
+      'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/media/:mediaId',
+      'PATCH /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production',
+      'PATCH /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/rework/:ticketId',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/media',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/stages/:stage/complete',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/stages/:stage/start',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/units',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/units/:unitId/runs',
+    ],
+    'boxbuild-production:view': [
+      'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production',
     ],
     'boxbuild-project:view': [
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/files/:documentId',

@@ -7,6 +7,7 @@ import {
 } from './po-pi.completeness.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
 import type { BillingRepository } from '../billing/billing.repository.js';
+import type { BoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
@@ -42,8 +43,19 @@ export const createPoPiService = (deps: {
   >;
   orgTerms: Pick<OrgTermsRepository, 'findById'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
+  /** A box build whose production has started is frozen for the customer, PO/PI included. */
+  boxbuildPhases: Pick<BoxBuildPhaseReader, 'assertNotInProduction'>;
 }) => {
-  const { repo, projects, acceptedOffer, billing, rfq, orgTerms } = deps;
+  const { repo, projects, acceptedOffer, billing, rfq, orgTerms, boxbuildPhases } = deps;
+
+  /** The box build production lock on a customer write. Other kinds have no such lock. */
+  const assertCustomerMayChange = async (
+    orgId: string,
+    projectId: string,
+    kind: ProjectType,
+  ): Promise<void> => {
+    if (kind === 'boxbuild') await boxbuildPhases.assertNotInProduction(orgId, projectId);
+  };
 
   /** Resolve a customer's project + kind, restricted to the kinds the PO/PI flow supports — which
    *  is exactly the kinds with a (non-null) accepted-offer resolver. 404 if not the caller's; 400
@@ -125,6 +137,7 @@ export const createPoPiService = (deps: {
     input: IssuePoInput,
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
+    await assertCustomerMayChange(ctx.orgId, projectId, kind);
     const { vendorOrgId } = input;
 
     // The buyer's billing identity + shipping — validated to belong to the customer and FROZEN onto
@@ -248,6 +261,7 @@ export const createPoPiService = (deps: {
     input: PiResponseInput,
   ): Promise<PoPiAgreement> => {
     const kind = await resolveCustomerProject(ctx.orgId, projectId);
+    await assertCustomerMayChange(ctx.orgId, projectId, kind);
     const active = await repo.findActiveByProjectVendor(projectId, input.vendorOrgId);
     if (!active) throw createError(404, 'No PO/PI from this vendor awaiting a response');
 

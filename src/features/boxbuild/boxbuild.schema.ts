@@ -1,4 +1,5 @@
 import {
+  BOX_BUILD_DASHBOARD_PHASES,
   BOX_BUILD_HANDLED_BY,
   BOX_BUILD_INDUSTRIES,
   BOX_BUILD_PAYMENT_TERMS,
@@ -122,6 +123,12 @@ export const boxbuildProjectSchema = z
     email: z.string().nullable(),
     ndaRequired: z.boolean(),
     phase: z.enum(BOX_BUILD_PHASES),
+    // The phase the dashboard header shows, derived from quotes, production and hold. `phase`
+    // is only what is stored, and stops at IN_PRODUCTION / COMPLETED.
+    dashboardPhase: z.enum(BOX_BUILD_DASHBOARD_PHASES),
+    // True once production has started. Every customer edit is then refused with 409
+    // BOXBUILD_IN_PRODUCTION; paying stays open.
+    isProductionLocked: z.boolean(),
     requirementsSubmittedAt: z.string().datetime().nullable(),
     firmwareBoardIndexes: z.array(z.number().int()),
     /**

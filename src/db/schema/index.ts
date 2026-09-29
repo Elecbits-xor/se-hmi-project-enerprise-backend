@@ -7,6 +7,7 @@ export * from './assembly-quotes.js';
 export * from './bom.js';
 export * from './boxbuild.js';
 export * from './boxbuild-quotes.js';
+export * from './boxbuild-production.js';
 export * from './catalogue-request.js';
 export * from './chat.js';
 export * from './components.js';

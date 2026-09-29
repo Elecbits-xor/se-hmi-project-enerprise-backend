@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
+import { isBoxBuildRequirementsSubmitted } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toBoxBuildProjectFile } from './boxbuild.files.dto.js';
 import type { BoxBuildFilesRepository } from './boxbuild.files.repository.js';
@@ -47,7 +48,7 @@ export const createBoxBuildFilesService = (deps: {
     const project = await projects.findProject(customerOrgId, ctx.projectId);
     if (!project) throw createError(404, 'Box build project not found');
 
-    if (project.phase !== 'REQUIREMENTS_SUBMITTED') {
+    if (!isBoxBuildRequirementsSubmitted(project.phase)) {
       throw createError(
         409,
         'The customer has not submitted the requirements for this project yet',

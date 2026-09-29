@@ -198,6 +198,36 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 100 * 1024 * 1024,
     keyPrefix: 'boxbuild-attachments',
   },
+  /**
+   * Photos, videos and documents a VENDOR attaches to a box build production stage or rework
+   * ticket. Store-only: the upload records the `documents` row and the production media route
+   * then puts it on the project, so there is no handler for this type.
+   */
+  'boxbuild-production-media': {
+    extensions: [
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.webp',
+      '.mp4',
+      '.mov',
+      '.webm',
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.xlsx',
+      '.xls',
+      '.csv',
+      '.txt',
+    ],
+    // Open for the reason `boxbuild-attachment` is: phones label video inconsistently
+    // (`video/quicktime`, `application/octet-stream`), so the extensions narrow the type.
+    mimeTypes: [],
+    // Shop-floor video wants more, but the upload middleware buffers in memory and caps every
+    // file at this size; raising one type past the global cap would only move the 413.
+    maxBytes: 100 * 1024 * 1024,
+    keyPrefix: 'boxbuild-production-media',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;

@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
+import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.production.repository.js';
+import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
 import { createOrgTermsRepository } from '../org-terms/index.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
@@ -27,6 +29,7 @@ const service = (req: Request) =>
     billing: createBillingRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     orgTerms: createOrgTermsRepository(req.db),
+    boxbuildPhases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
   });
 
 /** The project id from the path, validated. */

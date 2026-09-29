@@ -288,7 +288,8 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
         'Box build project not found for this organization, or no such quote on it (BOXBUILD_SELECTION_NOT_FOUND)',
       ),
       409: errorResponse(
-        'A PO/PI is in progress for this project; the accepted quote is locked (PO_PI_ACTIVE)',
+        'A PO/PI is in progress for this project; the accepted quote is locked (PO_PI_ACTIVE). Or ' +
+          'production has started (BOXBUILD_IN_PRODUCTION)',
       ),
       default: errorResponse('Unexpected error'),
     },

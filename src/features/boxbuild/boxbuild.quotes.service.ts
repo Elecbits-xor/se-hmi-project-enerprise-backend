@@ -3,10 +3,12 @@ import type { Logger } from 'pino';
 import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
 import {
   BOX_BUILD_LINE_KINDS,
+  isBoxBuildRequirementsSubmitted,
   type BoxBuildLineKind,
   type RoleName,
 } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
+import type { BoxBuildPhaseReader } from './boxbuild.production.service.js';
 import {
   missingLineKinds,
   toBoxBuildCustomerQuote,
@@ -78,9 +80,11 @@ export const createBoxBuildQuotesService = (deps: {
    *  approval on. Quoting a spec is only allowed once the vendor has signed off on all of it. */
   reviews: Pick<BoxBuildReviewsRepository, 'listUnapprovedSections'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
+  /** Once production has started the customer can no longer move the accept. */
+  phases: Pick<BoxBuildPhaseReader, 'assertNotInProduction'>;
   log: Logger;
 }) => {
-  const { repo, reviews, rfq, log } = deps;
+  const { repo, reviews, rfq, phases, log } = deps;
 
   /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
    *  a project of any other kind is a 404 here, since the share alone does not make it one. */
@@ -266,7 +270,7 @@ export const createBoxBuildQuotesService = (deps: {
   ): Promise<BoxBuildQuoteOffer> => {
     const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
 
-    if (project.phase !== 'REQUIREMENTS_SUBMITTED') {
+    if (!isBoxBuildRequirementsSubmitted(project.phase)) {
       throw createError(
         409,
         'The customer has not submitted the requirements for this project yet',
@@ -562,6 +566,7 @@ export const createBoxBuildQuotesService = (deps: {
     input: SetBoxBuildAcceptedQuoteInput,
   ): Promise<BoxBuildCustomerQuoteList> => {
     const project = await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);
+    await phases.assertNotInProduction(ctx.customerOrgId, project.id);
 
     const result = await repo.setAcceptedSelection(
       {

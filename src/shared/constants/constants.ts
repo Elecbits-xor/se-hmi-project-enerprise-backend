@@ -238,12 +238,113 @@ export type BoxBuildIndustry = (typeof BOX_BUILD_INDUSTRIES)[number];
 export const MAX_BOX_BUILD_BOARDS = 4;
 
 /**
- * Where a box build project sits in its lifecycle. Only the two states the requirement
- * gathering form needs today: everything after the quote is generated is out of scope,
- * and lives past the point this column stops being written.
+ * Where a box build project sits in its lifecycle, as STORED. The quote states in between
+ * are not written here: they are facts of other tables (an offer, a forward, an accept),
+ * so the header's `dashboardPhase` derives them rather than this column copying them.
+ * Production is written, because nothing else records the moment it began or ended.
  */
-export const BOX_BUILD_PHASES = ['PROJECT_CREATED', 'REQUIREMENTS_SUBMITTED'] as const;
+export const BOX_BUILD_PHASES = [
+  'PROJECT_CREATED',
+  'REQUIREMENTS_SUBMITTED',
+  'IN_PRODUCTION',
+  'COMPLETED',
+] as const;
 export type BoxBuildPhase = (typeof BOX_BUILD_PHASES)[number];
+
+/**
+ * Whether the requirements have been submitted. Every phase past creation implies it, so
+ * this is the check the requirement gates use — comparing against `REQUIREMENTS_SUBMITTED`
+ * alone would reopen a project's frozen sections the moment production began.
+ */
+export const isBoxBuildRequirementsSubmitted = (phase: string): boolean =>
+  phase !== 'PROJECT_CREATED';
+
+/**
+ * What the dashboard header shows. A superset of the stored phases: the quote states and
+ * the hold are derived server-side from the tables that own them (see
+ * `boxbuild.production.flow.ts`), in the precedence the API contract fixes.
+ */
+export const BOX_BUILD_DASHBOARD_PHASES = [
+  'PROJECT_CREATED',
+  'REQUIREMENTS_SUBMITTED',
+  'QUOTE_GENERATION',
+  'QUOTE_SENT',
+  'QUOTE_APPROVED',
+  'IN_PRODUCTION',
+  'COMPLETED',
+  'ON_HOLD',
+] as const;
+export type BoxBuildDashboardPhase = (typeof BOX_BUILD_DASHBOARD_PHASES)[number];
+
+// --- Box build production ----------------------------------------------------
+// Text + Zod rather than pgEnums, for the reason the section statuses are: the shop floor
+// vocabulary is new and still settling, and a new value must not cost a migration.
+
+// Stages done once for the whole batch: the vendor starts and completes them by hand.
+export const BOX_BUILD_BATCH_STAGES = [
+  'componentProcurement',
+  'pcbFabrication',
+  'pcbAssembly',
+  'firmware',
+  'enclosure',
+] as const;
+export type BoxBuildBatchStage = (typeof BOX_BUILD_BATCH_STAGES)[number];
+
+// Stages every serialised unit passes through, IN ORDER — a PASS moves a unit one step on.
+export const BOX_BUILD_UNIT_STAGES = [
+  'productAssembly',
+  'testingAndValidation',
+  'packagingAndLogistics',
+] as const;
+export type BoxBuildUnitStage = (typeof BOX_BUILD_UNIT_STAGES)[number];
+
+export const BOX_BUILD_STATION_STATUSES = [
+  'NOT_STARTED',
+  'IN_PROGRESS',
+  'BLOCKED',
+  'COMPLETED',
+] as const;
+export type BoxBuildStationStatus = (typeof BOX_BUILD_STATION_STATUSES)[number];
+
+export const BOX_BUILD_UNIT_STATUSES = [
+  'IN_PROGRESS',
+  'IN_REWORK',
+  'COMPLETED',
+  'SCRAPPED',
+] as const;
+export type BoxBuildUnitStatus = (typeof BOX_BUILD_UNIT_STATUSES)[number];
+
+export const BOX_BUILD_VERDICTS = ['PASS', 'FAIL'] as const;
+export type BoxBuildVerdict = (typeof BOX_BUILD_VERDICTS)[number];
+
+export const BOX_BUILD_REWORK_STATUSES = [
+  'PENDING',
+  'IN_REWORK',
+  'RESOLVED',
+  'SCRAPPED',
+] as const;
+export type BoxBuildReworkStatus = (typeof BOX_BUILD_REWORK_STATUSES)[number];
+
+// Listed worst first: the rework list sorts by this order.
+export const BOX_BUILD_REWORK_SEVERITIES = ['CRITICAL', 'MAJOR', 'MINOR'] as const;
+export type BoxBuildReworkSeverity = (typeof BOX_BUILD_REWORK_SEVERITIES)[number];
+
+export const BOX_BUILD_REWORK_STAGES = ['IN_PRODUCTION', 'POST_PRODUCTION'] as const;
+export type BoxBuildReworkStage = (typeof BOX_BUILD_REWORK_STAGES)[number];
+
+export const BOX_BUILD_PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
+export type BoxBuildPriority = (typeof BOX_BUILD_PRIORITIES)[number];
+
+export const BOX_BUILD_MEDIA_KINDS = ['photo', 'video', 'document'] as const;
+export type BoxBuildMediaKind = (typeof BOX_BUILD_MEDIA_KINDS)[number];
+
+export const BOX_BUILD_MILESTONE_STATUSES = [
+  'PENDING',
+  'DUE',
+  'PAID',
+  'CANCELLED',
+] as const;
+export type BoxBuildMilestoneStatus = (typeof BOX_BUILD_MILESTONE_STATUSES)[number];
 
 /**
  * Review state of ONE saved requirement section. The customer owns the first two; the

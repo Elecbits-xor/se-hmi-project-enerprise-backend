@@ -7,6 +7,8 @@ import {
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
+import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
+import { createBoxBuildPhaseReader } from './boxbuild.production.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
 import type {
@@ -26,6 +28,7 @@ const service = (req: Request) =>
     repo: createBoxBuildQuotesRepository(req.db),
     reviews: createBoxBuildReviewsRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
     log: req.log,
   });
 

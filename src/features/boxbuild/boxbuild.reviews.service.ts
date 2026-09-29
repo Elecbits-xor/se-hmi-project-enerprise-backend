@@ -1,6 +1,7 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import {
+  isBoxBuildRequirementsSubmitted,
   MAX_BOX_BUILD_CHANGE_REQUESTS_PER_SECTION,
   type BoxBuildSectionReviewStatus,
 } from '../../shared/constants/constants.js';
@@ -108,7 +109,7 @@ export const createBoxBuildReviewsService = (deps: {
    * Reading stays allowed — a read-only preview of an unfinished form is harmless.
    */
   const assertReviewable = (project: BoxBuildProjectRow): void => {
-    if (project.phase !== 'REQUIREMENTS_SUBMITTED') {
+    if (!isBoxBuildRequirementsSubmitted(project.phase)) {
       throw createError(
         409,
         'The customer has not submitted these requirements yet, so they cannot be reviewed',

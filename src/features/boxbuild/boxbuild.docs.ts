@@ -271,7 +271,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       404: errorResponse('Unknown section, or project not found'),
       409: errorResponse(
         'Requirements are submitted, so the original spec is frozen (BOXBUILD_SECTION_FROZEN); ' +
-          "save the vendor's copy at the vendor-specs path instead",
+          "save the vendor's copy at the vendor-specs path instead. Or production has started (BOXBUILD_IN_PRODUCTION)",
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -311,7 +311,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       409: errorResponse(
         'Board not selected for firmware, or requirements are submitted so the original ' +
           'spec is frozen (BOXBUILD_SECTION_FROZEN); save the vendor’s copy at the ' +
-          'vendor-specs path instead',
+          'vendor-specs path instead. Or production has started (BOXBUILD_IN_PRODUCTION)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -348,7 +348,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       409: errorResponse(
         'Requirements not submitted yet (BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), a quote is ' +
           'accepted (BOXBUILD_QUOTE_ACCEPTED_LOCKED), a PO/PI is in progress (PO_PI_ACTIVE), or ' +
-          'the vendor has a forwarded quote and the caller is not an owner (BOXBUILD_FORWARD_LOCKED)',
+          'the vendor has a forwarded quote and the caller is not an owner (BOXBUILD_FORWARD_LOCKED), ' +
+          'or production has started (BOXBUILD_IN_PRODUCTION)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -388,7 +389,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
         'Board not selected for firmware, requirements not submitted yet ' +
           '(BOXBUILD_REQUIREMENTS_NOT_SUBMITTED), a quote is accepted ' +
           '(BOXBUILD_QUOTE_ACCEPTED_LOCKED), a PO/PI is in progress (PO_PI_ACTIVE), or the vendor ' +
-          'has a forwarded quote and the caller is not an owner (BOXBUILD_FORWARD_LOCKED)',
+          'has a forwarded quote and the caller is not an owner (BOXBUILD_FORWARD_LOCKED), or ' +
+          'production has started (BOXBUILD_IN_PRODUCTION)',
       ),
       default: errorResponse('Unexpected error'),
     },
@@ -449,7 +451,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Box Build project not found'),
-      409: errorResponse('Requirements have already been submitted'),
+      409: errorResponse(
+        'Requirements have already been submitted, or production has started (BOXBUILD_IN_PRODUCTION)',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -484,7 +488,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Box Build project not found'),
-      409: errorResponse('Requirements have already been submitted'),
+      409: errorResponse(
+        'Requirements have already been submitted, or production has started (BOXBUILD_IN_PRODUCTION)',
+      ),
       default: errorResponse('Unexpected error'),
     },
   });

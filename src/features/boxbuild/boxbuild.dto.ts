@@ -1,3 +1,4 @@
+import type { BoxBuildDashboardPhase } from '../../shared/constants/constants.js';
 import type { BomSet } from './boxbuild-sections/index.js';
 import type {
   BoxBuildEffectiveSectionRow,
@@ -24,7 +25,13 @@ import type {
  * the boundary rather than by a pg enum, so a new one costs no migration.
  */
 
-export const toBoxBuildProject = (row: BoxBuildProjectRow): BoxBuildProject => ({
+/** `dashboardPhase` and `isProductionLocked` are derived by the caller from facts the row
+ *  alone does not hold. */
+export const toBoxBuildProject = (
+  row: BoxBuildProjectRow,
+  dashboardPhase: BoxBuildDashboardPhase,
+  isProductionLocked: boolean,
+): BoxBuildProject => ({
   id: row.id,
   orgId: row.orgId,
   createdByMembershipId: row.createdByMembershipId,
@@ -45,6 +52,8 @@ export const toBoxBuildProject = (row: BoxBuildProjectRow): BoxBuildProject => (
   // the string 'false', which asserting would pass straight through as truthy.
   ndaRequired: row.ndaRequired === true,
   phase: row.phase as BoxBuildProject['phase'],
+  dashboardPhase,
+  isProductionLocked,
   requirementsSubmittedAt: row.requirementsSubmittedAt?.toISOString() ?? null,
   firmwareBoardIndexes: row.firmwareBoardIndexes,
   bomSets: row.bomSets as BomSet[],

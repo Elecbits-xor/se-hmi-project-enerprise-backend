@@ -3,6 +3,8 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
+import { createBoxBuildPhaseReader } from './boxbuild.production.service.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import type {
   CreateBoxBuildProjectInput,
@@ -19,6 +21,7 @@ const service = (req: Request) =>
   createBoxBuildService({
     repo: createBoxBuildRepository(req.db),
     poPi: createPoPiRepository(req.db),
+    phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
   });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */

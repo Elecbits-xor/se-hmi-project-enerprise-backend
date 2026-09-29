@@ -2087,6 +2087,30 @@
       "action": "update",
       "portalType": "vendor",
       "description": "Edit org terms."
+    },
+    {
+      "id": "perm_customer_boxbuild_production_view",
+      "key": "boxbuild-production:view",
+      "resource": "boxbuild-production",
+      "action": "view",
+      "portalType": "customer",
+      "description": "Follow a box-build project through production."
+    },
+    {
+      "id": "perm_vendor_boxbuild_production_view",
+      "key": "boxbuild-production:view",
+      "resource": "boxbuild-production",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "Open the production tracker on a box-build project."
+    },
+    {
+      "id": "perm_vendor_boxbuild_production_update",
+      "key": "boxbuild-production:update",
+      "resource": "boxbuild-production",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Record production on a box-build project: stages, units, rework and media."
     }
   ],
   "permissionGroups": [
@@ -3001,6 +3025,22 @@
       "portalType": "vendor",
       "orgId": null,
       "description": "View, create and edit org terms."
+    },
+    {
+      "id": "grp_customer_boxbuild_production",
+      "key": "customer-boxbuild-production",
+      "name": "Box Build Production",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Follow a box-build project through production."
+    },
+    {
+      "id": "grp_vendor_boxbuild_production",
+      "key": "vendor-boxbuild-production",
+      "name": "Box Build Production",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Run production on a box-build project."
     }
   ],
   "permissionGroupChildren": [
@@ -3279,6 +3319,14 @@
     {
       "parentGroupId": "grp_vendor_inventory",
       "childGroupId": "grp_vendor_stock"
+    },
+    {
+      "parentGroupId": "grp_customer_box_build",
+      "childGroupId": "grp_customer_boxbuild_production"
+    },
+    {
+      "parentGroupId": "grp_vendor_box_build",
+      "childGroupId": "grp_vendor_boxbuild_production"
     }
   ],
   "permissionGroupPermissions": [
@@ -5201,6 +5249,30 @@
     {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_org_term_update"
+    },
+    {
+      "groupId": "grp_customer_boxbuild_production",
+      "permissionId": "perm_customer_boxbuild_production_view"
+    },
+    {
+      "groupId": "grp_vendor_boxbuild_production",
+      "permissionId": "perm_vendor_boxbuild_production_view"
+    },
+    {
+      "groupId": "grp_vendor_boxbuild_production",
+      "permissionId": "perm_vendor_boxbuild_production_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_boxbuild_production_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_boxbuild_production_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_boxbuild_production_update"
     }
   ],
   "permissionDependencies": [
@@ -5843,6 +5915,18 @@
     {
       "permissionId": "perm_vendor_org_term_update",
       "dependsOnPermissionId": "perm_vendor_org_term_view"
+    },
+    {
+      "permissionId": "perm_customer_boxbuild_production_view",
+      "dependsOnPermissionId": "perm_customer_boxbuild_project_view"
+    },
+    {
+      "permissionId": "perm_vendor_boxbuild_production_view",
+      "dependsOnPermissionId": "perm_vendor_boxbuild_project_view"
+    },
+    {
+      "permissionId": "perm_vendor_boxbuild_production_update",
+      "dependsOnPermissionId": "perm_vendor_boxbuild_production_view"
     }
   ]
 }

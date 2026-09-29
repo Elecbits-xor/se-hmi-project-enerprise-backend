@@ -4,6 +4,16 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildFilesController } from './boxbuild.files.controller.js';
+import { boxbuildProductionController } from './boxbuild.production.controller.js';
+import {
+  attachMediaSchema,
+  recordRunSchema,
+  registerUnitsSchema,
+  stageNoteSchema,
+  stageStatusSchema,
+  updateProductionSchema,
+  updateReworkSchema,
+} from './boxbuild.production.schema.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import {
   createBoxBuildQuoteOfferSchema,
@@ -40,6 +50,20 @@ import {
  *   POST   /projects/:projectId/sections/:sectionId/reset                 back to under review
  *   PATCH  /projects/:projectId/sections/:sectionId/change-requests/:requestId
  *   DELETE /projects/:projectId/sections/:sectionId/change-requests/:requestId
+ *
+ * And PRODUCTION, once this vendor is the committed one � reading is open to it from the PO's
+ * acceptance, writing only once the order is paid (the service enforces both):
+ *
+ *   GET    /projects/:projectId/production                          VendorProduction
+ *   PATCH  /projects/:projectId/production                          header: priority, dates, hold
+ *   POST   /projects/:projectId/production/stages/:stage/start      a batch stage
+ *   POST   /projects/:projectId/production/stages/:stage/complete
+ *   PUT    /projects/:projectId/production/stages/:stage/status     any status, any order
+ *   POST   /projects/:projectId/production/units                    register serials
+ *   POST   /projects/:projectId/production/units/:unitId/runs       PASS / FAIL (FAIL opens rework)
+ *   PATCH  /projects/:projectId/production/rework/:ticketId
+ *   POST   /projects/:projectId/production/media                    attach an uploaded file
+ *   DELETE /projects/:projectId/production/media/:mediaId
  *
  * Sections are addressed by `:sectionId` here, not by `(section, boardIndex)` as on the
  * customer's own form: the reviewer is acting on rows it just listed, and using the id keeps one
@@ -163,4 +187,72 @@ vendorBoxbuildRoutes.delete(
   '/projects/:projectId/sections/:sectionId/change-requests/:requestId',
   checkPermission(PERMISSIONS.BOXBUILD_REVIEW.REQUEST_CHANGES),
   boxbuildReviewsController.deleteChangeRequestAsVendor,
+);
+
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/production',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  boxbuildProductionController.getVendorProduction,
+);
+
+vendorBoxbuildRoutes.patch(
+  '/projects/:projectId/production',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(updateProductionSchema),
+  boxbuildProductionController.updateProduction,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/production/stages/:stage/start',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(stageNoteSchema),
+  boxbuildProductionController.startStage,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/production/stages/:stage/complete',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(stageNoteSchema),
+  boxbuildProductionController.completeStage,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/production/stages/:stage/status',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(stageStatusSchema),
+  boxbuildProductionController.setStageStatus,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/production/units',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(registerUnitsSchema),
+  boxbuildProductionController.registerUnits,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/production/units/:unitId/runs',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(recordRunSchema),
+  boxbuildProductionController.recordRun,
+);
+
+vendorBoxbuildRoutes.patch(
+  '/projects/:projectId/production/rework/:ticketId',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(updateReworkSchema),
+  boxbuildProductionController.updateRework,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/production/media',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  validateBody(attachMediaSchema),
+  boxbuildProductionController.attachMedia,
+);
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/production/media/:mediaId',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  boxbuildProductionController.deleteMedia,
 );
