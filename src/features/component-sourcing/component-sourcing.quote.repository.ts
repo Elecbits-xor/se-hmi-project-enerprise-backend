@@ -10,12 +10,20 @@ import {
   organizations,
 } from '../../db/schema/index.js';
 import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
+import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 import {
   markRecipientSubmittedIfPending,
   setRecipientStatusTx,
 } from '../rfq/rfq.repository.js';
 import { pickBestOffer } from './component-sourcing.best-offer.js';
-import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
+import {
+  findCountUom,
+  findPartSupplyDefaults,
+  findTariffDefaults,
+  mcmaFor,
+} from './component-sourcing.uplifts.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
 
 /**
  * Quote write-side data access for a BOM line's quote (`bom_quote_lines` +
@@ -166,11 +174,15 @@ export const createQuoteRepository = (db: DbClient) => ({
       /** What the CUSTOMER pays per unit. Named for the side of the boundary it is on: this
        *  feeds the PO and the PI, both of which the customer signs. */
       quotedUnitPrice: string;
-      /** IGST on this line, frozen from the part's tariff heading when the offer was priced.
-       *  Per line because one BOM legitimately mixes headings. */
-      igstPercent: string;
+      /** Output GST on this line in BPS, frozen from the part's HSN heading when the offer
+       *  was priced. Per line because one BOM legitimately mixes headings. */
+      taxRateBps: number;
       quantity: number;
-      packaging: string | null;
+      packaging: QuotePackagingSnapshot | null;
+      supplierPackaging: string | null;
+      uom: QuoteUomSnapshot | null;
+      taxCode: string | null;
+      description: string | null;
       lifecycleStatus: string | null;
       rohsStatus: string | null;
       reachStatus: string | null;
@@ -184,8 +196,9 @@ export const createQuoteRepository = (db: DbClient) => ({
         // The QUOTED unit. This document goes to the customer and is what checkout bills, so it
         // carries the marked-up price, not `unit_price` — which is what we pay the distributor.
         quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
-        // Carried so the PI can state the tax the invoice will actually charge.
-        igstPercent: bomQuoteOffers.igstPercent,
+        // Carried so the PI states the tax the invoice will actually charge. Output GST, not
+        // the import IGST — the latter is our cost to reclaim, not the customer's to pay.
+        taxRateBps: bomQuoteOffers.taxRateBps,
         // The qty actually priced — the same basis the grid and the auto-forward use, so a PO
         // can never disagree with the cell the customer accepted.
         quantity: sql<number>`coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity})::int`,
@@ -193,6 +206,10 @@ export const createQuoteRepository = (db: DbClient) => ({
         // ships on a reel from one source and cut tape from another. The statuses are the PART's,
         // from the catalogue, so they are null for a line nothing ever resolved.
         packaging: bomQuoteOffers.packaging,
+        supplierPackaging: bomQuoteOffers.supplierPackaging,
+        uom: bomQuoteOffers.uom,
+        taxCode: bomQuoteOffers.taxCode,
+        description: bomQuoteOffers.description,
         lifecycleStatus: components.lifecycleStatus,
         rohsStatus: components.rohsStatus,
         reachStatus: components.reachStatus,
@@ -235,9 +252,13 @@ export const createQuoteRepository = (db: DbClient) => ({
       mpn: r.mpn,
       currency: r.currency,
       quotedUnitPrice: r.quotedUnitPrice ?? '0',
-      igstPercent: r.igstPercent,
+      taxRateBps: r.taxRateBps,
       quantity: r.quantity,
       packaging: r.packaging,
+      supplierPackaging: r.supplierPackaging,
+      uom: r.uom,
+      taxCode: r.taxCode,
+      description: r.description,
       lifecycleStatus: r.lifecycleStatus,
       rohsStatus: r.rohsStatus,
       reachStatus: r.reachStatus,
@@ -333,9 +354,30 @@ export const createQuoteRepository = (db: DbClient) => ({
         // landed and marked up. Applied here, inside the transaction that decides each offer's
         // `component_id`, so an offer's duty rates can never belong to a different part than its
         // id — see component-sourcing.uplifts.ts.
-        const tariffs = await findTariffDefaults(
-          tx,
-          input.offers.map((o) => o.componentId).filter((id): id is string => id != null),
+        const componentIds = input.offers
+          .map((o) => o.componentId)
+          .filter((id): id is string => id != null);
+        const tariffs = await findTariffDefaults(tx, componentIds);
+
+        /*
+         * What a FETCHED line says it is supplying — the same catalogue vocabulary a vendor
+         * fills in by hand, resolved automatically because a provider payload already carries
+         * the facts.
+         *
+         *   uom         — the count unit. A distributor sells pieces.
+         *   packaging   — best-effort from the provider's own variation wording. "Cut Tape (CT)"
+         *                 and "Digi-Reel®" resolve; "Each" is a unit, not a packaging, and does
+         *                 not, which is correct. An unresolved label leaves the snapshot null
+         *                 while supplier_packaging keeps the original, so nothing is lost.
+         *   taxCode     — the part's classified HSN code.
+         *   description — the catalogue's description of the part.
+         */
+        const countUom = await findCountUom(tx);
+        const parts = await findPartSupplyDefaults(tx, componentIds);
+        const packagings = await createPackagingRepository(tx).findActiveByProviderLabels(
+          input.offers
+            .map((o) => o.supplierPackaging)
+            .filter((p): p is string => typeof p === 'string'),
         );
 
         // `quotedByMembershipId` stays null: nobody authored these, which is also what tells an
@@ -345,7 +387,17 @@ export const createQuoteRepository = (db: DbClient) => ({
           .values(
             input.offers.map((o) => ({
               ...o,
-              ...mcmaFor(o.unitPrice, o.componentId, tariffs),
+              // No overrides: an API offer has nobody to type them, so it takes the tariff
+              // line and the platform margin. That is what these defaults exist FOR.
+              ...mcmaFor(o.sourcedUnitCost, o.componentId, tariffs),
+              uom: countUom,
+              packaging: o.supplierPackaging
+                ? (packagings.get(o.supplierPackaging) ?? null)
+                : null,
+              taxCode: o.componentId ? (parts.get(o.componentId)?.taxCode ?? null) : null,
+              description: o.componentId
+                ? (parts.get(o.componentId)?.description ?? null)
+                : null,
               quoteLineId: line.id,
               quotedByOrgId: elecbits.id,
             })),
@@ -456,7 +508,7 @@ export const createQuoteRepository = (db: DbClient) => ({
         amount: sql<string>`sum(round(${bomQuoteOffers.quotedUnitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}), 2))`,
         // IGST at EACH LINE's own rate. One rate on the grand total could not state what is
         // owed on a BOM that spans tariff headings.
-        tax: sql<string>`sum(round(round(${bomQuoteOffers.quotedUnitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}), 2) * ${bomQuoteOffers.igstPercent} / 100, 2))`,
+        tax: sql<string>`sum(round(round(${bomQuoteOffers.quotedUnitPrice} * coalesce(${bomQuoteOffers.adjustedQty}, ${bomQuoteOffers.quantity}), 2) * ${bomQuoteOffers.taxRateBps} / 10000, 2))`,
         lineCount: count(),
       })
       .from(bomLineItems)

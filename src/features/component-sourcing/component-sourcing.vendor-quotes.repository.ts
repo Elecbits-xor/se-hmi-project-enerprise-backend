@@ -18,6 +18,38 @@ import {
   type OfferReason,
 } from '../../shared/constants/constants.js';
 import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
+import { createUomRepository } from '../uom/uom.repository.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
+
+/**
+ * The catalogue snapshots for a set of writes, resolved inside the caller's transaction.
+ *
+ * Ids in, snapshots out — the same contract fabrication, assembly and box build use. Freezing a
+ * snapshot rather than storing the id is what lets a catalogue entry be renamed or retired
+ * without a quote changing what it says it was for.
+ *
+ * ACTIVE entries only, which is why an unknown or retired id yields no snapshot rather than an
+ * error: the write still lands, carrying no unit or no packaging, which is exactly what a null
+ * means everywhere else.
+ */
+const resolveSupplyCatalogues = async (
+  tx: DbClient,
+  entries: { uomId?: string; packagingId?: string | null }[],
+): Promise<{
+  uoms: Map<string, QuoteUomSnapshot>;
+  packagings: Map<string, QuotePackagingSnapshot>;
+}> => {
+  const uomIds = entries.map((e) => e.uomId).filter((id): id is string => !!id);
+  const packagingIds = entries
+    .map((e) => e.packagingId)
+    .filter((id): id is string => !!id);
+  return {
+    uoms: await createUomRepository(tx).findActiveByIds(uomIds),
+    packagings: await createPackagingRepository(tx).findActiveByIds(packagingIds),
+  };
+};
 
 /**
  * Vendor-side data access for component-sourcing quotes. Everything here is scoped by BOTH the
@@ -56,13 +88,27 @@ export interface VendorOfferRow {
   quotedByMembershipId: string | null;
   memberName: string | null;
   currency: string | null;
-  unitPrice: string | null;
+  sourcedUnitCost: string | null;
+  freight: string;
+  insurance: string;
+  inland: string;
+  basicCustomsDutyPct: string;
+  swsPercent: string;
+  igstPercent: string;
+  taxRateBps: number;
+  marginBps: number;
+  landedUnitCost: string | null;
+  quotedUnitPrice: string | null;
   quantity: number;
   adjustedQty: number | null;
   moq: number | null;
   stock: number | null;
   leadTimeDays: number | null;
-  packaging: string | null;
+  uom: QuoteUomSnapshot | null;
+  packaging: QuotePackagingSnapshot | null;
+  supplierPackaging: string | null;
+  taxCode: string | null;
+  description: string | null;
   reason: OfferReason | null;
   createdAt: Date;
   updatedAt: Date;
@@ -71,13 +117,51 @@ export interface VendorOfferRow {
 /** One line's price as the vendor submitted it — `quantity` is resolved from the line, not here. */
 export interface UpsertOfferInput {
   lineId: string;
-  unitPrice: number;
+  sourcedUnitCost: number;
   currency: Currency;
+  /** Whatever the seller stated for themselves; anything omitted falls back to the tariff line
+   *  and the platform defaults (component-sourcing.uplifts.ts). */
+  freight?: number;
+  insurance?: number;
+  inland?: number;
+  basicCustomsDutyPct?: number;
+  swsPercent?: number;
+  igstPercent?: number;
+  taxRateBps?: number;
+  /** Absent means ZERO here, not the platform default — see `statedUplifts`. */
+  marginBps?: number;
   leadTimeDays?: number;
   moq?: number;
   stock?: number;
-  packaging?: string;
+  /** Catalogue ids, resolved to frozen snapshots on write — the same contract the other three
+   *  services use. Null packaging means "no catalogue form", which is legitimate. */
+  uomId?: string;
+  packagingId?: string | null;
+  taxCode?: string | null;
+  description?: string;
 }
+
+/**
+ * The seller's stated uplifts, as the pricing layer wants them — decimal strings, and absent
+ * rather than `undefined` so a spread cannot blank the default underneath.
+ *
+ * `marginBps` is the exception: it falls back to ZERO, not to the platform's 15%. Both vendor
+ * write paths go through here, and an unstated margin on a vendor's own line means they are
+ * quoting at cost — exactly as it does on a box build, assembly or fabrication line. The 15%
+ * belongs to the offers nobody types: the DigiKey and Mouser rows, which reach `mcmaFor` with no
+ * overrides at all and so still take it.
+ */
+const statedUplifts = (v: UpsertOfferInput) => ({
+  freight: v.freight === undefined ? undefined : String(v.freight),
+  insurance: v.insurance === undefined ? undefined : String(v.insurance),
+  inland: v.inland === undefined ? undefined : String(v.inland),
+  basicCustomsDutyPct:
+    v.basicCustomsDutyPct === undefined ? undefined : String(v.basicCustomsDutyPct),
+  swsPercent: v.swsPercent === undefined ? undefined : String(v.swsPercent),
+  igstPercent: v.igstPercent === undefined ? undefined : String(v.igstPercent),
+  taxRateBps: v.taxRateBps,
+  marginBps: v.marginBps ?? 0,
+});
 
 export const createCsVendorQuotesRepository = (db: DbClient) => ({
   /**
@@ -196,13 +280,29 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         quotedByMembershipId: bomQuoteOffers.quotedByMembershipId,
         memberName: users.fullName,
         currency: bomQuoteOffers.currency,
-        unitPrice: bomQuoteOffers.unitPrice,
+        // The seller's own chain. Safe to return here and only here: this read is already
+        // scoped to `quotedByOrgId = :vendorOrgId`, so an org only ever sees what it priced.
+        sourcedUnitCost: bomQuoteOffers.sourcedUnitCost,
+        freight: bomQuoteOffers.freight,
+        insurance: bomQuoteOffers.insurance,
+        inland: bomQuoteOffers.inland,
+        basicCustomsDutyPct: bomQuoteOffers.basicCustomsDutyPct,
+        swsPercent: bomQuoteOffers.swsPercent,
+        igstPercent: bomQuoteOffers.igstPercent,
+        taxRateBps: bomQuoteOffers.taxRateBps,
+        marginBps: bomQuoteOffers.marginBps,
+        landedUnitCost: bomQuoteOffers.landedUnitCost,
+        quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
         quantity: bomQuoteOffers.quantity,
         adjustedQty: bomQuoteOffers.adjustedQty,
         moq: bomQuoteOffers.moq,
         stock: bomQuoteOffers.stock,
         leadTimeDays: bomQuoteOffers.leadTimeDays,
+        uom: bomQuoteOffers.uom,
         packaging: bomQuoteOffers.packaging,
+        supplierPackaging: bomQuoteOffers.supplierPackaging,
+        taxCode: bomQuoteOffers.taxCode,
+        description: bomQuoteOffers.description,
         reason: bomQuoteOffers.reason,
         createdAt: bomQuoteOffers.createdAt,
         updatedAt: bomQuoteOffers.updatedAt,
@@ -279,6 +379,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         tx,
         [...componentIdByLine.values()].filter((id): id is string => id != null),
       );
+      const { uoms, packagings } = await resolveSupplyCatalogues(tx, ctx.entries);
 
       const inserted = await tx.orm
         .insert(bomQuoteOffers)
@@ -294,16 +395,20 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
             quantity: entry.orderQuantity,
             adjustedQty: entry.moq ? Math.max(entry.orderQuantity, entry.moq) : null,
             currency: entry.currency,
-            unitPrice: String(entry.unitPrice),
+            sourcedUnitCost: String(entry.sourcedUnitCost),
             ...mcmaFor(
-              String(entry.unitPrice),
+              String(entry.sourcedUnitCost),
               componentIdByLine.get(entry.lineId),
               tariffs,
+              statedUplifts(entry),
             ),
             leadTimeDays: entry.leadTimeDays ?? null,
             moq: entry.moq ?? null,
             stock: entry.stock ?? null,
-            packaging: entry.packaging ?? null,
+            uom: entry.uomId ? uoms.get(entry.uomId) : undefined,
+            packaging: entry.packagingId ? packagings.get(entry.packagingId) : null,
+            taxCode: entry.taxCode ?? null,
+            description: entry.description ?? null,
             flags: [],
           })),
         )
@@ -312,19 +417,22 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
           targetWhere: sql`${bomQuoteOffers.quotedByMembershipId} is not null`,
           set: {
             currency: sql`excluded.currency`,
-            unitPrice: sql`excluded.unit_price`,
+            sourcedUnitCost: sql`excluded.sourced_unit_cost`,
             quantity: sql`excluded.quantity`,
             adjustedQty: sql`excluded.adjusted_qty`,
             leadTimeDays: sql`excluded.lead_time_days`,
             moq: sql`excluded.moq`,
             stock: sql`excluded.stock`,
+            uom: sql`excluded.uom`,
             packaging: sql`excluded.packaging`,
+            taxCode: sql`excluded.tax_code`,
+            description: sql`excluded.description`,
             // Re-stated on a revision: the line may have been re-sourced to a different part
             // since this vendor first priced it, and the offer should follow rather than keep
             // pointing at what the line used to be.
             componentId: sql`excluded.component_id`,
             // And so must everything derived from the price and that part. A revision that
-            // updated `unit_price` while leaving `quoted_unit_price` at the old row's value
+            // updated `sourced_unit_cost` while leaving `quoted_unit_price` at the old value
             // would show the customer the previous quote and bill them for it — the stale
             // figure is the one that crosses the boundary, so it is the one that must move.
             freight: sql`excluded.freight`,
@@ -333,8 +441,9 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
             basicCustomsDutyPct: sql`excluded.basic_customs_duty_pct`,
             swsPercent: sql`excluded.sws_percent`,
             igstPercent: sql`excluded.igst_percent`,
+            taxRateBps: sql`excluded.tax_rate_bps`,
             marginBps: sql`excluded.margin_bps`,
-            landedUnitPrice: sql`excluded.landed_unit_price`,
+            landedUnitCost: sql`excluded.landed_unit_cost`,
             quotedUnitPrice: sql`excluded.quoted_unit_price`,
             updatedAt: new Date(),
           },
@@ -402,32 +511,76 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
     };
   },
 
-  /** Overwrite one offer's pricing. Scoped by org so a wrong-tenant id updates nothing. */
+  /**
+   * Overwrite one offer's pricing. Scoped by org so a wrong-tenant id updates nothing.
+   *
+   * Re-derives the MCMA block, for the same reason the bulk upsert does: `sourced_unit_cost` is the
+   * SOURCED cost and `quoted_unit_price` is what the customer sees and what checkout bills.
+   * Writing one without the other leaves a revision that shows and charges the PREVIOUS quote —
+   * and the stale figure is the one that crosses the boundary, so it is the one that must move.
+   * If the vendor cut their price, we would keep billing the old higher one; if they raised it,
+   * the margin silently absorbs the difference and can go negative.
+   *
+   * In a transaction so the rates are read against the `component_id` this row actually holds,
+   * rather than one it might be re-pointed to in between (component-sourcing.uplifts.ts).
+   */
   updateOffer: async (
     offerId: string,
     vendorOrgId: string,
     values: UpsertOfferInput & { orderQuantity: number },
-  ): Promise<void> => {
-    await db.orm
-      .update(bomQuoteOffers)
-      .set({
-        currency: values.currency,
-        unitPrice: String(values.unitPrice),
-        quantity: values.orderQuantity,
-        adjustedQty: values.moq ? Math.max(values.orderQuantity, values.moq) : null,
-        leadTimeDays: values.leadTimeDays ?? null,
-        moq: values.moq ?? null,
-        stock: values.stock ?? null,
-        packaging: values.packaging ?? null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(bomQuoteOffers.id, offerId),
-          eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
-        ),
+  ): Promise<void> =>
+    db.transaction(async (tx) => {
+      // The part this offer is against. Read here rather than passed in: the caller identifies
+      // the offer, and which component it carries is this row's own fact.
+      const [row] = await tx.orm
+        .select({ componentId: bomQuoteOffers.componentId })
+        .from(bomQuoteOffers)
+        .where(
+          and(
+            eq(bomQuoteOffers.id, offerId),
+            eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          ),
+        )
+        .limit(1);
+      // No row for this (offer, vendor) pair — the update below would match nothing either, so
+      // there is nothing to price and nothing to write.
+      if (!row) return;
+
+      const tariffs = await findTariffDefaults(
+        tx,
+        row.componentId ? [row.componentId] : [],
       );
-  },
+      const { uoms, packagings } = await resolveSupplyCatalogues(tx, [values]);
+
+      await tx.orm
+        .update(bomQuoteOffers)
+        .set({
+          currency: values.currency,
+          sourcedUnitCost: String(values.sourcedUnitCost),
+          ...mcmaFor(
+            String(values.sourcedUnitCost),
+            row.componentId,
+            tariffs,
+            statedUplifts(values),
+          ),
+          quantity: values.orderQuantity,
+          adjustedQty: values.moq ? Math.max(values.orderQuantity, values.moq) : null,
+          leadTimeDays: values.leadTimeDays ?? null,
+          moq: values.moq ?? null,
+          stock: values.stock ?? null,
+          uom: values.uomId ? uoms.get(values.uomId) : undefined,
+          packaging: values.packagingId ? packagings.get(values.packagingId) : null,
+          taxCode: values.taxCode ?? null,
+          description: values.description ?? null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(bomQuoteOffers.id, offerId),
+            eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          ),
+        );
+    }),
 
   /**
    * Apply N forwarding decisions in one transaction, then recompute the org's recipient status

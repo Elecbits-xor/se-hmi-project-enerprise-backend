@@ -120,8 +120,7 @@ export type ProviderAdjustment = {
  *
  *     sourcedUnitCost
  *       + freight + insurance       -> the assessable (CIF) value
- *       + BCD                       -> basicCustomsDutyPct OF the assessable value
- *       + SWS                       -> socialWelfareSurchargePct OF THE DUTY, not of the board
+ *       + anti-dumping duty         -> antiDumpingDuty % OF the assessable value
  *       + inland
  *       = landedUnitCost
  *       + margin (marginBps)        -> quotedUnitPrice
@@ -145,10 +144,24 @@ export type FabCostLine = {
   /** Per unit, in the same currency as everything else here. The CIF block. */
   freight: string;
   insurance: string;
-  /** Basic customs duty, as a RATE on the assessable value — a stored amount drifts from it. */
-  basicCustomsDutyPct: number;
-  /** The social welfare surcharge, as a rate ON THE DUTY. 10% of BCD, not 10% of the board. */
-  socialWelfareSurchargePct: number;
+  /**
+   * Anti-dumping duty, as a RATE on the assessable value. A rate, not an amount: an amount drifts
+   * from the rate that produced it the moment anything upstream changes.
+   *
+   * THE ONLY DUTY FABRICATION MODELS. Basic customs duty and the social welfare surcharge used to
+   * sit here too and have been removed: a bare board imported for fabrication attracts
+   * anti-dumping duty, and carrying two further rates that were left at zero on every real quote
+   * made the form longer without making a price more accurate.
+   *
+   * Component sourcing keeps BCD and SWS, and that is not an inconsistency — it classifies every
+   * part to an HSN code and reads both rates from `hsn_import_rules`, so they cost nothing to
+   * populate and are correct per part. Fabrication has no classifier: every rate here is typed by
+   * a human, so the ones it carries have to earn their place.
+   *
+   * Defaults to 30 on a JLCPCB-sourced line — see `fab.quote.service.ts`. A vendor pricing by
+   * hand states their own.
+   */
+  antiDumpingDuty: number;
   /** Inland freight and handling this side of the border, per unit. */
   inland: string;
   /** The whole chain above, per unit. Derived. */

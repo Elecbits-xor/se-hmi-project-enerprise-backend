@@ -56,11 +56,19 @@ export const fabCostLineInputSchema = z
      */
     freight: moneyInputSchema.default('0'),
     insurance: moneyInputSchema.default('0'),
-    /* Basic customs duty, as a RATE on the assessable value. A rate, not an amount: an amount
-     * drifts from the rate that produced it the moment anything upstream changes. */
-    basicCustomsDutyPct: z.number().min(0).max(100).default(0),
-    /* The social welfare surcharge, as a rate ON THE DUTY — 10% of BCD, not 10% of the board. */
-    socialWelfareSurchargePct: z.number().min(0).max(100).default(0),
+    /*
+     * Anti-dumping duty, as a RATE on the assessable value. A rate, not an amount: an amount
+     * drifts from the rate that produced it the moment anything upstream changes.
+     *
+     * The ONLY duty fabrication collects. Basic customs duty and the social welfare surcharge
+     * were removed — see `FabCostLine.antiDumpingDuty` for why a service with no HSN classifier
+     * carries fewer rates than one that has one.
+     *
+     * Defaults to 0 HERE, not to 30. The 30% belongs to a JLCPCB-sourced line and is applied
+     * where that line is built; a vendor pricing by hand states their own rate, and a form that
+     * silently pre-charged them 30% would be quoting a duty they never entered.
+     */
+    antiDumpingDuty: z.number().min(0).max(100).default(0),
     /* Inland freight and handling this side of the border. */
     inland: moneyInputSchema.default('0'),
 
@@ -106,8 +114,7 @@ export const fabCostLineSchema = z
     sourcedUnitCost: moneySchema,
     freight: moneySchema,
     insurance: moneySchema,
-    basicCustomsDutyPct: z.number(),
-    socialWelfareSurchargePct: z.number(),
+    antiDumpingDuty: z.number(),
     inland: moneySchema,
     landedUnitCost: moneySchema,
     marginBps: z.number().int(),
@@ -216,7 +223,7 @@ export type FabQuoteList = z.infer<typeof fabQuoteListSchema>;
  * unit on save — that multiply-out is the check a buyer actually performs.
  *
  * Absent by design: `sourcedUnitCost`, `landedUnitCost`, `marginBps`, and the whole uplift block
- * (`freight`, `insurance`, `basicCustomsDutyPct`, `socialWelfareSurchargePct`, `inland`). Those
+ * (`freight`, `insurance`, `antiDumpingDuty`, `inland`). Those
  * are the seller's cost and how it was built up; the buyer is owed the price, not the working.
  */
 export const customerFabCostLineSchema = z

@@ -13,6 +13,8 @@ import {
 // `bom_quote_org_selections` is joined twice for different reasons — once to prove an offer was
 // forwarded, once to read what the customer accepted — so the second needs its own alias.
 const acceptedSelection = alias(bomQuoteOrgSelections, 'accepted_selection');
+import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 import type {
   EnrichmentStatus,
   OfferFlag,
@@ -48,7 +50,7 @@ export interface QuoteOfferRow {
   componentId: string | null;
   reason: OfferReason | null;
   currency: string | null;
-  /** The QUOTED unit price. `unit_price` — what we pay — is deliberately not read here: this
+  /** The QUOTED unit price. `sourced_unit_cost` — what we pay — is deliberately not read here: this
    *  row feeds the customer's quotations screen, and a field that is never selected cannot be
    *  published by a later edit that reaches for the nearest price-shaped column. */
   quotedUnitPrice: string | null;
@@ -56,7 +58,11 @@ export interface QuoteOfferRow {
   adjustedQty: number | null;
   stock: number | null;
   moq: number | null;
-  packaging: string | null;
+  uom: QuoteUomSnapshot | null;
+  packaging: QuotePackagingSnapshot | null;
+  supplierPackaging: string | null;
+  taxCode: string | null;
+  description: string | null;
   leadTimeDays: number | null;
   flags: OfferFlag[];
 }
@@ -129,7 +135,11 @@ export const createQuotationRepository = (db: DbClient) => ({
           adjustedQty: bomQuoteOffers.adjustedQty,
           stock: bomQuoteOffers.stock,
           moq: bomQuoteOffers.moq,
+          uom: bomQuoteOffers.uom,
           packaging: bomQuoteOffers.packaging,
+          supplierPackaging: bomQuoteOffers.supplierPackaging,
+          taxCode: bomQuoteOffers.taxCode,
+          description: bomQuoteOffers.description,
           leadTimeDays: bomQuoteOffers.leadTimeDays,
           flags: bomQuoteOffers.flags,
         })

@@ -14,8 +14,8 @@ import type { OfferReason } from '../../shared/constants/constants.js';
  * org. The offer's price / `quantity` / `adjusted_qty` are already FROZEN at sourcing time,
  * so checkout snapshots what the user reviewed, not the live cache.
  *
- * `unit_price` is deliberately NOT selected. It is the SOURCED cost — what Elecbits pays the
- * distributor — and checkout bills `quoted_unit_price`, the landed-and-marked-up figure the
+ * `sourced_unit_cost` is deliberately NOT selected. It is what the seller pays — the
+ * distributor, or the vendor's own cost — and checkout bills `quoted_unit_price`, the
  * customer was shown. Leaving the cost out of the read means no later edit to the contributor
  * can bill it or write it onto an order record by reaching for the nearest price-shaped field.
  */
@@ -26,12 +26,16 @@ export interface CheckoutOfferRow {
   currency: string | null;
   /** The QUOTED price per unit, in `currency` — what the customer pays, never what we paid. */
   quotedUnitPrice: string | null;
-  /** IGST on this line, snapshotted from the tariff when the offer was priced. */
-  igstPercent: string;
+  /** Output GST on this line in BPS, snapshotted when the offer was priced. This is the rate
+   *  the customer is charged. `igst_percent` — what we pay at customs and reclaim — is
+   *  deliberately NOT selected: it must never reach an invoice. */
+  taxRateBps: number;
   quantity: number;
   adjustedQty: number | null;
   source: string;
-  packaging: string | null;
+  /** The supplier's own variation wording, kept as order provenance — the catalogue snapshot is
+   *  for display, this is what the price and MOQ were actually frozen against. */
+  supplierPackaging: string | null;
   mpn: string | null;
   description: string | null;
   detailedDescription: string | null; // long-form spec, fallback when description is null
@@ -56,11 +60,11 @@ export const createCsCheckoutRepository = (db: DbClient) => ({
           reason: bomQuoteOffers.reason,
           currency: bomQuoteOffers.currency,
           quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
-          igstPercent: bomQuoteOffers.igstPercent,
+          taxRateBps: bomQuoteOffers.taxRateBps,
           quantity: bomQuoteOffers.quantity,
           adjustedQty: bomQuoteOffers.adjustedQty,
           source: bomQuoteOffers.source,
-          packaging: bomQuoteOffers.packaging,
+          supplierPackaging: bomQuoteOffers.supplierPackaging,
           mpn: components.mpn,
           description: components.description,
           detailedDescription: components.detailedDescription,
