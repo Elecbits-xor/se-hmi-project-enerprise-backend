@@ -4,7 +4,6 @@ import { toProject } from './component-sourcing.dto.js';
 import type { QuoteRepository } from './component-sourcing.quote.repository.js';
 import type { ComponentSourcingRepository } from './component-sourcing.repository.js';
 import type {
-  AttachBomsInput,
   CreateProjectInput,
   SetSelectionsInput,
   UpdateProjectInput,
@@ -190,63 +189,31 @@ export const createComponentSourcingService = (deps: {
    * Everything in one call and one transaction — that is how the edit is actually made, and the
    * gap between two halves of it is a gap the project could be shared in.
    *
-   * Files are not touched here. A BOM is added with `attachBoms` and removed with the upload
-   * delete, which takes its line items with it because `documents -> bom_files ->
-   * bom_line_items` cascade. One set of rules, in one place.
+   * That includes the BOMs. `bomFileIds` claims files already uploaded and turns their rows
+   * into line items; removal is the ordinary upload delete, which takes a file's line items
+   * with it because `documents -> bom_files -> bom_line_items` cascade. Between them these
+   * cover replacing a BOM, adding a second, and buying more than the original listed.
+   *
+   * ⚠️ A BOM must have its `updated_bom` written first — the frontend-normalised parse. Lines
+   * are read from there, not from the raw extraction, so attaching too early succeeds and
+   * attaches a file with no lines. New lines are enqueued for enrichment exactly as creation
+   * enqueues them, or the same file on the same project would be priced or not depending on
+   * which door it came through.
    */
   const updateProject = async (
     orgId: string,
     projectId: string,
     input: UpdateProjectInput,
+    membershipId: string | null,
   ): Promise<Project> => {
     await assertEditable(orgId, projectId);
-    await repo.applyUpdate({ ...input, orgId, projectId });
+    await repo.applyUpdate({ ...input, orgId, projectId, membershipId });
     // Read back rather than patch the row we already had: the response is then the same
     // document `GET /projects/:id` returns, and cannot drift from it.
     return getProject(orgId, projectId);
   };
 
-  /**
-   * Add already-uploaded BOM files to an existing project.
-   *
-   * Completes the file story without a second file API: upload through the ordinary BOM
-   * endpoint, let the frontend normalise the parse, then attach. Removal is the ordinary upload
-   * delete, which takes the file's line items with it. Between them these cover replacing a BOM,
-   * adding a second one, and buying more than the original BOM listed — none of which the
-   * project could express before.
-   *
-   * ⚠️ The caller must have written `updated_bom` first (the frontend-normalised parse). Attach
-   * reads lines from there, not from the raw extraction, so attaching too early succeeds and
-   * produces a file with no lines.
-   *
-   * The new lines are enqueued for enrichment exactly as creation enqueues them. Attaching a BOM
-   * and creating a project from one have to price the same way, or the same file on the same
-   * project behaves differently depending on which door it came through.
-   */
-  const attachBoms = async (
-    orgId: string,
-    projectId: string,
-    input: AttachBomsInput,
-    membershipId: string | null,
-  ): Promise<Project> => {
-    await assertEditable(orgId, projectId);
-    await repo.attachBoms({
-      orgId,
-      projectId,
-      bomFileIds: input.bomFileIds,
-      membershipId,
-    });
-    return getProject(orgId, projectId);
-  };
-
-  return {
-    createProject,
-    getProject,
-    updateProject,
-    attachBoms,
-    setSelections,
-    getVendorTotals,
-  };
+  return { createProject, getProject, updateProject, setSelections, getVendorTotals };
 };
 
 export type ComponentSourcingService = ReturnType<typeof createComponentSourcingService>;

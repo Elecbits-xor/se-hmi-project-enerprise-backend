@@ -11,7 +11,6 @@ import {
   updateCsQuoteSchema,
 } from './component-sourcing.vendor-quotes.schema.js';
 import {
-  attachBomsSchema,
   createProjectSchema,
   projectSchema,
   quotationsResponseSchema,
@@ -252,9 +251,15 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
       'their price describing a different order. The lock is set by the SHARE action, not by ' +
       'the platform vendor every project gets as a recipient at creation, and removing ' +
       'recipients does not lift it. ' +
-      '\u26a0\ufe0f BOM files are NOT managed here. Add one with the BOM upload endpoint and ' +
-      'attach it to the project; remove one with the upload delete, which takes that file\u2019s ' +
-      'line items with it. ' +
+      '`bomFileIds` attaches BOMs already uploaded through the BOM upload endpoint, turning ' +
+      'their rows into line items \u2014 applied after the line removals, so \u201cswap the ' +
+      'BOM\u201d is one request. A file already on another project is refused ' +
+      '(BOM_NOT_LINKABLE), and nothing is attached unless every id could be claimed. ' +
+      '\u26a0\ufe0f Lines come from a BOM\u2019s `updatedBom` \u2014 the frontend-normalised ' +
+      'parse \u2014 not the raw extraction, so attaching before that is written succeeds and ' +
+      'attaches a file with NO lines. New lines are enqueued for enrichment exactly as they ' +
+      'are at project creation. ' +
+      'To REMOVE a BOM use the upload delete, which takes that file\u2019s line items with it. ' +
       'Currently enabled for the platform vendor only (PROJECT_UPDATE_NOT_ENABLED); it opens to ' +
       'every customer once the behaviour has been proven on one tenant.',
     security: [{ bearerAuth: [] }],
@@ -273,45 +278,9 @@ export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void =
       404: errorResponse(
         'Project not found, or the body names lines that are not on it (LINE_NOT_ON_PROJECT)',
       ),
-      409: errorResponse('The project has been shared and is frozen (PROJECT_SHARED)'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/orgs/{orgId}/component-sourcing/projects/{projectId}/bom-files',
-    tags: ['Component Sourcing'],
-    summary: 'Attach already-uploaded BOM files to an existing project',
-    description:
-      'Claims one or more unattached BOM files for this project and creates their line items. ' +
-      'Takes ids, not bytes: upload the file through the BOM upload endpoint first. ' +
-      '\u26a0\ufe0f Lines are read from the file\u2019s `updatedBom` \u2014 the frontend-normalised ' +
-      'parse \u2014 not from the raw extraction. Attaching before that has been written succeeds ' +
-      'and attaches a file with NO lines. ' +
-      'A file already on another project is refused (BOM_NOT_LINKABLE), and nothing is attached ' +
-      'unless every id in the body could be claimed. ' +
-      'With the BOM upload delete \u2014 which removes that file\u2019s line items with it \u2014 ' +
-      'this covers replacing a BOM, adding a second, and buying more than the original listed. ' +
-      'New lines join the enrichment queue exactly as they do at project creation, so an ' +
-      'attached BOM is priced the same way as the one the project started with. ' +
-      'Refused once the project has been shared (PROJECT_SHARED), on the same terms as PATCH. ' +
-      'Currently enabled for the platform vendor only (PROJECT_UPDATE_NOT_ENABLED).',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
-      body: jsonBody(attachBomsSchema),
-    },
-    responses: {
-      201: jsonResponse('The project, with the attached BOMs', projectSchema),
-      400: errorResponse('Invalid ids or an empty list'),
-      401: errorResponse('Missing, invalid, or expired token'),
-      403: errorResponse(
-        'Not a member, or editing is not enabled (PROJECT_UPDATE_NOT_ENABLED)',
-      ),
-      404: errorResponse('Project not found'),
       409: errorResponse(
-        'A BOM is missing, cross-org, or already on another project (BOM_NOT_LINKABLE), ' +
-          'or the project has been shared and is frozen (PROJECT_SHARED)',
+        'The project has been shared and is frozen (PROJECT_SHARED), or a BOM is missing, ' +
+          'cross-org, or already on another project (BOM_NOT_LINKABLE)',
       ),
       default: errorResponse('Unexpected error'),
     },

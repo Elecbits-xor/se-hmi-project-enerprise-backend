@@ -161,104 +161,6 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
   },
 
   /**
-   * Attach already-uploaded BOM files to an existing project, and materialise their lines.
-   *
-   * The other half of `createWithBoms`: a BOM upload leaves `bom_files.project_id` NULL and
-   * creates no line items, and until now the only thing that claimed such a file was project
-   * creation. So a project's BOM was fixed for life — the only way to change it was to make a
-   * new project.
-   *
-   * Every step mirrors `createWithBoms` deliberately, including the ones that look incidental:
-   * the claim's `IS NULL` guard, the document self-share, and reading lines from `updated_bom`
-   * rather than `extracted_bom`. Two paths that build the same rows differently is how the two
-   * drift.
-   */
-  attachBoms: async (input: {
-    orgId: string;
-    projectId: string;
-    bomFileIds: string[];
-    membershipId: string | null;
-  }): Promise<void> =>
-    db.transaction(async (tx) => {
-      const uniqueIds = [...new Set(input.bomFileIds)];
-
-      // Atomically: the file exists, belongs to this org, and is not already on another
-      // project. `IS NULL` is what stops a BOM being taken off the project it belongs to —
-      // without it this endpoint would be a way to move another project's files.
-      const linked = await tx.orm
-        .update(bomFiles)
-        .set({ projectId: input.projectId, updatedAt: new Date() })
-        .where(
-          and(
-            inArray(bomFiles.id, uniqueIds),
-            eq(bomFiles.orgId, input.orgId),
-            isNull(bomFiles.projectId),
-          ),
-        )
-        .returning({ id: bomFiles.id, updatedBom: bomFiles.updatedBom });
-
-      if (linked.length !== uniqueIds.length) {
-        throw createError(
-          409,
-          'One or more BOM files were not found or are already linked to a project',
-          { code: 'BOM_NOT_LINKABLE' },
-        );
-      }
-
-      // Mirrored as a self-share exactly as creation does it, or "all the paperwork for this
-      // project" would list the BOMs it was created from and silently omit the ones added after.
-      await createDocumentsRepository(tx).createShares(
-        {
-          documentIds: linked.map((b) => b.id),
-          sharedByOrgId: input.orgId,
-          projectId: input.projectId,
-          sharedByMembershipId: input.membershipId ?? undefined,
-          audiences: [{ orgId: input.orgId, portalType: 'customer' }],
-        },
-        tx,
-      );
-
-      const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
-      for (const bom of linked) {
-        const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
-        rows.forEach((row, position) => {
-          const rawMpn = row.mpn.trim();
-          const quantity = Math.round(row.quantity);
-          if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
-            return;
-          }
-
-          lineRows.push({
-            bomFileId: bom.id,
-            orgId: input.orgId,
-            projectId: input.projectId,
-            position,
-            rawMpn,
-            quantity,
-            manufacturerHint: row.manufacturer?.trim() || undefined,
-            descriptionHint: row.description?.trim() || undefined,
-            designatorHint: row.designator?.trim() || undefined,
-            // `enrichment_status` is left to its default (`pending`), exactly as
-            // `createWithBoms` leaves it. A BOM attached to a project has to behave the same
-            // way as the BOM the project was created from — anything else means the same file
-            // on the same project gets priced or not depending on how it arrived.
-            //
-            // That does mean the platform vendor's own projects get distributor offers
-            // attributed to the platform vendor, because `freezeQuote` credits every
-            // distributor offer to it. That is a naming problem, not a leak: the project is
-            // the platform vendor's own and no customer can see it. It goes away when
-            // distributors become vendor orgs in their own right and offers are credited to
-            // whoever actually quoted them.
-          });
-        });
-      }
-
-      if (lineRows.length > 0) {
-        await tx.orm.insert(bomLineItems).values(lineRows);
-      }
-    }),
-
-  /**
    * The platform vendor's org id, by slug — the same lookup `rfq` and `fab.quote` already make.
    *
    * Used only by the rollout gate on the update endpoint. When that opens to every customer this
@@ -301,7 +203,12 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
    *
    * Ids are checked against the project BEFORE anything is written. A body naming someone else's
    * line must change nothing at all: applying the rest and ignoring the stray would leave the
-   * caller believing in a change they never got.
+   * caller believing in a change they never got. The same holds for a BOM that cannot be
+   * claimed — one bad id in the list attaches none of them.
+   *
+   * Order within the transaction is load-bearing: quantities, then removals, then the BOMs.
+   * That is what makes "swap the BOM" a single request rather than a sequence with a window
+   * in the middle where the project has neither the old file nor the new one.
    */
   applyUpdate: async (input: {
     projectId: string;
@@ -310,6 +217,10 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
     description?: string | null;
     lines?: { lineId: string; quantity: number }[];
     removeLineIds?: string[];
+    /** BOMs to claim for this project, uploaded already and not on any project yet. */
+    bomFileIds?: string[];
+    /** Whoever is making the change — recorded on the document share the claim writes. */
+    membershipId?: string | null;
   }): Promise<void> =>
     db.transaction(async (tx) => {
       const { projectId, orgId } = input;
@@ -373,6 +284,93 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
               inArray(bomLineItems.id, input.removeLineIds),
             ),
           );
+      }
+
+      /*
+       * Attaching BOMs comes AFTER the line removals, so that "swap the BOM" is one request:
+       * strike the old file's lines, drop the file through the upload delete, attach the new one.
+       *
+       * The other half of `createWithBoms`. A BOM upload leaves `bom_files.project_id` NULL and
+       * creates no line items, and until this existed the only thing that claimed such a file was
+       * project creation — so a project's BOM was fixed for life.
+       *
+       * Every step below mirrors `createWithBoms` deliberately, including the ones that look
+       * incidental: the claim's `IS NULL` guard, the document self-share, and reading lines from
+       * `updated_bom` rather than `extracted_bom`. Two paths that build the same rows differently
+       * is how the two drift.
+       */
+      if (input.bomFileIds && input.bomFileIds.length > 0) {
+        const uniqueIds = [...new Set(input.bomFileIds)];
+
+        // Atomically: the file exists, belongs to this org, and is not already on another
+        // project. `IS NULL` is what stops a BOM being taken off the project it belongs to —
+        // without it this would be a way to move another project's files.
+        const linked = await tx.orm
+          .update(bomFiles)
+          .set({ projectId, updatedAt: now })
+          .where(
+            and(
+              inArray(bomFiles.id, uniqueIds),
+              eq(bomFiles.orgId, orgId),
+              isNull(bomFiles.projectId),
+            ),
+          )
+          .returning({ id: bomFiles.id, updatedBom: bomFiles.updatedBom });
+
+        if (linked.length !== uniqueIds.length) {
+          throw createError(
+            409,
+            'One or more BOM files were not found or are already linked to a project',
+            { code: 'BOM_NOT_LINKABLE' },
+          );
+        }
+
+        // Mirrored as a self-share exactly as creation does it, or "all the paperwork for this
+        // project" would list the BOMs it was created from and silently omit the ones added
+        // afterwards.
+        await createDocumentsRepository(tx).createShares(
+          {
+            documentIds: linked.map((b) => b.id),
+            sharedByOrgId: orgId,
+            projectId,
+            sharedByMembershipId: input.membershipId ?? undefined,
+            audiences: [{ orgId, portalType: 'customer' }],
+          },
+          tx,
+        );
+
+        const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
+        for (const bom of linked) {
+          const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
+          rows.forEach((row, position) => {
+            const rawMpn = row.mpn.trim();
+            const quantity = Math.round(row.quantity);
+            // A line needs a real MPN and a positive quantity to be quotable.
+            if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
+              return;
+            }
+
+            lineRows.push({
+              bomFileId: bom.id,
+              orgId,
+              projectId,
+              position,
+              rawMpn,
+              quantity,
+              manufacturerHint: row.manufacturer?.trim() || undefined,
+              descriptionHint: row.description?.trim() || undefined,
+              designatorHint: row.designator?.trim() || undefined,
+              // `enrichment_status` is left to its default (`pending`), exactly as
+              // `createWithBoms` leaves it. A BOM attached to a project has to behave the same
+              // way as the BOM the project was created from — anything else means the same file
+              // on the same project gets priced or not depending on how it arrived.
+            });
+          });
+        }
+
+        if (lineRows.length > 0) {
+          await tx.orm.insert(bomLineItems).values(lineRows);
+        }
       }
 
       if (input.name !== undefined || input.description !== undefined) {
