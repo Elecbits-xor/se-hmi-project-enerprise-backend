@@ -20,6 +20,8 @@ import { inwards, inwardLines } from '../../db/schema/inward.js';
 import { warehouses } from '../../db/schema/facilities.js';
 import { bins } from '../../db/schema/storage.js';
 import { materials } from '../../db/schema/inventory.js';
+import { components } from '../../db/schema/components.js';
+import { componentCategoryFromCatalogue } from '../inventory/component-category.js';
 import { allocateInternalPartNumber } from '../inventory/inventory.repository.js';
 import { globalUoms } from '../../db/schema/uom.js';
 import createHttpError from 'http-errors';
@@ -86,7 +88,18 @@ const resolveItemForArrival = async (
     });
   }
 
-  const materialCode = await allocateInternalPartNumber(tx, orgId, 'component');
+  // The family from the catalogue when the part is catalogued; `Oth` otherwise, for someone to
+  // correct. An arrival must never fail over a classification.
+  const [catalogued] = mpnKey
+    ? await tx.orm
+        .select({ category: components.category })
+        .from(components)
+        .where(eq(components.mpnKey, mpnKey))
+        .limit(1)
+    : [];
+  const category = componentCategoryFromCatalogue(catalogued?.category) ?? 'Oth';
+
+  const materialCode = await allocateInternalPartNumber(tx, orgId, 'component', category);
   const [created] = await tx.orm
     .insert(materials)
     .values({
@@ -103,7 +116,7 @@ const resolveItemForArrival = async (
       baseUomId: pcs.id,
       // Identity is the IPN plus the name now, so a part with no MPN is still a nameable row.
       name: task.description?.trim() || task.mpn || materialCode,
-      specs: task.mpn ? { mpn: task.mpn } : {},
+      specs: task.mpn ? { mpn: task.mpn, category } : { category },
       manufacturer: task.manufacturer,
       materialCode,
       materialCodeKey: materialCode.trim().toLowerCase(),

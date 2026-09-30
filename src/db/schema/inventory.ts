@@ -265,6 +265,11 @@ export const materials = pgTable(
     uniqueIndex('uq_materials_org_spec_mpn')
       .on(t.orgId, sql`(lower(${t.specs}->>'mpn'))`)
       .where(sql`${t.itemType} = 'component' AND (${t.specs}->>'mpn') IS NOT NULL`),
+    // A component's family lives in specs for the same reason its MPN does: only components have
+    // one. Indexed so "all capacitors" is a lookup, not a scan of every part's JSON.
+    index('idx_materials_org_spec_category')
+      .on(t.orgId, sql`(${t.specs}->>'category')`)
+      .where(sql`${t.itemType} = 'component'`),
     // The item's type, and the composite that stops it borrowing another tenant's.
     // Same pairing as item_types': "applicable with no duration" would hand the lot a NULL
     // expiry and drop it out of FEFO without a word.

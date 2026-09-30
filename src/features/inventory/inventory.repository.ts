@@ -14,10 +14,11 @@ import {
   users,
 } from '../../db/schema/index.js';
 import {
-  MATERIAL_CODE_HEADS,
+  MATERIAL_CODE_FAMILIES,
+  type ComponentCategory,
   type MaterialItemType,
 } from '../../shared/constants/constants.js';
-import { allocateTaggedOrgCode } from '../org-codes/org-code.repository.js';
+import { allocateMaterialCode } from '../org-codes/org-code.repository.js';
 
 /** Inventory data access — the only place this feature touches the DB. */
 export type MaterialRow = typeof materials.$inferSelect;
@@ -100,10 +101,12 @@ export type NewInventoryItem = Omit<
 /**
  * The only item fields an edit may touch.
  *
- * Both identifiers are absent by TYPE, not merely rejected by Zod: the request schema is
- * one boundary, and a repository that would happily accept `{ mpn }` leaves the guarantee
- * resting on nobody calling it that way. `internal_part_number` is server-allocated, and
- * `mpn` is what the catalog link and the automatic-receipt match resolve from.
+ * The MPN is absent by TYPE, not merely rejected by Zod: the request schema is one boundary,
+ * and a repository that would happily accept `{ mpn }` leaves the guarantee resting on nobody
+ * calling it that way — it is what the catalog link and the automatic-receipt match resolve
+ * from. The material code is here for ONE move only: the service rewrites its family segment
+ * when a component's category is corrected (`EL-Oth-0000012` -> `EL-Dio-0000012`). It is never
+ * taken from the request, and its number never changes.
  */
 export type InventoryItemEdit = Partial<
   Pick<
@@ -125,6 +128,8 @@ export type InventoryItemEdit = Partial<
     | 'isEsdSensitive'
     | 'isStockable'
     | 'specs'
+    | 'materialCode'
+    | 'materialCodeKey'
   >
 >;
 
@@ -174,28 +179,37 @@ export const inventoryConflictOf = (err: unknown): InventoryConflict | undefined
 };
 
 /**
- * Allocate the org's next material code — `CPN-EL-000001`, `PCB-EL-000001`, `ENC-EL-000001`.
+ * Allocate the org's next material code — `EL-Res-0000001`, `EL-PCB-0000002`.
  *
- * One counter per item type, so the seventh component and the seventh board are not the
- * same number. Issued in the same transaction as the insert, so a rollback releases it.
+ * A component prints its category, a board or an enclosure its type; the number comes from one
+ * counter per org (see `allocateMaterialCode`). Issued in the same transaction as the insert, so
+ * a rollback releases it.
  */
 export const allocateInternalPartNumber = async (
   tx: DbClient,
   orgId: string,
   itemType: MaterialItemType,
+  category: ComponentCategory | undefined,
 ): Promise<string> =>
-  allocateTaggedOrgCode(tx, orgId, 'material', itemType, MATERIAL_CODE_HEADS[itemType]);
+  allocateMaterialCode(
+    tx,
+    orgId,
+    itemType === 'component' ? (category ?? 'Oth') : MATERIAL_CODE_FAMILIES[itemType],
+  );
 
 export const createInventoryRepository = (db: DbClient) => ({
-  /** The catalog id for a normalized MPN, if the global catalog knows the part. Used to
-   *  link a new inventory row so it inherits datasheet/classification/HSN. */
-  findComponentIdByMpnKey: async (mpnKey: string): Promise<string | undefined> => {
+  /** The catalog entry for a normalized MPN, if the global catalog knows the part: its id, to
+   *  link a new inventory row so it inherits datasheet/classification/HSN, and its category,
+   *  from which the part's family is read. */
+  findCatalogueComponentByMpnKey: async (
+    mpnKey: string,
+  ): Promise<{ id: string; category: string | null } | undefined> => {
     const rows = await db.orm
-      .select({ id: components.id })
+      .select({ id: components.id, category: components.category })
       .from(components)
       .where(eq(components.mpnKey, mpnKey))
       .limit(1);
-    return rows[0]?.id;
+    return rows[0];
   },
 
   /**
@@ -213,6 +227,7 @@ export const createInventoryRepository = (db: DbClient) => ({
         tx,
         values.orgId,
         values.itemType,
+        (values.specs as { category?: ComponentCategory } | undefined)?.category,
       );
 
       const [item] = await tx.orm
@@ -337,6 +352,7 @@ export const createInventoryRepository = (db: DbClient) => ({
       inStock?: boolean;
       packagingId?: string;
       lowStock?: boolean;
+      category?: string;
       sort: 'asc' | 'desc';
       limit: number;
       offset: number;
@@ -386,6 +402,7 @@ export const createInventoryRepository = (db: DbClient) => ({
             ilike(materials.description, likePattern(opts.search)),
           )
         : undefined,
+      opts.category ? sql`${materials.specs}->>'category' = ${opts.category}` : undefined,
       // "Has any of it" — an EXISTS rather than a total > 0, so it can stop at the first
       // form holding stock and can use the partial in-stock index.
       // "Has any of it" — an EXISTS rather than a total > 0, so it stops at the first position

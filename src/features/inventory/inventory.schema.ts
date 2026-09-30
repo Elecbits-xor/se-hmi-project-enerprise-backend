@@ -1,5 +1,6 @@
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import {
+  COMPONENT_CATEGORIES,
   CURRENCIES,
   ITEM_STATUSES,
   ITEM_TRACKING_METHODS,
@@ -404,6 +405,8 @@ export const listInventoryQuerySchema = z.object({
   inStock: booleanFlag,
   packagingId: z.string().uuid().optional(),
   lowStock: booleanFlag,
+  // Components of one family. Boards and enclosures have none, so filtering drops them.
+  category: z.enum(COMPONENT_CATEGORIES).optional(),
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
@@ -566,6 +569,12 @@ const componentSpecs = z
     // A component's manufacturer part number. A board and an enclosure have none, so it is not
     // a column on the material: only this shape accepts it.
     mpn: z.string().trim().min(1).max(200).optional(),
+    /*
+     * The family — Res, Cap, IC... — that the IPN will print. Optional on the way in because not
+     * every caller can know it (a part created at the gate, an API client); the service fills it
+     * from the catalogue, else `Oth`, so every stored component has one.
+     */
+    category: z.enum(COMPONENT_CATEGORIES).optional(),
     /*
      * The manufacturer's datasheet, as a URL rather than an upload: the document lives on the
      * manufacturer's site, is revised there, and a copy taken today is a copy that goes stale
