@@ -3,14 +3,20 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
+import { projectCopyController } from '../project-copy/project-copy.controller.js';
 import { rfqController } from './rfq.controller.js';
 import { rfqInboxQuerySchema } from './rfq.schema.js';
 
 /**
  * Vendor-portal RFQ routes, mounted at /api/v1/vendor/orgs/:orgId/rfq.
  *
- *   GET /                       the vendor's RFQ inbox (filter ?status, ?search, paged)
- *   GET /projects/:projectId    a shared project's full spec (gated by resolveInvitedVendor)
+ *   GET  /                          the vendor's RFQ inbox (filter ?status, ?search, paged)
+ *   GET  /projects/:projectId       a shared project's full spec (gated by resolveInvitedVendor)
+ *   POST /projects/:projectId/copy  copy it into one of the platform vendor's own projects
+ *
+ * The copy lives on this router rather than one of its own: the button is on the RFQ screen, and
+ * a second router sharing the /rfq mount would make the route table impossible to read. Its
+ * handler is in the project-copy feature, which owns the rules.
  *
  * Open to any member of the vendor org (read-only). The chain runs authenticate ->
  * loadMembership -> (validateQuery ->) controller. `mergeParams` so `:orgId` from the parent
@@ -31,4 +37,13 @@ vendorRfqRoutes.get(
   '/projects/:projectId',
   checkPermission(PERMISSIONS.RFQ.VIEW),
   rfqController.viewProject,
+);
+
+// Every real guard is in the project-copy service — only the platform vendor may copy, the
+// project must have been shared with the caller, a copy cannot be copied, and one project yields
+// one copy. The permission here only establishes that the caller may see this tree at all.
+vendorRfqRoutes.post(
+  '/projects/:projectId/copy',
+  checkPermission(PERMISSIONS.RFQ.VIEW),
+  projectCopyController.copyProject,
 );

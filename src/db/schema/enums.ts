@@ -37,6 +37,7 @@ import {
   PLANT_STATUSES,
   PAYMENT_STATUSES,
   PORTAL_TYPES,
+  PROJECT_LINK_STATUSES,
   PO_PI_STATUSES,
   PROJECT_TYPES,
   RECEIPT_TYPES,
@@ -94,6 +95,7 @@ export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
 export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);
 export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);
+export const projectLinkStatus = pgEnum('project_link_status', PROJECT_LINK_STATUSES);
 // The eight categories a box build quote is priced by. A real enum, unlike
 // `boxbuild_sections.section` beside it, because this set is what the platform bills for:
 // every member becomes an order_items row, and a ninth is a commercial decision rather

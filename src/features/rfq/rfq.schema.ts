@@ -1,3 +1,4 @@
+import { projectDetailSchema } from '../projects/projects.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   PROJECT_TYPES,
@@ -98,3 +99,28 @@ export const rfqInboxSchema = z
   .openapi('RfqInbox');
 
 export type RfqInbox = z.infer<typeof rfqInboxSchema>;
+
+/**
+ * A shared project as the VENDOR reads it: the same detail everyone else gets, plus whether this
+ * vendor has already copied it.
+ *
+ * An intersection rather than a new shape, so the response stays `{ type, project, ... }` and
+ * nothing that already reads it has to change — the extra key is a sibling, not a wrapper.
+ *
+ * Declared here rather than added to `projectDetailSchema` itself. That schema is the same one
+ * the customer and the platform read, and whether the PLATFORM VENDOR has copied a project is
+ * not a fact about the project — it is a fact about the caller. Putting it on the shared schema
+ * would mean three portals carrying a field that means something in one of them.
+ */
+export const sharedProjectDetailSchema = z
+  .intersection(
+    projectDetailSchema,
+    z.object({
+      /** The project the caller created from this one, or null. Only the platform vendor can
+       *  copy, so every other vendor reads null — not by a rule, but because it has no links. */
+      copiedProjectId: z.string().uuid().nullable(),
+    }),
+  )
+  .openapi('SharedProjectDetail');
+
+export type SharedProjectDetail = z.infer<typeof sharedProjectDetailSchema>;

@@ -7,8 +7,10 @@ import { createQuotationService } from './component-sourcing.quotation.service.j
 import { createQuoteRepository } from './component-sourcing.quote.repository.js';
 import { createComponentSourcingRepository } from './component-sourcing.repository.js';
 import type {
+  AttachBomsInput,
   CreateProjectInput,
   SetSelectionsInput,
+  UpdateProjectInput,
 } from './component-sourcing.schema.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
 
@@ -66,10 +68,10 @@ export const componentSourcingController = {
   getProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
-    const { id } = req.params;
-    if (!isUuid(id)) throw createError(400, 'Invalid project id');
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    res.json(await service(req).getProject(req.membership.orgId, id));
+    res.json(await service(req).getProject(req.membership.orgId, projectId));
   },
 
   getQuotations: async (req: Request, res: Response): Promise<void> => {
@@ -100,5 +102,54 @@ export const componentSourcingController = {
 
     const data: SetSelectionsInput = req.body;
     res.json(await service(req).setSelections(req.membership.orgId, projectId, data));
+  },
+  /** Reshape a project before it goes out: rename, restrike quantities, drop lines. */
+  updateProject: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: UpdateProjectInput = req.body;
+    const project = await service(req).updateProject(
+      req.membership.orgId,
+      projectId,
+      data,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId,
+        linesUpdated: data.lines?.length ?? 0,
+        linesRemoved: data.removeLineIds?.length ?? 0,
+        renamed: data.name !== undefined,
+      },
+      'project reshaped before sharing',
+    );
+
+    res.json(project);
+  },
+  /** Attach already-uploaded BOM files to a project, materialising their line items. */
+  attachBoms: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: AttachBomsInput = req.body;
+    const project = await service(req).attachBoms(
+      req.membership.orgId,
+      projectId,
+      data,
+      req.membership.membershipId,
+    );
+
+    req.log.info(
+      { orgId: req.membership.orgId, projectId, bomFiles: data.bomFileIds.length },
+      'BOM files attached to an existing project',
+    );
+
+    res.status(201).json(project);
   },
 };

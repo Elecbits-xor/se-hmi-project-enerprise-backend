@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { buildProjectDetailFetchers } from '../projects/projects.detail.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import { createRfqRepository } from './rfq.repository.js';
 import { createRfqService } from './rfq.service.js';
 import type { RfqInboxQuery, SendRfqInput } from './rfq.schema.js';
@@ -82,6 +83,15 @@ export const rfqController = {
       projectId,
       req.membership.orgId,
     );
-    res.json(await detailFetchers(req)[type](customerOrgId, projectId));
+    const detail = await detailFetchers(req)[type](customerOrgId, projectId);
+
+    // Whether the CALLER has already copied this project — a fact about them, not about the
+    // project, which is why it is added here rather than by the shared detail fetcher. Null for
+    // every vendor but the platform one, which is the only org that can copy.
+    const copy = await createProjectCopyRepository(req.db).findExistingCopy(
+      projectId,
+      req.membership.orgId,
+    );
+    res.json({ ...detail, copiedProjectId: copy?.projectId ?? null });
   },
 };
