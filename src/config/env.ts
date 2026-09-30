@@ -228,6 +228,22 @@ export const env = {
     adminPassword: process.env.ELECBITS_ADMIN_PASSWORD || undefined,
   },
 
+  // --- Distributor seeds (npm run db:seed-jlcpcb / -mouser / -digikey) --------
+  // The admin login each seed creates in Cognito and makes owner of that org's customer and
+  // vendor faces. Seed-only, so optional here; each script fails fast if its pair is unset.
+  jlcpcbSeed: {
+    adminEmail: process.env.JLCPCB_ADMIN_EMAIL || undefined,
+    adminPassword: process.env.JLCPCB_ADMIN_PASSWORD || undefined,
+  },
+  mouserSeed: {
+    adminEmail: process.env.MOUSER_ADMIN_EMAIL || undefined,
+    adminPassword: process.env.MOUSER_ADMIN_PASSWORD || undefined,
+  },
+  digikeySeed: {
+    adminEmail: process.env.DIGIKEY_ADMIN_EMAIL || undefined,
+    adminPassword: process.env.DIGIKEY_ADMIN_PASSWORD || undefined,
+  },
+
   // --- Platform bootstrap ----------------------------------------------------
   // Shared secret that gates the out-of-band platform-signup route (POST
   // /platform/bootstrap, deliberately NOT in the public docs). Sent as the
