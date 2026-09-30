@@ -15,7 +15,10 @@ export const registerProjectCopyDocs = (registry: OpenAPIRegistry): void => {
       'the platform vendor can send it on to its own vendors without forwarding the customer ' +
       "the project belongs to. The customer's identity never reaches the copy, and the link " +
       'between the two appears on no customer or vendor response. ' +
-      "Takes no body: the copy is created as-is and edited afterwards, in the caller's " +
+      'Takes no body — `{projectId}` in the path is the ORIGIN, the project being copied, ' +
+      'and the response names both ends of the link (`originProjectId`, `copyProjectId`) so ' +
+      'the two cannot be confused. ' +
+      "The copy is created as-is and edited afterwards, in the caller's " +
       'CUSTOMER portal, before its RFQ is sent. ' +
       'The copied BOM lines carry NO offers and are never priced automatically — distributor ' +
       'pricing belongs to the original project, where the platform vendor is the seller; here ' +
@@ -40,7 +43,8 @@ export const registerProjectCopyDocs = (registry: OpenAPIRegistry): void => {
       ),
       404: errorResponse('Project not found, or not shared with this vendor'),
       409: errorResponse(
-        'Already copied — the response names the existing copy (PROJECT_ALREADY_COPIED) — ' +
+        'Already copied — `details` names the existing copy as `copyProjectId` ' +
+          '(PROJECT_ALREADY_COPIED) — ' +
           'or the project is itself a copy (PROJECT_ALREADY_A_COPY)',
       ),
       422: errorResponse(

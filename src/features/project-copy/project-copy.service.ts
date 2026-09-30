@@ -107,7 +107,7 @@ export const createProjectCopyService = (deps: {
     if (existing) {
       throw createError(409, 'This project has already been copied', {
         code: 'PROJECT_ALREADY_COPIED',
-        details: { linkId: existing.linkId, projectId: existing.projectId },
+        details: { linkId: existing.linkId, copyProjectId: existing.copyProjectId },
       });
     }
 
