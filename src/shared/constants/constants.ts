@@ -907,6 +907,15 @@ export type InwardKind = (typeof INWARD_KINDS)[number];
 export const DEFAULT_INWARD_KIND: InwardKind = 'purchase';
 
 /**
+ * What a vendor return note asks the vendor for. Both send the goods back; `replacement` also
+ * asks for new pieces in their place. The note is paperwork only — the stock left `rejected` when
+ * the NCR's return-to-vendor disposition was posted — so the type changes the wording printed
+ * on the page, not anything in the ledger.
+ */
+export const VENDOR_RETURN_NOTE_TYPES = ['return', 'replacement'] as const;
+export type VendorReturnNoteType = (typeof VENDOR_RETURN_NOTE_TYPES)[number];
+
+/**
  * The three pieces of paper a delivery is checked against at the gate, and the whole set —
  * there is no fourth, which is why it is an enum rather than free text like `documents.kind`.
  *
@@ -1101,6 +1110,10 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   // letters are the org's frozen short code, not part of this prefix.
   'material',
   'stock_transaction',
+  // The paper that travels with rejected goods going back to their vendor, printed
+  // `RTN-EL-000001`. Tagged like a material code because it leaves the building: the org letters
+  // tell the vendor whose return it is when several customers send them boxes.
+  'vendor_return_note',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
 
@@ -1141,6 +1154,7 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   // number, so these are not the printed prefix.
   material: 'CPN-',
   stock_transaction: 'STX-',
+  vendor_return_note: 'RTN-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */

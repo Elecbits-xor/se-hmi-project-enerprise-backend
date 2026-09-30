@@ -1086,6 +1086,20 @@
       "when": 1790680986368,
       "tag": "0153_boxbuild-production",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1790685645554,
+      "tag": "0154_add-vendor-return-notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1790744532649,
+      "tag": "0155_add-return-note-addresses",
+      "breakpoints": true
     }
   ]
 }

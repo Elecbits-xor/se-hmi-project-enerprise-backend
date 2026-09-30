@@ -149,6 +149,9 @@ export const ncrResponseSchema = z
     closedByName: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
+    /** The return note this report's material went back on, if one has been issued. */
+    vendorReturnNoteId: z.string().uuid().nullable(),
+    vendorReturnNoteNumber: z.string().nullable(),
     /** Null until the NCR is closed, and null on a list row, which does not read the ledger. */
     materialOutcome: ncrMaterialOutcomeSchema.nullable().optional(),
   })

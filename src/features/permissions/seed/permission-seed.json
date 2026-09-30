@@ -1897,6 +1897,22 @@
       "description": "Close ncrs."
     },
     {
+      "id": "perm_customer_vendor_return_note_view",
+      "key": "vendor-return-note:view",
+      "resource": "vendor-return-note",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View and download vendor return notes."
+    },
+    {
+      "id": "perm_customer_vendor_return_note_create",
+      "key": "vendor-return-note:create",
+      "resource": "vendor-return-note",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Issue a return or replacement note for NCRs going back to their vendor."
+    },
+    {
       "id": "perm_customer_item_type_view",
       "key": "item-type:view",
       "resource": "item-type",
@@ -2960,7 +2976,7 @@
       "name": "Ncrs",
       "portalType": "customer",
       "orgId": null,
-      "description": "View, create, edit, disposition and close ncrs."
+      "description": "View, create, edit, disposition and close ncrs, and issue vendor return notes."
     },
     {
       "id": "grp_customer_ncr_summary",
@@ -5067,6 +5083,22 @@
       "permissionId": "perm_customer_ncr_close"
     },
     {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_vendor_return_note_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_vendor_return_note_view"
+    },
+    {
+      "groupId": "grp_customer_ncr",
+      "permissionId": "perm_customer_vendor_return_note_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_vendor_return_note_create"
+    },
+    {
       "groupId": "grp_customer_inventory_items",
       "permissionId": "perm_customer_item_type_view"
     },
@@ -5883,6 +5915,14 @@
     {
       "permissionId": "perm_customer_ncr_close",
       "dependsOnPermissionId": "perm_customer_ncr_view"
+    },
+    {
+      "permissionId": "perm_customer_vendor_return_note_view",
+      "dependsOnPermissionId": "perm_customer_ncr_view"
+    },
+    {
+      "permissionId": "perm_customer_vendor_return_note_create",
+      "dependsOnPermissionId": "perm_customer_vendor_return_note_view"
     },
     {
       "permissionId": "perm_customer_container_create",

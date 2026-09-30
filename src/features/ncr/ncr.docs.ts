@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from '../../shared/zod.js';
+import { registerNcrReturnNoteDocs } from './ncr.return-note.docs.js';
 import {
   approveDispositionSchema,
   closeNcrSchema,
@@ -190,4 +191,6 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
       },
     },
   });
+
+  registerNcrReturnNoteDocs(registry);
 }
