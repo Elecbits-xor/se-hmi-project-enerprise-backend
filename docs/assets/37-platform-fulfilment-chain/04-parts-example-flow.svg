@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 890" width="900" height="890" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+  </defs>
+  <rect width="900" height="890" fill="#ffffff"/>
+  <text x="450" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Example 1: Nova Drones buys parts through Elecbits</text>
+
+  <!-- headers -->
+  <rect x="50" y="50" width="200" height="50" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="150" y="81" text-anchor="middle" font-size="16" font-weight="700" fill="#1e40af">Nova Drones</text>
+  <rect x="350" y="50" width="200" height="50" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="450" y="81" text-anchor="middle" font-size="16" font-weight="700" fill="#92400e">Elecbits (admin)</text>
+  <rect x="650" y="50" width="200" height="50" rx="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+  <text x="750" y="81" text-anchor="middle" font-size="16" font-weight="700" fill="#065f46">Kiran + Delta</text>
+
+  <!-- lifelines -->
+  <line x1="150" y1="100" x2="150" y2="870" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 5"/>
+  <line x1="450" y1="100" x2="450" y2="870" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 5"/>
+  <line x1="750" y1="100" x2="750" y2="870" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 5"/>
+
+  <g font-size="13" fill="#0f172a" text-anchor="middle">
+    <!-- 1 -->
+    <text x="300" y="130" font-weight="700">1. Sends Project A</text>
+    <text x="300" y="146">500 boards, 4 parts on the list</text>
+    <line x1="150" y1="156" x2="446" y2="156" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- 2 note -->
+    <rect x="270" y="178" width="360" height="66" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+    <text x="450" y="198" font-weight="700">2. Admin splits the parts list</text>
+    <text x="450" y="216">Capacitors → own stock. MCU → Mouser (API price).</text>
+    <text x="450" y="234">Connectors → ask registered vendors.</text>
+
+    <!-- 3 -->
+    <text x="600" y="274" font-weight="700">3. Creates Project B</text>
+    <text x="600" y="290">(connectors only) and sends RFQ</text>
+    <line x1="450" y1="300" x2="746" y2="300" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- 4 -->
+    <text x="600" y="340" font-weight="700">4. Vendors quote</text>
+    <text x="600" y="356">Kiran ₹18.00 · Delta ₹19.50</text>
+    <line x1="750" y1="366" x2="454" y2="366" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- 5 note -->
+    <rect x="270" y="388" width="360" height="66" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+    <text x="450" y="408" font-weight="700">5. Compare screen</text>
+    <text x="450" y="426">Best buy price ₹18.00 (Kiran)</text>
+    <text x="450" y="444">+ 15% margin = sell price ₹20.70</text>
+
+    <!-- 6 -->
+    <text x="300" y="486" font-weight="700">6. Elecbits quotes Nova</text>
+    <text x="300" y="502">₹20.70 per connector (+ MCU, caps…)</text>
+    <line x1="450" y1="512" x2="154" y2="512" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- 7 -->
+    <text x="300" y="552" font-weight="700">7. The customer deal is signed</text>
+    <text x="300" y="568">Nova PO → Elecbits PI → Nova accepts PI</text>
+    <line x1="154" y1="578" x2="446" y2="578" stroke="#334155" stroke-width="2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+
+    <!-- 8 note (gate) -->
+    <rect x="270" y="600" width="360" height="50" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+    <text x="450" y="621" font-weight="700" fill="#166534">8. Gate opens</text>
+    <text x="450" y="639" fill="#166534">Nova has committed, so Elecbits may now buy</text>
+
+    <!-- 9 -->
+    <text x="600" y="684" font-weight="700">9. Accepts Kiran's quote, sends PO</text>
+    <text x="600" y="700">"Deliver to: Elecbits warehouse"</text>
+    <line x1="450" y1="710" x2="746" y2="710" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- 10 -->
+    <text x="600" y="752" font-weight="700">10. Kiran ships the connectors</text>
+    <text x="600" y="768">Elecbits receives and checks them</text>
+    <line x1="750" y1="778" x2="454" y2="778" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- 11 -->
+    <text x="300" y="822" font-weight="700">11. Elecbits ships all 4 parts to Nova</text>
+    <text x="300" y="838">one order, one invoice, from Elecbits</text>
+    <line x1="450" y1="848" x2="154" y2="848" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  </g>
+</svg>

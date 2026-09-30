@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430" width="900" height="430" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrP" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+  <rect width="900" height="430" fill="#ffffff"/>
+  <text x="450" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Elecbits wears three hats</text>
+
+  <!-- Admin panel (hat 3) -->
+  <rect x="300" y="58" width="300" height="72" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="450" y="86" text-anchor="middle" font-size="16" font-weight="700" fill="#5b21b6">Hat 3: Admin panel</text>
+  <text x="450" y="110" text-anchor="middle" font-size="13" fill="#5b21b6">Elecbits staff log in here</text>
+
+  <line x1="400" y1="130" x2="360" y2="206" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrP)"/>
+  <line x1="500" y1="130" x2="540" y2="206" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrP)"/>
+  <text x="450" y="170" text-anchor="middle" font-size="12" fill="#7c3aed">controls both</text>
+
+  <!-- Elecbits company -->
+  <rect x="240" y="180" width="420" height="170" rx="14" fill="#fffbeb" stroke="#d97706" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="450" y="200" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">ELECBITS (one company)</text>
+
+  <rect x="262" y="212" width="178" height="120" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="351" y="240" text-anchor="middle" font-size="16" font-weight="700" fill="#92400e">Hat 1: Seller</text>
+  <text x="351" y="266" text-anchor="middle" font-size="13" fill="#78350f">Sells to customers</text>
+  <text x="351" y="288" text-anchor="middle" font-size="13" fill="#78350f">Gets their projects</text>
+  <text x="351" y="316" text-anchor="middle" font-size="11" fill="#a16207">(vendor face — exists today)</text>
+
+  <rect x="460" y="212" width="178" height="120" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="549" y="240" text-anchor="middle" font-size="16" font-weight="700" fill="#92400e">Hat 2: Buyer</text>
+  <text x="549" y="266" text-anchor="middle" font-size="13" fill="#78350f">Buys from vendors</text>
+  <text x="549" y="288" text-anchor="middle" font-size="13" fill="#78350f">Owns its own projects</text>
+  <text x="549" y="316" text-anchor="middle" font-size="11" fill="#a16207">(customer face — new)</text>
+
+  <!-- Customer -->
+  <rect x="20" y="222" width="160" height="100" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="100" y="258" text-anchor="middle" font-size="16" font-weight="700" fill="#1e40af">Customer</text>
+  <text x="100" y="284" text-anchor="middle" font-size="13" fill="#1e3a8a">e.g. Nova Drones</text>
+
+  <!-- Vendors -->
+  <rect x="720" y="196" width="160" height="152" rx="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+  <text x="800" y="226" text-anchor="middle" font-size="16" font-weight="700" fill="#065f46">Vendors</text>
+  <text x="800" y="254" text-anchor="middle" font-size="13" fill="#064e3b">Mouser, Digikey (API)</text>
+  <text x="800" y="276" text-anchor="middle" font-size="13" fill="#064e3b">JLCPCB</text>
+  <text x="800" y="298" text-anchor="middle" font-size="13" fill="#064e3b">Kiran Components</text>
+  <text x="800" y="320" text-anchor="middle" font-size="13" fill="#064e3b">Sunrise EMS …</text>
+
+  <line x1="180" y1="272" x2="258" y2="272" stroke="#475569" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="219" y="262" text-anchor="middle" font-size="12" fill="#334155">buys</text>
+  <line x1="640" y1="272" x2="716" y2="272" stroke="#475569" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="678" y="262" text-anchor="middle" font-size="12" fill="#334155">buys</text>
+
+  <text x="450" y="386" text-anchor="middle" font-size="14" fill="#0f172a">The customer only ever deals with <tspan font-weight="700">Hat 1</tspan>. Vendors only ever deal with <tspan font-weight="700">Hat 2</tspan>.</text>
+  <text x="450" y="410" text-anchor="middle" font-size="13" fill="#475569">Only Elecbits staff, through the admin panel, can see both sides at once.</text>
+</svg>
