@@ -45,6 +45,7 @@ export const toNcrMaterialOutcome = (
 export const toNcrDto = (
   row: NcrRow & {
     iqcTaskNumber?: string | null;
+    vendorReturnNoteNumber?: string | null;
     materialOutcome?: NcrMaterialOutcome | null;
   },
 ): NcrResponse => ({
@@ -72,6 +73,8 @@ export const toNcrDto = (
   closedByName: row.closedByName ?? null,
   createdAt: new Date(row.createdAt).toISOString(),
   updatedAt: new Date(row.updatedAt).toISOString(),
+  vendorReturnNoteId: row.vendorReturnNoteId ?? null,
+  vendorReturnNoteNumber: row.vendorReturnNoteNumber ?? null,
   materialOutcome: row.materialOutcome ?? null,
 });
 

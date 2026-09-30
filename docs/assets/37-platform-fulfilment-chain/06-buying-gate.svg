@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/>
+    </marker>
+  </defs>
+  <rect width="900" height="360" fill="#ffffff"/>
+  <text x="450" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">The buying gate: Elecbits buys only after the customer commits</text>
+
+  <!-- customer track -->
+  <text x="40" y="70" font-size="14" font-weight="700" fill="#1e40af">Customer deal (Project A: Nova ↔ Elecbits)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="40" y="82" width="170" height="44" rx="22" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="125" y="109" fill="#1e3a8a">Nova sends PO</text>
+    <rect x="250" y="82" width="170" height="44" rx="22" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="335" y="109" fill="#1e3a8a">Elecbits accepts PO</text>
+    <rect x="460" y="82" width="170" height="44" rx="22" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="545" y="109" fill="#1e3a8a">Elecbits sends PI</text>
+    <rect x="670" y="82" width="190" height="44" rx="22" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5"/>
+    <text x="765" y="109" font-weight="700" fill="#166534">Nova accepts PI ✓</text>
+  </g>
+  <line x1="210" y1="104" x2="246" y2="104" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="420" y1="104" x2="456" y2="104" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="630" y1="104" x2="666" y2="104" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- unlock arrow -->
+  <line x1="765" y1="126" x2="765" y2="208" stroke="#16a34a" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#arrG)"/>
+  <text x="776" y="172" font-size="13" font-weight="700" fill="#16a34a">unlocks</text>
+
+  <!-- vendor track -->
+  <text x="40" y="198" font-size="14" font-weight="700" fill="#065f46">Vendor deal (Project B: Elecbits ↔ Kiran)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="40" y="212" width="170" height="44" rx="22" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+    <text x="125" y="239" fill="#064e3b">Vendors quote</text>
+    <rect x="250" y="212" width="170" height="44" rx="22" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+    <text x="335" y="239" fill="#064e3b">Elecbits picks Kiran</text>
+    <rect x="670" y="212" width="190" height="44" rx="22" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+    <text x="765" y="239" font-weight="700" fill="#064e3b">Elecbits sends PO to Kiran</text>
+  </g>
+  <line x1="210" y1="234" x2="246" y2="234" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="420" y1="234" x2="666" y2="234" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- gate with lock -->
+  <rect x="530" y="200" width="14" height="68" rx="3" fill="#dc2626"/>
+  <rect x="549" y="220" width="28" height="22" rx="4" fill="#dc2626"/>
+  <path d="M554 220 v-7 a9 9 0 0 1 18 0 v7" fill="none" stroke="#dc2626" stroke-width="3"/>
+  <text x="537" y="286" text-anchor="middle" font-size="12" font-weight="700" fill="#dc2626">locked until the customer accepts the PI</text>
+
+  <rect x="40" y="304" width="820" height="44" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="450" y="331" text-anchor="middle" font-size="13" fill="#78350f"><tspan font-weight="700">Urgent job?</tspan> The admin can press "commit at risk" and must type a reason. It is saved in the audit log.</text>
+</svg>

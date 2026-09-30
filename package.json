@@ -23,6 +23,8 @@
     "db:seed-packagings": "tsx src/scripts/seed-packagings.ts",
     "db:seed-msl-levels": "tsx src/scripts/seed-msl-levels.ts",
     "db:backfill-component-msl": "tsx src/scripts/backfill-component-msl.ts",
+    "db:backfill-component-category": "tsx src/scripts/backfill-component-category.ts",
+    "db:renumber-material-codes": "tsx src/scripts/renumber-material-codes.ts",
     "db:seed-permissions": "tsx src/scripts/seed-permissions.ts",
     "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",
     "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",

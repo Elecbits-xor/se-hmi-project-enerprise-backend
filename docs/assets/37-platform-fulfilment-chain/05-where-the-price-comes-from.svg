@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="900" height="400" fill="#ffffff"/>
+  <text x="450" y="32" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Where Elecbits' price comes from (price for one piece)</text>
+
+  <!-- Example A: connector from a registered vendor -->
+  <text x="40" y="78" font-size="15" font-weight="700" fill="#0f172a">Connector — bought from Kiran Components (a vendor in India)</text>
+  <rect x="40" y="92" width="609" height="44" fill="#a7f3d0" stroke="#059669" stroke-width="1.5"/>
+  <text x="344" y="119" text-anchor="middle" font-size="14" fill="#064e3b">Kiran's price  ₹18.00</text>
+  <rect x="649" y="92" width="91" height="44" fill="#fde68a" stroke="#d97706" stroke-width="1.5"/>
+  <text x="694" y="119" text-anchor="middle" font-size="13" fill="#78350f">margin ₹2.70</text>
+  <text x="756" y="120" font-size="16" font-weight="700" fill="#1e40af">= ₹20.70</text>
+  <text x="40" y="158" font-size="12" fill="#475569">Bought inside India, so there is no import duty. Margin is 15% of the cost.</text>
+
+  <!-- Example B: MCU from Mouser -->
+  <text x="40" y="214" font-size="15" font-weight="700" fill="#0f172a">MCU — bought from Mouser (price from the API, shipped from the USA)</text>
+  <rect x="40" y="228" width="510" height="44" fill="#a7f3d0" stroke="#059669" stroke-width="1.5"/>
+  <text x="295" y="255" text-anchor="middle" font-size="14" fill="#064e3b">Mouser's price  ₹260.00</text>
+  <rect x="550" y="228" width="20" height="44" fill="#bae6fd" stroke="#0284c7" stroke-width="1.5"/>
+  <rect x="570" y="228" width="79" height="44" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+  <text x="609" y="255" text-anchor="middle" font-size="13" fill="#334155">duty ₹40</text>
+  <rect x="649" y="228" width="91" height="44" fill="#fde68a" stroke="#d97706" stroke-width="1.5"/>
+  <text x="694" y="255" text-anchor="middle" font-size="12" fill="#78350f">margin ₹46.50</text>
+  <text x="756" y="256" font-size="16" font-weight="700" fill="#1e40af">= ₹356.50</text>
+
+  <line x1="560" y1="272" x2="560" y2="292" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="560" y="306" text-anchor="middle" font-size="12" fill="#0369a1">shipping + insurance ₹10</text>
+  <text x="40" y="332" font-size="12" fill="#475569">Mouser price + shipping + import duty = landed cost ₹310. Then 15% margin on top.</text>
+  <text x="40" y="350" font-size="12" fill="#475569">This is the same pricing the platform already uses — Elecbits just uses the vendor's price as its cost.</text>
+
+  <text x="450" y="386" text-anchor="middle" font-size="13" fill="#0f172a">Nova only sees the <tspan font-weight="700" fill="#1e40af">blue number</tspan>. Vendors only see their own <tspan font-weight="700" fill="#047857">green part</tspan>.</text>
+</svg>

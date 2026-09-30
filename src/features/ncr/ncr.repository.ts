@@ -4,6 +4,7 @@ import { grnLines, grns } from '../../db/schema/grn.js';
 import { inwardLines, inwards } from '../../db/schema/inward.js';
 import { iqcNumberSequences, iqcTasks } from '../../db/schema/iqc.js';
 import { ncrs, type NcrRow, type NewNcrRow } from '../../db/schema/ncr.js';
+import { vendorReturnNotes } from '../../db/schema/vendor-returns.js';
 import type { QualityState } from '../../shared/constants/constants.js';
 import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
 
@@ -212,14 +213,19 @@ export const createNcrRepository = (db: DbClient) => {
     findNcrById: async (
       orgId: string,
       id: string,
-    ): Promise<(NcrRow & { iqcTaskNumber: string | null }) | null> => {
+    ): Promise<
+      | (NcrRow & { iqcTaskNumber: string | null; vendorReturnNoteNumber: string | null })
+      | null
+    > => {
       const rows = await db.orm
         .select({
           ...getTableColumns(ncrs),
           iqcTaskNumber: iqcTasks.taskNumber,
+          vendorReturnNoteNumber: vendorReturnNotes.noteNumber,
         })
         .from(ncrs)
         .leftJoin(iqcTasks, eq(ncrs.iqcTaskId, iqcTasks.id))
+        .leftJoin(vendorReturnNotes, eq(ncrs.vendorReturnNoteId, vendorReturnNotes.id))
         .where(and(eq(ncrs.orgId, orgId), eq(ncrs.id, id)))
         .limit(1);
       return rows[0] ?? null;
@@ -229,7 +235,10 @@ export const createNcrRepository = (db: DbClient) => {
       orgId: string,
       query: ListNcrsQuery,
     ): Promise<{
-      items: (NcrRow & { iqcTaskNumber: string | null })[];
+      items: (NcrRow & {
+        iqcTaskNumber: string | null;
+        vendorReturnNoteNumber: string | null;
+      })[];
       total: number;
     }> => {
       const conditions = [eq(ncrs.orgId, orgId)];
@@ -271,9 +280,11 @@ export const createNcrRepository = (db: DbClient) => {
         .select({
           ...getTableColumns(ncrs),
           iqcTaskNumber: iqcTasks.taskNumber,
+          vendorReturnNoteNumber: vendorReturnNotes.noteNumber,
         })
         .from(ncrs)
         .leftJoin(iqcTasks, eq(ncrs.iqcTaskId, iqcTasks.id))
+        .leftJoin(vendorReturnNotes, eq(ncrs.vendorReturnNoteId, vendorReturnNotes.id))
         .where(whereClause)
         .orderBy(query.sort === 'asc' ? asc(ncrs.createdAt) : desc(ncrs.createdAt))
         .limit(query.limit)

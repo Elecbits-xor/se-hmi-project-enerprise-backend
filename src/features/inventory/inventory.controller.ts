@@ -13,7 +13,7 @@ import { createInventoryService } from './inventory.service.js';
 
 /** Composition root: build the inventory service with request-scoped repositories. */
 const service = (req: Request) =>
-  createInventoryService({ repo: createInventoryRepository(req.db) });
+  createInventoryService({ repo: createInventoryRepository(req.db), log: req.log });
 
 /** The caller's resolved org + membership, or a 403. Every handler needs both, so the
  *  check lives in one place rather than at the top of each. */
@@ -48,6 +48,7 @@ export const inventoryController = {
       {
         orgId: ctx.orgId,
         materialId: item.id,
+        materialCode: item.materialCode,
         mpn: item.mpn,
         // Whether the global catalog knew this part — the two cases behave differently
         // downstream (no datasheet, no HSN), so it is worth being able to count them.

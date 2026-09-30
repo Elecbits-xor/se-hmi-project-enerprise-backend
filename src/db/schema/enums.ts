@@ -71,6 +71,7 @@ import {
   ORG_TERMS_STATUSES,
   UOM_CATEGORIES,
   UOM_STATUSES,
+  VENDOR_RETURN_NOTE_TYPES,
   VENDOR_VERIFICATION_STAGES,
   WAREHOUSE_STATUSES,
 } from '../../shared/constants/constants.js';
@@ -319,3 +320,10 @@ export const binPurpose = pgEnum('bin_purpose', BIN_PURPOSES);
 export const orgTermsKind = pgEnum('org_terms_kind', ORG_TERMS_KINDS);
 // Retirement, not deletion — the same rule as every other list.
 export const orgTermsStatus = pgEnum('org_terms_status', ORG_TERMS_STATUSES);
+
+// --- Vendor return notes ---
+// What the note asks the vendor for. Wording on the printed page, never a stock decision.
+export const vendorReturnNoteType = pgEnum(
+  'vendor_return_note_type',
+  VENDOR_RETURN_NOTE_TYPES,
+);

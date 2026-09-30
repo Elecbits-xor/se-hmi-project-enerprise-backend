@@ -928,6 +928,15 @@ export type InwardKind = (typeof INWARD_KINDS)[number];
 export const DEFAULT_INWARD_KIND: InwardKind = 'purchase';
 
 /**
+ * What a vendor return note asks the vendor for. Both send the goods back; `replacement` also
+ * asks for new pieces in their place. The note is paperwork only — the stock left `rejected` when
+ * the NCR's return-to-vendor disposition was posted — so the type changes the wording printed
+ * on the page, not anything in the ledger.
+ */
+export const VENDOR_RETURN_NOTE_TYPES = ['return', 'replacement'] as const;
+export type VendorReturnNoteType = (typeof VENDOR_RETURN_NOTE_TYPES)[number];
+
+/**
  * The three pieces of paper a delivery is checked against at the gate, and the whole set —
  * there is no fourth, which is why it is an enum rather than free text like `documents.kind`.
  *
@@ -1117,11 +1126,17 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   // FY_STAMPED_ORG_CODE_KINDS.
   'po',
   'pi',
-  // One counter per item type (the series is `component` / `pcb` / `enclosure`), printed
-  // `CPN-EL-000001`. Stock postings are their own kind, printed `STX-EL-000001`. The two
-  // letters are the org's frozen short code, not part of this prefix.
+  // ONE counter per org across every family (series ''), printed `EL-Res-0000001`,
+  // `EL-PCB-0000002`: the org's frozen short code, the family, the number. The old
+  // `CPN-EL-000001` codes had one counter per item type (series `component` / `pcb` /
+  // `enclosure`); those rows are left in place and no longer read. Stock postings are their
+  // own kind, printed `STX-EL-000001`.
   'material',
   'stock_transaction',
+  // The paper that travels with rejected goods going back to their vendor, printed
+  // `RTN-EL-000001`. Tagged like a material code because it leaves the building: the org letters
+  // tell the vendor whose return it is when several customers send them boxes.
+  'vendor_return_note',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
 
@@ -1158,10 +1173,11 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   // quality record (NCR, CAPA, DISC) carries the calendar one.
   po: 'PO-',
   pi: 'PI-',
-  // Heads only. `allocateTaggedOrgCode` writes the org letters between the head and the
-  // number, so these are not the printed prefix.
+  // Not printed: `allocateMaterialCode` composes the code from the org letters and the family,
+  // and stores the org letters as this counter's prefix. Kept so the record stays total.
   material: 'CPN-',
   stock_transaction: 'STX-',
+  vendor_return_note: 'RTN-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
@@ -1657,17 +1673,57 @@ export type LotStatus = (typeof LOT_STATUSES)[number];
 export const MATERIAL_ITEM_TYPES = ['component', 'pcb', 'enclosure'] as const;
 export type MaterialItemType = (typeof MATERIAL_ITEM_TYPES)[number];
 
-/** What a material code says the part is. The org's two letters and the counter follow it. */
-export const MATERIAL_CODE_HEADS: Record<MaterialItemType, string> = {
-  component: 'CPN',
+/**
+ * A component's family, stored in `materials.specs.category`. A short fixed list, not the
+ * distributors' own trees (thousands of leaves, and DigiKey and Mouser disagree): every one of
+ * those maps down to one of these, and `Oth` holds what no rule places until someone picks.
+ *
+ * The values are the codes an IPN prints (`EL-Res-0000001`), so they are cased as printed.
+ */
+export const COMPONENT_CATEGORIES = [
+  'Res',
+  'Cap',
+  'IC',
+  'Dio',
+  'Ind',
+  'Trn',
+  'Con',
+  'Xtl',
+  'Oth',
+] as const;
+export type ComponentCategory = (typeof COMPONENT_CATEGORIES)[number];
+
+export const COMPONENT_CATEGORY_LABELS: Record<ComponentCategory, string> = {
+  Res: 'Resistor',
+  Cap: 'Capacitor',
+  IC: 'Integrated circuit',
+  Dio: 'Diode',
+  Ind: 'Inductor',
+  Trn: 'Transistor',
+  Con: 'Connector',
+  Xtl: 'Crystal / oscillator',
+  Oth: 'Other',
+};
+
+/**
+ * The family a board or an enclosure prints in its code. A component prints its own
+ * `specs.category` instead (see COMPONENT_CATEGORIES), so it has no entry here.
+ */
+export const MATERIAL_CODE_FAMILIES: Record<
+  Exclude<MaterialItemType, 'component'>,
+  string
+> = {
   pcb: 'PCB',
   enclosure: 'ENC',
 };
 
+/** Digits in a material code's number — `EL-Res-0000001`. */
+export const MATERIAL_CODE_PAD = 7;
+
 /** Stock-transaction numbers. One series per org, not one per posting kind. */
 export const STOCK_TRANSACTION_CODE_HEAD = 'STX';
 
-/** Digits after the org letters — `CPN-EL-000001`, `STX-EL-000001`. */
+/** Digits after the org letters — `STX-EL-000001`, `RTN-EL-000001`. */
 export const TAGGED_CODE_PAD = 6;
 
 export const LOT_KINDS = ['purchase', 'free_issue'] as const;

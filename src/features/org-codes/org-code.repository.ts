@@ -10,6 +10,7 @@ import {
   TAGGED_CODE_PAD,
   type OrgCodeSequenceKind,
 } from '../../shared/constants/constants.js';
+import { formatMaterialCode } from './material-code.js';
 import { NO_SERIES, financialYear } from '../../shared/helpers/document-series.js';
 
 const SHORT_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -186,4 +187,40 @@ export const allocateTaggedOrgCode = async (
     });
 
   return `${row.prefix}${String(row.value).padStart(TAGGED_CODE_PAD, '0')}`;
+};
+
+/**
+ * Allocate the org's next material code — `EL-Res-0000001`, `EL-Cap-0000002`, `EL-PCB-0000003`.
+ *
+ * ONE counter per org across every family, so the number alone identifies a part within the org
+ * and a code whose family is corrected later (`EL-Oth-0000012` -> `EL-Dio-0000012`) cannot collide
+ * with another. The family is the caller's: a component's category, or PCB / ENC.
+ *
+ * Takes the transaction, like every allocator here, so a rolled-back insert releases its number.
+ */
+export const allocateMaterialCode = async (
+  tx: DbClient,
+  orgId: string,
+  family: string,
+): Promise<string> => {
+  const shortCode = await ensureOrgShortCode(tx, orgId);
+  const [row] = await tx.orm
+    .insert(orgCodeSequences)
+    .values({
+      orgId,
+      kind: 'material',
+      series: NO_SERIES,
+      nextValue: 1,
+      prefix: `${shortCode}-`,
+    })
+    .onConflictDoUpdate({
+      target: [orgCodeSequences.orgId, orgCodeSequences.kind, orgCodeSequences.series],
+      set: {
+        nextValue: sql`${orgCodeSequences.nextValue} + 1`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({ value: orgCodeSequences.nextValue });
+
+  return formatMaterialCode(shortCode, family, row!.value);
 };

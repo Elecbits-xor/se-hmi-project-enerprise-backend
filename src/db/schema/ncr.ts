@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { organizations } from './identity.js';
 import { iqcTasks } from './iqc.js';
+import { vendorReturnNotes } from './vendor-returns.js';
 
 export const ncrs = pgTable(
   'ncrs',
@@ -37,6 +38,19 @@ export const ncrs = pgTable(
     issuedByName: text('issued_by_name').notNull(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedByName: text('closed_by_name'),
+    /**
+     * The return note this report's material went back on. Null until one is issued.
+     *
+     * One column rather than a lines table on the note: the note's lines ARE the reports that
+     * point at it, and a single value here is what stops one report being sent back on two
+     * notes. RESTRICT so a note cannot be deleted out from under the reports it lists.
+     */
+    vendorReturnNoteId: uuid('vendor_return_note_id').references(
+      () => vendorReturnNotes.id,
+      {
+        onDelete: 'restrict',
+      },
+    ),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -45,6 +59,7 @@ export const ncrs = pgTable(
     index('idx_ncrs_org_status').on(t.orgId, t.status),
     index('idx_ncrs_org_material').on(t.orgId, t.materialKind),
     index('idx_ncrs_iqc_task').on(t.iqcTaskId),
+    index('idx_ncrs_vendor_return_note').on(t.vendorReturnNoteId),
   ],
 );
 

@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { COMPONENT_CATEGORIES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   createInventoryItemSchema,
@@ -50,9 +51,13 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         'Creates the part and its packaging forms in one transaction. At least one form ' +
         'is required — stock and price live on the forms, so a part without one holds ' +
         'nothing at no price. The internal part number is NOT supplied — the server allocates it ' +
-        "from the org's own gap-free counter (CPN-EL-000001 for a component, PCB- for a " +
-        "board, ENC- for an enclosure, with the org name's two letters in the middle) and returns it, " +
-        'and it is not editable afterwards. The global component catalog is consulted by MPN and ' +
+        "from the org's own gap-free counter, one per org across every kind: the org's two " +
+        'letters, the family and seven digits — EL-Res-0000001 for a component (its ' +
+        '`specs.category`), EL-PCB-0000002 for a board, EL-ENC-0000003 for an enclosure — and ' +
+        "returns it. A component's `specs.category` is one of " +
+        `${COMPONENT_CATEGORIES.join(', ')}; ` +
+        'left out, it is read off the catalog entry for the MPN, else `Oth`. ' +
+        'The global component catalog is consulted by MPN and ' +
         'linked when it knows the part, so the row inherits its datasheet and ' +
         'classification; a part the catalog has never seen is still accepted, with a ' +
         'null link.',
@@ -81,7 +86,8 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         'least one position actually holding something; `packagingId` to parts offered in that ' +
         'form; `lowStock=true` to parts whose on-hand is below the smallest MOQ any of their ' +
         'forms declares — the reorder list (a form with no MOQ has no threshold, so it never ' +
-        'counts as low). All filters combine.',
+        'counts as low); `category` to components of one family (boards and enclosures have ' +
+        'none, so they drop out). All filters combine.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgParam,
@@ -90,6 +96,7 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
           inStock: z.enum(['true', 'false']).optional(),
           packagingId: z.string().uuid().optional(),
           lowStock: z.enum(['true', 'false']).optional(),
+          category: z.enum(COMPONENT_CATEGORIES).optional(),
           sort: z.enum(['asc', 'desc']).optional(),
           limit: z.number().int().optional(),
           offset: z.number().int().optional(),
@@ -130,7 +137,10 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         'patch; turning shelf life off clears its duration and receipt minimum. ' +
         'Not editable: the internal part number (server-allocated), the MPN (the key the ' +
         'catalog link and receipt matching resolve from — it may be sent only unchanged), and ' +
-        'the base unit (every stored quantity is denominated in it). `trackingMethod` may ' +
+        "the base unit (every stored quantity is denominated in it). A component's " +
+        '`specs.category` cannot be removed, and is fixed once set except from `Oth`: moving a ' +
+        'part out of `Oth` also moves the family in its code (EL-Oth-0000012 -> ' +
+        'EL-Dio-0000012; the number never changes). `trackingMethod` may ' +
         'change only while the item has no stock history.',
       security: [{ bearerAuth: [] }],
       request: { params: itemParam, body: jsonBody(updateInventoryItemSchema) },
@@ -143,7 +153,7 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         409: errorResponse('Tracking method change on an item with stock history'),
         422: errorResponse(
           'Incoherent policy (shelf life, receipt minimum, temperature range), an inactive MSL ' +
-            'level, or a changed MPN',
+            'level, a changed MPN, or a removed or locked category',
         ),
         ...commonErrors,
       },

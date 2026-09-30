@@ -1,6 +1,9 @@
 import createError from 'http-errors';
+import type { Logger } from 'pino';
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
+import { withMaterialFamily } from '../org-codes/material-code.js';
+import { componentCategoryFromCatalogue } from './component-category.js';
 import {
   toInventoryItem,
   toInventoryItemSummary,
@@ -38,8 +41,11 @@ import type {
  * Every mutation writes its history row inside the repository's transaction, so there is
  * no path here that changes stock without recording who changed it.
  */
-export const createInventoryService = (deps: { repo: InventoryRepository }) => {
-  const { repo } = deps;
+export const createInventoryService = (deps: {
+  repo: InventoryRepository;
+  log?: Logger;
+}) => {
+  const { repo, log } = deps;
 
   /** A part the caller's org owns, with its packaging forms. */
   const getItem = async (orgId: string, id: string): Promise<InventoryItem> => {
@@ -80,9 +86,14 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     const rawMpn =
       input.itemType === 'component' && typeof specs.mpn === 'string' ? specs.mpn : null;
     const mpnKey = rawMpn ? normalizeMpn(rawMpn) : null;
-    const componentId = mpnKey
-      ? ((await repo.findComponentIdByMpnKey(mpnKey)) ?? null)
-      : null;
+    const catalogued = mpnKey
+      ? await repo.findCatalogueComponentByMpnKey(mpnKey)
+      : undefined;
+    const componentId = catalogued?.id ?? null;
+    // Every component leaves here with a family: the caller's, else the catalogue's, else `Oth`.
+    if (input.itemType === 'component' && !specs.category) {
+      specs.category = componentCategoryFromCatalogue(catalogued?.category) ?? 'Oth';
+    }
 
     const { item } = await withConflict(() =>
       repo.create(
@@ -130,12 +141,14 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
     orgId: string,
     query: ListInventoryQuery,
   ): Promise<InventoryList> => {
-    const { search, inStock, packagingId, lowStock, sort, limit, offset } = query;
+    const { search, inStock, packagingId, lowStock, category, sort, limit, offset } =
+      query;
     const { rows, total } = await repo.list(orgId, {
       search,
       inStock,
       packagingId,
       lowStock,
+      category,
       sort,
       limit,
       offset,
@@ -222,6 +235,21 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
       });
     }
 
+    const nextSpecs =
+      specsPatch !== undefined
+        ? mergeSpecs(current.itemType, current.specs, specsPatch)
+        : undefined;
+    // A component's code prints its category, so moving a part out of `Oth` (the only change
+    // mergeSpecs allows) moves the code with it: `EL-Oth-0000012` -> `EL-Dio-0000012`. Only the
+    // family segment; the number is the part's.
+    const nextCategory = nextSpecs?.category;
+    const recoded =
+      current.itemType === 'component' &&
+      typeof nextCategory === 'string' &&
+      nextCategory !== (current.specs as { category?: unknown } | null)?.category
+        ? withMaterialFamily(current.materialCode, nextCategory)
+        : null;
+
     const touchesShelfLife = [
       shelfLifeApplicable,
       shelfLifeDays,
@@ -242,13 +270,22 @@ export const createInventoryService = (deps: { repo: InventoryRepository }) => {
       ...(maxStorageTemperatureC !== undefined
         ? { maxStorageTemperatureC: toNumeric(maxStorageTemperatureC) }
         : {}),
-      ...(specsPatch !== undefined
-        ? { specs: mergeSpecs(current.itemType, current.specs, specsPatch) }
+      ...(nextSpecs ? { specs: nextSpecs } : {}),
+      ...(recoded
+        ? { materialCode: recoded, materialCodeKey: recoded.toLowerCase() }
         : {}),
     };
 
     const row = await withConflict(() => repo.update(orgId, id, values));
     if (!row) throw createError(404, 'Inventory item not found');
+    if (recoded) {
+      // The one time a material code moves after issue; labels printed with the old one no
+      // longer match, so it is worth being able to find.
+      log?.info(
+        { orgId, materialId: id, from: current.materialCode, to: recoded },
+        'material code moved out of Oth',
+      );
+    }
 
     // Re-read for the joined creator name — same reason as createItem above.
     return getItem(orgId, id);
@@ -450,6 +487,25 @@ const mergeSpecs = (
   for (const [key, value] of Object.entries(patch)) {
     if (value === null) delete merged[key];
     else merged[key] = value;
+  }
+
+  // Every component has a family, and its code prints it: it can never be removed.
+  if (itemType === 'component' && !merged.category) {
+    throw createError(422, 'A component needs a category', {
+      code: 'INVENTORY_CATEGORY_REQUIRED',
+    });
+  }
+  // And it is fixed once set, like the MPN, because the code carries it. The one way out is
+  // `Oth`: a part filed there because nothing placed it may be given its real family, once.
+  if (
+    itemType === 'component' &&
+    base.category &&
+    base.category !== 'Oth' &&
+    merged.category !== base.category
+  ) {
+    throw createError(422, 'The category cannot be changed once set', {
+      code: 'INVENTORY_CATEGORY_LOCKED',
+    });
   }
 
   // The MPN is the part's identity — the catalogue link and receipt matching resolve from it.

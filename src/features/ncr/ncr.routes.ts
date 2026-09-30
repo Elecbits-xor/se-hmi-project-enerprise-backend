@@ -5,6 +5,7 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { ncrController } from './ncr.controller.js';
+import { ncrReturnNoteRoutes } from './ncr.return-note.routes.js';
 import {
   approveDispositionSchema,
   closeNcrSchema,
@@ -26,6 +27,7 @@ import {
  *   PATCH  /:id                   update deficiency, severity, due date, or bump revision
  *   POST   /:id/disposition       Quality Manager approves material disposition
  *   POST   /:id/close             Stores / QA signs off after physical disposition execution
+ *   *      /return-notes/...      vendor return notes (see ncr.return-note.routes.ts)
  *
  * `mergeParams: true` so `:orgId` from the parent router reaches loadMembership.
  */
@@ -44,6 +46,8 @@ ncrRoutes.get(
   checkPermission(PERMISSIONS.NCR_SUMMARY.VIEW),
   ncrController.getNcrSummary,
 );
+// Mounted ahead of `/:id` so `return-notes` is not read as an NCR id.
+ncrRoutes.use('/return-notes', ncrReturnNoteRoutes);
 // Registered ahead of `/:id` so the literal path is not swallowed by the UUID route.
 ncrRoutes.get(
   '/eligible-iqc-tasks',

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="900" height="420" fill="#ffffff"/>
+  <text x="450" y="32" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Who sees what — nobody sees past Elecbits</text>
+
+  <!-- walls -->
+  <rect x="296" y="56" width="16" height="300" rx="3" fill="#94a3b8"/>
+  <rect x="588" y="56" width="16" height="300" rx="3" fill="#94a3b8"/>
+  <text x="304" y="376" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">WALL</text>
+  <text x="596" y="376" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">WALL</text>
+
+  <!-- Customer column -->
+  <rect x="20" y="56" width="262" height="50" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="151" y="87" text-anchor="middle" font-size="16" font-weight="700" fill="#1e40af">Nova Drones sees</text>
+  <g font-size="14">
+    <text x="32" y="140" fill="#15803d">✓ <tspan fill="#0f172a">Elecbits as its seller</tspan></text>
+    <text x="32" y="168" fill="#15803d">✓ <tspan fill="#0f172a">Elecbits' price: ₹20.70</tspan></text>
+    <text x="32" y="196" fill="#15803d">✓ <tspan fill="#0f172a">Its own order and delivery</tspan></text>
+    <text x="32" y="240" fill="#dc2626">✗ <tspan fill="#0f172a">Which vendor makes it</tspan></text>
+    <text x="32" y="268" fill="#dc2626">✗ <tspan fill="#0f172a">What Elecbits paid (₹18)</tspan></text>
+    <text x="32" y="296" fill="#dc2626">✗ <tspan fill="#0f172a">Project B</tspan></text>
+  </g>
+
+  <!-- Elecbits column -->
+  <rect x="326" y="56" width="248" height="50" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="450" y="87" text-anchor="middle" font-size="16" font-weight="700" fill="#5b21b6">Elecbits admin sees</text>
+  <g font-size="14">
+    <text x="338" y="140" fill="#15803d">✓ <tspan fill="#0f172a">Project A and Project B</tspan></text>
+    <text x="338" y="168" fill="#15803d">✓ <tspan fill="#0f172a">The link between them</tspan></text>
+    <text x="338" y="196" fill="#15803d">✓ <tspan fill="#0f172a">Buy price and sell price</tspan></text>
+    <text x="338" y="224" fill="#15803d">✓ <tspan fill="#0f172a">Its margin on every line</tspan></text>
+    <text x="338" y="252" fill="#15803d">✓ <tspan fill="#0f172a">Both deals and deliveries</tspan></text>
+  </g>
+
+  <!-- Vendor column -->
+  <rect x="618" y="56" width="262" height="50" rx="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+  <text x="749" y="87" text-anchor="middle" font-size="16" font-weight="700" fill="#065f46">Kiran Components sees</text>
+  <g font-size="14">
+    <text x="630" y="140" fill="#15803d">✓ <tspan fill="#0f172a">Elecbits as its buyer</tspan></text>
+    <text x="630" y="168" fill="#15803d">✓ <tspan fill="#0f172a">Project B's parts list</tspan></text>
+    <text x="630" y="196" fill="#15803d">✓ <tspan fill="#0f172a">Its own quote: ₹18</tspan></text>
+    <text x="630" y="240" fill="#dc2626">✗ <tspan fill="#0f172a">That Nova Drones exists</tspan></text>
+    <text x="630" y="268" fill="#dc2626">✗ <tspan fill="#0f172a">Elecbits' sell price</tspan></text>
+    <text x="630" y="296" fill="#dc2626">✗ <tspan fill="#0f172a">Project A or Nova's files</tspan></text>
+  </g>
+
+  <text x="450" y="404" text-anchor="middle" font-size="13" fill="#475569">This protects Elecbits' margin and stops the customer and the vendor from going around Elecbits.</text>
+</svg>
