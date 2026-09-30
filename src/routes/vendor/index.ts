@@ -95,6 +95,7 @@ orgScoped.use('/component-sourcing', vendorComponentSourcingRoutes);
 // The vendor's RFQ inbox — projects customers have shared with this vendor org. Portal-specific
 // (scoped by the vendor's own rfq_recipients rows), so no customer-face leak.
 orgScoped.use('/rfq', vendorRfqRoutes);
+
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
 // The orders this vendor must fulfil — the same rows the customer tree reads as its purchases,

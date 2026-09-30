@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   PutObjectCommand,
@@ -49,6 +50,36 @@ export const putObject = async (input: {
   // Encode each path segment (keeping the `/` separators) so keys with spaces or
   // special characters produce a valid URL.
   const encodedKey = input.key.split('/').map(encodeURIComponent).join('/');
+  return `https://${bucket}.s3.${env.s3.region}.amazonaws.com/${encodedKey}`;
+};
+
+/**
+ * Duplicate an object within the bucket, returning the new object's URL.
+ *
+ * Server-side: S3 copies the bytes itself, so nothing is downloaded or re-uploaded and the size
+ * of the file costs us only S3's own time.
+ *
+ * Used when a file has to become a SECOND, independently owned object rather than a second
+ * reference to the same one — Elecbits copying a customer's project is the case that needs it.
+ * The customer's BOM may carry their name in a header row, so Elecbits has to be able to replace
+ * or delete the file before its own vendors see it, and neither can be allowed to touch the
+ * customer's original. Two owners of one object cannot give both of them that.
+ */
+export const copyObject = async (input: {
+  sourceKey: string;
+  destinationKey: string;
+}): Promise<string> => {
+  const bucket = requireBucket();
+  await client!.send(
+    new CopyObjectCommand({
+      Bucket: bucket,
+      // CopySource is bucket-qualified and must be URL-encoded — a key with a space or a
+      // non-ASCII character is rejected outright otherwise, and BOM filenames routinely have both.
+      CopySource: encodeURI(`${bucket}/${input.sourceKey}`),
+      Key: input.destinationKey,
+    }),
+  );
+  const encodedKey = input.destinationKey.split('/').map(encodeURIComponent).join('/');
   return `https://${bucket}.s3.${env.s3.region}.amazonaws.com/${encodedKey}`;
 };
 

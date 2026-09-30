@@ -9,6 +9,8 @@ CREATE TABLE "vendor_return_notes" (
 	"vendor_name" text NOT NULL,
 	"project_id" uuid,
 	"remarks" text,
+	"vendor_address_snapshot" jsonb,
+	"sender_address_snapshot" jsonb,
 	"created_by_membership_id" uuid,
 	"created_by_name" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -24,4 +26,5 @@ ALTER TABLE "vendor_return_notes" ADD CONSTRAINT "vendor_return_notes_created_by
 CREATE INDEX "idx_vendor_return_notes_org_created" ON "vendor_return_notes" USING btree ("org_id","created_at");--> statement-breakpoint
 CREATE INDEX "idx_vendor_return_notes_vendor" ON "vendor_return_notes" USING btree ("vendor_org_id");--> statement-breakpoint
 ALTER TABLE "ncrs" ADD CONSTRAINT "ncrs_vendor_return_note_id_vendor_return_notes_id_fk" FOREIGN KEY ("vendor_return_note_id") REFERENCES "public"."vendor_return_notes"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_materials_org_spec_category" ON "materials" USING btree ("org_id",("specs"->>'category')) WHERE "materials"."item_type" = 'component';--> statement-breakpoint
 CREATE INDEX "idx_ncrs_vendor_return_note" ON "ncrs" USING btree ("vendor_return_note_id");

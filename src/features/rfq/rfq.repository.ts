@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
@@ -25,6 +25,29 @@ import {
  *  (`\` is Postgres's default ILIKE escape char). Same helper the projects list uses. */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/**
+ * Stamp a project as having been sent to a vendor, the first time it is.
+ *
+ * This is the edit lock (note 38 §3.8). Vendors quote against a specific BOM at specific
+ * quantities, and `bom_quote_offers` freezes pricing against the real order quantity — so once
+ * an RFQ is out, a line that moves afterwards leaves a price describing a different order.
+ *
+ * Called from the SHARE action only. Deliberately NOT from `addElecbitsRecipient`: every project
+ * gets Elecbits as a recipient the moment it is created, and that is the platform's default
+ * vendor rather than a decision the customer has made. Stamping there would freeze every project
+ * at birth and there would be no editable window at all.
+ *
+ * A one-way stamp rather than a live "has recipients" count, because the lock must not be
+ * reopenable. Removing the last vendor from an RFQ — which nothing does today, but might — would
+ * otherwise make a quoted project editable again.
+ */
+const stampProjectShared = async (tx: DbClient, projectId: string): Promise<void> => {
+  await tx.orm
+    .update(projects)
+    .set({ sharedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(projects.id, projectId), isNull(projects.sharedAt)));
+};
 
 /**
  * Materialise elecbits (the platform default vendor) as an RFQ recipient of a freshly-created
@@ -325,12 +348,17 @@ export const createRfqRepository = (db: DbClient) => ({
     values: (typeof rfqRecipients.$inferInsert)[],
   ): Promise<void> => {
     if (values.length === 0) return;
-    await db.orm
-      .insert(rfqRecipients)
-      .values(values)
-      .onConflictDoNothing({
-        target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
-      });
+    await db.transaction(async (tx) => {
+      await tx.orm
+        .insert(rfqRecipients)
+        .values(values)
+        .onConflictDoNothing({
+          target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+        });
+      // Every row in one call names the same project (the service shares ONE project with a set
+      // of vendors), so the stamp is taken once, from the first.
+      await stampProjectShared(tx, values[0].projectId);
+    });
   },
 
   /** Every vendor a project has been shared with (customer-scoped), each joined to its org

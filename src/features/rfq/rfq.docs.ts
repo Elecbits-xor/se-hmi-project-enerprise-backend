@@ -1,12 +1,12 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonResponse, jsonBody } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
-import { projectDetailSchema } from '../projects/projects.schema.js';
 import {
   rfqInboxQuerySchema,
   rfqInboxSchema,
   rfqRecipientListSchema,
   sendRfqSchema,
+  sharedProjectDetailSchema,
 } from './rfq.schema.js';
 
 /** OpenAPI registration for the RFQ-share routes (customer side). */
@@ -94,13 +94,15 @@ export const registerRfqDocs = (registry: OpenAPIRegistry): void => {
     description:
       'The full, kind-tagged project detail — but only if the project was shared with this ' +
       'vendor AND the customer relationship is still active. A project not shared with the ' +
-      'caller is a 404 (its existence is not confirmed).',
+      'caller is a 404 (its existence is not confirmed). Carries copiedProjectId: the ' +
+      'project the CALLER has already created from this one, or null. Only the platform ' +
+      'vendor can copy, so every other vendor reads null.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
     },
     responses: {
-      200: jsonResponse('The shared project detail', projectDetailSchema),
+      200: jsonResponse('The shared project detail', sharedProjectDetailSchema),
       400: errorResponse('Invalid project id'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('The project is no longer shared with your organization'),

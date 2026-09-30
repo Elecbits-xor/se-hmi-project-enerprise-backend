@@ -1,6 +1,6 @@
 {
-  "id": "4fd5751c-7c43-463c-9f08-342a41620897",
-  "prevId": "38faef2c-c085-4674-8689-0a2b5b75bb08",
+  "id": "98c29fbb-dd08-42b4-b619-02180e917e59",
+  "prevId": "494538a1-7d28-49e1-a33c-712078fef3df",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7910,28 +7910,6 @@
           "method": "btree",
           "with": {}
         },
-        "idx_materials_org_spec_category": {
-          "name": "idx_materials_org_spec_category",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "(\"specs\"->>'category')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"materials\".\"item_type\" = 'component'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_inventory_items_org": {
           "name": "idx_inventory_items_org",
           "columns": [
@@ -10880,12 +10858,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "vendor_return_note_id": {
-          "name": "vendor_return_note_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10958,21 +10930,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "idx_ncrs_vendor_return_note": {
-          "name": "idx_ncrs_vendor_return_note",
-          "columns": [
-            {
-              "expression": "vendor_return_note_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -11000,19 +10957,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "ncrs_vendor_return_note_id_vendor_return_notes_id_fk": {
-          "name": "ncrs_vendor_return_note_id_vendor_return_notes_id_fk",
-          "tableFrom": "ncrs",
-          "tableTo": "vendor_return_notes",
-          "columnsFrom": [
-            "vendor_return_note_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -14330,6 +14274,177 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.project_links": {
+      "name": "project_links",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "origin_project_id": {
+          "name": "origin_project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin_org_id": {
+          "name": "origin_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "copy_project_id": {
+          "name": "copy_project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "copy_org_id": {
+          "name": "copy_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_membership_id": {
+          "name": "created_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "project_link_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_project_links_origin": {
+          "name": "idx_project_links_origin",
+          "columns": [
+            {
+              "expression": "origin_project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_project_links_copy": {
+          "name": "idx_project_links_copy",
+          "columns": [
+            {
+              "expression": "copy_project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_project_links_copy_org": {
+          "name": "idx_project_links_copy_org",
+          "columns": [
+            {
+              "expression": "copy_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_links_created_by_membership_id_memberships_id_fk": {
+          "name": "project_links_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "project_links",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "created_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "project_links_origin_fk": {
+          "name": "project_links_origin_fk",
+          "tableFrom": "project_links",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "origin_project_id",
+            "origin_org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "project_links_copy_fk": {
+          "name": "project_links_copy_fk",
+          "tableFrom": "project_links",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "copy_project_id",
+            "copy_org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_project_links_origin_copy_org": {
+          "name": "uq_project_links_origin_copy_org",
+          "nullsNotDistinct": false,
+          "columns": [
+            "origin_project_id",
+            "copy_org_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.assembly_projects": {
       "name": "assembly_projects",
       "schema": "",
@@ -15154,6 +15269,12 @@
         "created_by_membership_id": {
           "name": "created_by_membership_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shared_at": {
+          "name": "shared_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -20720,206 +20841,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.vendor_return_notes": {
-      "name": "vendor_return_notes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note_number": {
-          "name": "note_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note_type": {
-          "name": "note_type",
-          "type": "vendor_return_note_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vendor_org_id": {
-          "name": "vendor_org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "vendor_name": {
-          "name": "vendor_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "remarks": {
-          "name": "remarks",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "vendor_address_snapshot": {
-          "name": "vendor_address_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sender_address_snapshot": {
-          "name": "sender_address_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_membership_id": {
-          "name": "created_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_name": {
-          "name": "created_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_vendor_return_notes_org_created": {
-          "name": "idx_vendor_return_notes_org_created",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_vendor_return_notes_vendor": {
-          "name": "idx_vendor_return_notes_vendor",
-          "columns": [
-            {
-              "expression": "vendor_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "vendor_return_notes_org_id_organizations_id_fk": {
-          "name": "vendor_return_notes_org_id_organizations_id_fk",
-          "tableFrom": "vendor_return_notes",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vendor_return_notes_vendor_org_id_organizations_id_fk": {
-          "name": "vendor_return_notes_vendor_org_id_organizations_id_fk",
-          "tableFrom": "vendor_return_notes",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "vendor_org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "vendor_return_notes_project_id_projects_id_fk": {
-          "name": "vendor_return_notes_project_id_projects_id_fk",
-          "tableFrom": "vendor_return_notes",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "vendor_return_notes_created_by_membership_id_memberships_id_fk": {
-          "name": "vendor_return_notes_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "vendor_return_notes",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "uq_vendor_return_notes_org_number": {
-          "name": "uq_vendor_return_notes_org_number",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "note_number"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -21295,8 +21216,7 @@
         "po",
         "pi",
         "material",
-        "stock_transaction",
-        "vendor_return_note"
+        "stock_transaction"
       ]
     },
     "public.org_invite_role": {
@@ -21391,6 +21311,16 @@
         "customer",
         "vendor",
         "platform"
+      ]
+    },
+    "public.project_link_status": {
+      "name": "project_link_status",
+      "schema": "public",
+      "values": [
+        "active",
+        "stale",
+        "superseded",
+        "cancelled"
       ]
     },
     "public.project_type": {
@@ -21597,14 +21527,6 @@
       "values": [
         "active",
         "disabled"
-      ]
-    },
-    "public.vendor_return_note_type": {
-      "name": "vendor_return_note_type",
-      "schema": "public",
-      "values": [
-        "return",
-        "replacement"
       ]
     },
     "public.vendor_verification_stage": {

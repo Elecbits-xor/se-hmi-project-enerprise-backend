@@ -143,6 +143,27 @@ export type RfqRecipientStatus = (typeof RFQ_RECIPIENT_STATUSES)[number];
 
 export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
 
+/*
+ * Where a project copy stands against the project it was copied from (see project_links).
+ *
+ *   active     — the copy is the live answer to that origin.
+ *   stale      — the ORIGIN moved after the copy was taken. Only an origin change sets this;
+ *                editing the copy never does, because that is Elecbits shaping what it buys
+ *                rather than a surprise from the customer.
+ *   superseded — replaced by a newer copy of the same origin. Kept, not deleted: the vendors
+ *                who quoted the old copy were quoting something real.
+ *   cancelled  — abandoned without a replacement.
+ */
+export const PROJECT_LINK_STATUSES = [
+  'active',
+  'stale',
+  'superseded',
+  'cancelled',
+] as const;
+export type ProjectLinkStatus = (typeof PROJECT_LINK_STATUSES)[number];
+
+export const DEFAULT_PROJECT_LINK_STATUS: ProjectLinkStatus = 'active';
+
 // Which relation a chat_threads row represents. A project can host up to three separate
 // conversations: the customer with an invited vendor (the original case), the customer with
 // platform staff about the project itself, and platform staff with an invited vendor about that

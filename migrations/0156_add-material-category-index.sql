@@ -1,1 +1,0 @@
-CREATE INDEX "idx_materials_org_spec_category" ON "materials" USING btree ("org_id",("specs"->>'category')) WHERE "materials"."item_type" = 'component';
