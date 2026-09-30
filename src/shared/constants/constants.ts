@@ -146,20 +146,22 @@ export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
 /*
  * Where a project copy stands against the project it was copied from (see project_links).
  *
- *   active     — the copy is the live answer to that origin.
- *   stale      — the ORIGIN moved after the copy was taken. Only an origin change sets this;
- *                editing the copy never does, because that is Elecbits shaping what it buys
- *                rather than a surprise from the customer.
- *   superseded — replaced by a newer copy of the same origin. Kept, not deleted: the vendors
- *                who quoted the old copy were quoting something real.
- *   cancelled  — abandoned without a replacement.
+ *   active    — the copy is the live answer to that origin.
+ *   cancelled — abandoned. Nothing sets it yet; there is no endpoint to cancel a link, and the
+ *               value exists so that one can be added without a migration.
+ *
+ * `stale` and `superseded` were here and were removed before anything used them.
+ *
+ * `stale` was to mean "the ORIGIN moved after the copy was taken". Detecting that needs
+ * version control on projects, which does not exist (note 38 §7) — so nothing could ever have
+ * set it, and a status nothing sets reads as a promise the code does not keep.
+ * `superseded` was to mean "replaced by a newer copy of the same origin", which needs
+ * re-copying, which the unique key on (origin, copy_org) forbids outright.
+ *
+ * Both come back with the feature that gives them meaning, rather than sitting in the enum
+ * looking implemented.
  */
-export const PROJECT_LINK_STATUSES = [
-  'active',
-  'stale',
-  'superseded',
-  'cancelled',
-] as const;
+export const PROJECT_LINK_STATUSES = ['active', 'cancelled'] as const;
 export type ProjectLinkStatus = (typeof PROJECT_LINK_STATUSES)[number];
 
 export const DEFAULT_PROJECT_LINK_STATUS: ProjectLinkStatus = 'active';

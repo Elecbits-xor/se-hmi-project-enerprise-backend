@@ -10,6 +10,7 @@ import {
   fabQuotes,
   organizations,
   orgRelationships,
+  projectLinks,
   projects,
   rfqRecipients,
   vendorProfiles,
@@ -171,6 +172,9 @@ export interface RfqInboxRow {
   projectCreatedAt: Date;
   customerOrgId: string;
   customerOrgName: string;
+  /** The caller's own copy of this project, if it has made one. Null for every vendor but the
+   *  platform one, because nobody else can copy. */
+  copiedProjectId: string | null;
 }
 
 /**
@@ -454,6 +458,7 @@ export const createRfqRepository = (db: DbClient) => ({
           projectCreatedAt: projects.createdAt,
           customerOrgId: organizations.id,
           customerOrgName: organizations.name,
+          copiedProjectId: projectLinks.copyProjectId,
         })
         .from(rfqRecipients)
         .innerJoin(projects, eq(projects.id, rfqRecipients.projectId))
@@ -463,6 +468,22 @@ export const createRfqRepository = (db: DbClient) => ({
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         // The customer org that shared it (the project's owner).
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
+        /*
+         * "Have I already copied this one?" — answered in the list rather than by a second
+         * endpoint, because the inbox is where the copy button lives and it is the only place
+         * the answer changes what the caller does.
+         *
+         * Scoped to the CALLER's own links, so every other vendor reads null — not by a rule
+         * that could be forgotten, but because they have no links to read. The join adds no
+         * rows: `uq_project_links_origin_copy_org` makes (origin, copy_org) unique.
+         */
+        .leftJoin(
+          projectLinks,
+          and(
+            eq(projectLinks.originProjectId, projects.id),
+            eq(projectLinks.copyOrgId, vendorOrgId),
+          ),
+        )
         .where(scope)
         // Newest share first; recipient id as the unique tiebreaker so offset paging can't
         // skip or duplicate rows.

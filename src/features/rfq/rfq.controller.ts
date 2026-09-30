@@ -92,6 +92,6 @@ export const rfqController = {
       projectId,
       req.membership.orgId,
     );
-    res.json({ ...detail, copiedProjectId: copy?.projectId ?? null });
+    res.json({ ...detail, copiedProjectId: copy?.copyProjectId ?? null });
   },
 };

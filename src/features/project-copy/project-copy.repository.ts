@@ -27,13 +27,16 @@ import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/cons
 
 export interface CopyResult {
   linkId: string;
-  projectId: string;
+  originProjectId: string;
+  copyProjectId: string;
   type: ProjectType;
 }
 
 export interface ExistingCopy {
   linkId: string;
-  projectId: string;
+  /** Named for which side it is, like `CopyResult` — a bare `projectId` next to a path
+   *  parameter of the same name meant two different projects. */
+  copyProjectId: string;
 }
 
 /** One of the origin's BOM files, with the `documents` half it details. */
@@ -99,7 +102,7 @@ export const createProjectCopyRepository = (db: DbClient) => ({
     copyOrgId: string,
   ): Promise<ExistingCopy | undefined> => {
     const rows = await db.orm
-      .select({ linkId: projectLinks.id, projectId: projectLinks.copyProjectId })
+      .select({ linkId: projectLinks.id, copyProjectId: projectLinks.copyProjectId })
       .from(projectLinks)
       .where(
         and(
@@ -306,7 +309,12 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         })
         .returning({ id: projectLinks.id });
 
-      return { linkId: link.id, projectId: copyProject.id, type: 'component_sourcing' };
+      return {
+        linkId: link.id,
+        originProjectId: input.originProjectId,
+        copyProjectId: copyProject.id,
+        type: 'component_sourcing',
+      };
     }),
 });
 
