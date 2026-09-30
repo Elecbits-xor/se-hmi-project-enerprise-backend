@@ -31,6 +31,7 @@ export const toComponentSourcingSummary = (
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+  originProjectId: row.originProjectId,
 });
 
 export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
@@ -42,6 +43,7 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+  originProjectId: row.originProjectId,
 });
 
 export const toPcbFabricationSummary = (
@@ -55,6 +57,7 @@ export const toPcbFabricationSummary = (
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+  originProjectId: row.originProjectId,
 });
 
 /** A box build with no phase facts yet: just created, nothing started. */
@@ -77,6 +80,7 @@ export const toBoxBuildSummary = (
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+  originProjectId: row.originProjectId,
 });
 
 /**

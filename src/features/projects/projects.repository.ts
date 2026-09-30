@@ -1,20 +1,44 @@
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
-import type { DbClient } from "../../db/client.js";
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   boxbuildProjects,
   csProjects,
   fabProjects,
   memberships,
+  projectLinks,
   projects,
   users,
-} from "../../db/schema/index.js";
-import type { ProjectType } from "../../shared/constants/constants.js";
+} from '../../db/schema/index.js';
+import type { ProjectType } from '../../shared/constants/constants.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
  *  wildcards (`\` is Postgres's default ILIKE escape char). */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/**
+ * Where a project was copied FROM, for the caller's own list.
+ *
+ * Elecbits copies a customer's project into one of its own and then buys against it (note 38).
+ * The copy is an ordinary project, so without this it is indistinguishable from work Elecbits
+ * started itself — and once there are thirty of them, all inheriting the customer's project name,
+ * nobody can tell which is which.
+ *
+ * ⚠️ **This belongs on a LIST the caller owns, and nowhere a vendor can reach.** It names another
+ * company's project. The list is org-scoped, so only the copy's owner ever sees it. The project
+ * DETAIL is NOT safe: `GET /vendor/orgs/:orgId/rfq/projects/:projectId` reuses the customer's
+ * detail fetcher and hands it to the vendor (see the TODO in `rfq.controller`), so anything added
+ * there would reach the sub-vendor the copy was made to protect the customer from. Note 38 §3.5.
+ *
+ * The join is scoped to the CALLER's links, so every other org reads null — not by a rule someone
+ * has to remember, but because they have no links to read. It adds no rows:
+ * `uq_project_links_origin_copy_org` makes (origin, copy_org) unique, and `copy_project_id` is
+ * unique in practice for the same reason.
+ */
+const originLinkJoin = (idColumn: AnyPgColumn, orgId: string) =>
+  and(eq(projectLinks.copyProjectId, idColumn), eq(projectLinks.copyOrgId, orgId));
 
 /**
  * Projects data access. Each project TYPE lives in its own table, so this layer has
@@ -32,6 +56,9 @@ export interface ProjectSummaryRow {
   createdByName: string | null; // the creator's full name (null if the membership is gone)
   createdAt: Date;
   updatedAt: Date;
+  /** The project this one was copied FROM — null for anything that is not a copy, and for
+   *  every org but the one that made it. See `originLinkJoin`. */
+  originProjectId: string | null;
 }
 
 /** A page of summary rows plus the total matching the filter (for the envelope). */
@@ -50,10 +77,7 @@ export interface AllProjectPage {
 export const createProjectsRepository = (db: DbClient) => ({
   /** Whether a project of any kind exists in the org — used to validate a foreign id
    *  (e.g. a checkout's projectId) belongs to the caller before it's referenced. */
-  findById: async (
-    orgId: string,
-    id: string,
-  ): Promise<{ id: string } | undefined> => {
+  findById: async (orgId: string, id: string): Promise<{ id: string } | undefined> => {
     const rows = await db.orm
       .select({ id: projects.id })
       .from(projects)
@@ -85,12 +109,12 @@ export const createProjectsRepository = (db: DbClient) => ({
     orgId: string,
     opts: {
       search?: string;
-      sort: "asc" | "desc";
+      sort: 'asc' | 'desc';
       limit: number;
       offset: number;
     },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === "asc" ? asc : desc;
+    const dir = opts.sort === 'asc' ? asc : desc;
     // Org scope always; a non-empty search additionally matches name OR description
     // (case-insensitive). Applied to BOTH the page and the count so `total` reflects
     // the filter. `undefined` conditions are ignored by `and`/`or`.
@@ -114,14 +138,13 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdByName: users.fullName,
           createdAt: csProjects.createdAt,
           updatedAt: csProjects.updatedAt,
+          originProjectId: projectLinks.originProjectId,
         })
         .from(csProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
-        .leftJoin(
-          memberships,
-          eq(memberships.id, csProjects.createdByMembershipId),
-        )
+        .leftJoin(memberships, eq(memberships.id, csProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .leftJoin(projectLinks, originLinkJoin(csProjects.id, orgId))
         .where(scope)
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
         // offset paging a non-unique sort key can skip or duplicate rows across pages.
@@ -146,12 +169,12 @@ export const createProjectsRepository = (db: DbClient) => ({
     orgId: string,
     opts: {
       search?: string;
-      sort: "asc" | "desc";
+      sort: 'asc' | 'desc';
       limit: number;
       offset: number;
     },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === "asc" ? asc : desc;
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(assemblyProjects.orgId, orgId),
       opts.search
@@ -172,13 +195,12 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdByName: users.fullName,
           createdAt: assemblyProjects.createdAt,
           updatedAt: assemblyProjects.updatedAt,
+          originProjectId: projectLinks.originProjectId,
         })
         .from(assemblyProjects)
-        .leftJoin(
-          memberships,
-          eq(memberships.id, assemblyProjects.createdByMembershipId),
-        )
+        .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .leftJoin(projectLinks, originLinkJoin(assemblyProjects.id, orgId))
         .where(scope)
         .orderBy(dir(assemblyProjects.createdAt), dir(assemblyProjects.id))
         .limit(opts.limit)
@@ -199,12 +221,12 @@ export const createProjectsRepository = (db: DbClient) => ({
     orgId: string,
     opts: {
       search?: string;
-      sort: "asc" | "desc";
+      sort: 'asc' | 'desc';
       limit: number;
       offset: number;
     },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === "asc" ? asc : desc;
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(fabProjects.orgId, orgId),
       opts.search
@@ -225,14 +247,13 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdByName: users.fullName,
           createdAt: fabProjects.createdAt,
           updatedAt: fabProjects.updatedAt,
+          originProjectId: projectLinks.originProjectId,
         })
         .from(fabProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
-        .leftJoin(
-          memberships,
-          eq(memberships.id, fabProjects.createdByMembershipId),
-        )
+        .leftJoin(memberships, eq(memberships.id, fabProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .leftJoin(projectLinks, originLinkJoin(fabProjects.id, orgId))
         .where(scope)
         .orderBy(dir(fabProjects.createdAt), dir(fabProjects.id))
         .limit(opts.limit)
@@ -253,12 +274,12 @@ export const createProjectsRepository = (db: DbClient) => ({
     orgId: string,
     opts: {
       search?: string;
-      sort: "asc" | "desc";
+      sort: 'asc' | 'desc';
       limit: number;
       offset: number;
     },
   ): Promise<ProjectPage> => {
-    const dir = opts.sort === "asc" ? asc : desc;
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(boxbuildProjects.orgId, orgId),
       opts.search
@@ -279,13 +300,12 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdByName: users.fullName,
           createdAt: boxbuildProjects.createdAt,
           updatedAt: boxbuildProjects.updatedAt,
+          originProjectId: projectLinks.originProjectId,
         })
         .from(boxbuildProjects)
-        .leftJoin(
-          memberships,
-          eq(memberships.id, boxbuildProjects.createdByMembershipId),
-        )
+        .leftJoin(memberships, eq(memberships.id, boxbuildProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .leftJoin(projectLinks, originLinkJoin(boxbuildProjects.id, orgId))
         .where(scope)
         .orderBy(dir(boxbuildProjects.createdAt), dir(boxbuildProjects.id))
         .limit(opts.limit)
@@ -309,12 +329,12 @@ export const createProjectsRepository = (db: DbClient) => ({
     orgId: string,
     opts: {
       search?: string;
-      sort: "asc" | "desc";
+      sort: 'asc' | 'desc';
       limit: number;
       offset: number;
     },
   ): Promise<AllProjectPage> => {
-    const dir = opts.sort === "asc" ? asc : desc;
+    const dir = opts.sort === 'asc' ? asc : desc;
     // One coalesce per display field, across every detail table: exactly one of them is
     // non-null for a given project, since a project has exactly one detail row.
     const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
@@ -346,6 +366,7 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdByName: users.fullName,
           createdAt: projects.createdAt,
           updatedAt: projects.updatedAt,
+          originProjectId: projectLinks.originProjectId,
         })
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
@@ -357,6 +378,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // defined.
         .leftJoin(memberships, eq(memberships.id, createdBy))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .leftJoin(projectLinks, originLinkJoin(projects.id, orgId))
         .where(scope)
         // Both keys follow `dir` on the PARENT, so the order is total and stable.
         .orderBy(dir(projects.createdAt), dir(projects.id))
