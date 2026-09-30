@@ -1,7 +1,14 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { bomFiles, bomLineItems, csProjects, projects } from '../../db/schema/index.js';
+import {
+  bomFiles,
+  bomLineItems,
+  csProjects,
+  organizations,
+  projects,
+} from '../../db/schema/index.js';
+import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
@@ -152,6 +159,235 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
       .orderBy(asc(bomFiles.createdAt));
     return rows.map((r) => r.id);
   },
+
+  /**
+   * Attach already-uploaded BOM files to an existing project, and materialise their lines.
+   *
+   * The other half of `createWithBoms`: a BOM upload leaves `bom_files.project_id` NULL and
+   * creates no line items, and until now the only thing that claimed such a file was project
+   * creation. So a project's BOM was fixed for life — the only way to change it was to make a
+   * new project.
+   *
+   * Every step mirrors `createWithBoms` deliberately, including the ones that look incidental:
+   * the claim's `IS NULL` guard, the document self-share, and reading lines from `updated_bom`
+   * rather than `extracted_bom`. Two paths that build the same rows differently is how the two
+   * drift.
+   */
+  attachBoms: async (input: {
+    orgId: string;
+    projectId: string;
+    bomFileIds: string[];
+    membershipId: string | null;
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      const uniqueIds = [...new Set(input.bomFileIds)];
+
+      // Atomically: the file exists, belongs to this org, and is not already on another
+      // project. `IS NULL` is what stops a BOM being taken off the project it belongs to —
+      // without it this endpoint would be a way to move another project's files.
+      const linked = await tx.orm
+        .update(bomFiles)
+        .set({ projectId: input.projectId, updatedAt: new Date() })
+        .where(
+          and(
+            inArray(bomFiles.id, uniqueIds),
+            eq(bomFiles.orgId, input.orgId),
+            isNull(bomFiles.projectId),
+          ),
+        )
+        .returning({ id: bomFiles.id, updatedBom: bomFiles.updatedBom });
+
+      if (linked.length !== uniqueIds.length) {
+        throw createError(
+          409,
+          'One or more BOM files were not found or are already linked to a project',
+          { code: 'BOM_NOT_LINKABLE' },
+        );
+      }
+
+      // Mirrored as a self-share exactly as creation does it, or "all the paperwork for this
+      // project" would list the BOMs it was created from and silently omit the ones added after.
+      await createDocumentsRepository(tx).createShares(
+        {
+          documentIds: linked.map((b) => b.id),
+          sharedByOrgId: input.orgId,
+          projectId: input.projectId,
+          sharedByMembershipId: input.membershipId ?? undefined,
+          audiences: [{ orgId: input.orgId, portalType: 'customer' }],
+        },
+        tx,
+      );
+
+      const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
+      for (const bom of linked) {
+        const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
+        rows.forEach((row, position) => {
+          const rawMpn = row.mpn.trim();
+          const quantity = Math.round(row.quantity);
+          if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
+            return;
+          }
+
+          lineRows.push({
+            bomFileId: bom.id,
+            orgId: input.orgId,
+            projectId: input.projectId,
+            position,
+            rawMpn,
+            quantity,
+            manufacturerHint: row.manufacturer?.trim() || undefined,
+            descriptionHint: row.description?.trim() || undefined,
+            designatorHint: row.designator?.trim() || undefined,
+            // `enrichment_status` is left to its default (`pending`), exactly as
+            // `createWithBoms` leaves it. A BOM attached to a project has to behave the same
+            // way as the BOM the project was created from — anything else means the same file
+            // on the same project gets priced or not depending on how it arrived.
+            //
+            // That does mean the platform vendor's own projects get distributor offers
+            // attributed to the platform vendor, because `freezeQuote` credits every
+            // distributor offer to it. That is a naming problem, not a leak: the project is
+            // the platform vendor's own and no customer can see it. It goes away when
+            // distributors become vendor orgs in their own right and offers are credited to
+            // whoever actually quoted them.
+          });
+        });
+      }
+
+      if (lineRows.length > 0) {
+        await tx.orm.insert(bomLineItems).values(lineRows);
+      }
+    }),
+
+  /**
+   * The platform vendor's org id, by slug — the same lookup `rfq` and `fab.quote` already make.
+   *
+   * Used only by the rollout gate on the update endpoint. When that opens to every customer this
+   * goes with it.
+   */
+  findElecbitsOrgId: async (): Promise<string | undefined> => {
+    const rows = await db.orm
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+      .limit(1);
+    return rows[0]?.id;
+  },
+
+  /**
+   * Whether the project has been sent to a vendor, and so is frozen.
+   *
+   * `projects.shared_at`, not a count of `rfq_recipients`. Every project gets Elecbits as a
+   * recipient at creation — the platform's default vendor, not a decision the customer made — so
+   * a count would report every project as shared from birth. The stamp is written by the share
+   * action alone, and never cleared, so the lock cannot be reopened by removing recipients.
+   */
+  findSharedAt: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<Date | null | undefined> => {
+    const rows = await db.orm
+      .select({ sharedAt: projects.sharedAt })
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.orgId, orgId)))
+      .limit(1);
+    return rows[0]?.sharedAt;
+  },
+
+  /**
+   * Apply a project edit in one transaction.
+   *
+   * The caller's act is a single one — shape the project into what is actually being bought, then
+   * share it — so a half-applied version of it is a state nobody asked for.
+   *
+   * Ids are checked against the project BEFORE anything is written. A body naming someone else's
+   * line must change nothing at all: applying the rest and ignoring the stray would leave the
+   * caller believing in a change they never got.
+   */
+  applyUpdate: async (input: {
+    projectId: string;
+    orgId: string;
+    name?: string;
+    description?: string | null;
+    lines?: { lineId: string; quantity: number }[];
+    removeLineIds?: string[];
+  }): Promise<void> =>
+    db.transaction(async (tx) => {
+      const { projectId, orgId } = input;
+      const now = new Date();
+
+      const lineIds = [
+        ...(input.lines ?? []).map((line) => line.lineId),
+        ...(input.removeLineIds ?? []),
+      ];
+      if (lineIds.length > 0) {
+        const owned = await tx.orm
+          .select({ id: bomLineItems.id })
+          .from(bomLineItems)
+          .where(
+            and(
+              eq(bomLineItems.projectId, projectId),
+              eq(bomLineItems.orgId, orgId),
+              inArray(bomLineItems.id, lineIds),
+            ),
+          );
+        const ownedIds = new Set(owned.map((line) => line.id));
+        const unknown = lineIds.filter((id) => !ownedIds.has(id));
+        if (unknown.length > 0) {
+          throw createError(404, 'Some lines are not on this project', {
+            code: 'LINE_NOT_ON_PROJECT',
+            details: { lineIds: unknown },
+          });
+        }
+      }
+
+      if (input.lines && input.lines.length > 0) {
+        /*
+         * One statement rather than a loop: a BOM edit routinely restrikes every line, and a
+         * round trip per line would hold the transaction open for the length of the BOM.
+         *
+         * Changing a quantity does not invalidate distributor pricing — the component cache
+         * holds every packaging variation and the per-line selector picks the fitting one at the
+         * line's quantity. A vendor's own quote IS bound to the quantity it was given, which is
+         * why this endpoint is shut once the project has been shared.
+         */
+        const values = input.lines.map(
+          (line) => sql`(${line.lineId}::uuid, ${line.quantity}::int)`,
+        );
+        await tx.orm.execute(sql`
+          update ${bomLineItems} as li
+             set quantity = v.quantity, updated_at = ${now}
+            from (values ${sql.join(values, sql`, `)}) as v(id, quantity)
+           where li.id = v.id
+             and li.project_id = ${projectId}::uuid
+             and li.org_id = ${orgId}::uuid
+        `);
+      }
+
+      if (input.removeLineIds && input.removeLineIds.length > 0) {
+        await tx.orm
+          .delete(bomLineItems)
+          .where(
+            and(
+              eq(bomLineItems.projectId, projectId),
+              eq(bomLineItems.orgId, orgId),
+              inArray(bomLineItems.id, input.removeLineIds),
+            ),
+          );
+      }
+
+      if (input.name !== undefined || input.description !== undefined) {
+        await tx.orm
+          .update(csProjects)
+          .set({
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.description !== undefined
+              ? { description: input.description }
+              : {}),
+            updatedAt: now,
+          })
+          .where(and(eq(csProjects.id, projectId), eq(csProjects.orgId, orgId)));
+      }
+    }),
 });
 
 export type ComponentSourcingRepository = ReturnType<

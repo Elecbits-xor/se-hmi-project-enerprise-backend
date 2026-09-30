@@ -11,9 +11,12 @@ import {
   unique,
   foreignKey,
 } from 'drizzle-orm/pg-core';
-import { DEFAULT_PAYMENT_TERM } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_PAYMENT_TERM,
+  DEFAULT_PROJECT_LINK_STATUS,
+} from '../../shared/constants/constants.js';
 import { memberships, organizations } from './identity.js';
-import { projectType } from './enums.js';
+import { projectLinkStatus, projectType } from './enums.js';
 
 /**
  * Shared project identity: org, kind, creator, and timestamps.
@@ -31,6 +34,26 @@ export const projects = pgTable(
       () => memberships.id,
       { onDelete: 'set null' },
     ),
+
+    /**
+     * When this project was first sent to a vendor as an RFQ. NULL until then, never cleared.
+     *
+     * The edit lock. A project may be reshaped freely while nobody outside the org has seen it,
+     * and is frozen the moment one has: vendors quote against a specific BOM at specific
+     * quantities, and `bom_quote_offers` freezes pricing against the real order quantity, so a
+     * line that moved afterwards leaves a price describing a different order.
+     *
+     * Stamped by the RFQ **share action** only, never by the Elecbits recipient that every
+     * project gets at creation. That auto-add is the platform's default vendor, not a decision
+     * the customer has made, and treating it as one would freeze every project the instant it
+     * was created.
+     *
+     * A column rather than "does this project have an `rfq_recipients` row", because the lock
+     * has to be one-way: if un-sharing is ever built, removing the last vendor must not make a
+     * quoted project editable again.
+     */
+    sharedAt: timestamp('shared_at', { withTimezone: true }),
+
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -340,3 +363,104 @@ export const boxbuildProjects = pgTable(
     ),
   ],
 );
+
+/**
+ * project_links — "this project is a copy of that one".
+ *
+ * Elecbits receives a customer's project on an RFQ and, rather than forwarding it, creates its
+ * OWN project holding the part it wants to buy out, then sends that to its own vendors. This row
+ * is the only thing that remembers the two are related.
+ *
+ * WHY A COPY AND NOT A SHARE. Everything already built works on the copy with no changes, because
+ * to the system it is an ordinary project with Elecbits as the customer — RFQ, quotes, PO/PI,
+ * orders, shipping, receiving. Sharing the original instead would mean teaching every screen and
+ * every endpoint "who is looking, what do I hide", and one missed rule leaks the customer's data.
+ * See notes 37 and 38 for the full argument.
+ *
+ * NOBODY OUTSIDE ELECBITS SEES THIS. It appears on no customer response and no vendor response.
+ * The sub-vendor must never learn the copy came from somewhere, and the end customer must never
+ * learn its job was passed on — that is what protects the margin and stops the two dealing around
+ * Elecbits.
+ *
+ * ORIGIN AND COPY, not upstream and downstream. In a supply chain "upstream" means toward the
+ * SUPPLIER, so calling the customer's project upstream inverts the industry term inside a
+ * procurement product. `origin` / `copy` also matches what the feature is called everywhere else:
+ * the button says Create copy, the route ends in `/copy`.
+ */
+export const projectLinks = pgTable(
+  'project_links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    /** The customer's project, and the customer who owns it. */
+    originProjectId: uuid('origin_project_id').notNull(),
+    originOrgId: uuid('origin_org_id').notNull(),
+
+    /** The project Elecbits created from it, and Elecbits. */
+    copyProjectId: uuid('copy_project_id').notNull(),
+    copyOrgId: uuid('copy_org_id').notNull(),
+
+    /** Who pressed the button, on their Elecbits VENDOR membership — the copy is made from the
+     *  vendor side, where the RFQ arrives, even though the project it creates is a customer one. */
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+
+    status: projectLinkStatus('status').notNull().default(DEFAULT_PROJECT_LINK_STATUS),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    /*
+     * One copy per origin per vendor org.
+     *
+     * `copy_project_id` is deliberately NOT part of this key. Include it and every row is unique
+     * by construction, so the constraint would enforce nothing and a double-clicked button would
+     * quietly create two projects and two valid links. Leaving it out is what makes the second
+     * press collide, which is what lets the endpoint answer 409 with the copy that already exists.
+     */
+    unique('uq_project_links_origin_copy_org').on(t.originProjectId, t.copyOrgId),
+
+    /*
+     * Both sides composite, against `projects (id, org_id)`.
+     *
+     * The same trick cs_projects and bom_quote_org_selections use: a link cannot name an org that
+     * does not own the project beside it. Without these, `origin_org_id` would be a claim rather
+     * than a fact — and it is the field that decides whose customer data this is.
+     *
+     * NOT CASCADING on purpose. A deleted project should not silently erase the record that a
+     * copy was made of it; the link is history as much as it is a pointer, and losing it would
+     * leave a copy in Elecbits' portal with nothing to say where it came from.
+     */
+    foreignKey({
+      columns: [t.originProjectId, t.originOrgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'project_links_origin_fk',
+    }),
+    foreignKey({
+      columns: [t.copyProjectId, t.copyOrgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'project_links_copy_fk',
+    }),
+
+    /*
+     * NO CONSTRAINT that `copy_org_id` is Elecbits, and it is not an oversight: a Postgres CHECK
+     * cannot reference another table, so it cannot ask whether an org is the platform owner. The
+     * rule lives in the copy endpoint, which guards on ELECBITS_ORG_SLUG and is the only writer.
+     * Move it into the database — as a composite FK against a unique (id, is_platform_owner) —
+     * when that column arrives with the platform work (note 38 §5.0).
+     */
+
+    /** "Has this vendor already copied this project?" — the read behind the button's state. */
+    index('idx_project_links_origin').on(t.originProjectId),
+    /** "Which project did this copy come from?" — the trace back, and the guard that stops a copy
+     *  being copied again. */
+    index('idx_project_links_copy').on(t.copyProjectId),
+    /** Every copy this org has made, for the admin list. */
+    index('idx_project_links_copy_org').on(t.copyOrgId),
+  ],
+);
+
+export type ProjectLinkRow = typeof projectLinks.$inferSelect;
