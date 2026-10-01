@@ -9,7 +9,12 @@ import {
   projectLinks,
   projects,
 } from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_ENRICHMENT_STATUS,
+  ELECBITS_ORG_SLUG,
+  type ProjectType,
+} from '../../shared/constants/constants.js';
+import { addDistributorRecipients } from '../rfq/rfq.repository.js';
 
 /**
  * Making Elecbits' own copy of a customer's project, and remembering where it came from.
@@ -27,6 +32,9 @@ import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/cons
 
 export interface CopyResult {
   linkId: string;
+  /** The distributors the copy was auto-shared with, so they can price it. Empty when none
+   *  are connected to this org. */
+  distributorIds: string[];
   originProjectId: string;
   copyProjectId: string;
   type: ProjectType;
@@ -184,7 +192,9 @@ export const createProjectCopyRepository = (db: DbClient) => ({
     originProjectId: string;
     originOrgId: string;
     copyOrgId: string;
-    createdByMembershipId: string;
+    /** NULL when nobody pressed anything — the copy was made automatically as the project
+     *  was shared (note 40). Every column it reaches is nullable for that reason. */
+    createdByMembershipId: string | null;
   }): Promise<CopyResult> =>
     db.transaction(async (tx) => {
       const { project, lines } = input.origin;
@@ -263,6 +273,10 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         await tx.orm.insert(bomLineItems).values(
           lines.map((line) => ({
             bomFileId: fileIdByOrigin.get(line.bomFileId) as string,
+            // The thread back to the line this came from. Without it a price quoted here
+            // has no way home: the copy's rows are new ids, and matching on MPN and
+            // position breaks the moment the copy is edited (note 40).
+            originLineId: line.id,
             orgId: input.copyOrgId,
             projectId: copyProject.id,
             componentId: line.componentId,
@@ -273,24 +287,22 @@ export const createProjectCopyRepository = (db: DbClient) => ({
             quantity: line.quantity,
             position: line.position,
             /*
-             * SETTLED, never `pending` — the single most important line in this file.
+             * ENQUEUED — and this reverses what this file used to say.
              *
-             * The enrichment worker's claim is global and org-blind: it takes any line whose
-             * status is `pending`, with no idea who the RFQ recipients are. A pending line here
-             * would be priced from DigiKey and Mouser and the offers attributed to Elecbits — on
-             * a project Elecbits is the CUSTOMER of. Elecbits would be quoting itself, and
-             * nothing would error.
+             * It used to settle these lines so the worker could never claim them, because
+             * distributor offers were credited to the platform vendor unconditionally: a
+             * priced copy meant it quoting itself on a project it is the CUSTOMER of.
              *
-             * Automatic distributor pricing belongs only where Elecbits is the VENDOR, which is
-             * the customer's original project, not this one. Here Elecbits is buying, so the
-             * prices must come from the vendors it asks (note 38 §3.2).
+             * That was an attribution bug, not a pricing one. Offers are now credited to the
+             * distributor that actually quoted them, and the copy is exactly where sourcing
+             * belongs: DigiKey and Mouser are its vendors, and the price crosses back to the
+             * original as the platform vendor's own offer, with margin (note 40).
              *
-             * The value states what is true of the line rather than copying the origin's status:
-             * a part was resolved, or nothing was found. Either way there is nothing left to do.
+             * The original's lines are the ones held out of the queue now — see
+             * `awaiting_quote`. Exactly one side of a copied pair may be claimable, or every
+             * line is fetched and paid for twice.
              */
-            enrichmentStatus: line.componentId
-              ? ('sourced' as const)
-              : ('no_source' as const),
+            enrichmentStatus: DEFAULT_ENRICHMENT_STATUS,
             // A fresh line, not a resumed one: the origin's attempt count and error belong to
             // the origin's own enrichment run.
             attempts: 0,
@@ -309,11 +321,28 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         })
         .returning({ id: projectLinks.id });
 
+      /*
+       * Share the copy with the distributors in the SAME transaction that creates it, so a
+       * copy never exists without the recipients that are supposed to price it.
+       *
+       * `addDistributorRecipients` does not stamp `projects.shared_at`, which is the point:
+       * the copy has to stay editable after this (note 40). Rows only, no S3 and no external
+       * call, so it is safe inside the transaction — unlike the file copies, which the
+       * service does before opening it.
+       */
+      const distributorIds = await addDistributorRecipients(
+        tx,
+        copyProject.id,
+        input.copyOrgId,
+        input.createdByMembershipId,
+      );
+
       return {
         linkId: link.id,
         originProjectId: input.originProjectId,
         copyProjectId: copyProject.id,
         type: 'component_sourcing',
+        distributorIds,
       };
     }),
 });

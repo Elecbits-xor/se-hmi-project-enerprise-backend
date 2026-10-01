@@ -46,6 +46,7 @@ const toProgress = (lines: QuoteLineRow[]): Quotations['progress'] => {
     sourced: 0,
     no_source: 0,
     failed: 0,
+    awaiting_quote: 0,
     total: lines.length,
   };
   for (const line of lines) progress[line.status] += 1;

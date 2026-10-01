@@ -196,6 +196,13 @@ const quotationProgressSchema = z
     sourced: z.number().int(),
     no_source: z.number().int(),
     failed: z.number().int(),
+    /**
+     * Lines being priced on the copy of this project, not by the enrichment worker (note 40).
+     *
+     * In flight, like `pending` and `fetching` — a vendor really is quoting them — so a UI
+     * showing "N remaining" should count it with those, not with the settled statuses.
+     */
+    awaiting_quote: z.number().int(),
     total: z.number().int(),
   })
   .openapi('QuotationProgress');

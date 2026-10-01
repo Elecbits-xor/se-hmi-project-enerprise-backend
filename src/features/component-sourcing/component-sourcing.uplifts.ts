@@ -250,6 +250,31 @@ export type McmaColumns = {
  * quote, so both derived figures stay null and the margin is dropped to zero. A margin sitting on
  * a row with no price is a number waiting to be believed.
  */
+/**
+ * The MCMA block for an offer that is NOT marked up: what the supplier charges is what the
+ * buyer is quoted.
+ *
+ * Used for a distributor quoting the platform vendor (note 40). That leg is a purchase, not a
+ * sale — DigiKey charges what DigiKey charges, and there is nobody to add a margin for. The
+ * markup happens once, on the leg where the platform vendor quotes ITS customer, and applying
+ * it here as well would compound two margins into a price nobody set.
+ *
+ * Every uplift is zero rather than absent: the columns are NOT NULL, and a zero states "none
+ * applied" where a default would quietly apply one.
+ */
+export const passThroughMcma = (
+  sourcedUnitCost: string | null | undefined,
+): McmaColumns => ({
+  freight: '0',
+  insurance: '0',
+  inland: '0',
+  basicCustomsDutyPct: '0',
+  swsPercent: '0',
+  igstPercent: '0',
+  marginBps: 0,
+  landedUnitCost: sourcedUnitCost ?? null,
+  quotedUnitPrice: sourcedUnitCost ?? null,
+});
 export const mcmaFor = (
   sourcedUnitCost: string | null | undefined,
   componentId: string | null | undefined,

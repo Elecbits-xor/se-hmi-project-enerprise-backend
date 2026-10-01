@@ -8,10 +8,14 @@ import {
   organizations,
   projects,
 } from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
+import {
+  AWAITING_QUOTE_STATUS,
+  DEFAULT_ENRICHMENT_STATUS,
+  ELECBITS_ORG_SLUG,
+} from '../../shared/constants/constants.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
-import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
+import { addElecbitsRecipient, elecbitsIsRecipientOf } from '../rfq/rfq.repository.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof csProjects.$inferSelect;
@@ -91,11 +95,31 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
         tx,
       );
 
-      // Materialize the enrichment queue in the SAME transaction: one pending
-      // bom_line_item per BOM line, so a created project always has its queue.
-      // updated_bom (returned by the link-update above) is the frontend-normalized
-      // BOM (validated by updateBomSchema): an array of
-      // { mpn, quantity, manufacturer?, description?, ... }.
+      /*
+       * Materialize the lines in the SAME transaction, so a created project always has them.
+       * `updated_bom` (returned by the link-update above) is the frontend-normalized BOM
+       * (validated by updateBomSchema): { mpn, quantity, manufacturer?, description?, ... }.
+       *
+       * WHO PRICES THEM depends on whether this project is about to be copied.
+       *
+       * A project the platform vendor receives is copied, and it is the COPY that gets
+       * sourced — distributors quote it, and the price crosses back as the platform vendor's
+       * own offer (note 40). So these lines are not work for the enrichment queue. They are
+       * not finished either: a vendor really is quoting them, which is what
+       * `awaiting_quote` says, and what the customer's progress screen shows.
+       *
+       * The platform vendor's OWN projects are not copied (there is nobody to copy them for),
+       * so those keep the old behaviour and go straight into the queue.
+       *
+       * Decided in the same transaction that inserts the row, so there is no window in which
+       * the worker could claim a line that is about to be somebody else's to price. A filter
+       * on the claim could not close that window, because the copy is made after this commits.
+       */
+      const willBeCopied = await elecbitsIsRecipientOf(tx, values.orgId);
+      const initialStatus = willBeCopied
+        ? AWAITING_QUOTE_STATUS
+        : DEFAULT_ENRICHMENT_STATUS;
+
       const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
       for (const bom of linked) {
         const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
@@ -118,6 +142,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
             manufacturerHint: row.manufacturer?.trim() || undefined,
             descriptionHint: row.description?.trim() || undefined,
             designatorHint: row.designator?.trim() || undefined,
+            enrichmentStatus: initialStatus,
           });
         });
       }

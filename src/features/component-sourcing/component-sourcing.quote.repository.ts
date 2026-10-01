@@ -9,7 +9,6 @@ import {
   globalMslLevels,
   organizations,
 } from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 import {
@@ -20,8 +19,7 @@ import { pickBestOffer } from './component-sourcing.best-offer.js';
 import {
   findCountUom,
   findPartSupplyDefaults,
-  findTariffDefaults,
-  mcmaFor,
+  passThroughMcma,
 } from './component-sourcing.uplifts.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 
@@ -31,8 +29,9 @@ import { createPackagingRepository } from '../packaging/packaging.repository.js'
  *  - freeze: snapshot every per-provider outcome into the immutable quote. One
  *    offer row per provider we attempted, including out-of-stock / not-found /
  *    errored ones (price null, `reason` set), so the admin grid can render every
- *    cell and reproduce it for old projects. The freeze also forwards elecbits'
- *    best offer, because a distributor price is elecbits' quote to the customer.
+ *    cell and reproduce it for old projects. Each offer is credited to the DISTRIBUTOR
+ *    that quoted it, and the freeze forwards one per distributor — they are ordinary
+ *    vendors of the project being priced, and the customer compares them side by side.
  *  - select: record the user's manual pick. Best-price / best-lead-time aren't
  *    stored — the client derives those from the offers; only a manual choice is
  *    persisted here.
@@ -62,24 +61,25 @@ export interface FreezeQuoteInput {
 }
 
 /**
- * Flip elecbits' RFQ recipient row to `submitted` once this line is the last one the project was
- * waiting on. Fab can do this the moment it prices, because a fab quote is one call for the whole
- * project; component sourcing prices line by line, so "elecbits has quoted" only becomes true
- * when enrichment stops running — see docs/23 §5 for why it is the last line and not the first.
+ * Flip a distributor's RFQ recipient row to `submitted` once this line is the last one the
+ * project was waiting on. Fab can do this the moment it prices, because a fab quote is one call
+ * for the whole project; component sourcing prices line by line, so "this vendor has quoted"
+ * only becomes true when enrichment stops running — see docs/23 §5 for why it is the last line
+ * and not the first.
  *
  * `submitted` means enrichment finished ATTEMPTING every line, not that every line got a price:
  * plenty never do (not_found, out_of_stock), so waiting for a complete quote would mean never
  * marking it at all. The current line is excluded from the count because the worker settles its
  * status just after this transaction — right now it is still in flight.
  *
- * Promotion only: the customer can accept elecbits while later lines are still enriching, and this
- * must not demote that acceptance back to `submitted`.
+ * Promotion only: the customer can accept a quote while later lines are still enriching, and
+ * this must not demote that acceptance back to `submitted`.
  */
-const markElecbitsSubmittedIfDone = async (
+const markRecipientSubmittedIfDone = async (
   tx: DbClient,
   projectId: string,
   bomLineItemId: string,
-  elecbitsOrgId: string,
+  vendorOrgId: string,
 ): Promise<void> => {
   const [row] = await tx.orm
     .select({ remaining: count() })
@@ -92,7 +92,7 @@ const markElecbitsSubmittedIfDone = async (
       ),
     );
   if (row.remaining > 0) return;
-  await markRecipientSubmittedIfPending(tx, projectId, elecbitsOrgId);
+  await markRecipientSubmittedIfPending(tx, projectId, vendorOrgId);
 };
 
 /** Why one line of an accept could not be applied. */
@@ -283,20 +283,33 @@ export const createQuoteRepository = (db: DbClient) => ({
     input: FreezeQuoteInput,
   ): Promise<{ lineId: string; offerIds: string[] }> =>
     db.transaction(async (tx) => {
-      // Every offer frozen here came from a distributor API, so it is elecbits' to quote: the
-      // customer compares it against other vendors' prices in the same grid. `source` still says
-      // where the number came from; `quoted_by_org_id` says whose offer it is. Resolved first
-      // because the accept-lock below needs it.
-      const [elecbits] = await tx.orm
-        .select({ id: organizations.id })
+      /*
+       * Each offer is credited to the distributor that actually quoted it.
+       *
+       * These used to be attributed to the platform vendor unconditionally, which made
+       * `source` and `quoted_by_org_id` disagree on every row: a DigiKey number, claimed by
+       * somebody else. It was convenient while distributors were not orgs. They are now, and
+       * they are the vendors of the project being priced, so the honest attribution is also
+       * the one that works (note 40).
+       *
+       * The platform vendor still ends up quoting the customer — but as its OWN offer on the
+       * original project, derived from these with margin, not by putting its name on theirs.
+       *
+       * The source value and the org slug are the same string by construction
+       * (DISTRIBUTOR_ORG_SLUGS). The throw below is what asserts it.
+       */
+      const sources = [...new Set(input.offers.map((o) => o.source))];
+      const distributorOrgs = await tx.orm
+        .select({ id: organizations.id, slug: organizations.slug })
         .from(organizations)
-        .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
-        .limit(1);
-      if (!elecbits) {
+        .where(inArray(organizations.slug, sources));
+      const orgBySource = new Map(distributorOrgs.map((o) => [o.slug, o.id]));
+      const unknown = sources.filter((s) => !orgBySource.has(s));
+      if (unknown.length > 0) {
         // The column is NOT NULL, so there is no "attribute it to nobody" option — and fab
         // already refuses to quote rather than price on behalf of no one. Same posture.
         throw new Error(
-          `default vendor org '${ELECBITS_ORG_SLUG}' not found; cannot attribute offers`,
+          `no organization for offer source(s) ${unknown.join(', ')}; cannot attribute offers`,
         );
       }
 
@@ -318,8 +331,11 @@ export const createQuoteRepository = (db: DbClient) => ({
       // (ON DELETE SET NULL), and the re-forward then aims it at whatever the distributor charges
       // today. Either way the acceptance survives while the number under it silently changes.
       //
-      // Scoped to elecbits' own selection: a line the customer accepted from ANOTHER vendor is
-      // still worth refreshing, because our price there is a losing quote, not a commitment.
+      // Scoped to the distributors' own selections: a line the customer accepted from a
+      // DIFFERENT vendor is still worth refreshing, because the losing quote is not a
+      // commitment. If ANY distributor's forward was accepted the whole line is skipped —
+      // the delete below clears every API offer on it, so refreshing one would destroy the
+      // accepted one beside it.
       const [accepted] = await tx.orm
         .select({ id: bomQuoteOrgSelections.id })
         .from(bomQuoteLines)
@@ -330,7 +346,7 @@ export const createQuoteRepository = (db: DbClient) => ({
         .where(
           and(
             eq(bomQuoteLines.id, line.id),
-            eq(bomQuoteOrgSelections.quotedByOrgId, elecbits.id),
+            inArray(bomQuoteOrgSelections.quotedByOrgId, [...orgBySource.values()]),
           ),
         )
         .limit(1);
@@ -350,14 +366,18 @@ export const createQuoteRepository = (db: DbClient) => ({
 
       let offerIds: string[] = [];
       if (input.offers.length > 0) {
-        // MCMA. The distributor's price is what we PAY; what the customer is shown is that price
-        // landed and marked up. Applied here, inside the transaction that decides each offer's
-        // `component_id`, so an offer's duty rates can never belong to a different part than its
-        // id — see component-sourcing.uplifts.ts.
+        /*
+         * NO MCMA here. This leg is a PURCHASE: a distributor quoting the org that owns the
+         * project, which is the platform vendor buying parts. What DigiKey charges is what
+         * it charges, and there is nobody to add a margin for.
+         *
+         * The markup happens once, downstream, where the platform vendor quotes its own
+         * customer from these (note 40). Marking up here as well would compound two margins
+         * into a price nobody chose — and the duty would be charged on the domestic leg too.
+         */
         const componentIds = input.offers
           .map((o) => o.componentId)
           .filter((id): id is string => id != null);
-        const tariffs = await findTariffDefaults(tx, componentIds);
 
         /*
          * What a FETCHED line says it is supplying — the same catalogue vocabulary a vendor
@@ -387,9 +407,7 @@ export const createQuoteRepository = (db: DbClient) => ({
           .values(
             input.offers.map((o) => ({
               ...o,
-              // No overrides: an API offer has nobody to type them, so it takes the tariff
-              // line and the platform margin. That is what these defaults exist FOR.
-              ...mcmaFor(o.sourcedUnitCost, o.componentId, tariffs),
+              ...passThroughMcma(o.sourcedUnitCost),
               uom: countUom,
               packaging: o.supplierPackaging
                 ? (packagings.get(o.supplierPackaging) ?? null)
@@ -399,7 +417,7 @@ export const createQuoteRepository = (db: DbClient) => ({
                 ? (parts.get(o.componentId)?.description ?? null)
                 : null,
               quoteLineId: line.id,
-              quotedByOrgId: elecbits.id,
+              quotedByOrgId: orgBySource.get(o.source) as string,
             })),
           )
           .returning({
@@ -420,35 +438,60 @@ export const createQuoteRepository = (db: DbClient) => ({
         // composite FK so the tenant can't be falsified, and a line whose project was deleted has
         // neither. Skip rather than fail — otherwise deleting a project would turn the enrichment
         // worker into a permanently failing job on rows nobody can fix (docs/23 §4).
-        const best = input.projectId ? pickBestOffer(inserted) : undefined;
-        if (input.projectId && best) {
-          await tx.orm
-            .insert(bomQuoteOrgSelections)
-            .values({
-              bomLineItemId: input.bomLineItemId,
-              projectId: input.projectId,
-              orgId: input.orgId,
-              quotedByOrgId: elecbits.id,
-              selectedByMembershipId: null, // automated forward, not a person
-              selectedOfferId: best.id,
-            })
-            .onConflictDoUpdate({
-              target: [
-                bomQuoteOrgSelections.bomLineItemId,
-                bomQuoteOrgSelections.quotedByOrgId,
-              ],
-              set: { selectedOfferId: best.id, updatedAt: new Date() },
-            });
+        /*
+         * One forward per distributor, not one per line.
+         *
+         * The unique key is (line, quoting org), so each distributor gets its own forward and
+         * the customer sees DigiKey beside Mouser rather than a single winner we chose for
+         * them. Picking one across both would have discarded a real quote.
+         *
+         * `pickBestOffer` still runs, but WITHIN a distributor: a provider can return several
+         * packaging variations for one part, and only one of them can be forwarded.
+         */
+        if (input.projectId) {
+          const byOrg = new Map<string, typeof inserted>();
+          for (const offer of inserted) {
+            const orgId = orgBySource.get(offer.source) as string;
+            const bucket = byOrg.get(orgId);
+            if (bucket) bucket.push(offer);
+            else byOrg.set(orgId, [offer]);
+          }
+          for (const [quotedByOrgId, offers] of byOrg) {
+            const best = pickBestOffer(offers);
+            if (!best) continue;
+            await tx.orm
+              .insert(bomQuoteOrgSelections)
+              .values({
+                bomLineItemId: input.bomLineItemId,
+                projectId: input.projectId,
+                orgId: input.orgId,
+                quotedByOrgId,
+                selectedByMembershipId: null, // automated forward, not a person
+                selectedOfferId: best.id,
+              })
+              .onConflictDoUpdate({
+                target: [
+                  bomQuoteOrgSelections.bomLineItemId,
+                  bomQuoteOrgSelections.quotedByOrgId,
+                ],
+                set: { selectedOfferId: best.id, updatedAt: new Date() },
+              });
+          }
         }
       }
 
       if (input.projectId) {
-        await markElecbitsSubmittedIfDone(
-          tx,
-          input.projectId,
-          input.bomLineItemId,
-          elecbits.id,
-        );
+        // Each distributor submits its own quote, so each recipient row is flipped on its
+        // own. They finish together in practice — the same batch settles the last line for
+        // all of them — but nothing requires that.
+        for (const quotedByOrgId of orgBySource.values()) {
+          await markRecipientSubmittedIfDone(
+            tx,
+            input.projectId,
+            input.bomLineItemId,
+            quotedByOrgId,
+          );
+        }
       }
 
       return { lineId: line.id, offerIds };

@@ -1,5 +1,7 @@
 import createError from 'http-errors';
+import { logger } from '../../config/logger.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
+import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toProject } from './component-sourcing.dto.js';
 import type { QuoteRepository } from './component-sourcing.quote.repository.js';
 import type { ComponentSourcingRepository } from './component-sourcing.repository.js';
@@ -22,8 +24,11 @@ export const createComponentSourcingService = (deps: {
   repo: ComponentSourcingRepository;
   quotes: QuoteRepository;
   poPi: Pick<PoPiRepository, 'findActiveVendorOrgIds'>;
+  /** Only the auto-copy is used here: a project the platform vendor receives is copied as it
+   *  is created, so it can be bought out without introducing the customer (note 38). */
+  projectCopy: Pick<ProjectCopyService, 'autoCopyForPlatformVendor'>;
 }) => {
-  const { repo, quotes, poPi } = deps;
+  const { repo, quotes, poPi, projectCopy } = deps;
 
   /** Create a project for the caller's org and link it to the given BOMs. */
   const createProject = async (
@@ -47,7 +52,46 @@ export const createComponentSourcingService = (deps: {
     );
     // The linked BOMs are exactly the (deduped) ids we just attached — createWithBoms
     // rolls back unless every one was claimed, so no need to re-query them here.
-    return toProject(row, [...new Set(bomFileIds)]);
+    const created = toProject(row, [...new Set(bomFileIds)]);
+
+    /*
+     * The platform vendor is a recipient of every project from the moment it is created, and a
+     * project it receives gets copied so it can buy the parts out without introducing its own
+     * vendors to the customer (note 38). Doing it here makes that automatic.
+     *
+     * AFTER the creating transaction, never inside it: copying the BOM files is a call to S3,
+     * and an external service must not decide how long we hold a pooled connection
+     * (note 38 §3.10).
+     *
+     * ⚠️ A failure here is logged and swallowed. The project is committed and the customer can
+     * use it; refusing the response because a background copy failed would turn a convenience
+     * into an outage. The copy endpoint doubles as the retry — which is most of why it is kept
+     * now that copying is automatic.
+     */
+    try {
+      const copy = await projectCopy.autoCopyForPlatformVendor({
+        projectId: created.id,
+        customerOrgId: ctx.orgId,
+        type: 'component_sourcing',
+      });
+      if (copy) {
+        logger.info(
+          {
+            projectId: created.id,
+            copyProjectId: copy.copyProjectId,
+            linkId: copy.linkId,
+          },
+          'project copied for the platform vendor on creation',
+        );
+      }
+    } catch (error) {
+      logger.error(
+        { err: error, projectId: created.id, orgId: ctx.orgId },
+        'auto-copy failed; the project is fine and the copy can be made by hand',
+      );
+    }
+
+    return created;
   };
 
   /** Fetch a single project the caller's org owns, with its attached BOM file ids. */
