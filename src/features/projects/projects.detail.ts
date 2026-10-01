@@ -9,6 +9,10 @@ import { createBoxBuildRepository } from '../boxbuild/boxbuild.repository.js';
 import { createBoxBuildService } from '../boxbuild/boxbuild.service.js';
 import { createComponentSourcingRepository } from '../component-sourcing/component-sourcing.repository.js';
 import { createQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import { createProjectCopyService } from '../project-copy/project-copy.service.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import { createComponentSourcingService } from '../component-sourcing/component-sourcing.service.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
@@ -17,8 +21,6 @@ import { createFabQuoteService } from '../fab/fab.quote.service.js';
 import { createFabRepository } from '../fab/fab.repository.js';
 import { createFabService } from '../fab/fab.service.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
-import { createRfqRepository } from '../rfq/rfq.repository.js';
-import { createRfqService } from '../rfq/rfq.service.js';
 import type { ProjectDetail } from './projects.types.js';
 
 /**
@@ -40,6 +42,12 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       repo: createComponentSourcingRepository(db),
       quotes: createQuoteRepository(db),
       poPi: createPoPiRepository(db),
+      // Never exercised on this path — detail reads do not create projects — but the service
+      // takes it, and a stub would be a lie waiting for someone to call it.
+      projectCopy: createProjectCopyService({
+        repo: createProjectCopyRepository(db),
+        rfq: createRfqService({ repo: createRfqRepository(db) }),
+      }),
     });
     return async (orgId, id) => ({
       type: 'component_sourcing',

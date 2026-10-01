@@ -11,6 +11,10 @@ import type {
   SetSelectionsInput,
   UpdateProjectInput,
 } from './component-sourcing.schema.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import { createProjectCopyService } from '../project-copy/project-copy.service.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
@@ -19,6 +23,10 @@ const service = (req: Request) =>
     repo: createComponentSourcingRepository(req.db),
     quotes: createQuoteRepository(req.db),
     poPi: createPoPiRepository(req.db),
+    projectCopy: createProjectCopyService({
+      repo: createProjectCopyRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    }),
   });
 
 /** Composition root for the read-side quotations service. */

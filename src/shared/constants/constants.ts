@@ -193,6 +193,25 @@ export type OrgInviteRole = OrgFace;
 // Looked up by this slug; if absent, the auto-connection is skipped.
 export const ELECBITS_ORG_SLUG = 'elecbits';
 
+/*
+ * Suppliers whose quotes come from an API rather than a person.
+ *
+ * They are ordinary vendor orgs — the platform vendor has a normal customer/vendor
+ * relationship with each — so almost nothing treats them specially. The one place it
+ * matters is the edit lock: sharing a project to a vendor freezes it, because a human
+ * quoted a specific BOM at specific quantities and a line that moves afterwards leaves
+ * their price describing a different order. A distributor re-prices on demand, so that
+ * reasoning does not apply, and a copy auto-shared to them stays editable (note 40).
+ *
+ * Slugs rather than a column, deliberately: this is the same shape as
+ * `ELECBITS_ORG_SLUG`, and one list in one place is cheaper than an enum nothing else reads.
+ * It becomes a column the day something other than this needs the answer.
+ *
+ * JLCPCB is not here: it is a board fab, not a parts distributor, and `offer_source` has no
+ * value for it.
+ */
+export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
+
 // Project kinds; each kind has its own detail table under the `projects` supertype.
 // Adding a value here fails to compile until that kind has a list source registered
 // in projects.source.ts — deliberately, so a kind can't be invisible on the dashboard.
@@ -578,6 +597,19 @@ export const ENRICHMENT_STATUSES = [
   'sourced', // confirmed + priced; component_id is set
   'no_source', // no provider has this MPN (fake/typo) — don't retry
   'failed', // transient error (API down/timeout) — safe to retry
+  /*
+   * Priced somewhere else, by somebody else — the worker must never claim it.
+   *
+   * A project shared with the platform vendor is copied, and it is the COPY that gets sourced;
+   * the price then crosses back as the platform vendor's own offer (note 40). So the
+   * original's lines are not work for this queue — but they are not finished either: a vendor
+   * really is quoting them, and the customer's progress screen should say so.
+   *
+   * Set when the line is created, in the same transaction, so there is no window in which the
+   * worker could claim it first. `pending` would be claimed; any settled status would show the
+   * customer a project that looks finished and has no prices.
+   */
+  'awaiting_quote',
 ] as const;
 export type EnrichmentStatus = (typeof ENRICHMENT_STATUSES)[number];
 

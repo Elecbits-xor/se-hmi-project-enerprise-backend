@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import createError from 'http-errors';
+import type { ProjectType } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { copyObject } from '../../shared/s3.js';
 import { UPLOAD_CONFIGS } from '../uploads/upload.config.js';
@@ -167,7 +168,67 @@ export const createProjectCopyService = (deps: {
     });
   };
 
-  return { copyProject };
+  /**
+   * Copy a freshly-shared project for the platform vendor, with no human pressing anything.
+   *
+   * Same work as `copyProject`, minus the guards that only make sense for a button: there is no
+   * caller to check a vendor membership for, and the share has just been established by the
+   * creating transaction, so re-asking the RFQ gate would only re-read what we already know.
+   * What it keeps is the part that protects the data: one copy per project, component sourcing
+   * only, and lines that can never be claimed by the enrichment worker.
+   *
+   * ⚠️ Returns rather than throws when there is nothing to do. The caller is a project
+   * creation that has already committed — a project the customer can see and use. Failing it
+   * because a copy could not be made would turn a background convenience into a reason their
+   * project does not exist.
+   */
+  const autoCopyForPlatformVendor = async (input: {
+    projectId: string;
+    customerOrgId: string;
+    type: ProjectType;
+  }): Promise<CopyResult | undefined> => {
+    if (input.type !== 'component_sourcing') return undefined;
+
+    const elecbitsOrgId = await repo.findElecbitsOrgId();
+    // No platform vendor on this database (a bare dev box), or the platform vendor is the
+    // customer here — its own projects are not copied.
+    if (!elecbitsOrgId || elecbitsOrgId === input.customerOrgId) return undefined;
+
+    if (await repo.findExistingCopy(input.projectId, elecbitsOrgId)) return undefined;
+
+    const origin = await repo.loadComponentSourcingOrigin(
+      input.projectId,
+      input.customerOrgId,
+    );
+    if (!origin.project) return undefined;
+
+    /*
+     * The S3 copies happen here, AFTER the creating transaction has committed (note 38 §3.10).
+     * Server-side, so no bytes move through this process, but they are still calls to another
+     * service and must not be holding a database transaction while they run.
+     */
+    const copiedFiles: CopiedFile[] = [];
+    for (const file of origin.files) {
+      const newFilekey = `${UPLOAD_CONFIGS.bom.keyPrefix}/${elecbitsOrgId}/${randomUUID()}-${safeName(file.filename)}`;
+      const newFilelocation = await copyObject({
+        sourceKey: file.filekey,
+        destinationKey: newFilekey,
+      });
+      copiedFiles.push({ ...file, newFilekey, newFilelocation });
+    }
+
+    return repo.writeComponentSourcingCopy({
+      origin: { ...origin, project: origin.project },
+      copiedFiles,
+      originProjectId: input.projectId,
+      originOrgId: input.customerOrgId,
+      copyOrgId: elecbitsOrgId,
+      // Nobody pressed a button, so nobody owns this row. Honest, and the column is nullable
+      // for exactly this kind of case.
+      createdByMembershipId: null,
+    });
+  };
+  return { copyProject, autoCopyForPlatformVendor };
 };
 
 export type ProjectCopyService = ReturnType<typeof createProjectCopyService>;

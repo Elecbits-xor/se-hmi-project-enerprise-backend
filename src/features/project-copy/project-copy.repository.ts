@@ -10,6 +10,7 @@ import {
   projects,
 } from '../../db/schema/index.js';
 import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/constants.js';
+import { addDistributorRecipients } from '../rfq/rfq.repository.js';
 
 /**
  * Making Elecbits' own copy of a customer's project, and remembering where it came from.
@@ -27,6 +28,9 @@ import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/cons
 
 export interface CopyResult {
   linkId: string;
+  /** The distributors the copy was auto-shared with, so they can price it. Empty when none
+   *  are connected to this org. */
+  distributorIds: string[];
   originProjectId: string;
   copyProjectId: string;
   type: ProjectType;
@@ -184,7 +188,9 @@ export const createProjectCopyRepository = (db: DbClient) => ({
     originProjectId: string;
     originOrgId: string;
     copyOrgId: string;
-    createdByMembershipId: string;
+    /** NULL when nobody pressed anything — the copy was made automatically as the project
+     *  was shared (note 40). Every column it reaches is nullable for that reason. */
+    createdByMembershipId: string | null;
   }): Promise<CopyResult> =>
     db.transaction(async (tx) => {
       const { project, lines } = input.origin;
@@ -309,11 +315,28 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         })
         .returning({ id: projectLinks.id });
 
+      /*
+       * Share the copy with the distributors in the SAME transaction that creates it, so a
+       * copy never exists without the recipients that are supposed to price it.
+       *
+       * `addDistributorRecipients` does not stamp `projects.shared_at`, which is the point:
+       * the copy has to stay editable after this (note 40). Rows only, no S3 and no external
+       * call, so it is safe inside the transaction — unlike the file copies, which the
+       * service does before opening it.
+       */
+      const distributorIds = await addDistributorRecipients(
+        tx,
+        copyProject.id,
+        input.copyOrgId,
+        input.createdByMembershipId,
+      );
+
       return {
         linkId: link.id,
         originProjectId: input.originProjectId,
         copyProjectId: copyProject.id,
         type: 'component_sourcing',
+        distributorIds,
       };
     }),
 });

@@ -17,6 +17,7 @@ import {
 } from '../../db/schema/index.js';
 import type { RfqRecipientRow } from '../../db/schema/rfq.js';
 import {
+  DISTRIBUTOR_ORG_SLUGS,
   ELECBITS_ORG_SLUG,
   type ProjectType,
   type RfqRecipientStatus,
@@ -50,6 +51,64 @@ const stampProjectShared = async (tx: DbClient, projectId: string): Promise<void
     .where(and(eq(projects.id, projectId), isNull(projects.sharedAt)));
 };
 
+/**
+ * Share a project with the API-priced distributors, WITHOUT closing its edit window.
+ *
+ * The sibling of `addElecbitsRecipient` above, and for the same reason: some recipients are a
+ * default of how the platform works rather than a decision somebody made, and those must not
+ * stamp `projects.shared_at`.
+ *
+ * ⚠️ **It must not stamp.** The platform vendor auto-shares its copy here so DigiKey and Mouser
+ * can price it (note 40). If that closed the edit window, the copy would be read-only before
+ * anyone opened it — and reshaping what is actually being bought is the whole reason the copy
+ * exists. A distributor re-prices on demand, so its quote cannot go stale the way a human's
+ * can, which is the only thing the lock protects.
+ *
+ * A separate function rather than a flag on `upsertRecipients`: a boolean that switches off a
+ * lock is something somebody passes by accident a year from now. This one cannot be called
+ * without meaning it.
+ *
+ * Only distributors the caller actually has an ACTIVE relationship with — the vendor-side RFQ
+ * gate checks the same thing, so sharing to one we are not connected to would create a row
+ * they could never read.
+ */
+export const addDistributorRecipients = async (
+  tx: DbClient,
+  projectId: string,
+  customerOrgId: string,
+  invitedByMembershipId: string | null,
+): Promise<string[]> => {
+  const distributors = await tx.orm
+    .select({ id: organizations.id })
+    .from(organizations)
+    .innerJoin(
+      orgRelationships,
+      and(
+        eq(orgRelationships.vendorOrgId, organizations.id),
+        eq(orgRelationships.customerOrgId, customerOrgId),
+        eq(orgRelationships.status, 'active'),
+      ),
+    )
+    .where(inArray(organizations.slug, [...DISTRIBUTOR_ORG_SLUGS]));
+  if (distributors.length === 0) return [];
+
+  await tx.orm
+    .insert(rfqRecipients)
+    .values(
+      distributors.map((d) => ({
+        projectId,
+        orgId: customerOrgId,
+        vendorOrgId: d.id,
+        invitedByMembershipId,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+    });
+
+  // Deliberately no stampProjectShared. See above.
+  return distributors.map((d) => d.id);
+};
 /**
  * Materialise elecbits (the platform default vendor) as an RFQ recipient of a freshly-created
  * project, so it's a normal recipient everywhere — the vendor inbox, the reply gate, forwarding
