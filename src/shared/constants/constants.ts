@@ -615,6 +615,10 @@ export type EnrichmentStatus = (typeof ENRICHMENT_STATUSES)[number];
 
 export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = 'pending';
 
+/** Somebody else is pricing this line — see the enum. Named so the two places that set it
+ *  cannot drift onto different strings. */
+export const AWAITING_QUOTE_STATUS: EnrichmentStatus = 'awaiting_quote';
+
 // Why a provider's offer isn't a real price (bom_quote_offers.reason). NULL means
 // priced. The UI renders each; the worker's retry logic keys on terminal vs
 // transient: out_of_stock/not_found are terminal (don't retry), the rest transient.

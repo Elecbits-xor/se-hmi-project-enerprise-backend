@@ -20,6 +20,7 @@ import type {
   SetCsForwardedOffersResult,
   UpdateCsQuoteInput,
 } from './component-sourcing.vendor-quotes.schema.js';
+import type { MirrorRepository } from './component-sourcing.mirror.repository.js';
 
 /**
  * Vendor-side component-sourcing quoting: a vendor prices a customer's BOM line by line, its
@@ -32,6 +33,9 @@ import type {
 
 interface Deps {
   repo: CsVendorQuotesRepository;
+  /** Carries a quote on a copied project back to the project it was copied from. A no-op
+   *  for every project that is not a copy, which is almost all of them. */
+  mirror: MirrorRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   log: Logger;
 }
@@ -41,7 +45,7 @@ interface Deps {
 type Skipped = AddCsQuotesResult['skipped'][number];
 
 export const createCsVendorQuotesService = (deps: Deps) => {
-  const { repo, rfq, log } = deps;
+  const { repo, rfq, log, mirror } = deps;
 
   /**
    * The gate every entry point runs first: prove this vendor org was invited to this project, and
@@ -224,6 +228,36 @@ export const createCsVendorQuotesService = (deps: Deps) => {
       'vendor priced component-sourcing lines',
     );
 
+    /*
+     * If this project is a copy, carry the new prices back to the one it was copied from.
+     *
+     * A vendor quoting a copy is quoting the platform vendor, who is buying on a customer's
+     * behalf — so the quote has to become the platform vendor's own offer on the customer's
+     * project, marked up (note 40). Identical to what the enrichment worker does for a
+     * distributor; the mirror does not care which kind of supplier it came from.
+     *
+     * Only on THIS endpoint, not on `updateQuoteAsVendor`. Submitting a quote adds an option
+     * and moves nothing under anyone; revising one changes a price the customer may already
+     * be looking at, and that stays a deliberate act (the re-copy endpoint).
+     *
+     * ⚠️ Never allowed to fail the submission. The vendor's quote is stored and correct; a
+     * mirror that throws must not turn their successful submission into an error.
+     */
+    for (const lineId of new Set(entries.map((e) => e.lineId))) {
+      try {
+        const outcome = await mirror.mirrorSettledLine(lineId);
+        if (outcome.skipped === 'NOT_A_COPY') continue;
+        log.info(
+          { lineId, projectId: ctx.projectId, ...outcome },
+          'mirrored a vendor quote back to the project this one was copied from',
+        );
+      } catch (err) {
+        log.error(
+          { lineId, projectId: ctx.projectId, err },
+          'mirror failed after a vendor quote; a re-copy can carry it across',
+        );
+      }
+    }
     // Re-read so the response carries the stored rows, not the request echoed back — MOQ can
     // change `adjustedQty`, and `lineTotal` follows from it.
     const written = new Set(offerIds);

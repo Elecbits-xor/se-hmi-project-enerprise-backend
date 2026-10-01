@@ -9,7 +9,11 @@ import {
   projectLinks,
   projects,
 } from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_ENRICHMENT_STATUS,
+  ELECBITS_ORG_SLUG,
+  type ProjectType,
+} from '../../shared/constants/constants.js';
 import { addDistributorRecipients } from '../rfq/rfq.repository.js';
 
 /**
@@ -269,6 +273,10 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         await tx.orm.insert(bomLineItems).values(
           lines.map((line) => ({
             bomFileId: fileIdByOrigin.get(line.bomFileId) as string,
+            // The thread back to the line this came from. Without it a price quoted here
+            // has no way home: the copy's rows are new ids, and matching on MPN and
+            // position breaks the moment the copy is edited (note 40).
+            originLineId: line.id,
             orgId: input.copyOrgId,
             projectId: copyProject.id,
             componentId: line.componentId,
@@ -279,24 +287,22 @@ export const createProjectCopyRepository = (db: DbClient) => ({
             quantity: line.quantity,
             position: line.position,
             /*
-             * SETTLED, never `pending` — the single most important line in this file.
+             * ENQUEUED — and this reverses what this file used to say.
              *
-             * The enrichment worker's claim is global and org-blind: it takes any line whose
-             * status is `pending`, with no idea who the RFQ recipients are. A pending line here
-             * would be priced from DigiKey and Mouser and the offers attributed to Elecbits — on
-             * a project Elecbits is the CUSTOMER of. Elecbits would be quoting itself, and
-             * nothing would error.
+             * It used to settle these lines so the worker could never claim them, because
+             * distributor offers were credited to the platform vendor unconditionally: a
+             * priced copy meant it quoting itself on a project it is the CUSTOMER of.
              *
-             * Automatic distributor pricing belongs only where Elecbits is the VENDOR, which is
-             * the customer's original project, not this one. Here Elecbits is buying, so the
-             * prices must come from the vendors it asks (note 38 §3.2).
+             * That was an attribution bug, not a pricing one. Offers are now credited to the
+             * distributor that actually quoted them, and the copy is exactly where sourcing
+             * belongs: DigiKey and Mouser are its vendors, and the price crosses back to the
+             * original as the platform vendor's own offer, with margin (note 40).
              *
-             * The value states what is true of the line rather than copying the origin's status:
-             * a part was resolved, or nothing was found. Either way there is nothing left to do.
+             * The original's lines are the ones held out of the queue now — see
+             * `awaiting_quote`. Exactly one side of a copied pair may be claimable, or every
+             * line is fetched and paid for twice.
              */
-            enrichmentStatus: line.componentId
-              ? ('sourced' as const)
-              : ('no_source' as const),
+            enrichmentStatus: DEFAULT_ENRICHMENT_STATUS,
             // A fresh line, not a resumed one: the origin's attempt count and error belong to
             // the origin's own enrichment run.
             attempts: 0,

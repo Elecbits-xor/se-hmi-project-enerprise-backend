@@ -52,6 +52,25 @@ const stampProjectShared = async (tx: DbClient, projectId: string): Promise<void
 };
 
 /**
+ * Would `addElecbitsRecipient` add a recipient for this customer?
+ *
+ * Asked by project creation BEFORE it writes the BOM lines, because the answer decides who
+ * prices them: a project the platform vendor receives is copied, and the copy is what gets
+ * sourced (note 40). Kept here, next to the function whose behaviour it predicts, so the two
+ * cannot answer differently.
+ */
+export const elecbitsIsRecipientOf = async (
+  tx: DbClient,
+  customerOrgId: string,
+): Promise<boolean> => {
+  const [elecbits] = await tx.orm
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+    .limit(1);
+  return Boolean(elecbits) && elecbits.id !== customerOrgId;
+};
+/**
  * Share a project with the API-priced distributors, WITHOUT closing its edit window.
  *
  * The sibling of `addElecbitsRecipient` above, and for the same reason: some recipients are a
