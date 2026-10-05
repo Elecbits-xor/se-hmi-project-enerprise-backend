@@ -1,13 +1,43 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import { createProjectCopyService } from '../project-copy/project-copy.service.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
+import { createUomRepository } from '../uom/uom.repository.js';
+import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js';
+import { createAssemblyQuotesService } from './assembly.quotes.service.js';
 import { createAssemblyRepository } from './assembly.repository.js';
 import type { CreateAssemblyProjectInput } from './assembly.schema.js';
 import { createAssemblyService } from './assembly.service.js';
 
-/** Composition root: build the assembly service with a request-scoped repository. */
-const service = (req: Request) =>
-  createAssemblyService({ repo: createAssemblyRepository(req.db) });
+/**
+ * Composition root: build the assembly service with request-scoped repositories. Sourcing takes
+ * `req.log` so the automatic copy and its S3 calls are traceable to the create that caused them;
+ * quotes stores GHP's instant price on that copy. Both share one RFQ service.
+ */
+const service = (req: Request) => {
+  const rfq = createRfqService({ repo: createRfqRepository(req.db) });
+  return createAssemblyService({
+    repo: createAssemblyRepository(req.db),
+    sourcing: createProjectCopyService({
+      repo: createProjectCopyRepository(req.db),
+      rfq,
+      log: req.log,
+    }),
+    quotes: createAssemblyQuotesService({
+      repo: createAssemblyQuotesRepository(req.db),
+      log: req.log,
+      rfq,
+      poPi: createPoPiRepository(req.db),
+      uoms: createUomRepository(req.db),
+      packagings: createPackagingRepository(req.db),
+    }),
+  });
+};
 
 /**
  * HTTP layer for assembly projects. The route chain has already authenticated the

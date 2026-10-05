@@ -20,6 +20,7 @@ import { createAssemblyQuotesService } from './assembly.quotes.service.js';
 const service = (req: Request) =>
   createAssemblyQuotesService({
     repo: createAssemblyQuotesRepository(req.db),
+    log: req.log,
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     poPi: createPoPiRepository(req.db),
     uoms: createUomRepository(req.db),

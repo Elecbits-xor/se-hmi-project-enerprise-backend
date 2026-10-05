@@ -26,12 +26,15 @@ export const registerFabDocs = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/customer/orgs/{orgId}/fab/projects',
     tags: ['PCB Fabrication'],
-    summary: 'Create a PCB-fabrication project and quote it',
+    summary: 'Create a PCB-fabrication project and source it through elecbits',
     description:
-      'Creates the project from an already-uploaded Gerber archive, then prices it ' +
-      'against JLCPCB. A vendor failure does not fail the request: the project is ' +
-      'returned with a quote whose status is `failed` and whose vendor row carries the ' +
-      'reason.',
+      'Creates the project from an already-uploaded Gerber archive. The RFQ is shared with ' +
+      'the platform vendor (elecbits) as part of the create, and the project is then copied ' +
+      "into that vendor's own customer portal, the copy's RFQ sent to JLCPCB, and the copy " +
+      "priced against JLCPCB's API as JLCPCB's own forwarded quote. The customer's project " +
+      'gets no API price of its own: its quote arrives when elecbits forwards one. That ' +
+      'sourcing step is best-effort and invisible to the caller: a failure is logged, never ' +
+      'returned, and the copy is never named in this response.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid() }),

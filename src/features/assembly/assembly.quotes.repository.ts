@@ -7,6 +7,7 @@ import {
   assemblyQuotes,
   memberships,
   organizations,
+  projectLinks,
   users,
   type AssemblyQuoteOfferRow,
   type AssemblyQuoteOrgSelectionRow,
@@ -102,6 +103,71 @@ export const createAssemblyQuotesRepository = (db: DbClient) => ({
     values: typeof assemblyQuoteOffers.$inferInsert,
   ): Promise<AssemblyQuoteOfferRow> => {
     const [row] = await db.orm.insert(assemblyQuoteOffers).values(values).returning();
+    return row;
+  },
+
+  /** Write an automated (API) offer once. Undefined when the org already has one of this source
+   *  on the sheet — the `uq_assembly_quote_offer_api_source` conflict. */
+  insertApiOffer: async (
+    values: typeof assemblyQuoteOffers.$inferInsert,
+  ): Promise<AssemblyQuoteOfferRow | undefined> => {
+    const [row] = await db.orm
+      .insert(assemblyQuoteOffers)
+      .values({ ...values, quotedByMembershipId: null, sourceQuoteOfferId: null })
+      .onConflictDoNothing({
+        target: [
+          assemblyQuoteOffers.assemblyQuoteId,
+          assemblyQuoteOffers.quotedByOrgId,
+          assemblyQuoteOffers.source,
+        ],
+        // Must restate the partial index's predicate, or Postgres can't match the index.
+        where: sql`${assemblyQuoteOffers.quotedByMembershipId} IS NULL AND ${assemblyQuoteOffers.sourceQuoteOfferId} IS NULL`,
+      })
+      .returning();
+    return row;
+  },
+
+  /** The customer project a sourcing copy was made from, or undefined when `copyProjectId` is
+   *  an ordinary project. Decides whether a forward on it has to be mirrored. */
+  findCopyOrigin: async (
+    copyProjectId: string,
+  ): Promise<
+    { originProjectId: string; originOrgId: string; copyOrgId: string } | undefined
+  > => {
+    const rows = await db.orm
+      .select({
+        originProjectId: projectLinks.originProjectId,
+        originOrgId: projectLinks.originOrgId,
+        copyOrgId: projectLinks.copyOrgId,
+      })
+      .from(projectLinks)
+      .where(eq(projectLinks.copyProjectId, copyProjectId))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** The mirror made of this offer, if one has been. */
+  findMirrorOffer: async (
+    sourceQuoteOfferId: string,
+  ): Promise<AssemblyQuoteOfferRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(assemblyQuoteOffers)
+      .where(eq(assemblyQuoteOffers.sourceQuoteOfferId, sourceQuoteOfferId))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Write a mirror once. Undefined when this original already has one — the
+   *  `uq_assembly_quote_offer_source_offer` conflict, e.g. two forwards racing. */
+  insertMirrorOffer: async (
+    values: typeof assemblyQuoteOffers.$inferInsert & { sourceQuoteOfferId: string },
+  ): Promise<AssemblyQuoteOfferRow | undefined> => {
+    const [row] = await db.orm
+      .insert(assemblyQuoteOffers)
+      .values(values)
+      .onConflictDoNothing({ target: assemblyQuoteOffers.sourceQuoteOfferId })
+      .returning();
     return row;
   },
 

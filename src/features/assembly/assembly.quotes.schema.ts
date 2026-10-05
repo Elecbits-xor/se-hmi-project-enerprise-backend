@@ -1,4 +1,4 @@
-import { CURRENCIES } from '../../shared/constants/constants.js';
+import { ASSEMBLY_QUOTE_SOURCES, CURRENCIES } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
 import { z } from '../../shared/zod.js';
 
@@ -123,6 +123,9 @@ export const assemblyQuoteOfferSchema = z
     id: z.string().uuid(),
     assemblyQuoteId: z.string().uuid(),
     projectId: z.string().uuid(),
+    // 'vendor' for an org's own price, 'ghp' for GHP's instant price, 'offline_vendor' for
+    // elecbits' mirror of a price one of its vendors quoted.
+    source: z.enum(ASSEMBLY_QUOTE_SOURCES),
     quotedByOrgId: z.string().uuid(), // the vendor/platform org that authored it
     quotedByMembershipId: z.string().uuid().nullable(), // the person (null if since removed)
     currency: z.string(),

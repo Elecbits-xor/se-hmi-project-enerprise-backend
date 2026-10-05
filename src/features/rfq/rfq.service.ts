@@ -22,10 +22,11 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
    * Share a project's RFQ with one or more of the caller's vendors. All-or-nothing: every target
    * must be an ELIGIBLE vendor (active relationship AND platform-verified KYC) and NOT already a
    * recipient of this project — otherwise the whole call is rejected, so a partial share never
-   * happens. Returns the project's full recipient set.
+   * happens. Returns the project's full recipient set. `membershipId` is null for the automatic
+   * share elecbits makes when it sources a project, which no person sent.
    */
   const sendRfq = async (
-    ctx: { orgId: string; membershipId: string },
+    ctx: { orgId: string; membershipId: string | null },
     projectId: string,
     input: SendRfqInput,
   ): Promise<RfqRecipientList> => {

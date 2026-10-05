@@ -147,11 +147,11 @@ export const createFabQuoteService = (deps: {
     };
   };
 
-  // --- API-fetched offers (elecbits, at project create) ---------------------
+  // --- API-fetched offers (at project create, and on refresh) ---------------
 
   /**
    * One provider's turn in an API quote run: fetch, then persist EITHER a priced offer
-   * (attributed to elecbits) OR an attempt row recording why there was none. Returns the
+   * (attributed to `quotedByOrgId`) OR an attempt row recording why there was none. Returns the
    * inserted offer so the run can pick the cheapest to auto-forward, or `null` on any failure.
    * Its own try/catch so `Promise.allSettled` never lets one provider break the batch.
    */
@@ -162,7 +162,7 @@ export const createFabQuoteService = (deps: {
       fabQuoteId: string;
       projectId: string;
       customerOrgId: string;
-      elecbitsOrgId: string;
+      quotedByOrgId: string;
     },
   ): Promise<FabQuoteOfferRow | null> => {
     const recordFailure = (
@@ -275,7 +275,7 @@ export const createFabQuoteService = (deps: {
         fabQuoteId: ctx.fabQuoteId,
         projectId: ctx.projectId,
         orgId: ctx.customerOrgId,
-        quotedByOrgId: ctx.elecbitsOrgId,
+        quotedByOrgId: ctx.quotedByOrgId,
         quotedByMembershipId: null, // API-fetched, not authored by a person
         source: provider.source,
         requestParams: result.requestParams,
@@ -304,35 +304,122 @@ export const createFabQuoteService = (deps: {
     }
   };
 
+  // --- Mirrors (a sourcing copy's forwarded quotes, on the customer's original) ---
+
   /**
-   * Fetch API quotes for a freshly-created project and persist them — best-effort, so the
-   * customer sees provider prices instantly on create. Runs OUTSIDE the create transaction:
-   * a slow or failing provider can't roll back the project. API prices are attributed to the
-   * platform vendor (elecbits) by default; every provider we ask lands as either an offer or
-   * a recorded failure. Never throws.
+   * Called whenever an offer is forwarded. When the project it was forwarded on is elecbits'
+   * sourcing copy, write it onto the customer's ORIGINAL project as an elecbits offer with no
+   * author, pointing back at the vendor's offer. That is the whole bridge between elecbits'
+   * two portals: every quote its customer side receives becomes one its vendor side can
+   * forward, through the endpoints it already uses, and the customer only ever sees elecbits.
+   *
+   * An API provider's price ('jlcpcb') is also forwarded to the customer straight away, because
+   * that is the price they were promised on create. A vendor's own price is mirrored as
+   * 'offline_vendor' and waits for elecbits to choose it. Prices travel as quoted — margin is
+   * elecbits' to add by editing the mirror. The vendor's note is NOT copied: a mirror's note is
+   * what the customer reads, and the vendor wrote theirs to elecbits.
+   *
+   * Never throws. The forward that triggered it has already happened and is the vendor's, so
+   * a failure here is elecbits' to notice in the logs, not the vendor's to be told about.
    */
-  const quoteProjectByApi = async (
-    input: CreateFabProjectInput,
-    ctx: { orgId: string; projectId: string },
-  ): Promise<void> => {
+  const mirrorForwardedOffer = async (offer: FabQuoteOfferRow): Promise<void> => {
+    const logCtx = { copyProjectId: offer.projectId, sourceQuoteOfferId: offer.id };
     try {
-      const providers = fabQuoteProviders.filter((p) => p.isConfigured());
-      if (providers.length === 0) {
+      const link = await repo.findCopyOrigin(offer.projectId);
+      if (!link) return; // an ordinary project, not a sourcing copy
+
+      // Mirrored once, on the first forward, and never rewritten: from then on it is elecbits'
+      // offer, which it may have priced up or the customer may have accepted.
+      const existing = await repo.findMirrorOffer(offer.id);
+      if (existing) {
         log.info(
-          { projectId: ctx.projectId },
-          'no fab quote providers configured; skipping API quotes',
+          { ...logCtx, mirrorOfferId: existing.id },
+          'forwarded fab quote already mirrored; leaving the mirror as it is',
         );
         return;
       }
 
-      // API offers must belong to an org; elecbits is that default vendor. If it isn't
-      // seeded (a bare dev DB), skip rather than attribute a price to no one.
-      const elecbitsOrgId = await repo.findElecbitsOrgId();
-      if (!elecbitsOrgId) {
+      // An original on a copy is only ever 'vendor' or a provider; 'offline_vendor' is excluded
+      // anyway so a mirror can never be mistaken for an API price if one ever reaches here.
+      const isApiPrice = offer.source !== 'vendor' && offer.source !== 'offline_vendor';
+      const quote = await repo.getOrCreateQuote(link.originOrgId, link.originProjectId);
+      const mirror = await repo.insertMirrorOffer({
+        fabQuoteId: quote.id,
+        projectId: link.originProjectId,
+        orgId: link.originOrgId,
+        // The copy's owner is the seller on the original — elecbits, by construction of the copy.
+        quotedByOrgId: link.copyOrgId,
+        quotedByMembershipId: null, // nobody authored it; it was carried over
+        source: isApiPrice ? offer.source : 'offline_vendor',
+        sourceQuoteOfferId: offer.id,
+        providerAdjustments: offer.providerAdjustments,
+        currency: offer.currency,
+        costBreakdown: offer.costBreakdown,
+        subtotalAmount: offer.subtotalAmount,
+        taxRateBps: offer.taxRateBps,
+        taxAmount: offer.taxAmount,
+        totalAmount: offer.totalAmount,
+        note: null,
+      });
+      if (!mirror) return; // a concurrent forward mirrored it first; that one carries on
+      log.info(
+        { ...logCtx, mirrorOfferId: mirror.id, originProjectId: link.originProjectId },
+        'forwarded fab quote mirrored onto the origin project',
+      );
+
+      if (!isApiPrice) return;
+
+      // The same accept-lock as a manual forward: elecbits' current pick, once accepted, stays.
+      const selection = await repo.findOrgSelectionByOrg(
+        link.originProjectId,
+        link.copyOrgId,
+      );
+      if (selection && (await repo.isSelectionAccepted(selection.id))) {
         log.warn(
-          { projectId: ctx.projectId },
-          'elecbits org not seeded; skipping API quotes',
+          { ...logCtx, originProjectId: link.originProjectId },
+          "customer has accepted elecbits' current quote; mirror stored but not forwarded",
         );
+        return;
+      }
+      await repo.upsertOrgSelection({
+        fabQuoteId: quote.id,
+        projectId: link.originProjectId,
+        orgId: link.originOrgId,
+        quotedByOrgId: link.copyOrgId,
+        selectedByMembershipId: null, // automated forward, not a person
+        selectedOfferId: mirror.id,
+      });
+      await rfq.markSubmitted(link.originProjectId, link.copyOrgId);
+      log.info(
+        { ...logCtx, mirrorOfferId: mirror.id, originProjectId: link.originProjectId },
+        'mirrored API quote forwarded to the customer',
+      );
+    } catch (err) {
+      log.error({ ...logCtx, err }, 'mirroring a forwarded fab quote failed');
+    }
+  };
+
+  /**
+   * Fetch API quotes for a freshly-created project and persist them, attributed to
+   * `quotedByOrgId`, then auto-forward the cheapest from that org. Fab create runs it on
+   * elecbits' sourcing copy with JLCPCB as the quoting org, so the price reaches elecbits'
+   * customer side as JLCPCB's forwarded quote. `orgId` is the project's OWNER, which is what
+   * the quote sheet is keyed by.
+   *
+   * Best-effort and OUTSIDE any transaction: a slow or failing provider can't roll back the
+   * project. Every provider asked lands as either an offer or a recorded failure. Never throws.
+   * The quoting org must already be an RFQ recipient of the project, or the forward would
+   * reach the owner from an org that was never asked.
+   */
+  const quoteProjectByApi = async (
+    input: CreateFabProjectInput,
+    ctx: { orgId: string; projectId: string; quotedByOrgId: string },
+  ): Promise<void> => {
+    const logCtx = { projectId: ctx.projectId, quotedByOrgId: ctx.quotedByOrgId };
+    try {
+      const providers = fabQuoteProviders.filter((p) => p.isConfigured());
+      if (providers.length === 0) {
+        log.info(logCtx, 'no fab quote providers configured; skipping API quotes');
         return;
       }
 
@@ -343,7 +430,7 @@ export const createFabQuoteService = (deps: {
             fabQuoteId: quote.id,
             projectId: ctx.projectId,
             customerOrgId: ctx.orgId,
-            elecbitsOrgId,
+            quotedByOrgId: ctx.quotedByOrgId,
           }),
         ),
       );
@@ -353,12 +440,12 @@ export const createFabQuoteService = (deps: {
         r.status === 'fulfilled' && r.value ? [r.value] : [],
       );
       if (offers.length === 0) {
-        // Nothing priced — leave elecbits' recipient at `pending`; a human there can still quote.
+        // Nothing priced — leave the quoting org's recipient at `pending`.
         return;
       }
 
-      // Auto-forward the CHEAPEST API offer from elecbits, so the customer sees a quote instantly
-      // and can accept it or not. One forwarded pick per org — the cheapest by total.
+      // Auto-forward the CHEAPEST API offer, so the owner sees a quote instantly and can accept
+      // it or not. One forwarded pick per org — the cheapest by total.
       const cheapest = offers.reduce((a, b) =>
         Number(b.totalAmount) < Number(a.totalAmount) ? b : a,
       );
@@ -366,16 +453,22 @@ export const createFabQuoteService = (deps: {
         fabQuoteId: quote.id,
         projectId: ctx.projectId,
         orgId: ctx.orgId,
-        quotedByOrgId: elecbitsOrgId,
+        quotedByOrgId: ctx.quotedByOrgId,
         selectedByMembershipId: null, // automated forward, not a person
         selectedOfferId: cheapest.id,
       });
-      // Elecbits has now submitted a quote on this project (pending -> submitted).
-      await rfq.markSubmitted(ctx.projectId, elecbitsOrgId);
+      // The quoting org has now submitted a quote on this project (pending -> submitted).
+      await rfq.markSubmitted(ctx.projectId, ctx.quotedByOrgId);
+      log.info(
+        { ...logCtx, priced: offers.length, forwardedOfferId: cheapest.id },
+        'fab API quotes stored and cheapest forwarded',
+      );
+
+      await mirrorForwardedOffer(cheapest);
     } catch (err) {
-      // Belt-and-braces: the setup above (provider list, elecbits lookup, sheet get-or-create)
-      // must not bubble into the create response either.
-      log.error({ err, projectId: ctx.projectId }, 'API fab quoting failed');
+      // Belt-and-braces: the setup above (provider list, sheet get-or-create) must not bubble
+      // into the create response either.
+      log.error({ ...logCtx, err }, 'API fab quoting failed');
     }
   };
 
@@ -464,7 +557,7 @@ export const createFabQuoteService = (deps: {
           fabQuoteId: quote.id,
           projectId: ctx.projectId,
           customerOrgId,
-          elecbitsOrgId,
+          quotedByOrgId: elecbitsOrgId,
         }),
       ),
     );
@@ -725,7 +818,9 @@ export const createFabQuoteService = (deps: {
 
   /** Vendor entry point for setting/clearing the forwarded offer. Forwarding an offer is the
    *  org's decision to SUBMIT its quote to the client, so it flips the RFQ recipient to
-   *  `submitted`; un-forwarding (clearing) reverts it to `pending`. */
+   *  `submitted`; un-forwarding (clearing) reverts it to `pending`. A forward on elecbits'
+   *  sourcing copy is also mirrored onto the customer's original (`mirrorForwardedOffer`);
+   *  re-forwarding or un-forwarding leaves the mirror as it is. */
   const setForwardedOfferAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
     input: SetFabForwardedOfferInput,
@@ -747,6 +842,9 @@ export const createFabQuoteService = (deps: {
       await rfq.markPending(ctx.projectId, ctx.vendorOrgId);
     } else {
       await rfq.markSubmitted(ctx.projectId, ctx.vendorOrgId);
+      // setForwardedOffer has already proven the offer is this org's on this project.
+      const forwarded = await repo.findOffer(input.offerId);
+      if (forwarded) await mirrorForwardedOffer(forwarded);
     }
 
     return selection;

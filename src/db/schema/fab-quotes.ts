@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { fabQuoteSource } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import type { QuotePackagingSnapshot } from './packaging.js';
 import type { QuoteUomSnapshot } from './uom.js';
@@ -197,11 +198,24 @@ export const fabQuoteOffers = pgTable(
         onDelete: 'set null',
       },
     ),
-    // Where the price came from: an API provider ('jlcpcb' | 'nextpcb' | 'pcbway' | …) whose
-    // fetched price is attributed to the default vendor (elecbits), or 'vendor' for an org's own
-    // submitted price. Text, not an enum, so a new provider is a data change. A 'vendor' row is
+    // Where the price came from: an API provider ('jlcpcb'), 'vendor' for an org's own submitted
+    // price, or 'offline_vendor' for a mirror. An enum so a misspelt source is refused by the
+    // database; a new provider is a FAB_QUOTE_PROVIDERS entry plus a migration. A 'vendor' row is
     // authored by a person (membership set); an API row is automated (membership null).
-    source: text('source').notNull(), // jlcpcb, nextpcb, vendor
+    source: fabQuoteSource('source').notNull(),
+    /*
+     * Set only on a MIRROR: elecbits' copy, on the customer's original project, of an offer a
+     * vendor forwarded on elecbits' sourcing copy. It points at that vendor's offer, so elecbits'
+     * vendor side lists every price its own customer side received as an ordinary elecbits offer,
+     * and forwarding one still traces back to who actually quoted it. A mirror keeps the original's
+     * `source` for an API provider ('jlcpcb') and reads 'offline_vendor' for a vendor's own price.
+     *
+     * Set null rather than cascade: a mirror the customer has accepted must outlive its original.
+     */
+    sourceQuoteOfferId: uuid('source_quote_offer_id').references(
+      (): AnyPgColumn => fabQuoteOffers.id,
+      { onDelete: 'set null' },
+    ),
     // The API exchange, frozen for reproducibility/debugging — API-sourced rows only; NULL on a
     // 'vendor'-submitted price. `requestParams` is exactly what we sent; `response` is the
     // provider's raw payload as received.
@@ -258,10 +272,13 @@ export const fabQuoteOffers = pgTable(
     // distinct, so they never collide on this constraint.
     unique('uq_fab_quote_offer_member').on(t.fabQuoteId, t.quotedByMembershipId),
     // ...and one row per (org, source) among the API-fetched offers — stops two 'jlcpcb' rows in
-    // the same run, which the member unique above can't (both carry a null membership).
+    // the same run, which the member unique above can't (both carry a null membership). Mirrors
+    // are excluded: two offline vendors mirror as two elecbits 'offline_vendor' rows on one sheet.
     uniqueIndex('uq_fab_quote_offer_api_source')
       .on(t.fabQuoteId, t.quotedByOrgId, t.source)
-      .where(sql`${t.quotedByMembershipId} IS NULL`),
+      .where(sql`${t.quotedByMembershipId} IS NULL AND ${t.sourceQuoteOfferId} IS NULL`),
+    // One mirror per original offer, so a re-forward can never add a second one.
+    uniqueIndex('uq_fab_quote_offer_source_offer').on(t.sourceQuoteOfferId),
     index('idx_fab_quote_offers_quote').on(t.fabQuoteId),
     index('idx_fab_quote_offers_quoted_by_org').on(t.quotedByOrgId),
   ],

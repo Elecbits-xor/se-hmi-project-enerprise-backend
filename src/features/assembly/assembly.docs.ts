@@ -13,6 +13,15 @@ import {
 } from './assembly.quotes.schema.js';
 import { assemblyProjectSchema, createAssemblyProjectSchema } from './assembly.schema.js';
 
+// Shared by both create routes, which run the same service.
+const AUTO_SOURCING_NOTE =
+  "The project's RFQ is shared with elecbits in the create transaction. After it commits, the " +
+  "project is copied into elecbits' customer portal and the copy's RFQ is sent to GHP. GHP's " +
+  'instant rate-card price is stored on the copy as its quote and forwarded, then mirrored ' +
+  "onto this project as elecbits' quote and forwarded to the customer. These steps are " +
+  'best-effort: if they fail, the create still succeeds and elecbits can copy or quote by ' +
+  'hand. The response is the customer project only; read the quote from the quotes endpoint.';
+
 /** OpenAPI registration for the assembly project routes. */
 export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
@@ -20,6 +29,7 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     path: '/customer/orgs/{orgId}/assembly/projects',
     tags: ['PCB Assembly'],
     summary: 'Create a PCB-assembly project from already-uploaded files',
+    description: AUTO_SOURCING_NOTE,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid() }),
@@ -43,6 +53,7 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
     path: '/platform/organizations/{orgId}/assembly/projects',
     tags: ['PCB Assembly'],
     summary: 'Create a PCB-assembly project for a customer org — god-mode',
+    description: AUTO_SOURCING_NOTE,
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid() }),

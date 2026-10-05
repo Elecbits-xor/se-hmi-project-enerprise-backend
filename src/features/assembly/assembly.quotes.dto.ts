@@ -27,6 +27,7 @@ export const toAssemblyQuoteOffer = (o: AssemblyQuoteOfferRow): AssemblyQuoteOff
   id: o.id,
   assemblyQuoteId: o.assemblyQuoteId,
   projectId: o.projectId,
+  source: o.source,
   quotedByOrgId: o.quotedByOrgId,
   quotedByMembershipId: o.quotedByMembershipId,
   currency: o.currency,
@@ -50,6 +51,7 @@ export const toAssemblyQuoteOfferWithMember = (
   id: o.id,
   assemblyQuoteId: o.assemblyQuoteId,
   projectId: o.projectId,
+  source: o.source,
   quotedByOrg: { id: o.quotedByOrgId, name: o.orgName },
   quotedByMembership: o.quotedByMembershipId
     ? { id: o.quotedByMembershipId, name: o.memberName }

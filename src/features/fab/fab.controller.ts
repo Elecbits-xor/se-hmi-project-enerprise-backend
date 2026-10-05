@@ -6,6 +6,8 @@ import { createPackagingRepository } from '../packaging/packaging.repository.js'
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import { createProjectCopyService } from '../project-copy/project-copy.service.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createFabRepository } from './fab.repository.js';
@@ -13,22 +15,30 @@ import type { CreateFabProjectInput } from './fab.schema.js';
 import { createFabService } from './fab.service.js';
 
 /**
- * Composition root: build the fab service with request-scoped repositories. The quote
- * service takes `req.log` so every vendor call is traceable to the request that made it.
+ * Composition root: build the fab service with request-scoped repositories. The quote and
+ * sourcing services take `req.log` so every vendor and S3 call is traceable to the request
+ * that made it.
  */
-const service = (req: Request) =>
-  createFabService({
+const service = (req: Request) => {
+  const rfq = createRfqService({ repo: createRfqRepository(req.db) });
+  return createFabService({
     repo: createFabRepository(req.db),
     quotes: createFabQuoteService({
       repo: createFabQuoteRepository(req.db),
       log: req.log,
-      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      rfq,
       poPi: createPoPiRepository(req.db),
       uoms: createUomRepository(req.db),
       packagings: createPackagingRepository(req.db),
       projects: createFabRepository(req.db),
     }),
+    sourcing: createProjectCopyService({
+      repo: createProjectCopyRepository(req.db),
+      rfq,
+      log: req.log,
+    }),
   });
+};
 
 /**
  * HTTP layer for fabrication projects. The route chain has already authenticated the

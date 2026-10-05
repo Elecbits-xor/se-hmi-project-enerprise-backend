@@ -228,7 +228,7 @@ export const env = {
     adminPassword: process.env.ELECBITS_ADMIN_PASSWORD || undefined,
   },
 
-  // --- Distributor seeds (npm run db:seed-jlcpcb / -mouser / -digikey) --------
+  // --- Vendor seeds (npm run db:seed-jlcpcb / -mouser / -digikey / -ghp) ------
   // The admin login each seed creates in Cognito and makes owner of that org's customer and
   // vendor faces. Seed-only, so optional here; each script fails fast if its pair is unset.
   jlcpcbSeed: {
@@ -242,6 +242,11 @@ export const env = {
   digikeySeed: {
     adminEmail: process.env.DIGIKEY_ADMIN_EMAIL || undefined,
     adminPassword: process.env.DIGIKEY_ADMIN_PASSWORD || undefined,
+  },
+  // GHP is elecbits' assembly factory, not a distributor, but is seeded the same way.
+  ghpSeed: {
+    adminEmail: process.env.GHP_ADMIN_EMAIL || undefined,
+    adminPassword: process.env.GHP_ADMIN_PASSWORD || undefined,
   },
 
   // --- Platform bootstrap ----------------------------------------------------

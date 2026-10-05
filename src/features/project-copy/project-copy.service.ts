@@ -1,18 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import createError from 'http-errors';
+import type { Logger } from 'pino';
+import { GHP_ORG_SLUG, JLCPCB_ORG_SLUG } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { copyObject } from '../../shared/s3.js';
 import { UPLOAD_CONFIGS } from '../uploads/upload.config.js';
 import type {
-  CopiedFile,
+  Copied,
   CopyResult,
+  CopyTarget,
   ProjectCopyRepository,
 } from './project-copy.repository.js';
 
 /** Mirrors the upload pipeline's own key shape, so a copied file sits where any other of this
- *  org's BOM files would and nothing downstream has to special-case it. */
+ *  org's files of that type would and nothing downstream has to special-case it. */
 const safeName = (name: string): string =>
   name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+
+/** What automatic sourcing created: the copy, the org that owns it, and the vendor it went to. */
+type AutoSourced = { copyProjectId: string; copyOrgId: string; vendorOrgId: string };
 
 /**
  * Rules for copying a customer's project into one of Elecbits' own.
@@ -26,9 +32,10 @@ const safeName = (name: string): string =>
  */
 export const createProjectCopyService = (deps: {
   repo: ProjectCopyRepository;
-  rfq: Pick<RfqService, 'resolveSharedProject'>;
+  rfq: Pick<RfqService, 'resolveSharedProject' | 'sendRfq'>;
+  log: Logger;
 }) => {
-  const { repo, rfq } = deps;
+  const { repo, rfq, log } = deps;
 
   /**
    * Copy the project into the caller's own org.
@@ -111,63 +118,229 @@ export const createProjectCopyService = (deps: {
       });
     }
 
-    // Component sourcing first. Fabrication and assembly copy the same way — their own detail
-    // row plus their own files — and land next; box build is a one-to-many split across vendors
-    // and waits for V2 (note 38 §3.3).
-    if (type !== 'component_sourcing') {
-      throw createError(422, `Copying a ${type} project is not supported yet`, {
-        code: 'PROJECT_COPY_TYPE_UNSUPPORTED',
-        details: { type },
-      });
-    }
-
-    const origin = await repo.loadComponentSourcingOrigin(ctx.projectId, customerOrgId);
-    if (!origin.project) {
-      throw createError(404, 'Project not found', { code: 'PROJECT_NOT_FOUND' });
-    }
-
-    /*
-     * The files are DUPLICATED, not shared — a second object of Elecbits' own.
-     *
-     * The reason is the blind rule, not storage. A customer's BOM routinely carries their name in
-     * a header row, a title block or the filename itself, and that file is about to be sent to
-     * another company. Elecbits has to be able to replace it, rename it or delete it before its
-     * vendors see it — and none of that can be allowed to touch the customer's original.
-     *
-     * Two owners of one object cannot both have that. The schema says so too: `filekey` is UNIQUE
-     * on both `documents` and `bom_files`, so one stored object belongs to exactly one row.
-     *
-     * Copied BEFORE the transaction opens. This is a network call to another service, and holding
-     * a database transaction across it would let an S3 timeout decide how long we keep a pooled
-     * connection. The cost of failing after this point is a few orphaned objects, which are cheap
-     * and sweepable — far cheaper than the alternative.
-     */
-    const copiedFiles: CopiedFile[] = [];
-    for (const file of origin.files) {
-      // The pipeline's own prefix, not a hand-written one: `deleteFiles` scopes a caller to
-      // `<keyPrefix>/<orgId>/`, so an object stored anywhere else could never be deleted through
-      // the ordinary path.
-      const newFilekey = `${UPLOAD_CONFIGS.bom.keyPrefix}/${ctx.vendorOrgId}/${randomUUID()}-${safeName(file.filename)}`;
-      const newFilelocation = await copyObject({
-        sourceKey: file.filekey,
-        destinationKey: newFilekey,
-      });
-      copiedFiles.push({ ...file, newFilekey, newFilelocation });
-    }
-
-    return repo.writeComponentSourcingCopy({
-      // Rebuilt rather than spread so the narrowing above travels with it: the write needs a
-      // project, and the read returns one that may be absent.
-      origin: { ...origin, project: origin.project },
-      copiedFiles,
+    const target: CopyTarget = {
       originProjectId: ctx.projectId,
       originOrgId: customerOrgId,
       copyOrgId: ctx.vendorOrgId,
       createdByMembershipId: ctx.membershipId,
+    };
+
+    // Component sourcing, fabrication and assembly each copy as their own detail row plus their
+    // own files. Box build is a one-to-many split across vendors and waits for V2 (note 38 §3.3).
+    switch (type) {
+      case 'component_sourcing':
+        return copyComponentSourcing(target);
+      case 'pcb_fabrication':
+        return copyFabrication(target);
+      case 'pcb_assembly':
+        return copyAssembly(target);
+      default:
+        throw createError(422, `Copying a ${type} project is not supported yet`, {
+          code: 'PROJECT_COPY_TYPE_UNSUPPORTED',
+          details: { type },
+        });
+    }
+  };
+
+  /*
+   * The files are DUPLICATED, not shared — a second object of Elecbits' own.
+   *
+   * The reason is the blind rule, not storage. A customer's BOM routinely carries their name in a
+   * header row, a title block or the filename itself — a Gerber's silkscreen and fab notes just as
+   * often — and that file is about to be sent to another company. Elecbits has to be able to
+   * replace it, rename it or delete it before its vendors see it, and none of that can be allowed
+   * to touch the customer's original.
+   *
+   * Two owners of one object cannot both have that. The schema says so too: `filekey` is UNIQUE on
+   * `documents` and on every typed file table, so one stored object belongs to exactly one row.
+   *
+   * Copied BEFORE the transaction opens. This is a network call to another service, and holding a
+   * database transaction across it would let an S3 timeout decide how long we keep a pooled
+   * connection. The cost of failing after this point is a few orphaned objects, which are cheap
+   * and sweepable — far cheaper than the alternative.
+   */
+  const duplicateObjects = async <T extends { filekey: string; filename: string }>(
+    files: readonly T[],
+    keyPrefix: string,
+    copyOrgId: string,
+  ): Promise<Copied<T>[]> => {
+    const copied: Copied<T>[] = [];
+    for (const file of files) {
+      // The pipeline's own prefix, not a hand-written one: `deleteFiles` scopes a caller to
+      // `<keyPrefix>/<orgId>/`, so an object stored anywhere else could never be deleted through
+      // the ordinary path.
+      const newFilekey = `${keyPrefix}/${copyOrgId}/${randomUUID()}-${safeName(file.filename)}`;
+      const newFilelocation = await copyObject({
+        sourceKey: file.filekey,
+        destinationKey: newFilekey,
+      });
+      copied.push({ ...file, newFilekey, newFilelocation });
+    }
+    return copied;
+  };
+
+  // The recipient row FK-guarantees the project exists, so a missing detail row means the
+  // project is not of the type it claims — reported as the 404 it would be to anyone else.
+  const notFound = () =>
+    createError(404, 'Project not found', { code: 'PROJECT_NOT_FOUND' });
+
+  const copyComponentSourcing = async (target: CopyTarget): Promise<CopyResult> => {
+    const origin = await repo.loadComponentSourcingOrigin(
+      target.originProjectId,
+      target.originOrgId,
+    );
+    if (!origin.project) throw notFound();
+
+    const copiedFiles = await duplicateObjects(
+      origin.files,
+      UPLOAD_CONFIGS.bom.keyPrefix,
+      target.copyOrgId,
+    );
+
+    return repo.writeComponentSourcingCopy({
+      ...target,
+      // Rebuilt rather than spread so the narrowing above travels with it: the write needs a
+      // project, and the read returns one that may be absent.
+      origin: { ...origin, project: origin.project },
+      copiedFiles,
     });
   };
 
-  return { copyProject };
+  const copyFabrication = async (target: CopyTarget): Promise<CopyResult> => {
+    const origin = await repo.loadFabricationOrigin(
+      target.originProjectId,
+      target.originOrgId,
+    );
+    if (!origin.project) throw notFound();
+
+    const copiedGerbers = await duplicateObjects(
+      origin.gerbers,
+      UPLOAD_CONFIGS.gerber.keyPrefix,
+      target.copyOrgId,
+    );
+
+    return repo.writeFabricationCopy({
+      ...target,
+      origin: { ...origin, project: origin.project },
+      copiedGerbers,
+    });
+  };
+
+  const copyAssembly = async (target: CopyTarget): Promise<CopyResult> => {
+    const origin = await repo.loadAssemblyOrigin(
+      target.originProjectId,
+      target.originOrgId,
+    );
+    if (!origin.project) throw notFound();
+
+    const copiedBoms = await duplicateObjects(
+      origin.boms,
+      UPLOAD_CONFIGS.bom.keyPrefix,
+      target.copyOrgId,
+    );
+    const copiedGerbers = await duplicateObjects(
+      origin.gerbers,
+      UPLOAD_CONFIGS.gerber.keyPrefix,
+      target.copyOrgId,
+    );
+    const copiedPnps = await duplicateObjects(
+      origin.pnps,
+      UPLOAD_CONFIGS.pnp.keyPrefix,
+      target.copyOrgId,
+    );
+
+    return repo.writeAssemblyCopy({
+      ...target,
+      origin: { ...origin, project: origin.project },
+      copiedBoms,
+      copiedGerbers,
+      copiedPnps,
+    });
+  };
+
+  /**
+   * Source a freshly-created project through elecbits, with no one pressing a button: copy it
+   * into elecbits' customer portal, then send the copy's RFQ to the one vendor that kind goes to.
+   *
+   * Called by the kind's create AFTER its transaction commits, for the same reason as the manual
+   * copy: duplicating the files is an S3 call that must not run inside a transaction. That also
+   * makes it best-effort — the customer's project already exists and must not fail because
+   * sourcing did, so every failure is logged and this never throws. Elecbits can still copy and
+   * share by hand from its vendor portal.
+   *
+   * The guards the manual copy needs to protect a caller are skipped: there is no caller, and the
+   * project was shared with elecbits inside the create transaction that just committed.
+   *
+   * Returns the copy and who it was sent to only when BOTH steps succeeded, so the caller quotes
+   * the copy on the vendor's behalf only when the vendor is actually a recipient of it; `null`
+   * otherwise.
+   */
+  const autoSource = async (
+    ctx: { projectId: string; customerOrgId: string },
+    route: {
+      kind: 'fab' | 'assembly';
+      vendorSlug: string;
+      copy: (target: CopyTarget) => Promise<CopyResult>;
+    },
+  ): Promise<AutoSourced | null> => {
+    const logCtx = {
+      originProjectId: ctx.projectId,
+      customerOrgId: ctx.customerOrgId,
+      kind: route.kind,
+      vendorSlug: route.vendorSlug,
+    };
+    try {
+      const elecbitsOrgId = await repo.findElecbitsOrgId();
+      // Elecbits creating its own project is buying, not selling; it has nothing to source.
+      if (!elecbitsOrgId || elecbitsOrgId === ctx.customerOrgId) return null;
+
+      const vendorOrgId = await repo.findOrgIdBySlug(route.vendorSlug);
+      if (!vendorOrgId) {
+        log.warn(logCtx, 'sourcing vendor org not seeded; skipping automatic sourcing');
+        return null;
+      }
+
+      const copy = await route.copy({
+        originProjectId: ctx.projectId,
+        originOrgId: ctx.customerOrgId,
+        copyOrgId: elecbitsOrgId,
+        createdByMembershipId: null, // automatic, not a person
+      });
+
+      // Separate from the copy on purpose: a share refused (the vendor not an active, verified
+      // vendor of elecbits) leaves a copy elecbits can still share by hand, which beats none.
+      try {
+        await rfq.sendRfq({ orgId: elecbitsOrgId, membershipId: null }, copy.projectId, {
+          vendorOrgIds: [vendorOrgId],
+        });
+      } catch (err) {
+        log.warn(
+          { ...logCtx, err, copyProjectId: copy.projectId },
+          'project copied but its RFQ could not be sent to the sourcing vendor',
+        );
+        return null;
+      }
+
+      log.info(
+        { ...logCtx, copyProjectId: copy.projectId, linkId: copy.linkId, vendorOrgId },
+        'project copied to elecbits and its RFQ sent to the sourcing vendor',
+      );
+      return { copyProjectId: copy.projectId, copyOrgId: elecbitsOrgId, vendorOrgId };
+    } catch (err) {
+      log.error({ ...logCtx, err }, 'automatic sourcing failed');
+      return null;
+    }
+  };
+
+  /** Fabrication goes to JLCPCB, whose API then prices the copy. */
+  const autoSourceFabrication = (ctx: { projectId: string; customerOrgId: string }) =>
+    autoSource(ctx, { kind: 'fab', vendorSlug: JLCPCB_ORG_SLUG, copy: copyFabrication });
+
+  /** Assembly goes to GHP, elecbits' own assembly factory. */
+  const autoSourceAssembly = (ctx: { projectId: string; customerOrgId: string }) =>
+    autoSource(ctx, { kind: 'assembly', vendorSlug: GHP_ORG_SLUG, copy: copyAssembly });
+
+  return { copyProject, autoSourceFabrication, autoSourceAssembly };
 };
 
 export type ProjectCopyService = ReturnType<typeof createProjectCopyService>;

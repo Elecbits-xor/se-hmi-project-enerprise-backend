@@ -1,4 +1,6 @@
 import createError from 'http-errors';
+import type { Logger } from 'pino';
+import type { AssemblyQuoteOfferRow } from '../../db/schema/index.js';
 import type { RoleName } from '../../shared/constants/constants.js';
 import type { PackagingRepository } from '../packaging/packaging.repository.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
@@ -26,6 +28,12 @@ import type {
   SetAcceptedQuoteInput,
   SetForwardedOfferInput,
 } from './assembly.quotes.schema.js';
+import type { CreateAssemblyProjectInput } from './assembly.schema.js';
+import { priceGhpAssembly } from './providers/ghp/ghp.pricing.js';
+
+/** The unit GHP's lines are priced in. Setup is one job and the rest is per board, both plain
+ *  counts — the same catalogue unit fab's fetched board line uses. */
+const GHP_UOM_CODE = 'uom-numbers';
 
 /**
  * Assembly-quote business logic. A quoting-side member submits an offer for an assembly
@@ -39,12 +47,13 @@ import type {
  */
 export const createAssemblyQuotesService = (deps: {
   repo: AssemblyQuotesRepository;
+  log: Logger;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
   poPi: Pick<PoPiRepository, 'findActiveByProject'>;
-  uoms: Pick<UomRepository, 'findActiveByIds'>;
+  uoms: Pick<UomRepository, 'findActiveByIds' | 'findByCode'>;
   packagings: Pick<PackagingRepository, 'findActiveByIds'>;
 }) => {
-  const { repo, rfq, poPi, uoms, packagings } = deps;
+  const { repo, log, rfq, poPi, uoms, packagings } = deps;
 
   /**
    * Turn each cost line's `uomId` / `packagingId` into a frozen snapshot.
@@ -328,9 +337,203 @@ export const createAssemblyQuotesService = (deps: {
       await rfq.markPending(ctx.projectId, ctx.vendorOrgId);
     } else {
       await rfq.markSubmitted(ctx.projectId, ctx.vendorOrgId);
+      // setForwardedOffer has already proved the offer exists and is this vendor's.
+      const offer = await repo.findOffer(input.offerId);
+      if (offer) await mirrorForwardedOffer(offer);
     }
 
     return selection;
+  };
+
+  // --- Mirrors (a sourcing copy's forwarded quotes, on the customer's original) ---
+
+  /**
+   * Called whenever an offer is forwarded. When the project it was forwarded on is elecbits'
+   * sourcing copy, write it onto the customer's ORIGINAL project as an elecbits offer with no
+   * author, pointing back at the vendor's offer — the same bridge fab builds for JLCPCB.
+   *
+   * GHP's instant price is also forwarded to the customer straight away, because that is the
+   * price they were promised on create. A vendor's own price is mirrored as 'offline_vendor'
+   * and waits for elecbits to choose it. The vendor's note is not copied: a mirror's note is
+   * what the customer reads, and the vendor wrote theirs to elecbits.
+   *
+   * Never throws. The forward that triggered it has already happened, so a failure here is
+   * elecbits' to notice in the logs, not the vendor's to be told about.
+   */
+  const mirrorForwardedOffer = async (offer: AssemblyQuoteOfferRow): Promise<void> => {
+    const logCtx = { copyProjectId: offer.projectId, sourceQuoteOfferId: offer.id };
+    try {
+      const link = await repo.findCopyOrigin(offer.projectId);
+      if (!link) return; // an ordinary project, not a sourcing copy
+
+      // Mirrored once, on the first forward, and never rewritten: from then on it is elecbits'
+      // offer, which it may have priced up or the customer may have accepted.
+      const existing = await repo.findMirrorOffer(offer.id);
+      if (existing) {
+        log.info(
+          { ...logCtx, mirrorOfferId: existing.id },
+          'forwarded assembly quote already mirrored; leaving the mirror as it is',
+        );
+        return;
+      }
+
+      const isApiPrice = offer.source !== 'vendor' && offer.source !== 'offline_vendor';
+      const quote = await repo.getOrCreateQuote(link.originOrgId, link.originProjectId);
+      const mirror = await repo.insertMirrorOffer({
+        assemblyQuoteId: quote.id,
+        projectId: link.originProjectId,
+        orgId: link.originOrgId,
+        // The copy's owner is the seller on the original — elecbits, by construction of the copy.
+        quotedByOrgId: link.copyOrgId,
+        quotedByMembershipId: null, // nobody authored it; it was carried over
+        source: isApiPrice ? offer.source : 'offline_vendor',
+        sourceQuoteOfferId: offer.id,
+        currency: offer.currency,
+        boardsCount: offer.boardsCount,
+        costBreakdown: offer.costBreakdown,
+        subtotalAmount: offer.subtotalAmount,
+        taxRateBps: offer.taxRateBps,
+        taxAmount: offer.taxAmount,
+        totalAmount: offer.totalAmount,
+        note: null,
+      });
+      if (!mirror) return; // a concurrent forward mirrored it first; that one carries on
+      log.info(
+        { ...logCtx, mirrorOfferId: mirror.id, originProjectId: link.originProjectId },
+        'forwarded assembly quote mirrored onto the origin project',
+      );
+
+      if (!isApiPrice) return;
+
+      // The same accept-lock as a manual forward: elecbits' current pick, once accepted, stays.
+      const selection = await repo.findOrgSelectionByOrg(
+        link.originProjectId,
+        link.copyOrgId,
+      );
+      if (selection && (await repo.isSelectionAccepted(selection.id))) {
+        log.warn(
+          { ...logCtx, originProjectId: link.originProjectId },
+          "customer has accepted elecbits' current quote; mirror stored but not forwarded",
+        );
+        return;
+      }
+      await repo.upsertOrgSelection({
+        assemblyQuoteId: quote.id,
+        projectId: link.originProjectId,
+        orgId: link.originOrgId,
+        quotedByOrgId: link.copyOrgId,
+        selectedByMembershipId: null, // automated forward, not a person
+        selectedOfferId: mirror.id,
+      });
+      await rfq.markSubmitted(link.originProjectId, link.copyOrgId);
+      log.info(
+        { ...logCtx, mirrorOfferId: mirror.id, originProjectId: link.originProjectId },
+        'mirrored GHP quote forwarded to the customer',
+      );
+    } catch (err) {
+      log.error({ ...logCtx, err }, 'mirroring a forwarded assembly quote failed');
+    }
+  };
+
+  /**
+   * Price a freshly-created project at GHP's rate card and store it as GHP's offer, then
+   * forward it and mirror it to the customer. Assembly create runs it on elecbits' sourcing copy
+   * with GHP as the quoting org; `orgId` is the copy's OWNER, which keys the quote sheet.
+   *
+   * Best-effort and outside any transaction, like fab's API quote: a project the rate card
+   * cannot price is still a valid project, which a vendor then quotes by hand. Never throws.
+   */
+  const quoteProjectByGhp = async (
+    input: CreateAssemblyProjectInput,
+    ctx: { orgId: string; projectId: string; quotedByOrgId: string },
+  ): Promise<void> => {
+    const logCtx = { projectId: ctx.projectId, quotedByOrgId: ctx.quotedByOrgId };
+    try {
+      const result = priceGhpAssembly(input);
+      if (!result.ok) {
+        log.info(
+          { ...logCtx, reason: result.reason },
+          'GHP could not price this project',
+        );
+        return;
+      }
+
+      const uomRow = await uoms.findByCode(GHP_UOM_CODE);
+      if (!uomRow) {
+        // The catalogue is seeded, so this is a broken deployment rather than a bad project.
+        log.error({ ...logCtx, uomCode: GHP_UOM_CODE }, 'GHP quote unit is missing');
+        return;
+      }
+      const uom = {
+        id: uomRow.id,
+        code: uomRow.code,
+        name: uomRow.name,
+        symbol: uomRow.symbol,
+        category: uomRow.category,
+      };
+
+      // Margin and tax are zero, as on fab's API offer: both are elecbits' to set on the mirror.
+      const priced = priceAssemblyOffer(
+        result.lines.map((line) => ({
+          uom,
+          packaging: null,
+          label: line.label,
+          quantity: line.quantity,
+          sourcedUnitCost: line.unitCost,
+          marginBps: 0,
+          taxCode: null,
+          amortization: line.amortization,
+        })),
+      );
+      const taxed = priceAssemblyTax(priced.totalQuotedAmount, 0);
+      if (!priced.isPositive || !priced.fits || !taxed.fits) {
+        log.warn(
+          { ...logCtx, total: priced.totalQuotedAmount },
+          'GHP quote total is out of range; not stored',
+        );
+        return;
+      }
+
+      const quote = await repo.getOrCreateQuote(ctx.orgId, ctx.projectId);
+      const offer = await repo.insertApiOffer({
+        assemblyQuoteId: quote.id,
+        projectId: ctx.projectId,
+        orgId: ctx.orgId,
+        quotedByOrgId: ctx.quotedByOrgId,
+        source: 'ghp',
+        currency: 'INR',
+        boardsCount: result.boardsCount,
+        costBreakdown: priced.costBreakdown,
+        subtotalAmount: taxed.subtotalAmount,
+        taxRateBps: 0,
+        taxAmount: taxed.taxAmount,
+        totalAmount: taxed.totalAmount,
+        note: null,
+      });
+      if (!offer) {
+        log.info(logCtx, 'GHP quote already stored for this project');
+        return;
+      }
+
+      // Auto-forward, so the price reaches elecbits' customer side as GHP's submitted quote.
+      await repo.upsertOrgSelection({
+        assemblyQuoteId: quote.id,
+        projectId: ctx.projectId,
+        orgId: ctx.orgId,
+        quotedByOrgId: ctx.quotedByOrgId,
+        selectedByMembershipId: null, // automated forward, not a person
+        selectedOfferId: offer.id,
+      });
+      await rfq.markSubmitted(ctx.projectId, ctx.quotedByOrgId);
+      log.info(
+        { ...logCtx, offerId: offer.id, total: offer.totalAmount },
+        'GHP quote stored and forwarded',
+      );
+
+      await mirrorForwardedOffer(offer);
+    } catch (err) {
+      log.error({ ...logCtx, err }, 'GHP assembly quoting failed');
+    }
   };
 
   /**
@@ -504,6 +707,7 @@ export const createAssemblyQuotesService = (deps: {
     listOffersAsVendor,
     listForwardedOffers,
     setAcceptedQuote,
+    quoteProjectByGhp,
   };
 };
 
