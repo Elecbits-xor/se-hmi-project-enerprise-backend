@@ -4,12 +4,19 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createOrdersRepository, type OrderScope } from './orders.repository.js';
 import type {
   AddShipmentEventInput,
+  AttachChallanDocumentInput,
+  AttachShipmentDocumentInput,
+  CancelChallanInput,
   CreateShipmentInput,
+  IssueChallanInput,
   ListOrdersQuery,
   TransitionShipmentInput,
   UpdateShipmentInput,
   UpdateShipmentTrackingInput,
 } from './orders.schema.js';
+import { toChallanDto } from './orders.dto.js';
+import { createShipmentDocumentRepository } from './orders.documents.repository.js';
+import { createShipmentDocumentService } from './orders.documents.service.js';
 import { createOrdersService } from './orders.service.js';
 import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
 
@@ -26,6 +33,7 @@ const ordersService = (req: Request) =>
   createOrdersService({
     repo: createOrdersRepository(req.db),
     shipmentRepo: createOrdersShipmentRepository(req.db),
+    documentsService: documentsService(req),
   });
 
 /**
@@ -37,6 +45,32 @@ const ordersService = (req: Request) =>
  * silently scoped orders to the wrong party; deriving it here makes that impossible, and a
  * platform membership reaching these routes is refused rather than guessed at.
  */
+/*
+ * The paperwork service. Its own composition root because it is a vendor-only plane: everything
+ * here is written by the org that SELLS, and the customer only ever reads the list through the
+ * consignment detail.
+ */
+const documentsService = (req: Request) =>
+  createShipmentDocumentService({
+    repo: createShipmentDocumentRepository(req.db),
+    log: req.log,
+  });
+
+/** The seller org, refused for anyone whose membership is not a vendor one. */
+const sellerOrgOf = (req: Request): { orgId: string; membershipId: string } => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  if (req.membership.portalType !== 'vendor') {
+    throw createError(403, 'Consignment paperwork is issued from the vendor portal');
+  }
+  return { orgId: req.membership.orgId, membershipId: req.membership.membershipId };
+};
+
+const shipmentIdOf = (req: Request): string => {
+  const { shipmentId } = req.params;
+  if (!isUuid(shipmentId)) throw createError(400, 'Invalid shipment id');
+  return shipmentId;
+};
+
 const scopeOf = (req: Request): OrderScope => {
   if (!req.membership) throw createError(403, 'No organization membership');
   const { portalType, orgId } = req.membership;
@@ -142,6 +176,75 @@ export const ordersController = {
   },
 
   /** Move a consignment along its lifecycle — ready, dispatch, deliver, return, cancel (D19). */
+  /** Attach a paper someone else issued: an e-way bill, a tax invoice, a challan cut elsewhere. */
+  attachShipmentDocument: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = sellerOrgOf(req);
+    const shipmentId = shipmentIdOf(req);
+    const data: AttachShipmentDocumentInput = req.body;
+
+    const documents = await documentsService(req).attachDocument(
+      orgId,
+      shipmentId,
+      data,
+      membershipId,
+    );
+    res.status(201).json({ documents });
+  },
+
+  /** Detach an uploaded paper. A generated challan is cancelled, never removed. */
+  removeShipmentDocument: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = sellerOrgOf(req);
+    const shipmentId = shipmentIdOf(req);
+    const { documentRowId } = req.params;
+    if (!isUuid(documentRowId)) throw createError(400, 'Invalid document id');
+
+    const documents = await documentsService(req).removeDocument(
+      orgId,
+      shipmentId,
+      documentRowId,
+    );
+    res.json({ documents });
+  },
+
+  /** Issue the delivery challan: the server allocates the number and freezes the date. */
+  issueChallan: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = sellerOrgOf(req);
+    const shipmentId = shipmentIdOf(req);
+    const data: IssueChallanInput = req.body;
+
+    const challan = await documentsService(req).issueChallan(
+      orgId,
+      shipmentId,
+      data,
+      membershipId,
+    );
+    res.status(201).json({ challan: toChallanDto(challan) });
+  },
+
+  /** Hand back the rendered PDF, so the numbered challan gains its file. */
+  attachChallanDocument: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = sellerOrgOf(req);
+    const shipmentId = shipmentIdOf(req);
+    const data: AttachChallanDocumentInput = req.body;
+
+    const challan = await documentsService(req).attachChallanDocument(
+      orgId,
+      shipmentId,
+      data,
+    );
+    res.json({ challan: toChallanDto(challan) });
+  },
+
+  /** Void a numbered challan. The number is never reused. */
+  cancelChallan: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = sellerOrgOf(req);
+    const shipmentId = shipmentIdOf(req);
+    const data: CancelChallanInput = req.body;
+
+    const challan = await documentsService(req).cancelChallan(orgId, shipmentId, data);
+    res.json({ challan: toChallanDto(challan) });
+  },
+
   transitionShipment: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 

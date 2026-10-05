@@ -7,7 +7,11 @@ import { validateQuery } from '../../middleware/validateQuery.js';
 import { ordersController } from './orders.controller.js';
 import {
   addShipmentEventSchema,
+  attachChallanDocumentSchema,
+  attachShipmentDocumentSchema,
+  cancelChallanSchema,
   createShipmentSchema,
+  issueChallanSchema,
   listOrdersQuerySchema,
   transitionShipmentSchema,
   updateShipmentSchema,
@@ -26,6 +30,11 @@ import {
  *   POST /:orderId/shipments/:shipmentId/transition   ready/dispatch/deliver/return/cancel (D19)
  *   POST /:orderId/shipments/:shipmentId/events   record a tracking milestone by hand      (V10)
  *   PATCH /:orderId/shipments/:shipmentId/tracking   correct carrier, AWB, e-way bill, ETA  (V9)
+ *   POST   /:orderId/shipments/:shipmentId/documents          attach an e-way bill / invoice (docs/40)
+ *   DELETE /:orderId/shipments/:shipmentId/documents/:id      detach one
+ *   POST   /:orderId/shipments/:shipmentId/challan            issue the delivery challan
+ *   POST   /:orderId/shipments/:shipmentId/challan/document   store the rendered PDF
+ *   POST   /:orderId/shipments/:shipmentId/challan/cancel     void a numbered challan
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
  * the tree a router is mounted under is what decides the side it acts on, so the file that
@@ -108,4 +117,48 @@ vendorOrdersRoutes.patch(
   checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
   validateBody(updateShipmentTrackingSchema),
   ordersController.updateShipmentTracking,
+);
+
+/*
+ * The consignment's paperwork (docs/40).
+ *
+ * Under SHIPMENT.UPDATE rather than a permission of their own: attaching the e-way bill is the
+ * same job, done by the same person, as typing its number into the dispatch form — and that
+ * already sits here. A separate key would have to be seeded onto every existing role before
+ * anyone could file a document.
+ */
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/documents',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
+  validateBody(attachShipmentDocumentSchema),
+  ordersController.attachShipmentDocument,
+);
+vendorOrdersRoutes.delete(
+  '/:orderId/shipments/:shipmentId/documents/:documentRowId',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
+  ordersController.removeShipmentDocument,
+);
+
+/*
+ * The one document we ISSUE. Three paths rather than one with an `action`, because they are three
+ * different events: a number is allocated once, a file arrives once, and a void is a decision
+ * somebody has to explain. The transition endpoint's shape would hide all three behind one name.
+ */
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/challan',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
+  validateBody(issueChallanSchema),
+  ordersController.issueChallan,
+);
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/challan/document',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
+  validateBody(attachChallanDocumentSchema),
+  ordersController.attachChallanDocument,
+);
+vendorOrdersRoutes.post(
+  '/:orderId/shipments/:shipmentId/challan/cancel',
+  checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
+  validateBody(cancelChallanSchema),
+  ordersController.cancelChallan,
 );

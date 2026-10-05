@@ -1,0 +1,335 @@
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import type { DbClient } from '../../db/client.js';
+import {
+  deliveryChallans,
+  documents,
+  shipmentDocuments,
+  shipments,
+} from '../../db/schema/index.js';
+import {
+  allocateDeliveryChallanNumber,
+  orgCodeKey,
+} from '../org-codes/org-code.repository.js';
+import type {
+  DeliveryChallanPurpose,
+  ShipmentDocumentKind,
+} from '../../shared/constants/constants.js';
+
+/** A paper row joined to the file behind it, and to the challan when it is one of ours. */
+export type ShipmentDocumentRowWithFile = {
+  id: string;
+  kind: ShipmentDocumentKind;
+  source: 'uploaded' | 'generated';
+  docNumber: string | null;
+  docDate: string | null;
+  documentId: string | null;
+  filename: string | null;
+  fileKey: string | null;
+  createdAt: Date;
+  challanId: string | null;
+  challanPurpose: DeliveryChallanPurpose | null;
+  challanNotes: string | null;
+  challanCancelledAt: Date | null;
+  challanCancelReason: string | null;
+};
+
+/**
+ * The paperwork plane of a consignment (docs/40): the files attached to it, and the one document
+ * we issue ourselves.
+ *
+ * Its own module rather than more weight on `orders.shipment.repository.ts`, which is already the
+ * largest file in the feature and is about allocation and the lifecycle — a different question
+ * from "what paper travels with this".
+ */
+export const createShipmentDocumentRepository = (db: DbClient) => ({
+  /**
+   * Every paper on one consignment, oldest first.
+   *
+   * The file is a LEFT join: a challan exists from the moment it is numbered, and gains its PDF
+   * only when the renderer hands one back. Scoped by shipment alone because the caller has
+   * already proved it may read the consignment — a vendor through `seller_org_id`, a customer
+   * through `org_id` — and re-deriving that here would let the two paths drift apart.
+   */
+  listForShipment: async (shipmentId: string): Promise<ShipmentDocumentRowWithFile[]> =>
+    db.orm
+      .select({
+        id: shipmentDocuments.id,
+        kind: shipmentDocuments.kind,
+        source: shipmentDocuments.source,
+        docNumber: shipmentDocuments.docNumber,
+        docDate: shipmentDocuments.docDate,
+        documentId: shipmentDocuments.documentId,
+        filename: documents.filename,
+        fileKey: documents.filekey,
+        createdAt: shipmentDocuments.createdAt,
+        challanId: deliveryChallans.id,
+        challanPurpose: deliveryChallans.purpose,
+        challanNotes: deliveryChallans.notes,
+        challanCancelledAt: deliveryChallans.cancelledAt,
+        challanCancelReason: deliveryChallans.cancelReason,
+      })
+      .from(shipmentDocuments)
+      .leftJoin(documents, eq(documents.id, shipmentDocuments.documentId))
+      .leftJoin(
+        deliveryChallans,
+        eq(deliveryChallans.id, shipmentDocuments.deliveryChallanId),
+      )
+      .where(eq(shipmentDocuments.shipmentId, shipmentId))
+      .orderBy(asc(shipmentDocuments.createdAt)),
+
+  /** The same list for several consignments at once, so an order detail issues one query. */
+  listForShipments: async (shipmentIds: string[]) => {
+    if (shipmentIds.length === 0) return [];
+    return db.orm
+      .select({
+        shipmentId: shipmentDocuments.shipmentId,
+        kind: shipmentDocuments.kind,
+        docNumber: shipmentDocuments.docNumber,
+      })
+      .from(shipmentDocuments)
+      .where(
+        sql`${shipmentDocuments.shipmentId} = ANY(${sql.param(shipmentIds)}::uuid[])`,
+      );
+  },
+
+  /**
+   * The consignment, as the seller. Returns undefined for another org's, which is what makes a
+   * forged shipment id a 404 rather than a leak.
+   */
+  findSellerShipment: async (orgId: string, shipmentId: string) => {
+    const [row] = await db.orm
+      .select({
+        id: shipments.id,
+        status: shipments.status,
+        shipmentNumber: shipments.shipmentNumber,
+        orderId: shipments.orderId,
+      })
+      .from(shipments)
+      .where(and(eq(shipments.id, shipmentId), eq(shipments.sellerOrgId, orgId)))
+      .limit(1);
+    return row;
+  },
+
+  /** A file this org owns and uploaded through this face. Null for anyone else's. */
+  findOwnDocument: async (orgId: string, documentId: string) => {
+    const [row] = await db.orm
+      .select({
+        id: documents.id,
+        filename: documents.filename,
+        fileKey: documents.filekey,
+      })
+      .from(documents)
+      .where(and(eq(documents.id, documentId), eq(documents.orgId, orgId)))
+      .limit(1);
+    return row;
+  },
+
+  /** The live challan on a consignment, if it has one. A cancelled one does not count. */
+  findLiveChallan: async (shipmentId: string) => {
+    const [row] = await db.orm
+      .select()
+      .from(deliveryChallans)
+      .where(
+        and(
+          eq(deliveryChallans.shipmentId, shipmentId),
+          isNull(deliveryChallans.cancelledAt),
+        ),
+      )
+      .limit(1);
+    return row;
+  },
+
+  /** The challan on a consignment whatever its state — what a cancel or a render looks up. */
+  findChallanByShipment: async (orgId: string, shipmentId: string) => {
+    const [row] = await db.orm
+      .select()
+      .from(deliveryChallans)
+      .where(
+        and(
+          eq(deliveryChallans.shipmentId, shipmentId),
+          eq(deliveryChallans.orgId, orgId),
+        ),
+      )
+      .limit(1);
+    return row;
+  },
+
+  /**
+   * Number a challan and record it, in ONE transaction with its index row.
+   *
+   * The number comes from the org's own counter and is released by a rollback, so a failure here
+   * cannot leave a gap in a series an auditor reads. The `shipment_documents` row is written in
+   * the same breath because a numbered challan that no screen lists is a document nobody can
+   * find.
+   */
+  issueChallan: async (input: {
+    orgId: string;
+    shipmentId: string;
+    purpose: DeliveryChallanPurpose;
+    notes: string | null;
+    membershipId: string | null;
+  }) =>
+    db.transaction(async (tx) => {
+      const now = new Date();
+      const challanNumber = await allocateDeliveryChallanNumber(tx, input.orgId, now);
+
+      const [challan] = await tx.orm
+        .insert(deliveryChallans)
+        .values({
+          orgId: input.orgId,
+          shipmentId: input.shipmentId,
+          challanNumber,
+          challanNumberKey: orgCodeKey(challanNumber),
+          // The date the goods move, which is today. Not the client's to choose: a challan
+          // back-dated by a day is a different financial period's document.
+          challanDate: now.toISOString().slice(0, 10),
+          purpose: input.purpose,
+          notes: input.notes,
+          issuedByMembershipId: input.membershipId,
+        })
+        .returning();
+
+      // Upsert, because re-issuing after a cancellation finds the voided challan's index row
+      // still in the slot. The list shows the LIVE challan; the cancelled one stays in
+      // `delivery_challans` where the series can still be read end to end.
+      await tx.orm
+        .insert(shipmentDocuments)
+        .values({
+          orgId: input.orgId,
+          shipmentId: input.shipmentId,
+          kind: 'delivery_challan',
+          source: 'generated',
+          deliveryChallanId: challan!.id,
+          docNumber: challan!.challanNumber,
+          docDate: challan!.challanDate,
+          createdByMembershipId: input.membershipId,
+        })
+        .onConflictDoUpdate({
+          target: [shipmentDocuments.shipmentId, shipmentDocuments.kind],
+          set: {
+            source: 'generated',
+            deliveryChallanId: challan!.id,
+            documentId: null,
+            docNumber: challan!.challanNumber,
+            docDate: challan!.challanDate,
+            updatedAt: now,
+          },
+        });
+
+      // The consignment carries the number too: it is what the dispatch bridge stamps onto the
+      // customer's receipt, so the gate reads a challan number nobody had to retype.
+      await tx.orm
+        .update(shipments)
+        .set({
+          challanNumber: challan!.challanNumber,
+          // `shipments.challan_date` is a timestamp while the challan's own is a DATE — the
+          // document belongs to a day, the consignment column records a moment.
+          challanDate: now,
+          updatedAt: now,
+        })
+        .where(eq(shipments.id, input.shipmentId));
+
+      return challan!;
+    }),
+
+  /** Hang the rendered PDF on a numbered challan, and on its index row. */
+  attachChallanDocument: async (input: {
+    orgId: string;
+    challanId: string;
+    documentId: string;
+    fileKey: string;
+  }) =>
+    db.transaction(async (tx) => {
+      const now = new Date();
+      const [challan] = await tx.orm
+        .update(deliveryChallans)
+        .set({ documentKey: input.fileKey, documentGeneratedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(deliveryChallans.id, input.challanId),
+            eq(deliveryChallans.orgId, input.orgId),
+          ),
+        )
+        .returning();
+
+      await tx.orm
+        .update(shipmentDocuments)
+        .set({ documentId: input.documentId, updatedAt: now })
+        .where(eq(shipmentDocuments.deliveryChallanId, input.challanId));
+
+      return challan;
+    }),
+
+  /** Void a numbered challan. The row stays, so the series can be read end to end. */
+  cancelChallan: async (input: { orgId: string; challanId: string; reason: string }) => {
+    const now = new Date();
+    const [row] = await db.orm
+      .update(deliveryChallans)
+      .set({ cancelledAt: now, cancelReason: input.reason, updatedAt: now })
+      .where(
+        and(
+          eq(deliveryChallans.id, input.challanId),
+          eq(deliveryChallans.orgId, input.orgId),
+          isNull(deliveryChallans.cancelledAt),
+        ),
+      )
+      .returning();
+    return row;
+  },
+
+  /** Attach a file someone else issued. Upsert, so re-filing a corrected scan replaces it. */
+  attachDocument: async (input: {
+    orgId: string;
+    shipmentId: string;
+    kind: ShipmentDocumentKind;
+    documentId: string;
+    docNumber: string | null;
+    docDate: string | null;
+    membershipId: string | null;
+  }) => {
+    const [row] = await db.orm
+      .insert(shipmentDocuments)
+      .values({
+        orgId: input.orgId,
+        shipmentId: input.shipmentId,
+        kind: input.kind,
+        source: 'uploaded',
+        documentId: input.documentId,
+        docNumber: input.docNumber,
+        docDate: input.docDate,
+        createdByMembershipId: input.membershipId,
+      })
+      .onConflictDoUpdate({
+        target: [shipmentDocuments.shipmentId, shipmentDocuments.kind],
+        set: {
+          source: 'uploaded',
+          documentId: input.documentId,
+          deliveryChallanId: null,
+          docNumber: input.docNumber,
+          docDate: input.docDate,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row!;
+  },
+
+  /** Remove an attached file. Scoped by org so one tenant cannot detach another's paperwork. */
+  removeDocument: async (orgId: string, shipmentId: string, id: string) => {
+    const [row] = await db.orm
+      .delete(shipmentDocuments)
+      .where(
+        and(
+          eq(shipmentDocuments.id, id),
+          eq(shipmentDocuments.shipmentId, shipmentId),
+          eq(shipmentDocuments.orgId, orgId),
+        ),
+      )
+      .returning({ id: shipmentDocuments.id, source: shipmentDocuments.source });
+    return row;
+  },
+});
+
+export type ShipmentDocumentRepository = ReturnType<
+  typeof createShipmentDocumentRepository
+>;

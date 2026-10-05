@@ -29,6 +29,7 @@ import {
   type UpdateShipmentInput,
   type UpdateShipmentTrackingInput,
 } from './orders.schema.js';
+import type { ShipmentDocumentService } from './orders.documents.service.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
 import { toStoredAddress } from './orders.util.js';
 
@@ -68,8 +69,11 @@ const MANUAL_EVENT_DEFAULT_DESCRIPTION: Record<
 export const createOrdersService = (deps: {
   repo: OrdersRepository;
   shipmentRepo: OrdersShipmentRepository;
+  // The consignment's paperwork (docs/40). Optional so the many callers that only read orders
+  // need not wire it; without it a consignment simply reports no documents.
+  documentsService?: ShipmentDocumentService;
 }) => {
-  const { repo, shipmentRepo } = deps;
+  const { repo, shipmentRepo, documentsService } = deps;
 
   /**
    * A page of the caller's orders, newest first.
@@ -153,11 +157,15 @@ export const createOrdersService = (deps: {
     const header = await repo.findShipmentDetail(scope, orderId, shipmentId);
     if (!header) throw createError(404, 'Shipment not found');
 
-    const [items, events, lines, installments] = await Promise.all([
+    const [items, events, lines, installments, documents] = await Promise.all([
       repo.listShipmentItems(shipmentId),
       repo.listShipmentEvents(shipmentId),
       repo.listLineFulfilment(orderId),
       repo.listInstallments(orderId),
+      // Read for BOTH sides from the same place: the vendor to check what it filed, the customer
+      // to open what arrived with the goods. The header read above has already proved the caller
+      // may see this consignment.
+      documentsService?.listForShipment(shipmentId) ?? [],
     ]);
 
     const dispatchedValue = lines.reduce(
@@ -179,6 +187,7 @@ export const createOrdersService = (deps: {
       header,
       items,
       events,
+      documents,
       orderPayment: {
         releaseRule: header.releaseRule,
         amountPaid: header.amountPaid,
@@ -297,6 +306,25 @@ export const createOrdersService = (deps: {
       throw createError(409, `A ${existing.status} consignment can no longer be edited`, {
         code: 'SHIPMENT_NOT_EDITABLE',
       });
+    }
+
+    /*
+     * A LIVE CHALLAN FREEZES THE CONSIGNMENT (docs/40 §2).
+     *
+     * The challan stores no copy of the lines or the addresses — it prints them by reading this
+     * consignment back — so editing one whose challan is already in a driver's hand would move
+     * the ground under a document somebody is holding. The PDF would stay right and this record
+     * would quietly stop agreeing with it.
+     *
+     * Cancelling the challan releases the consignment, which is also the only honest way to
+     * correct a numbered document.
+     */
+    if (await documentsService?.isChallanIssued(shipmentId)) {
+      throw createError(
+        409,
+        'A delivery challan has been issued for this consignment. Cancel it before editing.',
+        { code: 'SHIPMENT_CHALLAN_ISSUED' },
+      );
     }
 
     // An empty body would write an `updated` event recording that nothing changed.

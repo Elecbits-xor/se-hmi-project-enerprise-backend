@@ -1,4 +1,8 @@
-import type { AddressRow, OrderInstallmentRow } from '../../db/schema/index.js';
+import type {
+  AddressRow,
+  DeliveryChallanRow,
+  OrderInstallmentRow,
+} from '../../db/schema/index.js';
 import type {
   OrderDetailHeaderRow,
   OrderLineFulfilmentRow,
@@ -10,6 +14,7 @@ import type {
 } from './orders.repository.js';
 import type {
   AddressSnapshot,
+  DeliveryChallanDto,
   OrderFulfilmentDetail,
   OrderInstallmentView,
   OrderLineFulfilment,
@@ -32,6 +37,25 @@ import type {
  * nesting into `buyerOrg` / `sellerOrg` / `shipments` happens here, so the shape the client sees
  * is decided in one place rather than in a query.
  */
+/**
+ * A challan row -> its response shape.
+ *
+ * `challanDate` is a DATE column and stays a plain `2026-09-23`: the document belongs to a day,
+ * not to a moment, and rendering it as an instant would shift it across a timezone.
+ */
+export const toChallanDto = (row: DeliveryChallanRow): DeliveryChallanDto => ({
+  id: row.id,
+  shipmentId: row.shipmentId,
+  challanNumber: row.challanNumber,
+  challanDate: row.challanDate,
+  purpose: row.purpose,
+  notes: row.notes,
+  documentGeneratedAt: row.documentGeneratedAt?.toISOString() ?? null,
+  issuedAt: row.issuedAt.toISOString(),
+  cancelledAt: row.cancelledAt?.toISOString() ?? null,
+  cancelReason: row.cancelReason,
+});
+
 export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
   id: row.id,
   orderNumber: row.orderNumber,
@@ -321,10 +345,12 @@ export const toShipmentDetail = (parts: {
   header: ShipmentDetailRow;
   items: ShipmentItemDetailRow[];
   events: ShipmentEventDetailRow[];
+  // Already shaped by the documents service, which is where the presigned urls are minted.
+  documents: ShipmentDetail['documents'];
   orderPayment: OrderPaymentView;
   allowedActions: ShipmentDetail['allowedActions'];
 }): ShipmentDetail => {
-  const { header, items, events, orderPayment, allowedActions } = parts;
+  const { header, items, events, documents, orderPayment, allowedActions } = parts;
   const newest = events[0];
 
   return {
@@ -375,8 +401,7 @@ export const toShipmentDetail = (parts: {
     lastTrackedAt: header.lastTrackedAt?.toISOString() ?? null,
     items: items.map(toShipmentItem),
     events: events.map(toShipmentEvent),
-    // Always empty: `shipment_documents` is deferred (docs/28 D15).
-    documents: [],
+    documents,
     orderPayment,
     allowedActions,
   };

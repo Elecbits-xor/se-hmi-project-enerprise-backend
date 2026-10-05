@@ -1,9 +1,12 @@
 import {
+  DELIVERY_CHALLAN_PURPOSES,
   INSTALLMENT_STATUSES,
   ORDER_FULFILMENT_STATUSES,
   ORDER_PAYMENT_STATUSES,
   ORDER_RELEASE_RULES,
   ORDER_STATUSES,
+  SHIPMENT_DOCUMENT_KINDS,
+  SHIPMENT_DOCUMENT_SOURCES,
   SHIPMENT_EVENT_SOURCES,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
@@ -390,6 +393,102 @@ export const SHIPMENT_ACTIONS = [
  * One consignment in full (docs/29 C5) — the summary, plus what is in the box, where it has been,
  * and where the order's money stands.
  */
+/**
+ * One paper on a consignment, as a screen reads it.
+ *
+ * `downloadUrl` is minted per request from the stored S3 key and expires — it is never stored,
+ * and a null one means the row is a challan that was numbered but never rendered.
+ */
+export const shipmentDocumentSchema = z
+  .object({
+    id: z.string().uuid(),
+    kind: z.enum(SHIPMENT_DOCUMENT_KINDS),
+    source: z.enum(SHIPMENT_DOCUMENT_SOURCES),
+    // What is printed on the paper, whoever issued it.
+    docNumber: z.string().nullable(),
+    docDate: z.string().nullable(),
+    documentId: z.string().uuid().nullable(),
+    filename: z.string().nullable(),
+    downloadUrl: z.string().nullable(),
+    // Present only on the generated challan, so a screen can show its type and note without a
+    // second read.
+    challan: z
+      .object({
+        id: z.string().uuid(),
+        purpose: z.enum(DELIVERY_CHALLAN_PURPOSES),
+        notes: z.string().nullable(),
+        cancelledAt: z.string().datetime().nullable(),
+        cancelReason: z.string().nullable(),
+      })
+      .nullable(),
+    createdAt: z.string().datetime(),
+  })
+  .openapi('ShipmentDocument');
+
+/**
+ * The challan as a screen reads it.
+ *
+ * No parties, no lines and no totals: they are read through the consignment when the document is
+ * rendered, because the PDF is the frozen record and nothing re-renders from data (docs/40 §2).
+ */
+export const deliveryChallanSchema = z
+  .object({
+    id: z.string().uuid(),
+    shipmentId: z.string().uuid(),
+    challanNumber: z.string(),
+    challanDate: z.string(),
+    purpose: z.enum(DELIVERY_CHALLAN_PURPOSES),
+    notes: z.string().nullable(),
+    // Null until the renderer hands a file back: a challan is numbered before it is drawn.
+    documentGeneratedAt: z.string().datetime().nullable(),
+    issuedAt: z.string().datetime(),
+    cancelledAt: z.string().datetime().nullable(),
+    cancelReason: z.string().nullable(),
+  })
+  .openapi('DeliveryChallan');
+
+export type DeliveryChallanDto = z.infer<typeof deliveryChallanSchema>;
+
+/** Attach a file that someone else issued — an e-way bill, a tax invoice, a challan cut elsewhere. */
+export const attachShipmentDocumentSchema = z
+  .object({
+    kind: z.enum(SHIPMENT_DOCUMENT_KINDS),
+    // From an upload of type `document`. The file must already belong to this org.
+    documentId: z.string().uuid(),
+    // What is printed on it. Optional because a scan of a challan may be filed before anyone
+    // reads the number off it.
+    docNumber: z.string().trim().min(1).max(60).nullish(),
+    docDate: z.string().date().nullish(),
+  })
+  .strict();
+
+/**
+ * Issue the challan. The server allocates the number and freezes the date; the client supplies
+ * only what the act of issuing creates and nothing else knows.
+ */
+export const issueChallanSchema = z
+  .object({
+    purpose: z.enum(DELIVERY_CHALLAN_PURPOSES),
+    notes: z.string().trim().min(1).max(2000).nullish(),
+  })
+  .strict();
+
+/** Hand back the rendered PDF, so the numbered challan gains its file. */
+export const attachChallanDocumentSchema = z
+  .object({ documentId: z.string().uuid() })
+  .strict();
+
+/** Void a numbered challan. The number is never reused — the series stays gapless. */
+export const cancelChallanSchema = z
+  .object({ reason: z.string().trim().min(1).max(500) })
+  .strict();
+
+export type AttachShipmentDocumentInput = z.infer<typeof attachShipmentDocumentSchema>;
+export type IssueChallanInput = z.infer<typeof issueChallanSchema>;
+export type AttachChallanDocumentInput = z.infer<typeof attachChallanDocumentSchema>;
+export type CancelChallanInput = z.infer<typeof cancelChallanSchema>;
+export type ShipmentDocument = z.infer<typeof shipmentDocumentSchema>;
+
 export const shipmentDetailSchema = shipmentSummarySchema
   .extend({
     shipFrom: addressSnapshotSchema.nullable(),
@@ -418,16 +517,9 @@ export const shipmentDetailSchema = shipmentSummarySchema
     lastTrackedAt: z.string().datetime().nullable(),
     items: z.array(shipmentItemSchema),
     events: z.array(shipmentEventSchema), // newest first
-    // Always [] in v1: `shipment_documents` is deferred (docs/28 D15). Present so a client can be
-    // built against the final shape rather than gaining an array later.
-    documents: z.array(
-      z.object({
-        documentId: z.string().uuid(),
-        kind: z.string(),
-        filename: z.string(),
-        attachedAt: z.string().datetime(),
-      }),
-    ),
+    // The consignment's paperwork (docs/40). Both sides read the same list: a vendor to check
+    // what it attached, a customer to open what arrived with the goods.
+    documents: z.array(shipmentDocumentSchema),
     orderPayment: orderPaymentViewSchema,
     // The CALLER's actions: a customer sees receive / report_issue / pay_installment, a vendor
     // sees ready / dispatch / deliver / return / cancel / edit. One field, whichever side asked.

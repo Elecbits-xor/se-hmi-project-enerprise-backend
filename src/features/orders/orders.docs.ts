@@ -3,7 +3,13 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
   addShipmentEventSchema,
+  attachChallanDocumentSchema,
+  attachShipmentDocumentSchema,
+  cancelChallanSchema,
   createShipmentSchema,
+  deliveryChallanSchema,
+  issueChallanSchema,
+  shipmentDocumentSchema,
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
   orderListSchema,
@@ -216,7 +222,8 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`edit` is the PATCH on this path and the five lifecycle names are `action` values the ' +
       'transition endpoint accepts at that status, so the client posts the name back without ' +
       're-deriving the state machine. `update_tracking` and `add_event` have their own paths ' +
-      '(`PATCH …/tracking`, `POST …/events`). Attaching documents is deferred, so it is absent.\n\n' +
+      '(`PATCH …/tracking`, `POST …/events`), as does the paperwork (`…/documents`, ' +
+      '`…/challan`).\n\n' +
       "`delivered` is the vendor's last stop — what follows is the customer's inspection.\n\n" +
       'A consignment on an order sold by another vendor returns **404**.',
     security: [{ bearerAuth: [] }],
@@ -562,6 +569,154 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       ),
       404: errorResponse('Shipment not found on this order'),
       409: errorResponse('The consignment is not dispatched'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  // ---- The consignment's paperwork (docs/40) ------------------------------------------------
+
+  const documentsResponse = z
+    .object({ documents: z.array(shipmentDocumentSchema) })
+    .openapi('ShipmentDocumentList');
+  const challanResponse = z
+    .object({ challan: deliveryChallanSchema })
+    .openapi('DeliveryChallanResponse');
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/documents',
+    tags: ['Orders'],
+    summary: 'Attach a paper issued elsewhere',
+    description:
+      'Files an **e-way bill**, a **tax invoice**, or a delivery challan cut outside this ' +
+      'system, against one consignment.\n\n' +
+      'Neither an e-way bill nor a tax invoice can be GENERATED here, and that is deliberate: ' +
+      'the first is numbered by the government portal and the second by your accounting ' +
+      'system, so issuing either here would put a second source of truth under a legal ' +
+      'number. Upload the file first (`POST /uploads/document`) and send the `documentId` it ' +
+      'returns.\n\n' +
+      'One paper of each kind per consignment — re-filing a corrected scan replaces the ' +
+      'previous one. `docNumber` is what is printed on the paper, and may be sent later.\n\n' +
+      'A consignment that already has a challan **we issued** refuses a `delivery_challan` ' +
+      'upload with **409**: both would claim to be its challan while carrying different ' +
+      'numbers. Cancel ours first.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam, body: jsonBody(attachShipmentDocumentSchema) },
+    responses: {
+      201: jsonResponse('The consignment paperwork after the attach', documentsResponse),
+      400: errorResponse('Invalid shipment id or body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('Consignment or file not found'),
+      409: errorResponse('A challan is already issued for this consignment'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/documents/{documentRowId}',
+    tags: ['Orders'],
+    summary: 'Detach an uploaded paper',
+    description:
+      'Removes a file filed against this consignment. The file itself stays in the ' +
+      "organization's documents; only the link to the consignment goes.\n\n" +
+      'A **generated challan cannot be removed** — its number is in a series an auditor reads ' +
+      'end to end, and deleting the row would leave a hole nobody can account for. Cancel it ' +
+      'instead (**409**).',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: shipmentParam.extend({ documentRowId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('The consignment paperwork after the removal', documentsResponse),
+      400: errorResponse('Invalid id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('Document not found on this consignment'),
+      409: errorResponse('A generated challan is cancelled, not removed'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan',
+    tags: ['Orders'],
+    summary: 'Issue the delivery challan',
+    description:
+      'Allocates this consignment its delivery challan number and records the document.\n\n' +
+      "The number is the **server's**, from your organization's own counter: " +
+      '`EL-DC-26-0001` — your letters, the document, the financial year, the counter. It ' +
+      'restarts on 1 April, and a number is never reused.\n\n' +
+      '**Idempotent.** A consignment that already has a live challan returns that one rather ' +
+      'than burning a second number, so a retried request cannot put a gap in a series an ' +
+      'auditor reads.\n\n' +
+      '**Only before dispatch** (`draft` or `ready_to_dispatch`). The challan is the paper the ' +
+      'goods move on, so issuing one for a consignment that has already left describes a ' +
+      'journey that happened without it (**409**).\n\n' +
+      'Issuing **freezes the consignment**: its lines and addresses may no longer be edited, ' +
+      'because the challan prints them by reading them back. Cancelling releases it.\n\n' +
+      '`purpose` is printed as "Challan Type" and cannot be derived — five samples for testing ' +
+      'and five thousand against a purchase order are identical in the data.\n\n' +
+      'The response carries the number and the date; the PDF is rendered by the client and ' +
+      'handed back to `…/challan/document`.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam, body: jsonBody(issueChallanSchema) },
+    responses: {
+      201: jsonResponse('The issued challan', challanResponse),
+      400: errorResponse('Invalid shipment id or body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('Consignment not found'),
+      409: errorResponse('The consignment has already been dispatched'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/document',
+    tags: ['Orders'],
+    summary: 'Store the rendered challan PDF',
+    description:
+      'Hands the rendered file back, so a numbered challan gains its document.\n\n' +
+      'Two calls rather than one because the number and the drawing are produced in different ' +
+      'places: the server owns the series, the client renders the page. Upload the PDF first ' +
+      '(`POST /uploads/document`) and send its `documentId`.\n\n' +
+      'A challan numbered but never rendered is a visible state, not a broken one — it is what ' +
+      'a failed render leaves behind, and posting here afterwards completes it.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam, body: jsonBody(attachChallanDocumentSchema) },
+    responses: {
+      200: jsonResponse('The challan, now with its file', challanResponse),
+      400: errorResponse('Invalid shipment id or body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('No challan on this consignment, or file not found'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/cancel',
+    tags: ['Orders'],
+    summary: 'Void a numbered challan',
+    description:
+      'Voids the challan and releases the consignment to be edited again.\n\n' +
+      'The row stays and **the number is never reused**, so the series can be read end to end ' +
+      'and every number accounted for. This is the only honest way to correct a numbered ' +
+      'document: void it, fix the consignment, issue another.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam, body: jsonBody(cancelChallanSchema) },
+    responses: {
+      200: jsonResponse('The cancelled challan', challanResponse),
+      400: errorResponse('Invalid shipment id or body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('No live challan on this consignment'),
+      409: errorResponse('That challan has already been cancelled'),
       default: errorResponse('Unexpected error'),
     },
   });

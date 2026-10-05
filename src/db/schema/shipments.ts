@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
@@ -577,9 +578,16 @@ export const deliveryChallans = pgTable(
   },
   (t) => [
     unique('uq_delivery_challans_org_number').on(t.orgId, t.challanNumberKey),
-    // One live challan per consignment. Re-issuing after a cancellation needs this relaxed to a
-    // partial index; left strict until something actually asks.
-    unique('uq_delivery_challans_shipment').on(t.shipmentId),
+    /*
+     * One LIVE challan per consignment, not one ever.
+     *
+     * Partial on purpose: cancel-and-reissue is the only honest way to correct a numbered
+     * document, so the voided rows have to be allowed to pile up beside the live one. A plain
+     * unique here made the documented correction path fail on its second step.
+     */
+    uniqueIndex('uq_delivery_challans_live_shipment')
+      .on(t.shipmentId)
+      .where(sql`${t.cancelledAt} IS NULL`),
     unique('uq_delivery_challans_id_org').on(t.id, t.orgId),
     index('idx_delivery_challans_org_date').on(t.orgId, t.challanDate),
     // The consignment must be one this org is SELLING. Composite, so the tenant cannot be faked
