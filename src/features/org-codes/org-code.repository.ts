@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import { organizations, orgCodeSequences } from '../../db/schema/index.js';
 import {
+  CHALLAN_PAD_WIDTH,
   FY_STAMPED_ORG_CODE_KINDS,
   ORG_CODE_PAD_WIDTH,
   ORG_CODE_PREFIXES,
@@ -187,6 +188,51 @@ export const allocateTaggedOrgCode = async (
     });
 
   return `${row.prefix}${String(row.value).padStart(TAGGED_CODE_PAD, '0')}`;
+};
+
+/**
+ * Allocate the org's next delivery challan number — `EL-DC-26-0001`.
+ *
+ * Its own allocator rather than `allocateOrgCode`, because the challan is the only document here
+ * that puts the ORG FIRST: `PO-2026-27-00023` is read inside the system that issued it, while a
+ * challan is handed to a driver and read at somebody else's gate, where "whose paper is this?"
+ * is the first question. A return note (`RTN-EL-000001`) leads with its tag for the same reason
+ * and reaches the same answer from the other direction.
+ *
+ * The year is the financial year's STARTING two digits — `26` for 2026-27 — which is what the
+ * trade prints and what keeps the number short enough to copy by hand without a mistake. The
+ * counter still restarts on 1 April, because the series key stored on the row is the full
+ * `financialYear()` string; only the printed form is shortened.
+ *
+ * The whole head (`EL-DC-26-`) is stored as the counter's prefix on first issue and left alone,
+ * so a later change to how letters are chosen cannot renumber a series already running.
+ */
+export const allocateDeliveryChallanNumber = async (
+  tx: DbClient,
+  orgId: string,
+  now: Date = new Date(),
+): Promise<string> => {
+  const shortCode = await ensureOrgShortCode(tx, orgId);
+  const series = financialYear(now);
+  // '2026-27' -> '26'. The series itself keeps the full string; this is the printed half.
+  const prefix = `${shortCode}-DC-${series.slice(2, 4)}-`;
+
+  const [row] = await tx.orm
+    .insert(orgCodeSequences)
+    .values({ orgId, kind: 'delivery_challan', series, nextValue: 1, prefix })
+    .onConflictDoUpdate({
+      target: [orgCodeSequences.orgId, orgCodeSequences.kind, orgCodeSequences.series],
+      set: {
+        nextValue: sql`${orgCodeSequences.nextValue} + 1`,
+        updatedAt: now,
+      },
+    })
+    .returning({
+      value: orgCodeSequences.nextValue,
+      prefix: orgCodeSequences.prefix,
+    });
+
+  return `${row!.prefix}${String(row!.value).padStart(CHALLAN_PAD_WIDTH, '0')}`;
 };
 
 /**

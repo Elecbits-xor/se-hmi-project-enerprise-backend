@@ -921,9 +921,50 @@ export const SHIPMENT_EVENT_SOURCES = [
 ] as const;
 export type ShipmentEventSource = (typeof SHIPMENT_EVENT_SOURCES)[number];
 
-// `SHIPMENT_DOCUMENT_KINDS` (packing_list, e_way_bill, tax_invoice, certificate_of_conformance,
-// test_report, proof_of_delivery, other) lands with the `shipment_documents` table in the next
-// phase — docs/28 D15.
+/*
+ * The paperwork that travels with a consignment (docs/40).
+ *
+ * Three, because three is what a dispatch actually needs: the challan the goods move on, the
+ * e-way bill the portal issues, and the tax invoice the accounting system cuts. The rest of the
+ * list this block once reserved — packing list, certificate of conformance, test report, proof
+ * of delivery — is added when something asks for it, not before.
+ */
+export const SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'e_way_bill',
+  'tax_invoice',
+] as const;
+export type ShipmentDocumentKind = (typeof SHIPMENT_DOCUMENT_KINDS)[number];
+
+/*
+ * Where the file came from. Only the challan is ours to issue — an e-way bill is numbered by the
+ * government portal and a tax invoice by the accounting system, so generating either here would
+ * put a second source of truth under a legal number.
+ */
+export const SHIPMENT_DOCUMENT_SOURCES = ['uploaded', 'generated'] as const;
+export type ShipmentDocumentSource = (typeof SHIPMENT_DOCUMENT_SOURCES)[number];
+
+/*
+ * Printed on a challan as "Challan Type": why goods are on a truck when nobody has bought them.
+ *
+ * It cannot be derived. Five samples for testing and five thousand against a purchase order are
+ * identical in the data; the difference is intent, and only the person issuing the challan knows
+ * it — so it is asked for on the issue form and stored.
+ */
+export const DELIVERY_CHALLAN_PURPOSES = [
+  'supply',
+  'job_work',
+  'sale_on_approval',
+  'sales_return',
+  'line_sales',
+  'knocked_down_supply',
+  'exhibition_or_fairs',
+  'own_use',
+  'export',
+  'recipient_not_known',
+  'others',
+] as const;
+export type DeliveryChallanPurpose = (typeof DELIVERY_CHALLAN_PURPOSES)[number];
 
 // What became of a rejected quantity (docs/28 D9). v1 re-ships, so a rejection sits at
 // `pending_replacement` until the replacement consignment is received (`replaced`).
@@ -1231,6 +1272,10 @@ export const ORG_CODE_SEQUENCE_KINDS = [
   // `RTN-EL-000001`. Tagged like a material code because it leaves the building: the org letters
   // tell the vendor whose return it is when several customers send them boxes.
   'vendor_return_note',
+  // The paper the goods physically move on, printed `EL-DC-26-0001` (docs/40). Org letters
+  // first, like a return note and for the same reason: a challan LEAVES THE BUILDING and is
+  // read at a gate by people who have never seen this system. Restarts each financial year.
+  'delivery_challan',
 ] as const;
 export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
 
@@ -1246,7 +1291,11 @@ export type OrgCodeSequenceKind = (typeof ORG_CODE_SEQUENCE_KINDS)[number];
  *
  * Everything not in this set stores `NO_SERIES` and keeps one counter for ever.
  */
-export const FY_STAMPED_ORG_CODE_KINDS = new Set<OrgCodeSequenceKind>(['po', 'pi']);
+export const FY_STAMPED_ORG_CODE_KINDS = new Set<OrgCodeSequenceKind>([
+  'po',
+  'pi',
+  'delivery_challan',
+]);
 
 /**
  * The prefix a kind's first allocation writes onto its counter row. Only ever read when a
@@ -1272,6 +1321,9 @@ export const ORG_CODE_PREFIXES: Record<OrgCodeSequenceKind, string> = {
   material: 'CPN-',
   stock_transaction: 'STX-',
   vendor_return_note: 'RTN-',
+  // Not printed: `allocateDeliveryChallanNumber` composes the number from the org letters, the
+  // tag and the short financial year, and stores that whole head as this counter's prefix.
+  delivery_challan: 'DC-',
 };
 
 /** Zero-padding width for a generated code's numeric part — PLT-001, WH-002, BIN-001. */
@@ -1286,6 +1338,16 @@ export const ORG_CODE_PAD_WIDTH = 3;
  * invoice series — worth knowing before anyone lengthens the prefix or the pad.
  */
 export const ORG_DOCUMENT_PAD_WIDTH = 5;
+
+/**
+ * And for a delivery challan — `EL-DC-26-0001`. Four, not five, and a two-digit year rather than
+ * the full pair, because this number is read off paper at a loading bay and copied by hand into
+ * the receiving org's system. Every character is one more chance to mistype it.
+ *
+ * Four digits allows 9,999 consignments in one financial year from one org. The whole number is
+ * 13 characters, comfortably inside the 16 that CGST Rule 46(b) allows a document series.
+ */
+export const CHALLAN_PAD_WIDTH = 4;
 
 /**
  * Lifecycle of a plant, and of a warehouse. Two values today, and an enum rather than a

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -13,12 +14,16 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import {
+  deliveryChallanPurpose,
+  shipmentDocumentKind,
+  shipmentDocumentSource,
   shipmentEventSource,
   shipmentItemResolution,
   shipmentStatus,
   shipmentTrackingStatus,
 } from './enums.js';
-import { memberships } from './identity.js';
+import { documents } from './documents.js';
+import { memberships, organizations } from './identity.js';
 import { orderItems, orders } from './orders.js';
 import { projects } from './projects.js';
 
@@ -219,6 +224,16 @@ export const shipments = pgTable(
     // triple, so a receipt cannot claim a buyer or a seller its consignment does not have.
     // Same trick as `uq_order_items_id_order` and `uq_inventory_items_id_org`.
     unique('uq_shipments_id_org_seller').on(t.id, t.orgId, t.sellerOrgId),
+    /*
+     * The SELLER half of the pair above, on its own.
+     *
+     * A composite FK can only point at a unique key that matches it column for column, and the
+     * three-column one above cannot serve a child table that knows the seller but not the buyer
+     * — which is every document the seller issues (`delivery_challans`, `shipment_documents`).
+     * `id` alone is already unique, so this adds no constraint on the data; it exists to BE the
+     * target, exactly as `uq_documents_id_org` does.
+     */
+    unique('uq_shipments_id_seller').on(t.id, t.sellerOrgId),
     // Same reason, second pair: `inwards` also copies `order_id`, so it needs a target proving
     // the receipt's order is the one its consignment actually shipped against. Kept as its own
     // key rather than widening the triple above, because a composite FK stops being checked the
@@ -489,18 +504,177 @@ export const shipmentEvents = pgTable(
 );
 
 /**
- * NOT HERE YET: `shipment_documents` — which file (packing list, CoC, test report, proof of
- * delivery) belongs to which consignment. Deferred to the next phase (docs/28 D15).
+ * `delivery_challans` — the one dispatch document we ISSUE rather than receive (docs/40).
  *
- * Nothing in v1 needs it: the one legally required field is `e_way_bill_number` above, the tax
- * invoice is Phase 5 (D1), and proof of delivery arrives with tracking in Phase 3b. Until then a
- * vendor's paperwork reaches the customer as an ordinary project document share (docs/26) —
- * visible, just not pinned to a consignment.
+ * It stores only what exists nowhere else. The instinct is to freeze a copy of everything the
+ * paper prints so the document can never change, and that instinct is right for a legal
+ * document — but the RENDERED PDF is already the frozen record, and nothing re-renders from
+ * data. So the deliver-to block stays on the consignment, the lines stay on `shipment_items`,
+ * the place of supply stays on the order, and the issuer's name and tax id stay on the billing
+ * profile. What is here is the number, the date, the challan type and the note: four things the
+ * act of issuing creates, and that no other table knows.
  *
- * It is purely additive when it lands — a join table plus V14/V15, no change to anything here —
- * which is exactly why it is not worth shipping a dead table in the first migration.
+ * The price of that is a RULE rather than a column: issuing a challan freezes the consignment,
+ * because `ship_to`, `ship_from` and the lines are all editable while it is a draft. Without the
+ * rule the data behind an issued challan could move under it — the PDF would stay right and the
+ * database's account of it would drift. Enforced in the service, not here, because it is about
+ * another table's status.
  */
+export const deliveryChallans = pgTable(
+  'delivery_challans',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // The issuer: the seller org. Not the buyer, who only ever reads this.
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    // RESTRICT, not CASCADE: a numbered document outlives the consignment row it describes.
+    shipmentId: uuid('shipment_id')
+      .notNull()
+      .references(() => shipments.id, { onDelete: 'restrict' }),
 
+    // `EL-DC-26-0001` — org letters, the tag, the financial year's first two digits, the counter.
+    // From `allocateDeliveryChallanNumber`; the counter restarts on 1 April.
+    challanNumber: text('challan_number').notNull(),
+    // lower(trim()) of the above. What per-org uniqueness is actually computed from, so a later
+    // change to how the number is composed cannot disagree with the keys already stored.
+    challanNumberKey: text('challan_number_key').notNull(),
+    challanDate: date('challan_date').notNull(),
+    /*
+     * Printed as "Challan Type". Why goods are on a truck when nobody has bought them, and the
+     * field an auditor reads first.
+     *
+     * It cannot be derived: five samples for testing and five thousand against a purchase order
+     * are identical in the data, and the difference is intent.
+     */
+    purpose: deliveryChallanPurpose('purpose').notNull(),
+    /*
+     * Printed under the lines — "NOT FOR SALE, FOR SAMPLE TESTING ONLY" and the like.
+     *
+     * Load-bearing rather than decorative: it is what a non-sale movement relies on, which is
+     * exactly the movement that carries no value on the paper at all.
+     */
+    notes: text('notes'),
+
+    // The rendered PDF. Lazy: the row is written when the number is allocated, the key when the
+    // file comes back. A null key means a challan was numbered and never rendered.
+    documentKey: text('document_key'),
+    documentGeneratedAt: timestamp('document_generated_at', { withTimezone: true }),
+
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+    issuedByMembershipId: uuid('issued_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    // A numbered document is never deleted — void it and issue another, so the series stays
+    // gapless and an auditor can see what happened to 0003.
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_delivery_challans_org_number').on(t.orgId, t.challanNumberKey),
+    // One live challan per consignment. Re-issuing after a cancellation needs this relaxed to a
+    // partial index; left strict until something actually asks.
+    unique('uq_delivery_challans_shipment').on(t.shipmentId),
+    unique('uq_delivery_challans_id_org').on(t.id, t.orgId),
+    index('idx_delivery_challans_org_date').on(t.orgId, t.challanDate),
+    // The consignment must be one this org is SELLING. Composite, so the tenant cannot be faked
+    // by sending another org's shipment id.
+    foreignKey({
+      columns: [t.shipmentId, t.orgId],
+      foreignColumns: [shipments.id, shipments.sellerOrgId],
+      name: 'delivery_challans_shipment_fk',
+    }).onDelete('restrict'),
+    check(
+      'delivery_challans_cancel_pair',
+      sql`(${t.cancelledAt} IS NULL) = (${t.cancelReason} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * `shipment_documents` — which paper belongs to which consignment (docs/40).
+ *
+ * One row per (consignment, kind), mirroring `inward_documents` on the receiving side: the same
+ * question, asked from the other end of the same delivery.
+ *
+ * `doc_number` is the one home for all three numbers — the portal's e-way bill number, the
+ * accounting system's invoice number, our own challan number — which is why adding a tax invoice
+ * here cost `shipments` no new columns.
+ */
+export const shipmentDocuments = pgTable(
+  'shipment_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    shipmentId: uuid('shipment_id')
+      .notNull()
+      .references(() => shipments.id, { onDelete: 'cascade' }),
+    kind: shipmentDocumentKind('kind').notNull(),
+    source: shipmentDocumentSource('source').notNull(),
+
+    // The file. RESTRICT because deleting the bytes out from under a dispatched consignment is
+    // never what anyone meant.
+    documentId: uuid('document_id').references(() => documents.id, {
+      onDelete: 'restrict',
+    }),
+    // Set only on a generated row. Named explicitly rather than as a polymorphic ref_type/ref_id
+    // pair: nothing else in this schema links documents polymorphically, and a second generated
+    // kind later is one more nullable column.
+    deliveryChallanId: uuid('delivery_challan_id').references(() => deliveryChallans.id, {
+      onDelete: 'restrict',
+    }),
+
+    docNumber: text('doc_number'),
+    docDate: date('doc_date'),
+
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_shipment_documents_shipment_kind').on(t.shipmentId, t.kind),
+    index('idx_shipment_documents_shipment').on(t.shipmentId),
+    // Both tenant guards, exactly as inward_documents has them: the consignment must be ours to
+    // sell, and the file ours to attach.
+    foreignKey({
+      columns: [t.shipmentId, t.orgId],
+      foreignColumns: [shipments.id, shipments.sellerOrgId],
+      name: 'shipment_documents_shipment_fk',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.documentId, t.orgId],
+      foreignColumns: [documents.id, documents.orgId],
+      name: 'shipment_documents_document_fk',
+    }).onDelete('restrict'),
+    // An uploaded row IS its file; a generated row names the challan it was printed from, and
+    // gains its file once rendered.
+    check(
+      'shipment_documents_source_shape',
+      sql`(${t.source} = 'uploaded' AND ${t.documentId} IS NOT NULL AND ${t.deliveryChallanId} IS NULL)
+          OR (${t.source} = 'generated' AND ${t.deliveryChallanId} IS NOT NULL)`,
+    ),
+    // Only the challan is ours to issue. An e-way bill or a tax invoice can only arrive as a file.
+    check(
+      'shipment_documents_generated_kind',
+      sql`${t.source} = 'uploaded' OR ${t.kind} = 'delivery_challan'`,
+    ),
+  ],
+);
+
+export type DeliveryChallanRow = typeof deliveryChallans.$inferSelect;
+export type ShipmentDocumentRow = typeof shipmentDocuments.$inferSelect;
 export type ShipmentRow = typeof shipments.$inferSelect;
 export type ShipmentItemRow = typeof shipmentItems.$inferSelect;
 export type ShipmentEventRow = typeof shipmentEvents.$inferSelect;

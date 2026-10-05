@@ -50,6 +50,9 @@ import {
   RELATIONSHIP_STATUSES,
   RFQ_RECIPIENT_STATUSES,
   SERVICE_TYPES,
+  DELIVERY_CHALLAN_PURPOSES,
+  SHIPMENT_DOCUMENT_KINDS,
+  SHIPMENT_DOCUMENT_SOURCES,
   SHIPMENT_EVENT_SOURCES,
   SHIPMENT_ITEM_RESOLUTIONS,
   SHIPMENT_STATUSES,
@@ -173,8 +176,22 @@ export const shipmentEventSource = pgEnum(
   'shipment_event_source',
   SHIPMENT_EVENT_SOURCES,
 );
-// `shipment_document_kind` lands with the `shipment_documents` table in the next phase
-// (docs/28 D15) — no enum is created until something stores it.
+// The paperwork that travels with a consignment (docs/40). Closed: each value decides which
+// screen the file appears on and whether we are allowed to generate it.
+export const shipmentDocumentKind = pgEnum(
+  'shipment_document_kind',
+  SHIPMENT_DOCUMENT_KINDS,
+);
+// Whether we produced the file or someone handed it to us. Only the challan is ours to issue.
+export const shipmentDocumentSource = pgEnum(
+  'shipment_document_source',
+  SHIPMENT_DOCUMENT_SOURCES,
+);
+// Printed on a challan as "Challan Type": the statutory reason the goods are moving.
+export const deliveryChallanPurpose = pgEnum(
+  'delivery_challan_purpose',
+  DELIVERY_CHALLAN_PURPOSES,
+);
 
 // What became of a rejected quantity (docs/28 D9). Closed on purpose: each value decides
 // whether money still has to move, so an unrecognised one would be a liability nobody tracks.
