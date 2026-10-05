@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import type { Logger } from 'pino';
 import { presignGetUrl } from '../../shared/s3.js';
 import { isShipmentEditable } from './orders.schema.js';
@@ -22,6 +23,9 @@ import type {
  * generating either here would put a second source of truth under a legal number. The delivery
  * challan is ours to issue, so it is the only thing this service numbers.
  */
+/** The partial unique index that allows one LIVE challan per consignment (migration 0164). */
+const LIVE_CHALLAN_CONSTRAINT = 'uq_delivery_challans_live_shipment';
+
 export const createShipmentDocumentService = (deps: {
   repo: ShipmentDocumentRepository;
   log?: Logger;
@@ -125,21 +129,25 @@ export const createShipmentDocumentService = (deps: {
     id: string,
   ): Promise<ShipmentDocument[]> => {
     await requireSellerShipment(orgId, shipmentId);
-    const removed = await repo.removeDocument(orgId, shipmentId, id);
-    if (!removed) {
+
+    /*
+     * Decide BEFORE deleting. A generated challan's number is in a series an auditor reads end
+     * to end, so its row is never removed — it is cancelled, which keeps the record of what
+     * happened to that number.
+     */
+    const existing = await repo.findDocumentRow(orgId, shipmentId, id);
+    if (!existing) {
       throw createError(404, 'Document not found on this consignment', {
         code: 'SHIPMENT_DOCUMENT_NOT_FOUND',
       });
     }
-    /*
-     * A generated challan is never removed this way. Its number is in a series an auditor reads
-     * end to end, and deleting the row would leave a hole nobody can account for.
-     */
-    if (removed.source === 'generated') {
+    if (existing.source === 'generated') {
       throw createError(409, 'Cancel the challan instead of removing it', {
         code: 'CHALLAN_NOT_REMOVABLE',
       });
     }
+
+    await repo.removeDocument(orgId, shipmentId, id);
     log?.info({ shipmentId, id }, 'shipment document removed');
     return listForShipment(shipmentId);
   };
@@ -178,13 +186,38 @@ export const createShipmentDocumentService = (deps: {
       return live;
     }
 
-    const challan = await repo.issueChallan({
-      orgId,
-      shipmentId,
-      purpose: input.purpose,
-      notes: input.notes ?? null,
-      membershipId,
-    });
+    /*
+     * The read above is a check-then-act, which a double submit races past: both callers see no
+     * live challan and both insert. The partial unique index is what actually decides, so the
+     * loser is caught here and handed the winner's challan — the behaviour the caller was
+     * promised. Its transaction rolls back, so the number it drew is released rather than lost.
+     */
+    let challan;
+    try {
+      challan = await repo.issueChallan({
+        orgId,
+        shipmentId,
+        purpose: input.purpose,
+        notes: input.notes ?? null,
+        membershipId,
+      });
+    } catch (error) {
+      /*
+       * Only ONE of the two unique constraints means a lost race.
+       *
+       * `uq_delivery_challans_live_shipment` is the other caller getting there first, and the
+       * answer is its challan. A collision on `uq_delivery_challans_org_number` means the org's
+       * counter has fallen behind the numbers already issued — a broken counter, not a race, and
+       * silently handing back some other challan would hide it.
+       */
+      const pg = pgErrorOf(error);
+      if (pg?.code !== UNIQUE_VIOLATION || pg.constraint !== LIVE_CHALLAN_CONSTRAINT)
+        throw error;
+
+      const winner = await repo.findLiveChallan(shipmentId);
+      if (!winner) throw error;
+      return winner;
+    }
     log?.info(
       { shipmentId, challanNumber: challan.challanNumber, purpose: input.purpose },
       'delivery challan issued',
@@ -210,6 +243,12 @@ export const createShipmentDocumentService = (deps: {
     const file = await repo.findOwnDocument(orgId, input.documentId);
     if (!file) {
       throw createError(404, 'File not found', { code: 'DOCUMENT_NOT_FOUND' });
+    }
+
+    if (challan.cancelledAt) {
+      throw createError(409, `Challan ${challan.challanNumber} has been cancelled`, {
+        code: 'CHALLAN_CANCELLED',
+      });
     }
 
     const stored = await repo.attachChallanDocument({

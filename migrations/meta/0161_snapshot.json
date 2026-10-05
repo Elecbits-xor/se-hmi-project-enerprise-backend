@@ -1,6 +1,6 @@
 {
-  "id": "eb168680-d60d-40af-bd90-2ee7071b7c93",
-  "prevId": "92b9b898-73d7-4b59-9bf1-3ed0cca94025",
+  "id": "89796353-331e-4516-95ad-6d0c62f2355a",
+  "prevId": "c6781e9e-9251-4a15-8293-23e5e65c5804",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -400,6 +400,20 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source": {
+          "name": "source",
+          "type": "assembly_quote_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'vendor'"
+        },
+        "source_quote_offer_id": {
+          "name": "source_quote_offer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "currency": {
           "name": "currency",
           "type": "char(3)",
@@ -466,6 +480,49 @@
         }
       },
       "indexes": {
+        "uq_assembly_quote_offer_api_source": {
+          "name": "uq_assembly_quote_offer_api_source",
+          "columns": [
+            {
+              "expression": "assembly_quote_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quoted_by_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"assembly_quote_offers\".\"quoted_by_membership_id\" IS NULL AND \"assembly_quote_offers\".\"source_quote_offer_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_assembly_quote_offer_source_offer": {
+          "name": "uq_assembly_quote_offer_source_offer",
+          "columns": [
+            {
+              "expression": "source_quote_offer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_assembly_quote_offers_quote": {
           "name": "idx_assembly_quote_offers_quote",
           "columns": [
@@ -530,6 +587,19 @@
           "tableTo": "memberships",
           "columnsFrom": [
             "quoted_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "assembly_quote_offers_source_quote_offer_id_assembly_quote_offers_id_fk": {
+          "name": "assembly_quote_offers_source_quote_offer_id_assembly_quote_offers_id_fk",
+          "tableFrom": "assembly_quote_offers",
+          "tableTo": "assembly_quote_offers",
+          "columnsFrom": [
+            "source_quote_offer_id"
           ],
           "columnsTo": [
             "id"
@@ -5209,9 +5279,16 @@
         },
         "source": {
           "name": "source",
-          "type": "text",
+          "type": "fab_quote_source",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
+        },
+        "source_quote_offer_id": {
+          "name": "source_quote_offer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "request_params": {
           "name": "request_params",
@@ -5314,7 +5391,22 @@
             }
           ],
           "isUnique": true,
-          "where": "\"fab_quote_offers\".\"quoted_by_membership_id\" IS NULL",
+          "where": "\"fab_quote_offers\".\"quoted_by_membership_id\" IS NULL AND \"fab_quote_offers\".\"source_quote_offer_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_fab_quote_offer_source_offer": {
+          "name": "uq_fab_quote_offer_source_offer",
+          "columns": [
+            {
+              "expression": "source_quote_offer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5383,6 +5475,19 @@
           "tableTo": "memberships",
           "columnsFrom": [
             "quoted_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "fab_quote_offers_source_quote_offer_id_fab_quote_offers_id_fk": {
+          "name": "fab_quote_offers_source_quote_offer_id_fab_quote_offers_id_fk",
+          "tableFrom": "fab_quote_offers",
+          "tableTo": "fab_quote_offers",
+          "columnsFrom": [
+            "source_quote_offer_id"
           ],
           "columnsTo": [
             "id"
@@ -17064,455 +17169,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.delivery_challans": {
-      "name": "delivery_challans",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "shipment_id": {
-          "name": "shipment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "challan_number": {
-          "name": "challan_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "challan_number_key": {
-          "name": "challan_number_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "challan_date": {
-          "name": "challan_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "delivery_challan_purpose",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "document_key": {
-          "name": "document_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "document_generated_at": {
-          "name": "document_generated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issued_at": {
-          "name": "issued_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "issued_by_membership_id": {
-          "name": "issued_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancelled_at": {
-          "name": "cancelled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "uq_delivery_challans_live_shipment": {
-          "name": "uq_delivery_challans_live_shipment",
-          "columns": [
-            {
-              "expression": "shipment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"delivery_challans\".\"cancelled_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_challans_org_date": {
-          "name": "idx_delivery_challans_org_date",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "challan_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "delivery_challans_org_id_organizations_id_fk": {
-          "name": "delivery_challans_org_id_organizations_id_fk",
-          "tableFrom": "delivery_challans",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "delivery_challans_shipment_id_shipments_id_fk": {
-          "name": "delivery_challans_shipment_id_shipments_id_fk",
-          "tableFrom": "delivery_challans",
-          "tableTo": "shipments",
-          "columnsFrom": [
-            "shipment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "delivery_challans_issued_by_membership_id_memberships_id_fk": {
-          "name": "delivery_challans_issued_by_membership_id_memberships_id_fk",
-          "tableFrom": "delivery_challans",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "issued_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "delivery_challans_shipment_fk": {
-          "name": "delivery_challans_shipment_fk",
-          "tableFrom": "delivery_challans",
-          "tableTo": "shipments",
-          "columnsFrom": [
-            "shipment_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "seller_org_id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "uq_delivery_challans_org_number": {
-          "name": "uq_delivery_challans_org_number",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "challan_number_key"
-          ]
-        },
-        "uq_delivery_challans_id_org": {
-          "name": "uq_delivery_challans_id_org",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "delivery_challans_cancel_pair": {
-          "name": "delivery_challans_cancel_pair",
-          "value": "(\"delivery_challans\".\"cancelled_at\" IS NULL) = (\"delivery_challans\".\"cancel_reason\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.shipment_documents": {
-      "name": "shipment_documents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "shipment_id": {
-          "name": "shipment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "shipment_document_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "shipment_document_source",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "document_id": {
-          "name": "document_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_challan_id": {
-          "name": "delivery_challan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "doc_number": {
-          "name": "doc_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "doc_date": {
-          "name": "doc_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_membership_id": {
-          "name": "created_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_shipment_documents_shipment": {
-          "name": "idx_shipment_documents_shipment",
-          "columns": [
-            {
-              "expression": "shipment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "shipment_documents_org_id_organizations_id_fk": {
-          "name": "shipment_documents_org_id_organizations_id_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shipment_documents_shipment_id_shipments_id_fk": {
-          "name": "shipment_documents_shipment_id_shipments_id_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "shipments",
-          "columnsFrom": [
-            "shipment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shipment_documents_document_id_documents_id_fk": {
-          "name": "shipment_documents_document_id_documents_id_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "shipment_documents_delivery_challan_id_delivery_challans_id_fk": {
-          "name": "shipment_documents_delivery_challan_id_delivery_challans_id_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "delivery_challans",
-          "columnsFrom": [
-            "delivery_challan_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "shipment_documents_created_by_membership_id_memberships_id_fk": {
-          "name": "shipment_documents_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "shipment_documents_shipment_fk": {
-          "name": "shipment_documents_shipment_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "shipments",
-          "columnsFrom": [
-            "shipment_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "seller_org_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shipment_documents_document_fk": {
-          "name": "shipment_documents_document_fk",
-          "tableFrom": "shipment_documents",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "uq_shipment_documents_shipment_kind": {
-          "name": "uq_shipment_documents_shipment_kind",
-          "nullsNotDistinct": false,
-          "columns": [
-            "shipment_id",
-            "kind"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "shipment_documents_source_shape": {
-          "name": "shipment_documents_source_shape",
-          "value": "(\"shipment_documents\".\"source\" = 'uploaded' AND \"shipment_documents\".\"document_id\" IS NOT NULL AND \"shipment_documents\".\"delivery_challan_id\" IS NULL)\n          OR (\"shipment_documents\".\"source\" = 'generated' AND \"shipment_documents\".\"delivery_challan_id\" IS NOT NULL)"
-        },
-        "shipment_documents_generated_kind": {
-          "name": "shipment_documents_generated_kind",
-          "value": "\"shipment_documents\".\"source\" = 'uploaded' OR \"shipment_documents\".\"kind\" = 'delivery_challan'"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.shipment_events": {
       "name": "shipment_events",
       "schema": "",
@@ -18351,14 +18007,6 @@
           "columns": [
             "id",
             "org_id",
-            "seller_org_id"
-          ]
-        },
-        "uq_shipments_id_seller": {
-          "name": "uq_shipments_id_seller",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
             "seller_org_id"
           ]
         },
@@ -21796,6 +21444,15 @@
         "facility"
       ]
     },
+    "public.assembly_quote_source": {
+      "name": "assembly_quote_source",
+      "schema": "public",
+      "values": [
+        "vendor",
+        "ghp",
+        "offline_vendor"
+      ]
+    },
     "public.bin_purpose": {
       "name": "bin_purpose",
       "schema": "public",
@@ -21869,23 +21526,6 @@
         "disabled"
       ]
     },
-    "public.delivery_challan_purpose": {
-      "name": "delivery_challan_purpose",
-      "schema": "public",
-      "values": [
-        "supply",
-        "job_work",
-        "sale_on_approval",
-        "sales_return",
-        "line_sales",
-        "knocked_down_supply",
-        "exhibition_or_fairs",
-        "own_use",
-        "export",
-        "recipient_not_known",
-        "others"
-      ]
-    },
     "public.enrichment_status": {
       "name": "enrichment_status",
       "schema": "public",
@@ -21896,6 +21536,15 @@
         "no_source",
         "failed",
         "awaiting_quote"
+      ]
+    },
+    "public.fab_quote_source": {
+      "name": "fab_quote_source",
+      "schema": "public",
+      "values": [
+        "jlcpcb",
+        "vendor",
+        "offline_vendor"
       ]
     },
     "public.grn_status": {
@@ -22211,8 +21860,7 @@
         "pi",
         "material",
         "stock_transaction",
-        "vendor_return_note",
-        "delivery_challan"
+        "vendor_return_note"
       ]
     },
     "public.org_invite_role": {
@@ -22380,23 +22028,6 @@
         "pcb_assembly",
         "pcb_fabrication",
         "boxbuild"
-      ]
-    },
-    "public.shipment_document_kind": {
-      "name": "shipment_document_kind",
-      "schema": "public",
-      "values": [
-        "delivery_challan",
-        "e_way_bill",
-        "tax_invoice"
-      ]
-    },
-    "public.shipment_document_source": {
-      "name": "shipment_document_source",
-      "schema": "public",
-      "values": [
-        "uploaded",
-        "generated"
       ]
     },
     "public.shipment_event_source": {

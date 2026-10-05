@@ -719,15 +719,23 @@ export const createOrdersRepository = (db: DbClient) => ({
          * default one is the issuer, so joining would multiply the consignment row by however
          * many it has. Generic `tax_id` + `tax_id_type`, never `gstin` — the same columns serve a
          * VAT number or an EIN with no schema change.
+         *
+         * The ORDER BY is a TOTAL order, and that matters: having no default profile is legal,
+         * and three independently planned subqueries with only `is_default DESC` to sort by may
+         * each settle on a different row — printing one entity's registered name above another's
+         * tax number, on a tax document, silently.
          */
         sellerLegalName: sql<string | null>`(SELECT bp.legal_name FROM billing_profiles bp
-             WHERE bp.org_id = ${shipments.sellerOrgId} ORDER BY bp.is_default DESC LIMIT 1)`,
+             WHERE bp.org_id = ${shipments.sellerOrgId}
+             ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC LIMIT 1)`,
         sellerTaxId: sql<string | null>`(SELECT bp.tax_id FROM billing_profiles bp
-             WHERE bp.org_id = ${shipments.sellerOrgId} ORDER BY bp.is_default DESC LIMIT 1)`,
+             WHERE bp.org_id = ${shipments.sellerOrgId}
+             ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC LIMIT 1)`,
         sellerTaxIdType: sql<
           string | null
         >`(SELECT bp.tax_id_type FROM billing_profiles bp
-             WHERE bp.org_id = ${shipments.sellerOrgId} ORDER BY bp.is_default DESC LIMIT 1)`,
+             WHERE bp.org_id = ${shipments.sellerOrgId}
+             ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC LIMIT 1)`,
         // Frozen on the order at checkout, and the state a challan prints as "Place Of Supply".
         placeOfSupply: orders.placeOfSupply,
         currency: orders.currency,

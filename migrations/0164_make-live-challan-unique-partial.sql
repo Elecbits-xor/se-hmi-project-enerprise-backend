@@ -1,2 +1,0 @@
-ALTER TABLE "delivery_challans" DROP CONSTRAINT "uq_delivery_challans_shipment";--> statement-breakpoint
-CREATE UNIQUE INDEX "uq_delivery_challans_live_shipment" ON "delivery_challans" USING btree ("shipment_id") WHERE "delivery_challans"."cancelled_at" IS NULL;

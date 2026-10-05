@@ -16,7 +16,6 @@ CREATE TABLE "delivery_challans" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "uq_delivery_challans_org_number" UNIQUE("org_id","challan_number_key"),
-	CONSTRAINT "uq_delivery_challans_shipment" UNIQUE("shipment_id"),
 	CONSTRAINT "uq_delivery_challans_id_org" UNIQUE("id","org_id"),
 	CONSTRAINT "delivery_challans_cancel_pair" CHECK (("delivery_challans"."cancelled_at" IS NULL) = ("delivery_challans"."cancel_reason" IS NULL))
 );
@@ -51,5 +50,6 @@ ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_delivery_cha
 ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_created_by_membership_id_memberships_id_fk" FOREIGN KEY ("created_by_membership_id") REFERENCES "public"."memberships"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_shipment_fk" FOREIGN KEY ("shipment_id","org_id") REFERENCES "public"."shipments"("id","seller_org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_document_fk" FOREIGN KEY ("document_id","org_id") REFERENCES "public"."documents"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_delivery_challans_live_shipment" ON "delivery_challans" USING btree ("shipment_id") WHERE "delivery_challans"."cancelled_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "idx_delivery_challans_org_date" ON "delivery_challans" USING btree ("org_id","challan_date");--> statement-breakpoint
 CREATE INDEX "idx_shipment_documents_shipment" ON "shipment_documents" USING btree ("shipment_id");

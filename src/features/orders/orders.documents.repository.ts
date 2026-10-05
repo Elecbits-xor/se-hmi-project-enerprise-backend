@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   deliveryChallans,
@@ -48,6 +48,10 @@ export type ShipmentDocumentRowWithFile = {
  * The same reasoning as the consignment repository's own copy: an application clock that is
  * seconds ahead of Postgres puts an event in the future of its own transaction.
  */
+/** A date as its LOCAL calendar day, `2026-10-05`, matching how `financialYear()` reads one. */
+const localDay = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 const dbNow = async (tx: DbClient): Promise<Date> => {
   const [row] = await tx.query<{ now: Date }>('select now() as now');
   return row.now;
@@ -160,8 +164,13 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
         and(
           eq(deliveryChallans.shipmentId, shipmentId),
           eq(deliveryChallans.orgId, orgId),
+          // Not optional. Voided challans pile up beside the live one now that uniqueness is
+          // partial, so without this the render could land on a cancelled document and the live
+          // one would stay file-less for ever.
+          isNull(deliveryChallans.cancelledAt),
         ),
       )
+      .orderBy(desc(deliveryChallans.issuedAt))
       .limit(1);
     return row;
   },
@@ -192,9 +201,16 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
           shipmentId: input.shipmentId,
           challanNumber,
           challanNumberKey: orgCodeKey(challanNumber),
-          // The date the goods move, which is today. Not the client's to choose: a challan
-          // back-dated by a day is a different financial period's document.
-          challanDate: now.toISOString().slice(0, 10),
+          /*
+           * The date the goods move, which is today. Not the client's to choose: a challan
+           * back-dated by a day is a different financial period's document.
+           *
+           * LOCAL calendar day, not UTC. `financialYear()` reads the local month, so taking the
+           * day from `toISOString()` disagreed with it for every challan issued between midnight
+           * and 05:30 IST — and at the boundary it dated the first document of 2026-27 in the
+           * previous financial year while numbering it from the new series.
+           */
+          challanDate: localDay(now),
           purpose: input.purpose,
           notes: input.notes,
           issuedByMembershipId: input.membershipId,
@@ -239,7 +255,9 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
           challanDate: now,
           updatedAt: now,
         })
-        .where(eq(shipments.id, input.shipmentId));
+        .where(
+          and(eq(shipments.id, input.shipmentId), eq(shipments.sellerOrgId, input.orgId)),
+        );
 
       /*
        * On the consignment's own timeline, in the same transaction as the number.
@@ -283,7 +301,12 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
       await tx.orm
         .update(shipmentDocuments)
         .set({ documentId: input.documentId, updatedAt: now })
-        .where(eq(shipmentDocuments.deliveryChallanId, input.challanId));
+        .where(
+          and(
+            eq(shipmentDocuments.deliveryChallanId, input.challanId),
+            eq(shipmentDocuments.orgId, input.orgId),
+          ),
+        );
 
       return challan;
     }),
@@ -311,6 +334,30 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
         )
         .returning();
       if (!row) return undefined;
+
+      /*
+       * The consignment must stop claiming a voided number.
+       *
+       * `issueChallan` stamps it on because the dispatch bridge copies it onto the buyer's
+       * receipt; leaving it after a void let a consignment be dispatched carrying a cancelled
+       * challan number, which the gate would then record. Its index row goes too, freeing the
+       * slot for a re-issue or an upload.
+       */
+      await tx.orm
+        .update(shipments)
+        .set({ challanNumber: null, challanDate: null, updatedAt: now })
+        .where(
+          and(eq(shipments.id, row.shipmentId), eq(shipments.sellerOrgId, input.orgId)),
+        );
+
+      await tx.orm
+        .delete(shipmentDocuments)
+        .where(
+          and(
+            eq(shipmentDocuments.deliveryChallanId, row.id),
+            eq(shipmentDocuments.orgId, input.orgId),
+          ),
+        );
 
       // Voiding a numbered document is the entry an auditor looks for when the series skips.
       await tx.orm.insert(shipmentEvents).values({
@@ -363,6 +410,30 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
   },
 
   /** Remove an attached file. Scoped by org so one tenant cannot detach another's paperwork. */
+  /** One paper row, so what may be done with it is known BEFORE anything is done. */
+  findDocumentRow: async (orgId: string, shipmentId: string, id: string) => {
+    const [row] = await db.orm
+      .select({ id: shipmentDocuments.id, source: shipmentDocuments.source })
+      .from(shipmentDocuments)
+      .where(
+        and(
+          eq(shipmentDocuments.id, id),
+          eq(shipmentDocuments.shipmentId, shipmentId),
+          eq(shipmentDocuments.orgId, orgId),
+        ),
+      )
+      .limit(1);
+    return row;
+  },
+
+  /**
+   * Remove an UPLOADED file.
+   *
+   * `source = 'uploaded'` is part of the WHERE, not a check on the result. It used to be the
+   * latter, and the DELETE had already committed by the time the generated challan was refused —
+   * so the request failed AND destroyed the challan's index row, which nothing could rebuild
+   * without burning a second number out of the series.
+   */
   removeDocument: async (orgId: string, shipmentId: string, id: string) => {
     const [row] = await db.orm
       .delete(shipmentDocuments)
@@ -371,9 +442,10 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
           eq(shipmentDocuments.id, id),
           eq(shipmentDocuments.shipmentId, shipmentId),
           eq(shipmentDocuments.orgId, orgId),
+          eq(shipmentDocuments.source, 'uploaded'),
         ),
       )
-      .returning({ id: shipmentDocuments.id, source: shipmentDocuments.source });
+      .returning({ id: shipmentDocuments.id });
     return row;
   },
 });
