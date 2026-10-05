@@ -20,7 +20,8 @@ export const registerRfqDocs = (registry: OpenAPIRegistry): void => {
       'Shares the project with one or more of the caller owner/admin. Every target must ' +
       'be an ACTIVE vendor of the caller AND platform-verified (KYC); otherwise the whole ' +
       'call is rejected (422). Idempotent — a vendor already on the RFQ is left as-is. ' +
-      'Returns the full recipient set.',
+      'Returns the full recipient set. Emails the sender, their org owner and each invited ' +
+      "vendor's owner; email is best-effort and never fails the call.",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),

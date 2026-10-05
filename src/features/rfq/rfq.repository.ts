@@ -8,17 +8,20 @@ import {
   csProjects,
   fabProjects,
   fabQuotes,
+  memberships,
   organizations,
   orgRelationships,
   projectLinks,
   projects,
   rfqRecipients,
+  users,
   vendorProfiles,
 } from '../../db/schema/index.js';
 import type { RfqRecipientRow } from '../../db/schema/rfq.js';
 import {
   DISTRIBUTOR_ORG_SLUGS,
   ELECBITS_ORG_SLUG,
+  type PortalType,
   type ProjectType,
   type RfqRecipientStatus,
 } from '../../shared/constants/constants.js';
@@ -579,6 +582,67 @@ export const createRfqRepository = (db: DbClient) => ({
         .where(scope),
     ]);
     return { rows: rows as RfqInboxRow[], total };
+  },
+
+  // --- Notification lookups (who an RFQ share emails, and what the mail names) ---
+
+  /** A project's display name, coalesced across the detail tables exactly as the inbox does. */
+  findProjectName: async (projectId: string): Promise<string | undefined> => {
+    const rows = await db.orm
+      .select({
+        name: sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`,
+      })
+      .from(projects)
+      .leftJoin(csProjects, eq(csProjects.id, projects.id))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+      .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+      .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return rows[0]?.name ?? undefined;
+  },
+
+  findOrgName: async (orgId: string): Promise<string | undefined> => {
+    const rows = await db.orm
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return rows[0]?.name;
+  },
+
+  /** The person behind a membership, if their account is still active. */
+  findMemberContact: async (
+    membershipId: string,
+  ): Promise<{ email: string; fullName: string | null } | undefined> => {
+    const rows = await db.orm
+      .select({ email: users.email, fullName: users.fullName })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.id, membershipId), eq(users.isActive, true)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** The owner of each org's `portal` face, with active accounts only. An org with no such
+   *  owner is simply absent. Empty `orgIds` short-circuits. */
+  findOwnerContacts: async (
+    orgIds: string[],
+    portal: PortalType,
+  ): Promise<{ orgId: string; email: string }[]> => {
+    if (orgIds.length === 0) return [];
+    return db.orm
+      .select({ orgId: memberships.orgId, email: users.email })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          inArray(memberships.orgId, orgIds),
+          eq(memberships.portalType, portal),
+          eq(memberships.role, 'owner'),
+          eq(users.isActive, true),
+        ),
+      );
   },
 });
 
