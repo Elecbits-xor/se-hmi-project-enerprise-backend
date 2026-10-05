@@ -28,7 +28,7 @@ import type {
   SetFabAcceptedQuoteInput,
   SetFabForwardedOfferInput,
 } from './fab.quotes.schema.js';
-import type { ProviderAdjustment } from '../../db/schema/index.js';
+import type { FabCostLine, ProviderAdjustment } from '../../db/schema/index.js';
 import type { PackagingRepository } from '../packaging/packaging.repository.js';
 import type { UomRepository } from '../uom/uom.repository.js';
 import type { FabQuoteProvider } from './providers/index.js';
@@ -304,6 +304,33 @@ export const createFabQuoteService = (deps: {
     }
   };
 
+  /**
+   * Strip the upstream supplier's name out of a mirrored quote's line labels.
+   *
+   * A provider builds its lines as `Bare boards — jlcpcb` (see `quoteProjectByApi`), and
+   * `toCustomerFabForwardedQuote` publishes `label` to the customer verbatim. On elecbits'
+   * own copy that is right — it is reading its vendor's quote. On the mirror it is the same
+   * disclosure the dropped `note` and the neutralised `source` already guard against.
+   *
+   * Only the known upstream token is removed, as a trailing `— <source>` or a standalone
+   * word, so a label that never named the supplier is returned untouched rather than
+   * mangled by a general-purpose scrub.
+   */
+  const deIdentifyCostBreakdown = (
+    lines: FabCostLine[],
+    source: string,
+  ): FabCostLine[] => {
+    const token = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const trailing = new RegExp(`\\s*[—–-]\\s*${token}\\s*$`, 'i');
+    const standalone = new RegExp(`\\b${token}\\b`, 'gi');
+    return lines.map((line) => {
+      const cleaned = line.label.replace(trailing, '').replace(standalone, '').trim();
+      // Never hand back an empty label: if the supplier's name was the whole thing, keep a
+      // generic one rather than rendering a blank row to the customer.
+      return { ...line, label: cleaned === '' ? 'Bare boards' : cleaned };
+    });
+  };
+
   // --- Mirrors (a sourcing copy's forwarded quotes, on the customer's original) ---
 
   /**
@@ -350,11 +377,18 @@ export const createFabQuoteService = (deps: {
         // The copy's owner is the seller on the original — elecbits, by construction of the copy.
         quotedByOrgId: link.copyOrgId,
         quotedByMembershipId: null, // nobody authored it; it was carried over
-        source: isApiPrice ? offer.source : 'offline_vendor',
+        /*
+         * Always 'offline_vendor', never the upstream provider: `source` is published to the
+         * customer by `toCustomerFabForwardedQuote`, and a mirror that said 'jlcpcb' would tell
+         * them who elecbits actually bought from — the one thing the copy exists to prevent.
+         * Nothing is lost, because `sourceQuoteOfferId` below still points at the real offer.
+         * `isApiPrice` is read off the UPSTREAM offer, so auto-forwarding is unaffected.
+         */
+        source: 'offline_vendor',
         sourceQuoteOfferId: offer.id,
         providerAdjustments: offer.providerAdjustments,
         currency: offer.currency,
-        costBreakdown: offer.costBreakdown,
+        costBreakdown: deIdentifyCostBreakdown(offer.costBreakdown, offer.source),
         subtotalAmount: offer.subtotalAmount,
         taxRateBps: offer.taxRateBps,
         taxAmount: offer.taxAmount,

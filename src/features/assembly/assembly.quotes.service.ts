@@ -386,7 +386,14 @@ export const createAssemblyQuotesService = (deps: {
         // The copy's owner is the seller on the original — elecbits, by construction of the copy.
         quotedByOrgId: link.copyOrgId,
         quotedByMembershipId: null, // nobody authored it; it was carried over
-        source: isApiPrice ? offer.source : 'offline_vendor',
+        /*
+         * Always 'offline_vendor', never the upstream factory. The customer's mapper does not
+         * publish `source` today, so unlike fabrication nothing is leaking — but the row would
+         * say 'ghp' and the whole disclosure would then be one DTO line away. `isApiPrice` is
+         * read off the UPSTREAM offer, so auto-forwarding is unaffected, and
+         * `sourceQuoteOfferId` still records where the price came from.
+         */
+        source: 'offline_vendor',
         sourceQuoteOfferId: offer.id,
         currency: offer.currency,
         boardsCount: offer.boardsCount,
