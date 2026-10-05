@@ -14,6 +14,9 @@ import {
   INWARD_DISCREPANCY_CATEGORIES,
   INWARD_DISCREPANCY_STATUSES,
   INWARD_DOCUMENT_KINDS,
+  INWARD_PACKAGE_CONDITIONS,
+  INWARD_PHOTO_KINDS,
+  INWARD_VEHICLE_TYPES,
   INWARD_KINDS,
   INWARD_SOURCES,
   INWARD_STATUSES,
@@ -191,6 +194,13 @@ export const inwardKind = pgEnum('inward_kind', INWARD_KINDS);
 // this one decides whether a row may carry a document at all (see the CHECK on
 // `inward_documents`) and whether the gate is allowed to save.
 export const inwardDocumentKind = pgEnum('inward_document_kind', INWARD_DOCUMENT_KINDS);
+// What the delivery came in, and the state of its packages, as the gate saw them.
+export const inwardVehicleType = pgEnum('inward_vehicle_type', INWARD_VEHICLE_TYPES);
+export const inwardPackageCondition = pgEnum(
+  'inward_package_condition',
+  INWARD_PACKAGE_CONDITIONS,
+);
+export const inwardPhotoKind = pgEnum('inward_photo_kind', INWARD_PHOTO_KINDS);
 export const inwardDiscrepancyCategory = pgEnum(
   'inward_discrepancy_category',
   INWARD_DISCREPANCY_CATEGORIES,

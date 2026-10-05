@@ -2,6 +2,9 @@ import {
   INWARD_DISCREPANCY_CATEGORIES,
   INWARD_DISCREPANCY_STATUSES,
   INWARD_DOCUMENT_KINDS,
+  INWARD_PACKAGE_CONDITIONS,
+  INWARD_PHOTO_KINDS,
+  INWARD_VEHICLE_TYPES,
   INWARD_KINDS,
   INWARD_SOURCES,
   INWARD_STATUSES,
@@ -249,6 +252,33 @@ export const gateEntrySchema = z
     documentMatched: z.boolean().default(true),
     documentMismatchReason: z.string().trim().max(2000).optional(),
     remarks: z.string().trim().max(2000).optional(),
+
+    // --- Who and what brought it. All optional: a courier drop has no driver. ---
+    vehicleType: z.enum(INWARD_VEHICLE_TYPES).optional(),
+    driverName: z.string().trim().min(1).max(120).optional(),
+    // Digits with the separators people actually type (+91 98450-12345); length bounds keep a
+    // stray note out of the field.
+    driverPhone: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9][0-9 -]{5,18}[0-9]$/, 'Enter a phone number')
+      .optional(),
+    // Anything but `good` also raises a `damage` discrepancy (once, not on every re-save).
+    packageCondition: z.enum(INWARD_PACKAGE_CONDITIONS).optional(),
+    /*
+     * The gate's photos, as files already uploaded through `inward-photo`. When present this is
+     * the FULL set, like the papers: a photo missing from a re-save is one the gate removed.
+     * Absent leaves the stored photos untouched.
+     */
+    photos: z
+      .array(
+        z.object({
+          documentId: z.string().uuid(),
+          kind: z.enum(INWARD_PHOTO_KINDS),
+        }),
+      )
+      .max(20)
+      .optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
@@ -517,6 +547,18 @@ export const inwardDocumentSchema = z
   })
   .openapi('InwardDocument');
 
+export const inwardPhotoSchema = z
+  .object({
+    id: z.string().uuid(),
+    kind: z.enum(INWARD_PHOTO_KINDS),
+    documentId: z.string().uuid(),
+    filename: z.string().nullable(),
+    // The S3 URL the client opens. Null only for a file whose row has since gone.
+    location: z.string().nullable(),
+    createdAt: z.string().datetime(),
+  })
+  .openapi('InwardPhoto');
+
 export const inwardSchema = z
   .object({
     id: z.string().uuid(),
@@ -538,6 +580,10 @@ export const inwardSchema = z
     challanNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
     vehicleNumber: z.string().nullable(),
+    vehicleType: z.enum(INWARD_VEHICLE_TYPES).nullable(),
+    driverName: z.string().nullable(),
+    driverPhone: z.string().nullable(),
+    packageCondition: z.enum(INWARD_PACKAGE_CONDITIONS).nullable(),
     arrivedAt: z.string().datetime().nullable(),
     documentMatched: z.boolean().nullable().optional(),
     receivedCartonCount: z.number().int().nullable(),
@@ -563,6 +609,8 @@ export const inwardSchema = z
     // The gate paperwork: at most one row per kind, and absent kinds simply have no row — a
     // receipt that never reached the gate carries an empty array rather than three empty slots.
     documents: z.array(inwardDocumentSchema),
+    // The gate's photos, oldest first. Empty when none were taken, never absent.
+    photos: z.array(inwardPhotoSchema),
   })
   .openapi('Inward');
 

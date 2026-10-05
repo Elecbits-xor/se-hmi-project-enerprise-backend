@@ -19,8 +19,11 @@ import {
   inwardDiscrepancyStatus,
   inwardDocumentKind,
   inwardKind,
+  inwardPackageCondition,
+  inwardPhotoKind,
   inwardSource,
   inwardStatus,
+  inwardVehicleType,
   materialKind,
   unitOfMeasure,
 } from './enums.js';
@@ -256,6 +259,15 @@ export const inwards = pgTable(
     // dispatch path the row was created days earlier by the trigger.
     arrivedAt: timestamp('arrived_at', { withTimezone: true }),
     vehicleNumber: text('vehicle_number'), // vehicle / LR number
+    /*
+     * Who and what brought it, as the gate saw them. All nullable: a courier drop has no driver,
+     * and the gate must never be blocked on a field the delivery does not have.
+     */
+    vehicleType: inwardVehicleType('vehicle_type'),
+    driverName: text('driver_name'),
+    driverPhone: text('driver_phone'),
+    // Null until the gate looks; anything but `good` also raises a `damage` discrepancy.
+    packageCondition: inwardPackageCondition('package_condition'),
     poNumber: text('po_number'), // Customer PO reference (external or manual)
     challanNumber: text('challan_number'), // Vendor delivery challan / DC number
     challanDate: timestamp('challan_date', { withTimezone: true }), // Date of delivery challan
@@ -910,3 +922,54 @@ export const inwardDocuments = pgTable(
 );
 
 export type InwardDocumentRow = typeof inwardDocuments.$inferSelect;
+
+/**
+ * inward_photos — what the gate photographed: the driver, the vehicle, the packages.
+ *
+ * Its own table rather than more `inward_documents` kinds: that list is deliberately the three
+ * papers a delivery is CHECKED against, each verified once, and a photo is evidence of a
+ * different kind — there can be several, and none is "verified". Optional throughout; a photo
+ * is attached because something is worth showing, never to clear a required field.
+ */
+export const inwardPhotos = pgTable(
+  'inward_photos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    inwardId: uuid('inward_id')
+      .notNull()
+      .references(() => inwards.id, { onDelete: 'cascade' }),
+    kind: inwardPhotoKind('kind').notNull(),
+    // RESTRICT for the reason `inward_documents` gives: this row is evidence of how the delivery
+    // arrived, and deleting the file would leave the claim pointing at nothing.
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'restrict' }),
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Same two tenant guards as `inward_documents`: the row's org is the receipt's, and the file
+    // belongs to that org, so nobody can hang another company's photo on their receipt.
+    foreignKey({
+      columns: [t.inwardId, t.orgId],
+      foreignColumns: [inwards.id, inwards.orgId],
+      name: 'inward_photos_inward_org_fk',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.documentId, t.orgId],
+      foreignColumns: [documents.id, documents.orgId],
+      name: 'inward_photos_document_org_fk',
+    }).onDelete('restrict'),
+    // A file is one photo of a receipt, not two.
+    unique('uq_inward_photos_inward_document').on(t.inwardId, t.documentId),
+    index('idx_inward_photos_inward').on(t.inwardId),
+  ],
+);
+
+export type InwardPhotoRow = typeof inwardPhotos.$inferSelect;

@@ -4,6 +4,7 @@ import type {
   inwardDocumentSchema,
   inwardLineSchema,
   inwardListSchema,
+  inwardPhotoSchema,
   inwardSchema,
   inwardSummarySchema,
 } from './inward.schema.js';
@@ -16,5 +17,6 @@ export type Inward = z.infer<typeof inwardSchema>;
 export type InwardLine = z.infer<typeof inwardLineSchema>;
 export type InwardDiscrepancy = z.infer<typeof inwardDiscrepancySchema>;
 export type InwardDocument = z.infer<typeof inwardDocumentSchema>;
+export type InwardPhoto = z.infer<typeof inwardPhotoSchema>;
 export type InwardSummary = z.infer<typeof inwardSummarySchema>;
 export type InwardList = z.infer<typeof inwardListSchema>;

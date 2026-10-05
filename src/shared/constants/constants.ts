@@ -993,6 +993,34 @@ export const INWARD_DOCUMENT_KINDS = [
 export type InwardDocumentKind = (typeof INWARD_DOCUMENT_KINDS)[number];
 
 /**
+ * What the delivery came in, as the gate records it. Decides which other fields make sense: a
+ * courier or a hand delivery has no driver to note.
+ */
+export const INWARD_VEHICLE_TYPES = [
+  'truck',
+  'mini_truck',
+  'tempo',
+  'van',
+  'two_wheeler',
+  'courier',
+  'hand_delivery',
+  'other',
+] as const;
+export type InwardVehicleType = (typeof INWARD_VEHICLE_TYPES)[number];
+
+/**
+ * The state of the packages as they come off the vehicle. Anything but `good` is recorded at the
+ * gate, before the goods are ours, because damage found later is far harder to put on the vendor
+ * or the transporter — so it also raises a `damage` discrepancy.
+ */
+export const INWARD_PACKAGE_CONDITIONS = ['good', 'damaged', 'wet', 'opened'] as const;
+export type InwardPackageCondition = (typeof INWARD_PACKAGE_CONDITIONS)[number];
+
+/** What a gate photo shows. */
+export const INWARD_PHOTO_KINDS = ['driver', 'vehicle', 'package'] as const;
+export type InwardPhotoKind = (typeof INWARD_PHOTO_KINDS)[number];
+
+/**
  * The one document the gate may not wave through. An invoice is what the receipt is later
  * reconciled and paid against, and chasing it after the truck has gone is the case this
  * refuses to allow — see `gateEntrySchema`, which requires it on the way in.

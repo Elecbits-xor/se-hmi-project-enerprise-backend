@@ -3,13 +3,18 @@ import type {
   InwardLineRow,
   InwardRow,
 } from '../../db/schema/index.js';
-import type { InwardDocumentJoinedRow, InwardSummaryRow } from './inward.repository.js';
+import type {
+  InwardDocumentJoinedRow,
+  InwardPhotoJoinedRow,
+  InwardSummaryRow,
+} from './inward.repository.js';
 import type {
   Inward,
   InwardDiscrepancy,
   InwardDocument,
   InwardLine,
   InwardList,
+  InwardPhoto,
   InwardSummary,
 } from './inward.types.js';
 
@@ -85,11 +90,21 @@ export const toInwardDocument = (row: InwardDocumentJoinedRow): InwardDocument =
   updatedAt: row.updatedAt.toISOString(),
 });
 
+export const toInwardPhoto = (row: InwardPhotoJoinedRow): InwardPhoto => ({
+  id: row.id,
+  kind: row.kind,
+  documentId: row.documentId,
+  filename: row.filename,
+  location: row.location,
+  createdAt: row.createdAt.toISOString(),
+});
+
 export const toInward = (
   row: InwardRow,
   lines: (InwardLineRow & { materialCode?: string | null })[],
   discrepancies: InwardDiscrepancyRow[] = [],
   documents: InwardDocumentJoinedRow[] = [],
+  photos: InwardPhotoJoinedRow[] = [],
 ): Inward => ({
   id: row.id,
   orgId: row.orgId,
@@ -104,6 +119,10 @@ export const toInward = (
   challanNumber: row.challanNumber,
   challanDate: row.challanDate?.toISOString() ?? null,
   vehicleNumber: row.vehicleNumber,
+  vehicleType: row.vehicleType,
+  driverName: row.driverName,
+  driverPhone: row.driverPhone,
+  packageCondition: row.packageCondition,
   arrivedAt: row.arrivedAt?.toISOString() ?? null,
   documentMatched: row.documentMatched ?? true,
   receivedCartonCount: row.receivedCartonCount,
@@ -121,6 +140,7 @@ export const toInward = (
   lines: lines.map(toInwardLine),
   discrepancies: discrepancies.map(toInwardDiscrepancy),
   documents: documents.map(toInwardDocument),
+  photos: photos.map(toInwardPhoto),
 });
 
 /**

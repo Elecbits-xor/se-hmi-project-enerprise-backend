@@ -6,7 +6,11 @@ import {
   toInwardList,
 } from './inward.dto.js';
 import { inwardConflictOf } from './inward.repository.js';
-import type { GateDocumentWrite, InwardRepository } from './inward.repository.js';
+import type {
+  GateDocumentWrite,
+  InwardPhotoJoinedRow,
+  InwardRepository,
+} from './inward.repository.js';
 import type {
   AddInwardLineInput,
   CreateInwardDiscrepancyInput,
@@ -17,7 +21,11 @@ import type {
   UpdateInwardDiscrepancyInput,
   UpdateInwardLineInput,
 } from './inward.schema.js';
-import { UNITS_OF_MEASURE } from '../../shared/constants/constants.js';
+import { presignGetUrl } from '../../shared/s3.js';
+import {
+  UNITS_OF_MEASURE,
+  type InwardPackageCondition,
+} from '../../shared/constants/constants.js';
 import type {
   Inward,
   InwardDiscrepancy,
@@ -37,6 +45,23 @@ const boundary = (value: string, end: 'from' | 'to'): Date => {
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
   if (!dateOnly) return new Date(value);
   return new Date(`${value}${end === 'from' ? 'T00:00:00.000Z' : 'T23:59:59.999Z'}`);
+};
+
+/** How a bad package condition reads in the discrepancy note the gate raises. */
+/* The bucket is private, so a photo's stored URL cannot be shown as-is: each is signed into a
+ * short-lived link per request. */
+const signPhotos = (rows: InwardPhotoJoinedRow[]): Promise<InwardPhotoJoinedRow[]> =>
+  Promise.all(
+    rows.map(async (row) => ({
+      ...row,
+      location: row.fileKey ? await presignGetUrl(row.fileKey) : null,
+    })),
+  );
+
+const PACKAGE_CONDITION_WORDS: Record<Exclude<InwardPackageCondition, 'good'>, string> = {
+  damaged: 'damaged',
+  wet: 'wet',
+  opened: 'opened or tampered with',
 };
 
 /**
@@ -219,10 +244,11 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
   const get = async (orgId: string, id: string): Promise<Inward> => {
     let row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Inward not found', { code: 'INWARD_NOT_FOUND' });
-    const [lines, discrepancies, papers] = await Promise.all([
+    const [lines, discrepancies, papers, photos] = await Promise.all([
       repo.findLines(orgId, id),
       repo.findDiscrepancies(orgId, id),
       repo.findDocuments(orgId, id),
+      repo.findPhotos(orgId, id).then(signPhotos),
     ]);
 
     // If receipt was flagged as document mismatched, but has no open doc_mismatch discrepancies,
@@ -237,7 +263,7 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       }
     }
 
-    return toInward(row, lines, discrepancies, papers);
+    return toInward(row, lines, discrepancies, papers, photos);
   };
 
   /**
@@ -396,6 +422,9 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       papers.push({ kind: 'purchase_order', documentId: null, verified: true });
     }
 
+    // Read before the write, so a re-save that keeps "damaged" does not raise a second note.
+    const before = await repo.findById(orgId, id);
+
     const updated = await repo.gateEntry(
       orgId,
       id,
@@ -416,9 +445,18 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
           : { receivedCartonCount: data.receivedCartonCount }),
         documentMatched: data.documentMatched ?? true,
         ...(data.remarks === undefined ? {} : { remarks: data.remarks }),
+        // Same rule as the plate: only what the gate actually sent, so a re-save from a form
+        // that never showed a field does not wipe it.
+        ...(data.vehicleType === undefined ? {} : { vehicleType: data.vehicleType }),
+        ...(data.driverName === undefined ? {} : { driverName: data.driverName }),
+        ...(data.driverPhone === undefined ? {} : { driverPhone: data.driverPhone }),
+        ...(data.packageCondition === undefined
+          ? {}
+          : { packageCondition: data.packageCondition }),
       },
       papers,
       membershipId,
+      data.photos,
     );
 
     if (updated) {
@@ -431,12 +469,28 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
         });
       }
 
-      const [lines, discrepancies, storedPapers] = await Promise.all([
+      /*
+       * Damage seen at the gate is recorded as a discrepancy there and then, before the goods
+       * are ours: found later in the store it is far harder to put on the vendor or transporter.
+       * Only when the condition CHANGES to a bad one, so re-saving the same form adds nothing.
+       */
+      const condition = data.packageCondition;
+      if (condition && condition !== 'good' && before?.packageCondition !== condition) {
+        await repo.createDiscrepancy(orgId, id, {
+          category: 'damage',
+          affectedQty: null,
+          remarks: `Packages arrived ${PACKAGE_CONDITION_WORDS[condition]} at the gate.`,
+          createdByMembershipId: membershipId ?? null,
+        });
+      }
+
+      const [lines, discrepancies, storedPapers, photos] = await Promise.all([
         repo.findLines(orgId, id),
         repo.findDiscrepancies(orgId, id),
         repo.findDocuments(orgId, id),
+        repo.findPhotos(orgId, id).then(signPhotos),
       ]);
-      return toInward(updated, lines, discrepancies, storedPapers);
+      return toInward(updated, lines, discrepancies, storedPapers, photos);
     }
     throw await transitionError(orgId, id, 'expected or in_progress');
   };
