@@ -189,16 +189,20 @@ const registerLookupPaths = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/auth/email-lookup',
     tags: ['Auth (portal-neutral)'],
-    summary: 'List the portals an email can sign in through',
+    summary: 'List the portals and organizations an email can sign in through',
     description:
       'Answers the pre-login "which front door?" question, so it takes no token ' +
-      'and sits above the portal trees. At most one entry per portal however many ' +
-      'organizations the email belongs to — the org and role behind each portal ' +
-      'come from `/me` after sign-in. An unknown email returns an empty list, not ' +
-      'a 404.',
+      'and sits above the portal trees. `portalTypes` has at most one entry per ' +
+      'portal however many organizations the email belongs to. `organizations` ' +
+      'lists every org the email owns or was added to, each with the portals it ' +
+      'holds there and its role on each (`owner` for the owned face). An unknown ' +
+      'email returns empty lists, not a 404.',
     request: { body: jsonBody(emailLookupSchema) },
     responses: {
-      200: jsonResponse('Portals held by this email', emailLookupResultSchema),
+      200: jsonResponse(
+        'Portals and organizations held by this email',
+        emailLookupResultSchema,
+      ),
       400: errorResponse('Validation error'),
       default: errorResponse('Unexpected error'),
     },

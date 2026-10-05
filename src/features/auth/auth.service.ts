@@ -14,6 +14,7 @@ import {
 import type { AuthenticationResultType } from '@aws-sdk/client-cognito-identity-provider';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { slugify } from '../../shared/helpers/helpers.js';
+import { toEmailLookupResult } from './auth.dto.js';
 import type { AuthRepository } from './auth.repository.js';
 import type {
   AuthTokens,
@@ -180,13 +181,15 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
    * are the same answer as far as a sign-in page is concerned. It still reveals
    * that *something* exists for an email that has memberships — unavoidable for a
    * pre-login portal chooser — so this route wants a rate limit in front of it.
+   * Listing the orgs too widens that: an unauthenticated caller now learns which
+   * companies an email belongs to and its role in each, not only which doors exist.
    *
-   * At most three entries (one per portal) however many orgs the email belongs to;
-   * resolving org and role within a portal is `/me`'s job once a token exists.
+   * `portalTypes` stays at most three entries (one per portal); `organizations`
+   * lists every org the email is owner of or was added to, with its portals there.
    */
   const lookupEmail = async (input: EmailLookupInput): Promise<EmailLookupResult> => {
-    const portalTypes = await repo.findPortalTypesByEmail(input.email);
-    return { email: input.email, portalTypes };
+    const rows = await repo.findMembershipsByEmail(input.email);
+    return toEmailLookupResult(input.email, rows);
   };
 
   /**

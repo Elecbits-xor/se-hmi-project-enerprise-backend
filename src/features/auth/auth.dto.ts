@@ -1,0 +1,35 @@
+import { PORTAL_TYPES } from '../../shared/constants/constants.js';
+import type { EmailMembershipRow } from './auth.repository.js';
+import type { EmailLookupOrg, EmailLookupResult } from './auth.types.js';
+
+/**
+ * Row -> response DTO mappers for auth. Pure, no I/O.
+ */
+
+/**
+ * Groups an email's membership rows into one entry per org. Relies on the
+ * repository's ordering: orgs come out in the order they first appear and portals
+ * keep their enum order within each org. `portalTypes` is the distinct union across
+ * all orgs, re-sorted by the enum so it doesn't depend on which org came first.
+ */
+export const toEmailLookupResult = (
+  email: string,
+  rows: EmailMembershipRow[],
+): EmailLookupResult => {
+  const orgsById = new Map<string, EmailLookupOrg>();
+  for (const row of rows) {
+    let org = orgsById.get(row.orgId);
+    if (!org) {
+      org = { orgId: row.orgId, name: row.orgName, slug: row.orgSlug, portals: [] };
+      orgsById.set(row.orgId, org);
+    }
+    org.portals.push({ portalType: row.portalType, role: row.role });
+  }
+
+  const held = new Set(rows.map((row) => row.portalType));
+  return {
+    email,
+    portalTypes: PORTAL_TYPES.filter((portalType) => held.has(portalType)),
+    organizations: [...orgsById.values()],
+  };
+};
