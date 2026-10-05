@@ -162,10 +162,18 @@ export const createOrdersService = (deps: {
       repo.listShipmentEvents(shipmentId),
       repo.listLineFulfilment(orderId),
       repo.listInstallments(orderId),
-      // Read for BOTH sides from the same place: the vendor to check what it filed, the customer
-      // to open what arrived with the goods. The header read above has already proved the caller
-      // may see this consignment.
-      documentsService?.listForShipment(shipmentId) ?? [],
+      /*
+       * SELLER ONLY, for now.
+       *
+       * The paperwork is readable by both parties by design — it is what arrived with the goods
+       * — but it is not shown to the customer yet. Withheld HERE rather than hidden in the
+       * client: a list the response still carries is a list anyone can read.
+       *
+       * Opening it to the buyer is deleting this condition.
+       */
+      scope.side === 'seller'
+        ? (documentsService?.listForShipment(shipmentId) ?? [])
+        : [],
     ]);
 
     const dispatchedValue = lines.reduce(

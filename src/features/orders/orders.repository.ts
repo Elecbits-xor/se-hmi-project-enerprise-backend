@@ -180,6 +180,12 @@ export type ShipmentLastEvent = {
  * release rule + amount paid behind the `orderPayment` block.
  */
 export type ShipmentDetailRow = {
+  // The seller's letterhead identity, read from its default billing profile, and where the
+  // supply is taxed. Both for the delivery challan (docs/40); null where nothing is on file.
+  sellerLegalName: string | null;
+  sellerTaxId: string | null;
+  sellerTaxIdType: string | null;
+  placeOfSupply: string | null;
   id: string;
   shipmentNumber: string;
   orderId: string;
@@ -706,6 +712,24 @@ export const createOrdersRepository = (db: DbClient) => ({
         buyerOrgName: buyerOrg.name,
         sellerOrgId: shipments.sellerOrgId,
         sellerOrgName: sellerOrg.name,
+        /*
+         * The SELLER's tax identity, for the delivery challan's letterhead (docs/40).
+         *
+         * A subquery rather than a join: an org may keep several billing profiles and only the
+         * default one is the issuer, so joining would multiply the consignment row by however
+         * many it has. Generic `tax_id` + `tax_id_type`, never `gstin` — the same columns serve a
+         * VAT number or an EIN with no schema change.
+         */
+        sellerLegalName: sql<string | null>`(SELECT bp.legal_name FROM billing_profiles bp
+             WHERE bp.org_id = ${shipments.sellerOrgId} ORDER BY bp.is_default DESC LIMIT 1)`,
+        sellerTaxId: sql<string | null>`(SELECT bp.tax_id FROM billing_profiles bp
+             WHERE bp.org_id = ${shipments.sellerOrgId} ORDER BY bp.is_default DESC LIMIT 1)`,
+        sellerTaxIdType: sql<
+          string | null
+        >`(SELECT bp.tax_id_type FROM billing_profiles bp
+             WHERE bp.org_id = ${shipments.sellerOrgId} ORDER BY bp.is_default DESC LIMIT 1)`,
+        // Frozen on the order at checkout, and the state a challan prints as "Place Of Supply".
+        placeOfSupply: orders.placeOfSupply,
         currency: orders.currency,
         releaseRule: orders.releaseRule,
         amountPaid: orders.amountPaid,

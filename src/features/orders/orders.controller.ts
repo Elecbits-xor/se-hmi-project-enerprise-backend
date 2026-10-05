@@ -237,11 +237,16 @@ export const ordersController = {
 
   /** Void a numbered challan. The number is never reused. */
   cancelChallan: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = sellerOrgOf(req);
+    const { orgId, membershipId } = sellerOrgOf(req);
     const shipmentId = shipmentIdOf(req);
     const data: CancelChallanInput = req.body;
 
-    const challan = await documentsService(req).cancelChallan(orgId, shipmentId, data);
+    const challan = await documentsService(req).cancelChallan(
+      orgId,
+      shipmentId,
+      data,
+      membershipId,
+    );
     res.json({ challan: toChallanDto(challan) });
   },
 

@@ -236,6 +236,7 @@ export const createShipmentDocumentService = (deps: {
     orgId: string,
     shipmentId: string,
     input: CancelChallanInput,
+    membershipId: string | null,
   ) => {
     await requireSellerShipment(orgId, shipmentId);
 
@@ -250,6 +251,7 @@ export const createShipmentDocumentService = (deps: {
       orgId,
       challanId: live.id,
       reason: input.reason,
+      membershipId,
     });
     if (!cancelled) {
       // Lost the race with another cancel. Already void is the state the caller wanted.

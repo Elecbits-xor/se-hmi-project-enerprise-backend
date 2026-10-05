@@ -517,6 +517,18 @@ export const shipmentDetailSchema = shipmentSummarySchema
     lastTrackedAt: z.string().datetime().nullable(),
     items: z.array(shipmentItemSchema),
     events: z.array(shipmentEventSchema), // newest first
+    /*
+     * The seller's letterhead identity and where the supply is taxed — what a delivery challan
+     * prints that the consignment itself does not know (docs/40).
+     *
+     * Generic `taxId` + `taxIdType` ('gstin' | 'vat' | 'ein'), never a `gstin` field: the same
+     * two columns serve every jurisdiction with no schema change. Null where the org has filled
+     * in no billing profile, and the challan then prints the line blank rather than guessing.
+     */
+    sellerLegalName: z.string().nullable(),
+    sellerTaxId: z.string().nullable(),
+    sellerTaxIdType: z.string().nullable(),
+    placeOfSupply: z.string().nullable(),
     // The consignment's paperwork (docs/40). Both sides read the same list: a vendor to check
     // what it attached, a customer to open what arrived with the goods.
     documents: z.array(shipmentDocumentSchema),

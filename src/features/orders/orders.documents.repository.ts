@@ -4,6 +4,7 @@ import {
   deliveryChallans,
   documents,
   shipmentDocuments,
+  shipmentEvents,
   shipments,
 } from '../../db/schema/index.js';
 import {
@@ -41,6 +42,17 @@ export type ShipmentDocumentRowWithFile = {
  * largest file in the feature and is about allocation and the lifecycle — a different question
  * from "what paper travels with this".
  */
+/**
+ * The DATABASE's clock, so a timeline entry cannot be stamped before the row it describes.
+ *
+ * The same reasoning as the consignment repository's own copy: an application clock that is
+ * seconds ahead of Postgres puts an event in the future of its own transaction.
+ */
+const dbNow = async (tx: DbClient): Promise<Date> => {
+  const [row] = await tx.query<{ now: Date }>('select now() as now');
+  return row.now;
+};
+
 export const createShipmentDocumentRepository = (db: DbClient) => ({
   /**
    * Every paper on one consignment, oldest first.
@@ -229,6 +241,22 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
         })
         .where(eq(shipments.id, input.shipmentId));
 
+      /*
+       * On the consignment's own timeline, in the same transaction as the number.
+       *
+       * `shipment_events` is this plane's audit trail — there is no general `audit_log` table —
+       * and allocating a legal document number is exactly what it exists to record. Written here
+       * rather than by the service so a rollback takes the entry with the number it describes.
+       */
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: input.shipmentId,
+        code: 'note',
+        source: 'vendor',
+        description: `Delivery challan ${challan!.challanNumber} issued`,
+        occurredAt: await dbNow(tx),
+        actorMembershipId: input.membershipId,
+      });
+
       return challan!;
     }),
 
@@ -261,21 +289,41 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
     }),
 
   /** Void a numbered challan. The row stays, so the series can be read end to end. */
-  cancelChallan: async (input: { orgId: string; challanId: string; reason: string }) => {
-    const now = new Date();
-    const [row] = await db.orm
-      .update(deliveryChallans)
-      .set({ cancelledAt: now, cancelReason: input.reason, updatedAt: now })
-      .where(
-        and(
-          eq(deliveryChallans.id, input.challanId),
-          eq(deliveryChallans.orgId, input.orgId),
-          isNull(deliveryChallans.cancelledAt),
-        ),
-      )
-      .returning();
-    return row;
-  },
+  cancelChallan: async (input: {
+    orgId: string;
+    challanId: string;
+    reason: string;
+    membershipId?: string | null;
+  }) =>
+    db.transaction(async (tx) => {
+      const now = new Date();
+      // `cancelled_at IS NULL` is part of the WHERE, not checked first: that makes the void
+      // atomic, so two cancels racing produce one winner and the loser updates nothing.
+      const [row] = await tx.orm
+        .update(deliveryChallans)
+        .set({ cancelledAt: now, cancelReason: input.reason, updatedAt: now })
+        .where(
+          and(
+            eq(deliveryChallans.id, input.challanId),
+            eq(deliveryChallans.orgId, input.orgId),
+            isNull(deliveryChallans.cancelledAt),
+          ),
+        )
+        .returning();
+      if (!row) return undefined;
+
+      // Voiding a numbered document is the entry an auditor looks for when the series skips.
+      await tx.orm.insert(shipmentEvents).values({
+        shipmentId: row.shipmentId,
+        code: 'note',
+        source: 'vendor',
+        description: `Delivery challan ${row.challanNumber} cancelled: ${input.reason}`,
+        occurredAt: await dbNow(tx),
+        actorMembershipId: input.membershipId ?? null,
+      });
+
+      return row;
+    }),
 
   /** Attach a file someone else issued. Upsert, so re-filing a corrected scan replaces it. */
   attachDocument: async (input: {
