@@ -12,8 +12,10 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { assemblyQuoteSource } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import type { QuotePackagingSnapshot } from './packaging.js';
 import { assemblyProjects } from './projects.js';
@@ -154,6 +156,21 @@ export const assemblyQuoteOffers = pgTable(
       },
     ),
 
+    // Where the price came from. A 'vendor' row is typed by a person (membership set); a 'ghp'
+    // row is automated (membership null). Defaults to 'vendor' because every offer before this
+    // column was typed by a person.
+    source: assemblyQuoteSource('source').notNull().default('vendor'),
+    /*
+     * Set only on a MIRROR: elecbits' copy, on the customer's original project, of an offer a
+     * vendor forwarded on elecbits' sourcing copy. Same contract as fab: a mirror keeps an API
+     * source ('ghp') and reads 'offline_vendor' for a vendor's own price. Set null rather than
+     * cascade, so a mirror the customer accepted outlives its original.
+     */
+    sourceQuoteOfferId: uuid('source_quote_offer_id').references(
+      (): AnyPgColumn => assemblyQuoteOffers.id,
+      { onDelete: 'set null' },
+    ),
+
     currency: char('currency', { length: 3 }).notNull(),
     boardsCount: integer('boards_count').notNull(), // the board qty this quote is priced for
     // Frozen line detail, Zod-validated at the boundary. AUTHORITATIVE: the two amounts below
@@ -198,6 +215,13 @@ export const assemblyQuoteOffers = pgTable(
       t.assemblyQuoteId,
       t.quotedByMembershipId,
     ),
+    // One automated offer per (org, source) — the member unique above can't stop two, both carry
+    // a null membership. Mirrors are excluded: two offline vendors mirror as two rows on one sheet.
+    uniqueIndex('uq_assembly_quote_offer_api_source')
+      .on(t.assemblyQuoteId, t.quotedByOrgId, t.source)
+      .where(sql`${t.quotedByMembershipId} IS NULL AND ${t.sourceQuoteOfferId} IS NULL`),
+    // One mirror per original offer, so a re-forward can never add a second one.
+    uniqueIndex('uq_assembly_quote_offer_source_offer').on(t.sourceQuoteOfferId),
     index('idx_assembly_quote_offers_quote').on(t.assemblyQuoteId),
     index('idx_assembly_quote_offers_quoted_by_org').on(t.quotedByOrgId),
     // A real percentage, 0–100%. It cannot tell 18 bps from a mistyped 18%, so a client must

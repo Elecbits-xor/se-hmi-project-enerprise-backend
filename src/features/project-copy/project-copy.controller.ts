@@ -12,6 +12,7 @@ const service = (req: Request) =>
   createProjectCopyService({
     repo: createProjectCopyRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    log: req.log,
   });
 
 /**
@@ -39,6 +40,7 @@ export const projectCopyController = {
         originProjectId: projectId,
         copyProjectId: result.copyProjectId,
         linkId: result.linkId,
+        type: result.type,
       },
       'project copied for onward sourcing',
     );

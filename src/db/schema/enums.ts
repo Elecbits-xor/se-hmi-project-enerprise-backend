@@ -1,11 +1,13 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   ADDRESS_TYPES,
+  ASSEMBLY_QUOTE_SOURCES,
   BOX_BUILD_LINE_KINDS,
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
   CONTAINER_STATUSES,
   ENRICHMENT_STATUSES,
+  FAB_QUOTE_SOURCES,
   GRN_STATUSES,
   HSN_CODE_REASONS,
   INSTALLMENT_KINDS,
@@ -97,6 +99,11 @@ export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
+export const fabQuoteSource = pgEnum('fab_quote_source', FAB_QUOTE_SOURCES);
+export const assemblyQuoteSource = pgEnum(
+  'assembly_quote_source',
+  ASSEMBLY_QUOTE_SOURCES,
+);
 export const offerFlag = pgEnum('offer_flag', OFFER_FLAGS);
 export const hsnCodeReason = pgEnum('hsn_code_reason', HSN_CODE_REASONS);
 export const projectLinkStatus = pgEnum('project_link_status', PROJECT_LINK_STATUSES);

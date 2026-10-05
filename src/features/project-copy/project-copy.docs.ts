@@ -20,12 +20,15 @@ export const registerProjectCopyDocs = (registry: OpenAPIRegistry): void => {
       'the two cannot be confused. ' +
       "The copy is created as-is and edited afterwards, in the caller's " +
       'CUSTOMER portal, before its RFQ is sent. ' +
-      'The copied BOM lines carry NO offers and are never priced automatically — distributor ' +
-      'pricing belongs to the original project, where the platform vendor is the seller; here ' +
-      'it is the buyer, so prices come from the vendors it asks. ' +
-      'Files are duplicated rather than shared, so the caller can replace or delete one before ' +
-      "its vendors see it without touching the customer's original. " +
-      'Component sourcing only for now; other project types return 422.',
+      'The copy carries NO offers and this endpoint prices nothing — neither distributor ' +
+      'pricing on component-sourcing BOM lines nor the fabrication provider APIs (JLCPCB) run ' +
+      'for it. On the copy the platform vendor is the buyer, so prices come from the vendors it ' +
+      'asks. (The automatic copy fab create makes is the exception: its RFQ goes to JLCPCB and ' +
+      "JLCPCB's API price is stored as JLCPCB's own offer on the copy.) " +
+      'Files (BOM, Gerber, Pick & Place) are duplicated rather than shared, so the caller can ' +
+      "replace or delete one before its vendors see it without touching the customer's " +
+      'original. The creator recorded on the copy is the calling VENDOR membership. ' +
+      'Supports component sourcing, PCB fabrication and PCB assembly; box build returns 422.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),

@@ -27,9 +27,12 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
    * recipient of this project — otherwise the whole call is rejected, so a partial share never
    * happens. Returns the project's full recipient set. Emails the sender, their org's owner and
    * each invited vendor's owner (best-effort — see `notifyRfqSent`).
+   *
+   * `membershipId` is null for the automatic share elecbits makes when it sources a project,
+   * which no person sent — so there is no sender to notify on that path.
    */
   const sendRfq = async (
-    ctx: { orgId: string; membershipId: string },
+    ctx: { orgId: string; membershipId: string | null },
     projectId: string,
     input: SendRfqInput,
   ): Promise<RfqRecipientList> => {
@@ -89,7 +92,19 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
     );
 
     const rows = await repo.listRecipientsByProject(ctx.orgId, projectId);
-    await notifyRfqSent(ctx, projectId, ids, rows);
+    // Only a person's share is announced. `membershipId` is null for the automatic share
+    // elecbits makes when it sources fabrication or assembly, and there is nobody to tell:
+    // no human sent it, and the sourcing vendor is priced by API or rate card within the
+    // same request. Mailing on every project create would be noise, which is the same call
+    // `notifyRfqSent` already documents for the automatic shares that never reach here.
+    if (ctx.membershipId) {
+      await notifyRfqSent(
+        { orgId: ctx.orgId, membershipId: ctx.membershipId },
+        projectId,
+        ids,
+        rows,
+      );
+    }
     return { recipients: rows.map(toRfqRecipient) };
   };
 

@@ -26,6 +26,7 @@ const service = (req: Request) =>
     projectCopy: createProjectCopyService({
       repo: createProjectCopyRepository(req.db),
       rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      log: req.log,
     }),
   });
 

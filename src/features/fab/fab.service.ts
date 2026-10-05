@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toFabProject } from './fab.dto.js';
 import type { FabQuoteService } from './fab.quote.service.js';
 import type { FabRepository } from './fab.repository.js';
@@ -12,21 +13,23 @@ import type { CreateFabProjectInput } from './fab-schemas/index.js';
 export const createFabService = (deps: {
   repo: FabRepository;
   quotes: FabQuoteService;
+  sourcing: Pick<ProjectCopyService, 'autoSourceFabrication'>;
 }) => {
-  const { repo, quotes } = deps;
+  const { repo, quotes, sourcing } = deps;
 
   /**
-   * Create a fabrication project, link its Gerber archives, and quote it by API.
+   * Create a fabrication project, link its Gerber archives, and source it through elecbits.
    *
    * Two phases, and the boundary between them is the point:
    *
-   *   1. one transaction inserts the project and claims its files;
-   *   2. the API providers are called with NO transaction open — a slow or hung provider
-   *      would otherwise pin a connection and hold row locks for its duration.
+   *   1. one transaction inserts the project, claims its files, and shares its RFQ with
+   *      elecbits;
+   *   2. with NO transaction open, the project is copied into elecbits' customer portal, the
+   *      copy's RFQ sent to JLCPCB, and the API providers priced on the copy as JLCPCB — a slow
+   *      provider or S3 copy would otherwise pin a connection and hold row locks for its duration.
    *
-   * A provider failure therefore cannot roll back phase 1. The customer keeps a project
-   * they fully configured, and each provider lands as an offer or a recorded failed
-   * attempt — which is the whole reason the quote call sits outside the create transaction.
+   * Nothing in phase 2 can roll back phase 1. The customer keeps a project they fully
+   * configured, and each step of phase 2 is best-effort and records its own failure.
    */
   const createProject = async (
     input: CreateFabProjectInput,
@@ -56,10 +59,23 @@ export const createFabService = (deps: {
       ctx.membershipId,
     );
 
-    // Fetch API quotes now, so the customer sees provider prices instantly. Best-effort and
-    // self-contained (never throws): attributed to elecbits, surfaced through the quote
-    // endpoints, not bundled into this project response.
-    await quotes.quoteProjectByApi(input, { orgId: ctx.orgId, projectId: row.id });
+    // Elecbits' own copy, sent on to JLCPCB. Never throws; null when either step didn't happen.
+    const sourced = await sourcing.autoSourceFabrication({
+      projectId: row.id,
+      customerOrgId: ctx.orgId,
+    });
+
+    // The API price is JLCPCB's quote ON THE COPY, not elecbits' quote on the customer's
+    // project: it reaches elecbits' customer side as JLCPCB's forwarded offer, and the customer
+    // sees a price only once elecbits forwards one. Never throws, surfaced through the quote
+    // endpoints rather than this response.
+    if (sourced) {
+      await quotes.quoteProjectByApi(input, {
+        orgId: sourced.copyOrgId,
+        projectId: sourced.copyProjectId,
+        quotedByOrgId: sourced.vendorOrgId,
+      });
+    }
 
     // The linked files are exactly the (deduped) ids we just claimed — the create rolls
     // back unless every one was claimed, so there's no need to re-query.

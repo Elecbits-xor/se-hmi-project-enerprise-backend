@@ -193,6 +193,14 @@ export type OrgInviteRole = OrgFace;
 // Looked up by this slug; if absent, the auto-connection is skipped.
 export const ELECBITS_ORG_SLUG = 'elecbits';
 
+// The board house elecbits sources fabrication through: every new fab project is copied into
+// elecbits' customer portal and its RFQ sent here. Looked up by slug; if absent, that is skipped.
+export const JLCPCB_ORG_SLUG = 'jlcpcb';
+
+// Elecbits' assembly factory: every new assembly project is copied into elecbits' customer
+// portal and its RFQ sent here, the same way fab goes to JLCPCB. Skipped if not seeded.
+export const GHP_ORG_SLUG = 'ghp';
+
 /*
  * Suppliers whose quotes come from an API rather than a person.
  *
@@ -654,6 +662,26 @@ export type OfferFlag = (typeof OFFER_FLAGS)[number];
 // offer belongs to elecbits, so the two are independent.
 export const OFFER_SOURCES = ['digikey', 'mouser', 'vendor'] as const;
 export type OfferSource = (typeof OFFER_SOURCES)[number];
+
+// The fab API providers, each of which is also a value of FAB_QUOTE_SOURCES below.
+export const FAB_QUOTE_PROVIDERS = ['jlcpcb'] as const;
+export type FabQuoteProviderSource = (typeof FAB_QUOTE_PROVIDERS)[number];
+
+// Where a fab offer's price came from: an API provider (automated, no membership), 'vendor' for
+// a person's own quote, or 'offline_vendor' for elecbits' mirror, on the customer's project, of
+// a quote one of its own vendors gave on its sourcing copy.
+export const FAB_QUOTE_SOURCES = [
+  ...FAB_QUOTE_PROVIDERS,
+  'vendor',
+  'offline_vendor',
+] as const;
+export type FabQuoteSource = (typeof FAB_QUOTE_SOURCES)[number];
+
+// Where an assembly offer's price came from. 'vendor' is a person's own quote; 'ghp' is GHP's
+// instant quote (automated, no membership); 'offline_vendor' is elecbits' mirror, on the
+// customer's project, of a quote one of its own vendors gave on its sourcing copy.
+export const ASSEMBLY_QUOTE_SOURCES = ['vendor', 'ghp', 'offline_vendor'] as const;
+export type AssemblyQuoteSource = (typeof ASSEMBLY_QUOTE_SOURCES)[number];
 
 // How components.hsn_code was determined — the provenance of the stored tariff
 // code, so re-enrichment knows whether to trust it or re-classify. The code itself

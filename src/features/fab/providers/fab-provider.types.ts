@@ -1,4 +1,5 @@
 import type { ProviderAdjustment } from '../../../db/schema/index.js';
+import type { FabQuoteProviderSource } from '../../../shared/constants/constants.js';
 import type { FabQuoteFailureReason } from '../fab.constants.js';
 import type { CreateFabProjectInput } from '../fab-schemas/index.js';
 
@@ -34,7 +35,7 @@ export type { ProviderAdjustment };
 
 export interface FabQuoteProvider {
   /** The `source` stored on the offer / attempt row (e.g. 'jlcpcb'). */
-  readonly source: string;
+  readonly source: FabQuoteProviderSource;
   /** Whether this deployment can call the provider at all — lets the service skip it cleanly. */
   readonly isConfigured: () => boolean;
   /** Fetch a normalised quote for a project. Must not throw for a vendor-side failure. */

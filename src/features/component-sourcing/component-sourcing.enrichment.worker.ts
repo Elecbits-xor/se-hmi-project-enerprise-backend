@@ -33,6 +33,10 @@ const BATCH_SIZE = 20; // lines claimed + processed per tick
 const MAX_ATTEMPTS = 2; // attempts (bumped on claim) before a line is failed
 const STALE_FETCHING_MINUTES = 5; // reclaim lines stuck 'fetching' past this
 const SWEEP_INTERVAL_MS = 2 * 60_000; // how often the crash sweep runs
+// Give up on an origin line whose sourcing copy never appeared. Deliberately far longer than
+// the chain needs — a copy and its lines are written seconds after the original, so anything
+// still waiting this long is never coming.
+const ORPHANED_AWAITING_MINUTES = 30;
 
 /** Join the distinct reason codes on a line's offers into an error string. */
 const summarizeReasons = (offers: FreezeOffer[]): string => {
@@ -155,6 +159,16 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
     const reclaimed = await lines.sweepStale(STALE_FETCHING_MINUTES);
     if (reclaimed > 0) {
       logger.warn({ reclaimed }, 'reclaimed stale fetching lines');
+    }
+    // Lines waiting on a copy that was never made. Warn rather than info: every row here is a
+    // customer who was shown a progress bar for half an hour, and an auto-copy that failed
+    // silently upstream is the thing worth finding in the logs.
+    const orphaned = await lines.sweepOrphanedAwaitingQuote(ORPHANED_AWAITING_MINUTES);
+    if (orphaned > 0) {
+      logger.warn(
+        { orphaned },
+        'failed awaiting_quote lines whose sourcing copy never existed',
+      );
     }
   };
 

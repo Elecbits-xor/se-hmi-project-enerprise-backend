@@ -1,4 +1,4 @@
-import { CURRENCIES } from '../../shared/constants/constants.js';
+import { CURRENCIES, FAB_QUOTE_SOURCES } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
 import { z } from '../../shared/zod.js';
 
@@ -151,8 +151,9 @@ export const fabQuoteOfferSchema = z
     id: z.string().uuid(),
     fabQuoteId: z.string().uuid(),
     projectId: z.string().uuid(),
-    // 'vendor' for an org's own submitted price; a provider name (jlcpcb/…) for a fetched one.
-    source: z.string(),
+    // 'vendor' for an org's own submitted price; a provider name (jlcpcb/…) for a fetched one;
+    // 'offline_vendor' for elecbits' mirror of a price one of its own vendors quoted.
+    source: z.enum(FAB_QUOTE_SOURCES),
     quotedByOrgId: z.string().uuid(), // the vendor/platform org (elecbits for API sources)
     quotedByMembershipId: z.string().uuid().nullable(), // the person (null for API / removed)
     currency: z.string(),
@@ -263,7 +264,7 @@ export const customerFabForwardedQuoteSchema = z
     projectId: z.string().uuid(),
     // Which board house or vendor priced it. Not a secret — and the customer is entitled to
     // know a bare board came from an external fab rather than from Elecbits' own line.
-    source: z.string(),
+    source: z.enum(FAB_QUOTE_SOURCES),
     quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     currency: z.string(),
     costBreakdown: z.array(customerFabCostLineSchema),

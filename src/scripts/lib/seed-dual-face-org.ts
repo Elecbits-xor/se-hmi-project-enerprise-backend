@@ -15,7 +15,8 @@ import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
  *   4. a CUSTOMER-face `memberships` row (role owner), plus the elecbits default-vendor link
  *      every customer face gets at signup;
  *   5. a VENDOR-face `memberships` row (role owner), plus a `vendor_profiles` row marked verified
- *      so the vendor clears the KYC gate and can quote straight away.
+ *      so the vendor clears the KYC gate and can quote straight away, plus the reverse link that
+ *      makes this org one of elecbits' own vendors.
  *
  * Owners bypass permission checks, so no permission groups are granted. Idempotent: the Cognito
  * user and every row upsert, so re-running is safe. Raw `pg` for the DB half, matching
@@ -106,25 +107,31 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
     const customerMembershipId = await upsertOwnerMembership('customer');
     const vendorMembershipId = await upsertOwnerMembership('vendor');
 
-    // The same invariant connectDefaultVendor enforces in the app: every customer face has
-    // elecbits as a vendor. Skipped (not failed) when elecbits isn't seeded yet. DO NOTHING so a
-    // link the org has since removed stays removed.
+    // Linked to elecbits in BOTH directions. Skipped (not failed) when elecbits isn't seeded yet.
+    // DO NOTHING so a link someone has since removed stays removed.
     const elecbitsId = (
       await client.query<{ id: string }>('SELECT id FROM organizations WHERE slug = $1', [
         ELECBITS_ORG_SLUG,
       ])
     ).rows[0]?.id;
     if (elecbitsId) {
-      await client.query(
-        `INSERT INTO org_relationships (customer_org_id, vendor_org_id, status)
-           VALUES ($1, $2, 'active')
-         ON CONFLICT (customer_org_id, vendor_org_id) DO NOTHING`,
-        [orgId, elecbitsId],
-      );
+      const linkVendor = (customerOrgId: string, vendorOrgId: string) =>
+        client.query(
+          `INSERT INTO org_relationships (customer_org_id, vendor_org_id, status)
+             VALUES ($1, $2, 'active')
+           ON CONFLICT (customer_org_id, vendor_org_id) DO NOTHING`,
+          [customerOrgId, vendorOrgId],
+        );
+      // The invariant connectDefaultVendor enforces in the app: every customer face has
+      // elecbits as a vendor.
+      await linkVendor(orgId, elecbitsId);
+      // And this org as one of elecbits' OWN vendors, so elecbits' customer portal lists it and
+      // can send it an RFQ — the share gate needs this active link plus the verified profile below.
+      await linkVendor(elecbitsId, orgId);
     } else {
       logger.warn(
         { orgSlug },
-        'elecbits not seeded; customer face created without the default-vendor link',
+        'elecbits not seeded; org created without its elecbits links in either direction',
       );
     }
 
@@ -155,7 +162,7 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
         vendorMembershipId,
         elecbitsLinked: Boolean(elecbitsId),
       },
-      'Org seeded (customer + verified vendor face + admin login)',
+      'Org seeded (customer + verified vendor face + admin login + elecbits links)',
     );
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

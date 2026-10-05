@@ -8,6 +8,7 @@ import {
   fabQuotes,
   memberships,
   organizations,
+  projectLinks,
   users,
 } from '../../db/schema/index.js';
 import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
@@ -169,7 +170,8 @@ export const createFabQuoteRepository = (db: DbClient) => ({
           fabQuoteOffers.quotedByOrgId,
           fabQuoteOffers.source,
         ],
-        targetWhere: sql`${fabQuoteOffers.quotedByMembershipId} IS NULL`,
+        // Must restate the partial index's predicate, or Postgres can't infer it as the target.
+        targetWhere: sql`${fabQuoteOffers.quotedByMembershipId} IS NULL AND ${fabQuoteOffers.sourceQuoteOfferId} IS NULL`,
         set: {
           requestParams: values.requestParams,
           response: values.response,
@@ -183,6 +185,50 @@ export const createFabQuoteRepository = (db: DbClient) => ({
           updatedAt: new Date(),
         },
       })
+      .returning();
+    return row;
+  },
+
+  /** The customer project a sourcing copy was made from, or undefined when `copyProjectId` is
+   *  an ordinary project. Decides whether a forward on it has to be mirrored. */
+  findCopyOrigin: async (
+    copyProjectId: string,
+  ): Promise<
+    { originProjectId: string; originOrgId: string; copyOrgId: string } | undefined
+  > => {
+    const rows = await db.orm
+      .select({
+        originProjectId: projectLinks.originProjectId,
+        originOrgId: projectLinks.originOrgId,
+        copyOrgId: projectLinks.copyOrgId,
+      })
+      .from(projectLinks)
+      .where(eq(projectLinks.copyProjectId, copyProjectId))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** The mirror made of this offer, if one has been. */
+  findMirrorOffer: async (
+    sourceQuoteOfferId: string,
+  ): Promise<FabQuoteOfferRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(fabQuoteOffers)
+      .where(eq(fabQuoteOffers.sourceQuoteOfferId, sourceQuoteOfferId))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Write a mirror once. Undefined when this original already has one — the
+   *  `uq_fab_quote_offer_source_offer` conflict, e.g. two forwards racing. */
+  insertMirrorOffer: async (
+    values: typeof fabQuoteOffers.$inferInsert & { sourceQuoteOfferId: string },
+  ): Promise<FabQuoteOfferRow | undefined> => {
+    const [row] = await db.orm
+      .insert(fabQuoteOffers)
+      .values(values)
+      .onConflictDoNothing({ target: fabQuoteOffers.sourceQuoteOfferId })
       .returning();
     return row;
   },

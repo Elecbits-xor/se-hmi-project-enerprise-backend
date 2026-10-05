@@ -1,6 +1,8 @@
 import { logger } from '../../config/logger.js';
 import type { DbClient } from '../../db/client.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
+import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
+import { createAssemblyQuotesService } from '../assembly/assembly.quotes.service.js';
 import { createAssemblyRepository } from '../assembly/assembly.repository.js';
 import { createAssemblyService } from '../assembly/assembly.service.js';
 import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.production.repository.js';
@@ -47,6 +49,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       projectCopy: createProjectCopyService({
         repo: createProjectCopyRepository(db),
         rfq: createRfqService({ repo: createRfqRepository(db) }),
+        log: logger,
       }),
     });
     return async (orgId, id) => ({
@@ -55,8 +58,23 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     });
   },
   pcb_assembly: (db) => {
+    const rfq = createRfqService({ repo: createRfqRepository(db) });
     const service = createAssemblyService({
       repo: createAssemblyRepository(db),
+      // Create-only: sourcing and quotes are unused on this read path but required.
+      sourcing: createProjectCopyService({
+        repo: createProjectCopyRepository(db),
+        rfq,
+        log: logger,
+      }),
+      quotes: createAssemblyQuotesService({
+        repo: createAssemblyQuotesRepository(db),
+        log: logger,
+        rfq,
+        poPi: createPoPiRepository(db),
+        uoms: createUomRepository(db),
+        packagings: createPackagingRepository(db),
+      }),
     });
     return async (orgId, id) => ({
       type: 'pcb_assembly',
@@ -68,6 +86,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     // goes through the quote service — the response carries the project's current quote.
     // There is no request in this seam, so it gets the app logger; this path only reads,
     // and the vendor calls that actually log live on the create path.
+    const rfq = createRfqService({ repo: createRfqRepository(db) });
     const service = createFabService({
       repo: createFabRepository(db),
       quotes: createFabQuoteService({
@@ -75,11 +94,17 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
         log: logger,
         // This path only reads (getProject); the rfq gate + poPi lock are unused here but the
         // deps are required, so wire the real ones from the same db.
-        rfq: createRfqService({ repo: createRfqRepository(db) }),
+        rfq,
         poPi: createPoPiRepository(db),
         uoms: createUomRepository(db),
         packagings: createPackagingRepository(db),
         projects: createFabRepository(db),
+      }),
+      // Create-only, like the rfq gate above: unused on this read path but required.
+      sourcing: createProjectCopyService({
+        repo: createProjectCopyRepository(db),
+        rfq,
+        log: logger,
       }),
     });
     return async (orgId, id) => ({
