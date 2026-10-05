@@ -10,7 +10,6 @@ import {
 import type { OrderRepository } from '../payments/payment.order.repository.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
-import { BOXBUILD_SECTIONS } from './boxbuild-sections/index.js';
 import {
   compareRework,
   isSuppliedByCustomer,
@@ -61,6 +60,7 @@ import {
 import type { BoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
 import type { BoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
+import { sectionsInScope } from './boxbuild.scope.js';
 
 /** The agreement states in which a vendor has committed to build: it accepted the PO. Before
  *  that the customer has only asked; a rejected or cancelled agreement is no commitment at all. */
@@ -335,7 +335,9 @@ export const createBoxBuildProductionService = (deps: {
     const media = mediaRows.map((row, i) => toDashboardMedia(row, mediaUrls[i]));
     const serialOf = new Map(units.map((u) => [u.id, u.serialNumber]));
 
-    const stations = BOXBUILD_SECTIONS.map((key) => {
+    // A sourcing project has a station only for the stages it bought: the rest are not being
+    // built by anyone here, and showing them NOT_STARTED would read as work that is late.
+    const stations = sectionsInScope(project).map((key) => {
       const specs = sections.filter((s) => s.section === key);
       if (isBatchStage(key)) {
         return toBatchStation({

@@ -1,7 +1,9 @@
 import createError from 'http-errors';
-import { isBoxBuildRequirementsSubmitted } from '../../shared/constants/constants.js';
 import {
-  BOXBUILD_SECTIONS,
+  isBoxBuildRequirementsSubmitted,
+  type BoxBuildEngagementMode,
+} from '../../shared/constants/constants.js';
+import {
   gerberFilesFrom,
   handledByFrom,
   sectionSchemaFor,
@@ -21,6 +23,11 @@ import {
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { BoxBuildPhaseReader } from './boxbuild.production.service.js';
 import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
+import {
+  isSectionInScope,
+  isSourcingProject,
+  sectionsInScope,
+} from './boxbuild.scope.js';
 import type {
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
@@ -55,15 +62,16 @@ const addressKey = (address: SectionAddress): string =>
 /**
  * Every section this project owes before it can be submitted, in the form's own order.
  *
- * The arithmetic is `2 × boardsCount + firmwareBoardIndexes.length + 5`, and it is derived
- * here rather than written down anywhere: two of the three board sections are owed for
- * EVERY board, firmware only for the boards the customer opted in, and the remaining five
- * (component sourcing included) once each. Both inputs are server state, which is why the
- * count is computed here and not by the client.
+ * For a MANUFACTURING project the arithmetic is `2 × boardsCount + firmwareBoardIndexes.length
+ * + 5`, and it is derived here rather than written down anywhere: two of the three board
+ * sections are owed for EVERY board, firmware only for the boards the customer opted in, and the
+ * remaining five (component sourcing included) once each. A SOURCING project owes the same rows
+ * for the sections it opened and nothing for the rest. Every input is server state, which is why
+ * the count is computed here and not by the client.
  */
 const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
   const required: SectionAddress[] = [];
-  for (const section of BOXBUILD_SECTIONS) {
+  for (const section of sectionsInScope(project)) {
     if (sectionScope(section) === 'project') {
       required.push({ section, boardIndex: null });
       continue;
@@ -364,6 +372,16 @@ export const createBoxBuildService = (deps: {
 
     const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
 
+    // A sourcing project buys only the stages it opened; a row for any other would be owed by
+    // nobody yet still submitted, reviewed and gated on. Open the stage first.
+    if (!isSectionInScope(project, input.section)) {
+      throw createError(
+        409,
+        `"${input.section}" is not one of this sourcing project's stages. Add it at POST /projects/:projectId/sourcing-sections before saving it`,
+        { code: 'BOXBUILD_SECTION_NOT_SOURCED' },
+      );
+    }
+
     // Submitting freezes the ORIGINAL spec. Every vendor was handed the same one and quoted
     // against it, so it must not move under any of them; what a vendor asks for after that is
     // answered with a copy for that vendor alone, saved at the path named below.
@@ -597,6 +615,55 @@ export const createBoxBuildService = (deps: {
     };
   };
 
+  /**
+   * Sourcing or manufacturing — the question asked once after creation. Answerable until
+   * submission, since nothing is owed, priced or reviewed against the scope before then.
+   */
+  const setEngagementMode = async (
+    orgId: string,
+    projectId: string,
+    mode: BoxBuildEngagementMode,
+  ): Promise<BoxBuildProject> => {
+    const project = await loadProject(orgId, projectId);
+    await phases.assertNotInProduction(orgId, projectId);
+    assertOpen(project);
+
+    const updated = await repo.setEngagementMode(orgId, projectId, mode);
+    if (!updated) {
+      throw createError(409, 'Requirements have already been submitted for this project');
+    }
+    return toBoxBuildProject(updated, 'PROJECT_CREATED', false);
+  };
+
+  /**
+   * Open one more stage on a sourcing project ("Create stage"). Adding a stage already open is
+   * not an error — it answers with the project as it stands, so a double click is harmless.
+   * There is no removal: a stage the customer has started filling in is work, and nothing on
+   * the screen offers to throw it away.
+   */
+  const addSourcingSection = async (
+    orgId: string,
+    projectId: string,
+    section: BoxBuildSectionKey,
+  ): Promise<BoxBuildProject> => {
+    const project = await loadProject(orgId, projectId);
+    await phases.assertNotInProduction(orgId, projectId);
+    assertOpen(project);
+    if (!isSourcingProject(project)) {
+      throw createError(
+        409,
+        'Stages can only be added to a sourcing project. Set engagementMode to SOURCING first',
+        { code: 'BOXBUILD_NOT_SOURCING' },
+      );
+    }
+
+    const updated = await repo.addSourcingSection(orgId, projectId, section);
+    if (!updated) {
+      throw createError(409, 'Requirements have already been submitted for this project');
+    }
+    return toBoxBuildProject(updated, 'PROJECT_CREATED', false);
+  };
+
   const submitRequirements = async (
     orgId: string,
     projectId: string,
@@ -606,6 +673,15 @@ export const createBoxBuildService = (deps: {
     const project = await loadProject(orgId, projectId);
     await phases.assertNotInProduction(orgId, projectId);
     assertOpen(project);
+
+    // A sourcing project with no stage has nothing to send a vendor; the empty required list
+    // below would otherwise wave it through.
+    const isSourcing = isSourcingProject(project);
+    if (isSourcing && sectionsInScope(project).length === 0) {
+      throw createError(400, 'Add at least one stage before submitting', {
+        code: 'BOXBUILD_SOURCING_EMPTY',
+      });
+    }
 
     const rows = await repo.listSections(orgId, projectId);
     const present = new Set(
@@ -645,6 +721,7 @@ export const createBoxBuildService = (deps: {
       projectId,
       ndaRequired,
       membershipId,
+      isSourcing ? sectionsInScope(project) : undefined,
     );
     // Lost the race: another request submitted between the check above and the update, and
     // its `phase = 'PROJECT_CREATED'` predicate matched no rows for us.
@@ -664,6 +741,8 @@ export const createBoxBuildService = (deps: {
     saveVendorSpec,
     listFirmwareBoards,
     replaceFirmwareBoards,
+    setEngagementMode,
+    addSourcingSection,
     submitRequirements,
   };
 };
