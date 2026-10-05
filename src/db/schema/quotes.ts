@@ -87,6 +87,18 @@ export const bomLineItems = pgTable(
     // The line's 0-based position in the BOM file, so quotations render in BOM
     // order (batch-inserted rows share created_at, so it can't be the sort key).
     position: integer('position').notNull().default(0),
+    /**
+     * The line this one was copied from, when this project is a copy of another (note 38).
+     *
+     * A copy's lines are fresh rows with fresh ids, so without this there is no way to carry a
+     * price back to the line it was quoted for. Matching on MPN and position would hold only
+     * until the copy is edited — which is the entire purpose of the copy.
+     *
+     * NULL for any line that is not a copy, which is almost all of them.
+     */
+    originLineId: uuid('origin_line_id').references((): AnyPgColumn => bomLineItems.id, {
+      onDelete: 'set null',
+    }),
     rawMpn: text('raw_mpn').notNull(), // MPN as typed on the BOM — kept regardless of match
     manufacturerHint: text('manufacturer_hint'), // optional maker from the BOM, disambiguates same-MPN parts
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
@@ -235,6 +247,23 @@ export const bomQuoteOffers = pgTable(
     // vendor_quote id). Nullable — that row may be gone/refreshed later; the frozen
     // values below are the source of truth regardless.
     sourceRefId: uuid('source_ref_id'),
+    /**
+     * The offer this one was mirrored FROM, on the copy of this project (note 40).
+     *
+     * Distinct from `source_ref_id` above, which points at `supplier_offers` — the API cache
+     * snapshot. The two are never both set: one says "this is the API response I froze", the
+     * other says "this is the quote I copied and marked up". Merging them would need a
+     * discriminator for which table a value points at, and the only candidate — infer it from
+     * `quoted_by_org_id` — ties how you read the pointer to org identity.
+     *
+     * What makes a re-copy possible: it is how an offer on the original finds the offer on the
+     * copy it came from, so a refresh updates in place instead of stacking duplicates — and a
+     * live forward pointing at this offer keeps working.
+     */
+    mirroredFromOfferId: uuid('mirrored_from_offer_id').references(
+      (): AnyPgColumn => bomQuoteOffers.id,
+      { onDelete: 'set null' },
+    ),
 
     // Frozen pricing. `quantity` is the REAL order qty — the BOM line's per-board
     // quantity times the project's board count (bom_line_items.quantity stays per-board).

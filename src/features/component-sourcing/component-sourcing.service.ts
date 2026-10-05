@@ -1,10 +1,11 @@
 import createError from 'http-errors';
+import { logger } from '../../config/logger.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
+import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toProject } from './component-sourcing.dto.js';
 import type { QuoteRepository } from './component-sourcing.quote.repository.js';
 import type { ComponentSourcingRepository } from './component-sourcing.repository.js';
 import type {
-  AttachBomsInput,
   CreateProjectInput,
   SetSelectionsInput,
   UpdateProjectInput,
@@ -23,8 +24,11 @@ export const createComponentSourcingService = (deps: {
   repo: ComponentSourcingRepository;
   quotes: QuoteRepository;
   poPi: Pick<PoPiRepository, 'findActiveVendorOrgIds'>;
+  /** Only the auto-copy is used here: a project the platform vendor receives is copied as it
+   *  is created, so it can be bought out without introducing the customer (note 38). */
+  projectCopy: Pick<ProjectCopyService, 'autoCopyForPlatformVendor'>;
 }) => {
-  const { repo, quotes, poPi } = deps;
+  const { repo, quotes, poPi, projectCopy } = deps;
 
   /** Create a project for the caller's org and link it to the given BOMs. */
   const createProject = async (
@@ -48,7 +52,46 @@ export const createComponentSourcingService = (deps: {
     );
     // The linked BOMs are exactly the (deduped) ids we just attached — createWithBoms
     // rolls back unless every one was claimed, so no need to re-query them here.
-    return toProject(row, [...new Set(bomFileIds)]);
+    const created = toProject(row, [...new Set(bomFileIds)]);
+
+    /*
+     * The platform vendor is a recipient of every project from the moment it is created, and a
+     * project it receives gets copied so it can buy the parts out without introducing its own
+     * vendors to the customer (note 38). Doing it here makes that automatic.
+     *
+     * AFTER the creating transaction, never inside it: copying the BOM files is a call to S3,
+     * and an external service must not decide how long we hold a pooled connection
+     * (note 38 §3.10).
+     *
+     * ⚠️ A failure here is logged and swallowed. The project is committed and the customer can
+     * use it; refusing the response because a background copy failed would turn a convenience
+     * into an outage. The copy endpoint doubles as the retry — which is most of why it is kept
+     * now that copying is automatic.
+     */
+    try {
+      const copy = await projectCopy.autoCopyForPlatformVendor({
+        projectId: created.id,
+        customerOrgId: ctx.orgId,
+        type: 'component_sourcing',
+      });
+      if (copy) {
+        logger.info(
+          {
+            projectId: created.id,
+            copyProjectId: copy.copyProjectId,
+            linkId: copy.linkId,
+          },
+          'project copied for the platform vendor on creation',
+        );
+      }
+    } catch (error) {
+      logger.error(
+        { err: error, projectId: created.id, orgId: ctx.orgId },
+        'auto-copy failed; the project is fine and the copy can be made by hand',
+      );
+    }
+
+    return created;
   };
 
   /** Fetch a single project the caller's org owns, with its attached BOM file ids. */
@@ -190,63 +233,31 @@ export const createComponentSourcingService = (deps: {
    * Everything in one call and one transaction — that is how the edit is actually made, and the
    * gap between two halves of it is a gap the project could be shared in.
    *
-   * Files are not touched here. A BOM is added with `attachBoms` and removed with the upload
-   * delete, which takes its line items with it because `documents -> bom_files ->
-   * bom_line_items` cascade. One set of rules, in one place.
+   * That includes the BOMs. `bomFileIds` claims files already uploaded and turns their rows
+   * into line items; removal is the ordinary upload delete, which takes a file's line items
+   * with it because `documents -> bom_files -> bom_line_items` cascade. Between them these
+   * cover replacing a BOM, adding a second, and buying more than the original listed.
+   *
+   * ⚠️ A BOM must have its `updated_bom` written first — the frontend-normalised parse. Lines
+   * are read from there, not from the raw extraction, so attaching too early succeeds and
+   * attaches a file with no lines. New lines are enqueued for enrichment exactly as creation
+   * enqueues them, or the same file on the same project would be priced or not depending on
+   * which door it came through.
    */
   const updateProject = async (
     orgId: string,
     projectId: string,
     input: UpdateProjectInput,
+    membershipId: string | null,
   ): Promise<Project> => {
     await assertEditable(orgId, projectId);
-    await repo.applyUpdate({ ...input, orgId, projectId });
+    await repo.applyUpdate({ ...input, orgId, projectId, membershipId });
     // Read back rather than patch the row we already had: the response is then the same
     // document `GET /projects/:id` returns, and cannot drift from it.
     return getProject(orgId, projectId);
   };
 
-  /**
-   * Add already-uploaded BOM files to an existing project.
-   *
-   * Completes the file story without a second file API: upload through the ordinary BOM
-   * endpoint, let the frontend normalise the parse, then attach. Removal is the ordinary upload
-   * delete, which takes the file's line items with it. Between them these cover replacing a BOM,
-   * adding a second one, and buying more than the original BOM listed — none of which the
-   * project could express before.
-   *
-   * ⚠️ The caller must have written `updated_bom` first (the frontend-normalised parse). Attach
-   * reads lines from there, not from the raw extraction, so attaching too early succeeds and
-   * produces a file with no lines.
-   *
-   * The new lines are enqueued for enrichment exactly as creation enqueues them. Attaching a BOM
-   * and creating a project from one have to price the same way, or the same file on the same
-   * project behaves differently depending on which door it came through.
-   */
-  const attachBoms = async (
-    orgId: string,
-    projectId: string,
-    input: AttachBomsInput,
-    membershipId: string | null,
-  ): Promise<Project> => {
-    await assertEditable(orgId, projectId);
-    await repo.attachBoms({
-      orgId,
-      projectId,
-      bomFileIds: input.bomFileIds,
-      membershipId,
-    });
-    return getProject(orgId, projectId);
-  };
-
-  return {
-    createProject,
-    getProject,
-    updateProject,
-    attachBoms,
-    setSelections,
-    getVendorTotals,
-  };
+  return { createProject, getProject, updateProject, setSelections, getVendorTotals };
 };
 
 export type ComponentSourcingService = ReturnType<typeof createComponentSourcingService>;

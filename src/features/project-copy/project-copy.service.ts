@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import { GHP_ORG_SLUG, JLCPCB_ORG_SLUG } from '../../shared/constants/constants.js';
+import type { ProjectType } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { copyObject } from '../../shared/s3.js';
 import { UPLOAD_CONFIGS } from '../uploads/upload.config.js';
 import type {
   Copied,
+  CopiedFile,
   CopyResult,
   CopyTarget,
   ProjectCopyRepository,
@@ -114,7 +116,7 @@ export const createProjectCopyService = (deps: {
     if (existing) {
       throw createError(409, 'This project has already been copied', {
         code: 'PROJECT_ALREADY_COPIED',
-        details: { linkId: existing.linkId, projectId: existing.projectId },
+        details: { linkId: existing.linkId, copyProjectId: existing.copyProjectId },
       });
     }
 
@@ -310,22 +312,35 @@ export const createProjectCopyService = (deps: {
       // Separate from the copy on purpose: a share refused (the vendor not an active, verified
       // vendor of elecbits) leaves a copy elecbits can still share by hand, which beats none.
       try {
-        await rfq.sendRfq({ orgId: elecbitsOrgId, membershipId: null }, copy.projectId, {
-          vendorOrgIds: [vendorOrgId],
-        });
+        await rfq.sendRfq(
+          { orgId: elecbitsOrgId, membershipId: null },
+          copy.copyProjectId,
+          {
+            vendorOrgIds: [vendorOrgId],
+          },
+        );
       } catch (err) {
         log.warn(
-          { ...logCtx, err, copyProjectId: copy.projectId },
+          { ...logCtx, err, copyProjectId: copy.copyProjectId },
           'project copied but its RFQ could not be sent to the sourcing vendor',
         );
         return null;
       }
 
       log.info(
-        { ...logCtx, copyProjectId: copy.projectId, linkId: copy.linkId, vendorOrgId },
+        {
+          ...logCtx,
+          copyProjectId: copy.copyProjectId,
+          linkId: copy.linkId,
+          vendorOrgId,
+        },
         'project copied to elecbits and its RFQ sent to the sourcing vendor',
       );
-      return { copyProjectId: copy.projectId, copyOrgId: elecbitsOrgId, vendorOrgId };
+      return {
+        copyProjectId: copy.copyProjectId,
+        copyOrgId: elecbitsOrgId,
+        vendorOrgId,
+      };
     } catch (err) {
       log.error({ ...logCtx, err }, 'automatic sourcing failed');
       return null;
@@ -340,7 +355,88 @@ export const createProjectCopyService = (deps: {
   const autoSourceAssembly = (ctx: { projectId: string; customerOrgId: string }) =>
     autoSource(ctx, { kind: 'assembly', vendorSlug: GHP_ORG_SLUG, copy: copyAssembly });
 
-  return { copyProject, autoSourceFabrication, autoSourceAssembly };
+  /*
+   * ⚠️ Component sourcing does NOT go through `autoSource` above, and the difference is
+   * deliberate on one side and unexamined on the other.
+   *
+   * `autoSource` shares the copy with `rfq.sendRfq`, which stamps `projects.shared_at` and so
+   * freezes it. Component sourcing shares inside the copy transaction with
+   * `addDistributorRecipients`, which does not stamp, because a CS copy has to stay editable
+   * afterwards — reshaping what is actually being bought is the reason the copy exists
+   * (note 40).
+   *
+   * Nothing is broken today: there is no reshape endpoint for fabrication or assembly, so the
+   * lock on their copies blocks nothing. But it is set on them automatically, and the day
+   * either type gets an edit endpoint it will be unusable from the first request. Worth
+   * deciding properly rather than discovering.
+   */
+
+  /**
+   * Copy a freshly-shared project for the platform vendor, with no human pressing anything.
+   *
+   * Same work as `copyProject`, minus the guards that only make sense for a button: there is no
+   * caller to check a vendor membership for, and the share has just been established by the
+   * creating transaction, so re-asking the RFQ gate would only re-read what we already know.
+   * What it keeps is the part that protects the data: one copy per project, component sourcing
+   * only, and lines that can never be claimed by the enrichment worker.
+   *
+   * ⚠️ Returns rather than throws when there is nothing to do. The caller is a project
+   * creation that has already committed — a project the customer can see and use. Failing it
+   * because a copy could not be made would turn a background convenience into a reason their
+   * project does not exist.
+   */
+  const autoCopyForPlatformVendor = async (input: {
+    projectId: string;
+    customerOrgId: string;
+    type: ProjectType;
+  }): Promise<CopyResult | undefined> => {
+    if (input.type !== 'component_sourcing') return undefined;
+
+    const elecbitsOrgId = await repo.findElecbitsOrgId();
+    // No platform vendor on this database (a bare dev box), or the platform vendor is the
+    // customer here — its own projects are not copied.
+    if (!elecbitsOrgId || elecbitsOrgId === input.customerOrgId) return undefined;
+
+    if (await repo.findExistingCopy(input.projectId, elecbitsOrgId)) return undefined;
+
+    const origin = await repo.loadComponentSourcingOrigin(
+      input.projectId,
+      input.customerOrgId,
+    );
+    if (!origin.project) return undefined;
+
+    /*
+     * The S3 copies happen here, AFTER the creating transaction has committed (note 38 §3.10).
+     * Server-side, so no bytes move through this process, but they are still calls to another
+     * service and must not be holding a database transaction while they run.
+     */
+    const copiedFiles: CopiedFile[] = [];
+    for (const file of origin.files) {
+      const newFilekey = `${UPLOAD_CONFIGS.bom.keyPrefix}/${elecbitsOrgId}/${randomUUID()}-${safeName(file.filename)}`;
+      const newFilelocation = await copyObject({
+        sourceKey: file.filekey,
+        destinationKey: newFilekey,
+      });
+      copiedFiles.push({ ...file, newFilekey, newFilelocation });
+    }
+
+    return repo.writeComponentSourcingCopy({
+      origin: { ...origin, project: origin.project },
+      copiedFiles,
+      originProjectId: input.projectId,
+      originOrgId: input.customerOrgId,
+      copyOrgId: elecbitsOrgId,
+      // Nobody pressed a button, so nobody owns this row. Honest, and the column is nullable
+      // for exactly this kind of case.
+      createdByMembershipId: null,
+    });
+  };
+  return {
+    copyProject,
+    autoCopyForPlatformVendor,
+    autoSourceFabrication,
+    autoSourceAssembly,
+  };
 };
 
 export type ProjectCopyService = ReturnType<typeof createProjectCopyService>;

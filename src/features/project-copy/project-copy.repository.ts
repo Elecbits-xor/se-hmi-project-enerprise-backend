@@ -13,8 +13,13 @@ import {
   projectLinks,
   projects,
 } from '../../db/schema/index.js';
-import { ELECBITS_ORG_SLUG, type ProjectType } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_ENRICHMENT_STATUS,
+  ELECBITS_ORG_SLUG,
+  type ProjectType,
+} from '../../shared/constants/constants.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
+import { addDistributorRecipients } from '../rfq/rfq.repository.js';
 
 /**
  * Making Elecbits' own copy of a customer's project, and remembering where it came from.
@@ -32,13 +37,19 @@ import { createDocumentsRepository } from '../documents/documents.repository.js'
 
 export interface CopyResult {
   linkId: string;
-  projectId: string;
+  /** The distributors the copy was auto-shared with, so they can price it. Empty when none
+   *  are connected to this org. */
+  distributorIds: string[];
+  originProjectId: string;
+  copyProjectId: string;
   type: ProjectType;
 }
 
 export interface ExistingCopy {
   linkId: string;
-  projectId: string;
+  /** Named for which side it is, like `CopyResult` — a bare `projectId` next to a path
+   *  parameter of the same name meant two different projects. */
+  copyProjectId: string;
 }
 
 /** One of the origin's BOM files, with the `documents` half it details. */
@@ -408,7 +419,7 @@ export const createProjectCopyRepository = (db: DbClient) => ({
     copyOrgId: string,
   ): Promise<ExistingCopy | undefined> => {
     const rows = await db.orm
-      .select({ linkId: projectLinks.id, projectId: projectLinks.copyProjectId })
+      .select({ linkId: projectLinks.id, copyProjectId: projectLinks.copyProjectId })
       .from(projectLinks)
       .where(
         and(
@@ -503,6 +514,10 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         await tx.orm.insert(bomLineItems).values(
           lines.map((line) => ({
             bomFileId: fileIdByOrigin.get(line.bomFileId) as string,
+            // The thread back to the line this came from. Without it a price quoted here
+            // has no way home: the copy's rows are new ids, and matching on MPN and
+            // position breaks the moment the copy is edited (note 40).
+            originLineId: line.id,
             orgId: input.copyOrgId,
             projectId: copyProjectId,
             componentId: line.componentId,
@@ -513,24 +528,22 @@ export const createProjectCopyRepository = (db: DbClient) => ({
             quantity: line.quantity,
             position: line.position,
             /*
-             * SETTLED, never `pending` — the single most important line in this file.
+             * ENQUEUED — and this reverses what this file used to say.
              *
-             * The enrichment worker's claim is global and org-blind: it takes any line whose
-             * status is `pending`, with no idea who the RFQ recipients are. A pending line here
-             * would be priced from DigiKey and Mouser and the offers attributed to Elecbits — on
-             * a project Elecbits is the CUSTOMER of. Elecbits would be quoting itself, and
-             * nothing would error.
+             * It used to settle these lines so the worker could never claim them, because
+             * distributor offers were credited to the platform vendor unconditionally: a
+             * priced copy meant it quoting itself on a project it is the CUSTOMER of.
              *
-             * Automatic distributor pricing belongs only where Elecbits is the VENDOR, which is
-             * the customer's original project, not this one. Here Elecbits is buying, so the
-             * prices must come from the vendors it asks (note 38 §3.2).
+             * That was an attribution bug, not a pricing one. Offers are now credited to the
+             * distributor that actually quoted them, and the copy is exactly where sourcing
+             * belongs: DigiKey and Mouser are its vendors, and the price crosses back to the
+             * original as the platform vendor's own offer, with margin (note 40).
              *
-             * The value states what is true of the line rather than copying the origin's status:
-             * a part was resolved, or nothing was found. Either way there is nothing left to do.
+             * The original's lines are the ones held out of the queue now — see
+             * `awaiting_quote`. Exactly one side of a copied pair may be claimable, or every
+             * line is fetched and paid for twice.
              */
-            enrichmentStatus: line.componentId
-              ? ('sourced' as const)
-              : ('no_source' as const),
+            enrichmentStatus: DEFAULT_ENRICHMENT_STATUS,
             // A fresh line, not a resumed one: the origin's attempt count and error belong to
             // the origin's own enrichment run.
             attempts: 0,
@@ -539,7 +552,33 @@ export const createProjectCopyRepository = (db: DbClient) => ({
       }
 
       const linkId = await insertLink(tx, input, copyProjectId);
-      return { linkId, projectId: copyProjectId, type: 'component_sourcing' };
+
+      /*
+       * Share the copy with the distributors in the SAME transaction that creates it, so a
+       * copy never exists without the recipients that are supposed to price it.
+       *
+       * `addDistributorRecipients` does not stamp `projects.shared_at`, which is the point:
+       * the copy has to stay editable afterwards (note 40). Rows only, no S3 and no external
+       * call, so it is safe inside the transaction — unlike the file copies, which the
+       * service does before opening it.
+       *
+       * Fabrication and assembly share through `rfq.sendRfq` in the service instead, which
+       * DOES stamp. See the note beside `autoCopyForPlatformVendor` there.
+       */
+      const distributorIds = await addDistributorRecipients(
+        tx,
+        copyProjectId,
+        input.copyOrgId,
+        input.createdByMembershipId,
+      );
+
+      return {
+        linkId,
+        originProjectId: input.originProjectId,
+        copyProjectId,
+        type: 'component_sourcing',
+        distributorIds,
+      };
     }),
 
   /** A fabrication project's detail row and Gerbers, read before any of it is duplicated. */
@@ -604,7 +643,14 @@ export const createProjectCopyRepository = (db: DbClient) => ({
       await shareCopiedFiles(tx, input, copyProjectId, gerberIds);
 
       const linkId = await insertLink(tx, input, copyProjectId);
-      return { linkId, projectId: copyProjectId, type: 'pcb_fabrication' };
+      return {
+        linkId,
+        originProjectId: input.originProjectId,
+        copyProjectId,
+        type: 'pcb_fabrication',
+        // Shared with its sourcing vendor by the service, not here — see the note there.
+        distributorIds: [],
+      };
     }),
 
   /** An assembly project's detail row and its BOM, Gerber and Pick & Place files. */
@@ -675,7 +721,14 @@ export const createProjectCopyRepository = (db: DbClient) => ({
       ]);
 
       const linkId = await insertLink(tx, input, copyProjectId);
-      return { linkId, projectId: copyProjectId, type: 'pcb_assembly' };
+      return {
+        linkId,
+        originProjectId: input.originProjectId,
+        copyProjectId,
+        type: 'pcb_assembly',
+        // Shared with its sourcing vendor by the service, not here — see the note there.
+        distributorIds: [],
+      };
     }),
 });
 

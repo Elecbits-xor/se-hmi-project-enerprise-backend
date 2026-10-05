@@ -55,6 +55,24 @@ const projectSummaryBase = {
     .nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
+  /**
+   * The project this one was copied FROM, for the org that made the copy. Null for an
+   * ordinary project, and null for every org but the copy's owner.
+   *
+   * The platform vendor copies a customer's project into one of its own and buys against it
+   * (note 38). The copy is an ordinary project, so without this it cannot be told apart from
+   * work the org started itself — they even inherit the customer's project name.
+   *
+   * ⚠️ This is on the LIST, which is org-scoped, and it must NOT be added to
+   * `projectDetailSchema`. The vendor RFQ view reuses the customer's project detail, so a
+   * field there would reach the sub-vendor the copy exists to keep the customer away from
+   * (note 38 §3.5).
+   *
+   * The id only, deliberately — no origin NAME. The id is opaque; the name is the
+   * customer's own words, and it would be the thing that actually hurt if this ever landed
+   * somewhere it should not. What the UI does with the id is the frontend's call.
+   */
+  originProjectId: z.string().uuid().nullable(),
 };
 
 /**

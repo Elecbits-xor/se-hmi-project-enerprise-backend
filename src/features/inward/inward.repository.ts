@@ -18,6 +18,7 @@ import {
   type InwardDiscrepancyRow,
   type InwardDocumentRow,
   type InwardLineRow,
+  type InwardPhotoRow,
   type InwardRow,
   components,
   documents,
@@ -30,6 +31,7 @@ import {
   inwardDocuments,
   inwardLines,
   inwardNumberSequences,
+  inwardPhotos,
   inwards,
   orders,
   orderItems,
@@ -41,8 +43,11 @@ import type {
   InwardDiscrepancyStatus,
   InwardDocumentKind,
   InwardKind,
+  InwardPackageCondition,
+  InwardPhotoKind,
   InwardSource,
   InwardStatus,
+  InwardVehicleType,
 } from '../../shared/constants/constants.js';
 
 /** Receiving data access — the only place this feature touches the DB. */
@@ -56,6 +61,17 @@ export type GateDocumentWrite = {
   kind: InwardDocumentKind;
   documentId: string | null;
   verified: boolean;
+};
+
+/** A gate photo as the gate sends it; who took it is the repository's to write. */
+export type GatePhotoWrite = { documentId: string; kind: InwardPhotoKind };
+
+/** A gate photo plus the two fields its link needs. */
+export type InwardPhotoJoinedRow = InwardPhotoRow & {
+  filename: string | null;
+  location: string | null;
+  // The bucket is private, so the service signs this into a short-lived link.
+  fileKey: string | null;
 };
 
 /** A gate document plus the two fields the "view" link needs, both null for the PO. */
@@ -441,9 +457,15 @@ export const createInwardRepository = (db: DbClient) => ({
       receivedCartonCount?: number | null;
       documentMatched?: boolean | null;
       remarks?: string | null;
+      vehicleType?: InwardVehicleType | null;
+      driverName?: string | null;
+      driverPhone?: string | null;
+      packageCondition?: InwardPackageCondition | null;
     },
     papers: GateDocumentWrite[],
     membershipId?: string | null,
+    // Undefined leaves the stored photos alone; an array (even empty) is the full new set.
+    photos?: GatePhotoWrite[],
   ): Promise<InwardRow | undefined> =>
     db.transaction(async (tx) => {
       const rows = await tx.orm
@@ -511,6 +533,43 @@ export const createInwardRepository = (db: DbClient) => ({
           kept.length > 0 ? notInArray(inwardDocuments.kind, kept) : sql`true`,
         ),
       );
+
+      /*
+       * Photos are replaced as a set, in the same transaction: drop the ones the gate removed,
+       * keep the rest (so their author and time stay), add the new ones. A file from another
+       * company fails the composite FK and rolls the whole save back.
+       */
+      if (photos) {
+        const keptIds = photos.map((photo) => photo.documentId);
+        await tx.orm
+          .delete(inwardPhotos)
+          .where(
+            and(
+              eq(inwardPhotos.inwardId, id),
+              eq(inwardPhotos.orgId, orgId),
+              keptIds.length > 0
+                ? notInArray(inwardPhotos.documentId, keptIds)
+                : sql`true`,
+            ),
+          );
+        if (photos.length > 0) {
+          await tx.orm
+            .insert(inwardPhotos)
+            .values(
+              photos.map((photo) => ({
+                orgId,
+                inwardId: id,
+                kind: photo.kind,
+                documentId: photo.documentId,
+                createdByMembershipId: membershipId ?? null,
+              })),
+            )
+            .onConflictDoUpdate({
+              target: [inwardPhotos.inwardId, inwardPhotos.documentId],
+              set: { kind: sql`excluded.kind` },
+            });
+        }
+      }
 
       return updated;
     }),
@@ -595,6 +654,20 @@ export const createInwardRepository = (db: DbClient) => ({
    * Left rather than inner because `purchase_order` has no file by construction, and an inner
    * join would silently drop exactly the row that proves the PO was checked.
    */
+  /** The gate's photos for a receipt, oldest first, with the file's name and link. */
+  findPhotos: async (orgId: string, inwardId: string): Promise<InwardPhotoJoinedRow[]> =>
+    db.orm
+      .select({
+        ...getTableColumns(inwardPhotos),
+        filename: documents.filename,
+        location: documents.filelocation,
+        fileKey: documents.filekey,
+      })
+      .from(inwardPhotos)
+      .leftJoin(documents, eq(documents.id, inwardPhotos.documentId))
+      .where(and(eq(inwardPhotos.inwardId, inwardId), eq(inwardPhotos.orgId, orgId)))
+      .orderBy(asc(inwardPhotos.createdAt)),
+
   findDocuments: async (
     orgId: string,
     inwardId: string,

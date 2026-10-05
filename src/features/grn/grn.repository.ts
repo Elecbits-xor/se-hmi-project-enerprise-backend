@@ -14,7 +14,7 @@ import {
   memberships,
   users,
 } from '../../db/schema/index.js';
-import type { GrnStatus } from '../../shared/constants/constants.js';
+import type { GrnStatus, MaterialKind } from '../../shared/constants/constants.js';
 
 /**
  * GRN data access — the only place this feature touches the DB.
@@ -41,6 +41,8 @@ export type GrnLineWithPart = GrnLineRow & {
   // readable string rather than a uuid the client would have to look up.
   packaging: string | null;
   mpn: string | null;
+  /** What KIND of material the receipt line declared. A board legitimately has no MPN. */
+  materialKind: MaterialKind | null;
   manufacturer: string | null;
   description: string | null;
   cpn?: string | null;
@@ -464,6 +466,7 @@ export const createGrnRepository = (db: DbClient) => ({
         createdAt: grnLines.createdAt,
         updatedAt: grnLines.updatedAt,
         mpn: inwardLines.mpn,
+        materialKind: inwardLines.materialKind,
         manufacturer: inwardLines.manufacturer,
         description: inwardLines.description,
         cpn: inwardLines.cpn,

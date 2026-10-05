@@ -14,6 +14,7 @@ import {
   createLineRepository,
   type ClaimedLine,
 } from './component-sourcing.line.repository.js';
+import { createMirrorRepository } from './component-sourcing.mirror.repository.js';
 import { createQuoteRepository } from './component-sourcing.quote.repository.js';
 import { getConfiguredProviders } from './providers/index.js';
 
@@ -44,6 +45,7 @@ const summarizeReasons = (offers: FreezeOffer[]): string => {
 export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
   const lines = createLineRepository(db);
   const quote = createQuoteRepository(db);
+  const mirror = createMirrorRepository(db);
   const service = createEnrichmentService({
     catalog: createCatalogRepository(db),
     providers: getConfiguredProviders(),
@@ -66,8 +68,36 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
         });
       }
       await lines.markFailed(line.id, reason);
+      await mirrorBack(line);
     } else {
       await lines.requeue(line.id);
+    }
+  };
+
+  /**
+   * Carry this line's result back to the project it was copied from, if it is a copy.
+   *
+   * Runs on every terminal outcome, including the ones with no price: a line nothing could
+   * source still has to resolve on the original, or the customer sits looking at a progress
+   * bar that will never move (note 40).
+   *
+   * ⚠️ Never allowed to fail the line. The copy is settled and correct by this point; a
+   * mirror that throws would push a finished line back into the retry loop and re-fetch the
+   * suppliers for nothing. Logged, and recoverable by re-copy.
+   */
+  const mirrorBack = async (line: ClaimedLine): Promise<void> => {
+    try {
+      const outcome = await mirror.mirrorSettledLine(line.id);
+      if (outcome.skipped === 'NOT_A_COPY') return;
+      logger.info(
+        { lineId: line.id, ...outcome },
+        'mirrored a settled line back to the project it was copied from',
+      );
+    } catch (err) {
+      logger.error(
+        { lineId: line.id, err },
+        'mirror failed; the copy is priced and a re-copy can carry it across',
+      );
     }
   };
 
@@ -84,6 +114,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
             offers: outcome.offers,
           });
           await lines.markSourced(line.id, outcome.componentId);
+          await mirrorBack(line);
           break;
         case 'no_source':
           await quote.freezeQuote({
@@ -93,6 +124,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
             offers: outcome.offers,
           });
           await lines.markNoSource(line.id);
+          await mirrorBack(line);
           break;
         case 'transient':
           await settleTransient(line, outcome.offers, summarizeReasons(outcome.offers));
@@ -101,6 +133,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
           // Terminal by construction (e.g. no providers configured) — record the
           // reason as-is; retrying can't change the outcome.
           await lines.markFailed(line.id, outcome.reason);
+          await mirrorBack(line);
           break;
       }
     } catch (err) {

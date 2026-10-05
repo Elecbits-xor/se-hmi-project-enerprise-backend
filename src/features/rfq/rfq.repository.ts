@@ -10,12 +10,14 @@ import {
   fabQuotes,
   organizations,
   orgRelationships,
+  projectLinks,
   projects,
   rfqRecipients,
   vendorProfiles,
 } from '../../db/schema/index.js';
 import type { RfqRecipientRow } from '../../db/schema/rfq.js';
 import {
+  DISTRIBUTOR_ORG_SLUGS,
   ELECBITS_ORG_SLUG,
   type ProjectType,
   type RfqRecipientStatus,
@@ -49,6 +51,83 @@ const stampProjectShared = async (tx: DbClient, projectId: string): Promise<void
     .where(and(eq(projects.id, projectId), isNull(projects.sharedAt)));
 };
 
+/**
+ * Would `addElecbitsRecipient` add a recipient for this customer?
+ *
+ * Asked by project creation BEFORE it writes the BOM lines, because the answer decides who
+ * prices them: a project the platform vendor receives is copied, and the copy is what gets
+ * sourced (note 40). Kept here, next to the function whose behaviour it predicts, so the two
+ * cannot answer differently.
+ */
+export const elecbitsIsRecipientOf = async (
+  tx: DbClient,
+  customerOrgId: string,
+): Promise<boolean> => {
+  const [elecbits] = await tx.orm
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+    .limit(1);
+  return Boolean(elecbits) && elecbits.id !== customerOrgId;
+};
+/**
+ * Share a project with the API-priced distributors, WITHOUT closing its edit window.
+ *
+ * The sibling of `addElecbitsRecipient` above, and for the same reason: some recipients are a
+ * default of how the platform works rather than a decision somebody made, and those must not
+ * stamp `projects.shared_at`.
+ *
+ * ⚠️ **It must not stamp.** The platform vendor auto-shares its copy here so DigiKey and Mouser
+ * can price it (note 40). If that closed the edit window, the copy would be read-only before
+ * anyone opened it — and reshaping what is actually being bought is the whole reason the copy
+ * exists. A distributor re-prices on demand, so its quote cannot go stale the way a human's
+ * can, which is the only thing the lock protects.
+ *
+ * A separate function rather than a flag on `upsertRecipients`: a boolean that switches off a
+ * lock is something somebody passes by accident a year from now. This one cannot be called
+ * without meaning it.
+ *
+ * Only distributors the caller actually has an ACTIVE relationship with — the vendor-side RFQ
+ * gate checks the same thing, so sharing to one we are not connected to would create a row
+ * they could never read.
+ */
+export const addDistributorRecipients = async (
+  tx: DbClient,
+  projectId: string,
+  customerOrgId: string,
+  invitedByMembershipId: string | null,
+): Promise<string[]> => {
+  const distributors = await tx.orm
+    .select({ id: organizations.id })
+    .from(organizations)
+    .innerJoin(
+      orgRelationships,
+      and(
+        eq(orgRelationships.vendorOrgId, organizations.id),
+        eq(orgRelationships.customerOrgId, customerOrgId),
+        eq(orgRelationships.status, 'active'),
+      ),
+    )
+    .where(inArray(organizations.slug, [...DISTRIBUTOR_ORG_SLUGS]));
+  if (distributors.length === 0) return [];
+
+  await tx.orm
+    .insert(rfqRecipients)
+    .values(
+      distributors.map((d) => ({
+        projectId,
+        orgId: customerOrgId,
+        vendorOrgId: d.id,
+        invitedByMembershipId,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
+    });
+
+  // Deliberately no stampProjectShared. See above.
+  return distributors.map((d) => d.id);
+};
 /**
  * Materialise elecbits (the platform default vendor) as an RFQ recipient of a freshly-created
  * project, so it's a normal recipient everywhere — the vendor inbox, the reply gate, forwarding
@@ -171,6 +250,9 @@ export interface RfqInboxRow {
   projectCreatedAt: Date;
   customerOrgId: string;
   customerOrgName: string;
+  /** The caller's own copy of this project, if it has made one. Null for every vendor but the
+   *  platform one, because nobody else can copy. */
+  copiedProjectId: string | null;
 }
 
 /**
@@ -454,6 +536,7 @@ export const createRfqRepository = (db: DbClient) => ({
           projectCreatedAt: projects.createdAt,
           customerOrgId: organizations.id,
           customerOrgName: organizations.name,
+          copiedProjectId: projectLinks.copyProjectId,
         })
         .from(rfqRecipients)
         .innerJoin(projects, eq(projects.id, rfqRecipients.projectId))
@@ -463,6 +546,22 @@ export const createRfqRepository = (db: DbClient) => ({
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         // The customer org that shared it (the project's owner).
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
+        /*
+         * "Have I already copied this one?" — answered in the list rather than by a second
+         * endpoint, because the inbox is where the copy button lives and it is the only place
+         * the answer changes what the caller does.
+         *
+         * Scoped to the CALLER's own links, so every other vendor reads null — not by a rule
+         * that could be forgotten, but because they have no links to read. The join adds no
+         * rows: `uq_project_links_origin_copy_org` makes (origin, copy_org) unique.
+         */
+        .leftJoin(
+          projectLinks,
+          and(
+            eq(projectLinks.originProjectId, projects.id),
+            eq(projectLinks.copyOrgId, vendorOrgId),
+          ),
+        )
         .where(scope)
         // Newest share first; recipient id as the unique tiebreaker so offset paging can't
         // skip or duplicate rows.

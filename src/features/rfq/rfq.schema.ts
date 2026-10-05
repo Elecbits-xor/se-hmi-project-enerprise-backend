@@ -81,6 +81,15 @@ export const rfqInboxItemSchema = z
       createdAt: z.string().datetime(),
     }),
     customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    /**
+     * The caller's own copy of this project, if it has made one — the same field the project
+     * detail carries, so the inbox can show which rows are already copied without a second
+     * call.
+     *
+     * A fact about the CALLER, not about the project: it is null for every vendor but the
+     * platform one, because nobody else can copy. The customer never sees this response.
+     */
+    copiedProjectId: z.string().uuid().nullable(),
   })
   .openapi('RfqInboxItem');
 

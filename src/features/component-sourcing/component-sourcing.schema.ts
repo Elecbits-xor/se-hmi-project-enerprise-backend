@@ -196,6 +196,13 @@ const quotationProgressSchema = z
     sourced: z.number().int(),
     no_source: z.number().int(),
     failed: z.number().int(),
+    /**
+     * Lines being priced on the copy of this project, not by the enrichment worker (note 40).
+     *
+     * In flight, like `pending` and `fetching` — a vendor really is quoting them — so a UI
+     * showing "N remaining" should count it with those, not with the settled statuses.
+     */
+    awaiting_quote: z.number().int(),
     total: z.number().int(),
   })
   .openapi('QuotationProgress');
@@ -248,6 +255,15 @@ export const updateProjectSchema = z
       .max(2000)
       .optional(),
     removeLineIds: z.array(z.string().uuid()).max(2000).optional(),
+    /**
+     * BOMs to attach, by id — uploaded already through the BOM upload endpoint, and not on
+     * any project yet. Their `updated_bom` rows become line items.
+     *
+     * Here rather than on an endpoint of its own because it is part of the same sitting:
+     * strike the old file's lines, delete it, attach the new one. Two calls would leave a
+     * window in which the project has neither.
+     */
+    bomFileIds: z.array(z.string().uuid()).min(1).max(20).optional(),
   })
   .refine((v) => Object.values(v).some((field) => field !== undefined), {
     message: 'Nothing to update',
@@ -263,19 +279,6 @@ export const updateProjectSchema = z
   );
 
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
-
-/**
- * Add already-uploaded BOM files to an existing project.
- *
- * Ids, not bytes: the file goes up through the ordinary BOM upload endpoint, which parses it and
- * leaves it unattached, and the frontend normalises the parse into `updated_bom`. This is the
- * step that claims it and turns those rows into line items.
- */
-export const attachBomsSchema = z.object({
-  bomFileIds: z.array(z.string().uuid()).min(1).max(20),
-});
-
-export type AttachBomsInput = z.infer<typeof attachBomsSchema>;
 
 export const setSelectionsSchema = z
   .object({

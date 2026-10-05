@@ -5,7 +5,6 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { componentSourcingController } from './component-sourcing.controller.js';
 import {
-  attachBomsSchema,
   createProjectSchema,
   setSelectionsSchema,
   updateProjectSchema,
@@ -18,7 +17,6 @@ import {
  *   POST  /projects                        create a project from an uploaded BOM
  *   GET   /projects/:projectId             fetch one project
  *   PATCH /projects/:projectId             reshape it before it is shared
- *   POST  /projects/:projectId/bom-files   attach more uploaded BOMs to it
  *   GET   /bom-files/:bomFileId/quotations poll a BOM file's quotations
  *   PATCH /lines/:lineId/selected-offer    manually select / clear a line's offer
  *
@@ -38,7 +36,8 @@ componentSourcingRoutes.post(
   componentSourcingController.createProject,
 );
 
-// Reshape a project that has not gone out yet: rename it, restrike quantities, drop lines.
+// Reshape a project that has not gone out yet: rename it, restrike quantities, drop lines, and
+// attach more uploaded BOMs — one body, one transaction, because that is one sitting.
 // Guarded by CREATE rather than a new `:update` permission — the permission set is seeded and
 // granted per role, so a new key would leave the endpoint unreachable for every existing
 // member until each role was re-granted, and whoever may create a project may shape one that
@@ -49,16 +48,6 @@ componentSourcingRoutes.patch(
   checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
   validateBody(updateProjectSchema),
   componentSourcingController.updateProject,
-);
-
-// Attach already-uploaded BOMs to an existing project. The other half of project creation:
-// an upload leaves the file unattached with no line items, and until this existed only
-// creating a project could claim one — so a project's BOM was fixed for life.
-componentSourcingRoutes.post(
-  '/projects/:projectId/bom-files',
-  checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
-  validateBody(attachBomsSchema),
-  componentSourcingController.attachBoms,
 );
 
 componentSourcingRoutes.get(

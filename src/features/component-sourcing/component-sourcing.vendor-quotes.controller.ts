@@ -3,6 +3,7 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
+import { createMirrorRepository } from './component-sourcing.mirror.repository.js';
 import { createCsVendorQuotesRepository } from './component-sourcing.vendor-quotes.repository.js';
 import { createCsVendorQuotesService } from './component-sourcing.vendor-quotes.service.js';
 import type {
@@ -16,6 +17,7 @@ import type {
 const service = (req: Request) =>
   createCsVendorQuotesService({
     repo: createCsVendorQuotesRepository(req.db),
+    mirror: createMirrorRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     log: req.log,
   });

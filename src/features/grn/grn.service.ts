@@ -330,6 +330,12 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     });
     if (!updated) throw await notDraftError(orgId, grnId, 'edited');
 
+    // A changed count can finish a receipt line or reopen one, so the receipt's status follows it,
+    // the same way it does when a carton is added.
+    if (data.receivedQty !== undefined) {
+      await inwardRepo.refreshReceivingStatus(orgId, document.inwardId);
+    }
+
     return lineOf(orgId, grnId, lineId);
   };
 
@@ -392,6 +398,10 @@ export const createGrnService = (deps: GrnServiceDeps) => {
   ): Promise<void> => {
     const result = await repo.deleteLine(orgId, grnId, lineId);
     if (!result) throw await notDraftError(orgId, grnId, 'edited');
+
+    // Removing a carton can leave its receipt line short again.
+    const document = await repo.findById(orgId, grnId);
+    if (document) await inwardRepo.refreshReceivingStatus(orgId, document.inwardId);
   };
 
   /**

@@ -146,20 +146,22 @@ export const DEFAULT_RFQ_RECIPIENT_STATUS: RfqRecipientStatus = 'pending';
 /*
  * Where a project copy stands against the project it was copied from (see project_links).
  *
- *   active     — the copy is the live answer to that origin.
- *   stale      — the ORIGIN moved after the copy was taken. Only an origin change sets this;
- *                editing the copy never does, because that is Elecbits shaping what it buys
- *                rather than a surprise from the customer.
- *   superseded — replaced by a newer copy of the same origin. Kept, not deleted: the vendors
- *                who quoted the old copy were quoting something real.
- *   cancelled  — abandoned without a replacement.
+ *   active    — the copy is the live answer to that origin.
+ *   cancelled — abandoned. Nothing sets it yet; there is no endpoint to cancel a link, and the
+ *               value exists so that one can be added without a migration.
+ *
+ * `stale` and `superseded` were here and were removed before anything used them.
+ *
+ * `stale` was to mean "the ORIGIN moved after the copy was taken". Detecting that needs
+ * version control on projects, which does not exist (note 38 §7) — so nothing could ever have
+ * set it, and a status nothing sets reads as a promise the code does not keep.
+ * `superseded` was to mean "replaced by a newer copy of the same origin", which needs
+ * re-copying, which the unique key on (origin, copy_org) forbids outright.
+ *
+ * Both come back with the feature that gives them meaning, rather than sitting in the enum
+ * looking implemented.
  */
-export const PROJECT_LINK_STATUSES = [
-  'active',
-  'stale',
-  'superseded',
-  'cancelled',
-] as const;
+export const PROJECT_LINK_STATUSES = ['active', 'cancelled'] as const;
 export type ProjectLinkStatus = (typeof PROJECT_LINK_STATUSES)[number];
 
 export const DEFAULT_PROJECT_LINK_STATUS: ProjectLinkStatus = 'active';
@@ -198,6 +200,25 @@ export const JLCPCB_ORG_SLUG = 'jlcpcb';
 // Elecbits' assembly factory: every new assembly project is copied into elecbits' customer
 // portal and its RFQ sent here, the same way fab goes to JLCPCB. Skipped if not seeded.
 export const GHP_ORG_SLUG = 'ghp';
+
+/*
+ * Suppliers whose quotes come from an API rather than a person.
+ *
+ * They are ordinary vendor orgs — the platform vendor has a normal customer/vendor
+ * relationship with each — so almost nothing treats them specially. The one place it
+ * matters is the edit lock: sharing a project to a vendor freezes it, because a human
+ * quoted a specific BOM at specific quantities and a line that moves afterwards leaves
+ * their price describing a different order. A distributor re-prices on demand, so that
+ * reasoning does not apply, and a copy auto-shared to them stays editable (note 40).
+ *
+ * Slugs rather than a column, deliberately: this is the same shape as
+ * `ELECBITS_ORG_SLUG`, and one list in one place is cheaper than an enum nothing else reads.
+ * It becomes a column the day something other than this needs the answer.
+ *
+ * JLCPCB is not here: it is a board fab, not a parts distributor, and `offer_source` has no
+ * value for it.
+ */
+export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
 
 // Project kinds; each kind has its own detail table under the `projects` supertype.
 // Adding a value here fails to compile until that kind has a list source registered
@@ -584,10 +605,27 @@ export const ENRICHMENT_STATUSES = [
   'sourced', // confirmed + priced; component_id is set
   'no_source', // no provider has this MPN (fake/typo) — don't retry
   'failed', // transient error (API down/timeout) — safe to retry
+  /*
+   * Priced somewhere else, by somebody else — the worker must never claim it.
+   *
+   * A project shared with the platform vendor is copied, and it is the COPY that gets sourced;
+   * the price then crosses back as the platform vendor's own offer (note 40). So the
+   * original's lines are not work for this queue — but they are not finished either: a vendor
+   * really is quoting them, and the customer's progress screen should say so.
+   *
+   * Set when the line is created, in the same transaction, so there is no window in which the
+   * worker could claim it first. `pending` would be claimed; any settled status would show the
+   * customer a project that looks finished and has no prices.
+   */
+  'awaiting_quote',
 ] as const;
 export type EnrichmentStatus = (typeof ENRICHMENT_STATUSES)[number];
 
 export const DEFAULT_ENRICHMENT_STATUS: EnrichmentStatus = 'pending';
+
+/** Somebody else is pricing this line — see the enum. Named so the two places that set it
+ *  cannot drift onto different strings. */
+export const AWAITING_QUOTE_STATUS: EnrichmentStatus = 'awaiting_quote';
 
 // Why a provider's offer isn't a real price (bom_quote_offers.reason). NULL means
 // priced. The UI renders each; the worker's retry logic keys on terminal vs
@@ -981,6 +1019,34 @@ export const INWARD_DOCUMENT_KINDS = [
   'purchase_order',
 ] as const;
 export type InwardDocumentKind = (typeof INWARD_DOCUMENT_KINDS)[number];
+
+/**
+ * What the delivery came in, as the gate records it. Decides which other fields make sense: a
+ * courier or a hand delivery has no driver to note.
+ */
+export const INWARD_VEHICLE_TYPES = [
+  'truck',
+  'mini_truck',
+  'tempo',
+  'van',
+  'two_wheeler',
+  'courier',
+  'hand_delivery',
+  'other',
+] as const;
+export type InwardVehicleType = (typeof INWARD_VEHICLE_TYPES)[number];
+
+/**
+ * The state of the packages as they come off the vehicle. Anything but `good` is recorded at the
+ * gate, before the goods are ours, because damage found later is far harder to put on the vendor
+ * or the transporter — so it also raises a `damage` discrepancy.
+ */
+export const INWARD_PACKAGE_CONDITIONS = ['good', 'damaged', 'wet', 'opened'] as const;
+export type InwardPackageCondition = (typeof INWARD_PACKAGE_CONDITIONS)[number];
+
+/** What a gate photo shows. */
+export const INWARD_PHOTO_KINDS = ['driver', 'vehicle', 'package'] as const;
+export type InwardPhotoKind = (typeof INWARD_PHOTO_KINDS)[number];
 
 /**
  * The one document the gate may not wave through. An invoice is what the receipt is later

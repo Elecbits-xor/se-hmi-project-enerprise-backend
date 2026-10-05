@@ -1,4 +1,4 @@
-import { GRN_STATUSES } from '../../shared/constants/constants.js';
+import { GRN_STATUSES, MATERIAL_KINDS } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /** Request and response schemas for goods receiving notes. */
@@ -301,6 +301,9 @@ export const grnLineSchema = z
     // Echoed from the receipt line so a label can be rendered without a second request. Read
     // through the link, never stored on this row.
     mpn: z.string().nullable(),
+    // The receipt line's material kind, so a screen can tell a board (which has no MPN by
+    // design) from a component that arrived unidentified.
+    materialKind: z.enum(MATERIAL_KINDS).nullable(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
     cpn: z.string().nullable().optional(),

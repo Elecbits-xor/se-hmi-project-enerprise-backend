@@ -228,6 +228,18 @@ export const UPLOAD_CONFIGS = {
     maxBytes: 100 * 1024 * 1024,
     keyPrefix: 'boxbuild-production-media',
   },
+  /**
+   * Photos the gate takes of a delivery: the driver, the vehicle, the packages. Store-only: the
+   * upload records the `documents` row and gate entry then links it to the receipt
+   * (`inward_photos`), so there is no handler for this type. Images only, because these are
+   * taken on a phone at the gate.
+   */
+  'inward-photo': {
+    extensions: ['.png', '.jpg', '.jpeg', '.webp'],
+    mimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    maxBytes: 10 * 1024 * 1024,
+    keyPrefix: 'inward-photo',
+  },
 } satisfies Record<string, UploadConfig>;
 
 export type UploadType = keyof typeof UPLOAD_CONFIGS;

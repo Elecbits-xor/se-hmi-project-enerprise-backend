@@ -38,7 +38,7 @@ export const projectCopyController = {
       {
         orgId: req.membership.orgId,
         originProjectId: projectId,
-        copyProjectId: result.projectId,
+        copyProjectId: result.copyProjectId,
         linkId: result.linkId,
         type: result.type,
       },

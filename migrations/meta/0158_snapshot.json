@@ -1,5 +1,5 @@
 {
-  "id": "5a071567-143c-48cd-8cf9-b49186792acc",
+  "id": "c8ad90bc-f342-43ab-89f2-3aa65f0e7e2a",
   "prevId": "dee79874-b03c-4af7-83ca-727b80f062ec",
   "version": "7",
   "dialect": "postgresql",
@@ -400,20 +400,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source": {
-          "name": "source",
-          "type": "assembly_quote_source",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'vendor'"
-        },
-        "source_quote_offer_id": {
-          "name": "source_quote_offer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "currency": {
           "name": "currency",
           "type": "char(3)",
@@ -480,49 +466,6 @@
         }
       },
       "indexes": {
-        "uq_assembly_quote_offer_api_source": {
-          "name": "uq_assembly_quote_offer_api_source",
-          "columns": [
-            {
-              "expression": "assembly_quote_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "quoted_by_org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"assembly_quote_offers\".\"quoted_by_membership_id\" IS NULL AND \"assembly_quote_offers\".\"source_quote_offer_id\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_assembly_quote_offer_source_offer": {
-          "name": "uq_assembly_quote_offer_source_offer",
-          "columns": [
-            {
-              "expression": "source_quote_offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_assembly_quote_offers_quote": {
           "name": "idx_assembly_quote_offers_quote",
           "columns": [
@@ -587,19 +530,6 @@
           "tableTo": "memberships",
           "columnsFrom": [
             "quoted_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "assembly_quote_offers_source_quote_offer_id_assembly_quote_offers_id_fk": {
-          "name": "assembly_quote_offers_source_quote_offer_id_assembly_quote_offers_id_fk",
-          "tableFrom": "assembly_quote_offers",
-          "tableTo": "assembly_quote_offers",
-          "columnsFrom": [
-            "source_quote_offer_id"
           ],
           "columnsTo": [
             "id"
@@ -5279,16 +5209,9 @@
         },
         "source": {
           "name": "source",
-          "type": "fab_quote_source",
-          "typeSchema": "public",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "source_quote_offer_id": {
-          "name": "source_quote_offer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "request_params": {
           "name": "request_params",
@@ -5391,22 +5314,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"fab_quote_offers\".\"quoted_by_membership_id\" IS NULL AND \"fab_quote_offers\".\"source_quote_offer_id\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_fab_quote_offer_source_offer": {
-          "name": "uq_fab_quote_offer_source_offer",
-          "columns": [
-            {
-              "expression": "source_quote_offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
+          "where": "\"fab_quote_offers\".\"quoted_by_membership_id\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5475,19 +5383,6 @@
           "tableTo": "memberships",
           "columnsFrom": [
             "quoted_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "fab_quote_offers_source_quote_offer_id_fab_quote_offers_id_fk": {
-          "name": "fab_quote_offers_source_quote_offer_id_fab_quote_offers_id_fk",
-          "tableFrom": "fab_quote_offers",
-          "tableTo": "fab_quote_offers",
-          "columnsFrom": [
-            "source_quote_offer_id"
           ],
           "columnsTo": [
             "id"
@@ -21214,15 +21109,6 @@
         "facility"
       ]
     },
-    "public.assembly_quote_source": {
-      "name": "assembly_quote_source",
-      "schema": "public",
-      "values": [
-        "vendor",
-        "ghp",
-        "offline_vendor"
-      ]
-    },
     "public.bin_purpose": {
       "name": "bin_purpose",
       "schema": "public",
@@ -21305,15 +21191,6 @@
         "sourced",
         "no_source",
         "failed"
-      ]
-    },
-    "public.fab_quote_source": {
-      "name": "fab_quote_source",
-      "schema": "public",
-      "values": [
-        "jlcpcb",
-        "vendor",
-        "offline_vendor"
       ]
     },
     "public.grn_status": {
@@ -21698,8 +21575,6 @@
       "schema": "public",
       "values": [
         "active",
-        "stale",
-        "superseded",
         "cancelled"
       ]
     },

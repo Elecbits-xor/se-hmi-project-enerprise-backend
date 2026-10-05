@@ -7,11 +7,14 @@ import { createQuotationService } from './component-sourcing.quotation.service.j
 import { createQuoteRepository } from './component-sourcing.quote.repository.js';
 import { createComponentSourcingRepository } from './component-sourcing.repository.js';
 import type {
-  AttachBomsInput,
   CreateProjectInput,
   SetSelectionsInput,
   UpdateProjectInput,
 } from './component-sourcing.schema.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import { createProjectCopyService } from '../project-copy/project-copy.service.js';
+import { createRfqRepository } from '../rfq/rfq.repository.js';
+import { createRfqService } from '../rfq/rfq.service.js';
 import { createComponentSourcingService } from './component-sourcing.service.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
@@ -20,6 +23,11 @@ const service = (req: Request) =>
     repo: createComponentSourcingRepository(req.db),
     quotes: createQuoteRepository(req.db),
     poPi: createPoPiRepository(req.db),
+    projectCopy: createProjectCopyService({
+      repo: createProjectCopyRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      log: req.log,
+    }),
   });
 
 /** Composition root for the read-side quotations service. */
@@ -103,7 +111,8 @@ export const componentSourcingController = {
     const data: SetSelectionsInput = req.body;
     res.json(await service(req).setSelections(req.membership.orgId, projectId, data));
   },
-  /** Reshape a project before it goes out: rename, restrike quantities, drop lines. */
+  /** Reshape a project before it goes out: rename, restrike quantities, drop lines, attach
+   *  more uploaded BOMs — one body, one transaction. */
   updateProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
@@ -115,6 +124,7 @@ export const componentSourcingController = {
       req.membership.orgId,
       projectId,
       data,
+      req.membership.membershipId,
     );
 
     req.log.info(
@@ -123,33 +133,12 @@ export const componentSourcingController = {
         projectId,
         linesUpdated: data.lines?.length ?? 0,
         linesRemoved: data.removeLineIds?.length ?? 0,
+        bomsAttached: data.bomFileIds?.length ?? 0,
         renamed: data.name !== undefined,
       },
       'project reshaped before sharing',
     );
 
     res.json(project);
-  },
-  /** Attach already-uploaded BOM files to a project, materialising their line items. */
-  attachBoms: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-
-    const { projectId } = req.params;
-    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
-
-    const data: AttachBomsInput = req.body;
-    const project = await service(req).attachBoms(
-      req.membership.orgId,
-      projectId,
-      data,
-      req.membership.membershipId,
-    );
-
-    req.log.info(
-      { orgId: req.membership.orgId, projectId, bomFiles: data.bomFileIds.length },
-      'BOM files attached to an existing project',
-    );
-
-    res.status(201).json(project);
   },
 };
