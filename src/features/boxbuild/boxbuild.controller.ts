@@ -10,6 +10,8 @@ import type {
   CreateBoxBuildProjectInput,
   FirmwareBoardSelectionInput,
   SubmitRequirementsInput,
+  EngagementModeInput,
+  AddSourcingSectionInput,
   VendorSpecSaveInput,
 } from './boxbuild.schema.js';
 import { createBoxBuildService } from './boxbuild.service.js';
@@ -184,6 +186,47 @@ export const boxbuildController = {
         ndaRequired: project.ndaRequired,
       },
       'boxbuild requirements submitted, rfq opened to elecbits',
+    );
+
+    res.json(project);
+  },
+
+  setEngagementMode: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { engagementMode }: EngagementModeInput = req.body;
+    const project = await service(req).setEngagementMode(
+      req.membership.orgId,
+      projectIdOf(req),
+      engagementMode,
+    );
+
+    req.log.info(
+      { orgId: req.membership.orgId, projectId: project.id, engagementMode },
+      'boxbuild engagement mode set',
+    );
+
+    res.json(project);
+  },
+
+  addSourcingSection: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { section }: AddSourcingSectionInput = req.body;
+    const project = await service(req).addSourcingSection(
+      req.membership.orgId,
+      projectIdOf(req),
+      section,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId: project.id,
+        section,
+        sourcingSections: project.sourcingSections,
+      },
+      'boxbuild sourcing stage added',
     );
 
     res.json(project);

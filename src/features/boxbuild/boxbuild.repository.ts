@@ -14,6 +14,7 @@ import {
   lockProjectCommercials,
 } from '../po-pi/po-pi.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
+import type { BoxBuildEngagementMode } from '../../shared/constants/constants.js';
 import { BOXBUILD_SECTIONS, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import {
   createBoxBuildQuotesRepository,
@@ -646,6 +647,68 @@ export const createBoxBuildRepository = (db: DbClient) => ({
     }),
 
   /**
+   * Record sourcing or manufacturing. Choosing MANUFACTURING clears the sourcing list, so a
+   * project switched back cannot carry a stale scope into a later switch to SOURCING.
+   *
+   * Guarded on `phase = 'PROJECT_CREATED'` like submit: the scope decides what is owed, priced
+   * and reviewed, so it must not move under a vendor. Undefined when that guard matched nothing.
+   */
+  setEngagementMode: async (
+    orgId: string,
+    projectId: string,
+    mode: BoxBuildEngagementMode,
+  ): Promise<BoxBuildProjectRow | undefined> => {
+    const [project] = await db.orm
+      .update(boxbuildProjects)
+      .set({
+        engagementMode: mode,
+        ...(mode === 'MANUFACTURING' ? { sourcingSections: [] } : {}),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(boxbuildProjects.id, projectId),
+          eq(boxbuildProjects.orgId, orgId),
+          eq(boxbuildProjects.phase, 'PROJECT_CREATED'),
+        ),
+      )
+      .returning();
+    return project;
+  },
+
+  /**
+   * Open one more stage on a SOURCING project. Appended in SQL rather than read-modify-written,
+   * so two tabs adding different stages at once both land; the `NOT (section = ANY(...))`
+   * predicate makes a repeat a no-op that still returns the row.
+   */
+  addSourcingSection: async (
+    orgId: string,
+    projectId: string,
+    section: BoxBuildSectionKey,
+  ): Promise<BoxBuildProjectRow | undefined> => {
+    const scope = and(
+      eq(boxbuildProjects.id, projectId),
+      eq(boxbuildProjects.orgId, orgId),
+      eq(boxbuildProjects.phase, 'PROJECT_CREATED'),
+      eq(boxbuildProjects.engagementMode, 'SOURCING'),
+    );
+    const [added] = await db.orm
+      .update(boxbuildProjects)
+      .set({
+        sourcingSections: sql`array_append(${boxbuildProjects.sourcingSections}, ${section})`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(scope, sql`NOT (${section} = ANY(${boxbuildProjects.sourcingSections}))`),
+      )
+      .returning();
+    if (added) return added;
+
+    const [existing] = await db.orm.select().from(boxbuildProjects).where(scope).limit(1);
+    return existing;
+  },
+
+  /**
    * Close the requirement gathering phase: stamp the project and hand every draft section
    * over to review, in one transaction.
    *
@@ -665,6 +728,13 @@ export const createBoxBuildRepository = (db: DbClient) => ({
     projectId: string,
     ndaRequired: boolean,
     membershipId: string,
+    /**
+     * Set for a SOURCING project: the sections it buys. Anything else saved on the project — a
+     * draft from before the customer switched to sourcing — is deleted here, because every
+     * review and approval gate works over the saved rows, and a stage nobody is buying would
+     * otherwise be submitted, reviewed and block the quote.
+     */
+    sectionsInScope?: BoxBuildSectionKey[],
   ): Promise<BoxBuildProjectRow | undefined> =>
     db.transaction(async (tx) => {
       const now = new Date();
@@ -686,6 +756,18 @@ export const createBoxBuildRepository = (db: DbClient) => ({
         .returning();
 
       if (!project) return undefined;
+
+      if (sectionsInScope) {
+        await tx.orm
+          .delete(boxbuildSections)
+          .where(
+            and(
+              eq(boxbuildSections.projectId, projectId),
+              eq(boxbuildSections.orgId, orgId),
+              notInArray(boxbuildSections.section, sectionsInScope),
+            ),
+          );
+      }
 
       // Only the drafts: a section a reviewer already moved on keeps the state they put
       // it in, rather than being dragged back to `submitted` by an unrelated event.

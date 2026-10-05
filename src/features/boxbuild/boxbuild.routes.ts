@@ -9,7 +9,9 @@ import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
 import {
+  addSourcingSectionSchema,
   createBoxBuildProjectSchema,
+  engagementModeSchema,
   firmwareBoardSelectionSchema,
   submitRequirementsSchema,
   vendorSpecSaveSchema,
@@ -153,6 +155,21 @@ boxbuildRoutes.patch(
   checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VENDOR_SPECS),
   validateBody(vendorSpecSaveSchema),
   boxbuildController.saveBoardVendorSpec,
+);
+
+// Sourcing or manufacturing, then the stages a sourcing project buys. Both change what the
+// requirement form owes, so they carry the same permission as saving a section of it.
+boxbuildRoutes.put(
+  '/projects/:projectId/engagement',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(engagementModeSchema),
+  boxbuildController.setEngagementMode,
+);
+boxbuildRoutes.post(
+  '/projects/:projectId/sourcing-sections',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(addSourcingSectionSchema),
+  boxbuildController.addSourcingSection,
 );
 
 boxbuildRoutes.post(

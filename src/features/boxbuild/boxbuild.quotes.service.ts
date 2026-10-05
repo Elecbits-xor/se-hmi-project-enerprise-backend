@@ -2,13 +2,13 @@ import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { BoxBuildQuoteLineRow } from '../../db/schema/index.js';
 import {
-  BOX_BUILD_LINE_KINDS,
   isBoxBuildRequirementsSubmitted,
   type BoxBuildLineKind,
   type RoleName,
 } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import type { BoxBuildPhaseReader } from './boxbuild.production.service.js';
+import { lineKindsInScope } from './boxbuild.scope.js';
 import {
   missingLineKinds,
   toBoxBuildCustomerQuote,
@@ -20,6 +20,7 @@ import {
   type ResolvedCostLineInput,
 } from './boxbuild.quotes.pricing.js';
 import type {
+  BoxBuildQuoteProject,
   BoxBuildQuotesRepository,
   OfferEditRules,
 } from './boxbuild.quotes.repository.js';
@@ -197,8 +198,12 @@ export const createBoxBuildQuotesService = (deps: {
     },
   };
 
-  /** One offer in the list's shape, with its saved lines — what create and every edit return. */
-  const loadOffer = async (offerId: string): Promise<BoxBuildQuoteOffer> => {
+  /** One offer in the list's shape, with its saved lines — what create and every edit return.
+   *  `project` scopes `missingLineKinds` to the categories this project actually buys. */
+  const loadOffer = async (
+    offerId: string,
+    project: BoxBuildQuoteProject,
+  ): Promise<BoxBuildQuoteOffer> => {
     const [offer, lines] = await Promise.all([
       repo.findOfferWithMember(offerId),
       repo.listLinesByOfferIds([offerId]),
@@ -206,15 +211,17 @@ export const createBoxBuildQuotesService = (deps: {
     if (!offer) {
       throw createError(404, 'Offer not found', { code: 'BOXBUILD_QUOTE_NOT_FOUND' });
     }
-    return toBoxBuildQuoteOffer(offer, lines);
+    return toBoxBuildQuoteOffer(offer, lines, lineKindsInScope(project));
   };
 
   /** The org's offers on a project with their lines, and its forwarded pick — what the list and
    *  a forward return. Ungated: callers have already passed the RFQ gate. */
   const loadOfferList = async (
-    projectId: string,
+    project: BoxBuildQuoteProject,
     vendorOrgId: string,
   ): Promise<BoxBuildQuoteList> => {
+    const projectId = project.id;
+    const requiredKinds = lineKindsInScope(project);
     const [offers, selection] = await Promise.all([
       repo.listOffersByOrg(projectId, vendorOrgId),
       repo.findOrgSelectionByOrg(projectId, vendorOrgId),
@@ -226,7 +233,7 @@ export const createBoxBuildQuotesService = (deps: {
 
     return {
       offers: offers.map((offer) =>
-        toBoxBuildQuoteOffer(offer, linesByOffer.get(offer.id) ?? []),
+        toBoxBuildQuoteOffer(offer, linesByOffer.get(offer.id) ?? [], requiredKinds),
       ),
       forwardedOfferId: selection?.selectedOfferId ?? null,
     };
@@ -308,7 +315,7 @@ export const createBoxBuildQuotesService = (deps: {
       'box build offer created',
     );
 
-    return loadOffer(created.id);
+    return loadOffer(created.id, project);
   };
 
   /**
@@ -323,7 +330,7 @@ export const createBoxBuildQuotesService = (deps: {
     ctx: OfferEditContext,
     input: UpdateBoxBuildQuoteOfferInput,
   ): Promise<BoxBuildQuoteOffer> => {
-    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
     const offer = await resolveEditableOffer(ctx);
 
     const updated = await repo.updateOffer(
@@ -340,7 +347,7 @@ export const createBoxBuildQuotesService = (deps: {
       'box build offer updated',
     );
 
-    return loadOffer(offer.id);
+    return loadOffer(offer.id, project);
   };
 
   /**
@@ -401,7 +408,18 @@ export const createBoxBuildQuotesService = (deps: {
     ctx: OfferEditContext & { lineKind: BoxBuildLineKind },
     input: SaveBoxBuildQuoteLineInput,
   ): Promise<BoxBuildQuoteOffer> => {
-    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+
+    // A sourcing project buys only its opened stages, so a price for any other category is a
+    // line the customer never asked for — and one that would land in the total they are shown.
+    if (!lineKindsInScope(project).includes(ctx.lineKind)) {
+      throw createError(
+        409,
+        `"${ctx.lineKind}" is not a stage this sourcing project is buying`,
+        { code: 'BOXBUILD_LINE_NOT_IN_SCOPE' },
+      );
+    }
+
     const offer = await resolveEditableOffer(ctx);
 
     // Resolve every UOM and packaging id ONCE for the whole category, then freeze the snapshots
@@ -444,7 +462,7 @@ export const createBoxBuildQuotesService = (deps: {
       'box build quote line saved',
     );
 
-    return loadOffer(offer.id);
+    return loadOffer(offer.id, project);
   };
 
   /**
@@ -486,13 +504,14 @@ export const createBoxBuildQuotesService = (deps: {
           }
         },
         assertForwardable: (savedLineKinds) => {
-          const missing = missingLineKinds(savedLineKinds);
+          const requiredKinds = lineKindsInScope(project);
+          const missing = missingLineKinds(savedLineKinds, requiredKinds);
           if (missing.length > 0) {
             // `details.missing` rides on the http-error, as submit-requirements does, so the
             // client can point at the rows without parsing the sentence.
             throw createError(
               400,
-              `Cannot forward — ${missing.length} of ${BOX_BUILD_LINE_KINDS.length} categories not priced yet: ${missing.join(', ')}`,
+              `Cannot forward — ${missing.length} of ${requiredKinds.length} categories not priced yet: ${missing.join(', ')}`,
               { code: 'BOXBUILD_QUOTE_INCOMPLETE', details: { missing } },
             );
           }
@@ -520,7 +539,7 @@ export const createBoxBuildQuotesService = (deps: {
       input.offerId === null ? 'box build offer withdrawn' : 'box build offer forwarded',
     );
 
-    return loadOfferList(project.id, ctx.vendorOrgId);
+    return loadOfferList(project, ctx.vendorOrgId);
   };
 
   /**
@@ -533,8 +552,8 @@ export const createBoxBuildQuotesService = (deps: {
     vendorOrgId: string;
     projectId: string;
   }): Promise<BoxBuildQuoteList> => {
-    await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
-    return loadOfferList(ctx.projectId, ctx.vendorOrgId);
+    const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
+    return loadOfferList(project, ctx.vendorOrgId);
   };
 
   /**

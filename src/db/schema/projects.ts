@@ -342,6 +342,17 @@ export const boxbuildProjects = pgTable(
     bomSets: jsonb('bom_sets')
       .notNull()
       .default(sql`'[]'::jsonb`),
+    // MANUFACTURING or SOURCING (BOX_BUILD_ENGAGEMENT_MODES). Nullable on purpose: null is
+    // "the customer has not been asked", which the client turns into the question, and reads
+    // as MANUFACTURING on the server. Text + Zod like `phase`.
+    engagementMode: text('engagement_mode'),
+    // The sections a SOURCING project buys, in the order the customer opened them. Ignored
+    // under MANUFACTURING. Membership in BOXBUILD_SECTIONS is a Zod rule on the way in, for
+    // the reason `firmware_board_indexes` has no CHECK either.
+    sourcingSections: text('sourcing_sections')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

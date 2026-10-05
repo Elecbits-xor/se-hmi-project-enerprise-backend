@@ -43,6 +43,9 @@ export interface BoxBuildQuoteProject {
   phase: string;
   totalUnits: number;
   boardsCount: number;
+  // What the offer must price: all eight categories, or a sourcing project's opened stages.
+  engagementMode: string | null;
+  sourcingSections: string[];
 }
 
 /** Everything the create path writes for a new offer header. */
@@ -315,6 +318,8 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
         phase: boxbuildProjects.phase,
         totalUnits: boxbuildProjects.totalUnits,
         boardsCount: boxbuildProjects.boardsCount,
+        engagementMode: boxbuildProjects.engagementMode,
+        sourcingSections: boxbuildProjects.sourcingSections,
       })
       .from(boxbuildProjects)
       .where(
