@@ -973,8 +973,12 @@ export const createIqcService = (deps: {
     if (!task) {
       throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
     }
-    const timelineData = await getTaskTimeline(orgId, taskId);
-    return toIqcTaskDto(task, timelineData.timeline);
+    // Both reads are independent of each other, so they go together rather than in series.
+    const [timelineData, placement] = await Promise.all([
+      getTaskTimeline(orgId, taskId),
+      repo.findTaskPlacement(orgId, taskId, task.mpn),
+    ]);
+    return toIqcTaskDto(task, timelineData.timeline, placement);
   };
 
   const assignTask = async (

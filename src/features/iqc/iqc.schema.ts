@@ -7,6 +7,7 @@ import {
   IQC_SEVERITY_CLASSES,
   IQC_TASK_STATUSES,
   MATERIAL_KINDS,
+  QUALITY_STATES,
 } from '../../shared/constants/constants.js';
 
 // --- Sub-objects (Brackets & Parameters) -------------------------------------
@@ -391,6 +392,17 @@ export const iqcTimelineItemSchema = z.object({
 });
 export type IqcTimelineItem = z.infer<typeof iqcTimelineItemSchema>;
 
+/** One shelf holding part of this inspection's quantity, as the ledger has it now. */
+export const iqcTaskLocationSchema = z
+  .object({
+    binId: z.string().uuid(),
+    binCode: z.string(),
+    qualityState: z.enum(QUALITY_STATES),
+    quantity: z.number().int(),
+    lotCode: z.string().nullable(),
+  })
+  .openapi('IqcTaskLocation');
+
 export const iqcTaskResponseSchema = z
   .object({
     id: z.string().uuid(),
@@ -456,6 +468,13 @@ export const iqcTaskResponseSchema = z
     defectSummary: z.array(z.unknown()).optional(),
     checklistItems: z.array(z.unknown()).optional(),
     timeline: z.array(iqcTimelineItemSchema).optional(),
+    /*
+     * The org's own number for the part, and where this inspection's quantity sits now. Both are
+     * read from the ledger rather than stored on the task, so a later move is reflected without
+     * the record claiming a shelf it no longer occupies.
+     */
+    ipn: z.string().nullable().optional(),
+    locations: z.array(iqcTaskLocationSchema).optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })

@@ -26,6 +26,7 @@ import { allocateInternalPartNumber } from '../inventory/inventory.repository.js
 import { globalUoms } from '../../db/schema/uom.js';
 import createHttpError from 'http-errors';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
+import type { QualityState } from '../../shared/constants/constants.js';
 import {
   DEFAULT_AQL_PLANS,
   DEFAULT_CHECKLISTS,
@@ -200,6 +201,15 @@ export type IqcChecklistWithDetails = IqcChecklistRow & {
 export type IqcAuditLogWithUser = IqcAuditLogRow & {
   actorName: string | null;
 };
+/** One shelf this inspection's quantity sits on, as the ledger has it right now. */
+export type IqcTaskLocation = {
+  binId: string;
+  binCode: string;
+  qualityState: QualityState;
+  quantity: number;
+  lotCode: string | null;
+};
+
 export type IqcTaskWithDetails = Omit<
   IqcTaskRow,
   'reinspectionDirective' | 'reinspectionHistory' | 'parameterResults' | 'defectSummary'
@@ -1043,6 +1053,77 @@ export const createIqcRepository = (db: DbClient) => {
         .limit(1);
 
       return (rows[0] as IqcTaskWithDetails) ?? null;
+    },
+
+    /**
+     * The item this inspection was filed under, and where its quantity sits NOW.
+     *
+     * Read from the LEDGER, not from the task: a task records a verdict, not a shelf, and the
+     * quantity moves after approval. Joining current positions back through the postings this
+     * task made keeps the answer live, where a bin stored on the task would go stale the first
+     * time somebody shelved it properly.
+     *
+     * Before approval there are no postings, so the IPN falls back to an MPN match — the part may
+     * already be listed even though this delivery of it has not been released yet.
+     */
+    findTaskPlacement: async (
+      orgId: string,
+      taskId: string,
+      mpn: string | null,
+    ): Promise<{ ipn: string | null; locations: IqcTaskLocation[] }> => {
+      const rows = await db.query<{
+        material_code: string;
+        bin_id: string;
+        bin_code: string;
+        quality_state: QualityState;
+        quantity: string;
+        lot_code: string | null;
+      }>(
+        /*
+         * Matched on the LOT, not on the bin the task posted to. A put-away moves the quantity
+         * off the receiving shelf within minutes of approval, so keying on that bin reported
+         * "nowhere" for exactly the deliveries that had been shelved properly. The lot is what
+         * survives the move.
+         */
+        `SELECT DISTINCT m.material_code, b.id AS bin_id, b.bin_code, sp.quality_state,
+                sp.quantity::text, l.lot_code
+           FROM stock_transactions st
+           JOIN stock_movements mv
+             ON mv.transaction_id = st.id AND mv.org_id = st.org_id AND mv.quantity > 0
+           JOIN stock_positions sp
+             ON sp.org_id = mv.org_id AND sp.material_id = mv.material_id
+            AND sp.lot_id IS NOT DISTINCT FROM mv.lot_id
+           JOIN bins b ON b.id = sp.bin_id
+           JOIN materials m ON m.id = sp.material_id
+           LEFT JOIN lots l ON l.id = sp.lot_id
+          WHERE st.org_id = $1 AND st.source_type = 'iqc_task' AND st.source_id = $2
+            AND sp.quantity > 0
+          ORDER BY b.bin_code`,
+        [orgId, taskId],
+      );
+
+      const locations = rows.map((row) => ({
+        binId: row.bin_id,
+        binCode: row.bin_code,
+        qualityState: row.quality_state,
+        quantity: Number(row.quantity),
+        lotCode: row.lot_code,
+      }));
+      if (rows[0]) return { ipn: rows[0].material_code, locations };
+
+      const mpnKey = mpn ? normalizeMpn(mpn) : null;
+      if (!mpnKey) return { ipn: null, locations };
+      const [listed] = await db.orm
+        .select({ materialCode: materials.materialCode })
+        .from(materials)
+        .where(
+          and(
+            eq(materials.orgId, orgId),
+            sql`lower(${materials.specs}->>'mpn') = ${mpnKey}`,
+          ),
+        )
+        .limit(1);
+      return { ipn: listed?.materialCode ?? null, locations };
     },
 
     findTaskRowById: async (

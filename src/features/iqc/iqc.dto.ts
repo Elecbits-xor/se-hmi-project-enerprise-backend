@@ -13,7 +13,7 @@ import type {
   IqcTaskResponse,
   IqcTimelineItem,
 } from './iqc.schema.js';
-import type { IqcTaskWithDetails } from './iqc.repository.js';
+import type { IqcTaskLocation, IqcTaskWithDetails } from './iqc.repository.js';
 import type { AqlBracket, ChecklistItem } from './iqc.types.js';
 import type { IqcTaskStatus } from '../../shared/constants/constants.js';
 
@@ -96,7 +96,10 @@ export const toIqcAuditLogDto = (
 export const toIqcTaskDto = (
   task: IqcTaskWithDetails,
   timeline?: IqcTimelineItem[] | unknown,
+  placement?: { ipn: string | null; locations: IqcTaskLocation[] },
 ): IqcTaskResponse => ({
+  ipn: placement?.ipn ?? null,
+  locations: placement?.locations ?? [],
   id: task.id,
   orgId: task.orgId,
   taskNumber: task.taskNumber,
