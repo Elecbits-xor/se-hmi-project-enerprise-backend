@@ -1,4 +1,5 @@
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, lt, notExists, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { bomLineItems } from '../../db/schema/index.js';
 import type { EnrichmentStatus } from '../../shared/constants/constants.js';
@@ -131,6 +132,52 @@ export const createLineRepository = (db: DbClient) => ({
       )
       .returning({ id: bomLineItems.id });
     return reclaimed.length;
+  },
+
+  /**
+   * Give up on origin lines whose sourcing copy was never made.
+   *
+   * An origin line waits in `awaiting_quote` until the copy's line is priced and mirrored
+   * back. Every terminal outcome on the copy mirrors — including `no_source` and `failed` —
+   * so a copy that exists always resolves the original. What does not resolve is a copy that
+   * was never created at all: `autoCopyForPlatformVendor` logs its failure and swallows it so
+   * a background copy can't fail the customer's create, which leaves lines no process will
+   * ever settle. Without this they wait forever and the customer watches a progress bar that
+   * cannot move.
+   *
+   * The test is simply that nothing points back at the line. That covers both a missing copy
+   * project and one created with no lines, and it cannot fire early: a copy's lines are
+   * written in the same transaction as the copy, seconds after the original.
+   *
+   * `failed`, not `no_source` — `no_source` claims no supplier stocks the part, and here
+   * nobody was ever asked. Recovery is the re-copy endpoint, which is why the reason says
+   * what is missing rather than that the part is unavailable.
+   */
+  sweepOrphanedAwaitingQuote: async (olderThanMinutes: number): Promise<number> => {
+    const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
+    const copy = alias(bomLineItems, 'copy_line');
+    const failed = await db.orm
+      .update(bomLineItems)
+      .set({
+        enrichmentStatus: 'failed',
+        error: 'the sourcing copy was never created',
+        lastEnrichedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(bomLineItems.enrichmentStatus, 'awaiting_quote'),
+          lt(bomLineItems.updatedAt, cutoff),
+          notExists(
+            db.orm
+              .select({ one: sql`1` })
+              .from(copy)
+              .where(eq(copy.originLineId, bomLineItems.id)),
+          ),
+        ),
+      )
+      .returning({ id: bomLineItems.id });
+    return failed.length;
   },
 });
 
