@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
@@ -7,6 +7,7 @@ import {
   csProjects,
   fabProjects,
   memberships,
+  organizations,
   projectLinks,
   projects,
   users,
@@ -41,6 +42,14 @@ const originLinkJoin = (idColumn: AnyPgColumn, orgId: string) =>
   and(eq(projectLinks.copyProjectId, idColumn), eq(projectLinks.copyOrgId, orgId));
 
 /**
+ * Two more hops off that link, to name the org a copy was made for: the origin project, then
+ * whoever owns it. Aliases because the origin is another row of `projects` — which one query
+ * below already selects FROM — and its owner another row of `organizations`.
+ */
+const originProject = alias(projects, 'origin_project');
+const originOwner = alias(organizations, 'origin_owner');
+
+/**
  * Projects data access. Each project TYPE lives in its own table, so this layer has
  * one query per source; the service picks the source(s) from the `type` filter and
  * tags each row.
@@ -59,6 +68,10 @@ export interface ProjectSummaryRow {
   /** The project this one was copied FROM — null for anything that is not a copy, and for
    *  every org but the one that made it. See `originLinkJoin`. */
   originProjectId: string | null;
+  /** The org that owns that project — the customer a copy was made for. Null on the same terms
+   *  as `originProjectId`, so the two always appear together. */
+  originOrgId: string | null;
+  originOrgName: string | null;
 }
 
 /** A page of summary rows plus the total matching the filter (for the envelope). */
@@ -139,12 +152,16 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdAt: csProjects.createdAt,
           updatedAt: csProjects.updatedAt,
           originProjectId: projectLinks.originProjectId,
+          originOrgId: originOwner.id,
+          originOrgName: originOwner.name,
         })
         .from(csProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
         .leftJoin(memberships, eq(memberships.id, csProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(projectLinks, originLinkJoin(csProjects.id, orgId))
+        .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
+        .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
         .where(scope)
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
         // offset paging a non-unique sort key can skip or duplicate rows across pages.
@@ -196,11 +213,15 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdAt: assemblyProjects.createdAt,
           updatedAt: assemblyProjects.updatedAt,
           originProjectId: projectLinks.originProjectId,
+          originOrgId: originOwner.id,
+          originOrgName: originOwner.name,
         })
         .from(assemblyProjects)
         .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(projectLinks, originLinkJoin(assemblyProjects.id, orgId))
+        .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
+        .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
         .where(scope)
         .orderBy(dir(assemblyProjects.createdAt), dir(assemblyProjects.id))
         .limit(opts.limit)
@@ -248,12 +269,16 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdAt: fabProjects.createdAt,
           updatedAt: fabProjects.updatedAt,
           originProjectId: projectLinks.originProjectId,
+          originOrgId: originOwner.id,
+          originOrgName: originOwner.name,
         })
         .from(fabProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
         .leftJoin(memberships, eq(memberships.id, fabProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(projectLinks, originLinkJoin(fabProjects.id, orgId))
+        .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
+        .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
         .where(scope)
         .orderBy(dir(fabProjects.createdAt), dir(fabProjects.id))
         .limit(opts.limit)
@@ -301,11 +326,15 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdAt: boxbuildProjects.createdAt,
           updatedAt: boxbuildProjects.updatedAt,
           originProjectId: projectLinks.originProjectId,
+          originOrgId: originOwner.id,
+          originOrgName: originOwner.name,
         })
         .from(boxbuildProjects)
         .leftJoin(memberships, eq(memberships.id, boxbuildProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(projectLinks, originLinkJoin(boxbuildProjects.id, orgId))
+        .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
+        .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
         .where(scope)
         .orderBy(dir(boxbuildProjects.createdAt), dir(boxbuildProjects.id))
         .limit(opts.limit)
@@ -367,6 +396,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           createdAt: projects.createdAt,
           updatedAt: projects.updatedAt,
           originProjectId: projectLinks.originProjectId,
+          originOrgId: originOwner.id,
+          originOrgName: originOwner.name,
         })
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
@@ -379,6 +410,8 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(memberships, eq(memberships.id, createdBy))
         .leftJoin(users, eq(users.id, memberships.userId))
         .leftJoin(projectLinks, originLinkJoin(projects.id, orgId))
+        .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
+        .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
         .where(scope)
         // Both keys follow `dir` on the PARENT, so the order is total and stable.
         .orderBy(dir(projects.createdAt), dir(projects.id))
