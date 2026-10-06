@@ -1184,6 +1184,13 @@
       "when": 1791279408594,
       "tag": "0167_add-offline-vendor-offer-source",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1791284675695,
+      "tag": "0168_allow-invoice-tick-without-file",
+      "breakpoints": true
     }
   ]
 }

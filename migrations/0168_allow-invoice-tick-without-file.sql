@@ -1,0 +1,2 @@
+ALTER TABLE "inward_documents" DROP CONSTRAINT "inward_documents_file_matches_kind";--> statement-breakpoint
+ALTER TABLE "inward_documents" ADD CONSTRAINT "inward_documents_file_matches_kind" CHECK ("inward_documents"."kind" <> 'purchase_order' OR "inward_documents"."document_id" IS NULL);
