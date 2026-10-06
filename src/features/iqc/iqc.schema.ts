@@ -355,6 +355,12 @@ export type ApproveTaskInput = z.infer<typeof approveTaskSchema>;
 export const rejectTaskSchema = z.object({
   reason: z.string().trim().min(1, 'Rejection reason is required'),
   notes: z.string().trim().optional().nullable(),
+  /**
+   * Where the rejected lot is held, when the receipt does not already say — the same question
+   * approval asks, for the same reason: a rejection moves the whole lot to the hold rack, and that
+   * rack belongs to one building. Ignored when the inward already names a warehouse.
+   */
+  warehouseId: z.string().uuid().optional(),
 });
 export type RejectTaskInput = z.infer<typeof rejectTaskSchema>;
 

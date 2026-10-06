@@ -367,9 +367,31 @@ export const createStockRepository = (db: DbClient) => ({
    * `abc-1 ` by the next resolves to ONE lot. That is the whole point of storing the normalised
    * copy, and matching the raw code here would quietly undo it.
    */
+  /**
+   * Point a lot at the inspection that judges it, or (null) at none.
+   *
+   * Cancelling a GRN removes its unstarted IQC task, and `lots.iqc_task_id` restricts that delete,
+   * so the cancelled receipt's lot is detached first. A later GRN of the same batch re-attaches it
+   * to ITS task, so the lot is found through the inspection that actually judged it.
+   */
+  setLotTask: async (orgId: string, lotId: string, iqcTaskId: string | null) => {
+    await db.orm
+      .update(lots)
+      .set({ iqcTaskId })
+      .where(and(eq(lots.id, lotId), eq(lots.orgId, orgId)));
+  },
+
+  /** Detach every lot from an inspection that is about to be removed. */
+  detachLotsFromTask: async (orgId: string, iqcTaskId: string) => {
+    await db.orm
+      .update(lots)
+      .set({ iqcTaskId: null })
+      .where(and(eq(lots.iqcTaskId, iqcTaskId), eq(lots.orgId, orgId)));
+  },
+
   findLotByCode: async (orgId: string, materialId: string, lotCode: string) => {
     const rows = await db.orm
-      .select({ id: lots.id })
+      .select({ id: lots.id, iqcTaskId: lots.iqcTaskId })
       .from(lots)
       .where(
         and(
@@ -480,7 +502,10 @@ export const createStockRepository = (db: DbClient) => ({
         WHERE m.org_id = $1
           AND t.source_type = $2::stock_source_kind
           AND t.source_id = ANY($3::uuid[])
-          AND t.reason <> 'grn_cancel_reversal'
+          -- The KIND, not reason: reason is free text and NULL on almost every row, and
+          -- NULL <> 'x' is not true, so filtering on it dropped every leg and a cancellation
+          -- reversed nothing.
+          AND t.kind <> 'grn_cancel_reversal'
         ORDER BY m.created_at ASC`,
       [orgId, sourceKind, sourceIds],
     );
@@ -562,6 +587,10 @@ export const createStockRepository = (db: DbClient) => ({
         and(
           eq(stockPositions.orgId, orgId),
           eq(bins.purpose, 'receiving'),
+          // Only what has been released. Quarantine stock sits in the same receiving bin from the
+          // moment its GRN is issued, and offering it here invited a put-away that the posting
+          // then refused, because a put-away moves `available` stock only.
+          eq(stockPositions.qualityState, 'available'),
           sql`${stockPositions.quantity} > 0`,
           opts.warehouseId ? eq(stockPositions.warehouseId, opts.warehouseId) : undefined,
           // Everything ONE inspection released and nobody has shelved yet. The IQC screen has a

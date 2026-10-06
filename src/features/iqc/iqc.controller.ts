@@ -260,11 +260,11 @@ export const iqcController = {
 
   generateTasksFromGrn: async (req: Request, res: Response): Promise<void> => {
     const { orgId, membershipId } = context(req);
-    const result = await service(req).generateTasksFromGrn(
-      orgId,
-      req.body.grnId,
-      membershipId,
-    );
+    const iqc = service(req);
+    const result = await iqc.generateTasksFromGrn(orgId, req.body.grnId, membershipId);
+    // The retry path for an issue whose tasks failed, so it posts the receipt too. Idempotent per
+    // GRN line, so running it after a successful issue adds nothing.
+    await iqc.postReceiptsForGrn(orgId, req.body.grnId, membershipId);
     res.status(201).json(result);
   },
 };

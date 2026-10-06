@@ -29,6 +29,8 @@
     "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",
     "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",
     "db:publish-iqc-checklists": "tsx src/scripts/publish-iqc-checklists.ts",
+    "db:repair-default-aql-plan": "tsx src/scripts/repair-default-aql-plan.ts",
+    "db:repair-cancelled-grn-receipts": "tsx src/scripts/repair-cancelled-grn-receipts.ts",
     "db:seed-elecbits": "tsx src/scripts/seed-elecbits.ts",
     "db:seed-jlcpcb": "tsx src/scripts/seed-jlcpcb.ts",
     "db:seed-mouser": "tsx src/scripts/seed-mouser.ts",

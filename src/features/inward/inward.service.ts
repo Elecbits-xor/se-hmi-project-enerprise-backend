@@ -409,21 +409,47 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     membershipId?: string,
   ): Promise<Inward> => {
     /*
-     * ONLY THE PURCHASE ORDER IS FILED, and it carries no document by construction: ours is already
-     * on the platform, so the row IS the assertion that the gate compared the two.
+     * EVERY PAPER THE GATE TICKED IS FILED, as an assertion with no file: the gate checks the
+     * invoice, the challan and the PO against the cartons and hands the paper back with the driver,
+     * so the row IS the evidence that the check happened, and by whom. Nothing is uploaded here: a
+     * required file taught the gate to attach something, anything, to clear the field.
      *
-     * The invoice and the challan are checked at the gate — `invoiceVerified` and
-     * `deliveryChallanVerified` record that — but the papers leave with the driver, so there is
-     * nothing of them to keep. Nothing is uploaded here any more: a required file taught the gate
-     * to attach something, anything, to clear the field.
+     * The invoice and challan ticks used to be validated and then dropped, so a receipt could
+     * never say its invoice had been checked.
      */
-    const papers: GateDocumentWrite[] = [];
-    if (data.purchaseOrderVerified) {
-      papers.push({ kind: 'purchase_order', documentId: null, verified: true });
-    }
+    const papers: GateDocumentWrite[] = [
+      ...(data.invoiceVerified ? [{ kind: 'invoice' as const }] : []),
+      ...(data.deliveryChallanVerified ? [{ kind: 'delivery_challan' as const }] : []),
+      ...(data.purchaseOrderVerified ? [{ kind: 'purchase_order' as const }] : []),
+    ].map((paper) => ({ ...paper, documentId: null, verified: true }));
 
     // Read before the write, so a re-save that keeps "damaged" does not raise a second note.
     const before = await repo.findById(orgId, id);
+
+    /*
+     * The warehouse is chosen at the gate: it is the building the truck is standing at, and every
+     * stock posting for this receipt lands in its receiving bin. Nothing set it before, so receipts
+     * could not post until an approver was asked for it at the bench.
+     *
+     * Once a GRN is issued its stock is in that building, so moving the receipt to another one
+     * would split it across sites — refused rather than allowed silently.
+     */
+    if (data.warehouseId !== undefined) {
+      if (!(await repo.findWarehouse(orgId, data.warehouseId))) {
+        throw createError(404, 'Warehouse not found', { code: 'WAREHOUSE_NOT_FOUND' });
+      }
+      if (
+        before?.warehouseId &&
+        before.warehouseId !== data.warehouseId &&
+        (await repo.hasIssuedGrn(orgId, id))
+      ) {
+        throw createError(
+          409,
+          'This receipt already has an issued GRN in another warehouse, so its warehouse cannot change',
+          { code: 'INWARD_WAREHOUSE_LOCKED' },
+        );
+      }
+    }
 
     const updated = await repo.gateEntry(
       orgId,
@@ -453,6 +479,7 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
         ...(data.packageCondition === undefined
           ? {}
           : { packageCondition: data.packageCondition }),
+        ...(data.warehouseId === undefined ? {} : { warehouseId: data.warehouseId }),
       },
       papers,
       membershipId,
@@ -460,7 +487,13 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
     );
 
     if (updated) {
-      if (data.documentMatched === false && data.documentMismatchReason) {
+      // Only when the papers TURN mismatched, like the damage note below: re-saving a form that
+      // still says "mismatch" raised a fresh discrepancy every time.
+      if (
+        data.documentMatched === false &&
+        data.documentMismatchReason &&
+        before?.documentMatched !== false
+      ) {
         await repo.createDiscrepancy(orgId, id, {
           category: 'doc_mismatch',
           affectedQty: null,

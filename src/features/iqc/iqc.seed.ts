@@ -1,83 +1,19 @@
+import { isoBrackets } from './iqc.aql.js';
 import type { AqlBracket, ChecklistItem } from './iqc.types.js';
 
 export const DEFAULT_IQC_SETTINGS = {
   mgrApproval: true,
 };
 
-export const DEFAULT_AQL_BRACKETS: AqlBracket[] = [
-  {
-    min: 2,
-    max: 500,
-    code: 'A',
-    sample: 13,
-    cAc: 0,
-    cRe: 1,
-    mAc: 1,
-    mRe: 2,
-    nAc: 1,
-    nRe: 2,
-  },
-  {
-    min: 501,
-    max: 1200,
-    code: 'B',
-    sample: 32,
-    cAc: 1,
-    cRe: 2,
-    mAc: 2,
-    mRe: 3,
-    nAc: 2,
-    nRe: 3,
-  },
-  {
-    min: 1201,
-    max: 3200,
-    code: 'C',
-    sample: 50,
-    cAc: 1,
-    cRe: 2,
-    mAc: 3,
-    mRe: 4,
-    nAc: 3,
-    nRe: 4,
-  },
-  {
-    min: 3201,
-    max: 10000,
-    code: 'D',
-    sample: 80,
-    cAc: 2,
-    cRe: 3,
-    mAc: 5,
-    mRe: 6,
-    nAc: 5,
-    nRe: 6,
-  },
-  {
-    min: 10001,
-    max: 35000,
-    code: 'E',
-    sample: 125,
-    cAc: 3,
-    cRe: 4,
-    mAc: 7,
-    mRe: 8,
-    nAc: 7,
-    nRe: 8,
-  },
-  {
-    min: 35001,
-    max: 150000,
-    code: 'F',
-    sample: 200,
-    cAc: 5,
-    cRe: 6,
-    mAc: 10,
-    mRe: 11,
-    nAc: 10,
-    nRe: 11,
-  },
-];
+/**
+ * Generated from ISO 2859-1 rather than typed in: general level II, single normal sampling, with
+ * the AQLs the plan's note states. See `iqc.aql.ts` for why the hand-typed table had to go.
+ */
+export const DEFAULT_AQL_BRACKETS: AqlBracket[] = isoBrackets('II', {
+  critical: '0.65',
+  major: '1.5',
+  minor: '1.5',
+});
 
 export const DEFAULT_AQL_PLANS = [
   {

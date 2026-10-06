@@ -945,10 +945,49 @@ export const createIqcRepository = (db: DbClient) => {
 
     // --- Tasks & Bench Execution ----------------------------------------------
 
+    findGrnStatus: async (orgId: string, grnId: string): Promise<string | undefined> => {
+      const [row] = await db.orm
+        .select({ status: grns.status })
+        .from(grns)
+        .where(and(eq(grns.id, grnId), eq(grns.orgId, orgId)))
+        .limit(1);
+      return row?.status;
+    },
+
+    /**
+     * `IQC-<year>-<n>`, with the counter restarting every year.
+     *
+     * One sequence row PER YEAR. The single `task` row this replaced stored its prefix on first
+     * insert and only ever incremented, so every task after 31 December still read as the first
+     * year and the count never restarted.
+     *
+     * A year's row starts after the legacy row when that row was counting the same year — the
+     * numbers it already issued must not be issued again.
+     */
     allocateTaskNumber: async (orgId: string): Promise<string> => {
-      const year = new Date().getFullYear();
-      const prefix = `IQC-${year}-`;
-      return allocateSequenceNumber(orgId, 'task', prefix, 5);
+      const prefix = `IQC-${new Date().getFullYear()}-`;
+      const entityType = `task:${prefix}`;
+      const [row] = await db.orm
+        .insert(iqcNumberSequences)
+        .values({
+          orgId,
+          entityType,
+          nextValue: sql`coalesce((
+            select s.next_value + 1 from iqc_number_sequences s
+             where s.org_id = ${orgId} and s.entity_type = 'task' and s.prefix = ${prefix}
+          ), 1)`,
+          prefix,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [iqcNumberSequences.orgId, iqcNumberSequences.entityType],
+          set: {
+            nextValue: sql`${iqcNumberSequences.nextValue} + 1`,
+            updatedAt: new Date(),
+          },
+        })
+        .returning({ value: iqcNumberSequences.nextValue });
+      return `${prefix}${String(row!.value).padStart(5, '0')}`;
     },
 
     findTaskById: async (

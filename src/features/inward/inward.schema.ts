@@ -234,6 +234,8 @@ export const gateEntrySchema = z
     // Zero is legal: a truck arriving with the paperwork and none of the goods is a discrepancy
     // worth recording, not a write worth refusing. Mirrors `inwards_carton_counts_non_negative`.
     receivedCartonCount: z.number().int().min(0).optional(),
+    // The building the truck is at. Every receipt from this inward posts into its receiving bin.
+    warehouseId: z.string().uuid().optional(),
 
     /*
      * --- The three papers, as ASSERTIONS rather than files. ---
@@ -579,6 +581,8 @@ export const inwardSchema = z
     poNumber: z.string().nullable(),
     challanNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
+    // The building the gate booked the truck into; null until somebody names one.
+    warehouseId: z.string().uuid().nullable(),
     vehicleNumber: z.string().nullable(),
     vehicleType: z.enum(INWARD_VEHICLE_TYPES).nullable(),
     driverName: z.string().nullable(),
