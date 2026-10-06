@@ -7,6 +7,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNull,
   lte,
   notInArray,
   or,
@@ -512,7 +513,8 @@ export const createInwardRepository = (db: DbClient) => ({
           .onConflictDoUpdate({
             target: [inwardDocuments.inwardId, inwardDocuments.kind],
             set: {
-              documentId: paper.documentId,
+              // A tick carries no file; it must not detach a scan filed earlier on this row.
+              documentId: sql`coalesce(${paper.documentId}::uuid, ${inwardDocuments.documentId})`,
               verifiedAt: paper.verified
                 ? sql`coalesce(${inwardDocuments.verifiedAt}, ${now})`
                 : null,
@@ -524,17 +526,27 @@ export const createInwardRepository = (db: DbClient) => ({
           });
       }
 
+      /*
+       * A paper the gate UNticked stops being verified. A row that is only a tick goes; a row that
+       * carries a scanned file keeps the file and loses its stamp — deleting it would throw away the
+       * scan, which is evidence of what arrived whether or not today's gate re-checked it.
+       *
+       * `notInArray` with an empty list is a tautology in SQL rather than a no-op, so the empty case
+       * is spelled out.
+       */
       const kept = papers.map((paper) => paper.kind);
-      await tx.orm.delete(inwardDocuments).where(
-        and(
-          eq(inwardDocuments.inwardId, id),
-          eq(inwardDocuments.orgId, orgId),
-          // `notInArray` with an empty list is a tautology in SQL rather than a no-op, so the
-          // empty case is spelled out — though the schema's required invoice means it cannot
-          // arise today.
-          kept.length > 0 ? notInArray(inwardDocuments.kind, kept) : sql`true`,
-        ),
+      const unticked = and(
+        eq(inwardDocuments.inwardId, id),
+        eq(inwardDocuments.orgId, orgId),
+        kept.length > 0 ? notInArray(inwardDocuments.kind, kept) : sql`true`,
       );
+      await tx.orm
+        .delete(inwardDocuments)
+        .where(and(unticked, isNull(inwardDocuments.documentId)));
+      await tx.orm
+        .update(inwardDocuments)
+        .set({ verifiedAt: null, verifiedByMembershipId: null, updatedAt: now })
+        .where(unticked);
 
       /*
        * Photos are replaced as a set, in the same transaction: drop the ones the gate removed,

@@ -898,20 +898,17 @@ export const inwardDocuments = pgTable(
      * What a null `document_id` is allowed to mean, per kind.
      *
      * `purchase_order` must have none — ours is already on the platform, and filing a copy would
-     * create a second authority for the same document. `invoice` must have one, which is the
-     * backstop behind the required `invoiceDocumentId`: no second writer can file an invoice with
-     * nothing behind it.
+     * create a second authority for the same document.
      *
-     * `delivery_challan` may go either way, and that asymmetry is the point. The gate is routinely
-     * handed a challan, checks it against the cartons and hands it back with the driver — the
-     * check happened, there is simply no scan. Refusing that row forced the gate to either lie
-     * with an upload or leave a real verification unrecorded.
+     * `invoice` and `delivery_challan` may go either way. The gate is routinely handed both,
+     * checks them against the cartons and hands them back with the driver — the check happened,
+     * there is simply no scan. Requiring a file on the invoice forced the gate to either lie with
+     * an upload or leave a real verification unrecorded, and it did the second: the invoice tick
+     * was validated and then dropped.
      */
     check(
       'inward_documents_file_matches_kind',
-      sql`(${t.kind} = 'purchase_order' AND ${t.documentId} IS NULL)
-          OR (${t.kind} = 'invoice' AND ${t.documentId} IS NOT NULL)
-          OR ${t.kind} = 'delivery_challan'`,
+      sql`${t.kind} <> 'purchase_order' OR ${t.documentId} IS NULL`,
     ),
     // A verification has a time and a person or it has neither. Half a stamp is not evidence.
     check(

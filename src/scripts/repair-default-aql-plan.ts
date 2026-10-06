@@ -43,7 +43,8 @@ const LEGACY_BRACKETS = [
 }));
 
 const PLANS_SQL = `
-  SELECT id, org_id, version, brackets = $1::jsonb AS is_legacy
+  SELECT id, org_id, version, brackets = $1::jsonb AS is_legacy,
+         brackets = $2::jsonb AS is_current
     FROM iqc_aql_plans
    WHERE code = 'AQL-GEN-II'`;
 
@@ -64,12 +65,18 @@ async function main(): Promise<void> {
       org_id: string;
       version: number;
       is_legacy: boolean;
-    }>(PLANS_SQL, [legacy]);
+      is_current: boolean;
+    }>(PLANS_SQL, [legacy, JSON.stringify(DEFAULT_AQL_BRACKETS)]);
 
     if (isApply) await client.query('BEGIN');
 
     let repaired = 0;
+    let alreadyCurrent = 0;
     for (const plan of plans) {
+      if (plan.is_current) {
+        alreadyCurrent += 1;
+        continue;
+      }
       if (!plan.is_legacy) {
         logger.warn(
           { orgId: plan.org_id, planId: plan.id, version: plan.version },
@@ -93,7 +100,7 @@ async function main(): Promise<void> {
 
     if (isApply) await client.query('COMMIT');
     logger.info(
-      { plans: plans.length, repaired, applied: isApply },
+      { plans: plans.length, repaired, alreadyCurrent, applied: isApply },
       isApply
         ? 'AQL plan repair applied'
         : 'AQL plan repair dry run (pass --apply to write)',
