@@ -102,7 +102,13 @@ const planAt = (aql: IsoAql, letterIndex: number): IsoSamplingPlan => {
 
   if (letterIndex <= start) return at(start, 0, 1);
   if (letterIndex === start + 1) return at(start, 0, 1);
-  if (letterIndex === start + 2) return at(start + 3, ...LADDER[0]!);
+  if (letterIndex === start + 2) {
+    // The down arrow needs a 1/2 cell below it. On the bottom row (R at AQL 0.015) there is none,
+    // and the standard points up to the 0/1 plan instead.
+    return start + 3 < SAMPLE_SIZES.length
+      ? at(start + 3, ...LADDER[0]!)
+      : at(start, 0, 1);
+  }
 
   const rung = Math.min(letterIndex - (start + 3), LADDER.length - 1);
   const index = Math.min(start + 3 + rung, SAMPLE_SIZES.length - 1);

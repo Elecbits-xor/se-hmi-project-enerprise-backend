@@ -118,6 +118,7 @@ export const toInward = (
   poNumber: row.poNumber,
   challanNumber: row.challanNumber,
   challanDate: row.challanDate?.toISOString() ?? null,
+  warehouseId: row.warehouseId,
   vehicleNumber: row.vehicleNumber,
   vehicleType: row.vehicleType,
   driverName: row.driverName,

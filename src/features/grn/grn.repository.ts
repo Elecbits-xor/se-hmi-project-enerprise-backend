@@ -209,6 +209,10 @@ const allocateGrnNumber = async (tx: DbClient, orgId: string): Promise<string> =
  * why correcting a carton after opening it needs no second edit anywhere else.
  *
  * Cancelled documents are excluded: a voided GRN's cartons are not evidence of anything.
+ *
+ * A line with no live carton reads NULL — "not yet received", the same as before its first GRN —
+ * rather than 0, which the screen shows as a 100% shortfall. The exception is a line found at the
+ * gate, which has no expected quantity: the row must carry one of the two, so it keeps 0.
  */
 const syncReceivedQty = async (
   tx: DbClient,
@@ -226,7 +230,7 @@ const syncReceivedQty = async (
           join ${grns} on ${grns.id} = ${grnLines.grnId}
          where ${grnLines.inwardLineId} = ${inwardLines.id}
            and ${grns.status} <> 'cancelled'
-      ), 0)`,
+      ), case when ${inwardLines.expectedQty} is null then 0 end)`,
       updatedAt: new Date(),
     })
     .where(and(eq(inwardLines.orgId, orgId), inArray(inwardLines.id, inwardLineIds)));

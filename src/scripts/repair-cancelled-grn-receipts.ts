@@ -25,7 +25,9 @@ const STALE_LINES_SQL = `
   SELECT l.id, l.inward_id, l.org_id, l.received_qty AS stored, d.derived
     FROM inward_lines l
     CROSS JOIN LATERAL (
-      SELECT COALESCE(SUM(gl.received_qty), 0)::int AS derived
+      -- NULL ("not yet received") when no live carton remains, except on a line with no expected
+      -- quantity, which must keep a number; the same rule the GRN repository applies.
+      SELECT COALESCE(SUM(gl.received_qty)::int, CASE WHEN l.expected_qty IS NULL THEN 0 END) AS derived
         FROM grn_lines gl
         JOIN grns g ON g.id = gl.grn_id
        WHERE gl.inward_line_id = l.id AND g.status <> 'cancelled'
@@ -59,7 +61,7 @@ async function main(): Promise<void> {
     inward_id: string;
     org_id: string;
     stored: number | null;
-    derived: number;
+    derived: number | null;
   }>(STALE_LINES_SQL);
   const tasks = await db.query<{
     id: string;

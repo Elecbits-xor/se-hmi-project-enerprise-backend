@@ -581,6 +581,8 @@ export const inwardSchema = z
     poNumber: z.string().nullable(),
     challanNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
+    // The building the gate booked the truck into; null until somebody names one.
+    warehouseId: z.string().uuid().nullable(),
     vehicleNumber: z.string().nullable(),
     vehicleType: z.enum(INWARD_VEHICLE_TYPES).nullable(),
     driverName: z.string().nullable(),
