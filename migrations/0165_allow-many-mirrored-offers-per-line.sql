@@ -1,0 +1,3 @@
+DROP INDEX "uq_bom_quote_offers_api_source";--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_bom_quote_offers_mirror" ON "bom_quote_offers" USING btree ("mirrored_from_offer_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_bom_quote_offers_api_source" ON "bom_quote_offers" USING btree ("quote_line_id","quoted_by_org_id","source") WHERE "bom_quote_offers"."quoted_by_membership_id" IS NULL AND "bom_quote_offers"."mirrored_from_offer_id" IS NULL;

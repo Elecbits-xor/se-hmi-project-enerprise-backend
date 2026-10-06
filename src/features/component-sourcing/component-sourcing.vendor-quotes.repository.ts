@@ -1,4 +1,5 @@
 import { and, asc, count, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -22,6 +23,14 @@ import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
+
+/**
+ * A mirror on a customer's project points at the offer it re-presents, which lives on Elecbits'
+ * COPY of that project — a second row of the SAME offers table, so it needs an alias to be joined
+ * alongside the offers being read. The supplier that actually quoted it needs one too.
+ */
+const copyOffer = alias(bomQuoteOffers, 'copy_offer');
+const supplierOrg = alias(organizations, 'supplier_org');
 
 /**
  * The catalogue snapshots for a set of writes, resolved inside the caller's transaction.
@@ -85,6 +94,15 @@ export interface VendorOfferRow {
   id: string;
   lineId: string;
   source: string;
+  /**
+   * For a mirrored offer, the org whose price this re-presents — the supplier elecbits found on
+   * its sourcing copy. Null on anything the caller priced themselves.
+   *
+   * `source` cannot answer this: every offline vendor's quote arrives as 'vendor', so two of them
+   * on one line are indistinguishable by it. This is the only thing that tells them apart.
+   */
+  sourcedFromOrgId: string | null;
+  sourcedFromOrgName: string | null;
   quotedByMembershipId: string | null;
   memberName: string | null;
   currency: string | null;
@@ -272,52 +290,60 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
     vendorOrgId: string,
   ): Promise<VendorOfferRow[]> => {
     if (lineIds.length === 0) return [];
-    return db.orm
-      .select({
-        id: bomQuoteOffers.id,
-        lineId: bomQuoteLines.bomLineItemId,
-        source: bomQuoteOffers.source,
-        quotedByMembershipId: bomQuoteOffers.quotedByMembershipId,
-        memberName: users.fullName,
-        currency: bomQuoteOffers.currency,
-        // The seller's own chain. Safe to return here and only here: this read is already
-        // scoped to `quotedByOrgId = :vendorOrgId`, so an org only ever sees what it priced.
-        sourcedUnitCost: bomQuoteOffers.sourcedUnitCost,
-        freight: bomQuoteOffers.freight,
-        insurance: bomQuoteOffers.insurance,
-        inland: bomQuoteOffers.inland,
-        basicCustomsDutyPct: bomQuoteOffers.basicCustomsDutyPct,
-        swsPercent: bomQuoteOffers.swsPercent,
-        igstPercent: bomQuoteOffers.igstPercent,
-        taxRateBps: bomQuoteOffers.taxRateBps,
-        marginBps: bomQuoteOffers.marginBps,
-        landedUnitCost: bomQuoteOffers.landedUnitCost,
-        quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
-        quantity: bomQuoteOffers.quantity,
-        adjustedQty: bomQuoteOffers.adjustedQty,
-        moq: bomQuoteOffers.moq,
-        stock: bomQuoteOffers.stock,
-        leadTimeDays: bomQuoteOffers.leadTimeDays,
-        uom: bomQuoteOffers.uom,
-        packaging: bomQuoteOffers.packaging,
-        supplierPackaging: bomQuoteOffers.supplierPackaging,
-        taxCode: bomQuoteOffers.taxCode,
-        description: bomQuoteOffers.description,
-        reason: bomQuoteOffers.reason,
-        createdAt: bomQuoteOffers.createdAt,
-        updatedAt: bomQuoteOffers.updatedAt,
-      })
-      .from(bomQuoteOffers)
-      .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
-      .leftJoin(memberships, eq(memberships.id, bomQuoteOffers.quotedByMembershipId))
-      .leftJoin(users, eq(users.id, memberships.userId))
-      .where(
-        and(
-          inArray(bomQuoteLines.bomLineItemId, lineIds),
-          eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
-        ),
-      )
-      .orderBy(asc(bomQuoteOffers.createdAt));
+    return (
+      db.orm
+        .select({
+          id: bomQuoteOffers.id,
+          lineId: bomQuoteLines.bomLineItemId,
+          source: bomQuoteOffers.source,
+          sourcedFromOrgId: supplierOrg.id,
+          sourcedFromOrgName: supplierOrg.name,
+          quotedByMembershipId: bomQuoteOffers.quotedByMembershipId,
+          memberName: users.fullName,
+          currency: bomQuoteOffers.currency,
+          // The seller's own chain. Safe to return here and only here: this read is already
+          // scoped to `quotedByOrgId = :vendorOrgId`, so an org only ever sees what it priced.
+          sourcedUnitCost: bomQuoteOffers.sourcedUnitCost,
+          freight: bomQuoteOffers.freight,
+          insurance: bomQuoteOffers.insurance,
+          inland: bomQuoteOffers.inland,
+          basicCustomsDutyPct: bomQuoteOffers.basicCustomsDutyPct,
+          swsPercent: bomQuoteOffers.swsPercent,
+          igstPercent: bomQuoteOffers.igstPercent,
+          taxRateBps: bomQuoteOffers.taxRateBps,
+          marginBps: bomQuoteOffers.marginBps,
+          landedUnitCost: bomQuoteOffers.landedUnitCost,
+          quotedUnitPrice: bomQuoteOffers.quotedUnitPrice,
+          quantity: bomQuoteOffers.quantity,
+          adjustedQty: bomQuoteOffers.adjustedQty,
+          moq: bomQuoteOffers.moq,
+          stock: bomQuoteOffers.stock,
+          leadTimeDays: bomQuoteOffers.leadTimeDays,
+          uom: bomQuoteOffers.uom,
+          packaging: bomQuoteOffers.packaging,
+          supplierPackaging: bomQuoteOffers.supplierPackaging,
+          taxCode: bomQuoteOffers.taxCode,
+          description: bomQuoteOffers.description,
+          reason: bomQuoteOffers.reason,
+          createdAt: bomQuoteOffers.createdAt,
+          updatedAt: bomQuoteOffers.updatedAt,
+        })
+        .from(bomQuoteOffers)
+        .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+        .leftJoin(memberships, eq(memberships.id, bomQuoteOffers.quotedByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
+        // Two hops to name a mirror's supplier: the offer on the copy, then whoever quoted it.
+        // Left joins throughout — most offers are not mirrors, and both columns stay null there.
+        .leftJoin(copyOffer, eq(copyOffer.id, bomQuoteOffers.mirroredFromOfferId))
+        .leftJoin(supplierOrg, eq(supplierOrg.id, copyOffer.quotedByOrgId))
+        .where(
+          and(
+            inArray(bomQuoteLines.bomLineItemId, lineIds),
+            eq(bomQuoteOffers.quotedByOrgId, vendorOrgId),
+          ),
+        )
+        .orderBy(asc(bomQuoteOffers.createdAt))
+    );
   },
 
   /**
