@@ -19,6 +19,7 @@ export type EmailMembershipRow = {
   orgId: string;
   orgName: string;
   orgSlug: string;
+  adminPortalEnabled: boolean;
   portalType: PortalType;
   role: string;
 };
@@ -148,6 +149,7 @@ export const createAuthRepository = (db: DbClient) => ({
         orgId: organizations.id,
         orgName: organizations.name,
         orgSlug: organizations.slug,
+        adminPortalEnabled: organizations.adminPortalEnabled,
         portalType: memberships.portalType,
         role: memberships.role,
       })

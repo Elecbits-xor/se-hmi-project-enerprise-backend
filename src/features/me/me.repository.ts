@@ -54,6 +54,7 @@ export const createMeRepository = (db: DbClient) => ({
         portalType: memberships.portalType,
         role: memberships.role,
         orgName: organizations.name,
+        adminPortalEnabled: organizations.adminPortalEnabled,
         vendorVerified: vendorProfiles.vendorVerified,
       })
       .from(memberships)

@@ -130,6 +130,9 @@ export const emailLookupOrgSchema = z
     orgId: z.string().uuid(),
     name: z.string(),
     slug: z.string(),
+    // The org's admin-portal switch, as stored. Not a promise the email can use it: admin
+    // also needs both a customer and a vendor membership here, which `portals` shows.
+    adminPortalEnabled: z.boolean(),
     portals: z.array(emailLookupPortalSchema),
   })
   .openapi('EmailLookupOrg');

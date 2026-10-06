@@ -39,6 +39,14 @@ export const organizations = pgTable(
      * with EL cannot share one printed pair — the second is given the next free pair.
      */
     shortCode: text('short_code').unique(),
+    /**
+     * Whether this org's people may use the admin portal — one front door over both of the
+     * org's own faces, so someone who is both a customer and a vendor member needn't switch
+     * portals. Grants no access of its own: the caller still needs both memberships, and each
+     * action is checked against the face it belongs to. Off by default and turned on per org
+     * by the platform, since only a few orgs are meant to have it.
+     */
+    adminPortalEnabled: boolean('admin_portal_enabled').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

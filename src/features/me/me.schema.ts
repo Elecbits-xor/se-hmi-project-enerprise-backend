@@ -16,6 +16,9 @@ export const membershipSummarySchema = z
     // The membership's role LABEL, free text. It is not a capability — the client asks
     // `/permissions/me` what this member may actually do.
     role: z.string(),
+    // The org's admin-portal switch — an org-level value, so it repeats on each of the org's
+    // faces. Not access on its own: admin also needs both faces' memberships.
+    adminPortalEnabled: z.boolean(),
     // Vendor-only: `vendor_profiles.vendor_verified` for this org, so the client can keep an
     // unverified vendor on the onboarding page. Present only on vendor faces (absent for
     // customer/platform), and false for a vendor that has no profile row yet.

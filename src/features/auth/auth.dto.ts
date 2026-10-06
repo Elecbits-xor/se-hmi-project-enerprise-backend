@@ -20,7 +20,13 @@ export const toEmailLookupResult = (
   for (const row of rows) {
     let org = orgsById.get(row.orgId);
     if (!org) {
-      org = { orgId: row.orgId, name: row.orgName, slug: row.orgSlug, portals: [] };
+      org = {
+        orgId: row.orgId,
+        name: row.orgName,
+        slug: row.orgSlug,
+        adminPortalEnabled: row.adminPortalEnabled,
+        portals: [],
+      };
       orgsById.set(row.orgId, org);
     }
     org.portals.push({ portalType: row.portalType, role: row.role });

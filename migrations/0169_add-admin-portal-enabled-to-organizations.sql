@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "admin_portal_enabled" boolean DEFAULT false NOT NULL;
