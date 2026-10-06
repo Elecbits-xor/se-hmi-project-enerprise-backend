@@ -496,6 +496,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           // vehicle it travels on.
           projectId: shipments.projectId,
           vehicleNumber: shipments.vehicleNumber,
+          // The challan this consignment already carries, so a dispatch that does not name one
+          // keeps it rather than wiping it (docs/40).
+          challanNumber: shipments.challanNumber,
+          challanDate: shipments.challanDate,
           // Read for the chronology checks below: a delivery or a return cannot predate the
           // dispatch it followed, and no milestone can predate the consignment itself.
           dispatchedAt: shipments.dispatchedAt,
@@ -672,8 +676,19 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             patch.eWayBillGeneratedAt = new Date();
             patch.eWayBillValidUntil = new Date(input.eWayBill.validUntil);
           }
-          patch.challanNumber = input.challanNumber ?? null;
-          patch.challanDate = input.challanDate ? new Date(input.challanDate) : null;
+          /*
+           * The dispatch's challan where it names one, else whatever the consignment already
+           * carries — the same precedence `vehicleNumber` uses on the next line.
+           *
+           * It was an unconditional overwrite, which was harmless while the dispatch form was
+           * the only writer. Now that issuing a challan stamps the number here (docs/40),
+           * dispatching without retyping it wiped the number AND wrote that null onto the
+           * buyer's receipt, so the gate saw nothing for a challan that had been issued.
+           */
+          patch.challanNumber = input.challanNumber ?? shipment.challanNumber ?? null;
+          patch.challanDate = input.challanDate
+            ? new Date(input.challanDate)
+            : (shipment.challanDate ?? null);
           patch.vehicleNumber = input.vehicleNumber ?? null;
           break;
         }

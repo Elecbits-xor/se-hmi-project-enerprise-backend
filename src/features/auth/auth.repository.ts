@@ -15,6 +15,13 @@ import { connectDefaultVendor } from '../relationships/relationships.repository.
 export type UserRow = typeof users.$inferSelect;
 export type OrgRow = typeof organizations.$inferSelect;
 export type MembershipRow = typeof memberships.$inferSelect;
+export type EmailMembershipRow = {
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  portalType: PortalType;
+  role: string;
+};
 
 export const createAuthRepository = (db: DbClient) => ({
   /** Look up an organization by its slug (the unique, normalized name). */
@@ -105,11 +112,8 @@ export const createAuthRepository = (db: DbClient) => ({
    * The distinct portals this email holds a membership on. DISTINCT because the
    * question is about faces, not memberships: an email in ten customer orgs is one
    * 'customer' entry, so the result can never exceed the three portal types.
-   *
-   * Membership is the only filter: whether the account may actually sign in
-   * (`is_active`, and email verification when that lands) is login's answer to
-   * give, with a message the user can act on. Suppressing the portal here would
-   * only leave them staring at a door that isn't drawn.
+   * Login's portal gate; the email lookup derives the same set from
+   * `findMembershipsByEmail` instead of asking twice.
    *
    * Ordered by the enum column, which sorts in declaration order (customer, vendor,
    * platform), so the array is stable across calls.
@@ -123,6 +127,35 @@ export const createAuthRepository = (db: DbClient) => ({
       .orderBy(memberships.portalType);
     return rows.map((row) => row.portalType);
   },
+
+  /**
+   * Every membership this email holds, one row per (org, portal), with the org it
+   * belongs to. Owned and added memberships are the same table, so both come back
+   * here and `role` tells them apart.
+   *
+   * Membership is the only filter: whether the account may actually sign in
+   * (`is_active`, and email verification when that lands) is login's answer to
+   * give, with a message the user can act on. Suppressing the portal here would
+   * only leave them staring at a door that isn't drawn.
+   *
+   * Ordered by org name (id breaks ties between same-named orgs), then the enum
+   * column, which sorts in declaration order (customer, vendor, platform), so the
+   * grouped response is stable across calls.
+   */
+  findMembershipsByEmail: async (email: string): Promise<EmailMembershipRow[]> =>
+    db.orm
+      .select({
+        orgId: organizations.id,
+        orgName: organizations.name,
+        orgSlug: organizations.slug,
+        portalType: memberships.portalType,
+        role: memberships.role,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(memberships.userId, users.id))
+      .innerJoin(organizations, eq(memberships.orgId, organizations.id))
+      .where(eq(users.email, email))
+      .orderBy(organizations.name, organizations.id, memberships.portalType),
 
   /** Mark the email verified once Cognito confirms it. */
   markEmailVerified: async (email: string): Promise<void> => {

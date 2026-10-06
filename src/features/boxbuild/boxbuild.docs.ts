@@ -8,6 +8,8 @@ import {
   BOXBUILD_SECTIONS,
 } from './boxbuild-sections/index.js';
 import {
+  addSourcingSectionSchema,
+  engagementModeSchema,
   boxbuildFirmwareBoardChoicesSchema,
   boxbuildFirmwareBoardsSchema,
   boxbuildProjectSchema,
@@ -171,7 +173,8 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'Returns all saved sections of the project — both scopes — in the order the form ' +
       'presents them, each carrying its own `boardIndex` (null for a project-level ' +
       'section). `progress` states how many sections this project owes ' +
-      `(2 x boardsCount + the firmware selection + ${BOXBUILD_PROJECT_SECTIONS.length}) ` +
+      `(2 x boardsCount + the firmware selection + ${BOXBUILD_PROJECT_SECTIONS.length} for a ` +
+      'manufacturing project; only the rows of the opened stages for a sourcing one) ' +
       'and names the ones still missing, in the same shape the submit 400 returns.',
     security: [{ bearerAuth: [] }],
     request: {
@@ -470,6 +473,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'section exists; the error carries `details.missing` in the same ' +
       '`{ section, boardIndex }` shape as `progress.missing`, so the client can show the ' +
       'same list it could have shown before the button was pressed.\n\n' +
+      'A SOURCING project owes only its opened stages; a section saved for any other stage is ' +
+      'deleted in the same transaction, and a sourcing project with no stage is a 400 ' +
+      'BOXBUILD_SOURCING_EMPTY. ' +
       'This is also what OPENS the RFQ: elecbits (the platform default vendor) is added as a ' +
       'recipient in the same transaction, so the project reaches its inbox with no further ' +
       'call — later than the other services, which seed it at project creation, because a ' +
@@ -490,6 +496,63 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       404: errorResponse('Box Build project not found'),
       409: errorResponse(
         'Requirements have already been submitted, or production has started (BOXBUILD_IN_PRODUCTION)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${BASE}/projects/{projectId}/engagement`,
+    tags: ['Box Build'],
+    summary: 'Choose sourcing or manufacturing',
+    description:
+      'Records how the customer runs this box build. MANUFACTURING owes every section and is ' +
+      'priced across all eight categories. SOURCING owes only the stages opened with ' +
+      'POST …/sourcing-sections; only those can be saved, are reviewed, and must be priced ' +
+      'before a vendor can forward its quote. The RFQ, quote and PO/PI flow is otherwise the ' +
+      'same. Choosing MANUFACTURING clears the sourcing stages. Open until submission.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ ...orgParam, projectId: z.string().uuid() }),
+      body: jsonBody(engagementModeSchema),
+    },
+    responses: {
+      200: jsonResponse('The updated project', boxbuildProjectSchema),
+      400: errorResponse('Invalid engagementMode'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Box Build project not found'),
+      409: errorResponse(
+        'Requirements have already been submitted, or production has started (BOXBUILD_IN_PRODUCTION)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: `${BASE}/projects/{projectId}/sourcing-sections`,
+    tags: ['Box Build'],
+    summary: 'Add a stage to a sourcing project',
+    description:
+      'Opens one more stage on a SOURCING project, appending it to `sourcingSections`. Adding ' +
+      'a stage already open is a no-op that returns the project. There is no removal. ' +
+      'Refused with 409 BOXBUILD_NOT_SOURCING on a manufacturing project, and once the ' +
+      'requirements are submitted.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ ...orgParam, projectId: z.string().uuid() }),
+      body: jsonBody(addSourcingSectionSchema),
+    },
+    responses: {
+      200: jsonResponse('The updated project', boxbuildProjectSchema),
+      400: errorResponse('Unknown section'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Box Build project not found'),
+      409: errorResponse(
+        'Not a sourcing project (BOXBUILD_NOT_SOURCING), requirements already submitted, or production has started',
       ),
       default: errorResponse('Unexpected error'),
     },

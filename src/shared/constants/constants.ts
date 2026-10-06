@@ -310,6 +310,18 @@ export const isBoxBuildRequirementsSubmitted = (phase: string): boolean =>
   phase !== 'PROJECT_CREATED';
 
 /**
+ * How the customer runs a box build, chosen once after creation and before submission.
+ *
+ * MANUFACTURING is the whole build: every section is owed and the vendor prices all eight
+ * categories. SOURCING buys only the stages the customer opened (`sourcing_sections`); only
+ * those are owed, reviewed and priced, and the RFQ, quote and PO/PI flow is otherwise the same.
+ * A stored null means "not asked yet" and reads as MANUFACTURING everywhere, which is also
+ * what every project created before the choice existed is.
+ */
+export const BOX_BUILD_ENGAGEMENT_MODES = ['MANUFACTURING', 'SOURCING'] as const;
+export type BoxBuildEngagementMode = (typeof BOX_BUILD_ENGAGEMENT_MODES)[number];
+
+/**
  * What the dashboard header shows. A superset of the stored phases: the quote states and
  * the hold are derived server-side from the tables that own them (see
  * `boxbuild.production.flow.ts`), in the precedence the API contract fixes.

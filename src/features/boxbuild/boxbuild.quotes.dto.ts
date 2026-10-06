@@ -31,12 +31,15 @@ const SHEET_ORDER = new Map(
 );
 
 /** The categories not saved yet, in sheet order. One definition for what the offer shows as
- *  missing and what forwarding refuses on, so the two can never disagree. */
+ *  missing and what forwarding refuses on, so the two can never disagree. `requiredKinds` is
+ *  the project's scope — all eight, or a sourcing project's opened stages. */
 export const missingLineKinds = (
   savedKinds: Iterable<BoxBuildLineKind>,
+  requiredKinds: readonly BoxBuildLineKind[] = BOX_BUILD_LINE_KINDS,
 ): BoxBuildLineKind[] => {
   const saved = new Set(savedKinds);
-  return BOX_BUILD_LINE_KINDS.filter((kind) => !saved.has(kind));
+  const required = new Set(requiredKinds);
+  return BOX_BUILD_LINE_KINDS.filter((kind) => required.has(kind) && !saved.has(kind));
 };
 
 export const toBoxBuildQuoteLine = (l: BoxBuildQuoteLineRow): BoxBuildQuoteLine => ({
@@ -64,6 +67,7 @@ const toSheetLines = (lines: BoxBuildQuoteLineRow[]): BoxBuildQuoteLine[] =>
 export const toBoxBuildQuoteOffer = (
   o: BoxBuildQuoteOfferWithMemberRow,
   lines: BoxBuildQuoteLineRow[],
+  requiredKinds?: readonly BoxBuildLineKind[],
 ): BoxBuildQuoteOffer => ({
   id: o.id,
   boxbuildQuoteId: o.boxbuildQuoteId,
@@ -81,7 +85,10 @@ export const toBoxBuildQuoteOffer = (
   totalAmount: o.totalAmount,
   note: o.note,
   lines: toSheetLines(lines),
-  missingLineKinds: missingLineKinds(lines.map((line) => line.lineKind)),
+  missingLineKinds: missingLineKinds(
+    lines.map((line) => line.lineKind),
+    requiredKinds,
+  ),
   createdAt: o.createdAt.toISOString(),
   updatedAt: o.updatedAt.toISOString(),
 });

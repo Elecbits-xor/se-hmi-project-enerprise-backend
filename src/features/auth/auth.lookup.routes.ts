@@ -9,7 +9,7 @@ import { emailLookupSchema } from './auth.schema.js';
  *
  * This is the exception to "everything under /api/v1 belongs to a portal", and the
  * exception is the whole point: the client asks this *before* it has chosen a front
- * door, to find out which doors exist for an email. Mounting it under
+ * door, to find out which doors (and the orgs behind them) exist for an email.Mounting it under
  * `/customer/auth` would have required the caller to already know the answer, and
  * mounting it on all three would have published three endpoints returning the same
  * list — the portal is not an input here.

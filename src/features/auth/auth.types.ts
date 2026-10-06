@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type {
   authTokensSchema,
+  emailLookupOrgSchema,
   emailLookupResultSchema,
   loginResultSchema,
   mfaChallengeRequiredSchema,
@@ -17,10 +18,12 @@ import type {
  *  - `LoginResult`  : the union login actually returns (tokens or the challenge).
  *  - `SignupResult` : the linked user + the org created for them (they're owner)
  *    and whether Cognito still needs email confirmation.
- *  - `EmailLookupResult` : the portals an email can sign in through, pre-login.
+ *  - `EmailLookupResult` : the portals an email can sign in through, pre-login,
+ *    plus the orgs behind them (`EmailLookupOrg`, one per org).
  */
 export type AuthTokens = z.infer<typeof authTokensSchema>;
 export type MfaChallengeRequired = z.infer<typeof mfaChallengeRequiredSchema>;
 export type LoginResult = z.infer<typeof loginResultSchema>;
 export type SignupResult = z.infer<typeof signupResultSchema>;
 export type EmailLookupResult = z.infer<typeof emailLookupResultSchema>;
+export type EmailLookupOrg = z.infer<typeof emailLookupOrgSchema>;

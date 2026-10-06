@@ -1,5 +1,5 @@
 {
-  "id": "0aa9e787-eff6-4fe1-aef1-c2bff156526d",
+  "id": "f132d5a6-d81e-4695-a88f-f169a121fe8e",
   "prevId": "7356eb5b-d53c-4fe2-83a2-3dcc6b0af149",
   "version": "7",
   "dialect": "postgresql",
@@ -14932,6 +14932,19 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "engagement_mode": {
+          "name": "engagement_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sourcing_sections": {
+          "name": "sourcing_sections",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "ARRAY[]::text[]"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16474,22 +16487,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"bom_quote_offers\".\"quoted_by_membership_id\" IS NULL AND \"bom_quote_offers\".\"mirrored_from_offer_id\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_bom_quote_offers_mirror": {
-          "name": "uq_bom_quote_offers_mirror",
-          "columns": [
-            {
-              "expression": "mirrored_from_offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
+          "where": "\"bom_quote_offers\".\"quoted_by_membership_id\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

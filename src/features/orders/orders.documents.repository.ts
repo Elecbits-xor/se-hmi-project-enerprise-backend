@@ -126,7 +126,7 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
     return row;
   },
 
-  /** A file this org owns and uploaded through this face. Null for anyone else's. */
+  /** A file this org owns AND uploaded through its VENDOR face. Null for anything else. */
   findOwnDocument: async (orgId: string, documentId: string) => {
     const [row] = await db.orm
       .select({
@@ -135,7 +135,20 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
         fileKey: documents.filekey,
       })
       .from(documents)
-      .where(and(eq(documents.id, documentId), eq(documents.orgId, orgId)))
+      .where(
+        and(
+          eq(documents.id, documentId),
+          eq(documents.orgId, orgId),
+          /*
+           * The FACE matters, not just the org. Document reads are scoped by
+           * `(org_id, portal_type)` everywhere else, so a file uploaded through the customer
+           * tree is invisible to the vendor tree of the SAME org — checking only the org let
+           * such a file be attached here and then never opened again. The composite FK does not
+           * catch it: it guards the org, not the face.
+           */
+          eq(documents.portalType, 'vendor'),
+        ),
+      )
       .limit(1);
     return row;
   },
@@ -228,8 +241,6 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
           kind: 'delivery_challan',
           source: 'generated',
           deliveryChallanId: challan!.id,
-          docNumber: challan!.challanNumber,
-          docDate: challan!.challanDate,
           createdByMembershipId: input.membershipId,
         })
         .onConflictDoUpdate({
@@ -238,8 +249,6 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
             source: 'generated',
             deliveryChallanId: challan!.id,
             documentId: null,
-            docNumber: challan!.challanNumber,
-            docDate: challan!.challanDate,
             updatedAt: now,
           },
         });
@@ -373,6 +382,15 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
     }),
 
   /** Attach a file someone else issued. Upsert, so re-filing a corrected scan replaces it. */
+  /**
+   * Attach a file somebody else issued. Upsert, so re-filing a corrected scan replaces it.
+   *
+   * WHERE THE NUMBER LANDS DEPENDS ON THE KIND, because two of the three already have a column.
+   * `shipments.challan_number` is what the dispatch bridge copies onto the buyer's receipt, and
+   * `shipments.e_way_bill_number` is typed at dispatch beside its validity. Writing a second copy
+   * onto this row would be a second answer to the same question, so `doc_number` is left for the
+   * ONE document the consignment has no column for: the tax invoice.
+   */
   attachDocument: async (input: {
     orgId: string;
     shipmentId: string;
@@ -381,33 +399,59 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
     docNumber: string | null;
     docDate: string | null;
     membershipId: string | null;
-  }) => {
-    const [row] = await db.orm
-      .insert(shipmentDocuments)
-      .values({
-        orgId: input.orgId,
-        shipmentId: input.shipmentId,
-        kind: input.kind,
-        source: 'uploaded',
-        documentId: input.documentId,
-        docNumber: input.docNumber,
-        docDate: input.docDate,
-        createdByMembershipId: input.membershipId,
-      })
-      .onConflictDoUpdate({
-        target: [shipmentDocuments.shipmentId, shipmentDocuments.kind],
-        set: {
+  }) =>
+    db.transaction(async (tx) => {
+      const ownsItsNumber = input.kind === 'tax_invoice';
+      const now = new Date();
+
+      const [row] = await tx.orm
+        .insert(shipmentDocuments)
+        .values({
+          orgId: input.orgId,
+          shipmentId: input.shipmentId,
+          kind: input.kind,
           source: 'uploaded',
           documentId: input.documentId,
-          deliveryChallanId: null,
-          docNumber: input.docNumber,
-          docDate: input.docDate,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
-    return row!;
-  },
+          docNumber: ownsItsNumber ? input.docNumber : null,
+          docDate: ownsItsNumber ? input.docDate : null,
+          createdByMembershipId: input.membershipId,
+        })
+        .onConflictDoUpdate({
+          target: [shipmentDocuments.shipmentId, shipmentDocuments.kind],
+          set: {
+            source: 'uploaded',
+            documentId: input.documentId,
+            deliveryChallanId: null,
+            docNumber: ownsItsNumber ? input.docNumber : null,
+            docDate: ownsItsNumber ? input.docDate : null,
+            updatedAt: now,
+          },
+        })
+        .returning();
+
+      /*
+       * A challan cut elsewhere must reach the consignment exactly as one we issued does.
+       * Without this the gate sees a number for an issued challan and nothing for an uploaded
+       * one — the same document behaving differently by who produced it.
+       */
+      if (input.kind === 'delivery_challan') {
+        await tx.orm
+          .update(shipments)
+          .set({
+            challanNumber: input.docNumber,
+            challanDate: input.docDate ? new Date(input.docDate) : null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(shipments.id, input.shipmentId),
+              eq(shipments.sellerOrgId, input.orgId),
+            ),
+          );
+      }
+
+      return row!;
+    }),
 
   /** Remove an attached file. Scoped by org so one tenant cannot detach another's paperwork. */
   /** One paper row, so what may be done with it is known BEFORE anything is done. */
@@ -434,20 +478,32 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
    * so the request failed AND destroyed the challan's index row, which nothing could rebuild
    * without burning a second number out of the series.
    */
-  removeDocument: async (orgId: string, shipmentId: string, id: string) => {
-    const [row] = await db.orm
-      .delete(shipmentDocuments)
-      .where(
-        and(
-          eq(shipmentDocuments.id, id),
-          eq(shipmentDocuments.shipmentId, shipmentId),
-          eq(shipmentDocuments.orgId, orgId),
-          eq(shipmentDocuments.source, 'uploaded'),
-        ),
-      )
-      .returning({ id: shipmentDocuments.id });
-    return row;
-  },
+  removeDocument: async (orgId: string, shipmentId: string, id: string) =>
+    db.transaction(async (tx) => {
+      const [row] = await tx.orm
+        .delete(shipmentDocuments)
+        .where(
+          and(
+            eq(shipmentDocuments.id, id),
+            eq(shipmentDocuments.shipmentId, shipmentId),
+            eq(shipmentDocuments.orgId, orgId),
+            eq(shipmentDocuments.source, 'uploaded'),
+          ),
+        )
+        .returning({ id: shipmentDocuments.id, kind: shipmentDocuments.kind });
+      if (!row) return undefined;
+
+      // The mirror of the attach: a consignment must not keep claiming a challan whose file
+      // has just been taken off it.
+      if (row.kind === 'delivery_challan') {
+        await tx.orm
+          .update(shipments)
+          .set({ challanNumber: null, challanDate: null, updatedAt: new Date() })
+          .where(and(eq(shipments.id, shipmentId), eq(shipments.sellerOrgId, orgId)));
+      }
+
+      return row;
+    }),
 });
 
 export type ShipmentDocumentRepository = ReturnType<

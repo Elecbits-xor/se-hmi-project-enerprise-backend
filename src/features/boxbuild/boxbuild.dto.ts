@@ -56,6 +56,8 @@ export const toBoxBuildProject = (
   isProductionLocked,
   requirementsSubmittedAt: row.requirementsSubmittedAt?.toISOString() ?? null,
   firmwareBoardIndexes: row.firmwareBoardIndexes,
+  engagementMode: (row.engagementMode as BoxBuildProject['engagementMode']) ?? null,
+  sourcingSections: row.sourcingSections as BoxBuildProject['sourcingSections'],
   bomSets: row.bomSets as BomSet[],
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),

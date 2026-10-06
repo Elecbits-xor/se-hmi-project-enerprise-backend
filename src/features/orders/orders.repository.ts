@@ -179,12 +179,24 @@ export type ShipmentLastEvent = {
  * consignment is priced by the lines it carries, so `shipments` has no currency column), and the
  * release rule + amount paid behind the `orderPayment` block.
  */
+/** The issuer's registered identity as a challan prints it. Null where no profile is on file. */
+export type SellerBilling = {
+  legalName: string | null;
+  tradeName: string | null;
+  taxId: string | null;
+  taxIdType: string | null;
+  line1: string | null;
+  line2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string | null;
+};
+
 export type ShipmentDetailRow = {
-  // The seller's letterhead identity, read from its default billing profile, and where the
-  // supply is taxed. Both for the delivery challan (docs/40); null where nothing is on file.
-  sellerLegalName: string | null;
-  sellerTaxId: string | null;
-  sellerTaxIdType: string | null;
+  // The seller's letterhead, read from its default billing profile, and where the supply is
+  // taxed. Both for the delivery challan (docs/40).
+  sellerBilling: SellerBilling | null;
   placeOfSupply: string | null;
   id: string;
   shipmentNumber: string;
@@ -713,29 +725,34 @@ export const createOrdersRepository = (db: DbClient) => ({
         sellerOrgId: shipments.sellerOrgId,
         sellerOrgName: sellerOrg.name,
         /*
-         * The SELLER's tax identity, for the delivery challan's letterhead (docs/40).
+         * The SELLER's registered identity, for the delivery challan's letterhead (docs/40).
          *
-         * A subquery rather than a join: an org may keep several billing profiles and only the
-         * default one is the issuer, so joining would multiply the consignment row by however
-         * many it has. Generic `tax_id` + `tax_id_type`, never `gstin` — the same columns serve a
-         * VAT number or an EIN with no schema change.
+         * ONE subquery returning one object, not a field each. Having no default profile is
+         * legal, and separate scalar subqueries are planned independently — they could each
+         * settle on a different row and print one entity's registered name above another's tax
+         * number, on a tax document, silently. One row chosen once cannot disagree with itself.
          *
-         * The ORDER BY is a TOTAL order, and that matters: having no default profile is legal,
-         * and three independently planned subqueries with only `is_default DESC` to sort by may
-         * each settle on a different row — printing one entity's registered name above another's
-         * tax number, on a tax document, silently.
+         * Generic `taxId` + `taxIdType`, never `gstin`: the same two fields serve a VAT number or
+         * an EIN with no schema change. The address is here because `ship_from_snapshot` is
+         * NULLABLE — a consignment created without one would otherwise print a letterhead with a
+         * tax number and no address.
          */
-        sellerLegalName: sql<string | null>`(SELECT bp.legal_name FROM billing_profiles bp
-             WHERE bp.org_id = ${shipments.sellerOrgId}
-             ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC LIMIT 1)`,
-        sellerTaxId: sql<string | null>`(SELECT bp.tax_id FROM billing_profiles bp
-             WHERE bp.org_id = ${shipments.sellerOrgId}
-             ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC LIMIT 1)`,
-        sellerTaxIdType: sql<
-          string | null
-        >`(SELECT bp.tax_id_type FROM billing_profiles bp
-             WHERE bp.org_id = ${shipments.sellerOrgId}
-             ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC LIMIT 1)`,
+        sellerBilling: sql<SellerBilling | null>`(
+          SELECT jsonb_build_object(
+                   'legalName', bp.legal_name,
+                   'tradeName', bp.trade_name,
+                   'taxId', bp.tax_id,
+                   'taxIdType', bp.tax_id_type,
+                   'line1', bp.line1,
+                   'line2', bp.line2,
+                   'city', bp.city,
+                   'state', bp.state,
+                   'postalCode', bp.postal_code,
+                   'country', bp.country)
+            FROM billing_profiles bp
+           WHERE bp.org_id = ${shipments.sellerOrgId}
+           ORDER BY bp.is_default DESC, bp.created_at ASC, bp.id ASC
+           LIMIT 1)`,
         // Frozen on the order at checkout, and the state a challan prints as "Place Of Supply".
         placeOfSupply: orders.placeOfSupply,
         currency: orders.currency,

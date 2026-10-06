@@ -114,13 +114,34 @@ export const loginResultSchema = z
   .union([authTokensSchema, mfaChallengeRequiredSchema])
   .openapi('LoginResult');
 
-// The set of front doors this email may sign in through — at most one entry per
-// portal, however many orgs are behind it. Which org (and role) applies is `/me`'s
-// answer once a session exists, so this deliberately names no org: the sign-in page
-// only has to decide which door to send the user to.
+// One face this email holds on an org. `role` is the membership's label, so
+// 'owner' marks the org the email owns on that portal and anything else an org it
+// was added to.
+export const emailLookupPortalSchema = z
+  .object({
+    portalType: z.enum(PORTAL_TYPES),
+    role: z.string(),
+  })
+  .openapi('EmailLookupPortal');
+
+// An org the email belongs to, with every portal it holds a membership on there.
+export const emailLookupOrgSchema = z
+  .object({
+    orgId: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    portals: z.array(emailLookupPortalSchema),
+  })
+  .openapi('EmailLookupOrg');
+
+// `portalTypes` is the set of front doors this email may sign in through — at most
+// one entry per portal however many orgs are behind it — and stays for clients that
+// only pick a door. `organizations` breaks that down per org, so a sign-in page can
+// also offer the org before there is a session.
 export const emailLookupResultSchema = z
   .object({
     email: z.string().email(),
     portalTypes: z.array(z.enum(PORTAL_TYPES)),
+    organizations: z.array(emailLookupOrgSchema),
   })
   .openapi('EmailLookupResult');

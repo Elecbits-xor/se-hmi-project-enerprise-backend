@@ -1,5 +1,6 @@
 import {
   BOX_BUILD_DASHBOARD_PHASES,
+  BOX_BUILD_ENGAGEMENT_MODES,
   BOX_BUILD_HANDLED_BY,
   BOX_BUILD_INDUSTRIES,
   BOX_BUILD_PAYMENT_TERMS,
@@ -104,6 +105,20 @@ export const submitRequirementsSchema = z.object({
 
 export type SubmitRequirementsInput = z.infer<typeof submitRequirementsSchema>;
 
+/** Sourcing or manufacturing, answered once after creation. See BOX_BUILD_ENGAGEMENT_MODES. */
+export const engagementModeSchema = z.object({
+  engagementMode: z.enum(BOX_BUILD_ENGAGEMENT_MODES),
+});
+
+export type EngagementModeInput = z.infer<typeof engagementModeSchema>;
+
+/** One more stage for a sourcing project — the "Create stage" dialog's single pick. */
+export const addSourcingSectionSchema = z.object({
+  section: z.enum(BOXBUILD_SECTIONS),
+});
+
+export type AddSourcingSectionInput = z.infer<typeof addSourcingSectionSchema>;
+
 export const boxbuildProjectSchema = z
   .object({
     id: z.string().uuid(),
@@ -131,6 +146,13 @@ export const boxbuildProjectSchema = z
     isProductionLocked: z.boolean(),
     requirementsSubmittedAt: z.string().datetime().nullable(),
     firmwareBoardIndexes: z.array(z.number().int()),
+    /**
+     * MANUFACTURING (all eight sections) or SOURCING (only `sourcingSections`). Null until the
+     * customer has been asked, which the server treats as MANUFACTURING.
+     */
+    engagementMode: z.enum(BOX_BUILD_ENGAGEMENT_MODES).nullable(),
+    // The stages a sourcing project buys, in the order they were opened. Empty otherwise.
+    sourcingSections: z.array(z.enum(BOXBUILD_SECTIONS)),
     /**
      * The BOM pairs from the (project-scoped) Component Sourcing form, mirrored here so a
      * client that only has the project can still render them. Written by that section's
