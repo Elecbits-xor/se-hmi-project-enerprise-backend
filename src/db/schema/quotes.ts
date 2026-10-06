@@ -260,7 +260,7 @@ export const bomQuoteOffers = pgTable(
      * copy it came from, so a refresh updates in place instead of stacking duplicates — and a
      * live forward pointing at this offer keeps working.
      */
-    mirroredFromOfferId: uuid('mirrored_from_offer_id').references(
+    sourceQuoteOfferId: uuid('source_quote_offer_id').references(
       (): AnyPgColumn => bomQuoteOffers.id,
       { onDelete: 'set null' },
     ),
@@ -486,16 +486,16 @@ export const bomQuoteOffers = pgTable(
      */
     uniqueIndex('uq_bom_quote_offers_api_source')
       .on(t.quoteLineId, t.quotedByOrgId, t.source)
-      .where(sql`${t.quotedByMembershipId} IS NULL AND ${t.mirroredFromOfferId} IS NULL`),
+      .where(sql`${t.quotedByMembershipId} IS NULL AND ${t.sourceQuoteOfferId} IS NULL`),
     /*
      * What keeps mirrors unique instead: one mirror per offer on the copy. This is the rule the
-     * mirror writer already enforces in code by looking rows up on `mirrored_from_offer_id`
+     * mirror writer already enforces in code by looking rows up on `source_quote_offer_id`
      * before deciding to update or insert; stating it here makes a concurrent second pass fail
      * loudly rather than duplicate the row. Sibling of fab's `uq_fab_quote_offer_source_offer`.
      * No WHERE clause needed — Postgres allows many NULLs in a unique index, so every
      * non-mirrored offer is unaffected.
      */
-    uniqueIndex('uq_bom_quote_offers_mirror').on(t.mirroredFromOfferId),
+    uniqueIndex('uq_bom_quote_offer_source_offer').on(t.sourceQuoteOfferId),
   ],
 );
 

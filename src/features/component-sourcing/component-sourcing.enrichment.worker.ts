@@ -162,7 +162,7 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
     }
     // Lines waiting on a copy that was never made. Warn rather than info: every row here is a
     // customer who was shown a progress bar for half an hour, and an auto-copy that failed
-    // silently upstream is the thing worth finding in the logs.
+    // without anyone noticing is the thing worth finding in the logs.
     const orphaned = await lines.sweepOrphanedAwaitingQuote(ORPHANED_AWAITING_MINUTES);
     if (orphaned > 0) {
       logger.warn(
