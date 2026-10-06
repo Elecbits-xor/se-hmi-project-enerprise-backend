@@ -16,7 +16,7 @@ import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
  *
  * The platform vendor receives a customer's project, copies it, and lets its own suppliers quote
  * the copy (note 40). Those quotes are purchases — what the platform vendor pays. This is the
- * other half: each becomes the platform vendor's OWN offer on the customer's project, marked up.
+ * other half: each becomes the platform vendor's OWN offer on the customer's project, marked copyOffer.
  *
  *   copy's line     digikey 1.25 · mouser 1.40      (pass-through, no margin)
  *        │  mirror + MCMA
@@ -114,7 +114,7 @@ export const createMirrorRepository = (db: DbClient) => ({
 
       // What the suppliers actually quoted. Rows carrying only a `reason` (out of stock, not
       // found) are real records on the copy but there is nothing to sell on from them.
-      const upstream = await tx.orm
+      const copyOffers = await tx.orm
         .select({
           id: bomQuoteOffers.id,
           source: bomQuoteOffers.source,
@@ -155,17 +155,17 @@ export const createMirrorRepository = (db: DbClient) => ({
       const existing = await tx.orm
         .select({
           id: bomQuoteOffers.id,
-          mirroredFromOfferId: bomQuoteOffers.mirroredFromOfferId,
+          sourceQuoteOfferId: bomQuoteOffers.sourceQuoteOfferId,
         })
         .from(bomQuoteOffers)
         .where(
           and(
             eq(bomQuoteOffers.quoteLineId, originQuoteLine.id),
-            isNotNull(bomQuoteOffers.mirroredFromOfferId),
+            isNotNull(bomQuoteOffers.sourceQuoteOfferId),
           ),
         );
-      const existingByUpstream = new Map(
-        existing.map((o) => [o.mirroredFromOfferId as string, o.id]),
+      const existingBySourceOffer = new Map(
+        existing.map((o) => [o.sourceQuoteOfferId as string, o.id]),
       );
 
       /*
@@ -180,7 +180,7 @@ export const createMirrorRepository = (db: DbClient) => ({
       );
 
       const liveMirrorIds: string[] = [];
-      for (const up of upstream) {
+      for (const copyOffer of copyOffers) {
         const row = {
           quoteLineId: originQuoteLine.id,
           orgId: originLine.orgId,
@@ -188,26 +188,26 @@ export const createMirrorRepository = (db: DbClient) => ({
           // Nobody typed this: it was derived. Also what tells it apart from a hand-entered
           // price, which every refresh must leave alone.
           quotedByMembershipId: null,
-          mirroredFromOfferId: up.id,
+          sourceQuoteOfferId: copyOffer.id,
           // Where the number ORIGINALLY came from, carried across unchanged.
-          source: up.source,
-          componentId: up.componentId,
-          currency: up.currency,
-          quantity: up.quantity,
-          adjustedQty: up.adjustedQty,
-          leadTimeDays: up.leadTimeDays,
-          stock: up.stock,
-          moq: up.moq,
-          supplierPackaging: up.supplierPackaging,
-          uom: up.uom,
-          packaging: up.packaging,
-          taxCode: up.taxCode,
-          description: up.description,
-          sourcedUnitCost: up.quotedUnitPrice,
-          ...mcmaFor(up.quotedUnitPrice, originLine.componentId, tariffs),
+          source: copyOffer.source,
+          componentId: copyOffer.componentId,
+          currency: copyOffer.currency,
+          quantity: copyOffer.quantity,
+          adjustedQty: copyOffer.adjustedQty,
+          leadTimeDays: copyOffer.leadTimeDays,
+          stock: copyOffer.stock,
+          moq: copyOffer.moq,
+          supplierPackaging: copyOffer.supplierPackaging,
+          uom: copyOffer.uom,
+          packaging: copyOffer.packaging,
+          taxCode: copyOffer.taxCode,
+          description: copyOffer.description,
+          sourcedUnitCost: copyOffer.quotedUnitPrice,
+          ...mcmaFor(copyOffer.quotedUnitPrice, originLine.componentId, tariffs),
         };
 
-        const already = existingByUpstream.get(up.id);
+        const already = existingBySourceOffer.get(copyOffer.id);
         if (already) {
           // Updated in place. A forward points at a specific offer id, and recreating the row
           // would leave that pointer aiming at nothing.

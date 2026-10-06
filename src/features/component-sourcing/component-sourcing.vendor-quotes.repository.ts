@@ -334,7 +334,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         .leftJoin(users, eq(users.id, memberships.userId))
         // Two hops to name a mirror's supplier: the offer on the copy, then whoever quoted it.
         // Left joins throughout — most offers are not mirrors, and both columns stay null there.
-        .leftJoin(copyOffer, eq(copyOffer.id, bomQuoteOffers.mirroredFromOfferId))
+        .leftJoin(copyOffer, eq(copyOffer.id, bomQuoteOffers.sourceQuoteOfferId))
         .leftJoin(supplierOrg, eq(supplierOrg.id, copyOffer.quotedByOrgId))
         .where(
           and(

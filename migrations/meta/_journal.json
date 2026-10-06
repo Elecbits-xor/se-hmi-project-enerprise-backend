@@ -1170,6 +1170,13 @@
       "when": 1791270086135,
       "tag": "0165_allow-many-mirrored-offers-per-line",
       "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1791274869076,
+      "tag": "0166_rename-mirror-column-to-source-quote-offer",
+      "breakpoints": true
     }
   ]
 }
