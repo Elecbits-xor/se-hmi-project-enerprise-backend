@@ -63,16 +63,28 @@ const projectSummaryBase = {
    * (note 38). The copy is an ordinary project, so without this it cannot be told apart from
    * work the org started itself — they even inherit the customer's project name.
    *
-   * ⚠️ This is on the LIST, which is org-scoped, and it must NOT be added to
-   * `projectDetailSchema`. The vendor RFQ view reuses the customer's project detail, so a
-   * field there would reach the sub-vendor the copy exists to keep the customer away from
-   * (note 38 §3.5).
-   *
-   * The id only, deliberately — no origin NAME. The id is opaque; the name is the
-   * customer's own words, and it would be the thing that actually hurt if this ever landed
-   * somewhere it should not. What the UI does with the id is the frontend's call.
+   * ⚠️ This and `originOrg` are on the LIST, which is org-scoped, and NEITHER may be added to
+   * `projectDetailSchema`. The vendor RFQ view reuses the customer's project detail, so a field
+   * there would reach the sub-vendor the copy exists to keep the customer away from
+   * (note 38 §3.5). `originOrg.name` is now the field that would hurt most — it names the
+   * customer outright, where the project name only hints.
    */
   originProjectId: z.string().uuid().nullable(),
+
+  /**
+   * The org that owns that project — the customer this copy was made for. Null on exactly the
+   * same terms as `originProjectId`: same join, same org scoping, so a name can never appear
+   * without the link it belongs to.
+   *
+   * The name is here because the alternative was worse. Without it the copy list shows the
+   * customer's inherited project name beside an opaque uuid, and the UI has to resolve that id
+   * through the vendor RFQ list to label the row — spreading the same information across more
+   * call paths with less control over where it lands. It reveals nothing new to the reader
+   * either: only the copy's owner sees this, and they received the RFQ that caused the copy.
+   *
+   * See the warning above before putting it anywhere else.
+   */
+  originOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
 };
 
 /**

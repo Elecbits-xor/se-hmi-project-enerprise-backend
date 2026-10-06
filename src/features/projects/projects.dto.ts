@@ -32,6 +32,10 @@ export const toComponentSourcingSummary = (
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
   originProjectId: row.originProjectId,
+  originOrg:
+    row.originOrgId && row.originOrgName
+      ? { id: row.originOrgId, name: row.originOrgName }
+      : null,
 });
 
 export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
@@ -44,6 +48,10 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
   originProjectId: row.originProjectId,
+  originOrg:
+    row.originOrgId && row.originOrgName
+      ? { id: row.originOrgId, name: row.originOrgName }
+      : null,
 });
 
 export const toPcbFabricationSummary = (
@@ -58,6 +66,10 @@ export const toPcbFabricationSummary = (
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
   originProjectId: row.originProjectId,
+  originOrg:
+    row.originOrgId && row.originOrgName
+      ? { id: row.originOrgId, name: row.originOrgName }
+      : null,
 });
 
 /** A box build with no phase facts yet: just created, nothing started. */
@@ -81,6 +93,10 @@ export const toBoxBuildSummary = (
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
   originProjectId: row.originProjectId,
+  originOrg:
+    row.originOrgId && row.originOrgName
+      ? { id: row.originOrgId, name: row.originOrgName }
+      : null,
 });
 
 /**
