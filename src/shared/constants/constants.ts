@@ -668,11 +668,39 @@ export type OfferFlag = (typeof OFFER_FLAGS)[number];
 // components.primary_source, and bom_quote_offers.source all draw from this set. An
 // enum, not free text: a new distributor is a deliberate, migrated addition, not any
 // string that happens to slip in. Add 'vendor' here when vendor quoting lands.
-// Where a frozen offer came from. 'digikey' / 'mouser' are API-sourced and owned by the
-// platform vendor; 'vendor' is a price a partner org entered by hand. The source says HOW the
-// price was obtained; `bom_quote_offers.quoted_by_org_id` says WHOSE it is — a distributor
-// offer belongs to elecbits, so the two are independent.
-export const OFFER_SOURCES = ['digikey', 'mouser', 'vendor'] as const;
+// The distributors whose APIs price a line automatically, with no person involved. Each is also
+// a value of OFFER_SOURCES below — the same shape FAB_QUOTE_PROVIDERS has for fabrication.
+export const OFFER_PROVIDER_SOURCES = ['digikey', 'mouser'] as const;
+export type OfferProviderSource = (typeof OFFER_PROVIDER_SOURCES)[number];
+
+// Where a frozen offer came from — HOW the price was obtained, not whose it is
+// (`bom_quote_offers.quoted_by_org_id` says that, and a distributor offer belongs to elecbits,
+// so the two are independent):
+//
+//   digikey / mouser  an API returned it, automatically, with no author
+//   vendor            a member or owner of the quoting org typed it
+//   offline_vendor    it reached the customer through elecbits' sourcing copy, from a vendor
+//                     who quotes by hand rather than through an API
+//
+// `offline_vendor` therefore appears ONLY on a mirror, and only when the price it mirrors was
+// typed by a person. A mirror of an automatic price keeps the provider's name, because that is
+// still how the number was obtained. Same three meanings as FAB_QUOTE_SOURCES and
+// ASSEMBLY_QUOTE_SOURCES.
+export const OFFER_SOURCES = [
+  ...OFFER_PROVIDER_SOURCES,
+  'vendor',
+  'offline_vendor',
+] as const;
+
+/**
+ * Was this price fetched from a provider's API rather than typed by a person?
+ *
+ * The question a mirror has to answer: an automatic price keeps its provider name on the
+ * customer's project, a hand-typed one becomes 'offline_vendor'. Takes a plain string so a row
+ * read back from the database can be tested without being cast first.
+ */
+export const isAutomaticPrice = (source: string): source is OfferProviderSource =>
+  (OFFER_PROVIDER_SOURCES as readonly string[]).includes(source);
 export type OfferSource = (typeof OFFER_SOURCES)[number];
 
 // The fab API providers, each of which is also a value of FAB_QUOTE_SOURCES below.

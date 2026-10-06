@@ -1177,6 +1177,13 @@
       "when": 1791274869076,
       "tag": "0166_rename-mirror-column-to-source-quote-offer",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1791279408594,
+      "tag": "0167_add-offline-vendor-offer-source",
+      "breakpoints": true
     }
   ]
 }

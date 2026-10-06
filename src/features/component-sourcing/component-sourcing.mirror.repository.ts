@@ -7,6 +7,7 @@ import {
   bomQuoteOrgSelections,
   projects,
 } from '../../db/schema/index.js';
+import { isAutomaticPrice, type OfferSource } from '../../shared/constants/constants.js';
 import { markRecipientSubmittedIfPending } from '../rfq/rfq.repository.js';
 import { pickBestOffer } from './component-sourcing.best-offer.js';
 import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
@@ -181,6 +182,22 @@ export const createMirrorRepository = (db: DbClient) => ({
 
       const liveMirrorIds: string[] = [];
       for (const copyOffer of copyOffers) {
+        /*
+         * `source` records HOW the price was obtained, so an automatic one keeps the provider's
+         * name across the mirror — that is still how it was obtained. A price a person typed
+         * becomes 'offline_vendor': on the customer's project the author is nobody they can see,
+         * and which of elecbits' own vendors typed it is not theirs to read.
+         *
+         * Either way `sourceQuoteOfferId` below points at the offer this came from, so the vendor
+         * grid can name that supplier through `sourcedFromOrg`.
+         *
+         * Typed here rather than inline: a ternary over string literals widens to `string` inside
+         * an object literal, which the insert then rejects.
+         */
+        const source: OfferSource = isAutomaticPrice(copyOffer.source)
+          ? copyOffer.source
+          : 'offline_vendor';
+
         const row = {
           quoteLineId: originQuoteLine.id,
           orgId: originLine.orgId,
@@ -189,8 +206,7 @@ export const createMirrorRepository = (db: DbClient) => ({
           // price, which every refresh must leave alone.
           quotedByMembershipId: null,
           sourceQuoteOfferId: copyOffer.id,
-          // Where the number ORIGINALLY came from, carried across unchanged.
-          source: copyOffer.source,
+          source,
           componentId: copyOffer.componentId,
           currency: copyOffer.currency,
           quantity: copyOffer.quantity,

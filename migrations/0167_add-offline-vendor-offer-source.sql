@@ -1,0 +1,1 @@
+ALTER TYPE "public"."offer_source" ADD VALUE 'offline_vendor';
