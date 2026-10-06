@@ -85,6 +85,22 @@ const projectSummaryBase = {
    * See the warning above before putting it anywhere else.
    */
   originOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+
+  /**
+   * Who created the ORIGIN project — the customer's member who started it — as { id, name }.
+   * Null unless this row is a copy, on exactly the same terms as `originOrg` (same link, same
+   * org scoping); the name is null if that member never set one.
+   *
+   * Why it is needed: `createdByMembership` on a copy is whoever made the COPY, which is usually
+   * nobody — the copy is made automatically the moment the customer creates the project. The
+   * question the copy's owner actually asks is who at the customer started it.
+   *
+   * Same rule as `originOrg`: LIST only. It names a person at another company, and the project
+   * DETAIL reaches the vendor RFQ view.
+   */
+  originCreatedByMembership: z
+    .object({ id: z.string().uuid(), name: z.string().nullable() })
+    .nullable(),
 };
 
 /**

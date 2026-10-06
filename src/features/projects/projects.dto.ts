@@ -20,6 +20,16 @@ const createdByOf = (row: ProjectSummaryRow) =>
     ? { id: row.createdByMembershipId, name: row.createdByName }
     : null;
 
+/**
+ * The ORIGIN project's creator, for a copy — the customer member who started the project this
+ * one was copied from. Null for anything that is not a copy (and for every org but the copy's
+ * owner), on the same terms as `originOrg`.
+ */
+const originCreatedByOf = (row: ProjectSummaryRow) =>
+  row.originCreatedByMembershipId
+    ? { id: row.originCreatedByMembershipId, name: row.originCreatedByName }
+    : null;
+
 export const toComponentSourcingSummary = (
   row: ProjectSummaryRow,
 ): ComponentSourcingSummary => ({
@@ -36,6 +46,7 @@ export const toComponentSourcingSummary = (
     row.originOrgId && row.originOrgName
       ? { id: row.originOrgId, name: row.originOrgName }
       : null,
+  originCreatedByMembership: originCreatedByOf(row),
 });
 
 export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
@@ -52,6 +63,7 @@ export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary
     row.originOrgId && row.originOrgName
       ? { id: row.originOrgId, name: row.originOrgName }
       : null,
+  originCreatedByMembership: originCreatedByOf(row),
 });
 
 export const toPcbFabricationSummary = (
@@ -70,6 +82,7 @@ export const toPcbFabricationSummary = (
     row.originOrgId && row.originOrgName
       ? { id: row.originOrgId, name: row.originOrgName }
       : null,
+  originCreatedByMembership: originCreatedByOf(row),
 });
 
 /** A box build with no phase facts yet: just created, nothing started. */
@@ -97,6 +110,7 @@ export const toBoxBuildSummary = (
     row.originOrgId && row.originOrgName
       ? { id: row.originOrgId, name: row.originOrgName }
       : null,
+  originCreatedByMembership: originCreatedByOf(row),
 });
 
 /**

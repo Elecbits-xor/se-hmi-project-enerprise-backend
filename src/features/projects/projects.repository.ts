@@ -50,6 +50,24 @@ const originProject = alias(projects, 'origin_project');
 const originOwner = alias(organizations, 'origin_owner');
 
 /**
+ * And the person who created that origin project, for the copy's owner to see who at the
+ * customer started it. The copy's own `createdByMembership` cannot answer that: it is whoever
+ * made the copy — usually nobody, since the copy is made automatically when the customer creates
+ * the project.
+ *
+ * The origin is the same KIND as the copy (a copy of a cs project is a cs project), so each
+ * per-type list joins its own table's alias; the cross-type list joins all four and coalesces.
+ * Read through the same caller-scoped link as `originOrg`, so it is null on exactly the same
+ * terms — and, like it, it belongs on the LIST only (see `originLinkJoin`).
+ */
+const originCs = alias(csProjects, 'origin_cs');
+const originAssembly = alias(assemblyProjects, 'origin_assembly');
+const originFab = alias(fabProjects, 'origin_fab');
+const originBoxbuild = alias(boxbuildProjects, 'origin_boxbuild');
+const originMembership = alias(memberships, 'origin_membership');
+const originUser = alias(users, 'origin_user');
+
+/**
  * Projects data access. Each project TYPE lives in its own table, so this layer has
  * one query per source; the service picks the source(s) from the `type` filter and
  * tags each row.
@@ -72,6 +90,10 @@ export interface ProjectSummaryRow {
    *  as `originProjectId`, so the two always appear together. */
   originOrgId: string | null;
   originOrgName: string | null;
+  /** Who created the ORIGIN project (a customer member), and their name. Null on the same
+   *  terms as `originProjectId`, and the name also null if the membership is gone. */
+  originCreatedByMembershipId: string | null;
+  originCreatedByName: string | null;
 }
 
 /** A page of summary rows plus the total matching the filter (for the envelope). */
@@ -154,6 +176,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           originProjectId: projectLinks.originProjectId,
           originOrgId: originOwner.id,
           originOrgName: originOwner.name,
+          originCreatedByMembershipId: originCs.createdByMembershipId,
+          originCreatedByName: originUser.fullName,
         })
         .from(csProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
@@ -162,6 +186,13 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(projectLinks, originLinkJoin(csProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
+        // The origin's creator: the origin row, then its member, then that member's user.
+        .leftJoin(originCs, eq(originCs.id, projectLinks.originProjectId))
+        .leftJoin(
+          originMembership,
+          eq(originMembership.id, originCs.createdByMembershipId),
+        )
+        .leftJoin(originUser, eq(originUser.id, originMembership.userId))
         .where(scope)
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
         // offset paging a non-unique sort key can skip or duplicate rows across pages.
@@ -215,6 +246,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           originProjectId: projectLinks.originProjectId,
           originOrgId: originOwner.id,
           originOrgName: originOwner.name,
+          originCreatedByMembershipId: originAssembly.createdByMembershipId,
+          originCreatedByName: originUser.fullName,
         })
         .from(assemblyProjects)
         .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
@@ -222,6 +255,13 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(projectLinks, originLinkJoin(assemblyProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
+        // The origin's creator: the origin row, then its member, then that member's user.
+        .leftJoin(originAssembly, eq(originAssembly.id, projectLinks.originProjectId))
+        .leftJoin(
+          originMembership,
+          eq(originMembership.id, originAssembly.createdByMembershipId),
+        )
+        .leftJoin(originUser, eq(originUser.id, originMembership.userId))
         .where(scope)
         .orderBy(dir(assemblyProjects.createdAt), dir(assemblyProjects.id))
         .limit(opts.limit)
@@ -271,6 +311,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           originProjectId: projectLinks.originProjectId,
           originOrgId: originOwner.id,
           originOrgName: originOwner.name,
+          originCreatedByMembershipId: originFab.createdByMembershipId,
+          originCreatedByName: originUser.fullName,
         })
         .from(fabProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
@@ -279,6 +321,13 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(projectLinks, originLinkJoin(fabProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
+        // The origin's creator: the origin row, then its member, then that member's user.
+        .leftJoin(originFab, eq(originFab.id, projectLinks.originProjectId))
+        .leftJoin(
+          originMembership,
+          eq(originMembership.id, originFab.createdByMembershipId),
+        )
+        .leftJoin(originUser, eq(originUser.id, originMembership.userId))
         .where(scope)
         .orderBy(dir(fabProjects.createdAt), dir(fabProjects.id))
         .limit(opts.limit)
@@ -328,6 +377,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           originProjectId: projectLinks.originProjectId,
           originOrgId: originOwner.id,
           originOrgName: originOwner.name,
+          originCreatedByMembershipId: originBoxbuild.createdByMembershipId,
+          originCreatedByName: originUser.fullName,
         })
         .from(boxbuildProjects)
         .leftJoin(memberships, eq(memberships.id, boxbuildProjects.createdByMembershipId))
@@ -335,6 +386,13 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(projectLinks, originLinkJoin(boxbuildProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
+        // The origin's creator: the origin row, then its member, then that member's user.
+        .leftJoin(originBoxbuild, eq(originBoxbuild.id, projectLinks.originProjectId))
+        .leftJoin(
+          originMembership,
+          eq(originMembership.id, originBoxbuild.createdByMembershipId),
+        )
+        .leftJoin(originUser, eq(originUser.id, originMembership.userId))
         .where(scope)
         .orderBy(dir(boxbuildProjects.createdAt), dir(boxbuildProjects.id))
         .limit(opts.limit)
@@ -373,6 +431,11 @@ export const createProjectsRepository = (db: DbClient) => ({
     const createdBy = sql<
       string | null
     >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId}, ${fabProjects.createdByMembershipId}, ${boxbuildProjects.createdByMembershipId})`;
+    // Same idea for the ORIGIN's creator, across the four origin aliases. Null unless this row is
+    // a copy, because every origin alias is joined through the caller's own link.
+    const originCreator = sql<
+      string | null
+    >`coalesce(${originCs.createdByMembershipId}, ${originAssembly.createdByMembershipId}, ${originFab.createdByMembershipId}, ${originBoxbuild.createdByMembershipId})`;
 
     // org scope always; a search matches the coalesced name OR description of whichever
     // detail table this project lives in.
@@ -398,6 +461,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           originProjectId: projectLinks.originProjectId,
           originOrgId: originOwner.id,
           originOrgName: originOwner.name,
+          originCreatedByMembershipId: originCreator,
+          originCreatedByName: originUser.fullName,
         })
         .from(projects)
         .leftJoin(csProjects, eq(csProjects.id, projects.id))
@@ -412,6 +477,13 @@ export const createProjectsRepository = (db: DbClient) => ({
         .leftJoin(projectLinks, originLinkJoin(projects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
+        // The origin is one of four kinds; join each and coalesce (`originCreator` above).
+        .leftJoin(originCs, eq(originCs.id, projectLinks.originProjectId))
+        .leftJoin(originAssembly, eq(originAssembly.id, projectLinks.originProjectId))
+        .leftJoin(originFab, eq(originFab.id, projectLinks.originProjectId))
+        .leftJoin(originBoxbuild, eq(originBoxbuild.id, projectLinks.originProjectId))
+        .leftJoin(originMembership, eq(originMembership.id, originCreator))
+        .leftJoin(originUser, eq(originUser.id, originMembership.userId))
         .where(scope)
         // Both keys follow `dir` on the PARENT, so the order is total and stable.
         .orderBy(dir(projects.createdAt), dir(projects.id))
