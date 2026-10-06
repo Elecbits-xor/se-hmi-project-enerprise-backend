@@ -669,10 +669,18 @@ export type OfferFlag = (typeof OFFER_FLAGS)[number];
 // enum, not free text: a new distributor is a deliberate, migrated addition, not any
 // string that happens to slip in. Add 'vendor' here when vendor quoting lands.
 // Where a frozen offer came from. 'digikey' / 'mouser' are API-sourced and owned by the
-// platform vendor; 'vendor' is a price a partner org entered by hand. The source says HOW the
-// price was obtained; `bom_quote_offers.quoted_by_org_id` says WHOSE it is — a distributor
-// offer belongs to elecbits, so the two are independent.
-export const OFFER_SOURCES = ['digikey', 'mouser', 'vendor'] as const;
+// platform vendor; 'vendor' is a price a partner org entered by hand; 'offline_vendor' is
+// elecbits' mirror, on the customer's project, of a price it was given on its sourcing copy.
+// The source says HOW the price was obtained; `bom_quote_offers.quoted_by_org_id` says WHOSE it
+// is — a distributor offer belongs to elecbits, so the two are independent.
+//
+// The three values mean the same thing here as in FAB_QUOTE_SOURCES and
+// ASSEMBLY_QUOTE_SOURCES. A mirror says 'offline_vendor' rather than carrying the copy's value
+// across, because `source` travels to the customer: checkout freezes it onto their order line,
+// so a mirror that said 'digikey' recorded which distributor elecbits bought from in the
+// buyer's own order. Nothing is lost — `source_quote_offer_id` still points at the real offer,
+// and the vendor grid names the supplier through `sourcedFromOrg`.
+export const OFFER_SOURCES = ['digikey', 'mouser', 'vendor', 'offline_vendor'] as const;
 export type OfferSource = (typeof OFFER_SOURCES)[number];
 
 // The fab API providers, each of which is also a value of FAB_QUOTE_SOURCES below.

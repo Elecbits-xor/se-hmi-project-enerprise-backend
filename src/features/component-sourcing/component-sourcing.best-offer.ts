@@ -87,6 +87,13 @@ export const pickBestOffer = (offers: RankableOffer[]): RankableOffer | undefine
     // Everything above can tie. Without a deterministic last key the winner would depend on row
     // order, so a re-freeze could reshuffle which supplier is forwarded while no price changed.
     // Alphabetical is arbitrary but stable, which is the property that matters.
-    return offer.source < best.source ? offer : best;
+    if (offer.source !== best.source) return offer.source < best.source ? offer : best;
+
+    // `source` is not always a discriminator. On elecbits' copy it separates digikey from
+    // mouser, but every MIRROR on a customer's line says 'offline_vendor' — so ranking two of
+    // those would fall through with nothing left to compare, and the winner would be whichever
+    // row the query returned first. The id is arbitrary in the same way the alphabet is, and
+    // unique, which is what makes the result repeatable.
+    return offer.id < best.id ? offer : best;
   });
 };

@@ -189,8 +189,16 @@ export const createMirrorRepository = (db: DbClient) => ({
           // price, which every refresh must leave alone.
           quotedByMembershipId: null,
           sourceQuoteOfferId: copyOffer.id,
-          // Where the number ORIGINALLY came from, carried across unchanged.
-          source: copyOffer.source,
+          /*
+           * Always 'offline_vendor', never the copy's own value. `source` reaches the customer —
+           * checkout freezes it onto their order line — so a mirror that said 'digikey' recorded
+           * which distributor elecbits bought from in the buyer's own order. The same rule fab
+           * and assembly already follow.
+           *
+           * Nothing is lost: `sourceQuoteOfferId` above still points at the offer this came
+           * from, and the vendor grid names that supplier through `sourcedFromOrg`.
+           */
+          source: 'offline_vendor' as const,
           componentId: copyOffer.componentId,
           currency: copyOffer.currency,
           quantity: copyOffer.quantity,
