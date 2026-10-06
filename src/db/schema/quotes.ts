@@ -469,16 +469,33 @@ export const bomQuoteOffers = pgTable(
     index('idx_bom_quote_offers_org').on(t.orgId),
     // The comparison grid reads a line's offers grouped by the org that quoted them.
     index('idx_bom_quote_offers_quoted_by').on(t.quoteLineId, t.quotedByOrgId),
-    // Two uniqueness rules, split on whether a person authored the offer, because the two
-    // kinds key on different things:
+    // Three uniqueness rules, because three kinds of offer key on three different things:
     //   vendor-authored — one price per person per line, add-once then modify (fab's rule);
-    //   API-sourced     — one row per provider per line, refreshed in place by enrichment.
+    //   API-sourced     — one row per provider per line, refreshed in place by enrichment;
+    //   mirrored        — one row per offer ON THE COPY, whatever its source.
     uniqueIndex('uq_bom_quote_offers_member')
       .on(t.quoteLineId, t.quotedByMembershipId)
       .where(sql`${t.quotedByMembershipId} IS NOT NULL`),
+    /*
+     * Mirrors are excluded deliberately. A mirror carries the copy's offer `source` across
+     * unchanged, so two offline vendors quoting the same line on elecbits' copy both arrive as
+     * 'vendor' — and keying on `(line, org, source)` rejected the second one. The mirror
+     * swallows that error, so the price simply never reached the customer: silently, with no
+     * UI signal. The copy exists precisely so elecbits can gather several suppliers' prices,
+     * which made this reachable in normal use rather than a corner case.
+     */
     uniqueIndex('uq_bom_quote_offers_api_source')
       .on(t.quoteLineId, t.quotedByOrgId, t.source)
-      .where(sql`${t.quotedByMembershipId} IS NULL`),
+      .where(sql`${t.quotedByMembershipId} IS NULL AND ${t.mirroredFromOfferId} IS NULL`),
+    /*
+     * What keeps mirrors unique instead: one mirror per offer on the copy. This is the rule the
+     * mirror writer already enforces in code by looking rows up on `mirrored_from_offer_id`
+     * before deciding to update or insert; stating it here makes a concurrent second pass fail
+     * loudly rather than duplicate the row. Sibling of fab's `uq_fab_quote_offer_source_offer`.
+     * No WHERE clause needed — Postgres allows many NULLs in a unique index, so every
+     * non-mirrored offer is unaffected.
+     */
+    uniqueIndex('uq_bom_quote_offers_mirror').on(t.mirroredFromOfferId),
   ],
 );
 

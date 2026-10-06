@@ -1156,6 +1156,13 @@
       "when": 1791198391787,
       "tag": "0163_add-shipment-document-tables",
       "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1791269825690,
+      "tag": "0164_allow-many-mirrored-offers-per-line",
+      "breakpoints": true
     }
   ]
 }

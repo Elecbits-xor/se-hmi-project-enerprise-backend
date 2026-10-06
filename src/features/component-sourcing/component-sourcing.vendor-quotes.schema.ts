@@ -147,6 +147,15 @@ export const csQuoteOfferSchema = z
     lineId: z.string().uuid(),
     // 'vendor' for a price a member entered; a provider name (digikey/mouser) for a fetched one.
     source: z.string(),
+    /**
+     * For a mirrored offer, the supplier whose price it re-presents — what Elecbits found on its
+     * sourcing copy. Null on a price the caller set themselves.
+     *
+     * This is the field that tells two offline suppliers apart. `source` cannot: every hand-
+     * entered quote mirrors across as 'vendor', so a line with quotes from two of them shows
+     * 'vendor' twice and nothing says which is which.
+     */
+    sourcedFromOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
     // The author — null for an API-sourced offer (nobody wrote it) or a departed member.
     quotedByMembership: z
       .object({ id: z.string().uuid(), name: z.string().nullable() })

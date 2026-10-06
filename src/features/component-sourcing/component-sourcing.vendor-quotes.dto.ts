@@ -38,6 +38,10 @@ export const toCsQuoteOffer = (
   id: row.id,
   lineId: row.lineId,
   source: row.source,
+  sourcedFromOrg:
+    row.sourcedFromOrgId && row.sourcedFromOrgName
+      ? { id: row.sourcedFromOrgId, name: row.sourcedFromOrgName }
+      : null,
   quotedByMembership: row.quotedByMembershipId
     ? { id: row.quotedByMembershipId, name: row.memberName }
     : null,
