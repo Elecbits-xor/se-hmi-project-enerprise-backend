@@ -25,6 +25,7 @@ const service = (req: Request) =>
       db: req.db,
       log: req.log,
     }),
+    log: req.log,
   });
 
 const uuidParam = (req: Request, name: string): string => {
@@ -74,10 +75,10 @@ export const grnController = {
   },
 
   issue: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = context(req);
+    const { orgId, membershipId } = context(req);
     const id = uuidParam(req, 'id');
 
-    const grn = await service(req).issue(orgId, id);
+    const grn = await service(req).issue(orgId, id, membershipId);
 
     req.log.info({ orgId, grnId: id, grnNumber: grn.grnNumber }, 'grn issued');
     res.json(grn);
@@ -127,11 +128,11 @@ export const grnController = {
   },
 
   cancel: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = context(req);
+    const { orgId, membershipId } = context(req);
     const data: CancelGrnInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const grn = await service(req).cancel(orgId, id, data);
+    const grn = await service(req).cancel(orgId, id, data, membershipId);
 
     req.log.info(
       { orgId, grnId: id, grnNumber: grn.grnNumber, previousStatus: grn.status },

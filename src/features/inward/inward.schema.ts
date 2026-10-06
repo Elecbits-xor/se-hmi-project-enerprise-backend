@@ -234,6 +234,8 @@ export const gateEntrySchema = z
     // Zero is legal: a truck arriving with the paperwork and none of the goods is a discrepancy
     // worth recording, not a write worth refusing. Mirrors `inwards_carton_counts_non_negative`.
     receivedCartonCount: z.number().int().min(0).optional(),
+    // The building the truck is at. Every receipt from this inward posts into its receiving bin.
+    warehouseId: z.string().uuid().optional(),
 
     /*
      * --- The three papers, as ASSERTIONS rather than files. ---

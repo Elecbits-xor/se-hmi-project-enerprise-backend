@@ -73,6 +73,20 @@ const NOTE_REQUIRED_REASONS = new Set<StockTransactionKind>([
 ]);
 
 /**
+ * Kinds whose transaction row must carry `reason` — the database CHECK
+ * `stock_transactions_reason_required_chk` refuses the three adjustments without it, and the
+ * column's own contract asks it of a reversal. The note is already mandatory (or always supplied)
+ * for these, so it is what fills the column; writing only `note` made every adjustment fail the
+ * CHECK as a bare 500.
+ */
+const REASON_COLUMN_KINDS = new Set<StockTransactionKind>([
+  'adjustment_gain',
+  'adjustment_loss',
+  'cycle_count',
+  'grn_cancel_reversal',
+]);
+
+/**
  * A stable ordering for the rows a posting will lock.
  *
  * Two postings that touch the same two positions in opposite orders deadlock; sorting every
@@ -105,7 +119,11 @@ export const createStockService = (deps: {
    * put-away — the database cannot see what is already in the bin from here", and the three
    * environmental limits on `zones`.
    */
-  const validateLeg = async (orgId: string, leg: StockLeg) => {
+  const validateLeg = async (
+    orgId: string,
+    leg: StockLeg,
+    kind: StockTransactionKind,
+  ) => {
     if (!Number.isInteger(leg.quantity)) {
       throw createError(422, 'Stock quantities are whole numbers in the item base unit', {
         code: 'STOCK_QUANTITY_NOT_INTEGER',
@@ -187,9 +205,20 @@ export const createStockService = (deps: {
           );
         }
       }
-      // A part is only protected if the AREA and the carrier both are — `containers.is_esd_safe`
-      // is the other half, and joins this check when containers enter the grain.
-      if (item.isEsdSensitive && bin.zoneIsEsdProtected === false) {
+      /*
+       * A part is only protected if the AREA and the carrier both are — `containers.is_esd_safe`
+       * is the other half, and joins this check when containers enter the grain.
+       *
+       * A put-away is the decision about where the part LIVES, so there an unknown zone is not
+       * good enough: the shelf has to be positively ESD-protected. Every other posting (a receipt
+       * at the dock, a move to the hold rack) still only refuses a zone known to be unprotected,
+       * because those land in system bins that are routinely zoneless and refusing them would
+       * stop the delivery rather than protect the part.
+       */
+      const esdRefused =
+        bin.zoneIsEsdProtected === false ||
+        (kind === 'putaway' && bin.zoneIsEsdProtected !== true);
+      if (item.isEsdSensitive && esdRefused) {
         throw createError(
           409,
           `${item.name} is ESD-sensitive and bin ${bin.binCode} is not in an ESD-protected zone`,
@@ -287,7 +316,7 @@ export const createStockService = (deps: {
     // Validate every leg BEFORE writing anything, so a refusal never leaves half a posting.
     const binByLeg = new Map<StockLeg, Awaited<ReturnType<typeof validateLeg>>>();
     for (const leg of legs) {
-      binByLeg.set(leg, await validateLeg(orgId, leg));
+      binByLeg.set(leg, await validateLeg(orgId, leg, reason));
     }
 
     const transactionNo = await allocateTaggedOrgCode(
@@ -305,6 +334,7 @@ export const createStockService = (deps: {
       sourceId: input.sourceId ?? null,
       idempotencyKey: input.idempotencyKey ?? null,
       note: input.note ?? null,
+      reason: REASON_COLUMN_KINDS.has(reason) ? input.note?.trim() || null : null,
       postedByMembershipId: input.membershipId ?? null,
     });
     const at = transaction.createdAt ?? new Date();
@@ -442,7 +472,13 @@ export const createStockService = (deps: {
     }
 
     const existing = await repo.findLotByCode(input.orgId, input.materialId, natural);
-    if (existing) return existing.id;
+    if (existing) {
+      // A batch whose earlier receipt was cancelled has no inspection; this one is it.
+      if (!existing.iqcTaskId && input.iqcTaskId) {
+        await repo.setLotTask(input.orgId, existing.id, input.iqcTaskId);
+      }
+      return existing.id;
+    }
 
     /**
      * Material we are only HOLDING is recorded as such at the moment its lot is born, because

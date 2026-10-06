@@ -159,6 +159,10 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       'can only undo what was actually credited. The cartons remain on the record but stop counting, ' +
       'so every receipt line they touched has its received total recomputed — which is also what ' +
       'frees the receipt for a new document.\n\n' +
+      'Its IQC tasks that nobody has started are removed (and audited). Once any of its inspections ' +
+      'has started the cancel is refused with `GRN_ALREADY_INSPECTED`: correct that lot through an ' +
+      'NCR or a stock adjustment instead. Material already released or issued also refuses ' +
+      '(`STOCK_INSUFFICIENT`), because goods that were used cannot be un-received.\n\n' +
       '`reason` is required: a cancellation without one says something was undone and nothing about ' +
       'why.',
     security: [{ bearerAuth: [] }],
@@ -167,7 +171,9 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       200: jsonResponse('The cancelled GRN', grnSchema),
       400: errorResponse('Missing reason'),
       404: errorResponse('GRN not found'),
-      409: errorResponse('Already cancelled'),
+      409: errorResponse(
+        'Already cancelled, already being inspected, or its stock was already moved on',
+      ),
       ...commonErrors,
     },
   });

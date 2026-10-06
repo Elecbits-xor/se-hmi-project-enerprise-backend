@@ -731,9 +731,16 @@ export const createGrnRepository = (db: DbClient) => ({
     if (!grn) return undefined;
 
     const lines = await txClient.orm
-      .select({ id: grnLines.id })
+      .select({ id: grnLines.id, inwardLineId: grnLines.inwardLineId })
       .from(grnLines)
       .where(and(eq(grnLines.grnId, grn.id), eq(grnLines.orgId, orgId)));
+
+    // The cancelled cartons stop counting as received. Every other GRN write re-derives this, and
+    // cancel did not — so a cancelled line still read as fully received, and the screen hid its
+    // Create GRN because there was "nothing left" to count.
+    await syncReceivedQty(txClient, orgId, [
+      ...new Set(lines.map((l) => l.inwardLineId)),
+    ]);
 
     return { grn, lineIds: lines.map((l) => l.id) };
   },
@@ -806,34 +813,23 @@ export const createGrnRepository = (db: DbClient) => ({
   },
 
   /**
-   * Move a draft to `issued` and credit its packages to stock, in one transaction.
+   * Move a draft to `issued`.
    *
-   * The status is part of the WHERE, not read and then written. That makes the transition atomic,
-   * and it is also what makes the stock posting idempotent: exactly one caller can move the row out
-   * of `draft`, so exactly one caller reaches the crediting below. A second attempt updates nothing
-   * and returns undefined.
+   * The status is part of the WHERE, not read and then written. That makes the transition atomic:
+   * exactly one caller can move the row out of `draft`, so exactly one caller goes on to post the
+   * receipt to stock. A second attempt updates nothing and returns undefined.
    *
-   * `notStocked` names the packages whose quantity did not reach inventory, so the caller can say so
-   * rather than leaving it silent.
+   * Stock is NOT posted here: the receipt needs the part, the lot and the warehouse's receiving
+   * bin resolved, which is the service's job (see `grn.service` issue).
    */
-  issue: async (
-    orgId: string,
-    id: string,
-  ): Promise<{ grn: GrnRow; notStocked: number[] } | undefined> =>
-    db.transaction(async (tx) => {
-      const [grn] = await tx.orm
-        .update(grns)
-        .set({ status: 'issued', updatedAt: new Date() })
-        .where(and(eq(grns.id, id), eq(grns.orgId, orgId), eq(grns.status, 'draft')))
-        .returning();
-
-      if (!grn) return undefined;
-
-      // Note: With IQC Phase 2 enabled, issuing a GRN transitions materials to Quality Hold in
-      // Quarantine awaiting bench inspection tasks. Posting to usable warehouse inventory
-      // is performed upon QC Manager electronic sign-off.
-      return { grn, notStocked: [] };
-    }),
+  issue: async (orgId: string, id: string): Promise<GrnRow | undefined> => {
+    const [grn] = await db.orm
+      .update(grns)
+      .set({ status: 'issued', updatedAt: new Date() })
+      .where(and(eq(grns.id, id), eq(grns.orgId, orgId), eq(grns.status, 'draft')))
+      .returning();
+    return grn;
+  },
 });
 
 /** The header columns, listed once so the detail and list selects cannot drift apart. */

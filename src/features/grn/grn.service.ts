@@ -1,9 +1,11 @@
 import createError from 'http-errors';
 import { toGrn, toGrnLine, toGrnList } from './grn.dto.js';
+import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
 import { createGrnRepository, grnConflictOf } from './grn.repository.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
+import { createIqcRepository } from '../iqc/iqc.repository.js';
 import type { GrnRefusal, GrnRepository } from './grn.repository.js';
 import type {
   AddGrnLineInput,
@@ -68,11 +70,17 @@ export type GrnServiceDeps = {
       grnId: string,
       membershipId?: string,
     ) => Promise<unknown>;
+    postReceiptsForGrn: (
+      orgId: string,
+      grnId: string,
+      membershipId: string,
+    ) => Promise<{ notStockedGrnLineIds: string[] }>;
   };
+  log?: Logger;
 };
 
 export const createGrnService = (deps: GrnServiceDeps) => {
-  const { repo, inwardRepo, iqcService, db } = deps;
+  const { repo, inwardRepo, iqcService, db, log } = deps;
 
   /**
    * Create a document against a receipt.
@@ -189,12 +197,19 @@ export const createGrnService = (deps: GrnServiceDeps) => {
   };
 
   /**
-   * Move a draft to `issued`, which is also what credits its packages to stock.
+   * Move a draft to `issued`, open its IQC tasks, and receive its packages into stock at
+   * `quarantine`.
    *
    * The repository makes the status part of its WHERE, so a null result means the row is either
    * absent or not a draft. The two are separated here by re-reading, so the caller is told which.
+   *
+   * The tasks and the receipt run AFTER the status change and outside its transaction, and a
+   * failure in either does not undo the issue: both are idempotent and both are retried — the
+   * tasks by `POST /iqc/tasks/generate-from-grn`, the receipt by the back-post at approval. The
+   * failure is logged rather than swallowed, and packages whose stock did not post are named in
+   * `notStockedLineNos`.
    */
-  const issue = async (orgId: string, id: string): Promise<Grn> => {
+  const issue = async (orgId: string, id: string, membershipId: string): Promise<Grn> => {
     const existing = await repo.findById(orgId, id);
     if (!existing) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
     if (existing.status !== 'draft') {
@@ -222,24 +237,34 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       );
     }
 
-    const result = await repo.issue(orgId, id);
+    const issued = await repo.issue(orgId, id);
 
-    if (result) {
+    if (issued) {
+      const lines = await repo.findLines(orgId, id);
+      let notStockedLineNos = lines.map((line) => line.lineNo);
       if (iqcService) {
         try {
-          await iqcService.generateTasksFromGrn(
+          await iqcService.generateTasksFromGrn(orgId, id, membershipId);
+          const { notStockedGrnLineIds } = await iqcService.postReceiptsForGrn(
             orgId,
             id,
-            result.grn.createdByMembershipId ?? undefined,
+            membershipId,
           );
-        } catch {
-          // If task auto-generation fails, issuance still succeeds; tasks can be generated manually via /tasks/generate-from-grn
+          const skipped = new Set(notStockedGrnLineIds);
+          notStockedLineNos = lines
+            .filter((line) => skipped.has(line.id))
+            .map((line) => line.lineNo);
+        } catch (err) {
+          log?.error(
+            { err, orgId, grnId: id },
+            'grn issued but its iqc tasks or stock receipt failed; retry from the iqc screen',
+          );
         }
       }
       const row = await repo.findById(orgId, id);
       if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
-      // Carried across from the write: only that moment knows which packages were skipped.
-      return toGrn(row, await repo.findLines(orgId, id), result.notStocked);
+      // Carried across from this call: only this moment knows which packages were skipped.
+      return toGrn(row, lines, notStockedLineNos);
     }
 
     throw createError(409, `Failed to issue GRN`, { code: 'GRN_ISSUE_FAILED' });
@@ -416,16 +441,60 @@ export const createGrnService = (deps: GrnServiceDeps) => {
    * reversing leg takes its position below zero and the posting path throws, rolling the whole
    * cancellation back. A GRN whose goods are half-consumed cannot be un-received, and reversing
    * only what is left would leave a balance describing material nobody can find.
+   *
+   * The GRN's IQC tasks go with it. A task nobody has started is removed, so the cancelled
+   * cartons do not sit in the inspection queue; once any inspection has started the cancel is
+   * refused, because the lot has a quality record (and possibly stock moved by it) that a
+   * cancellation must not erase — that lot is corrected through an NCR or an adjustment instead.
+   *
+   * The receipt's lines and status are re-derived afterwards, so a cancelled line reads as not
+   * received and can be counted again on a new GRN.
    */
   const cancel = async (
     orgId: string,
     id: string,
     data: CancelGrnInput,
+    membershipId: string,
   ): Promise<Grn> => {
     const reason = data.reason;
     const cancelled = await db.transaction(async (tx) => {
       const result = await createGrnRepository(tx).cancel(orgId, id, reason, tx);
       if (!result) return undefined;
+
+      const iqcRepo = createIqcRepository(tx);
+      const { rows: tasks } = await iqcRepo.listTasks(orgId, {
+        grnId: id,
+        limit: 500,
+        offset: 0,
+      });
+      const inspected = tasks.filter((task) => task.status !== 'awaiting_iqc');
+      if (inspected.length > 0) {
+        throw createError(
+          409,
+          `${result.grn.grnNumber} is already being inspected (${inspected
+            .map((task) => `${task.taskNumber}: ${task.status}`)
+            .join(
+              ', ',
+            )}), so it cannot be cancelled. Correct the lot through an NCR or a stock adjustment.`,
+          {
+            code: 'GRN_ALREADY_INSPECTED',
+            details: { taskNumbers: inspected.map((task) => task.taskNumber) },
+          },
+        );
+      }
+      const stockRepo = createStockRepository(tx);
+      for (const task of tasks) {
+        await stockRepo.detachLotsFromTask(orgId, task.id);
+        await iqcRepo.deleteTask(orgId, task.id);
+        await iqcRepo.insertAuditLog(orgId, {
+          eventType: 'task_cancelled',
+          entityType: 'task',
+          entityId: task.taskNumber,
+          createdByMembershipId: membershipId,
+          details: { grnId: id, grnNumber: result.grn.grnNumber, reason },
+          note: `Removed ${task.taskNumber}: ${result.grn.grnNumber} was cancelled (${reason})`,
+        });
+      }
 
       const stock = createStockService({ repo: createStockRepository(tx), db: tx });
       await stock.reverseForSources({
@@ -434,13 +503,22 @@ export const createGrnService = (deps: GrnServiceDeps) => {
         sourceIds: result.lineIds,
         reason: 'grn_cancel_reversal',
         note: `Cancelled ${result.grn.grnNumber}`,
-        membershipId: result.grn.createdByMembershipId,
+        membershipId,
         // One reversal per GRN, so a retried cancellation cannot double-reverse.
         idempotencyKey: `grn-cancel:${result.grn.id}`,
       });
+      if (tasks.length > 0) {
+        log?.info(
+          { orgId, grnId: id, tasksRemoved: tasks.map((task) => task.taskNumber) },
+          'removed unstarted iqc tasks of cancelled grn',
+        );
+      }
       return result.grn;
     });
-    if (cancelled) return get(orgId, id);
+    if (cancelled) {
+      await inwardRepo.refreshReceivingStatus(orgId, cancelled.inwardId);
+      return get(orgId, id);
+    }
 
     const existing = await repo.findById(orgId, id);
     if (!existing) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });

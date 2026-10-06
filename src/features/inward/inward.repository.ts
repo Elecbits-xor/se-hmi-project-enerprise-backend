@@ -36,6 +36,7 @@ import {
   orders,
   orderItems,
   organizations,
+  warehouses,
 } from '../../db/schema/index.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
@@ -461,6 +462,7 @@ export const createInwardRepository = (db: DbClient) => ({
       driverName?: string | null;
       driverPhone?: string | null;
       packageCondition?: InwardPackageCondition | null;
+      warehouseId?: string;
     },
     papers: GateDocumentWrite[],
     membershipId?: string | null,
@@ -846,6 +848,32 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /** Numbers of all open discrepancies on an inward (used by GRN issue guard). */
+  /** A warehouse of this org, or undefined — the FK alone would accept another org's building. */
+  findWarehouse: async (orgId: string, warehouseId: string) => {
+    const [row] = await db.orm
+      .select({ id: warehouses.id })
+      .from(warehouses)
+      .where(and(eq(warehouses.id, warehouseId), eq(warehouses.orgId, orgId)))
+      .limit(1);
+    return row;
+  },
+
+  /** Whether any GRN of this receipt has been issued — i.e. its stock may already be posted. */
+  hasIssuedGrn: async (orgId: string, inwardId: string): Promise<boolean> => {
+    const [row] = await db.orm
+      .select({ id: grns.id })
+      .from(grns)
+      .where(
+        and(
+          eq(grns.inwardId, inwardId),
+          eq(grns.orgId, orgId),
+          eq(grns.status, 'issued'),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  },
+
   findOpenDiscrepancies: async (orgId: string, inwardId: string): Promise<string[]> => {
     const rows = await db.orm
       .select({ discrepancyNumber: inwardDiscrepancies.discrepancyNumber })
