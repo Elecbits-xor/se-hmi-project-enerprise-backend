@@ -277,7 +277,23 @@ export const createShipmentDocumentService = (deps: {
     input: CancelChallanInput,
     membershipId: string | null,
   ) => {
-    await requireSellerShipment(orgId, shipmentId);
+    const shipment = await requireSellerShipment(orgId, shipmentId);
+
+    /*
+     * ONLY BEFORE DISPATCH, the same window as issuing.
+     *
+     * Once the goods have gone they went on that paper, and the buyer's receipt already carries
+     * its number. Voiding it afterwards would clear a number the other party has written down —
+     * rewriting a document that is in somebody's hand. A wrong challan that travelled is
+     * corrected by a document that supersedes it, not by pretending it never existed.
+     */
+    if (!isShipmentEditable(shipment.status)) {
+      throw createError(
+        409,
+        `${shipment.shipmentNumber} is ${shipment.status}; its challan travelled with the goods and can no longer be cancelled`,
+        { code: 'CHALLAN_CANCEL_TOO_LATE' },
+      );
+    }
 
     const live = await repo.findLiveChallan(shipmentId);
     if (!live) {

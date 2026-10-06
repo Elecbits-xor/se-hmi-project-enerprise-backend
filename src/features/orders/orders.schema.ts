@@ -525,9 +525,21 @@ export const shipmentDetailSchema = shipmentSummarySchema
      * two columns serve every jurisdiction with no schema change. Null where the org has filled
      * in no billing profile, and the challan then prints the line blank rather than guessing.
      */
-    sellerLegalName: z.string().nullable(),
-    sellerTaxId: z.string().nullable(),
-    sellerTaxIdType: z.string().nullable(),
+    sellerBilling: z
+      .object({
+        legalName: z.string().nullable(),
+        tradeName: z.string().nullable(),
+        // Generic, never `gstin`: 'gstin' | 'vat' | 'ein' | … so one pair serves every regime.
+        taxId: z.string().nullable(),
+        taxIdType: z.string().nullable(),
+        line1: z.string().nullable(),
+        line2: z.string().nullable(),
+        city: z.string().nullable(),
+        state: z.string().nullable(),
+        postalCode: z.string().nullable(),
+        country: z.string().nullable(),
+      })
+      .nullable(),
     placeOfSupply: z.string().nullable(),
     // The consignment's paperwork (docs/40). Both sides read the same list: a vendor to check
     // what it attached, a customer to open what arrived with the goods.
