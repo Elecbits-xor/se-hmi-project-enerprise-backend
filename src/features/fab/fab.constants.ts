@@ -172,18 +172,41 @@ export const ALUMINUM_SILKSCREEN_BY_MASK: Record<string, string> = {
 /** Aluminum gold fingers need both board sides at least this long, in mm (as FR-4). */
 export const ALUMINUM_GOLD_FINGERS_MIN_MM = 50;
 
-/** Flex thicknesses per layer count (JLCPCB): 1–2 layers up to 0.2 mm, 4 layers from 0.2 mm. */
+/** Flex finished thicknesses per layer count, every substrate together (JLCPCB). */
 export const FLEX_THICKNESS_BY_LAYERS: Record<number, readonly number[]> = {
-  1: [0.07, 0.11, 0.12, 0.14, 0.19, 0.2],
-  2: [0.07, 0.11, 0.12, 0.14, 0.19, 0.2],
-  4: [0.2, 0.24, 0.25, 0.3, 0.35, 0.4, 0.45],
+  1: [0.07, 0.11, 0.12, 0.14],
+  2: [0.11, 0.12, 0.19, 0.2, 0.24],
+  4: [0.2, 0.25, 0.3, 0.35, 0.4, 0.45],
 };
 
-/** Flex coverlay build per outer copper weight in oz (JLCPCB). */
+/** Flex thicknesses each substrate offers, per layer count (JLCPCB). */
+export const FLEX_THICKNESS_BY_SUBSTRATE: Record<
+  string,
+  Record<number, readonly number[]>
+> = {
+  dielectric_25um: { 1: [0.07, 0.11], 2: [0.11, 0.12, 0.2] },
+  dielectric_50um: { 1: [0.12], 2: [0.19] },
+  transparent: { 1: [0.14], 2: [0.24] },
+};
+
+/** Flex coverlay build per outer copper weight in oz, on 25 µm PI (JLCPCB). */
 export const FLEX_COVERLAY_BY_COPPER: Record<string, string> = {
+  '0.33': 'pi_12_5um_ad_15um',
   '0.5': 'pi_12_5um_ad_15um',
   '1': 'pi_25um_ad_25um',
 };
+
+/** Substrates that fix the coverlay whatever the copper; '' = no PI coverlay (PET instead). */
+export const FLEX_COVERLAY_BY_SUBSTRATE: Record<string, string> = {
+  dielectric_50um: 'pi_25um_ad_25um',
+  transparent: '',
+};
+
+/** 0.33 oz copper needs this many layers. */
+export const FLEX_THIN_COPPER_MIN_LAYERS = 2;
+
+/** A single flex board, in mm; up to 250 × 600 mm only as a panel with rails. */
+export const FLEX_SINGLE_PCB_MAX_MM = { length: 234, width: 490 } as const;
 
 /** Quantities are sold in multiples of this — a partial panel isn't orderable. */
 export const PCB_QUANTITY_MULTIPLE = 5;
@@ -236,7 +259,8 @@ export const COPPER_WEIGHTS_INNER_FR4 = [0.5, 1, 2] as const;
 // JLCPCB builds Aluminum with 1 oz copper only (base-material guide).
 export const COPPER_WEIGHTS_OUTER_ALUMINUM = [1] as const;
 export const COPPER_WEIGHTS_OUTER_COPPER = [0.5, 1, 2] as const;
-export const COPPER_WEIGHTS_OUTER_FLEX = [0.5, 1] as const;
+// 0.33 oz is offered on 2 and 4 layers only (FLEX_THIN_COPPER_MIN_LAYERS).
+export const COPPER_WEIGHTS_OUTER_FLEX = [0.33, 0.5, 1] as const;
 export const COPPER_WEIGHTS_OUTER_ROGERS = [1, 2] as const;
 export const COPPER_WEIGHTS_OUTER_TEFLON = [1, 2] as const;
 

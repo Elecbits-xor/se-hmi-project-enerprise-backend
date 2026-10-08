@@ -6,7 +6,11 @@ import {
   COVERLAY_THICKNESSES,
   EMI_SHIELDING_FILMS,
   FLEX_COVERLAY_BY_COPPER,
+  FLEX_COVERLAY_BY_SUBSTRATE,
+  FLEX_SINGLE_PCB_MAX_MM,
   FLEX_THICKNESS_BY_LAYERS,
+  FLEX_THICKNESS_BY_SUBSTRATE,
+  FLEX_THIN_COPPER_MIN_LAYERS,
   GOLD_FINGER_THICKNESS_MM,
   GOLD_THICKNESSES,
   LAYERS_FLEX,
@@ -103,32 +107,68 @@ export const flexProjectSchema = z
   .superRefine((input, ctx) => {
     checkPanelDimensions(input.packagingAndHandling, ctx);
 
-    // JLCPCB's flex thickness ranges: 1–2 layers up to 0.2 mm, 4 layers from 0.2 mm.
-    const { layers, pcbThickness } = input.pcbSpecification;
-    const thicknesses = FLEX_THICKNESS_BY_LAYERS[layers];
+    const issue = (path: string[], message: string) =>
+      ctx.addIssue({ code: 'custom', path, message });
+    const { layers, pcbThickness, length, width } = input.pcbSpecification;
+    const { outerCopperWeight, coverlayThickness, substrateType } =
+      input.electricalAndSurface;
+
+    // JLCPCB's finished thicknesses: per layer count, then per substrate when one is chosen.
+    const forSubstrate = substrateType
+      ? FLEX_THICKNESS_BY_SUBSTRATE[substrateType]?.[layers]
+      : undefined;
+    const thicknesses = forSubstrate ?? FLEX_THICKNESS_BY_LAYERS[layers];
     if (thicknesses && !thicknesses.includes(pcbThickness)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['pcbSpecification', 'pcbThickness'],
-        message: `A ${layers}-layer flex board must be ${Math.min(...thicknesses)}-${Math.max(...thicknesses)}mm thick`,
-      });
+      issue(
+        ['pcbSpecification', 'pcbThickness'],
+        `A ${layers}-layer flex board${forSubstrate ? ` on ${substrateType}` : ''} must be ${thicknesses.join(' / ')}mm thick`,
+      );
     }
 
-    // The coverlay build follows the copper weight; either may be left for the fab to pick.
-    const { outerCopperWeight, coverlayThickness } = input.electricalAndSurface;
+    // 0.33 oz copper is a double-sided / 4-layer option.
+    if (outerCopperWeight === 0.33 && layers < FLEX_THIN_COPPER_MIN_LAYERS) {
+      issue(
+        ['electricalAndSurface', 'outerCopperWeight'],
+        '0.33 oz copper needs 2 or more layers',
+      );
+    }
+
+    // The coverlay follows the substrate (50 µm PI, transparent PET), else the copper weight.
+    const bySubstrate = substrateType
+      ? FLEX_COVERLAY_BY_SUBSTRATE[substrateType]
+      : undefined;
     const expectedCoverlay =
-      outerCopperWeight === undefined
-        ? undefined
-        : FLEX_COVERLAY_BY_COPPER[String(outerCopperWeight)];
-    if (
+      bySubstrate !== undefined
+        ? bySubstrate
+        : outerCopperWeight === undefined
+          ? undefined
+          : FLEX_COVERLAY_BY_COPPER[String(outerCopperWeight)];
+    if (expectedCoverlay === '' && coverlayThickness !== undefined) {
+      issue(
+        ['electricalAndSurface', 'coverlayThickness'],
+        'A transparent flex board takes a fixed PET coverlay; leave coverlay thickness unset',
+      );
+    } else if (
       expectedCoverlay &&
       coverlayThickness !== undefined &&
       coverlayThickness !== expectedCoverlay
     ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['electricalAndSurface', 'coverlayThickness'],
-        message: `${outerCopperWeight} oz copper takes the ${expectedCoverlay} coverlay`,
-      });
+      issue(
+        ['electricalAndSurface', 'coverlayThickness'],
+        bySubstrate
+          ? `A ${substrateType} board takes the ${expectedCoverlay} coverlay`
+          : `${outerCopperWeight} oz copper takes the ${expectedCoverlay} coverlay`,
+      );
+    }
+
+    // A single board is capped below the panel-with-rails limit.
+    if (
+      input.packagingAndHandling.deliveryFormat === 'single_pcb' &&
+      (length > FLEX_SINGLE_PCB_MAX_MM.length || width > FLEX_SINGLE_PCB_MAX_MM.width)
+    ) {
+      issue(
+        ['pcbSpecification', 'length'],
+        `A single flex board can be at most ${FLEX_SINGLE_PCB_MAX_MM.length} x ${FLEX_SINGLE_PCB_MAX_MM.width}mm; larger boards need a panel with rails`,
+      );
     }
   });
