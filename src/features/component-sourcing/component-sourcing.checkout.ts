@@ -146,15 +146,21 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
       const gross = taxable + taxAmount;
       const unitAmount = Math.round(gross / quantity);
 
-      // The catalogue's MPN, or what the customer typed on the BOM line — and nothing else.
-      //
-      // This used to fall back to the literal 'Component', which is how a vendor-won basket came
-      // to bill lines that named no part: the placeholder made an unidentifiable line look like a
-      // billable one, and it travelled onto the invoice and into the receipt at the goods-in gate,
-      // where it told nobody what had arrived. `bom_line_items.raw_mpn` is NOT NULL, so a line
-      // that reaches this refusal has lost its BOM line entirely — a broken row, not a nameless
-      // part, and the one case where stopping beats guessing.
-      const name = offer.mpn ?? offer.rawMpn;
+      /*
+       * The catalogue's MPN, what the customer typed on the BOM line, or the item's own name —
+       * and nothing else.
+       *
+       * This used to fall back to the literal 'Component', which is how a vendor-won basket came
+       * to bill lines that named no part: the placeholder made an unidentifiable line look like a
+       * billable one, and it travelled onto the invoice and into the receipt at the goods-in gate,
+       * where it told nobody what had arrived.
+       *
+       * `item_name` is the third arm, and it is why `raw_mpn` being nullable did not reopen that
+       * hole. A material line ("Isopropyl alcohol 99%, 5 L") has no part number by nature and
+       * bills under its name; a line with NEITHER is a broken row rather than a nameless part,
+       * which is still the one case where stopping beats guessing.
+       */
+      const name = offer.mpn ?? offer.rawMpn ?? offer.itemName;
       if (!name) {
         throw createError(422, `Offer ${offerId} has no part to bill against`, {
           code: 'OFFER_LINE_UNIDENTIFIED',
