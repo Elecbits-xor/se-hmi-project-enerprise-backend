@@ -150,6 +150,28 @@ export const FR4_STRICT_MATERIAL = 'fr4_tg155';
 /** Aluminum panelised by the customer is capped tighter than a single board. */
 export const ALUMINUM_PANEL_MAX_MM = 450;
 
+/** Aluminum (JLCPCB): black silkscreen on a white mask, white on a black mask. */
+export const ALUMINUM_SILKSCREEN_BY_MASK: Record<string, string> = {
+  white: 'black',
+  black: 'white',
+};
+
+/** Aluminum gold fingers need both board sides at least this long, in mm (as FR-4). */
+export const ALUMINUM_GOLD_FINGERS_MIN_MM = 50;
+
+/** Flex thicknesses per layer count (JLCPCB): 1–2 layers up to 0.2 mm, 4 layers from 0.2 mm. */
+export const FLEX_THICKNESS_BY_LAYERS: Record<number, readonly number[]> = {
+  1: [0.07, 0.11, 0.12, 0.14, 0.19, 0.2],
+  2: [0.07, 0.11, 0.12, 0.14, 0.19, 0.2],
+  4: [0.2, 0.24, 0.25, 0.3, 0.35, 0.4, 0.45],
+};
+
+/** Flex coverlay build per outer copper weight in oz (JLCPCB). */
+export const FLEX_COVERLAY_BY_COPPER: Record<string, string> = {
+  '0.5': 'pi_12_5um_ad_15um',
+  '1': 'pi_25um_ad_25um',
+};
+
 /** Quantities are sold in multiples of this — a partial panel isn't orderable. */
 export const PCB_QUANTITY_MULTIPLE = 5;
 

@@ -1,5 +1,7 @@
 import {
+  ALUMINUM_GOLD_FINGERS_MIN_MM,
   ALUMINUM_PANEL_MAX_MM,
+  ALUMINUM_SILKSCREEN_BY_MASK,
   APPEARANCE_QUALITIES,
   BEVELING_ANGLES,
   COPPER_WEIGHTS_OUTER_ALUMINUM,
@@ -94,5 +96,33 @@ export const aluminumProjectSchema = z
           message: `Panel by customer caps Aluminum width at ${ALUMINUM_PANEL_MAX_MM}mm`,
         });
       }
+    }
+
+    // JLCPCB prints the opposite colour on each mask: black on white, white on black.
+    const { pcbColor, silkscreenColor } = input.electricalAndSurface;
+    const expectedSilkscreen = ALUMINUM_SILKSCREEN_BY_MASK[pcbColor];
+    if (expectedSilkscreen && silkscreenColor !== expectedSilkscreen) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['electricalAndSurface', 'silkscreenColor'],
+        message: `A ${pcbColor} solder mask is printed with ${expectedSilkscreen} silkscreen`,
+      });
+    }
+
+    const edge = input.edgeAndMechanical;
+    const { length, width } = input.pcbSpecification;
+    if (edge.goldFingers && Math.min(length, width) < ALUMINUM_GOLD_FINGERS_MIN_MM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['edgeAndMechanical', 'goldFingers'],
+        message: `Gold fingers need a board of at least ${ALUMINUM_GOLD_FINGERS_MIN_MM} x ${ALUMINUM_GOLD_FINGERS_MIN_MM}mm`,
+      });
+    }
+    if (!edge.goldFingers && edge.beveling !== 'none') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['edgeAndMechanical', 'beveling'],
+        message: 'Beveling applies only to a gold-finger edge',
+      });
     }
   });

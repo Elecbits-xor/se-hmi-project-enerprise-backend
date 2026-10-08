@@ -5,6 +5,8 @@ import {
   COVERLAY_COLORS,
   COVERLAY_THICKNESSES,
   EMI_SHIELDING_FILMS,
+  FLEX_COVERLAY_BY_COPPER,
+  FLEX_THICKNESS_BY_LAYERS,
   GOLD_FINGER_THICKNESS_MM,
   GOLD_THICKNESSES,
   LAYERS_FLEX,
@@ -100,4 +102,33 @@ export const flexProjectSchema = z
   })
   .superRefine((input, ctx) => {
     checkPanelDimensions(input.packagingAndHandling, ctx);
+
+    // JLCPCB's flex thickness ranges: 1–2 layers up to 0.2 mm, 4 layers from 0.2 mm.
+    const { layers, pcbThickness } = input.pcbSpecification;
+    const thicknesses = FLEX_THICKNESS_BY_LAYERS[layers];
+    if (thicknesses && !thicknesses.includes(pcbThickness)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pcbSpecification', 'pcbThickness'],
+        message: `A ${layers}-layer flex board must be ${Math.min(...thicknesses)}-${Math.max(...thicknesses)}mm thick`,
+      });
+    }
+
+    // The coverlay build follows the copper weight; either may be left for the fab to pick.
+    const { outerCopperWeight, coverlayThickness } = input.electricalAndSurface;
+    const expectedCoverlay =
+      outerCopperWeight === undefined
+        ? undefined
+        : FLEX_COVERLAY_BY_COPPER[String(outerCopperWeight)];
+    if (
+      expectedCoverlay &&
+      coverlayThickness !== undefined &&
+      coverlayThickness !== expectedCoverlay
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['electricalAndSurface', 'coverlayThickness'],
+        message: `${outerCopperWeight} oz copper takes the ${expectedCoverlay} coverlay`,
+      });
+    }
   });
