@@ -5,7 +5,7 @@ import {
   addresses,
   assemblyProjects,
   boxbuildProjects,
-  csProjects,
+  sourcingProjects,
   fabProjects,
   memberships,
   orderInstallments,
@@ -426,7 +426,7 @@ export const createOrdersRepository = (db: DbClient) => ({
           // box build calls the column `project_name` rather than `name`. Exactly one arm can be
           // non-null for a given id.
           projectName: sql<string | null>`coalesce(
-            ${csProjects.name},
+            ${sourcingProjects.name},
             ${assemblyProjects.name},
             ${fabProjects.name},
             ${boxbuildProjects.projectName}
@@ -452,7 +452,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         .from(orders)
         .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
         .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
-        .leftJoin(csProjects, eq(csProjects.id, orders.projectId))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, orders.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
         .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, orders.projectId))
@@ -490,7 +490,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         // Same four-way coalesce as list(): the supertype has no name, and box build spells the
         // column `project_name`.
         projectName: sql<string | null>`coalesce(
-          ${csProjects.name},
+          ${sourcingProjects.name},
           ${assemblyProjects.name},
           ${fabProjects.name},
           ${boxbuildProjects.projectName}
@@ -512,7 +512,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .from(orders)
       .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
       .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
-      .leftJoin(csProjects, eq(csProjects.id, orders.projectId))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, orders.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, orders.projectId))

@@ -7,7 +7,7 @@ import {
   bomQuoteOffers,
   bomQuoteOrgSelections,
   components,
-  csProjects,
+  sourcingProjects,
   memberships,
   organizations,
   users,
@@ -251,9 +251,9 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
     projectId: string,
   ): Promise<{ id: string; boardsCount: number } | undefined> => {
     const rows = await db.orm
-      .select({ id: csProjects.id, boardsCount: csProjects.boardsCount })
-      .from(csProjects)
-      .where(eq(csProjects.id, projectId))
+      .select({ id: sourcingProjects.id, boardsCount: sourcingProjects.boardsCount })
+      .from(sourcingProjects)
+      .where(eq(sourcingProjects.id, projectId))
       .limit(1);
     return rows[0];
   },
@@ -295,7 +295,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         >`coalesce(${components.description}, ${bomLineItems.descriptionHint})`,
         designatorHint: bomLineItems.designatorHint,
         quantity: bomLineItems.quantity,
-        boardsCount: csProjects.boardsCount,
+        boardsCount: sourcingProjects.boardsCount,
         enrichmentStatus: bomLineItems.enrichmentStatus,
         forwardedOfferId: bomQuoteOrgSelections.selectedOfferId,
         selectionId: bomQuoteOrgSelections.id,
@@ -303,7 +303,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
       })
       .from(bomLineItems)
       .leftJoin(components, eq(components.id, bomLineItems.componentId))
-      .leftJoin(csProjects, eq(csProjects.id, bomLineItems.projectId))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, bomLineItems.projectId))
       // Left: both are optional on a line, and a retired entry must still read back.
       .leftJoin(requestedUom, eq(requestedUom.id, bomLineItems.uomId))
       .leftJoin(requestedPackaging, eq(requestedPackaging.id, bomLineItems.packagingId))

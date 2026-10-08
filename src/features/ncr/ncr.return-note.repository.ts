@@ -16,7 +16,7 @@ import {
   assemblyProjects,
   billingProfiles,
   boxbuildProjects,
-  csProjects,
+  sourcingProjects,
   fabProjects,
   grnLines,
   grns,
@@ -86,7 +86,7 @@ const isStoredAddress = (value: unknown): value is StoredAddress =>
  */
 const projectNameOf = (projectId: AnyColumn) =>
   sql<string | null>`(select coalesce(
-      (select ${csProjects.name} from ${csProjects} where ${csProjects.id} = ${projectId}),
+      (select ${sourcingProjects.name} from ${sourcingProjects} where ${sourcingProjects.id} = ${projectId}),
       (select ${assemblyProjects.name} from ${assemblyProjects} where ${assemblyProjects.id} = ${projectId}),
       (select ${fabProjects.name} from ${fabProjects} where ${fabProjects.id} = ${projectId}),
       (select ${boxbuildProjects.projectName} from ${boxbuildProjects} where ${boxbuildProjects.id} = ${projectId})

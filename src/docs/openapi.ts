@@ -12,7 +12,7 @@ import { registerBoxBuildProductionDocs } from "../features/boxbuild/boxbuild.pr
 import { registerBoxBuildQuotesDocs } from "../features/boxbuild/boxbuild.quotes.docs.js";
 import { registerBoxBuildReviewsDocs } from "../features/boxbuild/boxbuild.reviews.docs.js";
 import { registerChatDocs } from "../features/chat/index.js";
-import { registerComponentSourcingDocs } from "../features/sourcing/sourcing.docs.js";
+import { registerSourcingDocs } from "../features/sourcing/sourcing.docs.js";
 import { registerContainersDocs } from "../features/containers/index.js";
 import { registerDocumentsDocs } from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
@@ -85,7 +85,7 @@ export const buildOpenApiDocument = () => {
   registerMfaDocs(registry);
   registerBillingDocs(registry);
   registerProjectsDocs(registry);
-  registerComponentSourcingDocs(registry);
+  registerSourcingDocs(registry);
   registerAssemblyDocs(registry);
   registerFabDocs(registry);
   registerBoxBuildDocs(registry);

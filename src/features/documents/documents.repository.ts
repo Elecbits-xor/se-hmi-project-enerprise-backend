@@ -3,7 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import {
   assemblyProjects,
-  csProjects,
+  sourcingProjects,
   fabProjects,
   documentShares,
   documents,
@@ -115,7 +115,7 @@ const sharedDocumentSelection = {
   projectId: documentShares.projectId,
   projectName: sql<
     string | null
-  >`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
+  >`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
   // The org that owns the bytes. On a share row that is also the org that shared it:
   // `document_shares_document_fk` pairs the document with its owner, so `shared_by_org_id`
   // cannot be anyone else. One field answers both questions, and it is never null.
@@ -394,7 +394,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .select(sharedDocumentSelection)
       .from(documentShares)
       .innerJoin(documents, eq(documents.id, documentShares.documentId))
-      .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
       .innerJoin(organizations, eq(organizations.id, documents.orgId))
@@ -541,7 +541,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         projectId: documentShares.projectId,
         projectName: sql<
           string | null
-        >`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
+        >`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
         sharedWithOrgId: documentShares.sharedWithOrgId,
         sharedWithOrgName: organizations.name,
         sharedWithPortal: documentShares.sharedWithPortal,
@@ -549,7 +549,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         createdAt: documentShares.createdAt,
       })
       .from(documentShares)
-      .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
       .leftJoin(organizations, eq(organizations.id, documentShares.sharedWithOrgId))
@@ -604,7 +604,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .select(sharedDocumentSelection)
         .from(documentShares)
         .innerJoin(documents, eq(documents.id, documentShares.documentId))
-        .leftJoin(csProjects, eq(csProjects.id, documentShares.projectId))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, documentShares.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
         .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
         .innerJoin(organizations, eq(organizations.id, documents.orgId))

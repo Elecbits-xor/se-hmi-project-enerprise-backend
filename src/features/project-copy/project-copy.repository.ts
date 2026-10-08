@@ -4,7 +4,7 @@ import {
   assemblyProjects,
   bomFiles,
   bomLineItems,
-  csProjects,
+  sourcingProjects,
   documents,
   fabProjects,
   gerberFiles,
@@ -100,7 +100,7 @@ export type CopiedFile = Copied<OriginFile>;
 /** Everything the copy needs from the origin. Declared rather than inferred: the write takes it
  *  as a parameter, and inferring it from the read would make the two mutually recursive. */
 export interface ComponentSourcingOrigin {
-  project: typeof csProjects.$inferSelect | undefined;
+  project: typeof sourcingProjects.$inferSelect | undefined;
   files: OriginFile[];
   lines: (typeof bomLineItems.$inferSelect)[];
 }
@@ -454,8 +454,8 @@ export const createProjectCopyRepository = (db: DbClient) => ({
   ): Promise<ComponentSourcingOrigin> => {
     const [project] = await db.orm
       .select()
-      .from(csProjects)
-      .where(and(eq(csProjects.id, projectId), eq(csProjects.orgId, orgId)))
+      .from(sourcingProjects)
+      .where(and(eq(sourcingProjects.id, projectId), eq(sourcingProjects.orgId, orgId)))
       .limit(1);
 
     const files = await selectBomFiles(db, projectId, orgId);
@@ -480,7 +480,7 @@ export const createProjectCopyRepository = (db: DbClient) => ({
    */
   writeComponentSourcingCopy: async (
     input: CopyTarget & {
-      origin: ComponentSourcingOrigin & { project: typeof csProjects.$inferSelect };
+      origin: ComponentSourcingOrigin & { project: typeof sourcingProjects.$inferSelect };
       copiedFiles: CopiedFile[];
     },
   ): Promise<CopyResult> =>
@@ -489,7 +489,7 @@ export const createProjectCopyRepository = (db: DbClient) => ({
 
       const copyProjectId = await insertCopyProject(tx, input, 'component_sourcing');
 
-      await tx.orm.insert(csProjects).values({
+      await tx.orm.insert(sourcingProjects).values({
         id: copyProjectId,
         orgId: input.copyOrgId,
         createdByMembershipId: input.createdByMembershipId,

@@ -82,7 +82,7 @@ export const projects = pgTable(
  * (see component-sourcing.schema.ts). The BOM link lives on `bom_files.project_id`
  * (a project can have one or more BOM files).
  */
-export const csProjects = pgTable(
+export const sourcingProjects = pgTable(
   'cs_projects',
   {
     // PK = FK: supplied by the caller from the parent `projects` row it details.

@@ -4,7 +4,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   boxbuildProjects,
-  csProjects,
+  sourcingProjects,
   fabProjects,
   memberships,
   organizations,
@@ -60,7 +60,7 @@ const originOwner = alias(organizations, 'origin_owner');
  * Read through the same caller-scoped link as `originOrg`, so it is null on exactly the same
  * terms — and, like it, it belongs on the LIST only (see `originLinkJoin`).
  */
-const originCs = alias(csProjects, 'origin_cs');
+const originCs = alias(sourcingProjects, 'origin_cs');
 const originAssembly = alias(assemblyProjects, 'origin_assembly');
 const originFab = alias(fabProjects, 'origin_fab');
 const originBoxbuild = alias(boxbuildProjects, 'origin_boxbuild');
@@ -154,36 +154,36 @@ export const createProjectsRepository = (db: DbClient) => ({
     // (case-insensitive). Applied to BOTH the page and the count so `total` reflects
     // the filter. `undefined` conditions are ignored by `and`/`or`.
     const scope = and(
-      eq(csProjects.orgId, orgId),
+      eq(sourcingProjects.orgId, orgId),
       opts.search
         ? or(
-            ilike(csProjects.name, likePattern(opts.search)),
-            ilike(csProjects.description, likePattern(opts.search)),
+            ilike(sourcingProjects.name, likePattern(opts.search)),
+            ilike(sourcingProjects.description, likePattern(opts.search)),
           )
         : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
       db.orm
         .select({
-          id: csProjects.id,
-          orgId: csProjects.orgId,
-          name: csProjects.name,
-          description: csProjects.description,
-          createdByMembershipId: csProjects.createdByMembershipId,
+          id: sourcingProjects.id,
+          orgId: sourcingProjects.orgId,
+          name: sourcingProjects.name,
+          description: sourcingProjects.description,
+          createdByMembershipId: sourcingProjects.createdByMembershipId,
           createdByName: users.fullName,
-          createdAt: csProjects.createdAt,
-          updatedAt: csProjects.updatedAt,
+          createdAt: sourcingProjects.createdAt,
+          updatedAt: sourcingProjects.updatedAt,
           originProjectId: projectLinks.originProjectId,
           originOrgId: originOwner.id,
           originOrgName: originOwner.name,
           originCreatedByMembershipId: originCs.createdByMembershipId,
           originCreatedByName: originUser.fullName,
         })
-        .from(csProjects)
+        .from(sourcingProjects)
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
-        .leftJoin(memberships, eq(memberships.id, csProjects.createdByMembershipId))
+        .leftJoin(memberships, eq(memberships.id, sourcingProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
-        .leftJoin(projectLinks, originLinkJoin(csProjects.id, orgId))
+        .leftJoin(projectLinks, originLinkJoin(sourcingProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
         // The origin's creator: the origin row, then its member, then that member's user.
@@ -197,12 +197,12 @@ export const createProjectsRepository = (db: DbClient) => ({
         // id is the unique tiebreaker: created_at can tie (same-ms inserts), and with
         // offset paging a non-unique sort key can skip or duplicate rows across pages.
         // Both keys follow `dir` so the order is total and matches the cross-type merge.
-        .orderBy(dir(csProjects.createdAt), dir(csProjects.id))
+        .orderBy(dir(sourcingProjects.createdAt), dir(sourcingProjects.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
         .select({ total: sql<number>`count(*)::int` })
-        .from(csProjects)
+        .from(sourcingProjects)
         .where(scope),
     ]);
     return { rows, total };
@@ -424,13 +424,13 @@ export const createProjectsRepository = (db: DbClient) => ({
     const dir = opts.sort === 'asc' ? asc : desc;
     // One coalesce per display field, across every detail table: exactly one of them is
     // non-null for a given project, since a project has exactly one detail row.
-    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
+    const name = sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
     const description = sql<
       string | null
-    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
+    >`coalesce(${sourcingProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
     const createdBy = sql<
       string | null
-    >`coalesce(${csProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId}, ${fabProjects.createdByMembershipId}, ${boxbuildProjects.createdByMembershipId})`;
+    >`coalesce(${sourcingProjects.createdByMembershipId}, ${assemblyProjects.createdByMembershipId}, ${fabProjects.createdByMembershipId}, ${boxbuildProjects.createdByMembershipId})`;
     // Same idea for the ORIGIN's creator, across the four origin aliases. Null unless this row is
     // a copy, because every origin alias is joined through the caller's own link.
     const originCreator = sql<
@@ -465,7 +465,7 @@ export const createProjectsRepository = (db: DbClient) => ({
           originCreatedByName: originUser.fullName,
         })
         .from(projects)
-        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
@@ -492,7 +492,7 @@ export const createProjectsRepository = (db: DbClient) => ({
       db.orm
         .select({ total: sql<number>`count(*)::int` })
         .from(projects)
-        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
