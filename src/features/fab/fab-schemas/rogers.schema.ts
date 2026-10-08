@@ -26,8 +26,8 @@ import { checkPanelDimensions } from './common.rules.js';
 
 export const rogersSpec = z.strictObject({
   layers: numberEnum(LAYERS_ROGERS),
-  length: z.number().positive().min(5).max(590),
-  width: z.number().positive().min(5).max(438),
+  length: z.number().positive().min(3).max(590), // JLCPCB: Rogers / PTFE from 3 x 3 mm
+  width: z.number().positive().min(3).max(438),
   pcbThickness: numberEnum(PCB_THICKNESS_ROGERS),
   materialType: z.enum(MATERIAL_TYPES_ROGERS).default('ro4350b'),
   surfaceFinish: z.enum(SURFACE_FINISHES_ENIG).default('enig'),

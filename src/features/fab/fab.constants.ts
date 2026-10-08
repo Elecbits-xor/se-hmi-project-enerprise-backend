@@ -64,7 +64,7 @@ export const LAYERS_ROGERS = [2] as const;
 export const LAYERS_TEFLON = [2] as const;
 
 export const PCB_THICKNESS_FR4 = [
-  0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0, 3.2, 3.5, 4.0, 4.5,
+  0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0, 3.2, 3.5, 4.0, 4.5,
 ] as const;
 export const PCB_THICKNESS_ALUMINUM = [1.0, 1.2, 1.6] as const;
 // 0.4 is deliberately absent: JLCPCB silently rewrites it to 0.6, so offering it
@@ -98,22 +98,23 @@ export const FR4_MAX_DIMENSIONS_MM: Record<number, { length: number; width: numb
 export const FR4_MIN_DIMENSION_MM = 3;
 
 /**
- * Thicknesses offered per layer count: 2.5 mm and up is 12+ layers only, and 0.6 mm is
- * 2 layers only. Counts not listed (12–32) take every thickness but 0.6 mm.
+ * Thicknesses offered per layer count: 2.5 mm and up is 12+ layers only, and 0.4 / 0.6 mm
+ * are 2 layers only. Counts not listed (12–32) take 0.8 mm and up.
  */
 export const FR4_THICKNESS_BY_LAYERS: Record<number, readonly number[]> = {
   1: [0.8, 1.0, 1.2, 1.6, 2.0],
-  2: [0.6, 0.8, 1.0, 1.2, 1.6, 2.0],
+  2: [0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0],
   4: [0.8, 1.0, 1.2, 1.6, 2.0],
   6: [0.8, 1.0, 1.2, 1.6, 2.0],
   8: [0.8, 1.0, 1.2, 1.6, 2.0],
   10: [0.8, 1.0, 1.2, 1.6, 2.0],
 };
-export const FR4_THICKNESS_12_PLUS = PCB_THICKNESS_FR4.filter((t) => t !== 0.6);
+export const FR4_THICKNESS_12_PLUS = PCB_THICKNESS_FR4.filter((t) => t >= 0.8);
 
 /** Thin cores are capped smaller than the layer-count limit, in mm per side. */
 export const FR4_THIN_CORE_CAPS = [
-  { thicknesses: [0.6], maxMm: 100 },
+  // 0.4 mm is capped like 0.6 mm: JLCPCB publishes no larger size for it.
+  { thicknesses: [0.4, 0.6], maxMm: 100 },
   { thicknesses: [0.8, 1.0], maxMm: 300 },
 ] as const;
 
@@ -135,6 +136,19 @@ export const FR4_EDGE_FEATURE_MIN_MM = 10;
  */
 export const FR4_SINGLE_LAYER_VIA_COVERING = 'tented';
 
+/** Outer copper above 2 oz (2.5 / 3.5 / 4.5) is offered on these layer counts only. */
+export const FR4_HEAVY_COPPER_LAYERS: readonly number[] = [2];
+export const FR4_STANDARD_OUTER_COPPER_MAX_OZ = 2;
+
+/** 0.4 mm boards: ENIG only, and JLCPCB cannot panelise them. */
+export const FR4_THINNEST_MM = 0.4;
+
+/** OSP is not offered on single-sided FR-4, nor with these edge processes. */
+export const FR4_OSP_MIN_LAYERS = 2;
+
+/** Backdrill removes via stubs in a multilayer stack-up, so needs 4+ layers. */
+export const FR4_MIN_LAYERS_FOR_BACKDRILL = 4;
+
 /**
  * Aerospace and medical boards: JLCPCB selects the 4-wire Kelvin test on every layer count
  * from 2 up, and FR4 Tg155 as well on 4 and 6 layers.
@@ -145,10 +159,119 @@ export const FR4_STRICT_PRODUCT_TYPES: readonly FabProductType[] = [
 ];
 export const FR4_STRICT_KELVIN_MIN_LAYERS = 2;
 export const FR4_STRICT_TG155_LAYERS: readonly number[] = [4, 6];
-export const FR4_STRICT_MATERIAL = 'fr4_tg155';
+/** FR4 Tg155 or a higher-Tg laminate (JLCPCB's form accepts TG170 for these boards too). */
+export const FR4_STRICT_MATERIALS: readonly string[] = [
+  'fr4_tg155',
+  'nan_ya_np_155f',
+  'kb_6165_tg155',
+  's1000h_tg155',
+  'fr4_tg170',
+  'shengyi_s1000_2m_tg170',
+];
+
+/** Laminates JLCPCB certifies for multilayer (4 – 32 layer) FR-4 only (UL list). */
+/** Laminates JLCPCB's form offers from 6 layers up (6 – 10, then 12 – 32). */
+export const FR4_MATERIALS_6_TO_10_LAYERS: readonly string[] = [
+  'fr4_tg155',
+  'fr4_tg170',
+  'shengyi_s1000_2m_tg170',
+];
+export const FR4_MATERIALS_12_PLUS_LAYERS: readonly string[] = [
+  'fr4_tg170',
+  'shengyi_s1000_2m_tg170',
+];
+
+/** From 6 layers JLCPCB fills vias (free); tented and plugged are not offered. */
+export const FR4_FILLED_VIA_MIN_LAYERS = 6;
+export const FR4_FILLED_VIA_COVERINGS: readonly string[] = [
+  'epoxy_filled_capped',
+  'copper_paste_filled_capped',
+];
+
+/** Copper core (JLCPCB): black silkscreen on a white mask, white on a black mask. */
+export const COPPER_CORE_SILKSCREEN_BY_MASK: Record<string, string> = {
+  white: 'black',
+  black: 'white',
+};
+
+/** Flex: 4-layer boards are 25 µm PI only; transparent (PET) boards take a transparent coverlay. */
+export const FLEX_SUBSTRATES_4_LAYER: readonly string[] = ['dielectric_25um'];
+export const FLEX_COVERLAY_COLOR_BY_SUBSTRATE: Record<string, string> = {
+  transparent: 'transparent',
+};
+/** The copper the coverlay rule assumes when copper is left blank (the quote mapper's default). */
+export const FLEX_DEFAULT_COPPER_OZ = 1;
+
+/** Flex stiffeners (JLCPCB), thickness in mm. Recorded for the fab line; not sent to the quote. */
+export const FLEX_STIFFENER_THICKNESS_MM: Record<string, readonly number[]> = {
+  stiffener_pi: [0.1, 0.15, 0.2, 0.225, 0.25],
+  stiffener_fr4: [0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6],
+  stiffener_stainless_steel: [0.1, 0.2, 0.3],
+};
+export const FLEX_STIFFENER_TYPES = [
+  'stiffener_pi',
+  'stiffener_fr4',
+  'stiffener_stainless_steel',
+] as const;
+export const FLEX_ADHESIVE_TAPES = [
+  'tape_3m_9077',
+  'tape_3m_468',
+  'tape_tesa_8854',
+] as const;
+
+export const FR4_MULTILAYER_ONLY_MATERIALS: readonly string[] = [
+  'nan_ya_np_155f',
+  'kb_6165_tg155',
+  'shengyi_s1000_2m_tg170',
+];
 
 /** Aluminum panelised by the customer is capped tighter than a single board. */
 export const ALUMINUM_PANEL_MAX_MM = 450;
+
+/** Aluminum (JLCPCB): black silkscreen on a white mask, white on a black mask. */
+export const ALUMINUM_SILKSCREEN_BY_MASK: Record<string, string> = {
+  white: 'black',
+  black: 'white',
+};
+
+/** Aluminum gold fingers need both board sides at least this long, in mm (as FR-4). */
+export const ALUMINUM_GOLD_FINGERS_MIN_MM = 50;
+
+/** Flex finished thicknesses per layer count, every substrate together (JLCPCB). */
+export const FLEX_THICKNESS_BY_LAYERS: Record<number, readonly number[]> = {
+  1: [0.07, 0.11, 0.12, 0.14],
+  2: [0.11, 0.12, 0.19, 0.2, 0.24],
+  4: [0.2, 0.25, 0.3, 0.35, 0.4, 0.45],
+};
+
+/** Flex thicknesses each substrate offers, per layer count (JLCPCB). */
+export const FLEX_THICKNESS_BY_SUBSTRATE: Record<
+  string,
+  Record<number, readonly number[]>
+> = {
+  dielectric_25um: { 1: [0.07, 0.11], 2: [0.11, 0.12, 0.2] },
+  dielectric_50um: { 1: [0.12], 2: [0.19] },
+  transparent: { 1: [0.14], 2: [0.24] },
+};
+
+/** Flex coverlay build per outer copper weight in oz, on 25 µm PI (JLCPCB). */
+export const FLEX_COVERLAY_BY_COPPER: Record<string, string> = {
+  '0.33': 'pi_12_5um_ad_15um',
+  '0.5': 'pi_12_5um_ad_15um',
+  '1': 'pi_25um_ad_25um',
+};
+
+/** Substrates that fix the coverlay whatever the copper; '' = no PI coverlay (PET instead). */
+export const FLEX_COVERLAY_BY_SUBSTRATE: Record<string, string> = {
+  dielectric_50um: 'pi_25um_ad_25um',
+  transparent: '',
+};
+
+/** 0.33 oz copper needs this many layers. */
+export const FLEX_THIN_COPPER_MIN_LAYERS = 2;
+
+/** A single flex board, in mm; up to 250 × 600 mm only as a panel with rails. */
+export const FLEX_SINGLE_PCB_MAX_MM = { length: 234, width: 490 } as const;
 
 /** Quantities are sold in multiples of this — a partial panel isn't orderable. */
 export const PCB_QUANTITY_MULTIPLE = 5;
@@ -180,7 +303,12 @@ export const MATERIAL_TYPES_TEFLON = [
 
 // --- Surface finish ---------------------------------------------------------
 
-export const SURFACE_FINISHES_FR4 = ['hasl_with_lead', 'leadfree_hasl', 'enig'] as const;
+export const SURFACE_FINISHES_FR4 = [
+  'hasl_with_lead',
+  'leadfree_hasl',
+  'enig',
+  'osp',
+] as const;
 export const SURFACE_FINISHES_ALUMINUM = ['hasl_with_lead', 'leadfree_hasl'] as const;
 export const SURFACE_FINISHES_OSP = ['osp'] as const;
 export const SURFACE_FINISHES_ENIG = ['enig'] as const;
@@ -190,11 +318,14 @@ export const GOLD_THICKNESSES = [1, 2] as const;
 
 // --- Electrical & surface ---------------------------------------------------
 
-export const COPPER_WEIGHTS_OUTER_FR4 = [1, 2] as const;
+// 2.5 – 4.5 oz are 2-layer only (FR4_HEAVY_COPPER_LAYERS).
+export const COPPER_WEIGHTS_OUTER_FR4 = [1, 2, 2.5, 3.5, 4.5] as const;
 export const COPPER_WEIGHTS_INNER_FR4 = [0.5, 1, 2] as const;
-export const COPPER_WEIGHTS_OUTER_ALUMINUM = [1, 2] as const;
+// JLCPCB builds Aluminum with 1 oz copper only (base-material guide).
+export const COPPER_WEIGHTS_OUTER_ALUMINUM = [1] as const;
 export const COPPER_WEIGHTS_OUTER_COPPER = [0.5, 1, 2] as const;
-export const COPPER_WEIGHTS_OUTER_FLEX = [0.5, 1] as const;
+// 0.33 oz is offered on 2 and 4 layers only (FLEX_THIN_COPPER_MIN_LAYERS).
+export const COPPER_WEIGHTS_OUTER_FLEX = [0.33, 0.5, 1] as const;
 export const COPPER_WEIGHTS_OUTER_ROGERS = [1, 2] as const;
 export const COPPER_WEIGHTS_OUTER_TEFLON = [1, 2] as const;
 

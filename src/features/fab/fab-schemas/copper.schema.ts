@@ -1,4 +1,5 @@
 import {
+  COPPER_CORE_SILKSCREEN_BY_MASK,
   APPEARANCE_QUALITIES,
   COPPER_WEIGHTS_OUTER_COPPER,
   ELECTRICAL_TESTS_ALL,
@@ -67,4 +68,15 @@ export const copperProjectSchema = z
   })
   .superRefine((input, ctx) => {
     checkPanelDimensions(input.packagingAndHandling, ctx);
+
+    // JLCPCB prints the opposite colour on each mask, as on Aluminum.
+    const { pcbColor, silkscreenColor } = input.electricalAndSurface;
+    const expectedSilkscreen = COPPER_CORE_SILKSCREEN_BY_MASK[pcbColor];
+    if (expectedSilkscreen && silkscreenColor !== expectedSilkscreen) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['electricalAndSurface', 'silkscreenColor'],
+        message: `A ${pcbColor} solder mask is printed with ${expectedSilkscreen} silkscreen`,
+      });
+    }
   });
