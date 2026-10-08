@@ -27,8 +27,8 @@ import { checkPanelDimensions } from './common.rules.js';
 
 export const teflonSpec = z.strictObject({
   layers: numberEnum(LAYERS_TEFLON),
-  length: z.number().positive().min(5).max(590),
-  width: z.number().positive().min(5).max(438),
+  length: z.number().positive().min(3).max(590), // JLCPCB: Rogers / PTFE from 3 x 3 mm
+  width: z.number().positive().min(3).max(438),
   pcbThickness: numberEnum(PCB_THICKNESS_TEFLON),
   materialType: z.enum(MATERIAL_TYPES_TEFLON).default('zyf300ca_c'),
   surfaceFinish: z.enum(SURFACE_FINISHES_ENIG).default('enig'),
