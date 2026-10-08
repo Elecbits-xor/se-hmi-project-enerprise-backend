@@ -1198,6 +1198,13 @@
       "when": 1791286681046,
       "tag": "0169_add-admin-portal-enabled-to-organizations",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1791433769016,
+      "tag": "0170_generalize-sourcing-bom-fields",
+      "breakpoints": true
     }
   ]
 }
