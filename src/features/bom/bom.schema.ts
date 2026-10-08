@@ -37,6 +37,21 @@ export const updateBomSchema = z.object({
       manufacturer: z.string().optional(),
       designator: z.string().optional(),
       comment: z.string().optional(),
+      /*
+       * The three fields a parse cannot supply, so the customer sets them on the BOM edit grid.
+       *
+       * `itemName` is WHAT the item is ("Resistor", "COUPLING") — distinct from `mpn` (which
+       * exact one) and `description` (to what spec). The ids are catalogue references, picked from
+       * dropdowns fed by `GET /uoms`: a sheet's own unit column says `PC`, `pcs`, `Nos` or `EA`,
+       * and guessing which catalogue entry that is would reintroduce the wrong-unit bug this
+       * exists to fix. An id is unambiguous and the column's FK proves it is real.
+       *
+       * All optional, and nothing defaults them: a customer who ignores the dropdowns gets nulls,
+       * which for an electronic line conventionally reads as pieces.
+       */
+      itemName: z.string().trim().min(1).max(200).optional(),
+      uomId: z.string().uuid().optional(),
+      packagingId: z.string().uuid().optional(),
     }),
   ),
 });

@@ -220,6 +220,26 @@ export const GHP_ORG_SLUG = 'ghp';
  */
 export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
 
+/*
+ * What KIND of bill of materials a sourcing project holds, and therefore who prices it.
+ *
+ * `electrical` lines are looked up at DigiKey/Mouser by part number; the other two have no
+ * catalogue to look up, so a vendor quotes them by hand. That is the whole behavioural
+ * difference — `mechanical` and `other` behave identically and are separated for legibility.
+ *
+ * Deliberately TEXT + this list, not a pg enum: the set is still settling, and a value must stay
+ * addable without a migration and removable at all. `enrichment_status` is an enum because it is
+ * fixed; this is not.
+ *
+ * NOT named `ebom` / `mbom`. In standard PLM vocabulary eBOM is the ENGINEERING bill and mBOM the
+ * MANUFACTURING bill derived from it — two stages of one BOM, not two kinds of material. Our
+ * customers are manufacturers and would read `mbom` with that meaning. The UI labels them eBOM
+ * and mBOM; the database says what it means.
+ */
+export const BOM_TYPES = ['electrical', 'mechanical', 'other'] as const;
+export type BomType = (typeof BOM_TYPES)[number];
+export const DEFAULT_BOM_TYPE: BomType = 'electrical';
+
 // Project kinds; each kind has its own detail table under the `projects` supertype.
 // Adding a value here fails to compile until that kind has a list source registered
 // in projects.source.ts — deliberately, so a kind can't be invisible on the dashboard.
@@ -615,7 +635,16 @@ export const ENRICHMENT_STATUSES = [
   'pending', // queued, not yet claimed
   'fetching', // a worker owns it right now
   'sourced', // confirmed + priced; component_id is set
-  'no_source', // no provider has this MPN (fake/typo) — don't retry
+  /*
+   * Nothing automatic is coming for this line. TWO causes, told apart by the project's
+   * `bom_type` rather than by a second status value:
+   *   - `electrical`: no provider has this MPN (fake, typo, obsolete) — don't retry
+   *   - `mechanical` / `other`: nobody ever looked, because there is no catalogue to look in.
+   *     Set at write time; a vendor quotes these by hand.
+   * Terminal either way, which is why both reach it: the worker will not claim it, the orphan
+   * sweep ignores it, and it does not block a quote being frozen.
+   */
+  'no_source',
   'failed', // transient error (API down/timeout) — safe to retry
   /*
    * Priced somewhere else, by somebody else — the worker must never claim it.

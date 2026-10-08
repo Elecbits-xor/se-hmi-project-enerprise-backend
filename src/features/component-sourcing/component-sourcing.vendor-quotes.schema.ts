@@ -210,7 +210,12 @@ export const csQuotableLineSchema = z
   .object({
     lineId: z.string().uuid(),
     position: z.number().int(),
-    mpn: z.string(),
+    // Null on a material line with no part number — show `itemName` instead.
+    mpn: z.string().nullable(),
+    itemName: z.string().nullable(), // what the item IS, e.g. "Resistor", "COUPLING"
+    // What the CUSTOMER asked in — quote in this unit, or say why not. Null means unstated.
+    uom: quoteUomSnapshotSchema.nullable(),
+    packaging: quotePackagingSnapshotSchema.nullable(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
     designatorHint: z.string().nullable(),

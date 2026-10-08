@@ -41,7 +41,19 @@ export const createComponentSourcingService = (deps: {
         orgId: ctx.orgId,
         createdByMembershipId: ctx.membershipId,
         name: project.name,
-        boardsCount: project.boardsCount,
+        // Passed explicitly, and it MUST be: the column has a default of `electrical`, so omitting
+        // it here would store a mechanical BOM as an electrical one with nothing to show for it —
+        // and the compiler could not object, because a defaulted column is optional on insert.
+        bomType: project.bomType,
+        /*
+         * Forced to 1 on anything but an electrical BOM, whatever the client sent.
+         *
+         * `boards_count` is a MULTIPLIER (`quantity * boardsCount` is the order qty), so 1 is its
+         * identity: 5 bottles of adhesive stay 5. Not null — the column is NOT NULL and four call
+         * sites already read it as a number — and emphatically not 0, which would zero the
+         * ordered quantity of every line in the project.
+         */
+        boardsCount: project.bomType === 'electrical' ? (project.boardsCount ?? 1) : 1,
         description: project.description,
         preferredPaymentTerms: project.preferredPaymentTerms,
         certification: project.certification,

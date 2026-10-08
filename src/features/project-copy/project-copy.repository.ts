@@ -494,6 +494,9 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         orgId: input.copyOrgId,
         createdByMembershipId: input.createdByMembershipId,
         name: project.name,
+        // Inherited: the COPY is what the enrichment worker drains, so a copy that lost its BOM
+        // type would have its mechanical lines sent to DigiKey after all.
+        bomType: project.bomType,
         boardsCount: project.boardsCount,
         description: project.description,
         preferredPaymentTerms: project.preferredPaymentTerms,
@@ -522,6 +525,13 @@ export const createProjectCopyRepository = (db: DbClient) => ({
             projectId: copyProjectId,
             componentId: line.componentId,
             rawMpn: line.rawMpn,
+            // Carried, not dropped: for a mechanical or other-material line this may be the
+            // ONLY thing identifying the item, and the vendor prices the copy, not the origin.
+            itemName: line.itemName,
+            // The requested unit travels too: the vendor prices the COPY, so a copy that lost
+            // the unit would be quoted in whatever the vendor assumed.
+            uomId: line.uomId,
+            packagingId: line.packagingId,
             manufacturerHint: line.manufacturerHint,
             descriptionHint: line.descriptionHint,
             designatorHint: line.designatorHint,
@@ -543,7 +553,14 @@ export const createProjectCopyRepository = (db: DbClient) => ({
              * `awaiting_quote`. Exactly one side of a copied pair may be claimable, or every
              * line is fetched and paid for twice.
              */
-            enrichmentStatus: DEFAULT_ENRICHMENT_STATUS,
+            /*
+             * ...unless there is nothing to enqueue it FOR. A mechanical or other-material BOM has
+             * no catalogue to look up, so its lines are settled `no_source` at write time and the
+             * worker never sees them. This is the side that matters: the copy is what the worker
+             * drains, so gating only the origin would change nothing.
+             */
+            enrichmentStatus:
+              project.bomType === 'electrical' ? DEFAULT_ENRICHMENT_STATUS : 'no_source',
             // A fresh line, not a resumed one: the origin's attempt count and error belong to
             // the origin's own enrichment run.
             attempts: 0,

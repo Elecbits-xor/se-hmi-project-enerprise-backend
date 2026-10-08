@@ -12,8 +12,10 @@ import {
   foreignKey,
 } from 'drizzle-orm/pg-core';
 import {
+  DEFAULT_BOM_TYPE,
   DEFAULT_PAYMENT_TERM,
   DEFAULT_PROJECT_LINK_STATUS,
+  type BomType,
 } from '../../shared/constants/constants.js';
 import { memberships, organizations } from './identity.js';
 import { projectLinkStatus, projectType } from './enums.js';
@@ -94,6 +96,15 @@ export const csProjects = pgTable(
       { onDelete: 'set null' },
     ),
     name: text('name').notNull(),
+    /*
+     * Which kind of BOM this project holds — see `BOM_TYPES`. Decides who prices the lines:
+     * `electrical` goes to the distributor APIs, the others are quoted by a vendor.
+     *
+     * TEXT with a default rather than a pg enum, so a value can be added without a migration and
+     * removed at all. Defaulting to `electrical` makes this a no-op for every project that
+     * existed before it: they are all electronic BOMs.
+     */
+    bomType: text('bom_type').notNull().default(DEFAULT_BOM_TYPE).$type<BomType>(),
     boardsCount: integer('boards_count').notNull(),
     description: text('description'),
     preferredPaymentTerms: smallint('preferred_payment_terms')

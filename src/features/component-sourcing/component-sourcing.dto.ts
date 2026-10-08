@@ -5,6 +5,8 @@ import type {
 } from './component-sourcing.quotation.repository.js';
 import type { ProjectRow } from './component-sourcing.repository.js';
 import type { Project, Quotations } from './component-sourcing.types.js';
+import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 
 /**
  * Row -> response DTO mappers for component sourcing. Pure functions, no I/O — the
@@ -15,11 +17,48 @@ import type { Project, Quotations } from './component-sourcing.types.js';
  * The jsonb columns come back as `unknown` from the driver; they were validated by
  * Zod on write, so we assert them back to the documented shape.
  */
+/*
+ * The unit and packaging a line was REQUESTED in, rebuilt from the flat joined columns.
+ *
+ * Shaped as the same snapshot an offer carries, so a client compares like with like: the
+ * question and the answer have one shape. The id is what decides presence — a left join that
+ * matched nothing yields an object of nulls, not null.
+ */
+export const requestedUomOf = (row: {
+  uomId: string | null;
+  uomCode: string | null;
+  uomName: string | null;
+  uomSymbol: string | null;
+  uomCategory: QuoteUomSnapshot['category'] | null;
+}): QuoteUomSnapshot | null =>
+  // Every field is checked, though only `uomId` can really be absent: the others are NOT NULL on
+  // `global_uoms` and read as nullable here only because the join is a LEFT one. Checking them is
+  // what lets the snapshot keep its non-nullable shape without an assertion.
+  row.uomId && row.uomCode && row.uomName && row.uomSymbol && row.uomCategory
+    ? {
+        id: row.uomId,
+        code: row.uomCode,
+        name: row.uomName,
+        symbol: row.uomSymbol,
+        category: row.uomCategory,
+      }
+    : null;
+
+export const requestedPackagingOf = (row: {
+  packagingId: string | null;
+  packagingCode: string | null;
+  packagingName: string | null;
+}): QuotePackagingSnapshot | null =>
+  row.packagingId && row.packagingCode && row.packagingName
+    ? { id: row.packagingId, code: row.packagingCode, name: row.packagingName }
+    : null;
+
 export const toProject = (row: ProjectRow, bomFileIds: string[]): Project => ({
   id: row.id,
   orgId: row.orgId,
   createdByMembershipId: row.createdByMembershipId,
   name: row.name,
+  bomType: row.bomType,
   boardsCount: row.boardsCount,
   description: row.description,
   preferredPaymentTerms: row.preferredPaymentTerms as Project['preferredPaymentTerms'],
@@ -127,6 +166,9 @@ export const toQuotations = (
         id: line.id,
         position: line.position,
         rawMpn: line.rawMpn,
+        itemName: line.itemName,
+        uom: requestedUomOf(line),
+        packaging: requestedPackagingOf(line),
         manufacturerHint: line.manufacturerHint,
         descriptionHint: line.descriptionHint,
         designatorHint: line.designatorHint,

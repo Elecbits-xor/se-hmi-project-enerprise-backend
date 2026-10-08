@@ -42,6 +42,8 @@ export interface CheckoutOfferRow {
   hsnCode: string | null;
   /** What the customer typed on the BOM line — the last-resort identity when nothing resolved. */
   rawMpn: string | null;
+  /** And the item's own name, for a material line that has no part number at all. */
+  itemName: string | null;
 }
 
 export const createCsCheckoutRepository = (db: DbClient) => ({
@@ -70,6 +72,7 @@ export const createCsCheckoutRepository = (db: DbClient) => ({
           detailedDescription: components.detailedDescription,
           hsnCode: components.hsnCode,
           rawMpn: bomLineItems.rawMpn,
+          itemName: bomLineItems.itemName,
         })
         .from(bomQuoteOffers)
         // The identity is resolved through the offer's component FIRST and the BOM LINE's second.

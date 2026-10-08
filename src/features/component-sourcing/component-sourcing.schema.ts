@@ -1,6 +1,8 @@
 import {
   ALTERNATE_SUGGESTIONS,
+  BOM_TYPES,
   CURRENCIES,
+  DEFAULT_BOM_TYPE,
   DEFAULT_PAYMENT_TERM,
   ENRICHMENT_STATUSES,
   OFFER_FLAGS,
@@ -51,18 +53,42 @@ const paymentTermsSchema = z.literal(PAYMENT_TERMS);
  * with discriminated unions and stored as jsonb in cs_projects. The BOM must
  * already be uploaded; `bomFileIds` links them to this project.
  */
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  boardsCount: z.number().int().positive(),
-  description: z.string().trim().optional(),
-  // One or more already-uploaded BOMs to attach to this project (many BOMs -> one
-  // project). Each must belong to the org and not already be linked elsewhere.
-  bomFileIds: z.array(z.string().uuid()).min(1).max(5),
-  certification: certificationSchema.default({ required: false }),
-  production: productionSchema,
-  preferredPaymentTerms: paymentTermsSchema.default(DEFAULT_PAYMENT_TERM),
-  alternate: alternateSchema.default({ acceptable: true, suggestion: 'by_elecbits' }),
-});
+export const createProjectSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    /*
+     * Which kind of BOM this is. Defaults to `electrical`, so every existing caller keeps working
+     * unchanged — and an electronic BOM, which is all this endpoint used to accept, needs no new
+     * field. `mechanical` and `other` are quoted by a vendor rather than looked up at DigiKey.
+     */
+    bomType: z.enum(BOM_TYPES).default(DEFAULT_BOM_TYPE),
+    /*
+     * How many boards this BOM builds. Required for an `electrical` BOM, where every line quantity
+     * is PER BOARD and gets multiplied by this; meaningless for `mechanical` and `other`, where a
+     * line quantity is just how many of the thing you want.
+     *
+     * Optional here and enforced by the refine below, rather than two create schemas: the field is
+     * conditional on one value of one other field, which is a refinement, not a different request.
+     */
+    boardsCount: z.number().int().positive().optional(),
+    description: z.string().trim().optional(),
+    // One or more already-uploaded BOMs to attach to this project (many BOMs -> one
+    // project). Each must belong to the org and not already be linked elsewhere.
+    bomFileIds: z.array(z.string().uuid()).min(1).max(5),
+    certification: certificationSchema.default({ required: false }),
+    production: productionSchema,
+    preferredPaymentTerms: paymentTermsSchema.default(DEFAULT_PAYMENT_TERM),
+    alternate: alternateSchema.default({ acceptable: true, suggestion: 'by_elecbits' }),
+  })
+  /*
+   * Only an electrical BOM must state its board count. Refused rather than defaulted, because a
+   * silent 1 on an electronic project would under-order every line by the real board count — the
+   * quantities would look plausible and be wrong.
+   */
+  .refine((v) => v.bomType !== 'electrical' || v.boardsCount !== undefined, {
+    message: 'boardsCount is required for an electrical BOM',
+    path: ['boardsCount'],
+  });
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 
@@ -76,6 +102,9 @@ export const projectSchema = z
     orgId: z.string().uuid(),
     createdByMembershipId: z.string().uuid().nullable(),
     name: z.string(),
+    bomType: z.enum(BOM_TYPES),
+    // Always a real number. On a `mechanical` or `other` project it reads 1 and means nothing —
+    // do not render "1 board" for a consumables order.
     boardsCount: z.number().int(),
     description: z.string().nullable(),
     preferredPaymentTerms: paymentTermsSchema,
@@ -177,7 +206,17 @@ const quotationLineSchema = z
   .object({
     id: z.string().uuid(),
     position: z.number().int(), // 0-based line order in the BOM file
-    rawMpn: z.string(),
+    // Null on a material line with no part number — read `itemName` instead.
+    rawMpn: z.string().nullable(),
+    // WHAT the item is ("Resistor", "COUPLING"), as against which exact one (`rawMpn`) or to
+    // what spec (`descriptionHint`). Null on older lines and wherever the customer did not type
+    // one; required at creation only for mechanical and other-material BOMs.
+    itemName: z.string().nullable(),
+    // The unit and form the customer ASKED in. Null means unstated, which for an electronic
+    // line conventionally means pieces. Compare against each offer's own `uom`, which is what
+    // the vendor actually quoted in — they are allowed to differ, and a difference matters.
+    uom: quoteUomSnapshotSchema.nullable(),
+    packaging: quotePackagingSnapshotSchema.nullable(),
     manufacturerHint: z.string().nullable(), // the BOM's manufacturer hint
     descriptionHint: z.string().nullable(), // the BOM's description hint
     designatorHint: z.string().nullable(), // the BOM's reference designators (e.g. "R1, R2")

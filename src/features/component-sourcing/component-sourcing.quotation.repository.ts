@@ -13,8 +13,11 @@ import {
 // `bom_quote_org_selections` is joined twice for different reasons — once to prove an offer was
 // forwarded, once to read what the customer accepted — so the second needs its own alias.
 const acceptedSelection = alias(bomQuoteOrgSelections, 'accepted_selection');
-import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
-import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
+import { globalUoms, type QuoteUomSnapshot } from '../../db/schema/uom.js';
+import {
+  globalPackagings,
+  type QuotePackagingSnapshot,
+} from '../../db/schema/packaging.js';
 import type {
   EnrichmentStatus,
   OfferFlag,
@@ -31,7 +34,19 @@ import type {
 export interface QuoteLineRow {
   id: string;
   position: number;
-  rawMpn: string;
+  rawMpn: string | null;
+  itemName: string | null;
+  /* The REQUESTED unit and packaging, resolved from the catalogues. Flat columns, assembled
+   * into objects in the DTO — a left join with no match yields an all-null object rather than
+   * null, so the id is what says whether there is one. */
+  uomId: string | null;
+  uomCode: string | null;
+  uomName: string | null;
+  uomSymbol: string | null;
+  uomCategory: QuoteUomSnapshot['category'] | null;
+  packagingId: string | null;
+  packagingCode: string | null;
+  packagingName: string | null;
   manufacturerHint: string | null;
   descriptionHint: string | null;
   designatorHint: string | null;
@@ -92,6 +107,15 @@ export const createQuotationRepository = (db: DbClient) => ({
         id: bomLineItems.id,
         position: bomLineItems.position,
         rawMpn: bomLineItems.rawMpn,
+        itemName: bomLineItems.itemName,
+        uomId: bomLineItems.uomId,
+        uomCode: globalUoms.code,
+        uomName: globalUoms.name,
+        uomSymbol: globalUoms.symbol,
+        uomCategory: globalUoms.category,
+        packagingId: bomLineItems.packagingId,
+        packagingCode: globalPackagings.code,
+        packagingName: globalPackagings.name,
         manufacturerHint: bomLineItems.manufacturerHint,
         descriptionHint: bomLineItems.descriptionHint,
         designatorHint: bomLineItems.designatorHint,
@@ -101,6 +125,9 @@ export const createQuotationRepository = (db: DbClient) => ({
         error: bomLineItems.error,
       })
       .from(bomLineItems)
+      // Left: both are optional on a line, and a retired entry must still read back.
+      .leftJoin(globalUoms, eq(globalUoms.id, bomLineItems.uomId))
+      .leftJoin(globalPackagings, eq(globalPackagings.id, bomLineItems.packagingId))
       .where(and(eq(bomLineItems.orgId, orgId), eq(bomLineItems.bomFileId, bomFileId)))
       .orderBy(asc(bomLineItems.position), asc(bomLineItems.id)),
 
