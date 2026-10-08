@@ -3,12 +3,12 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
-import { componentSourcingController } from './component-sourcing.controller.js';
+import { componentSourcingController } from './sourcing.controller.js';
 import {
   createProjectSchema,
   setSelectionsSchema,
   updateProjectSchema,
-} from './component-sourcing.schema.js';
+} from './sourcing.schema.js';
 
 /**
  * Component-sourcing routes (mounted at

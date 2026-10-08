@@ -4,7 +4,7 @@ import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
 import { createBoxBuildQuotesRepository } from '../boxbuild/boxbuild.quotes.repository.js';
 import { createBoxBuildReviewsRepository } from '../boxbuild/boxbuild.reviews.repository.js';
-import { createQuoteRepository as createCsQuoteRepository } from '../component-sourcing/component-sourcing.quote.repository.js';
+import { createQuoteRepository as createCsQuoteRepository } from '../sourcing/sourcing.quote.repository.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import type { AcceptedQuoteView } from './po-pi.schema.js';
 

@@ -5,17 +5,14 @@ import type { OfferReason } from '../../shared/constants/constants.js';
 import { createQueueWorker, type QueueWorker } from '../../workers/queueWorker.js';
 import { createHsnRepository } from '../mpn/mpn.hsn.repository.js';
 import { createHsnService } from '../mpn/mpn.hsn.service.js';
-import { createCatalogRepository } from './component-sourcing.catalog.repository.js';
+import { createCatalogRepository } from './sourcing.catalog.repository.js';
 import {
   createEnrichmentService,
   type FreezeOffer,
-} from './component-sourcing.enrichment.service.js';
-import {
-  createLineRepository,
-  type ClaimedLine,
-} from './component-sourcing.line.repository.js';
-import { createMirrorRepository } from './component-sourcing.mirror.repository.js';
-import { createQuoteRepository } from './component-sourcing.quote.repository.js';
+} from './sourcing.enrichment.service.js';
+import { createLineRepository, type ClaimedLine } from './sourcing.line.repository.js';
+import { createMirrorRepository } from './sourcing.mirror.repository.js';
+import { createQuoteRepository } from './sourcing.quote.repository.js';
 import { getConfiguredProviders } from './providers/index.js';
 
 /**

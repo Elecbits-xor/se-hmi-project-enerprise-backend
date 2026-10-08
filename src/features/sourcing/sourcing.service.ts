@@ -2,19 +2,15 @@ import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
-import { toProject } from './component-sourcing.dto.js';
-import type { QuoteRepository } from './component-sourcing.quote.repository.js';
-import type { ComponentSourcingRepository } from './component-sourcing.repository.js';
+import { toProject } from './sourcing.dto.js';
+import type { QuoteRepository } from './sourcing.quote.repository.js';
+import type { ComponentSourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
   SetSelectionsInput,
   UpdateProjectInput,
-} from './component-sourcing.schema.js';
-import type {
-  Project,
-  SelectionsResult,
-  VendorTotals,
-} from './component-sourcing.types.js';
+} from './sourcing.schema.js';
+import type { Project, SelectionsResult, VendorTotals } from './sourcing.types.js';
 
 /**
  * Component-sourcing business logic. Factory function + DI (no classes). Row ->

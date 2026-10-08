@@ -18,7 +18,7 @@ import {
   type EnrichmentStatus,
   type OfferReason,
 } from '../../shared/constants/constants.js';
-import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
+import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { globalUoms, type QuoteUomSnapshot } from '../../db/schema/uom.js';

@@ -15,12 +15,12 @@ import {
   markRecipientSubmittedIfPending,
   setRecipientStatusTx,
 } from '../rfq/rfq.repository.js';
-import { pickBestOffer } from './component-sourcing.best-offer.js';
+import { pickBestOffer } from './sourcing.best-offer.js';
 import {
   findCountUom,
   findPartSupplyDefaults,
   passThroughMcma,
-} from './component-sourcing.uplifts.js';
+} from './sourcing.uplifts.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 
 /**

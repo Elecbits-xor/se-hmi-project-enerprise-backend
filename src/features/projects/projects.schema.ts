@@ -5,7 +5,7 @@ import {
 import { z } from '../../shared/zod.js';
 import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
 import { boxbuildProjectSchema } from '../boxbuild/boxbuild.schema.js';
-import { projectSchema as componentSourcingProjectSchema } from '../component-sourcing/component-sourcing.schema.js';
+import { projectSchema as componentSourcingProjectSchema } from '../sourcing/sourcing.schema.js';
 import { fabProjectSchema } from '../fab/fab.schema.js';
 
 /**

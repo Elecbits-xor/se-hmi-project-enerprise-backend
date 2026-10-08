@@ -9,8 +9,8 @@ import {
 } from '../../db/schema/index.js';
 import { isAutomaticPrice, type OfferSource } from '../../shared/constants/constants.js';
 import { markRecipientSubmittedIfPending } from '../rfq/rfq.repository.js';
-import { pickBestOffer } from './component-sourcing.best-offer.js';
-import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
+import { pickBestOffer } from './sourcing.best-offer.js';
+import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
 
 /**
  * Carrying a price from a copied project back to the one it was copied from.

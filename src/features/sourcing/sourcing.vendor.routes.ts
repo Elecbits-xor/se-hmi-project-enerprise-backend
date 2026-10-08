@@ -3,12 +3,12 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
-import { csVendorQuotesController } from './component-sourcing.vendor-quotes.controller.js';
+import { csVendorQuotesController } from './sourcing.vendor-quotes.controller.js';
 import {
   addCsQuotesSchema,
   setCsForwardedOffersSchema,
   updateCsQuoteSchema,
-} from './component-sourcing.vendor-quotes.schema.js';
+} from './sourcing.vendor-quotes.schema.js';
 
 /**
  * Component-sourcing quote routes for the VENDOR portal — mounted at

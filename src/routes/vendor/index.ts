@@ -5,7 +5,7 @@ import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
-import { vendorComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { vendorComponentSourcingRoutes } from '../../features/sourcing/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';

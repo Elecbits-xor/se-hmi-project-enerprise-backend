@@ -15,12 +15,9 @@ import type { HsnService } from '../mpn/mpn.hsn.service.js';
 import type {
   CatalogRepository,
   SupplierOfferRow,
-} from './component-sourcing.catalog.repository.js';
-import type { ClaimedLine } from './component-sourcing.line.repository.js';
-import {
-  type SelectedVariation,
-  selectVariation,
-} from './component-sourcing.variation.js';
+} from './sourcing.catalog.repository.js';
+import type { ClaimedLine } from './sourcing.line.repository.js';
+import { type SelectedVariation, selectVariation } from './sourcing.variation.js';
 import type { Provider, ProviderResult } from './providers/index.js';
 import type { NormalizedComponent, NormalizedVariation } from './providers/types.js';
 

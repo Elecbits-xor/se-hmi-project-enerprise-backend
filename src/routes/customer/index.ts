@@ -6,7 +6,7 @@ import { billingRoutes } from '../../features/billing/index.js';
 import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { customerChatRoutes } from '../../features/chat/index.js';
-import { componentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { componentSourcingRoutes } from '../../features/sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
 import { containersRoutes } from '../../features/containers/index.js';

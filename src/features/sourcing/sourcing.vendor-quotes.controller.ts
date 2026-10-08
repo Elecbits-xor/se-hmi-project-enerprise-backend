@@ -3,14 +3,14 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import { createMirrorRepository } from './component-sourcing.mirror.repository.js';
-import { createCsVendorQuotesRepository } from './component-sourcing.vendor-quotes.repository.js';
-import { createCsVendorQuotesService } from './component-sourcing.vendor-quotes.service.js';
+import { createMirrorRepository } from './sourcing.mirror.repository.js';
+import { createCsVendorQuotesRepository } from './sourcing.vendor-quotes.repository.js';
+import { createCsVendorQuotesService } from './sourcing.vendor-quotes.service.js';
 import type {
   AddCsQuotesInput,
   SetCsForwardedOffersInput,
   UpdateCsQuoteInput,
-} from './component-sourcing.vendor-quotes.schema.js';
+} from './sourcing.vendor-quotes.schema.js';
 
 /** Composition root: the quoting service with a request-scoped repository + logger, and the RFQ
  *  service that gates vendor access and carries the submitted/pending status. */

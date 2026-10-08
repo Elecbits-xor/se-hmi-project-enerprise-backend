@@ -2,11 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { components, globalUoms, hsnImportRules } from '../../db/schema/index.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
-import {
-  percentToBps,
-  priceOffer,
-  type OfferUplifts,
-} from './component-sourcing.pricing.js';
+import { percentToBps, priceOffer, type OfferUplifts } from './sourcing.pricing.js';
 
 /**
  * What uplifts an offer is priced with, and what they make its price.
