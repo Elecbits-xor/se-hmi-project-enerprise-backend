@@ -1205,6 +1205,13 @@
       "when": 1791433769016,
       "tag": "0170_generalize-sourcing-bom-fields",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1791457262739,
+      "tag": "0171_rename-cs-projects-to-sourcing-projects",
+      "breakpoints": true
     }
   ]
 }
