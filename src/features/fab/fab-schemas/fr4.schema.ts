@@ -19,7 +19,12 @@ import {
   FR4_STANDARD_OUTER_COPPER_MAX_OZ,
   FR4_THINNEST_MM,
   FR4_STRICT_KELVIN_MIN_LAYERS,
-  FR4_STRICT_MATERIAL,
+  FR4_FILLED_VIA_COVERINGS,
+  FR4_FILLED_VIA_MIN_LAYERS,
+  FR4_MATERIALS_12_PLUS_LAYERS,
+  FR4_MATERIALS_6_TO_10_LAYERS,
+  FR4_MULTILAYER_ONLY_MATERIALS,
+  FR4_STRICT_MATERIALS,
   FR4_STRICT_PRODUCT_TYPES,
   FR4_STRICT_TG155_LAYERS,
   FR4_THICKNESS_12_PLUS,
@@ -277,13 +282,49 @@ const checkJlcpcbRules = (input: Fr4Input, issue: Issue) => {
     }
     if (
       FR4_STRICT_TG155_LAYERS.includes(layers) &&
-      input.pcbSpecification.materialType !== FR4_STRICT_MATERIAL
+      !FR4_STRICT_MATERIALS.includes(input.pcbSpecification.materialType)
     ) {
       issue(
         ['pcbSpecification', 'materialType'],
-        'Aerospace and medical boards with 4 or 6 layers require FR4 Tg155',
+        'Aerospace and medical boards with 4 or 6 layers need FR4 Tg155 or a higher-Tg material',
       );
     }
+  }
+
+  // Some laminates are certified for multilayer boards only.
+  if (
+    layers <= 2 &&
+    FR4_MULTILAYER_ONLY_MATERIALS.includes(input.pcbSpecification.materialType)
+  ) {
+    issue(
+      ['pcbSpecification', 'materialType'],
+      `${input.pcbSpecification.materialType} is offered on 4+ layer boards only`,
+    );
+  }
+
+  // From 6 layers the form offers fewer laminates: Tg155 / Tg170 to 10 layers, Tg170 above.
+  const layerMaterials =
+    layers >= 12
+      ? FR4_MATERIALS_12_PLUS_LAYERS
+      : layers >= 6
+        ? FR4_MATERIALS_6_TO_10_LAYERS
+        : undefined;
+  if (layerMaterials && !layerMaterials.includes(input.pcbSpecification.materialType)) {
+    issue(
+      ['pcbSpecification', 'materialType'],
+      `A ${layers}-layer board is offered in ${layerMaterials.join(', ')} only`,
+    );
+  }
+
+  // From 6 layers vias are filled; tented and plugged are not offered.
+  if (
+    layers >= FR4_FILLED_VIA_MIN_LAYERS &&
+    !FR4_FILLED_VIA_COVERINGS.includes(input.viasAndDrill.viaCovering)
+  ) {
+    issue(
+      ['viasAndDrill', 'viaCovering'],
+      `From ${FR4_FILLED_VIA_MIN_LAYERS} layers vias are epoxy or copper-paste filled and capped`,
+    );
   }
 };
 

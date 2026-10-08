@@ -113,7 +113,8 @@ export const FR4_THICKNESS_12_PLUS = PCB_THICKNESS_FR4.filter((t) => t >= 0.8);
 
 /** Thin cores are capped smaller than the layer-count limit, in mm per side. */
 export const FR4_THIN_CORE_CAPS = [
-  { thicknesses: [0.6], maxMm: 100 },
+  // 0.4 mm is capped like 0.6 mm: JLCPCB publishes no larger size for it.
+  { thicknesses: [0.4, 0.6], maxMm: 100 },
   { thicknesses: [0.8, 1.0], maxMm: 300 },
 ] as const;
 
@@ -158,7 +159,71 @@ export const FR4_STRICT_PRODUCT_TYPES: readonly FabProductType[] = [
 ];
 export const FR4_STRICT_KELVIN_MIN_LAYERS = 2;
 export const FR4_STRICT_TG155_LAYERS: readonly number[] = [4, 6];
-export const FR4_STRICT_MATERIAL = 'fr4_tg155';
+/** FR4 Tg155 or a higher-Tg laminate (JLCPCB's form accepts TG170 for these boards too). */
+export const FR4_STRICT_MATERIALS: readonly string[] = [
+  'fr4_tg155',
+  'nan_ya_np_155f',
+  'kb_6165_tg155',
+  's1000h_tg155',
+  'fr4_tg170',
+  'shengyi_s1000_2m_tg170',
+];
+
+/** Laminates JLCPCB certifies for multilayer (4 – 32 layer) FR-4 only (UL list). */
+/** Laminates JLCPCB's form offers from 6 layers up (6 – 10, then 12 – 32). */
+export const FR4_MATERIALS_6_TO_10_LAYERS: readonly string[] = [
+  'fr4_tg155',
+  'fr4_tg170',
+  'shengyi_s1000_2m_tg170',
+];
+export const FR4_MATERIALS_12_PLUS_LAYERS: readonly string[] = [
+  'fr4_tg170',
+  'shengyi_s1000_2m_tg170',
+];
+
+/** From 6 layers JLCPCB fills vias (free); tented and plugged are not offered. */
+export const FR4_FILLED_VIA_MIN_LAYERS = 6;
+export const FR4_FILLED_VIA_COVERINGS: readonly string[] = [
+  'epoxy_filled_capped',
+  'copper_paste_filled_capped',
+];
+
+/** Copper core (JLCPCB): black silkscreen on a white mask, white on a black mask. */
+export const COPPER_CORE_SILKSCREEN_BY_MASK: Record<string, string> = {
+  white: 'black',
+  black: 'white',
+};
+
+/** Flex: 4-layer boards are 25 µm PI only; transparent (PET) boards take a transparent coverlay. */
+export const FLEX_SUBSTRATES_4_LAYER: readonly string[] = ['dielectric_25um'];
+export const FLEX_COVERLAY_COLOR_BY_SUBSTRATE: Record<string, string> = {
+  transparent: 'transparent',
+};
+/** The copper the coverlay rule assumes when copper is left blank (the quote mapper's default). */
+export const FLEX_DEFAULT_COPPER_OZ = 1;
+
+/** Flex stiffeners (JLCPCB), thickness in mm. Recorded for the fab line; not sent to the quote. */
+export const FLEX_STIFFENER_THICKNESS_MM: Record<string, readonly number[]> = {
+  stiffener_pi: [0.1, 0.15, 0.2, 0.225, 0.25],
+  stiffener_fr4: [0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6],
+  stiffener_stainless_steel: [0.1, 0.2, 0.3],
+};
+export const FLEX_STIFFENER_TYPES = [
+  'stiffener_pi',
+  'stiffener_fr4',
+  'stiffener_stainless_steel',
+] as const;
+export const FLEX_ADHESIVE_TAPES = [
+  'tape_3m_9077',
+  'tape_3m_468',
+  'tape_tesa_8854',
+] as const;
+
+export const FR4_MULTILAYER_ONLY_MATERIALS: readonly string[] = [
+  'nan_ya_np_155f',
+  'kb_6165_tg155',
+  'shengyi_s1000_2m_tg170',
+];
 
 /** Aluminum panelised by the customer is capped tighter than a single board. */
 export const ALUMINUM_PANEL_MAX_MM = 450;

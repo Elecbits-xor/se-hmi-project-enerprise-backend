@@ -63,7 +63,9 @@ export const extractGerber = async (
     return undefined;
   }
 
-  const url = `${baseUrl}${EXTRACT_PATH}`;
+  // GERBER_PARSER_URL is meant to be host-only, but a value that already ends in the stage
+  // ('…/default') produced '/default/default/extract' and a 404 on every upload. Accept both.
+  const url = `${baseUrl.replace(/\/+$/, '').replace(/\/default$/, '')}${EXTRACT_PATH}`;
 
   const form = new FormData();
   form.append(

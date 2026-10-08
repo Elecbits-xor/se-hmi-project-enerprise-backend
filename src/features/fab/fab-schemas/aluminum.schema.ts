@@ -111,6 +111,15 @@ export const aluminumProjectSchema = z
 
     const edge = input.edgeAndMechanical;
     const { length, width } = input.pcbSpecification;
+    // Aluminum is drilled with non-plated holes only: no plated half-holes.
+    if (edge.castellatedHoles.present) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['edgeAndMechanical', 'castellatedHoles'],
+        message:
+          'Aluminum boards have non-plated holes only; castellated holes are not offered',
+      });
+    }
     if (edge.goldFingers && Math.min(length, width) < ALUMINUM_GOLD_FINGERS_MIN_MM) {
       ctx.addIssue({
         code: 'custom',
