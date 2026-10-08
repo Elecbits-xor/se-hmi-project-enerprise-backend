@@ -33,14 +33,18 @@ type UpdatedBomRow = UpdateBomInput['updatedBom'][number];
 /**
  * Is this parsed BOM row worth creating a line for?
  *
- * Two rules, and the second is the one that differs by BOM kind:
- *   - it must have an IDENTITY — a part number or a name. A row with neither names nothing and
- *     no vendor could quote it.
- *   - an ELECTRICAL line must have the part number specifically, because that is what the
- *     distributor APIs look up; a name alone cannot be priced automatically.
+ * What identifies a line depends on the kind of BOM, and the split is NOT electrical-vs-the-rest:
  *
- * A mechanical or other-material row needs no MPN: "Isopropyl alcohol 99%, 5 L" has no
- * manufacturer part number and is perfectly quotable by a human.
+ *   - `electrical` and `mechanical` both require the PART NUMBER. An electronic part is looked up
+ *     at the distributors by MPN, and a mechanical part is ordered against a supplier's material
+ *     number (`R983061596`, `DIN933-M6x20-A2`) — both sides have one and quoting without it is
+ *     guesswork.
+ *   - `other` requires the ITEM NAME instead. "Isopropyl alcohol 99%, 5 L" has no part number by
+ *     nature, and its name is the whole of its identity.
+ *
+ * A row failing this is skipped rather than rejected, because a BOM is parsed from a spreadsheet
+ * and a trailing blank row is ordinary. The same rules are checked on the way IN (updateBomSchema,
+ * when the client declares the kind) so a row that a human meant to fill gets named there.
  */
 const isQuotableRow = (row: {
   rawMpn: string;
@@ -49,8 +53,7 @@ const isQuotableRow = (row: {
   bomType: BomType;
 }): boolean => {
   if (!Number.isFinite(row.quantity) || row.quantity <= 0) return false;
-  if (row.rawMpn === '' && row.itemName === '') return false;
-  return row.bomType !== 'electrical' || row.rawMpn !== '';
+  return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
 };
 
 export const createComponentSourcingRepository = (db: DbClient) => ({
@@ -171,7 +174,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
       for (const bom of linked) {
         const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
         rows.forEach((row, position) => {
-          const rawMpn = row.mpn.trim();
+          const rawMpn = row.mpn?.trim() ?? '';
           const itemName = row.itemName?.trim() ?? '';
           const quantity = Math.round(row.quantity);
           if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: initialBomType })) {
@@ -434,7 +437,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
         for (const bom of linked) {
           const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
           rows.forEach((row, position) => {
-            const rawMpn = row.mpn.trim();
+            const rawMpn = row.mpn?.trim() ?? '';
             const itemName = row.itemName?.trim() ?? '';
             const quantity = Math.round(row.quantity);
             if (
