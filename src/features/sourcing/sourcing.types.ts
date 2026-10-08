@@ -4,7 +4,7 @@ import type {
   quotationsResponseSchema,
   selectionsResultSchema,
   vendorTotalsSchema,
-} from './component-sourcing.schema.js';
+} from './sourcing.schema.js';
 
 /**
  * Component-sourcing domain types — inferred from the Zod schema so the type,

@@ -6,11 +6,11 @@ import {
   orderQuantityOf,
   toCsQuotableLine,
   toCsQuoteOffer,
-} from './component-sourcing.vendor-quotes.dto.js';
+} from './sourcing.vendor-quotes.dto.js';
 import type {
   CsVendorQuotesRepository,
   QuotableLineRow,
-} from './component-sourcing.vendor-quotes.repository.js';
+} from './sourcing.vendor-quotes.repository.js';
 import type {
   AddCsQuotesInput,
   AddCsQuotesResult,
@@ -19,8 +19,8 @@ import type {
   SetCsForwardedOffersInput,
   SetCsForwardedOffersResult,
   UpdateCsQuoteInput,
-} from './component-sourcing.vendor-quotes.schema.js';
-import type { MirrorRepository } from './component-sourcing.mirror.repository.js';
+} from './sourcing.vendor-quotes.schema.js';
+import type { MirrorRepository } from './sourcing.mirror.repository.js';
 
 /**
  * Vendor-side component-sourcing quoting: a vendor prices a customer's BOM line by line, its

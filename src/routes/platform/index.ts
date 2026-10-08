@@ -4,7 +4,7 @@ import { meRoutes } from '../../features/me/index.js';
 import { platformAssemblyRoutes } from '../../features/assembly/index.js';
 import { platformBomRoutes } from '../../features/bom/index.js';
 import { platformChatRoutes } from '../../features/chat/index.js';
-import { platformComponentSourcingRoutes } from '../../features/component-sourcing/index.js';
+import { platformComponentSourcingRoutes } from '../../features/sourcing/index.js';
 import { platformGerberRoutes } from '../../features/gerber/index.js';
 import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';

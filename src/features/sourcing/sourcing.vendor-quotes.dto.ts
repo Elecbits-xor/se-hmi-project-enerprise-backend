@@ -1,13 +1,10 @@
 import type {
   QuotableLineRow,
   VendorOfferRow,
-} from './component-sourcing.vendor-quotes.repository.js';
-import type {
-  CsQuotableLine,
-  CsQuoteOffer,
-} from './component-sourcing.vendor-quotes.schema.js';
+} from './sourcing.vendor-quotes.repository.js';
+import type { CsQuotableLine, CsQuoteOffer } from './sourcing.vendor-quotes.schema.js';
 // Shared, not restated: the customer's requested unit reads the same on either side.
-import { requestedPackagingOf, requestedUomOf } from './component-sourcing.dto.js';
+import { requestedPackagingOf, requestedUomOf } from './sourcing.dto.js';
 
 /**
  * Row -> response mappers for vendor-side CS quotes. Pure: no repository, no logger, no await.

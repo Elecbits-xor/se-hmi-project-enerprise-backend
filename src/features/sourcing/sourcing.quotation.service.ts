@@ -1,6 +1,6 @@
-import { toQuotations } from './component-sourcing.dto.js';
-import type { QuotationRepository } from './component-sourcing.quotation.repository.js';
-import type { Quotations } from './component-sourcing.types.js';
+import { toQuotations } from './sourcing.dto.js';
+import type { QuotationRepository } from './sourcing.quotation.repository.js';
+import type { Quotations } from './sourcing.types.js';
 
 /**
  * Read-side of component sourcing: the quotations screen for one BOM file. Returns

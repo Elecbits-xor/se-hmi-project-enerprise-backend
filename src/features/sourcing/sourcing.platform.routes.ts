@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadPlatformMembership, loadTargetOrg } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
-import { componentSourcingController } from './component-sourcing.controller.js';
-import { createProjectSchema } from './component-sourcing.schema.js';
+import { componentSourcingController } from './sourcing.controller.js';
+import { createProjectSchema } from './sourcing.schema.js';
 
 /**
  * Component-sourcing routes for the PLATFORM portal — mounted at

@@ -5,7 +5,7 @@ import { createBoxBuildCheckoutContributor } from '../boxbuild/boxbuild.checkout
 import {
   createCsCheckoutContributor,
   // createCsFulfilmentHandler, // PHASE 2 (fulfilment)
-} from '../component-sourcing/component-sourcing.checkout.js';
+} from '../sourcing/sourcing.checkout.js';
 import { createFabCheckoutContributor } from '../fab/fab.checkout.js';
 import type { CheckoutContributor } from './checkout.types.js';
 // import type { FulfilmentHandler } from './checkout.types.js'; // PHASE 2 (fulfilment)

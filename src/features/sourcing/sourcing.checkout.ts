@@ -10,7 +10,7 @@ import type {
 import { MAX_CHECKOUT_LINES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { createCheckoutMoney } from '../payments/checkout.money.js';
-import { createCsCheckoutRepository } from './component-sourcing.checkout.repository.js';
+import { createCsCheckoutRepository } from './sourcing.checkout.repository.js';
 
 /**
  * Component-sourcing checkout: turn the selected offers into frozen order_items, and

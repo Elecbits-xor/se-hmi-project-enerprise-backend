@@ -9,7 +9,7 @@ import {
   setCsForwardedOffersResultSchema,
   setCsForwardedOffersSchema,
   updateCsQuoteSchema,
-} from './component-sourcing.vendor-quotes.schema.js';
+} from './sourcing.vendor-quotes.schema.js';
 import {
   createProjectSchema,
   projectSchema,
@@ -18,7 +18,7 @@ import {
   setSelectionsSchema,
   updateProjectSchema,
   vendorTotalsSchema,
-} from './component-sourcing.schema.js';
+} from './sourcing.schema.js';
 
 /** OpenAPI registration for the component-sourcing routes. */
 export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void => {

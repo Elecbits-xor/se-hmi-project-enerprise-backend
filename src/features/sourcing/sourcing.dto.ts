@@ -2,9 +2,9 @@ import type {
   QuoteComponentRow,
   QuoteLineRow,
   QuoteOfferRow,
-} from './component-sourcing.quotation.repository.js';
-import type { ProjectRow } from './component-sourcing.repository.js';
-import type { Project, Quotations } from './component-sourcing.types.js';
+} from './sourcing.quotation.repository.js';
+import type { ProjectRow } from './sourcing.repository.js';
+import type { Project, Quotations } from './sourcing.types.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 
