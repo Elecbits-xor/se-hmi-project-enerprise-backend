@@ -574,6 +574,15 @@ export const createProjectCopyRepository = (db: DbClient) => ({
        * Share the copy with the distributors in the SAME transaction that creates it, so a
        * copy never exists without the recipients that are supposed to price it.
        *
+       * ONLY for an ELECTRICAL BOM. DigiKey and Mouser are component distributors: they cannot
+       * price a machined bracket or a tube of adhesive, so putting a mechanical or consumables
+       * copy in their inbox asks two outside companies for a quote nobody expects them to give.
+       *
+       * This mirrors the enrichment gate rather than duplicating a rule: a material BOM's lines
+       * are already settled `no_source` at write time (just above), so the worker never asks the
+       * distributor APIs about them. Until now the RFQ recipients were added anyway — the costly
+       * half was gated and the visible half was not.
+       *
        * `addDistributorRecipients` does not stamp `projects.shared_at`, which is the point:
        * the copy has to stay editable afterwards (note 40). Rows only, no S3 and no external
        * call, so it is safe inside the transaction — unlike the file copies, which the
@@ -582,12 +591,15 @@ export const createProjectCopyRepository = (db: DbClient) => ({
        * Fabrication and assembly share through `rfq.sendRfq` in the service instead, which
        * DOES stamp. See the note beside `autoCopyForPlatformVendor` there.
        */
-      const distributorIds = await addDistributorRecipients(
-        tx,
-        copyProjectId,
-        input.copyOrgId,
-        input.createdByMembershipId,
-      );
+      const distributorIds =
+        project.bomType === 'electrical'
+          ? await addDistributorRecipients(
+              tx,
+              copyProjectId,
+              input.copyOrgId,
+              input.createdByMembershipId,
+            )
+          : [];
 
       return {
         linkId,
