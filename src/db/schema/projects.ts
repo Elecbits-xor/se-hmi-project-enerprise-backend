@@ -73,7 +73,7 @@ export const projects = pgTable(
 );
 
 /**
- * cs_projects — a component-sourcing project created from a BOM.
+ * sourcing_projects — a sourcing project created from a BOM: electrical, mechanical or other.
  *
  * The kind-specific half of a `projects` row: `id` is the parent's id, not a fresh
  * uuid, so one project has one identity whichever kind it is. Flat, queryable
@@ -83,7 +83,7 @@ export const projects = pgTable(
  * (a project can have one or more BOM files).
  */
 export const sourcingProjects = pgTable(
-  'cs_projects',
+  'sourcing_projects',
   {
     // PK = FK: supplied by the caller from the parent `projects` row it details.
     // The FK itself is declared composite in the table config below.
@@ -124,15 +124,15 @@ export const sourcingProjects = pgTable(
     foreignKey({
       columns: [t.id, t.orgId],
       foreignColumns: [projects.id, projects.orgId],
-      name: 'cs_projects_project_fk',
+      name: 'sourcing_projects_project_fk',
     }).onDelete('cascade'),
-    index('idx_cs_projects_org').on(t.orgId),
+    index('idx_sourcing_projects_org').on(t.orgId),
     // Trigram GIN indexes for the projects-list substring search (name ILIKE
     // '%q%' OR description ILIKE '%q%'). A leading wildcard can't use a btree, so
     // trigram is what makes the search index-backed. Separate per column so the OR
     // can BitmapOr the two. Requires the pg_trgm extension (enabled in 0023).
-    index('idx_cs_projects_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
-    index('idx_cs_projects_description_trgm').using(
+    index('idx_sourcing_projects_name_trgm').using('gin', sql`${t.name} gin_trgm_ops`),
+    index('idx_sourcing_projects_description_trgm').using(
       'gin',
       sql`${t.description} gin_trgm_ops`,
     ),
