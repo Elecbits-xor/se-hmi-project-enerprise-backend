@@ -1,4 +1,5 @@
 import {
+  BOM_TYPES,
   BOX_BUILD_DASHBOARD_PHASES,
   PROJECT_TYPES,
 } from '../../shared/constants/constants.js';
@@ -111,6 +112,14 @@ export const componentSourcingSummarySchema = z
   .object({
     ...projectSummaryBase,
     type: z.literal('component_sourcing'),
+    /**
+     * Which kind of BOM this project holds: `electrical`, `mechanical` or `other`. On this
+     * variant only — no other project kind has one — so a client narrowing on `type` gets it
+     * without a second call.
+     *
+     * Every project that predates the field reads `electrical`, which is what they all were.
+     */
+    bomType: z.enum(BOM_TYPES),
   })
   .openapi('ComponentSourcingProjectSummary');
 

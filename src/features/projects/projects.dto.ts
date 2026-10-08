@@ -1,4 +1,5 @@
 import type { BoxBuildProjectState } from '../boxbuild/boxbuild.production.service.js';
+import { DEFAULT_BOM_TYPE } from '../../shared/constants/constants.js';
 import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js';
 import type {
   BoxBuildSummary,
@@ -36,6 +37,9 @@ export const toComponentSourcingSummary = (
   id: row.id,
   orgId: row.orgId,
   type: 'component_sourcing',
+  // The `??` is unreachable for a real row — every sourcing query selects the column and it
+  // is NOT NULL. It is here only because the shared row type makes the field optional.
+  bomType: row.bomType ?? DEFAULT_BOM_TYPE,
   name: row.name,
   description: row.description,
   createdByMembership: createdByOf(row),

@@ -12,7 +12,7 @@ import {
   projects,
   users,
 } from '../../db/schema/index.js';
-import type { ProjectType } from '../../shared/constants/constants.js';
+import type { BomType, ProjectType } from '../../shared/constants/constants.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
  *  wildcards (`\` is Postgres's default ILIKE escape char). */
@@ -94,6 +94,17 @@ export interface ProjectSummaryRow {
    *  terms as `originProjectId`, and the name also null if the membership is gone. */
   originCreatedByMembershipId: string | null;
   originCreatedByName: string | null;
+  /*
+   * Which kind of BOM a SOURCING project holds — electrical, mechanical or other.
+   *
+   * Optional AND nullable, for two different reasons: the per-kind sourcing query omits it for
+   * every other kind (optional), while the cross-kind query left-joins `sourcing_projects` and
+   * so yields null for a fabrication or assembly row (nullable).
+   *
+   * Either way it never reaches a client: the published union puts `bomType` on the
+   * `component_sourcing` variant only, so no other kind can carry an empty one.
+   */
+  bomType?: BomType | null;
 }
 
 /** A page of summary rows plus the total matching the filter (for the envelope). */
@@ -171,6 +182,7 @@ export const createProjectsRepository = (db: DbClient) => ({
           description: sourcingProjects.description,
           createdByMembershipId: sourcingProjects.createdByMembershipId,
           createdByName: users.fullName,
+          bomType: sourcingProjects.bomType,
           createdAt: sourcingProjects.createdAt,
           updatedAt: sourcingProjects.updatedAt,
           originProjectId: projectLinks.originProjectId,
@@ -463,6 +475,8 @@ export const createProjectsRepository = (db: DbClient) => ({
           originOrgName: originOwner.name,
           originCreatedByMembershipId: originCreator,
           originCreatedByName: originUser.fullName,
+          // Null for every other kind; the DTO drops it rather than publishing a null.
+          bomType: sourcingProjects.bomType,
         })
         .from(projects)
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))

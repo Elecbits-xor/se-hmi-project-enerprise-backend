@@ -1,6 +1,7 @@
 import { projectDetailSchema } from '../projects/projects.schema.js';
 import { z } from '../../shared/zod.js';
 import {
+  BOM_TYPES,
   PROJECT_TYPES,
   RFQ_RECIPIENT_STATUSES,
 } from '../../shared/constants/constants.js';
@@ -76,6 +77,15 @@ export const rfqInboxItemSchema = z
     project: z.object({
       id: z.string().uuid(),
       type: z.enum(PROJECT_TYPES),
+      /**
+       * Which kind of BOM a sourcing project holds. **Null for every other project type** —
+       * this object is not a discriminated union, so the field is always present and null is
+       * how "not applicable" is said.
+       *
+       * It decides what the vendor is being asked to price: an `electrical` BOM is looked up at
+       * the distributors, while `mechanical` and `other` are quoted by hand.
+       */
+      bomType: z.enum(BOM_TYPES).nullable(),
       name: z.string(),
       description: z.string().nullable(),
       createdAt: z.string().datetime(),
