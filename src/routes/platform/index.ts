@@ -66,6 +66,16 @@ platformRoutes.use('/me', meRoutes);
 // chat request first.
 platformRoutes.use('/organizations/:orgId/projects/:projectId/chat', platformChatRoutes);
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
+/*
+ * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
+ * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
+ * its own release instead of ours.
+ *
+ * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
+ * which live on the routes and therefore apply to both paths. Remove the old mount once the
+ * frontend confirms it has switched (note 77).
+ */
+platformRoutes.use('/organizations/:orgId/sourcing', platformSourcingRoutes);
 platformRoutes.use('/organizations/:orgId/component-sourcing', platformSourcingRoutes);
 platformRoutes.use('/organizations/:orgId/assembly', platformAssemblyRoutes);
 platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);

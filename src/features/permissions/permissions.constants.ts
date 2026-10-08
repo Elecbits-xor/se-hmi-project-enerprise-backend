@@ -356,16 +356,21 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId/shipments/:shipmentId',
     ],
     'sourcing-project:create': [
+      'POST /api/v1/customer/orgs/:orgId/sourcing/projects',
       'POST /api/v1/customer/orgs/:orgId/component-sourcing/projects',
     ],
     'sourcing-project:view': [
+      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:id',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:id',
     ],
     'sourcing-quote:accept': [
+      'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/selections',
       'PATCH /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/selections',
     ],
     'sourcing-quote:view': [
+      'GET /api/v1/customer/orgs/:orgId/sourcing/bom-files/:bomFileId/quotations',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/bom-files/:bomFileId/quotations',
+      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/vendor-totals',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
     ],
     'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
@@ -612,15 +617,19 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId',
     ],
     'sourcing-quote:create': [
+      'POST /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes',
       'POST /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
     ],
     'sourcing-quote:forward': [
+      'PUT /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes/selection',
       'PUT /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes/selection',
     ],
     'sourcing-quote:update': [
+      'PUT /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes/:offerId',
       'PUT /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes/:offerId',
     ],
     'sourcing-quote:view': [
+      'GET /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes',
       'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
     ],
     'stock:putaway': ['POST /api/v1/vendor/orgs/:orgId/stock/putaway'],
