@@ -6,6 +6,8 @@ import type {
   CsQuotableLine,
   CsQuoteOffer,
 } from './component-sourcing.vendor-quotes.schema.js';
+// Shared, not restated: the customer's requested unit reads the same on either side.
+import { requestedPackagingOf, requestedUomOf } from './component-sourcing.dto.js';
 
 /**
  * Row -> response mappers for vendor-side CS quotes. Pure: no repository, no logger, no await.
@@ -91,6 +93,9 @@ export const toCsQuotableLine = (
   lineId: row.lineId,
   position: row.position,
   mpn: row.mpn,
+  itemName: row.itemName,
+  uom: requestedUomOf(row),
+  packaging: requestedPackagingOf(row),
   manufacturer: row.manufacturer,
   description: row.description,
   designatorHint: row.designatorHint,

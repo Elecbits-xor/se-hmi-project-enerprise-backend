@@ -10,6 +10,8 @@ import {
 } from '../../db/schema/index.js';
 import {
   AWAITING_QUOTE_STATUS,
+  DEFAULT_BOM_TYPE,
+  type BomType,
   DEFAULT_ENRICHMENT_STATUS,
   ELECBITS_ORG_SLUG,
 } from '../../shared/constants/constants.js';
@@ -27,6 +29,29 @@ export type NewProject = Omit<typeof csProjects.$inferInsert, 'id'>;
 /** A row of `bom_files.updated_bom` — the frontend-normalized BOM (validated by
  *  updateBomSchema): fixed keys regardless of the original file's column labels. */
 type UpdatedBomRow = UpdateBomInput['updatedBom'][number];
+
+/**
+ * Is this parsed BOM row worth creating a line for?
+ *
+ * Two rules, and the second is the one that differs by BOM kind:
+ *   - it must have an IDENTITY — a part number or a name. A row with neither names nothing and
+ *     no vendor could quote it.
+ *   - an ELECTRICAL line must have the part number specifically, because that is what the
+ *     distributor APIs look up; a name alone cannot be priced automatically.
+ *
+ * A mechanical or other-material row needs no MPN: "Isopropyl alcohol 99%, 5 L" has no
+ * manufacturer part number and is perfectly quotable by a human.
+ */
+const isQuotableRow = (row: {
+  rawMpn: string;
+  itemName: string;
+  quantity: number;
+  bomType: BomType;
+}): boolean => {
+  if (!Number.isFinite(row.quantity) || row.quantity <= 0) return false;
+  if (row.rawMpn === '' && row.itemName === '') return false;
+  return row.bomType !== 'electrical' || row.rawMpn !== '';
+};
 
 export const createComponentSourcingRepository = (db: DbClient) => ({
   /**
@@ -116,19 +141,40 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
        * on the claim could not close that window, because the copy is made after this commits.
        */
       const willBeCopied = await elecbitsIsRecipientOf(tx, values.orgId);
-      const initialStatus = willBeCopied
-        ? AWAITING_QUOTE_STATUS
-        : DEFAULT_ENRICHMENT_STATUS;
+      /*
+       * A non-electrical BOM is NEVER queued: there is no catalogue to look its lines up in, so
+       * asking DigiKey about a tube of adhesive spends two API calls to arrive at the right answer
+       * by accident. Settled as `no_source` at write time instead — the status a line reaches
+       * anyway, minus the lookup.
+       *
+       * Deliberately NOT a new status value. `no_source` is already terminal, already excluded
+       * from the in-flight guards (so freezing a quote still works), already ignored by the
+       * orphan sweep, and already quotable by a vendor — 35 live lines carry 86 vendor offers on
+       * it. A new value would have meant an `ALTER TYPE` whose value can never be dropped, plus a
+       * contract change for every client that renders a status.
+       *
+       * The two causes are told apart by the PROJECT, not the line: `no_source` on an
+       * `electrical` BOM means nobody stocks the part; on the others it means nobody looked.
+       */
+      // `?? DEFAULT_BOM_TYPE` is load-bearing, not defensive noise: `bom_type` has a column
+      // default, which makes it OPTIONAL on insert, so a bare `!== 'electrical'` would read
+      // `undefined` as a material BOM and settle a real electronic one as `no_source`.
+      const initialBomType = values.bomType ?? DEFAULT_BOM_TYPE;
+      const initialStatus =
+        initialBomType !== 'electrical'
+          ? 'no_source'
+          : willBeCopied
+            ? AWAITING_QUOTE_STATUS
+            : DEFAULT_ENRICHMENT_STATUS;
 
       const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
       for (const bom of linked) {
         const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
         rows.forEach((row, position) => {
           const rawMpn = row.mpn.trim();
+          const itemName = row.itemName?.trim() ?? '';
           const quantity = Math.round(row.quantity);
-          // A line needs a real MPN and a positive quantity to be quotable — skip
-          // anything else rather than queue an unsourceable row.
-          if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
+          if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: initialBomType })) {
             return;
           }
 
@@ -137,8 +183,11 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
             orgId: values.orgId,
             projectId: project.id,
             position, // preserves the BOM row order for the quotations screen
-            rawMpn,
+            rawMpn: rawMpn || undefined,
             quantity,
+            itemName: itemName || undefined,
+            uomId: row.uomId,
+            packagingId: row.packagingId,
             manufacturerHint: row.manufacturer?.trim() || undefined,
             descriptionHint: row.description?.trim() || undefined,
             designatorHint: row.designator?.trim() || undefined,
@@ -364,14 +413,33 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
           tx,
         );
 
+        /*
+         * The project's BOM kind decides whether these lines are queued at all. Read here rather
+         * than passed in, because it is a property of the project being attached TO, not of the
+         * request — and a caller cannot be trusted to restate it.
+         *
+         * Without this, attaching a BOM to a mechanical project later would queue its lines and
+         * send a tube of adhesive to DigiKey, while the same file attached at creation would not.
+         */
+        const [attachTo] = await tx.orm
+          .select({ bomType: csProjects.bomType })
+          .from(csProjects)
+          .where(and(eq(csProjects.id, projectId), eq(csProjects.orgId, orgId)))
+          .limit(1);
+        const attachedBomType = attachTo?.bomType ?? DEFAULT_BOM_TYPE;
+        const attachedStatus =
+          attachedBomType === 'electrical' ? DEFAULT_ENRICHMENT_STATUS : 'no_source';
+
         const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
         for (const bom of linked) {
           const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
           rows.forEach((row, position) => {
             const rawMpn = row.mpn.trim();
+            const itemName = row.itemName?.trim() ?? '';
             const quantity = Math.round(row.quantity);
-            // A line needs a real MPN and a positive quantity to be quotable.
-            if (rawMpn === '' || !Number.isFinite(quantity) || quantity <= 0) {
+            if (
+              !isQuotableRow({ rawMpn, itemName, quantity, bomType: attachedBomType })
+            ) {
               return;
             }
 
@@ -380,15 +448,19 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
               orgId,
               projectId,
               position,
-              rawMpn,
+              rawMpn: rawMpn || undefined,
               quantity,
+              itemName: itemName || undefined,
+              uomId: row.uomId,
+              packagingId: row.packagingId,
               manufacturerHint: row.manufacturer?.trim() || undefined,
               descriptionHint: row.description?.trim() || undefined,
               designatorHint: row.designator?.trim() || undefined,
-              // `enrichment_status` is left to its default (`pending`), exactly as
-              // `createWithBoms` leaves it. A BOM attached to a project has to behave the same
-              // way as the BOM the project was created from — anything else means the same file
-              // on the same project gets priced or not depending on how it arrived.
+              // Mirrors `createWithBoms`: queued for an electrical BOM, settled `no_source` for
+              // the others (D5). A BOM attached to a project has to behave the same way as the BOM
+              // the project was created from — anything else means the same file on the same
+              // project gets priced or not depending on how it arrived.
+              enrichmentStatus: attachedStatus,
             });
           });
         }

@@ -19,6 +19,14 @@ export interface ClaimedLine {
   bomFileId: string;
   orgId: string;
   projectId: string | null;
+  /*
+   * Non-null by construction, though the column is nullable.
+   *
+   * The claim takes `enrichment_status = 'pending'`, only an ELECTRICAL BOM's lines are ever
+   * written `pending` (the others are settled `no_source` at write time), and an electrical row
+   * is rejected on the way in unless it has a part number. So a claimed line always has one —
+   * which is just as well, because the whole point of claiming it is to look the MPN up.
+   */
   rawMpn: string;
   manufacturerHint: string | null;
   descriptionHint: string | null;

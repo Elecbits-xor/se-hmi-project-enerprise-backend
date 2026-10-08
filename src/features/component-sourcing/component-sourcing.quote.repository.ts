@@ -161,7 +161,8 @@ export const createQuoteRepository = (db: DbClient) => ({
    *
    * The part is resolved through the offer first and the BOM line second: a vendor-quoted offer
    * did not carry a component until recently and still does not for the offers already stored.
-   * The customer's own MPN is the last resort, and is never null.
+   * The customer's own MPN comes next, and the item's NAME last — a material line may have no part
+   * number, and every line has at least one of the two, so the result is never null.
    */
   findAcceptedLinesForVendor: async (
     customerOrgId: string,
@@ -191,7 +192,16 @@ export const createQuoteRepository = (db: DbClient) => ({
   > => {
     const rows = await db.orm
       .select({
-        mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn})`,
+        /*
+         * THREE-way coalesce, and the third is what keeps this non-null.
+         *
+         * This feeds the PO/PI line, which needs a name to print. A material line may have no
+         * part number at all, so the item's own name is the last resort — and a line cannot
+         * exist without at least one of the two (`isQuotableRow`), which is what makes the
+         * `string` below true rather than hopeful. A PO reading "Silicone adhesive, clear" is
+         * also simply better than one reading a part number nobody recognises.
+         */
+        mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn}, ${bomLineItems.itemName})`,
         currency: bomQuoteOffers.currency,
         // The QUOTED unit. This document goes to the customer and is what checkout bills, so it
         // carries the marked-up price, not `unit_price` — which is what we pay the distributor.

@@ -21,8 +21,17 @@ import {
 import { findTariffDefaults, mcmaFor } from './component-sourcing.uplifts.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
-import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
-import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
+import { globalUoms, type QuoteUomSnapshot } from '../../db/schema/uom.js';
+import {
+  globalPackagings,
+  type QuotePackagingSnapshot,
+} from '../../db/schema/packaging.js';
+
+/* The unit and packaging the CUSTOMER asked for. Aliased because an offer's own frozen unit is
+ * a different thing entirely, and naming them apart keeps the two from being confused when a
+ * later query needs both in one row. */
+const requestedUom = alias(globalUoms, 'requested_uom');
+const requestedPackaging = alias(globalPackagings, 'requested_packaging');
 
 /**
  * A mirror on a customer's project points at the offer it re-presents, which lives on Elecbits'
@@ -74,7 +83,17 @@ const resolveSupplyCatalogues = async (
 export interface QuotableLineRow {
   lineId: string;
   position: number;
-  mpn: string;
+  mpn: string | null;
+  itemName: string | null;
+  /* What the customer ASKED in — the vendor must quote in this unit, or say why not. */
+  uomId: string | null;
+  uomCode: string | null;
+  uomName: string | null;
+  uomSymbol: string | null;
+  uomCategory: QuoteUomSnapshot['category'] | null;
+  packagingId: string | null;
+  packagingCode: string | null;
+  packagingName: string | null;
   manufacturer: string | null;
   description: string | null;
   designatorHint: string | null;
@@ -252,7 +271,22 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
       .select({
         lineId: bomLineItems.id,
         position: bomLineItems.position,
-        mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn})`,
+        // `string | null`, not `string`: both sides can be null on a material line with no part
+        // number. Claiming `string` here is the kind of lie that survives typecheck and fails
+        // at the first `.toLowerCase()`.
+        mpn: sql<string | null>`coalesce(${components.mpn}, ${bomLineItems.rawMpn})`,
+        // NOT coalesced with the catalogue: `components.category` is a category, not a name,
+        // and inventing that mapping here would put a guess in the vendor's grid. What the
+        // customer typed, or null.
+        itemName: bomLineItems.itemName,
+        uomId: bomLineItems.uomId,
+        uomCode: requestedUom.code,
+        uomName: requestedUom.name,
+        uomSymbol: requestedUom.symbol,
+        uomCategory: requestedUom.category,
+        packagingId: bomLineItems.packagingId,
+        packagingCode: requestedPackaging.code,
+        packagingName: requestedPackaging.name,
         manufacturer: sql<
           string | null
         >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
@@ -270,6 +304,9 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
       .from(bomLineItems)
       .leftJoin(components, eq(components.id, bomLineItems.componentId))
       .leftJoin(csProjects, eq(csProjects.id, bomLineItems.projectId))
+      // Left: both are optional on a line, and a retired entry must still read back.
+      .leftJoin(requestedUom, eq(requestedUom.id, bomLineItems.uomId))
+      .leftJoin(requestedPackaging, eq(requestedPackaging.id, bomLineItems.packagingId))
       .leftJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
       // The org predicate belongs in the ON clause, not the WHERE: as a filter it would drop
       // every line this vendor has not forwarded yet, which is most of them.

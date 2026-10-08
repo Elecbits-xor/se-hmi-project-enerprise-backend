@@ -19,8 +19,8 @@ import { components } from './components.js';
 import { enrichmentStatus, offerFlag, offerReason, offerSource } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
-import type { QuoteUomSnapshot } from './uom.js';
-import type { QuotePackagingSnapshot } from './packaging.js';
+import { globalUoms, type QuoteUomSnapshot } from './uom.js';
+import { globalPackagings, type QuotePackagingSnapshot } from './packaging.js';
 
 /**
  * The quoting flow, in tiers: a parsed BOM line -> the quote line that records the customer's
@@ -99,7 +99,52 @@ export const bomLineItems = pgTable(
     originLineId: uuid('origin_line_id').references((): AnyPgColumn => bomLineItems.id, {
       onDelete: 'set null',
     }),
-    rawMpn: text('raw_mpn').notNull(), // MPN as typed on the BOM — kept regardless of match
+    /*
+     * The manufacturer part number as typed on the BOM, kept whether or not it matched a
+     * catalogue entry.
+     *
+     * NULLABLE since materials sourcing: "Isopropyl alcohol 99%, 5 L" has no part number and is
+     * still perfectly quotable by a human. An ELECTRICAL line must have one — that is what the
+     * distributor APIs look up — which is enforced on the way in, not here, because the rule
+     * depends on the project's `bom_type`. Null, never '': an empty string would compare equal
+     * to another empty string and start merging unrelated rows again.
+     */
+    rawMpn: text('raw_mpn'),
+    /*
+     * WHAT the item is, generically: "Resistor", "COUPLING", "Instant adhesive". A different fact
+     * from `raw_mpn` (WHICH exact one) and from `description_hint` (to what SPEC) — a real
+     * mechanical BOM carries all three, and folding the name into the description makes both
+     * unsearchable, so "every coupling on this project" stops being answerable.
+     *
+     * Nullable: an electronic line is identified by its MPN and the name can be filled from the
+     * resolved catalogue entry. For a mechanical or other-material line it is the customer's only
+     * label, and the service requires it there.
+     */
+    itemName: text('item_name'),
+    /*
+     * The unit the customer is ASKING in, and the form they want it supplied in.
+     *
+     * `bom_quote_offers` already carries a `uom` for the answer; until now there was nowhere to
+     * state the question, so a line reading `quantity: 100` of wire could be quoted per metre or
+     * per reel and nobody could tell the two apart. That is a wrong-quantity-delivered bug for
+     * anything not counted in pieces — glue, tape, wire, sheet.
+     *
+     * REFERENCES, not the jsonb snapshot the offer stores. An offer freezes its unit because a
+     * quote is a commitment that must read the same forever; a line is a request, editable until
+     * the project is shared, so a live catalogue id is the honest shape — and it can be validated
+     * against `status = 'active'`, which a snapshot cannot.
+     *
+     * Plain FKs with `restrict`, as six other tables do (see `inventory.ts`): both catalogues are
+     * platform-wide and have no `org_id`, so there is no composite key to match, and a unit that
+     * something is quoted in must not be deletable underneath it.
+     *
+     * Packaging is a PREFERENCE here ("on reel, for pick-and-place"), not a specification: what is
+     * actually supplied is whatever the accepted offer's own `packaging` says.
+     */
+    uomId: uuid('uom_id').references(() => globalUoms.id, { onDelete: 'restrict' }),
+    packagingId: uuid('packaging_id').references(() => globalPackagings.id, {
+      onDelete: 'restrict',
+    }),
     manufacturerHint: text('manufacturer_hint'), // optional maker from the BOM, disambiguates same-MPN parts
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
     designatorHint: text('designator_hint'), // the BOM's reference designators (e.g. "R1, R2"), merged across duplicate MPNs
