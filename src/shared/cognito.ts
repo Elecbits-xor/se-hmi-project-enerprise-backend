@@ -438,6 +438,12 @@ export const cognitoRefresh = async (
     );
   } catch (err) {
     if ((err as { name?: string }).name === 'NotAuthorizedException') {
+      // The reason stays server-side (the client gets one opaque 401), but without it an
+      // expired token, a revoked one and a misconfigured hash all look the same in the logs.
+      logger.warn(
+        { cognitoError: (err as { message?: string }).message },
+        'cognito refresh rejected',
+      );
       throw createError(401, 'Invalid or expired refresh token');
     }
     throw mapCognitoError(err);
