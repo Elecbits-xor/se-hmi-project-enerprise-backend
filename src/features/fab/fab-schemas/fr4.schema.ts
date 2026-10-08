@@ -12,7 +12,12 @@ import {
   FR4_MIN_DIMENSION_MM,
   FR4_MIN_LAYERS_FOR_IMPEDANCE,
   FR4_MIN_LAYERS_WITHOUT_HASL,
+  FR4_HEAVY_COPPER_LAYERS,
+  FR4_MIN_LAYERS_FOR_BACKDRILL,
+  FR4_OSP_MIN_LAYERS,
   FR4_SINGLE_LAYER_VIA_COVERING,
+  FR4_STANDARD_OUTER_COPPER_MAX_OZ,
+  FR4_THINNEST_MM,
   FR4_STRICT_KELVIN_MIN_LAYERS,
   FR4_STRICT_MATERIAL,
   FR4_STRICT_PRODUCT_TYPES,
@@ -197,6 +202,65 @@ const checkJlcpcbRules = (input: Fr4Input, issue: Issue) => {
     issue(
       ['edgeAndMechanical', 'edgePlating'],
       'Edge plating is offered on an ENIG finish only',
+    );
+  }
+
+  // Heavy outer copper (2.5 / 3.5 / 4.5 oz) is a 2-layer process.
+  const { outerCopperWeight } = input.electricalAndSurface;
+  if (
+    outerCopperWeight !== undefined &&
+    outerCopperWeight > FR4_STANDARD_OUTER_COPPER_MAX_OZ &&
+    !FR4_HEAVY_COPPER_LAYERS.includes(layers)
+  ) {
+    issue(
+      ['electricalAndSurface', 'outerCopperWeight'],
+      `Outer copper above ${FR4_STANDARD_OUTER_COPPER_MAX_OZ} oz is offered on 2-layer boards only`,
+    );
+  }
+
+  // 0.4 mm boards take ENIG only and cannot be panelised.
+  if (pcbThickness === FR4_THINNEST_MM) {
+    if (surfaceFinish !== 'enig') {
+      issue(
+        ['pcbSpecification', 'surfaceFinish'],
+        '0.4mm boards are offered with an ENIG finish only',
+      );
+    }
+    if (input.packagingAndHandling.deliveryFormat !== 'single_pcb') {
+      issue(
+        ['packagingAndHandling', 'deliveryFormat'],
+        '0.4mm boards cannot be panelised',
+      );
+    }
+  }
+
+  // OSP leaves bare copper: not on 1-layer boards, and not with the plated edge processes.
+  if (surfaceFinish === 'osp') {
+    if (layers < FR4_OSP_MIN_LAYERS) {
+      issue(
+        ['pcbSpecification', 'surfaceFinish'],
+        'OSP is not offered on 1-layer boards',
+      );
+    }
+    const conflicts = [
+      edge.goldFingers && 'gold fingers',
+      edge.castellatedHoles.present && 'castellated holes',
+      edge.edgePlating && 'edge plating',
+      edge.blindSlots && 'blind slots',
+      edge.pressFitHole !== 'none' && 'press-fit holes',
+    ].filter(Boolean);
+    if (conflicts.length > 0) {
+      issue(
+        ['pcbSpecification', 'surfaceFinish'],
+        `OSP cannot be combined with ${conflicts.join(', ')}`,
+      );
+    }
+  }
+
+  if (edge.backdrill.enabled && layers < FR4_MIN_LAYERS_FOR_BACKDRILL) {
+    issue(
+      ['edgeAndMechanical', 'backdrill'],
+      `Backdrill needs ${FR4_MIN_LAYERS_FOR_BACKDRILL} or more layers`,
     );
   }
 

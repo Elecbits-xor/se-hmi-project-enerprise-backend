@@ -64,7 +64,7 @@ export const LAYERS_ROGERS = [2] as const;
 export const LAYERS_TEFLON = [2] as const;
 
 export const PCB_THICKNESS_FR4 = [
-  0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0, 3.2, 3.5, 4.0, 4.5,
+  0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0, 3.2, 3.5, 4.0, 4.5,
 ] as const;
 export const PCB_THICKNESS_ALUMINUM = [1.0, 1.2, 1.6] as const;
 // 0.4 is deliberately absent: JLCPCB silently rewrites it to 0.6, so offering it
@@ -98,18 +98,18 @@ export const FR4_MAX_DIMENSIONS_MM: Record<number, { length: number; width: numb
 export const FR4_MIN_DIMENSION_MM = 3;
 
 /**
- * Thicknesses offered per layer count: 2.5 mm and up is 12+ layers only, and 0.6 mm is
- * 2 layers only. Counts not listed (12–32) take every thickness but 0.6 mm.
+ * Thicknesses offered per layer count: 2.5 mm and up is 12+ layers only, and 0.4 / 0.6 mm
+ * are 2 layers only. Counts not listed (12–32) take 0.8 mm and up.
  */
 export const FR4_THICKNESS_BY_LAYERS: Record<number, readonly number[]> = {
   1: [0.8, 1.0, 1.2, 1.6, 2.0],
-  2: [0.6, 0.8, 1.0, 1.2, 1.6, 2.0],
+  2: [0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0],
   4: [0.8, 1.0, 1.2, 1.6, 2.0],
   6: [0.8, 1.0, 1.2, 1.6, 2.0],
   8: [0.8, 1.0, 1.2, 1.6, 2.0],
   10: [0.8, 1.0, 1.2, 1.6, 2.0],
 };
-export const FR4_THICKNESS_12_PLUS = PCB_THICKNESS_FR4.filter((t) => t !== 0.6);
+export const FR4_THICKNESS_12_PLUS = PCB_THICKNESS_FR4.filter((t) => t >= 0.8);
 
 /** Thin cores are capped smaller than the layer-count limit, in mm per side. */
 export const FR4_THIN_CORE_CAPS = [
@@ -134,6 +134,19 @@ export const FR4_EDGE_FEATURE_MIN_MM = 10;
  * the only one accepted there — anything else implies plated vias.
  */
 export const FR4_SINGLE_LAYER_VIA_COVERING = 'tented';
+
+/** Outer copper above 2 oz (2.5 / 3.5 / 4.5) is offered on these layer counts only. */
+export const FR4_HEAVY_COPPER_LAYERS: readonly number[] = [2];
+export const FR4_STANDARD_OUTER_COPPER_MAX_OZ = 2;
+
+/** 0.4 mm boards: ENIG only, and JLCPCB cannot panelise them. */
+export const FR4_THINNEST_MM = 0.4;
+
+/** OSP is not offered on single-sided FR-4, nor with these edge processes. */
+export const FR4_OSP_MIN_LAYERS = 2;
+
+/** Backdrill removes via stubs in a multilayer stack-up, so needs 4+ layers. */
+export const FR4_MIN_LAYERS_FOR_BACKDRILL = 4;
 
 /**
  * Aerospace and medical boards: JLCPCB selects the 4-wire Kelvin test on every layer count
@@ -202,7 +215,12 @@ export const MATERIAL_TYPES_TEFLON = [
 
 // --- Surface finish ---------------------------------------------------------
 
-export const SURFACE_FINISHES_FR4 = ['hasl_with_lead', 'leadfree_hasl', 'enig'] as const;
+export const SURFACE_FINISHES_FR4 = [
+  'hasl_with_lead',
+  'leadfree_hasl',
+  'enig',
+  'osp',
+] as const;
 export const SURFACE_FINISHES_ALUMINUM = ['hasl_with_lead', 'leadfree_hasl'] as const;
 export const SURFACE_FINISHES_OSP = ['osp'] as const;
 export const SURFACE_FINISHES_ENIG = ['enig'] as const;
@@ -212,7 +230,8 @@ export const GOLD_THICKNESSES = [1, 2] as const;
 
 // --- Electrical & surface ---------------------------------------------------
 
-export const COPPER_WEIGHTS_OUTER_FR4 = [1, 2] as const;
+// 2.5 – 4.5 oz are 2-layer only (FR4_HEAVY_COPPER_LAYERS).
+export const COPPER_WEIGHTS_OUTER_FR4 = [1, 2, 2.5, 3.5, 4.5] as const;
 export const COPPER_WEIGHTS_INNER_FR4 = [0.5, 1, 2] as const;
 export const COPPER_WEIGHTS_OUTER_ALUMINUM = [1, 2] as const;
 export const COPPER_WEIGHTS_OUTER_COPPER = [0.5, 1, 2] as const;
