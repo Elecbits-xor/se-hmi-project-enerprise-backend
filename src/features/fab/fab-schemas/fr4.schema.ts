@@ -12,9 +12,19 @@ import {
   FR4_MIN_DIMENSION_MM,
   FR4_MIN_LAYERS_FOR_IMPEDANCE,
   FR4_MIN_LAYERS_WITHOUT_HASL,
+  FR4_HEAVY_COPPER_LAYERS,
+  FR4_MIN_LAYERS_FOR_BACKDRILL,
+  FR4_OSP_MIN_LAYERS,
   FR4_SINGLE_LAYER_VIA_COVERING,
+  FR4_STANDARD_OUTER_COPPER_MAX_OZ,
+  FR4_THINNEST_MM,
   FR4_STRICT_KELVIN_MIN_LAYERS,
-  FR4_STRICT_MATERIAL,
+  FR4_FILLED_VIA_COVERINGS,
+  FR4_FILLED_VIA_MIN_LAYERS,
+  FR4_MATERIALS_12_PLUS_LAYERS,
+  FR4_MATERIALS_6_TO_10_LAYERS,
+  FR4_MULTILAYER_ONLY_MATERIALS,
+  FR4_STRICT_MATERIALS,
   FR4_STRICT_PRODUCT_TYPES,
   FR4_STRICT_TG155_LAYERS,
   FR4_THICKNESS_12_PLUS,
@@ -200,6 +210,65 @@ const checkJlcpcbRules = (input: Fr4Input, issue: Issue) => {
     );
   }
 
+  // Heavy outer copper (2.5 / 3.5 / 4.5 oz) is a 2-layer process.
+  const { outerCopperWeight } = input.electricalAndSurface;
+  if (
+    outerCopperWeight !== undefined &&
+    outerCopperWeight > FR4_STANDARD_OUTER_COPPER_MAX_OZ &&
+    !FR4_HEAVY_COPPER_LAYERS.includes(layers)
+  ) {
+    issue(
+      ['electricalAndSurface', 'outerCopperWeight'],
+      `Outer copper above ${FR4_STANDARD_OUTER_COPPER_MAX_OZ} oz is offered on 2-layer boards only`,
+    );
+  }
+
+  // 0.4 mm boards take ENIG only and cannot be panelised.
+  if (pcbThickness === FR4_THINNEST_MM) {
+    if (surfaceFinish !== 'enig') {
+      issue(
+        ['pcbSpecification', 'surfaceFinish'],
+        '0.4mm boards are offered with an ENIG finish only',
+      );
+    }
+    if (input.packagingAndHandling.deliveryFormat !== 'single_pcb') {
+      issue(
+        ['packagingAndHandling', 'deliveryFormat'],
+        '0.4mm boards cannot be panelised',
+      );
+    }
+  }
+
+  // OSP leaves bare copper: not on 1-layer boards, and not with the plated edge processes.
+  if (surfaceFinish === 'osp') {
+    if (layers < FR4_OSP_MIN_LAYERS) {
+      issue(
+        ['pcbSpecification', 'surfaceFinish'],
+        'OSP is not offered on 1-layer boards',
+      );
+    }
+    const conflicts = [
+      edge.goldFingers && 'gold fingers',
+      edge.castellatedHoles.present && 'castellated holes',
+      edge.edgePlating && 'edge plating',
+      edge.blindSlots && 'blind slots',
+      edge.pressFitHole !== 'none' && 'press-fit holes',
+    ].filter(Boolean);
+    if (conflicts.length > 0) {
+      issue(
+        ['pcbSpecification', 'surfaceFinish'],
+        `OSP cannot be combined with ${conflicts.join(', ')}`,
+      );
+    }
+  }
+
+  if (edge.backdrill.enabled && layers < FR4_MIN_LAYERS_FOR_BACKDRILL) {
+    issue(
+      ['edgeAndMechanical', 'backdrill'],
+      `Backdrill needs ${FR4_MIN_LAYERS_FOR_BACKDRILL} or more layers`,
+    );
+  }
+
   // Aerospace and medical boards carry the Kelvin test, and Tg155 on 4 and 6 layers.
   if (FR4_STRICT_PRODUCT_TYPES.includes(input.orderPreferences.productType)) {
     if (
@@ -213,13 +282,49 @@ const checkJlcpcbRules = (input: Fr4Input, issue: Issue) => {
     }
     if (
       FR4_STRICT_TG155_LAYERS.includes(layers) &&
-      input.pcbSpecification.materialType !== FR4_STRICT_MATERIAL
+      !FR4_STRICT_MATERIALS.includes(input.pcbSpecification.materialType)
     ) {
       issue(
         ['pcbSpecification', 'materialType'],
-        'Aerospace and medical boards with 4 or 6 layers require FR4 Tg155',
+        'Aerospace and medical boards with 4 or 6 layers need FR4 Tg155 or a higher-Tg material',
       );
     }
+  }
+
+  // Some laminates are certified for multilayer boards only.
+  if (
+    layers <= 2 &&
+    FR4_MULTILAYER_ONLY_MATERIALS.includes(input.pcbSpecification.materialType)
+  ) {
+    issue(
+      ['pcbSpecification', 'materialType'],
+      `${input.pcbSpecification.materialType} is offered on 4+ layer boards only`,
+    );
+  }
+
+  // From 6 layers the form offers fewer laminates: Tg155 / Tg170 to 10 layers, Tg170 above.
+  const layerMaterials =
+    layers >= 12
+      ? FR4_MATERIALS_12_PLUS_LAYERS
+      : layers >= 6
+        ? FR4_MATERIALS_6_TO_10_LAYERS
+        : undefined;
+  if (layerMaterials && !layerMaterials.includes(input.pcbSpecification.materialType)) {
+    issue(
+      ['pcbSpecification', 'materialType'],
+      `A ${layers}-layer board is offered in ${layerMaterials.join(', ')} only`,
+    );
+  }
+
+  // From 6 layers vias are filled; tented and plugged are not offered.
+  if (
+    layers >= FR4_FILLED_VIA_MIN_LAYERS &&
+    !FR4_FILLED_VIA_COVERINGS.includes(input.viasAndDrill.viaCovering)
+  ) {
+    issue(
+      ['viasAndDrill', 'viaCovering'],
+      `From ${FR4_FILLED_VIA_MIN_LAYERS} layers vias are epoxy or copper-paste filled and capped`,
+    );
   }
 };
 

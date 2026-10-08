@@ -5,6 +5,18 @@ import {
   COVERLAY_COLORS,
   COVERLAY_THICKNESSES,
   EMI_SHIELDING_FILMS,
+  FLEX_ADHESIVE_TAPES,
+  FLEX_COVERLAY_BY_COPPER,
+  FLEX_COVERLAY_COLOR_BY_SUBSTRATE,
+  FLEX_DEFAULT_COPPER_OZ,
+  FLEX_STIFFENER_THICKNESS_MM,
+  FLEX_STIFFENER_TYPES,
+  FLEX_SUBSTRATES_4_LAYER,
+  FLEX_COVERLAY_BY_SUBSTRATE,
+  FLEX_SINGLE_PCB_MAX_MM,
+  FLEX_THICKNESS_BY_LAYERS,
+  FLEX_THICKNESS_BY_SUBSTRATE,
+  FLEX_THIN_COPPER_MIN_LAYERS,
   GOLD_FINGER_THICKNESS_MM,
   GOLD_THICKNESSES,
   LAYERS_FLEX,
@@ -76,6 +88,17 @@ export const flexEdgeAndMechanical = z.strictObject({
       }),
     ])
     .default({ present: false }),
+  /*
+   * Captured, not yet acted on: JLCPCB's quote API has no stiffener or tape parameter, so these
+   * are recorded for the fab line (and priced on review) rather than sent.
+   */
+  stiffener: z
+    .strictObject({
+      type: z.enum(FLEX_STIFFENER_TYPES),
+      thickness: z.number().positive(),
+    })
+    .optional(),
+  adhesiveTape: z.enum(FLEX_ADHESIVE_TAPES).optional(),
 });
 
 /** Appearance quality is the only thing Flex is asked about here. */
@@ -100,4 +123,103 @@ export const flexProjectSchema = z
   })
   .superRefine((input, ctx) => {
     checkPanelDimensions(input.packagingAndHandling, ctx);
+
+    const issue = (path: string[], message: string) =>
+      ctx.addIssue({ code: 'custom', path, message });
+    const { layers, pcbThickness, length, width } = input.pcbSpecification;
+    const { outerCopperWeight, coverlayThickness, substrateType } =
+      input.electricalAndSurface;
+
+    // JLCPCB's finished thicknesses: per layer count, then per substrate when one is chosen.
+    const forSubstrate = substrateType
+      ? FLEX_THICKNESS_BY_SUBSTRATE[substrateType]?.[layers]
+      : undefined;
+    const thicknesses = forSubstrate ?? FLEX_THICKNESS_BY_LAYERS[layers];
+    if (thicknesses && !thicknesses.includes(pcbThickness)) {
+      issue(
+        ['pcbSpecification', 'pcbThickness'],
+        `A ${layers}-layer flex board${forSubstrate ? ` on ${substrateType}` : ''} must be ${thicknesses.join(' / ')}mm thick`,
+      );
+    }
+
+    // 0.33 oz copper is a double-sided / 4-layer option.
+    if (outerCopperWeight === 0.33 && layers < FLEX_THIN_COPPER_MIN_LAYERS) {
+      issue(
+        ['electricalAndSurface', 'outerCopperWeight'],
+        '0.33 oz copper needs 2 or more layers',
+      );
+    }
+
+    // 4-layer flex is built on 25 µm PI only.
+    if (
+      layers === 4 &&
+      substrateType &&
+      !FLEX_SUBSTRATES_4_LAYER.includes(substrateType)
+    ) {
+      issue(
+        ['electricalAndSurface', 'substrateType'],
+        '4-layer flex is offered on 25 µm PI only',
+      );
+    }
+
+    // A transparent (PET) board takes a transparent coverlay.
+    const coverlayColor = substrateType
+      ? FLEX_COVERLAY_COLOR_BY_SUBSTRATE[substrateType]
+      : undefined;
+    if (coverlayColor && input.electricalAndSurface.coverlayColor !== coverlayColor) {
+      issue(
+        ['electricalAndSurface', 'coverlayColor'],
+        `A ${substrateType} board takes a ${coverlayColor} coverlay`,
+      );
+    }
+
+    // Stiffener thickness comes from the chosen material's list.
+    const stiffener = input.edgeAndMechanical.stiffener;
+    if (
+      stiffener &&
+      !FLEX_STIFFENER_THICKNESS_MM[stiffener.type]?.includes(stiffener.thickness)
+    ) {
+      issue(
+        ['edgeAndMechanical', 'stiffener', 'thickness'],
+        `A ${stiffener.type} stiffener is ${FLEX_STIFFENER_THICKNESS_MM[stiffener.type]?.join(' / ')}mm thick`,
+      );
+    }
+
+    // The coverlay follows the substrate (50 µm PI, transparent PET), else the copper weight
+    // (1 oz when left blank, which is what the quote is priced at).
+    const bySubstrate = substrateType
+      ? FLEX_COVERLAY_BY_SUBSTRATE[substrateType]
+      : undefined;
+    const expectedCoverlay =
+      bySubstrate !== undefined
+        ? bySubstrate
+        : FLEX_COVERLAY_BY_COPPER[String(outerCopperWeight ?? FLEX_DEFAULT_COPPER_OZ)];
+    if (expectedCoverlay === '' && coverlayThickness !== undefined) {
+      issue(
+        ['electricalAndSurface', 'coverlayThickness'],
+        'A transparent flex board takes a fixed PET coverlay; leave coverlay thickness unset',
+      );
+    } else if (
+      expectedCoverlay &&
+      coverlayThickness !== undefined &&
+      coverlayThickness !== expectedCoverlay
+    ) {
+      issue(
+        ['electricalAndSurface', 'coverlayThickness'],
+        bySubstrate
+          ? `A ${substrateType} board takes the ${expectedCoverlay} coverlay`
+          : `${outerCopperWeight} oz copper takes the ${expectedCoverlay} coverlay`,
+      );
+    }
+
+    // A single board is capped below the panel-with-rails limit.
+    if (
+      input.packagingAndHandling.deliveryFormat === 'single_pcb' &&
+      (length > FLEX_SINGLE_PCB_MAX_MM.length || width > FLEX_SINGLE_PCB_MAX_MM.width)
+    ) {
+      issue(
+        ['pcbSpecification', 'length'],
+        `A single flex board can be at most ${FLEX_SINGLE_PCB_MAX_MM.length} x ${FLEX_SINGLE_PCB_MAX_MM.width}mm; larger boards need a panel with rails`,
+      );
+    }
   });
