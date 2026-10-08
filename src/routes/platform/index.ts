@@ -4,7 +4,7 @@ import { meRoutes } from '../../features/me/index.js';
 import { platformAssemblyRoutes } from '../../features/assembly/index.js';
 import { platformBomRoutes } from '../../features/bom/index.js';
 import { platformChatRoutes } from '../../features/chat/index.js';
-import { platformComponentSourcingRoutes } from '../../features/sourcing/index.js';
+import { platformSourcingRoutes } from '../../features/sourcing/index.js';
 import { platformGerberRoutes } from '../../features/gerber/index.js';
 import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';
@@ -66,10 +66,7 @@ platformRoutes.use('/me', meRoutes);
 // chat request first.
 platformRoutes.use('/organizations/:orgId/projects/:projectId/chat', platformChatRoutes);
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
-platformRoutes.use(
-  '/organizations/:orgId/component-sourcing',
-  platformComponentSourcingRoutes,
-);
+platformRoutes.use('/organizations/:orgId/component-sourcing', platformSourcingRoutes);
 platformRoutes.use('/organizations/:orgId/assembly', platformAssemblyRoutes);
 platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);
 platformRoutes.use('/organizations/:orgId/gerber-files', platformGerberRoutes);

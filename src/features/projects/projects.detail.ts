@@ -9,13 +9,13 @@ import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.product
 import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
 import { createBoxBuildRepository } from '../boxbuild/boxbuild.repository.js';
 import { createBoxBuildService } from '../boxbuild/boxbuild.service.js';
-import { createComponentSourcingRepository } from '../sourcing/sourcing.repository.js';
+import { createSourcingRepository } from '../sourcing/sourcing.repository.js';
 import { createQuoteRepository } from '../sourcing/sourcing.quote.repository.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import { createProjectCopyService } from '../project-copy/project-copy.service.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import { createComponentSourcingService } from '../sourcing/sourcing.service.js';
+import { createSourcingService } from '../sourcing/sourcing.service.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createUomRepository } from '../uom/uom.repository.js';
@@ -40,8 +40,8 @@ export type DetailFetcher = (orgId: string, id: string) => Promise<ProjectDetail
 
 const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } = {
   component_sourcing: (db) => {
-    const service = createComponentSourcingService({
-      repo: createComponentSourcingRepository(db),
+    const service = createSourcingService({
+      repo: createSourcingRepository(db),
       quotes: createQuoteRepository(db),
       poPi: createPoPiRepository(db),
       // Never exercised on this path — detail reads do not create projects — but the service

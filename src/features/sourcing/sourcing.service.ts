@@ -4,7 +4,7 @@ import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toProject } from './sourcing.dto.js';
 import type { QuoteRepository } from './sourcing.quote.repository.js';
-import type { ComponentSourcingRepository } from './sourcing.repository.js';
+import type { SourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
   SetSelectionsInput,
@@ -16,8 +16,8 @@ import type { Project, SelectionsResult, VendorTotals } from './sourcing.types.j
  * Component-sourcing business logic. Factory function + DI (no classes). Row ->
  * response mapping lives in the DTO module; this file is only rules + orchestration.
  */
-export const createComponentSourcingService = (deps: {
-  repo: ComponentSourcingRepository;
+export const createSourcingService = (deps: {
+  repo: SourcingRepository;
   quotes: QuoteRepository;
   poPi: Pick<PoPiRepository, 'findActiveVendorOrgIds'>;
   /** Only the auto-copy is used here: a project the platform vendor receives is copied as it
@@ -268,4 +268,4 @@ export const createComponentSourcingService = (deps: {
   return { createProject, getProject, updateProject, setSelections, getVendorTotals };
 };
 
-export type ComponentSourcingService = ReturnType<typeof createComponentSourcingService>;
+export type SourcingService = ReturnType<typeof createSourcingService>;

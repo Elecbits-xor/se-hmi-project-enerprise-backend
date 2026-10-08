@@ -6,7 +6,7 @@ import { billingRoutes } from '../../features/billing/index.js';
 import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { bomRoutes } from '../../features/bom/index.js';
 import { customerChatRoutes } from '../../features/chat/index.js';
-import { componentSourcingRoutes } from '../../features/sourcing/index.js';
+import { sourcingRoutes } from '../../features/sourcing/index.js';
 import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
@@ -97,7 +97,7 @@ const orgScoped = Router({ mergeParams: true });
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
 orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
 orgScoped.use('/projects', projectsRoutes);
-orgScoped.use('/component-sourcing', componentSourcingRoutes);
+orgScoped.use('/component-sourcing', sourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);
 orgScoped.use('/boxbuild', boxbuildRoutes);

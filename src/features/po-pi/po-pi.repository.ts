@@ -5,7 +5,7 @@ import { allocateOrgCode } from '../org-codes/org-code.repository.js';
 import {
   assemblyProjects,
   boxbuildProjects,
-  csProjects,
+  sourcingProjects,
   fabProjects,
   memberships,
   organizations,
@@ -107,10 +107,10 @@ const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
 /** Coalesced project name across the detail tables (exactly one is non-null per project). */
-const projectName = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
+const projectName = sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
 const projectDescription = sql<
   string | null
->`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
+>`coalesce(${sourcingProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
 
 /**
  * The normalized half of a document number — what `po_number_key` and `pi_number_key` store, and
@@ -612,7 +612,7 @@ const listAgreements = async (
       })
       .from(poPiAgreements)
       .innerJoin(projects, eq(projects.id, poPiAgreements.projectId))
-      .leftJoin(csProjects, eq(csProjects.id, projects.id))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
       .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
@@ -626,7 +626,7 @@ const listAgreements = async (
       .select({ total: sql<number>`count(*)::int` })
       .from(poPiAgreements)
       .innerJoin(projects, eq(projects.id, poPiAgreements.projectId))
-      .leftJoin(csProjects, eq(csProjects.id, projects.id))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
       .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))

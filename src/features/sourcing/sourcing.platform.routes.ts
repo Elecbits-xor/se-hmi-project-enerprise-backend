@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { loadPlatformMembership, loadTargetOrg } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
-import { componentSourcingController } from './sourcing.controller.js';
+import { sourcingController } from './sourcing.controller.js';
 import { createProjectSchema } from './sourcing.schema.js';
 
 /**
@@ -16,12 +16,12 @@ import { createProjectSchema } from './sourcing.schema.js';
  * project is created for the org in the path, attributed to the acting admin. `mergeParams`
  * so the `:orgId` from the platform mount reaches the controller.
  */
-export const platformComponentSourcingRoutes = Router({ mergeParams: true });
+export const platformSourcingRoutes = Router({ mergeParams: true });
 
-platformComponentSourcingRoutes.use(authenticate, loadPlatformMembership, loadTargetOrg);
+platformSourcingRoutes.use(authenticate, loadPlatformMembership, loadTargetOrg);
 
-platformComponentSourcingRoutes.post(
+platformSourcingRoutes.post(
   '/projects',
   validateBody(createProjectSchema),
-  componentSourcingController.createProjectForOrg,
+  sourcingController.createProjectForOrg,
 );

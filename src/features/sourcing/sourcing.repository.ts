@@ -4,7 +4,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   bomFiles,
   bomLineItems,
-  csProjects,
+  sourcingProjects,
   organizations,
   projects,
 } from '../../db/schema/index.js';
@@ -20,11 +20,11 @@ import { createDocumentsRepository } from '../documents/documents.repository.js'
 import { addElecbitsRecipient, elecbitsIsRecipientOf } from '../rfq/rfq.repository.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
-export type ProjectRow = typeof csProjects.$inferSelect;
+export type ProjectRow = typeof sourcingProjects.$inferSelect;
 
 /** What a caller supplies to create a project: everything but the identity, which
  *  is minted by the `projects` supertype and copied down (see createWithBoms). */
-export type NewProject = Omit<typeof csProjects.$inferInsert, 'id'>;
+export type NewProject = Omit<typeof sourcingProjects.$inferInsert, 'id'>;
 
 /** A row of `bom_files.updated_bom` — the frontend-normalized BOM (validated by
  *  updateBomSchema): fixed keys regardless of the original file's column labels. */
@@ -56,7 +56,7 @@ const isQuotableRow = (row: {
   return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
 };
 
-export const createComponentSourcingRepository = (db: DbClient) => ({
+export const createSourcingRepository = (db: DbClient) => ({
   /**
    * Insert a project and attach one or more existing BOMs in one transaction. A
    * project is two rows: the `projects` supertype that owns the identity, and the
@@ -81,7 +81,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
         })
         .returning({ id: projects.id });
       const [project] = await tx.orm
-        .insert(csProjects)
+        .insert(sourcingProjects)
         .values({ ...values, id: parent.id })
         .returning();
 
@@ -218,8 +218,8 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
   findById: async (orgId: string, id: string): Promise<ProjectRow | undefined> => {
     const rows = await db.orm
       .select()
-      .from(csProjects)
-      .where(and(eq(csProjects.id, id), eq(csProjects.orgId, orgId)))
+      .from(sourcingProjects)
+      .where(and(eq(sourcingProjects.id, id), eq(sourcingProjects.orgId, orgId)))
       .limit(1);
     return rows[0];
   },
@@ -425,9 +425,11 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
          * send a tube of adhesive to DigiKey, while the same file attached at creation would not.
          */
         const [attachTo] = await tx.orm
-          .select({ bomType: csProjects.bomType })
-          .from(csProjects)
-          .where(and(eq(csProjects.id, projectId), eq(csProjects.orgId, orgId)))
+          .select({ bomType: sourcingProjects.bomType })
+          .from(sourcingProjects)
+          .where(
+            and(eq(sourcingProjects.id, projectId), eq(sourcingProjects.orgId, orgId)),
+          )
           .limit(1);
         const attachedBomType = attachTo?.bomType ?? DEFAULT_BOM_TYPE;
         const attachedStatus =
@@ -475,7 +477,7 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
 
       if (input.name !== undefined || input.description !== undefined) {
         await tx.orm
-          .update(csProjects)
+          .update(sourcingProjects)
           .set({
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.description !== undefined
@@ -483,11 +485,11 @@ export const createComponentSourcingRepository = (db: DbClient) => ({
               : {}),
             updatedAt: now,
           })
-          .where(and(eq(csProjects.id, projectId), eq(csProjects.orgId, orgId)));
+          .where(
+            and(eq(sourcingProjects.id, projectId), eq(sourcingProjects.orgId, orgId)),
+          );
       }
     }),
 });
 
-export type ComponentSourcingRepository = ReturnType<
-  typeof createComponentSourcingRepository
->;
+export type SourcingRepository = ReturnType<typeof createSourcingRepository>;

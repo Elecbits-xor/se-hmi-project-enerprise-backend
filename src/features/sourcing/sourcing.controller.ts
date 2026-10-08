@@ -5,7 +5,7 @@ import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createQuotationRepository } from './sourcing.quotation.repository.js';
 import { createQuotationService } from './sourcing.quotation.service.js';
 import { createQuoteRepository } from './sourcing.quote.repository.js';
-import { createComponentSourcingRepository } from './sourcing.repository.js';
+import { createSourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
   SetSelectionsInput,
@@ -15,12 +15,12 @@ import { createProjectCopyRepository } from '../project-copy/project-copy.reposi
 import { createProjectCopyService } from '../project-copy/project-copy.service.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import { createComponentSourcingService } from './sourcing.service.js';
+import { createSourcingService } from './sourcing.service.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
 const service = (req: Request) =>
-  createComponentSourcingService({
-    repo: createComponentSourcingRepository(req.db),
+  createSourcingService({
+    repo: createSourcingRepository(req.db),
     quotes: createQuoteRepository(req.db),
     poPi: createPoPiRepository(req.db),
     projectCopy: createProjectCopyService({
@@ -41,7 +41,7 @@ const quotationService = (req: Request) =>
  * caller, loaded their membership, and validated the body — so here we read the
  * resolved context and delegate.
  */
-export const componentSourcingController = {
+export const sourcingController = {
   createProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 

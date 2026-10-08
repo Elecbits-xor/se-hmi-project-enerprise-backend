@@ -21,7 +21,7 @@ import {
 } from './sourcing.schema.js';
 
 /** OpenAPI registration for the component-sourcing routes. */
-export const registerComponentSourcingDocs = (registry: OpenAPIRegistry): void => {
+export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
     method: 'post',
     path: '/customer/orgs/{orgId}/component-sourcing/projects',

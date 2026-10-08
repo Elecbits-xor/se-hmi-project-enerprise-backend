@@ -24,17 +24,17 @@ import {
  * `:projectId` is the customer's CS project; the customer org is derived from it by the RFQ gate
  * in the service. `mergeParams` so `:orgId`/`:projectId` reach the controller.
  */
-export const vendorComponentSourcingRoutes = Router({ mergeParams: true });
+export const vendorSourcingRoutes = Router({ mergeParams: true });
 
-vendorComponentSourcingRoutes.use(authenticate, loadMembership);
+vendorSourcingRoutes.use(authenticate, loadMembership);
 
-vendorComponentSourcingRoutes.get(
+vendorSourcingRoutes.get(
   '/projects/:projectId/quotes',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.VIEW),
   csVendorQuotesController.listQuotesAsVendor,
 );
 
-vendorComponentSourcingRoutes.post(
+vendorSourcingRoutes.post(
   '/projects/:projectId/quotes',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.CREATE),
   validateBody(addCsQuotesSchema),
@@ -43,7 +43,7 @@ vendorComponentSourcingRoutes.post(
 
 // What the customer sees is an org decision, not an individual quoter's — gate to owner.
 // Registered BEFORE /quotes/:offerId so the literal isn't captured as an offer id.
-vendorComponentSourcingRoutes.put(
+vendorSourcingRoutes.put(
   '/projects/:projectId/quotes/selection',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.FORWARD, { legacyOwnerOnly: true }),
   validateBody(setCsForwardedOffersSchema),
@@ -51,7 +51,7 @@ vendorComponentSourcingRoutes.put(
 );
 
 // Modify one offer — no requireOwner; the service allows the author, or an org owner.
-vendorComponentSourcingRoutes.put(
+vendorSourcingRoutes.put(
   '/projects/:projectId/quotes/:offerId',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.UPDATE),
   validateBody(updateCsQuoteSchema),

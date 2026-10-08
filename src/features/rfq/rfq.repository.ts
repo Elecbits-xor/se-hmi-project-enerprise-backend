@@ -5,7 +5,7 @@ import {
   assemblyQuotes,
   boxbuildProjects,
   boxbuildQuotes,
-  csProjects,
+  sourcingProjects,
   fabProjects,
   fabQuotes,
   memberships,
@@ -513,10 +513,10 @@ export const createRfqRepository = (db: DbClient) => ({
     // detail row, so exactly one side is non-null. Every kind must appear here: a table left
     // out does not hide its projects, it lists them with a null name, which is worse.
     // Box build calls the column `project_name`; the coalesce is what normalises that away.
-    const name = sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
+    const name = sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
     const description = sql<
       string | null
-    >`coalesce(${csProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
+    >`coalesce(${sourcingProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
 
     const scope = and(
       eq(rfqRecipients.vendorOrgId, vendorOrgId),
@@ -543,7 +543,7 @@ export const createRfqRepository = (db: DbClient) => ({
         })
         .from(rfqRecipients)
         .innerJoin(projects, eq(projects.id, rfqRecipients.projectId))
-        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
@@ -575,7 +575,7 @@ export const createRfqRepository = (db: DbClient) => ({
         .select({ total: sql<number>`count(*)::int` })
         .from(rfqRecipients)
         .innerJoin(projects, eq(projects.id, rfqRecipients.projectId))
-        .leftJoin(csProjects, eq(csProjects.id, projects.id))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
         .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
@@ -590,10 +590,10 @@ export const createRfqRepository = (db: DbClient) => ({
   findProjectName: async (projectId: string): Promise<string | undefined> => {
     const rows = await db.orm
       .select({
-        name: sql<string>`coalesce(${csProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`,
+        name: sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`,
       })
       .from(projects)
-      .leftJoin(csProjects, eq(csProjects.id, projects.id))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
       .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
