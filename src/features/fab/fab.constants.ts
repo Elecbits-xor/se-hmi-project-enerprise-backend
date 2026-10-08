@@ -233,7 +233,8 @@ export const GOLD_THICKNESSES = [1, 2] as const;
 // 2.5 – 4.5 oz are 2-layer only (FR4_HEAVY_COPPER_LAYERS).
 export const COPPER_WEIGHTS_OUTER_FR4 = [1, 2, 2.5, 3.5, 4.5] as const;
 export const COPPER_WEIGHTS_INNER_FR4 = [0.5, 1, 2] as const;
-export const COPPER_WEIGHTS_OUTER_ALUMINUM = [1, 2] as const;
+// JLCPCB builds Aluminum with 1 oz copper only (base-material guide).
+export const COPPER_WEIGHTS_OUTER_ALUMINUM = [1] as const;
 export const COPPER_WEIGHTS_OUTER_COPPER = [0.5, 1, 2] as const;
 export const COPPER_WEIGHTS_OUTER_FLEX = [0.5, 1] as const;
 export const COPPER_WEIGHTS_OUTER_ROGERS = [1, 2] as const;
