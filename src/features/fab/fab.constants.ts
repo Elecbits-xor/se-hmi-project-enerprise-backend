@@ -82,12 +82,70 @@ export const PCB_THICKNESS_TEFLON = [0.76, 1.52] as const;
  * the limit depends on `layers` (see fab.rules.ts).
  */
 export const FR4_MAX_DIMENSIONS_MM: Record<number, { length: number; width: number }> = {
-  1: { length: 602, width: 506 },
-  2: { length: 600, width: 500 },
+  1: { length: 606, width: 510 },
+  2: { length: 670, width: 600 },
   4: { length: 663, width: 593 },
   // 6 and above share a limit.
   6: { length: 656, width: 586 },
 };
+
+/**
+ * FR-4 rules as JLCPCB publishes them, enforced in fr4Rules (fr4.schema.ts) and mirrored by
+ * the frontend's `pcbMaterials.config.ts`.
+ */
+
+/** The smallest FR-4 board side, in mm, at every layer count. */
+export const FR4_MIN_DIMENSION_MM = 3;
+
+/**
+ * Thicknesses offered per layer count: 2.5 mm and up is 12+ layers only, and 0.6 mm is
+ * 2 layers only. Counts not listed (12–32) take every thickness but 0.6 mm.
+ */
+export const FR4_THICKNESS_BY_LAYERS: Record<number, readonly number[]> = {
+  1: [0.8, 1.0, 1.2, 1.6, 2.0],
+  2: [0.6, 0.8, 1.0, 1.2, 1.6, 2.0],
+  4: [0.8, 1.0, 1.2, 1.6, 2.0],
+  6: [0.8, 1.0, 1.2, 1.6, 2.0],
+  8: [0.8, 1.0, 1.2, 1.6, 2.0],
+  10: [0.8, 1.0, 1.2, 1.6, 2.0],
+};
+export const FR4_THICKNESS_12_PLUS = PCB_THICKNESS_FR4.filter((t) => t !== 0.6);
+
+/** Thin cores are capped smaller than the layer-count limit, in mm per side. */
+export const FR4_THIN_CORE_CAPS = [
+  { thicknesses: [0.6], maxMm: 100 },
+  { thicknesses: [0.8, 1.0], maxMm: 300 },
+] as const;
+
+/** HASL is not offered from this many layers up; ENIG only. */
+export const FR4_MIN_LAYERS_WITHOUT_HASL = 6;
+
+/** Impedance control needs this many layers. */
+export const FR4_MIN_LAYERS_FOR_IMPEDANCE = 4;
+
+/** Gold fingers need both board sides at least this long, in mm. */
+export const FR4_GOLD_FINGERS_MIN_MM = 50;
+
+/** Castellated holes and edge plating need both board sides at least this long, in mm. */
+export const FR4_EDGE_FEATURE_MIN_MM = 10;
+
+/**
+ * A 1-layer board has non-plated holes only. The via covering the schema defaults to is
+ * the only one accepted there — anything else implies plated vias.
+ */
+export const FR4_SINGLE_LAYER_VIA_COVERING = 'tented';
+
+/**
+ * Aerospace and medical boards: JLCPCB selects the 4-wire Kelvin test on every layer count
+ * from 2 up, and FR4 Tg155 as well on 4 and 6 layers.
+ */
+export const FR4_STRICT_PRODUCT_TYPES: readonly FabProductType[] = [
+  'aerospace',
+  'medical',
+];
+export const FR4_STRICT_KELVIN_MIN_LAYERS = 2;
+export const FR4_STRICT_TG155_LAYERS: readonly number[] = [4, 6];
+export const FR4_STRICT_MATERIAL = 'fr4_tg155';
 
 /** Aluminum panelised by the customer is capped tighter than a single board. */
 export const ALUMINUM_PANEL_MAX_MM = 450;
