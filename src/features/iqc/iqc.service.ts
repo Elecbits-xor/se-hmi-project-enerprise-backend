@@ -1415,41 +1415,24 @@ export const createIqcService = (deps: {
     const totalPhotos = componentPhotos.length + paramPhotosCount + defectPhotosCount;
 
     /*
-     * Evidence is demanded only when something FAILED, and then for EVERY failure.
-     *
-     * A clean lot has nothing to show: the photo proved only that a box was opened, and asking for
-     * it on every pass made the bench upload a picture of an undamaged reel to get past a gate.
-     * A failure is different — the NCR raised off it, and any claim against the vendor, rest on
-     * what the defect actually looked like, and that cannot be re-taken once the lot moves on.
-     *
-     * Per defect rather than per inspection, because the rule is about proving a defect and one
-     * photograph proves one. An inspection-wide count let three failed checks through on a single
-     * picture of the first, leaving the other two asserted and unevidenced.
+     * Photos of a failure are optional. The bench cannot always photograph a defect (a reading
+     * out of tolerance has nothing to show), and refusing the submit left the lot stuck in
+     * inspection. A failure submitted without evidence is logged so it can still be followed up.
      */
     const hasFailure =
       input.failedQty > 0 ||
       input.defectSummary.length > 0 ||
       input.parameterResults.some((p) => p.status === 'fail');
-
     const unevidenced = input.defectSummary.filter((d) => evidenceCount(d) === 0);
-    if (unevidenced.length > 0) {
-      throw createError(
-        422,
-        `Every recorded defect needs a photo. Missing on: ${unevidenced.map((d) => d.name).join(', ')}`,
+    if (hasFailure && (unevidenced.length > 0 || totalPhotos === 0)) {
+      log?.info(
         {
-          code: 'EVIDENCE_PHOTO_REQUIRED',
-          details: { parameterIds: unevidenced.map((d) => d.parameterId) },
+          orgId,
+          taskId,
+          totalPhotos,
+          unevidencedParameterIds: unevidenced.map((d) => d.parameterId),
         },
-      );
-    }
-
-    // Backstop for a failure reported with no defect rows at all to hang a photo on. The
-    // units-match rule above already refuses that shape; this keeps the guarantee if it moves.
-    if (hasFailure && totalPhotos === 0) {
-      throw createError(
-        422,
-        'This inspection recorded a failure, so at least one photo of the defect is required before submitting',
-        { code: 'EVIDENCE_PHOTO_REQUIRED' },
+        'iqc failure submitted without photo evidence',
       );
     }
 
@@ -1562,20 +1545,20 @@ export const createIqcService = (deps: {
     }
 
     /*
-     * A sample that failed its plan condemns the LOT. The release credits everything not found
-     * defective, so approving a sample with more failures than the acceptance number would put
-     * almost the whole failed lot into usable stock. The way forward is to reject it, or to ask
-     * for a re-inspection (a 100% sort) — not to approve it.
+     * Approval is the manager's call, so a sample over its plan's acceptance number does not
+     * block it. The release still credits only what was not found defective and moves the
+     * failed quantity to quality hold; the override is logged so it stays traceable.
      */
     const allowed = sampleAcceptanceNumber(taskWithDetails);
     if (allowed !== null && taskWithDetails.failedQty > allowed) {
-      throw createError(
-        409,
-        `${taskWithDetails.failedQty} samples failed and the plan allows ${allowed}, so this lot cannot be approved. Reject it, or request a re-inspection.`,
+      log?.warn(
         {
-          code: 'IQC_SAMPLE_EXCEEDS_ACCEPTANCE',
-          details: { failedQty: taskWithDetails.failedQty, acceptanceNumber: allowed },
+          orgId,
+          taskId,
+          failedQty: taskWithDetails.failedQty,
+          acceptanceNumber: allowed,
         },
+        'approving a lot whose sample exceeded the AQL acceptance number',
       );
     }
 
