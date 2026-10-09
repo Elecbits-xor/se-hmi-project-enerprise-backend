@@ -3,10 +3,8 @@ import { mapWithConcurrency } from '../../shared/helpers/helpers.js';
 import type { TavilyClient, TavilySearchResult } from '../../shared/tavily.js';
 import {
   basePart,
-  classifyDomain,
-  isOctopartUrl,
   isSearchableMpn,
-  isSpecificPartUrl,
+  isTrustedPartPage,
   matchLocations,
   TRUSTED_SEARCH_DOMAINS,
 } from './mpn.tavily.helpers.js';
@@ -22,20 +20,34 @@ import {
  * MPNs arrive already normalized (the shared `normalizeMpn`: trimmed, lowercased),
  * so nothing here re-normalizes; it only validates before hitting the network.
  *
+ * `verify` hands back every page it fetched while checking each MPN, not just the
+ * confirm/deny bit — the service mines those for Tier-3 fallback candidates on a
+ * miss, so a miss doesn't have to pay for a second, separate search of the same
+ * MPN text. Callers that only care about the match should read `.confirmed`.
+ *
  * Optional: when TAVILY_API_KEY is unset, `verify` is a no-op (catalog misses
  * stay match:false). Never throws — a search failure is treated as "not
  * confirmed" for that MPN, logged, and the rest continue.
  */
 
-const TRUSTED_FOR_EXISTENCE = new Set<string>(['manufacturer', 'distributor']);
 // Max concurrent Tavily searches when confirming a batch of catalog misses.
 const CONCURRENCY = 8;
+
+export interface TavilyVerifyResult {
+  confirmed: boolean;
+  /**
+   * Every result page gathered while checking this MPN (the scoped, open-web,
+   * and base-part searches, whichever ran). Meaningful only when `confirmed` is
+   * false — a confirmed MPN's pages add nothing a caller needs.
+   */
+  results: TavilySearchResult[];
+}
 
 export interface TavilyVerifier {
   /** Whether a Tavily key is configured (else `verify` is a no-op). */
   isConfigured(): boolean;
-  /** Given normalized (lowercased) MPN keys, return the subset confirmed on a trusted source. */
-  verify(lowerMpns: string[]): Promise<Set<string>>;
+  /** Given normalized (lowercased) MPN keys, verify each and return what was found. */
+  verify(lowerMpns: string[]): Promise<Map<string, TavilyVerifyResult>>;
 }
 
 /**
@@ -45,62 +57,65 @@ export interface TavilyVerifier {
  * `isSpecificPartUrl`).
  */
 const hasTrustedTokenHit = (results: TavilySearchResult[], mpn: string): boolean =>
-  results.some(
-    (r) =>
-      matchLocations(r, mpn).length > 0 &&
-      isSpecificPartUrl(r.url) &&
-      (TRUSTED_FOR_EXISTENCE.has(classifyDomain(r.url)) || isOctopartUrl(r.url)),
-  );
+  results.some((r) => matchLocations(r, mpn).length > 0 && isTrustedPartPage(r.url));
 
 /** Confirm one (already-normalized) MPN exists on a trusted source. */
-const verifyOne = async (client: TavilyClient, mpn: string): Promise<boolean> => {
-  if (!isSearchableMpn(mpn)) return false; // garbage never reaches the network
+const verifyOne = async (
+  client: TavilyClient,
+  mpn: string,
+): Promise<TavilyVerifyResult> => {
+  if (!isSearchableMpn(mpn)) return { confirmed: false, results: [] }; // garbage never reaches the network
 
   // 1. Domain-scoped search — ask only the trusted electronics sources. Far more
   //    reliable than an open-web search for a bare MPN.
   const scoped = await client.search(`"${mpn}"`, {
     includeDomains: TRUSTED_SEARCH_DOMAINS,
   });
-  if (hasTrustedTokenHit(scoped, mpn)) return true;
+  if (hasTrustedTokenHit(scoped, mpn)) return { confirmed: true, results: scoped };
 
   // 2. Open-web fallback — catches trusted sources outside the curated list.
   const open = await client.search(`"${mpn}"`);
-  if (hasTrustedTokenHit(open, mpn)) return true;
+  if (hasTrustedTokenHit(open, mpn))
+    return { confirmed: true, results: [...scoped, ...open] };
 
   // 3. Base-part fallback — distributors list reel variants under the base part
   //    ("smbj5.0a/tr7" as "smbj5.0a"). Only runs when the exact searches fail.
   const base = basePart(mpn);
-  if (base) {
-    const baseHits = await client.search(`"${base}"`, {
-      includeDomains: TRUSTED_SEARCH_DOMAINS,
-    });
-    if (hasTrustedTokenHit(baseHits, base)) return true;
+  const baseHits = base
+    ? await client.search(`"${base}"`, { includeDomains: TRUSTED_SEARCH_DOMAINS })
+    : [];
+  if (base && hasTrustedTokenHit(baseHits, base)) {
+    return { confirmed: true, results: [...scoped, ...open, ...baseHits] };
   }
 
-  return false;
+  return { confirmed: false, results: [...scoped, ...open, ...baseHits] };
 };
 
 export const createTavilyVerifier = (deps: { client: TavilyClient }): TavilyVerifier => {
   const { client } = deps;
 
-  const verify = async (lowerMpns: string[]): Promise<Set<string>> => {
-    const confirmed = new Set<string>();
-    if (!client.isConfigured() || lowerMpns.length === 0) return confirmed;
+  const verify = async (
+    lowerMpns: string[],
+  ): Promise<Map<string, TavilyVerifyResult>> => {
+    const out = new Map<string, TavilyVerifyResult>();
+    if (!client.isConfigured() || lowerMpns.length === 0) return out;
 
     await mapWithConcurrency(lowerMpns, CONCURRENCY, async (key) => {
       try {
-        if (await verifyOne(client, key)) confirmed.add(key);
+        out.set(key, await verifyOne(client, key));
       } catch (err) {
         // A search failure means "not confirmed" for this MPN, not a hard error.
         logger.warn({ err, mpn: key }, 'tavily MPN check failed');
+        out.set(key, { confirmed: false, results: [] });
       }
     });
 
+    const confirmedCount = [...out.values()].filter((r) => r.confirmed).length;
     logger.info(
-      { requested: lowerMpns.length, confirmed: confirmed.size },
+      { requested: lowerMpns.length, confirmed: confirmedCount },
       'tavily MPN fallback complete',
     );
-    return confirmed;
+    return out;
   };
 
   return { isConfigured: client.isConfigured, verify };

@@ -8,11 +8,7 @@
  */
 
 export type DomainClass =
-  | 'manufacturer'
-  | 'distributor'
-  | 'reference'
-  | 'marketplace'
-  | 'unknown';
+  'manufacturer' | 'distributor' | 'reference' | 'marketplace' | 'unknown';
 
 /** The fields of a search result the existence check reads. A provider result
  *  carrying more (e.g. the page body) satisfies this structurally. */
@@ -366,3 +362,15 @@ export const isSpecificPartUrl = (url: string): boolean => {
   const path = pathnameOf(url);
   return path !== null && !AGGREGATE_PATH.test(path) && !AGGREGATE_PAGE.test(path);
 };
+
+const TRUSTED_FOR_EXISTENCE = new Set<DomainClass>(['manufacturer', 'distributor']);
+
+/**
+ * The one definition of "a page whose title or URL may vouch for a part number":
+ * a single-part page on a manufacturer or distributor domain, or on Octopart.
+ * The existence check (Tier 2) and candidate mining both use it, so a candidate
+ * is held to exactly the standard that would have confirmed it.
+ */
+export const isTrustedPartPage = (url: string): boolean =>
+  isSpecificPartUrl(url) &&
+  (TRUSTED_FOR_EXISTENCE.has(classifyDomain(url)) || isOctopartUrl(url));

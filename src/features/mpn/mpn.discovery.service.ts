@@ -1,6 +1,7 @@
 import { logger } from '../../config/logger.js';
 import type { TavilyClient, TavilySearchResult } from '../../shared/tavily.js';
 import { extractCandidates } from './mpn.discovery.extract.js';
+import type { ExtractedCandidate } from './mpn.discovery.extract.js';
 import { buildDiscoveryQuery } from './mpn.discovery.query.js';
 import { byScoreDesc, confidenceOf, scoreCandidate } from './mpn.discovery.rank.js';
 import type { RankedCandidate } from './mpn.discovery.rank.js';
@@ -11,11 +12,11 @@ import { TRUSTED_SEARCH_DOMAINS } from './mpn.tavily.helpers.js';
  * that carry a description but no MPN: search -> mine candidates -> rank by
  * corroboration.
  *
- * There is no verification stage — a candidate is never checked against the
- * catalog or re-confirmed by a second search — so every candidate is a lead
- * mined out of web text, never a proven match. `score`/`confidence` say how
- * corroborated a candidate is across the one result set gathered (see
- * mpn.discovery.rank.ts), not whether it has been shown to exist.
+ * Every candidate is a part number a trusted manufacturer/distributor product
+ * page printed in its title (see mpn.discovery.extract.ts), so it is a real
+ * spelling — but it is a lead, not a match for the description. `score`/
+ * `confidence` say how corroborated a candidate is across the one result set
+ * gathered (see mpn.discovery.rank.ts).
  *
  * Never throws: an unusable description, an unconfigured Tavily key, and a
  * failed search all yield an empty candidate list, so one bad item can't fail
@@ -38,6 +39,26 @@ export interface MpnDiscoveryService {
   /** Ranked candidate MPNs for a free-text description; `[]` when there are none. */
   discover(description: string): Promise<RankedCandidate[]>;
 }
+
+/**
+ * Pure extract -> filter -> score -> rank -> cap, factored out so a caller
+ * already holding search results (the MPN existence check, having just fetched
+ * them) can mine candidates without paying for a second search. `keep` runs
+ * before the cap, so a caller's filter can't be starved by candidates it would
+ * have rejected. No I/O.
+ */
+export const rankCandidates = (
+  results: TavilySearchResult[],
+  keep: (candidate: ExtractedCandidate) => boolean = () => true,
+): RankedCandidate[] =>
+  extractCandidates(results)
+    .filter(keep)
+    .map((candidate) => {
+      const score = scoreCandidate(candidate.evidence);
+      return { ...candidate, score, confidence: confidenceOf(score) };
+    })
+    .sort(byScoreDesc)
+    .slice(0, MAX_CANDIDATES);
 
 export const createMpnDiscoveryService = (deps: {
   client: TavilyClient;
@@ -70,13 +91,7 @@ export const createMpnDiscoveryService = (deps: {
     if (!query) return [];
 
     const results = await runSearch(query);
-    const ranked = extractCandidates(results)
-      .map((candidate) => {
-        const score = scoreCandidate(candidate.evidence);
-        return { ...candidate, score, confidence: confidenceOf(score) };
-      })
-      .sort(byScoreDesc)
-      .slice(0, MAX_CANDIDATES);
+    const ranked = rankCandidates(results);
 
     logger.info(
       { searchResults: results.length, returned: ranked.length },

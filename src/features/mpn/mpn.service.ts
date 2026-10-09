@@ -1,11 +1,13 @@
 import { logger } from '../../config/logger.js';
 import { mapWithConcurrency, normalizeMpn } from '../../shared/helpers/helpers.js';
 import type { MpnDiscoveryService } from './mpn.discovery.service.js';
+import { rankCandidates } from './mpn.discovery.service.js';
+import { isRelatedMpn } from './mpn.discovery.related.js';
 import type { RankedCandidate } from './mpn.discovery.rank.js';
 import { toLookupResponse } from './mpn.dto.js';
 import type { ComponentRow, MpnRepository } from './mpn.repository.js';
 import type { MpnLookupItem } from './mpn.schema.js';
-import type { TavilyVerifier } from './mpn.tavily.js';
+import type { TavilyVerifier, TavilyVerifyResult } from './mpn.tavily.js';
 import type { MpnLookupResponse } from './mpn.types.js';
 
 /**
@@ -15,7 +17,13 @@ import type { MpnLookupResponse } from './mpn.types.js';
  *   MPN given     1. the components catalog (authoritative; the only source of
  *                    make/description),
  *                 2. for catalog misses, a Tavily search confirming EXISTENCE
- *                    ONLY on a trusted distributor/manufacturer/Octopart domain.
+ *                    ONLY on a trusted distributor/manufacturer/Octopart domain,
+ *                 3. for whatever is STILL unconfirmed, `candidates` lists part
+ *                    numbers printed in the titles of trusted product pages
+ *                    Tier 2 already fetched (no second search), kept only when
+ *                    they are a plausible correction of the queried MPN (see
+ *                    mpn.discovery.related.ts). The queried MPN itself is
+ *                    excluded. `match`/`source` are unaffected.
  *
  *   MPN missing   the description is mined for candidate MPNs (discovery). Those
  *                 are leads, never confirmed matches — see mpn.discovery.rank.ts.
@@ -87,10 +95,41 @@ export const createMpnService = (deps: {
     // discovery: the two paths touch different items and share no state.
     const found = new Set(rows.map((r) => r.key));
     const misses = lowered.filter((key) => !found.has(key));
-    const [webConfirmed, candidatesByIndex] = await Promise.all([
-      misses.length > 0 ? web.verify(misses) : Promise.resolve(new Set<string>()),
+    const [verifyResults, candidatesByIndex] = await Promise.all([
+      misses.length > 0
+        ? web.verify(misses)
+        : Promise.resolve(new Map<string, TavilyVerifyResult>()),
       runDiscovery(items),
     ]);
+    const webConfirmed = new Set(
+      [...verifyResults].filter(([, r]) => r.confirmed).map(([key]) => key),
+    );
+
+    // Tier 3 — for whatever neither tier confirmed, suggest related part numbers
+    // from the pages Tier 2 already fetched (no second search). The queried MPN
+    // itself is excluded by exact spelling only: comparing on letters/digits
+    // would also drop "MPU-6050", the best correction of "MPU6050".
+    let finalMisses = 0;
+    let withSuggestions = 0;
+    items.forEach((item, index) => {
+      if (!item.mpn) return;
+      const key = normalizeMpn(item.mpn);
+      if (webConfirmed.has(key)) return;
+      const verifyResult = verifyResults.get(key);
+      if (!verifyResult) return;
+      finalMisses++;
+      const candidates = rankCandidates(
+        verifyResult.results,
+        (c) => c.mpn !== key && isRelatedMpn(c.mpn, key),
+      );
+      if (candidates.length > 0) {
+        withSuggestions++;
+        candidatesByIndex.set(index, candidates);
+      }
+    });
+    if (finalMisses > 0) {
+      logger.info({ finalMisses, withSuggestions }, 'mpn miss suggestions complete');
+    }
 
     return toLookupResponse(items, rows, webConfirmed, candidatesByIndex);
   };

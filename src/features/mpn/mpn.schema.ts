@@ -42,11 +42,14 @@ export type MpnLookupInput = z.infer<typeof mpnLookupSchema>;
  * item. `description` is the CATALOG description (only ever set on a catalog
  * hit) — not an echo of the request's description.
  *
- * `candidates` is the mined part numbers for a description-only item, best
- * first, and empty for every item that carried an MPN. They are UNVERIFIED
- * leads: ranking still uses the corroboration score (see mpn.discovery.rank.ts)
- * but only the ordering survives into the response — no score, confidence, or
- * evidence is returned.
+ * `candidates` is part numbers, best first, each in a spelling a trusted
+ * manufacturer/distributor product page printed in its title: for a
+ * description-only item, found by searching the description; for an mpn item
+ * that neither tier could confirm, found in the pages the existence check
+ * (Tier 2) already fetched, and only when it is a plausible correction of the
+ * queried mpn. Empty for a catalog or web match, and empty when nothing
+ * qualifies. They are leads, not matches: ranking uses the corroboration score
+ * (see mpn.discovery.rank.ts) but only the ordering survives into the response.
  */
 export const mpnLookupResultSchema = z
   .object({
