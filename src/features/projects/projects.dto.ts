@@ -3,7 +3,7 @@ import { DEFAULT_BOM_TYPE } from '../../shared/constants/constants.js';
 import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js';
 import type {
   BoxBuildSummary,
-  ComponentSourcingSummary,
+  SourcingSummary,
   PcbAssemblySummary,
   PcbFabricationSummary,
   ProjectSummary,
@@ -31,9 +31,7 @@ const originCreatedByOf = (row: ProjectSummaryRow) =>
     ? { id: row.originCreatedByMembershipId, name: row.originCreatedByName }
     : null;
 
-export const toComponentSourcingSummary = (
-  row: ProjectSummaryRow,
-): ComponentSourcingSummary => ({
+export const toSourcingSummary = (row: ProjectSummaryRow): SourcingSummary => ({
   id: row.id,
   orgId: row.orgId,
   type: 'component_sourcing',
@@ -129,7 +127,7 @@ export const toProjectSummary = (
 ): ProjectSummary => {
   switch (row.type) {
     case 'component_sourcing':
-      return toComponentSourcingSummary(row);
+      return toSourcingSummary(row);
     case 'pcb_assembly':
       return toPcbAssemblySummary(row);
     case 'pcb_fabrication':

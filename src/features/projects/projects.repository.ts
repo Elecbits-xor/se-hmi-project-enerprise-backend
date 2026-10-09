@@ -55,7 +55,7 @@ const originOwner = alias(organizations, 'origin_owner');
  * made the copy — usually nobody, since the copy is made automatically when the customer creates
  * the project.
  *
- * The origin is the same KIND as the copy (a copy of a cs project is a cs project), so each
+ * The origin is the same KIND as the copy (a copy of a sourcing project is a sourcing project), so each
  * per-type list joins its own table's alias; the cross-type list joins all four and coalesces.
  * Read through the same caller-scoped link as `originOrg`, so it is null on exactly the same
  * terms — and, like it, it belongs on the LIST only (see `originLinkJoin`).
@@ -151,7 +151,7 @@ export const createProjectsRepository = (db: DbClient) => ({
    * (tenant isolation), and returns the total so the caller can build the page
    * envelope without a second round of its own.
    */
-  listComponentSourcing: async (
+  listSourcing: async (
     orgId: string,
     opts: {
       search?: string;
@@ -222,7 +222,7 @@ export const createProjectsRepository = (db: DbClient) => ({
 
   /**
    * A page of PCB-assembly projects for an org, newest first. Same contract as
-   * listComponentSourcing — the two are deliberately parallel, since each project
+   * listSourcing — the two are deliberately parallel, since each project
    * kind pages its own detail table (see projects.source.ts).
    */
   listPcbAssembly: async (
