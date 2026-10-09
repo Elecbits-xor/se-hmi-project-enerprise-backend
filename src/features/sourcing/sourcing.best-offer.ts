@@ -41,7 +41,7 @@ const lineTotal = (offer: RankableOffer): number =>
 const leadRank = (offer: RankableOffer): number =>
   offer.leadTimeDays ?? Number.POSITIVE_INFINITY;
 
-// Mirrors `stockRank` in component-sourcing.variation.ts: known stock outranks unknown, so we
+// Mirrors `stockRank` in sourcing.variation.ts: known stock outranks unknown, so we
 // prefer what can be confirmed. Two comparison rules that disagreed about what "better" means
 // would pick a packaging variation by one standard and a supplier by another.
 const stockRank = (offer: RankableOffer): number => offer.stock ?? -1;

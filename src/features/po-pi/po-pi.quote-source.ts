@@ -4,7 +4,7 @@ import type { ProjectType } from '../../shared/constants/constants.js';
 import { createAssemblyQuotesRepository } from '../assembly/assembly.quotes.repository.js';
 import { createBoxBuildQuotesRepository } from '../boxbuild/boxbuild.quotes.repository.js';
 import { createBoxBuildReviewsRepository } from '../boxbuild/boxbuild.reviews.repository.js';
-import { createQuoteRepository as createCsQuoteRepository } from '../sourcing/sourcing.quote.repository.js';
+import { createQuoteRepository as createSourcingQuoteRepository } from '../sourcing/sourcing.quote.repository.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
 import type { AcceptedQuoteView } from './po-pi.schema.js';
 
@@ -74,7 +74,7 @@ const RESOLVER_FACTORIES: {
   [T in ProjectType]: ((db: DbClient) => AcceptedQuoteResolver) | null;
 } = {
   component_sourcing: (db) => {
-    const repo = createCsQuoteRepository(db);
+    const repo = createSourcingQuoteRepository(db);
     return {
       forVendor: async (orgId, projectId, vendorOrgId) => {
         // ONE read: the lines this vendor won. The currency, the total and the breakdown are all
@@ -116,7 +116,7 @@ const RESOLVER_FACTORIES: {
          * checkout rounds in, because the two have to agree to the paisa.
          *
          * Checkout converts and rounds each line's amount to minor units FIRST, then taxes that
-         * rounded figure (`component-sourcing.checkout.ts`). Summing the unrounded amounts and
+         * rounded figure (`sourcing.checkout.ts`). Summing the unrounded amounts and
          * taxing the sum gives a different answer — it was three cents adrift on a 66-line
          * project — and the customer signs this document before they see that invoice.
          *

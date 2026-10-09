@@ -79,7 +79,7 @@ export const projects = pgTable(
  * uuid, so one project has one identity whichever kind it is. Flat, queryable
  * fields are columns; the conditional/polymorphic groups (certification,
  * production, alternate) are stored as jsonb and validated by Zod at the boundary
- * (see component-sourcing.schema.ts). The BOM link lives on `bom_files.project_id`
+ * (see sourcing.schema.ts). The BOM link lives on `bom_files.project_id`
  * (a project can have one or more BOM files).
  */
 export const sourcingProjects = pgTable(
@@ -154,7 +154,7 @@ export const assemblyProjects = pgTable(
 
     name: text('name').notNull(),
     description: text('description'),
-    // Board quantity is NOT a column here (unlike cs_projects): the form groups it
+    // Board quantity is NOT a column here (unlike sourcing_projects): the form groups it
     // under Assembly Configuration, so it lives in that jsonb group. If assembly
     // BOM quoting ever lands, CLAIM_SQL has to read it as
     // (assembly_configuration->>'boardsCount')::int rather than a plain column.
@@ -215,7 +215,7 @@ export const assemblyProjects = pgTable(
 export const fabProjects = pgTable(
   'fab_projects',
   {
-    // PK = FK. See the note on cs_projects: one id per project, whatever kind it is.
+    // PK = FK. See the note on sourcing_projects: one id per project, whatever kind it is.
     id: uuid('id').primaryKey(),
     orgId: uuid('org_id').notNull(),
     createdByMembershipId: uuid('created_by_membership_id').references(
@@ -230,7 +230,7 @@ export const fabProjects = pgTable(
     // dashboard filters on — so a column. TEXT + Zod rather than a pg enum, so adding a
     // seventh substrate is a data change, not a migration.
     baseMaterial: text('base_material').notNull(),
-    // How many boards. A column for the same reasons as cs_projects.boards_count: it is
+    // How many boards. A column for the same reasons as sourcing_projects.boards_count: it is
     // universal across materials, it is a list field, and quoting multiplies by it.
     pcbQuantity: integer('pcb_quantity').notNull(),
     // prototype | pilot | production. Same column shape as assembly_projects — but the
@@ -448,7 +448,7 @@ export const projectLinks = pgTable(
     /*
      * Both sides composite, against `projects (id, org_id)`.
      *
-     * The same trick cs_projects and bom_quote_org_selections use: a link cannot name an org that
+     * The same trick sourcing_projects and bom_quote_org_selections use: a link cannot name an org that
      * does not own the project beside it. Without these, `origin_org_id` would be a claim rather
      * than a fact — and it is the field that decides whose customer data this is.
      *

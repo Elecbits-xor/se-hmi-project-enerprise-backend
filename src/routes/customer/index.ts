@@ -97,6 +97,16 @@ const orgScoped = Router({ mergeParams: true });
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
 orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
 orgScoped.use('/projects', projectsRoutes);
+/*
+ * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
+ * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
+ * its own release instead of ours.
+ *
+ * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
+ * which live on the routes and therefore apply to both paths. Remove the old mount once the
+ * frontend confirms it has switched (note 77).
+ */
+orgScoped.use('/sourcing', sourcingRoutes);
 orgScoped.use('/component-sourcing', sourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);

@@ -46,7 +46,7 @@ export interface CheckoutOfferRow {
   itemName: string | null;
 }
 
-export const createCsCheckoutRepository = (db: DbClient) => ({
+export const createSourcingCheckoutRepository = (db: DbClient) => ({
   /** The chosen offers by id, scoped to the org, with component identity joined in. */
   findOffers: async (
     orgId: string,
@@ -107,4 +107,6 @@ export const createCsCheckoutRepository = (db: DbClient) => ({
   },
 });
 
-export type CsCheckoutRepository = ReturnType<typeof createCsCheckoutRepository>;
+export type SourcingCheckoutRepository = ReturnType<
+  typeof createSourcingCheckoutRepository
+>;

@@ -4,19 +4,19 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createMirrorRepository } from './sourcing.mirror.repository.js';
-import { createCsVendorQuotesRepository } from './sourcing.vendor-quotes.repository.js';
-import { createCsVendorQuotesService } from './sourcing.vendor-quotes.service.js';
+import { createSourcingVendorQuotesRepository } from './sourcing.vendor-quotes.repository.js';
+import { createSourcingVendorQuotesService } from './sourcing.vendor-quotes.service.js';
 import type {
-  AddCsQuotesInput,
-  SetCsForwardedOffersInput,
-  UpdateCsQuoteInput,
+  AddSourcingQuotesInput,
+  SetSourcingForwardedOffersInput,
+  UpdateSourcingQuoteInput,
 } from './sourcing.vendor-quotes.schema.js';
 
 /** Composition root: the quoting service with a request-scoped repository + logger, and the RFQ
  *  service that gates vendor access and carries the submitted/pending status. */
 const service = (req: Request) =>
-  createCsVendorQuotesService({
-    repo: createCsVendorQuotesRepository(req.db),
+  createSourcingVendorQuotesService({
+    repo: createSourcingVendorQuotesRepository(req.db),
     mirror: createMirrorRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     log: req.log,
@@ -27,7 +27,7 @@ const service = (req: Request) =>
  * /vendor/orgs/:orgId/component-sourcing. The vendor org is the caller's own (`loadMembership`
  * resolved it); the customer org is derived from the project by the RFQ gate.
  */
-export const csVendorQuotesController = {
+export const sourcingVendorQuotesController = {
   /** The vendor's quoting grid for a project — its own offers only. Any vendor member may read. */
   listQuotesAsVendor: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No vendor membership');
@@ -50,7 +50,7 @@ export const csVendorQuotesController = {
     const { projectId } = req.params;
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    const data: AddCsQuotesInput = req.body;
+    const data: AddSourcingQuotesInput = req.body;
     const result = await service(req).addQuotesAsVendor(
       {
         vendorOrgId: req.membership.orgId,
@@ -71,7 +71,7 @@ export const csVendorQuotesController = {
     const { projectId } = req.params;
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    const data: SetCsForwardedOffersInput = req.body;
+    const data: SetSourcingForwardedOffersInput = req.body;
     res.json(
       await service(req).setForwardedOffersAsVendor(
         {
@@ -92,7 +92,7 @@ export const csVendorQuotesController = {
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
     if (!isUuid(offerId)) throw createError(400, 'Invalid offer id');
 
-    const data: UpdateCsQuoteInput = req.body;
+    const data: UpdateSourcingQuoteInput = req.body;
     res.json(
       await service(req).updateQuoteAsVendor(
         {

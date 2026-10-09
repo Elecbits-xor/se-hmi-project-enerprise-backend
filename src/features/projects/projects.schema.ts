@@ -1,4 +1,5 @@
 import {
+  BOM_TYPES,
   BOX_BUILD_DASHBOARD_PHASES,
   PROJECT_TYPES,
 } from '../../shared/constants/constants.js';
@@ -10,7 +11,7 @@ import { fabProjectSchema } from '../fab/fab.schema.js';
 
 /**
  * Cross-type projects listing. A project's TYPE is implied by its source table
- * (cs_projects today), so this feature returns a summary tagged with that type. The
+ * (sourcing_projects today), so this feature returns a summary tagged with that type. The
  * summary is a DISCRIMINATED UNION on `type`: each kind can surface its own fields
  * while sharing a common base, and the client switches on one field. The full,
  * type-specific detail still comes from the type's own get endpoint. Add a project
@@ -111,6 +112,14 @@ export const componentSourcingSummarySchema = z
   .object({
     ...projectSummaryBase,
     type: z.literal('component_sourcing'),
+    /**
+     * Which kind of BOM this project holds: `electrical`, `mechanical` or `other`. On this
+     * variant only — no other project kind has one — so a client narrowing on `type` gets it
+     * without a second call.
+     *
+     * Every project that predates the field reads `electrical`, which is what they all were.
+     */
+    bomType: z.enum(BOM_TYPES),
   })
   .openapi('ComponentSourcingProjectSummary');
 

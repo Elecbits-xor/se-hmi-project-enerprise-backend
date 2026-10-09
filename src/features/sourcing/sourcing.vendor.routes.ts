@@ -3,11 +3,11 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
-import { csVendorQuotesController } from './sourcing.vendor-quotes.controller.js';
+import { sourcingVendorQuotesController } from './sourcing.vendor-quotes.controller.js';
 import {
-  addCsQuotesSchema,
-  setCsForwardedOffersSchema,
-  updateCsQuoteSchema,
+  addSourcingQuotesSchema,
+  setSourcingForwardedOffersSchema,
+  updateSourcingQuoteSchema,
 } from './sourcing.vendor-quotes.schema.js';
 
 /**
@@ -31,14 +31,14 @@ vendorSourcingRoutes.use(authenticate, loadMembership);
 vendorSourcingRoutes.get(
   '/projects/:projectId/quotes',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.VIEW),
-  csVendorQuotesController.listQuotesAsVendor,
+  sourcingVendorQuotesController.listQuotesAsVendor,
 );
 
 vendorSourcingRoutes.post(
   '/projects/:projectId/quotes',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.CREATE),
-  validateBody(addCsQuotesSchema),
-  csVendorQuotesController.addQuotesAsVendor,
+  validateBody(addSourcingQuotesSchema),
+  sourcingVendorQuotesController.addQuotesAsVendor,
 );
 
 // What the customer sees is an org decision, not an individual quoter's — gate to owner.
@@ -46,14 +46,14 @@ vendorSourcingRoutes.post(
 vendorSourcingRoutes.put(
   '/projects/:projectId/quotes/selection',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.FORWARD, { legacyOwnerOnly: true }),
-  validateBody(setCsForwardedOffersSchema),
-  csVendorQuotesController.setForwardedOffersAsVendor,
+  validateBody(setSourcingForwardedOffersSchema),
+  sourcingVendorQuotesController.setForwardedOffersAsVendor,
 );
 
 // Modify one offer — no requireOwner; the service allows the author, or an org owner.
 vendorSourcingRoutes.put(
   '/projects/:projectId/quotes/:offerId',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.UPDATE),
-  validateBody(updateCsQuoteSchema),
-  csVendorQuotesController.updateQuoteAsVendor,
+  validateBody(updateSourcingQuoteSchema),
+  sourcingVendorQuotesController.updateQuoteAsVendor,
 );

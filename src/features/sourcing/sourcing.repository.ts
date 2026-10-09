@@ -60,7 +60,7 @@ export const createSourcingRepository = (db: DbClient) => ({
   /**
    * Insert a project and attach one or more existing BOMs in one transaction. A
    * project is two rows: the `projects` supertype that owns the identity, and the
-   * `cs_projects` detail that reuses that id — so the supertype goes in first and
+   * `sourcing_projects` detail that reuses that id — so the supertype goes in first and
    * its id is copied down. Everything else hangs off that id: the link to a BOM
    * lives on `bom_files.project_id`, so the BOMs are claimed next. The update's
    * WHERE enforces — atomically, so there's no TOCTOU race — that each BOM exists,

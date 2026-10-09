@@ -3,8 +3,8 @@ import type { ServiceType } from '../../shared/constants/constants.js';
 import { createAssemblyCheckoutContributor } from '../assembly/assembly.checkout.js';
 import { createBoxBuildCheckoutContributor } from '../boxbuild/boxbuild.checkout.js';
 import {
-  createCsCheckoutContributor,
-  // createCsFulfilmentHandler, // PHASE 2 (fulfilment)
+  createSourcingCheckoutContributor,
+  // createSourcingFulfilmentHandler, // PHASE 2 (fulfilment)
 } from '../sourcing/sourcing.checkout.js';
 import { createFabCheckoutContributor } from '../fab/fab.checkout.js';
 import type { CheckoutContributor } from './checkout.types.js';
@@ -18,7 +18,7 @@ import type { CheckoutContributor } from './checkout.types.js';
  */
 const CHECKOUT_CONTRIBUTORS: Record<ServiceType, (db: DbClient) => CheckoutContributor> =
   {
-    component_sourcing: createCsCheckoutContributor,
+    component_sourcing: createSourcingCheckoutContributor,
     pcb_assembly: createAssemblyCheckoutContributor,
     pcb_fabrication: createFabCheckoutContributor,
     boxbuild: createBoxBuildCheckoutContributor,
@@ -26,7 +26,7 @@ const CHECKOUT_CONTRIBUTORS: Record<ServiceType, (db: DbClient) => CheckoutContr
 
 // --- PAYMENTS PHASE 2 (fulfilment) — re-enable later ---
 // const FULFILMENT_HANDLERS: Record<ServiceType, (db: DbClient) => FulfilmentHandler> = {
-//   component_sourcing: createCsFulfilmentHandler,
+//   component_sourcing: createSourcingFulfilmentHandler,
 // };
 // --- end PHASE 2 ---
 

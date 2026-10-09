@@ -7,8 +7,8 @@ import { percentToBps, priceOffer, type OfferUplifts } from './sourcing.pricing.
 /**
  * What uplifts an offer is priced with, and what they make its price.
  *
- * Shared by BOTH write paths — the enrichment freeze (`component-sourcing.quote.repository.ts`)
- * and the vendor's own quote (`component-sourcing.vendor-quotes.repository.ts`) — and called
+ * Shared by BOTH write paths — the enrichment freeze (`sourcing.quote.repository.ts`)
+ * and the vendor's own quote (`sourcing.vendor-quotes.repository.ts`) — and called
  * from inside each one's transaction, with the same `tx`.
  *
  * That placement is deliberate. Both paths resolve the offer's `component_id` inside their
@@ -17,7 +17,7 @@ import { percentToBps, priceOffer, type OfferUplifts } from './sourcing.pricing.
  * in between would produce an offer carrying one part's id and another part's duty. Pricing
  * where the id is decided makes that impossible rather than unlikely.
  *
- * The rule itself stays pure — `priceOffer` in `component-sourcing.pricing.ts` — so what lives
+ * The rule itself stays pure — `priceOffer` in `sourcing.pricing.ts` — so what lives
  * here is the lookup and the defaults, not the arithmetic.
  *
  * WHOSE FIGURES WIN. A vendor entering their own price states their own uplifts, exactly as they

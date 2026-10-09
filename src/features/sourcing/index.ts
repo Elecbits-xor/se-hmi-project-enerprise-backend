@@ -1,6 +1,6 @@
 /**
- * Public surface of the component-sourcing module. Other code imports from here,
- * not from individual files inside the module.
+ * Public surface of the sourcing module. Other code imports from here, not from
+ * individual files inside the module.
  */
 export { sourcingRoutes } from './sourcing.routes.js';
 export { platformSourcingRoutes } from './sourcing.platform.routes.js';

@@ -91,6 +91,16 @@ orgScoped.use('/boxbuild', vendorBoxbuildRoutes);
 // Component-sourcing quoting, the same shape as fab and assembly: the vendor prices a
 // customer's BOM it was given the id for. Per LINE rather than per project, so the writes are
 // bulk — see the router header.
+/*
+ * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
+ * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
+ * its own release instead of ours.
+ *
+ * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
+ * which live on the routes and therefore apply to both paths. Remove the old mount once the
+ * frontend confirms it has switched (note 77).
+ */
+orgScoped.use('/sourcing', vendorSourcingRoutes);
 orgScoped.use('/component-sourcing', vendorSourcingRoutes);
 // The vendor's RFQ inbox — projects customers have shared with this vendor org. Portal-specific
 // (scoped by the vendor's own rfq_recipients rows), so no customer-face leak.

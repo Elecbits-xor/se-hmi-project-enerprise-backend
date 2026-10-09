@@ -10,7 +10,7 @@ import type {
 import { MAX_CHECKOUT_LINES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { createCheckoutMoney } from '../payments/checkout.money.js';
-import { createCsCheckoutRepository } from './sourcing.checkout.repository.js';
+import { createSourcingCheckoutRepository } from './sourcing.checkout.repository.js';
 
 /**
  * Component-sourcing checkout: turn the selected offers into frozen order_items, and
@@ -22,14 +22,14 @@ import { createCsCheckoutRepository } from './sourcing.checkout.repository.js';
  * Both of those used to be missing, and they were missing together: the line was the
  * DISTRIBUTOR's price with `taxRateBps: 0` beside it, so the customer was billed our cost with
  * no markup and no tax. Margin now lives on the offer (`quoted_unit_price`, see
- * component-sourcing.uplifts.ts) and the tax rate travels with it, which is why neither is
+ * sourcing.uplifts.ts) and the tax rate travels with it, which is why neither is
  * computed here — what was QUOTED is what is BILLED, even if the tariff or the platform margin
  * has moved since.
  */
 
 /** This service's slice of the checkout payload (validated here, not by the core). The
  *  chosen offer ids are enough — an offer already carries its quote line. */
-const csCheckoutPayloadSchema = z.object({
+const sourcingCheckoutPayloadSchema = z.object({
   offerIds: z
     .array(z.string().uuid())
     .min(1)
@@ -40,12 +40,12 @@ const csCheckoutPayloadSchema = z.object({
     }),
 });
 
-export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor => {
-  const repo = createCsCheckoutRepository(db);
+export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContributor => {
+  const repo = createSourcingCheckoutRepository(db);
   const money = createCheckoutMoney(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
-    const { offerIds } = csCheckoutPayloadSchema.parse(ctx.payload);
+    const { offerIds } = sourcingCheckoutPayloadSchema.parse(ctx.payload);
 
     const offers = await repo.findOffers(ctx.orgId, ctx.vendorOrgId, offerIds);
     const byId = new Map(offers.map((o) => [o.offerId, o]));
@@ -214,7 +214,7 @@ export const createCsCheckoutContributor = (db: DbClient): CheckoutContributor =
 };
 
 /* --- PAYMENTS PHASE 2 (fulfilment) — re-enable later ---
-export const createCsFulfilmentHandler = (_db: DbClient): FulfilmentHandler => ({
+export const createSourcingFulfilmentHandler = (_db: DbClient): FulfilmentHandler => ({
   // Minimal for now: component-sourcing has no post-payment "ordered" state yet, so this
   // records the intent. Real fulfilment (place the distributor order / mark the line)
   // is added later without touching the payment core.

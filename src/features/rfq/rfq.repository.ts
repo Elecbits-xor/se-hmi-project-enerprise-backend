@@ -21,6 +21,7 @@ import type { RfqRecipientRow } from '../../db/schema/rfq.js';
 import {
   DISTRIBUTOR_ORG_SLUGS,
   ELECBITS_ORG_SLUG,
+  type BomType,
   type PortalType,
   type ProjectType,
   type RfqRecipientStatus,
@@ -248,6 +249,9 @@ export interface RfqInboxRow {
   sharedAt: Date;
   projectId: string;
   projectType: ProjectType;
+  /** The BOM kind, for a sourcing project only — null for every other kind, because
+   *  `sourcing_projects` is left-joined and only it has the column. */
+  bomType: BomType | null;
   name: string;
   description: string | null;
   projectCreatedAt: Date;
@@ -534,6 +538,8 @@ export const createRfqRepository = (db: DbClient) => ({
           sharedAt: rfqRecipients.createdAt,
           projectId: projects.id,
           projectType: projects.type,
+          // The table is already left-joined below for the name coalesce.
+          bomType: sourcingProjects.bomType,
           name,
           description,
           projectCreatedAt: projects.createdAt,

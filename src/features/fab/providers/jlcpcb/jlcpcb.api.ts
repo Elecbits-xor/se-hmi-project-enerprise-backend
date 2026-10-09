@@ -6,7 +6,7 @@ import type { JlcpcbCredentials } from './jlcpcb.signature.js';
 /**
  * JLCPCB Open API client — one call, `calculate`, which prices a board.
  *
- * Modelled on the distributor providers in features/component-sourcing/providers: it
+ * Modelled on the distributor providers in features/sourcing/providers: it
  * never throws for a provider-side problem. Every failure comes back as a `reason` code so
  * the caller can record the attempt (see fab_quote_attempts) rather than losing it, and
  * so a provider outage can't fail a project create.

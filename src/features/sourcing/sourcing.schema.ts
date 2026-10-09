@@ -16,7 +16,7 @@ import { z } from '../../shared/zod.js';
 /**
  * The conditional groups of a project. Extracted so the request schema (validating
  * input) and the response schema (documenting the stored jsonb) share one shape and
- * can't drift. Each is stored as a jsonb column in cs_projects.
+ * can't drift. Each is stored as a jsonb column in sourcing_projects.
  */
 const certificationSchema = z.discriminatedUnion('required', [
   z.object({ required: z.literal(false) }),
@@ -50,7 +50,7 @@ const paymentTermsSchema = z.literal(PAYMENT_TERMS);
 
 /**
  * Create a component-sourcing project. Several fields are conditional — modelled
- * with discriminated unions and stored as jsonb in cs_projects. The BOM must
+ * with discriminated unions and stored as jsonb in sourcing_projects. The BOM must
  * already be uploaded; `bomFileIds` links them to this project.
  */
 export const createProjectSchema = z
