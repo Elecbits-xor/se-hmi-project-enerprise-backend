@@ -66,7 +66,7 @@ const CLAIM_SQL = `
     -- Per-board quantity is multiplied by the project's board count to get the real
     -- order qty (done in the service). Scalar subquery, not a JOIN, so lines with no
     -- project still return (boardsCount NULL, treated as 1).
-    (SELECT boards_count FROM cs_projects p WHERE p.id = bom_line_items.project_id) AS "boardsCount",
+    (SELECT boards_count FROM sourcing_projects p WHERE p.id = bom_line_items.project_id) AS "boardsCount",
     attempts
 `;
 

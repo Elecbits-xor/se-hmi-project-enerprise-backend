@@ -80,7 +80,7 @@ const PROJECT_FIELDS = `
   coalesce(cp.name, ap.name, fp.name, bp.project_name, 'Project') AS "name",
   ${BUILD_QUANTITY}                                             AS "buildQuantity"`;
 const PROJECT_JOINS = `
-  LEFT JOIN cs_projects       cp ON cp.id = p.id
+  LEFT JOIN sourcing_projects cp ON cp.id = p.id
   LEFT JOIN assembly_projects ap ON ap.id = p.id
   LEFT JOIN fab_projects      fp ON fp.id = p.id
   LEFT JOIN boxbuild_projects bp ON bp.id = p.id`;
@@ -146,7 +146,7 @@ export const createStockDemandRepository = (db: DbClient) => ({
   /**
    * COMPONENT SOURCING: every BOM line of the given projects, each with the VENDOR's best-matching
    * item of the same kind. Only sourcing projects have their lines as table rows (other types
-   * are read by their own methods below), so the JOIN on `cs_projects` is the type filter.
+   * are read by their own methods below), so the JOIN on `sourcing_projects` is the type filter.
    *
    * The per-board quantity times the board count is the order quantity the quote grid prices,
    * so the shortage and the quote agree.
@@ -171,7 +171,7 @@ export const createStockDemandRepository = (db: DbClient) => ({
                 coalesce(c.description, b.description_hint)    AS description,
                 coalesce(cp.boards_count, 1)                   AS build_qty
            FROM bom_line_items b
-           JOIN cs_projects cp ON cp.id = b.project_id
+           JOIN sourcing_projects cp ON cp.id = b.project_id
            LEFT JOIN components c ON c.id = b.component_id
           WHERE b.project_id = ANY($1::uuid[])
             AND ${sharedWithVendor('b.project_id', '$2')}
