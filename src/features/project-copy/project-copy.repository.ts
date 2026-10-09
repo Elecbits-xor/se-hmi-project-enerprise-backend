@@ -99,7 +99,7 @@ export type CopiedFile = Copied<OriginFile>;
 
 /** Everything the copy needs from the origin. Declared rather than inferred: the write takes it
  *  as a parameter, and inferring it from the read would make the two mutually recursive. */
-export interface ComponentSourcingOrigin {
+export interface SourcingOrigin {
   project: typeof sourcingProjects.$inferSelect | undefined;
   files: OriginFile[];
   lines: (typeof bomLineItems.$inferSelect)[];
@@ -448,10 +448,10 @@ export const createProjectCopyRepository = (db: DbClient) => ({
   },
 
   /** Everything the copy needs from the origin, read before any of it is duplicated. */
-  loadComponentSourcingOrigin: async (
+  loadSourcingOrigin: async (
     projectId: string,
     orgId: string,
-  ): Promise<ComponentSourcingOrigin> => {
+  ): Promise<SourcingOrigin> => {
     const [project] = await db.orm
       .select()
       .from(sourcingProjects)
@@ -478,9 +478,9 @@ export const createProjectCopyRepository = (db: DbClient) => ({
    * Not copied at all: offers, selections, quotes, RFQ recipients, the customer's identity. The
    * copy starts as an unquoted project, which is what it is.
    */
-  writeComponentSourcingCopy: async (
+  writeSourcingCopy: async (
     input: CopyTarget & {
-      origin: ComponentSourcingOrigin & { project: typeof sourcingProjects.$inferSelect };
+      origin: SourcingOrigin & { project: typeof sourcingProjects.$inferSelect };
       copiedFiles: CopiedFile[];
     },
   ): Promise<CopyResult> =>

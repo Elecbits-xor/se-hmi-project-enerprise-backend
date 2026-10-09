@@ -6,7 +6,7 @@ import {
 import { z } from '../../shared/zod.js';
 import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
 import { boxbuildProjectSchema } from '../boxbuild/boxbuild.schema.js';
-import { projectSchema as componentSourcingProjectSchema } from '../sourcing/sourcing.schema.js';
+import { projectSchema as sourcingProjectSchema } from '../sourcing/sourcing.schema.js';
 import { fabProjectSchema } from '../fab/fab.schema.js';
 
 /**
@@ -105,10 +105,10 @@ const projectSummaryBase = {
 };
 
 /**
- * The `component_sourcing` summary variant — the base today. Add cs-specific list
+ * The `component_sourcing` summary variant — the base today. Add sourcing-specific list
  * fields here as they're needed; other types get their own variant like this.
  */
-export const componentSourcingSummarySchema = z
+export const sourcingSummarySchema = z
   .object({
     ...projectSummaryBase,
     type: z.literal('component_sourcing'),
@@ -171,7 +171,7 @@ export const boxBuildSummarySchema = z
  */
 export const projectSummarySchema = z
   .discriminatedUnion('type', [
-    componentSourcingSummarySchema,
+    sourcingSummarySchema,
     pcbAssemblySummarySchema,
     pcbFabricationSummarySchema,
     boxBuildSummarySchema,
@@ -201,7 +201,7 @@ export const projectDetailSchema = z
   .discriminatedUnion('type', [
     z.object({
       type: z.literal('component_sourcing'),
-      project: componentSourcingProjectSchema,
+      project: sourcingProjectSchema,
     }),
     z.object({
       type: z.literal('pcb_assembly'),

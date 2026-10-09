@@ -131,7 +131,7 @@ export const createProjectCopyService = (deps: {
     // own files. Box build is a one-to-many split across vendors and waits for V2 (note 38 §3.3).
     switch (type) {
       case 'component_sourcing':
-        return copyComponentSourcing(target);
+        return copySourcing(target);
       case 'pcb_fabrication':
         return copyFabrication(target);
       case 'pcb_assembly':
@@ -186,8 +186,8 @@ export const createProjectCopyService = (deps: {
   const notFound = () =>
     createError(404, 'Project not found', { code: 'PROJECT_NOT_FOUND' });
 
-  const copyComponentSourcing = async (target: CopyTarget): Promise<CopyResult> => {
-    const origin = await repo.loadComponentSourcingOrigin(
+  const copySourcing = async (target: CopyTarget): Promise<CopyResult> => {
+    const origin = await repo.loadSourcingOrigin(
       target.originProjectId,
       target.originOrgId,
     );
@@ -199,7 +199,7 @@ export const createProjectCopyService = (deps: {
       target.copyOrgId,
     );
 
-    return repo.writeComponentSourcingCopy({
+    return repo.writeSourcingCopy({
       ...target,
       // Rebuilt rather than spread so the narrowing above travels with it: the write needs a
       // project, and the read returns one that may be absent.
@@ -361,7 +361,7 @@ export const createProjectCopyService = (deps: {
    *
    * `autoSource` shares the copy with `rfq.sendRfq`, which stamps `projects.shared_at` and so
    * freezes it. Component sourcing shares inside the copy transaction with
-   * `addDistributorRecipients`, which does not stamp, because a CS copy has to stay editable
+   * `addDistributorRecipients`, which does not stamp, because a sourcing copy has to stay editable
    * afterwards — reshaping what is actually being bought is the reason the copy exists
    * (note 40).
    *
@@ -399,10 +399,7 @@ export const createProjectCopyService = (deps: {
 
     if (await repo.findExistingCopy(input.projectId, elecbitsOrgId)) return undefined;
 
-    const origin = await repo.loadComponentSourcingOrigin(
-      input.projectId,
-      input.customerOrgId,
-    );
+    const origin = await repo.loadSourcingOrigin(input.projectId, input.customerOrgId);
     if (!origin.project) return undefined;
 
     /*
@@ -420,7 +417,7 @@ export const createProjectCopyService = (deps: {
       copiedFiles.push({ ...file, newFilekey, newFilelocation });
     }
 
-    return repo.writeComponentSourcingCopy({
+    return repo.writeSourcingCopy({
       origin: { ...origin, project: origin.project },
       copiedFiles,
       originProjectId: input.projectId,
