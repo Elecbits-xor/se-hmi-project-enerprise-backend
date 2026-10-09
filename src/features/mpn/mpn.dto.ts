@@ -13,7 +13,10 @@ import type { MpnLookupResponse, MpnLookupResult } from './mpn.types.js';
  *   - no mpn                            -> discovery candidates (match false)
  *   - a catalog row (by lowercased mpn) -> match, source 'catalog' + make/description
  *   - else in `webConfirmed`            -> match, source 'web' (existence only)
- *   - else                              -> miss (match false, source null)
+ *   - else                              -> miss (match false, source null), with
+ *                                          `candidates` holding whatever Tier 3
+ *                                          mined from the MPN text itself — leads,
+ *                                          not a match.
  */
 
 /**
@@ -45,18 +48,32 @@ const toMpnResult = (
   item: MpnLookupItem,
   row: ComponentRow | undefined,
   webConfirmed: boolean,
+  missCandidates: RankedCandidate[],
 ): MpnLookupResult => {
   const base = {
     mpn: item.mpn.trim().toUpperCase(),
     description: describe(item, row),
-    candidates: [],
   };
   if (row) {
-    return { ...base, match: true, source: 'catalog', make: row.manufacturer ?? null };
+    return {
+      ...base,
+      match: true,
+      source: 'catalog',
+      make: row.manufacturer ?? null,
+      candidates: [],
+    };
   }
   // Web search only confirms the part is real — it yields no manufacturer.
-  if (webConfirmed) return { ...base, match: true, source: 'web', make: null };
-  return { ...base, match: false, source: null, make: null };
+  if (webConfirmed)
+    return { ...base, match: true, source: 'web', make: null, candidates: [] };
+  // Neither tier confirmed it — Tier 3's mined leads, if any, ride along on the miss.
+  return {
+    ...base,
+    match: false,
+    source: null,
+    make: null,
+    candidates: missCandidates.map((c) => c.mpn.toUpperCase()),
+  };
 };
 
 export const toLookupResponse = (
@@ -75,7 +92,12 @@ export const toLookupResponse = (
     results: items.map((item, index) => {
       if (!item.mpn) return toDiscoveryResult(item, candidatesByIndex.get(index) ?? []);
       const key = normalizeMpn(item.mpn); // shared normalize — the catalog/web join key
-      return toMpnResult(item, byKey.get(key), webConfirmed.has(key));
+      return toMpnResult(
+        item,
+        byKey.get(key),
+        webConfirmed.has(key),
+        candidatesByIndex.get(index) ?? [],
+      );
     }),
   };
 };
