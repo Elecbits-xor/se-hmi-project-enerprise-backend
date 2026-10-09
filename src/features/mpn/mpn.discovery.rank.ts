@@ -20,9 +20,15 @@ export interface RankedCandidate extends ExtractedCandidate {
   confidence: Confidence;
 }
 
+/**
+ * Every candidate already comes from a trusted product-page title (see
+ * mpn.discovery.extract.ts), so these weights only order candidates that all
+ * cleared that bar; a title hit is no longer a bonus because it is the entry
+ * requirement.
+ */
 const WEIGHT = {
-  /** The MPN was a path segment of a product URL, not a token in prose — the
-   *  strongest single signal, since a URL structurally names one product. */
+  /** A distributor product URL names the same part — a URL structurally names
+   *  one product, so it is the strongest corroboration. */
   urlOrigin: 4,
   /** Per distinct host carrying the candidate, capped at `maxHosts` — repeats on
    *  one site aren't independent evidence, but the same token turning up on
@@ -31,8 +37,6 @@ const WEIGHT = {
   maxHosts: 3,
   /** The part appears on a manufacturer's own domain, not just a reseller. */
   manufacturerHost: 1,
-  /** Distributors put the exact MPN in the page title; incidental prose rarely does. */
-  titleHit: 1,
 } as const;
 
 /** Score thresholds used only to bucket the score into a confidence label. */
@@ -55,7 +59,6 @@ export const scoreCandidate = (evidence: CandidateEvidence[]): number => {
   if (evidence.some((e) => e.domainClass === 'manufacturer')) {
     score += WEIGHT.manufacturerHost;
   }
-  if (evidence.some((e) => e.inTitle)) score += WEIGHT.titleHit;
 
   return score;
 };
