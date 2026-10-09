@@ -65,6 +65,13 @@ export const refreshSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
 });
 
+// Logout revokes this one refresh token, so only the session that holds it ends.
+// No access token needed: a session whose access token has expired can still
+// sign out.
+export const logoutSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
 export type SignupInput = z.infer<typeof signupSchema>;
 export type ConfirmInput = z.infer<typeof confirmSchema>;
 export type ResendCodeInput = z.infer<typeof resendCodeSchema>;
@@ -73,6 +80,7 @@ export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
+export type LogoutInput = z.infer<typeof logoutSchema>;
 export type EmailLookupInput = z.infer<typeof emailLookupSchema>;
 
 // --- Response schemas -------------------------------------------------------

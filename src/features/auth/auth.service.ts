@@ -28,6 +28,7 @@ import type {
   EmailLookupInput,
   ForgotPasswordInput,
   LoginInput,
+  LogoutInput,
   RefreshInput,
   ResendCodeInput,
   ResetPasswordInput,
@@ -209,9 +210,12 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     return toAuthTokens(r);
   };
 
-  /** Global sign-out: revoke the caller's refresh tokens via their access token. */
-  const logout = async (accessToken: string): Promise<void> => {
-    await cognitoLogout(accessToken);
+  /**
+   * Sign out this session only: revoke the refresh token the client holds. Other
+   * devices keep their own refresh tokens and stay signed in.
+   */
+  const logout = async (input: LogoutInput): Promise<void> => {
+    await cognitoLogout(input.refreshToken);
   };
 
   /** Change the caller's password (authenticated; verifies the current password). */

@@ -12,10 +12,10 @@ import {
   ConfirmSignUpCommand,
   ForgotPasswordCommand,
   GetUserCommand,
-  GlobalSignOutCommand,
   InitiateAuthCommand,
   ResendConfirmationCodeCommand,
   RespondToAuthChallengeCommand,
+  RevokeTokenCommand,
   SetUserMFAPreferenceCommand,
   SignUpCommand,
   VerifySoftwareTokenCommand,
@@ -526,16 +526,30 @@ export const cognitoUpdateName = async (
 };
 
 /**
- * Global sign-out: invalidate all of the user's refresh tokens so no new access
- * tokens can be minted (existing access tokens still work until they expire).
- * Idempotent — an already-invalid/expired token means the session is gone, so we
- * treat NotAuthorized as success.
+ * Sign out one session: revoke this refresh token (and the access tokens minted
+ * from it) so it can't mint new ones. The user's other devices and tabs hold
+ * their own refresh tokens and stay signed in — unlike GlobalSignOut, which
+ * revokes every session the user has.
+ *
+ * Needs no access token, so a session whose access token has already expired can
+ * still sign out. A confidential client authenticates with its secret; RevokeToken
+ * takes the secret itself, not a SECRET_HASH. Idempotent — a token that is already
+ * revoked, expired, or not one of ours means the session is gone, so those count
+ * as success.
  */
-export const cognitoLogout = async (accessToken: string): Promise<void> => {
+export const cognitoLogout = async (refreshToken: string): Promise<void> => {
   try {
-    await cognito.send(new GlobalSignOutCommand({ AccessToken: accessToken }));
+    await cognito.send(
+      new RevokeTokenCommand({
+        ClientId: env.cognito.clientId,
+        ClientSecret: env.cognito.clientSecret || undefined,
+        Token: refreshToken,
+      }),
+    );
   } catch (err) {
-    if ((err as { name?: string }).name === 'NotAuthorizedException') return;
+    const name = (err as { name?: string }).name;
+    if (name === 'NotAuthorizedException' || name === 'UnsupportedTokenTypeException')
+      return;
     throw mapCognitoError(err);
   }
 };

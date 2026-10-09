@@ -8,6 +8,7 @@ import type {
   EmailLookupInput,
   ForgotPasswordInput,
   LoginInput,
+  LogoutInput,
   RefreshInput,
   ResendCodeInput,
   ResetPasswordInput,
@@ -83,8 +84,8 @@ export const authController = {
   },
 
   logout: async (req: Request, res: Response): Promise<void> => {
-    // Global sign-out needs the raw access token, so read it from the header.
-    await service(req).logout(bearerToken(req));
+    const data: LogoutInput = req.body;
+    await service(req).logout(data);
     res.status(204).end();
   },
 

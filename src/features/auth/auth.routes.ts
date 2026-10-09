@@ -7,6 +7,7 @@ import {
   confirmSchema,
   forgotPasswordSchema,
   loginSchema,
+  logoutSchema,
   refreshSchema,
   resendCodeSchema,
   resetPasswordSchema,
@@ -34,7 +35,7 @@ import {
  *   POST /reset-password   { email, code, newPassword }  -> 204  (set new password)
  *   POST /login            { email, password }           -> 200 AuthTokens
  *   POST /refresh          { refreshToken, email }        -> 200 AuthTokens
- *   POST /logout           (Bearer access token)         -> 204  (global sign-out)
+ *   POST /logout           { refreshToken }              -> 204  (this session only)
  *   POST /change-password  { currentPassword, newPassword } (Bearer) -> 204
  */
 export const authRoutes = Router();
@@ -58,7 +59,7 @@ authRoutes.post(
 );
 authRoutes.post('/login', validateBody(loginSchema), authController.login);
 authRoutes.post('/refresh', validateBody(refreshSchema), authController.refresh);
-authRoutes.post('/logout', authenticate, authController.logout);
+authRoutes.post('/logout', validateBody(logoutSchema), authController.logout);
 authRoutes.post(
   '/change-password',
   authenticate,

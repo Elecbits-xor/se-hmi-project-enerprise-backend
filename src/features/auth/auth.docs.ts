@@ -10,6 +10,7 @@ import {
   forgotPasswordSchema,
   loginResultSchema,
   loginSchema,
+  logoutSchema,
   refreshSchema,
   resendCodeSchema,
   resetPasswordSchema,
@@ -115,11 +116,11 @@ const registerSessionPaths = (registry: OpenAPIRegistry, portal: PortalType): vo
     method: 'post',
     path: path('logout'),
     tags,
-    summary: 'Global sign-out (revokes refresh tokens)',
-    security: [{ bearerAuth: [] }],
+    summary: 'Sign out this session (revokes its refresh token)',
+    request: { body: jsonBody(logoutSchema) },
     responses: {
       204: { description: 'Signed out' },
-      401: errorResponse('Missing or malformed Authorization header'),
+      400: errorResponse('Validation error'),
       default: errorResponse('Unexpected error'),
     },
   });
