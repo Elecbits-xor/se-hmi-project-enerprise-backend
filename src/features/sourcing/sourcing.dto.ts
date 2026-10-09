@@ -10,7 +10,7 @@ import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 
 /**
  * Row -> response DTO mappers for component sourcing. Pure functions, no I/O — the
- * one place a cs_projects row becomes the API `Project` shape, so services stay
+ * one place a sourcing_projects row becomes the API `Project` shape, so services stay
  * about rules and serialization can't drift (the return type is the Zod-inferred
  * DTO, so a schema change breaks compilation here until the mapper is updated).
  *

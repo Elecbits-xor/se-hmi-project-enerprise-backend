@@ -11,12 +11,25 @@ import {
 } from '../boxbuild/boxbuild.quotes.schema.js';
 
 /**
- * Component-sourcing vendor-quoting schemas (mirrors fab.quotes.schema.ts). The shape differs
- * from fab in one way that drives everything else: a fab quote is one price for a whole project,
- * while a CS quote is one price per BOM LINE. So the write endpoints take arrays and the
- * forwarding decision is per line, not per project (docs/23 §8).
+ * Sourcing vendor-quoting schemas (mirrors fab.quotes.schema.ts). The shape differs from fab in
+ * one way that drives everything else: a fab quote is one price for a whole project, while a
+ * sourcing quote is one price per BOM LINE. So the write endpoints take arrays and the forwarding
+ * decision is per line, not per project (docs/23 §8).
  *
  * A single line is simply an array of one — the endpoints do not special-case it.
+ *
+ * ## Why the `.openapi()` ids still say `Cs`
+ *
+ * The TypeScript names here read `Sourcing…`, but the schema ids deliberately do NOT —
+ * `sourcingQuoteOfferSchema` is published as `CsQuoteOffer`, and so on for `CsQuotableLine`,
+ * `CsQuoteList`, `CsQuoteEntry`, `CsSkippedLine`, `CsForwardEntry`, `CsOrgSelection`,
+ * `AddCsQuotes(Result)`, `SetCsForwardedOffers(Result)` and `UpdateCsQuote`.
+ *
+ * A schema id is what a client generator turns into a type name, so renaming one renames a type
+ * in the frontend's generated code — a breaking change for them in exchange for a tidier word in
+ * a document nobody reads by hand. The ids are a published contract; the identifiers in this file
+ * are not. Note 77 promises the frontend exactly this, so do not "fix" the mismatch here: the ids
+ * move only in a change that is coordinated with them.
  */
 
 /** A price a vendor member enters for one BOM line. `quantity` is not accepted: it comes from the
@@ -45,7 +58,7 @@ const ratePercent = z.number().min(0).max(100).multipleOf(0.01);
  * column it displaces. Only component sourcing carries it — fabrication collects anti-dumping
  * duty instead.
  */
-export const csQuoteEntrySchema = z
+export const sourcingQuoteEntrySchema = z
   .object({
     lineId: z.string().uuid(),
     /** What the SELLER pays, per unit, in `currency`. Renamed from `unitPrice`: it is a cost,
@@ -99,41 +112,43 @@ export const csQuoteEntrySchema = z
   .strict()
   .openapi('CsQuoteEntry');
 
-export type CsQuoteEntry = z.infer<typeof csQuoteEntrySchema>;
+export type SourcingQuoteEntry = z.infer<typeof sourcingQuoteEntrySchema>;
 
 /** Bulk add/update the caller's own offers. Upsert per (line, member): re-posting a line revises
  *  that member's price rather than failing, which is what makes revising a 100-line BOM usable. */
-export const addCsQuotesSchema = z
-  .object({ quotes: z.array(csQuoteEntrySchema).min(1).max(500) })
+export const addSourcingQuotesSchema = z
+  .object({ quotes: z.array(sourcingQuoteEntrySchema).min(1).max(500) })
   .strict()
   .openapi('AddCsQuotes');
 
-export type AddCsQuotesInput = z.infer<typeof addCsQuotesSchema>;
+export type AddSourcingQuotesInput = z.infer<typeof addSourcingQuotesSchema>;
 
 /** Edit ONE offer — the offer is named in the path, so `lineId` is not repeated here. This is the
  *  only way an org owner can change a price a different member entered (fab's author-or-owner
  *  rule); the bulk endpoint always writes as the caller. */
-export const updateCsQuoteSchema = csQuoteEntrySchema
+export const updateSourcingQuoteSchema = sourcingQuoteEntrySchema
   .omit({ lineId: true })
   .openapi('UpdateCsQuote');
 
-export type UpdateCsQuoteInput = z.infer<typeof updateCsQuoteSchema>;
+export type UpdateSourcingQuoteInput = z.infer<typeof updateSourcingQuoteSchema>;
 
 /** One line's forwarding decision. `offerId: null` withdraws that line — it does NOT withdraw the
  *  whole quote, which is the meaning it carries in fab. */
-export const csForwardEntrySchema = z
+export const sourcingForwardEntrySchema = z
   .object({ lineId: z.string().uuid(), offerId: z.string().uuid().nullable() })
   .strict()
   .openapi('CsForwardEntry');
 
 /** Bulk forward / withdraw, one transaction. A vendor with 60 priced lines forwards all 60 at
  *  once: a half-forwarded basket reads to the customer as a complete quote (docs/23 §8). */
-export const setCsForwardedOffersSchema = z
-  .object({ forwards: z.array(csForwardEntrySchema).min(1).max(500) })
+export const setSourcingForwardedOffersSchema = z
+  .object({ forwards: z.array(sourcingForwardEntrySchema).min(1).max(500) })
   .strict()
   .openapi('SetCsForwardedOffers');
 
-export type SetCsForwardedOffersInput = z.infer<typeof setCsForwardedOffersSchema>;
+export type SetSourcingForwardedOffersInput = z.infer<
+  typeof setSourcingForwardedOffersSchema
+>;
 
 /**
  * One offer as the vendor sees it. `lineTotal` is derived (`unitPrice × adjustedQty`), not
@@ -141,7 +156,7 @@ export type SetCsForwardedOffersInput = z.infer<typeof setCsForwardedOffersSchem
  * recomputing it a different way. `isForwarded` is likewise derived, by comparing against the
  * line's forwarded pick; nothing on the offer row records it.
  */
-export const csQuoteOfferSchema = z
+export const sourcingQuoteOfferSchema = z
   .object({
     id: z.string().uuid(),
     lineId: z.string().uuid(),
@@ -202,11 +217,11 @@ export const csQuoteOfferSchema = z
   })
   .openapi('CsQuoteOffer');
 
-export type CsQuoteOffer = z.infer<typeof csQuoteOfferSchema>;
+export type SourcingQuoteOffer = z.infer<typeof sourcingQuoteOfferSchema>;
 
 /** One BOM line as the quoting vendor sees it: what to price, plus this org's own offers and its
  *  current forwarded pick. Other vendors' prices are never included (docs/23 §9). */
-export const csQuotableLineSchema = z
+export const sourcingQuotableLineSchema = z
   .object({
     lineId: z.string().uuid(),
     position: z.number().int(),
@@ -226,26 +241,26 @@ export const csQuotableLineSchema = z
     // True once the customer has accepted THIS org's forward for the line: it is now a
     // commitment, so the offer behind it can no longer be edited or withdrawn (docs/23 §10).
     isAccepted: z.boolean(),
-    myOffers: z.array(csQuoteOfferSchema),
+    myOffers: z.array(sourcingQuoteOfferSchema),
   })
   .openapi('CsQuotableLine');
 
-export type CsQuotableLine = z.infer<typeof csQuotableLineSchema>;
+export type SourcingQuotableLine = z.infer<typeof sourcingQuotableLineSchema>;
 
 /** The vendor's quoting grid for a project: every line it may price, with its own offers. */
-export const csQuoteListSchema = z
+export const sourcingQuoteListSchema = z
   .object({
     projectId: z.string().uuid(),
     lineCount: z.number().int(),
-    lines: z.array(csQuotableLineSchema),
+    lines: z.array(sourcingQuotableLineSchema),
   })
   .openapi('CsQuoteList');
 
-export type CsQuoteList = z.infer<typeof csQuoteListSchema>;
+export type SourcingQuoteList = z.infer<typeof sourcingQuoteListSchema>;
 
 /** A line the write could not touch, and why — reported rather than thrown, so one locked line
  *  out of a hundred does not reject the whole call. */
-export const csSkippedLineSchema = z
+export const sourcingSkippedLineSchema = z
   .object({
     lineId: z.string().uuid(),
     reason: z.enum(['ACCEPTED_LOCKED', 'LINE_NOT_FOUND', 'OFFER_NOT_FOUND']),
@@ -258,17 +273,17 @@ export const csSkippedLineSchema = z
  *  an extra read before the write, and the answer restates what the caller just submitted — the
  *  vendor knows which lines they typed into. `skipped` is the field that carries information they
  *  did not already have. */
-export const addCsQuotesResultSchema = z
+export const addSourcingQuotesResultSchema = z
   .object({
-    offers: z.array(csQuoteOfferSchema),
-    skipped: z.array(csSkippedLineSchema),
+    offers: z.array(sourcingQuoteOfferSchema),
+    skipped: z.array(sourcingSkippedLineSchema),
   })
   .openapi('AddCsQuotesResult');
 
-export type AddCsQuotesResult = z.infer<typeof addCsQuotesResultSchema>;
+export type AddSourcingQuotesResult = z.infer<typeof addSourcingQuotesResultSchema>;
 
 /** A forwarded pick, as written. Keyed by `selectionId` — the id the customer accepts. */
-export const csOrgSelectionSchema = z
+export const sourcingOrgSelectionSchema = z
   .object({
     selectionId: z.string().uuid(),
     lineId: z.string().uuid(),
@@ -278,14 +293,16 @@ export const csOrgSelectionSchema = z
 
 /** Result of the bulk forward. `recipientStatus` is recomputed from the org's remaining forwards,
  *  not from the request: withdrawing 10 of 60 lines leaves the vendor `submitted`. */
-export const setCsForwardedOffersResultSchema = z
+export const setSourcingForwardedOffersResultSchema = z
   .object({
     forwarded: z.number().int(),
     withdrawn: z.number().int(),
-    skipped: z.array(csSkippedLineSchema),
+    skipped: z.array(sourcingSkippedLineSchema),
     recipientStatus: z.enum(['submitted', 'pending']),
-    selections: z.array(csOrgSelectionSchema),
+    selections: z.array(sourcingOrgSelectionSchema),
   })
   .openapi('SetCsForwardedOffersResult');
 
-export type SetCsForwardedOffersResult = z.infer<typeof setCsForwardedOffersResultSchema>;
+export type SetSourcingForwardedOffersResult = z.infer<
+  typeof setSourcingForwardedOffersResultSchema
+>;

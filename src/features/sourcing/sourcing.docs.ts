@@ -2,13 +2,13 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
-  addCsQuotesResultSchema,
-  addCsQuotesSchema,
-  csQuoteListSchema,
-  csQuoteOfferSchema,
-  setCsForwardedOffersResultSchema,
-  setCsForwardedOffersSchema,
-  updateCsQuoteSchema,
+  addSourcingQuotesResultSchema,
+  addSourcingQuotesSchema,
+  sourcingQuoteListSchema,
+  sourcingQuoteOfferSchema,
+  setSourcingForwardedOffersResultSchema,
+  setSourcingForwardedOffersSchema,
+  updateSourcingQuoteSchema,
 } from './sourcing.vendor-quotes.schema.js';
 import {
   createProjectSchema,
@@ -182,7 +182,7 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       responses: {
         200: jsonResponse(
           'Quotable lines, with the offers this org has entered',
-          csQuoteListSchema,
+          sourcingQuoteListSchema,
         ),
         400: errorResponse('Invalid organization or project id'),
         401: errorResponse('Missing, invalid, or expired token'),
@@ -199,11 +199,11 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       tags: ['Component Sourcing'],
       summary: "Bulk add or revise the caller's prices across BOM lines",
       security: [{ bearerAuth: [] }],
-      request: { params: vendorParams, body: jsonBody(addCsQuotesSchema) },
+      request: { params: vendorParams, body: jsonBody(addSourcingQuotesSchema) },
       responses: {
         201: jsonResponse(
           'Offers written, with any skipped lines',
-          addCsQuotesResultSchema,
+          addSourcingQuotesResultSchema,
         ),
         400: errorResponse(
           'Invalid id or body, or the quotes mix currencies (QUOTE_CURRENCY_MIXED)',
@@ -225,9 +225,9 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       tags: ['Component Sourcing'],
       summary: 'Bulk forward or withdraw offers to the customer — org owner only',
       security: [{ bearerAuth: [] }],
-      request: { params: vendorParams, body: jsonBody(setCsForwardedOffersSchema) },
+      request: { params: vendorParams, body: jsonBody(setSourcingForwardedOffersSchema) },
       responses: {
-        200: jsonResponse('Forwards applied', setCsForwardedOffersResultSchema),
+        200: jsonResponse('Forwards applied', setSourcingForwardedOffersResultSchema),
         400: errorResponse('Invalid id or request body'),
         401: errorResponse('Missing, invalid, or expired token'),
         403: errorResponse('Not an owner of the vendor org'),
@@ -245,10 +245,10 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       security: [{ bearerAuth: [] }],
       request: {
         params: vendorParams.extend({ offerId: z.string().uuid() }),
-        body: jsonBody(updateCsQuoteSchema),
+        body: jsonBody(updateSourcingQuoteSchema),
       },
       responses: {
-        200: jsonResponse('The updated offer', csQuoteOfferSchema),
+        200: jsonResponse('The updated offer', sourcingQuoteOfferSchema),
         400: errorResponse('Invalid id or request body'),
         401: errorResponse('Missing, invalid, or expired token'),
         403: errorResponse('Not the offer author, and not an org owner'),

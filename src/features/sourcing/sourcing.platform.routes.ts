@@ -11,7 +11,7 @@ import { createProjectSchema } from './sourcing.schema.js';
  *
  *   POST /projects   create a CS project FOR the customer org named in the path (god-mode)
  *
- * The admin counterpart of the customer create (component-sourcing.routes.ts): same body
+ * The admin counterpart of the customer create (sourcing.routes.ts): same body
  * schema and service, but access is by platform membership (loadPlatformMembership) and the
  * project is created for the org in the path, attributed to the acting admin. `mergeParams`
  * so the `:orgId` from the platform mount reaches the controller.

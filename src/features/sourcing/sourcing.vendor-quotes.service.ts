@@ -4,21 +4,21 @@ import type { Logger } from 'pino';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   orderQuantityOf,
-  toCsQuotableLine,
-  toCsQuoteOffer,
+  toSourcingQuotableLine,
+  toSourcingQuoteOffer,
 } from './sourcing.vendor-quotes.dto.js';
 import type {
-  CsVendorQuotesRepository,
+  SourcingVendorQuotesRepository,
   QuotableLineRow,
 } from './sourcing.vendor-quotes.repository.js';
 import type {
-  AddCsQuotesInput,
-  AddCsQuotesResult,
-  CsQuoteList,
-  CsQuoteOffer,
-  SetCsForwardedOffersInput,
-  SetCsForwardedOffersResult,
-  UpdateCsQuoteInput,
+  AddSourcingQuotesInput,
+  AddSourcingQuotesResult,
+  SourcingQuoteList,
+  SourcingQuoteOffer,
+  SetSourcingForwardedOffersInput,
+  SetSourcingForwardedOffersResult,
+  UpdateSourcingQuoteInput,
 } from './sourcing.vendor-quotes.schema.js';
 import type { MirrorRepository } from './sourcing.mirror.repository.js';
 
@@ -32,7 +32,7 @@ import type { MirrorRepository } from './sourcing.mirror.repository.js';
  */
 
 interface Deps {
-  repo: CsVendorQuotesRepository;
+  repo: SourcingVendorQuotesRepository;
   /** Carries a quote on a copied project back to the project it was copied from. A no-op
    *  for every project that is not a copy, which is almost all of them. */
   mirror: MirrorRepository;
@@ -42,9 +42,9 @@ interface Deps {
 
 /** A line the write could not touch. Reported, not thrown: one locked line out of a hundred must
  *  not reject the other ninety-nine, or a vendor can never revise a partly-accepted BOM. */
-type Skipped = AddCsQuotesResult['skipped'][number];
+type Skipped = AddSourcingQuotesResult['skipped'][number];
 
-export const createCsVendorQuotesService = (deps: Deps) => {
+export const createSourcingVendorQuotesService = (deps: Deps) => {
   const { repo, rfq, log, mirror } = deps;
 
   /**
@@ -57,7 +57,7 @@ export const createCsVendorQuotesService = (deps: Deps) => {
     vendorOrgId: string,
   ): Promise<{ customerOrgId: string }> => {
     const customerOrgId = await rfq.resolveInvitedVendor(projectId, vendorOrgId);
-    const project = await repo.findCsProject(projectId);
+    const project = await repo.findSourcingProject(projectId);
     if (!project) {
       // Shared, but not a component-sourcing project — a fab id on the CS route.
       throw createError(404, 'Component-sourcing project not found', {
@@ -72,7 +72,10 @@ export const createCsVendorQuotesService = (deps: Deps) => {
   const loadGrid = async (
     projectId: string,
     vendorOrgId: string,
-  ): Promise<{ lines: QuotableLineRow[]; offersByLine: Map<string, CsQuoteOffer[]> }> => {
+  ): Promise<{
+    lines: QuotableLineRow[];
+    offersByLine: Map<string, SourcingQuoteOffer[]>;
+  }> => {
     const lines = await repo.listQuotableLines(projectId, vendorOrgId);
     const forwardedByLine = new Map(lines.map((l) => [l.lineId, l.forwardedOfferId]));
     const offers = await repo.listOwnOffers(
@@ -80,9 +83,12 @@ export const createCsVendorQuotesService = (deps: Deps) => {
       vendorOrgId,
     );
 
-    const offersByLine = new Map<string, CsQuoteOffer[]>();
+    const offersByLine = new Map<string, SourcingQuoteOffer[]>();
     for (const offer of offers) {
-      const mapped = toCsQuoteOffer(offer, forwardedByLine.get(offer.lineId) ?? null);
+      const mapped = toSourcingQuoteOffer(
+        offer,
+        forwardedByLine.get(offer.lineId) ?? null,
+      );
       const bucket = offersByLine.get(offer.lineId);
       if (bucket) bucket.push(mapped);
       else offersByLine.set(offer.lineId, [mapped]);
@@ -142,14 +148,14 @@ export const createCsVendorQuotesService = (deps: Deps) => {
   const listQuotesAsVendor = async (ctx: {
     vendorOrgId: string;
     projectId: string;
-  }): Promise<CsQuoteList> => {
+  }): Promise<SourcingQuoteList> => {
     await resolveProject(ctx.projectId, ctx.vendorOrgId);
     const { lines, offersByLine } = await loadGrid(ctx.projectId, ctx.vendorOrgId);
     return {
       projectId: ctx.projectId,
       lineCount: lines.length,
       lines: lines.map((line) =>
-        toCsQuotableLine(line, offersByLine.get(line.lineId) ?? []),
+        toSourcingQuotableLine(line, offersByLine.get(line.lineId) ?? []),
       ),
     };
   };
@@ -164,15 +170,16 @@ export const createCsVendorQuotesService = (deps: Deps) => {
    */
   const addQuotesAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
-    input: AddCsQuotesInput,
-  ): Promise<AddCsQuotesResult> => {
+    input: AddSourcingQuotesInput,
+  ): Promise<AddSourcingQuotesResult> => {
     const { customerOrgId } = await resolveProject(ctx.projectId, ctx.vendorOrgId);
     const { lines } = await loadGrid(ctx.projectId, ctx.vendorOrgId);
     const lineById = new Map(lines.map((l) => [l.lineId, l]));
 
     const skipped: Skipped[] = [];
-    const entries: Parameters<CsVendorQuotesRepository['upsertOwnOffers']>[0]['entries'] =
-      [];
+    const entries: Parameters<
+      SourcingVendorQuotesRepository['upsertOwnOffers']
+    >[0]['entries'] = [];
 
     for (const quote of input.quotes) {
       const line = lineById.get(quote.lineId);
@@ -282,8 +289,8 @@ export const createCsVendorQuotesService = (deps: Deps) => {
       membershipId: string;
       role: string;
     },
-    input: UpdateCsQuoteInput,
-  ): Promise<CsQuoteOffer> => {
+    input: UpdateSourcingQuoteInput,
+  ): Promise<SourcingQuoteOffer> => {
     await resolveProject(ctx.projectId, ctx.vendorOrgId);
 
     const offer = await repo.findOwnOffer(ctx.offerId, ctx.projectId, ctx.vendorOrgId);
@@ -337,8 +344,8 @@ export const createCsVendorQuotesService = (deps: Deps) => {
    */
   const setForwardedOffersAsVendor = async (
     ctx: { vendorOrgId: string; projectId: string; membershipId: string },
-    input: SetCsForwardedOffersInput,
-  ): Promise<SetCsForwardedOffersResult> => {
+    input: SetSourcingForwardedOffersInput,
+  ): Promise<SetSourcingForwardedOffersResult> => {
     const { customerOrgId } = await resolveProject(ctx.projectId, ctx.vendorOrgId);
     const { lines, offersByLine } = await loadGrid(ctx.projectId, ctx.vendorOrgId);
     const lineById = new Map(lines.map((l) => [l.lineId, l]));
@@ -430,4 +437,6 @@ export const createCsVendorQuotesService = (deps: Deps) => {
   };
 };
 
-export type CsVendorQuotesService = ReturnType<typeof createCsVendorQuotesService>;
+export type SourcingVendorQuotesService = ReturnType<
+  typeof createSourcingVendorQuotesService
+>;

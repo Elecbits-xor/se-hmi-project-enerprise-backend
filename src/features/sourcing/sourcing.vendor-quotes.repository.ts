@@ -157,7 +157,7 @@ export interface UpsertOfferInput {
   sourcedUnitCost: number;
   currency: Currency;
   /** Whatever the seller stated for themselves; anything omitted falls back to the tariff line
-   *  and the platform defaults (component-sourcing.uplifts.ts). */
+   *  and the platform defaults (sourcing.uplifts.ts). */
   freight?: number;
   insurance?: number;
   inland?: number;
@@ -200,7 +200,7 @@ const statedUplifts = (v: UpsertOfferInput) => ({
   marginBps: v.marginBps ?? 0,
 });
 
-export const createCsVendorQuotesRepository = (db: DbClient) => ({
+export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
   /**
    * The distinct currencies of this vendor's offers on the project, IGNORING the lines the
    * caller is about to overwrite.
@@ -247,7 +247,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
 
   /** The project's board count — the multiplier that turns a BOM's per-board qty into the order
    *  qty a vendor prices against. Undefined when the id is not a CS project. */
-  findCsProject: async (
+  findSourcingProject: async (
     projectId: string,
   ): Promise<{ id: string; boardsCount: number } | undefined> => {
     const rows = await db.orm
@@ -434,7 +434,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
         );
       const componentIdByLine = new Map(lineComponents.map((r) => [r.id, r.componentId]));
 
-      // MCMA, on the same terms as a distributor offer (component-sourcing.uplifts.ts): a
+      // MCMA, on the same terms as a distributor offer (sourcing.uplifts.ts): a
       // vendor's price is a SOURCED cost like any other, and what the customer sees is it
       // landed and marked up. Resolved here, from the component ids this transaction just
       // pinned, so the rates and the id on a row always describe the same part.
@@ -585,7 +585,7 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
    * the margin silently absorbs the difference and can go negative.
    *
    * In a transaction so the rates are read against the `component_id` this row actually holds,
-   * rather than one it might be re-pointed to in between (component-sourcing.uplifts.ts).
+   * rather than one it might be re-pointed to in between (sourcing.uplifts.ts).
    */
   updateOffer: async (
     offerId: string,
@@ -718,4 +718,6 @@ export const createCsVendorQuotesRepository = (db: DbClient) => ({
     }),
 });
 
-export type CsVendorQuotesRepository = ReturnType<typeof createCsVendorQuotesRepository>;
+export type SourcingVendorQuotesRepository = ReturnType<
+  typeof createSourcingVendorQuotesRepository
+>;

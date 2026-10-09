@@ -2,7 +2,10 @@ import type {
   QuotableLineRow,
   VendorOfferRow,
 } from './sourcing.vendor-quotes.repository.js';
-import type { CsQuotableLine, CsQuoteOffer } from './sourcing.vendor-quotes.schema.js';
+import type {
+  SourcingQuotableLine,
+  SourcingQuoteOffer,
+} from './sourcing.vendor-quotes.schema.js';
 // Shared, not restated: the customer's requested unit reads the same on either side.
 import { requestedPackagingOf, requestedUomOf } from './sourcing.dto.js';
 
@@ -30,10 +33,10 @@ const lineTotal = (row: VendorOfferRow): string | null => {
 
 /** `forwardedOfferId` is the line's, not the offer's — `isForwarded` is the comparison, which is
  *  why nothing on the offer row records it and it cannot go stale. */
-export const toCsQuoteOffer = (
+export const toSourcingQuoteOffer = (
   row: VendorOfferRow,
   forwardedOfferId: string | null,
-): CsQuoteOffer => ({
+): SourcingQuoteOffer => ({
   id: row.id,
   lineId: row.lineId,
   source: row.source,
@@ -83,10 +86,10 @@ export const orderQuantityOf = (row: {
   boardsCount: number | null;
 }): number => row.quantity * (row.boardsCount ?? 1);
 
-export const toCsQuotableLine = (
+export const toSourcingQuotableLine = (
   row: QuotableLineRow,
-  offers: CsQuoteOffer[],
-): CsQuotableLine => ({
+  offers: SourcingQuoteOffer[],
+): SourcingQuotableLine => ({
   lineId: row.lineId,
   position: row.position,
   mpn: row.mpn,

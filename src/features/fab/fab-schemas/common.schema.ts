@@ -124,7 +124,7 @@ export const commonProjectFields = {
   name: z.string().trim().min(1).max(200),
   // `nullish`, not `optional`: a stored project always HAS the column, holding NULL
   // when unset, and the response returns `description: null` rather than omitting the
-  // key — matching what cs_projects and assembly_projects already return. Accepting
+  // key — matching what sourcing_projects and assembly_projects already return. Accepting
   // an explicit null on the way in is what lets that value round-trip.
   description: z.string().trim().max(2000).nullish(),
   buildType: z.enum(BUILD_TYPES).optional(),

@@ -113,7 +113,7 @@ const assemblyConfigurationSchema = z.object({
   assemblyType: z.enum(ASSEMBLY_TYPES),
   assemblySide: z.enum(ASSEMBLY_SIDES),
   // How many boards to build. Grouped here rather than promoted to a column
-  // because the form asks it in this section — unlike cs_projects, where the same
+  // because the form asks it in this section — unlike sourcing_projects, where the same
   // quantity IS a column.
   boardsCount: z.number().int().positive(),
   smdComponentCount: componentCountSchema.optional(),

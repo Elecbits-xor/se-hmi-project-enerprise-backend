@@ -24,7 +24,7 @@ import { projects } from './projects.js';
  * columns — extracted rows, layer data — that mean nothing to the others.
  *
  * It is also the SUPERTYPE of those tables: `bom_files.id` is a documents id, not a fresh
- * uuid, exactly as `cs_projects.id` is a `projects` id. So one file has one identity
+ * uuid, exactly as `sourcing_projects.id` is a `projects` id. So one file has one identity
  * whichever table you reach it through, and a typed row cannot exist without the document
  * it details.
  *
