@@ -17,7 +17,11 @@ import {
 } from '../../shared/constants/constants.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
-import { addElecbitsRecipient, elecbitsIsRecipientOf } from '../rfq/rfq.repository.js';
+import {
+  addDistributorRecipients,
+  addElecbitsRecipient,
+  elecbitsIsRecipientOf,
+} from '../rfq/rfq.repository.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof sourcingProjects.$inferSelect;
@@ -210,6 +214,36 @@ export const createSourcingRepository = (db: DbClient) => ({
         values.orgId,
         values.createdByMembershipId ?? null,
       );
+
+      /*
+       * THE INVARIANT: a project's lines reach the distributor APIs if and only if those
+       * distributors are RFQ recipients of that project.
+       *
+       * The condition is the one `initialStatus` already decided above, which is why the call
+       * sits here rather than anywhere else - the two must not be able to disagree:
+       *
+       *   no_source       non-electrical    the APIs are never asked     -> no rows
+       *   awaiting_quote  willBeCopied      the COPY is asked, not this  -> the copy gets them
+       *   pending         ours, electrical  the APIs ARE asked           -> rows, here
+       *
+       * The third case was the gap. Distributor sharing used to hang off the COPY step
+       * (`project-copy.repository.ts`), so a project the platform vendor created for ITSELF got
+       * priced by DigiKey and Mouser - their offers credited to their orgs - while their own
+       * logins saw no such project, and `sharedWithVendor()` hid its demand from them too.
+       *
+       * `addDistributorRecipients` rather than `rfq.sendRfq`, deliberately: it does NOT stamp
+       * `projects.shared_at`, so the project stays editable (note 40). It shares only to
+       * distributors with an ACTIVE relationship, so it is a no-op for an org that has none,
+       * and it is idempotent on (project_id, vendor_org_id).
+       */
+      if (initialBomType === 'electrical' && !willBeCopied) {
+        await addDistributorRecipients(
+          tx,
+          parent.id,
+          values.orgId,
+          values.createdByMembershipId ?? null,
+        );
+      }
 
       return project;
     }),
