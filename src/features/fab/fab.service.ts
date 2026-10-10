@@ -71,8 +71,8 @@ export const createFabService = (deps: {
     // endpoints rather than this response.
     if (sourced) {
       await quotes.quoteProjectByApi(input, {
-        orgId: sourced.copyOrgId,
-        projectId: sourced.copyProjectId,
+        orgId: sourced.sourcedOrgId,
+        projectId: sourced.sourcedProjectId,
         quotedByOrgId: sourced.vendorOrgId,
       });
     }

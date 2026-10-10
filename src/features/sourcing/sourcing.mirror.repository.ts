@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -8,7 +8,6 @@ import {
   projects,
 } from '../../db/schema/index.js';
 import { isAutomaticPrice, type OfferSource } from '../../shared/constants/constants.js';
-import { markRecipientSubmittedIfPending } from '../rfq/rfq.repository.js';
 import { pickBestOffer } from './sourcing.best-offer.js';
 import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
 
@@ -27,10 +26,6 @@ import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
  * this is the single place a margin is added; doing it on both legs would compound two of them
  * into a price nobody chose.
  */
-
-/** Statuses that mean the ORIGIN is still waiting on somebody. `awaiting_quote` is the one
- *  that matters; the other two are there because a line could in principle be requeued. */
-const ORIGIN_IN_FLIGHT = ['awaiting_quote', 'pending', 'fetching'] as const;
 
 export interface MirrorOutcome {
   /** How many offers the origin line now carries from this copy. */
@@ -315,30 +310,16 @@ export const createMirrorRepository = (db: DbClient) => ({
         .where(eq(bomLineItems.id, originLine.id));
 
       /*
-       * Tell the customer their vendor has answered.
+       * Telling the customer their vendor has answered is NOT done here any more.
        *
-       * Without this the platform vendor sits at `pending` on the original forever, while a
-       * price it forwarded is already on the screen — the RFQ list would say "awaiting
-       * quote" next to a quote. The supplier leg does the same thing when it finishes
-       * (`markRecipientSubmittedIfDone`); this is that rule on the other side.
+       * It used to be: once no origin line was in flight, the platform vendor was flipped to
+       * `submitted`, so the RFQ list would not say "awaiting quote" beside a price already on
+       * the screen. The rule was right and the placement was wrong — it fired per settled line,
+       * which made it a race, and it could never reach a recipient row created afterwards.
        *
-       * Once no line is still in flight, like there: component sourcing prices line by line,
-       * so "this vendor has quoted" only becomes true when the last one lands. The current
-       * line is INCLUDED in the count, unlike the supplier leg, because it was settled above
-       * inside this transaction rather than just after it.
+       * `promoteSettledRecipients` now derives it for BOTH legs from the same statement, swept
+       * by the enrichment worker.
        */
-      const [stillWaiting] = await tx.orm
-        .select({ remaining: count() })
-        .from(bomLineItems)
-        .where(
-          and(
-            eq(bomLineItems.projectId, originLine.projectId),
-            inArray(bomLineItems.enrichmentStatus, [...ORIGIN_IN_FLIGHT]),
-          ),
-        );
-      if (stillWaiting.remaining === 0) {
-        await markRecipientSubmittedIfPending(tx, originLine.projectId, quotingOrgId);
-      }
 
       return { mirrored: liveMirrorIds.length, settledAs };
     }),
