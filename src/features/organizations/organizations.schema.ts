@@ -29,6 +29,8 @@ export const organizationSummarySchema = z
     id: z.string().uuid(),
     name: z.string(),
     slug: z.string(),
+    // Whether the admin console is on for it — what the platform's switch reads and flips.
+    adminPortalEnabled: z.boolean(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -117,3 +119,29 @@ export const orgProfileSchema = z
   .openapi('OrgProfile');
 
 export type OrgProfile = z.infer<typeof orgProfileSchema>;
+
+// --- Admin portal switch (platform) -----------------------------------------
+
+/**
+ * Turn the admin console on or off for an org. Off is always allowed; on is refused unless the
+ * org holds both a customer and a vendor membership (see the service), since the console exists
+ * to work both faces of one company from one door.
+ */
+export const setAdminPortalSchema = z
+  .object({
+    enabled: z.boolean(),
+  })
+  .strict()
+  .openapi('SetAdminPortal');
+
+export type SetAdminPortalInput = z.infer<typeof setAdminPortalSchema>;
+
+/** The org's admin-console switch after the change. */
+export const adminPortalStatusSchema = z
+  .object({
+    orgId: z.string().uuid(),
+    adminPortalEnabled: z.boolean(),
+  })
+  .openapi('AdminPortalStatus');
+
+export type AdminPortalStatus = z.infer<typeof adminPortalStatusSchema>;
