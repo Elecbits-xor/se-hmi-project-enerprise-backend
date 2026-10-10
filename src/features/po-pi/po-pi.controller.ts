@@ -124,21 +124,4 @@ export const poPiController = {
     const query: PoPiListQuery = res.locals.query;
     res.json(await service(req).listForVendor(req.membership.orgId, query));
   },
-
-  // --- Admin console ---
-  /**
-   * Both ends at once. The console administers the org, which issues POs on some projects and
-   * answers them on others, so a one-sided list would be half the paperwork.
-   */
-  listForAdmin: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    const query: PoPiListQuery = res.locals.query;
-    res.json(await service(req).listForAdmin(req.membership.orgId, query));
-  },
-
-  /** The project's agreements, from whichever end this org is on. No writes. */
-  getForAdmin: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No organization membership');
-    res.json(await service(req).getForAdmin(req.membership.orgId, projectIdOf(req)));
-  },
 };

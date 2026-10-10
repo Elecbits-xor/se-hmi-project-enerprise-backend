@@ -17,23 +17,6 @@ export const ORG_FACES = ['customer', 'vendor'] as const satisfies readonly Port
 export type OrgFace = (typeof ORG_FACES)[number];
 
 /**
- * The doors an email can sign in through.
- *
- * Deliberately NOT the same list as PORTAL_TYPES, and that difference is the whole point of
- * this type. A portal type is a membership FACE — a row in `memberships` carries one, and
- * everything org-scoped resolves through it. `admin` is not a face: nobody holds an admin
- * membership, because an org switches the portal on with `organizations.admin_portal_enabled`
- * and everyone already inside it may use it.
- *
- * So the admin door is real for login and for the email lookup, and meaningless everywhere a
- * face is wanted. Keeping it out of PortalType is what stops it leaking into the places that
- * ask "which face is this?" — chat sides, invitation roles, permission resolution — none of
- * which could answer for it.
- */
-export const SIGN_IN_PORTALS = [...PORTAL_TYPES, 'admin'] as const;
-export type SignInPortal = (typeof SIGN_IN_PORTALS)[number];
-
-/**
  * Membership roles are FREE TEXT — a label (`Procurement Lead`, `Buyer`), not a capability.
  * Access comes from permission groups and inline grants, never from this string.
  *

@@ -55,41 +55,19 @@ const sellerOrg = alias(organizations, 'orders_seller_org');
  * unlike `documents`: a two-faced org does not need one here, because its purchases match on
  * `org_id` and its sales on `seller_org_id`, so the same row can never appear on both trees.
  *
- * `both` is the admin console, and it is the reason this is a predicate below rather than a
- * column. The console is not a face: it administers the ORG, which is the buyer on what it bought
- * and the seller on what it sold, and showing one of those would be showing half the business.
- * That same "the same row can never appear on both trees" property is what makes the union safe
- * to read as one list — no row is counted twice, because no row has this org at both ends.
  */
-export type OrderScope = { side: 'buyer' | 'seller' | 'both'; orgId: string };
+export type OrderScope = { side: 'buyer' | 'seller'; orgId: string };
 
-/**
- * The caller's side, as a WHERE predicate.
- *
- * A predicate rather than the single column this used to return, because `both` cannot name one.
- * Everything downstream reads it the same way, so adding the console's side cost one function and
- * no change to the queries that use it.
- */
+// The caller's side, as a WHERE predicate: its purchases match on `org_id`, its sales on
+// `seller_org_id`.
 const scopePredicate = (scope: OrderScope) =>
   scope.side === 'buyer'
     ? eq(orders.orgId, scope.orgId)
-    : scope.side === 'seller'
-      ? eq(orders.sellerOrgId, scope.orgId)
-      : or(eq(orders.orgId, scope.orgId), eq(orders.sellerOrgId, scope.orgId));
+    : eq(orders.sellerOrgId, scope.orgId);
 
-/**
- * Which end of the order the reading org is on, decided by the same columns that selected the row.
- *
- * Only `both` can be either, and it is computed rather than compared in the client so the answer
- * cannot disagree with why the row came back. On a one-sided read it is the side that was asked
- * for, which keeps the shape of a row the same on every tree.
- */
-const sideColumn = (scope: OrderScope) =>
-  scope.side === 'both'
-    ? sql<
-        'buyer' | 'seller'
-      >`CASE WHEN ${orders.orgId} = ${scope.orgId} THEN 'buyer' ELSE 'seller' END`
-    : sql<'buyer' | 'seller'>`${scope.side}::text`;
+// Which end of the order the reading org is on — the side that was asked for, selected as a column
+// so every row carries it.
+const sideColumn = (scope: OrderScope) => sql<'buyer' | 'seller'>`${scope.side}::text`;
 
 /**
  * How many timeline rows a shipment document carries. A ceiling rather than a page size: fifty is
@@ -128,8 +106,7 @@ export type OrderSummaryRow = {
   orderNumber: string;
   /*
    * Which end of this order the READING org is on: `buyer` on something it bought, `seller` on
-   * something it sold. Constant on a portal tree, where the face already decides it, and the
-   * whole point on the admin console, where one list holds both.
+   * something it sold. Constant for a read, because the face already decides it.
    */
   side: 'buyer' | 'seller';
   /** The buyer's PO for this order, frozen at checkout from the agreement. */
@@ -163,9 +140,8 @@ export type OrderListRow = OrderSummaryRow & {
   heldAt: Date | null;
   /*
    * When the row last moved. The public order DTO leaves this off — the list the portals
-   * render is ordered by it only when asked, and shows `createdAt`. The admin home merges
-   * this page with purchase orders, which it can only do honestly if the timestamp that
-   * ordered the page travels with the row.
+   * render is ordered by it only when asked, and shows `createdAt`. The vendor overview's
+   * recent-activity list is ordered by it, and reads it back off the row.
    */
   updatedAt: Date;
 };

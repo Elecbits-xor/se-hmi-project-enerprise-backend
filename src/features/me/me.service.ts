@@ -46,25 +46,6 @@ export const createMeService = (deps: { repo: MeRepository }) => {
     return toMeProfile(user, memberships, mfa);
   };
 
-  /**
-   * The same profile, for the admin portal — which binds no face, so it cannot go through
-   * `getProfile`. `memberships` here is the orgs the caller may administer: their own orgs with
-   * `admin_portal_enabled` on. An empty list means the session is valid and opens nothing here.
-   */
-  const getAdminProfile = async (
-    userId: string,
-    accessToken: string,
-  ): Promise<MeProfile> => {
-    const user = await repo.findUserById(userId);
-    if (!user) throw createError(404, 'User not found');
-
-    const [memberships, mfa] = await Promise.all([
-      repo.findAdminOrgs(userId),
-      mfaEnabled(userId, accessToken),
-    ]);
-    return toMeProfile(user, memberships, mfa);
-  };
-
   /** Update the caller's profile, then return the fresh profile (same shape as getProfile). */
   const updateProfile = async (
     userId: string,
@@ -95,7 +76,7 @@ export const createMeService = (deps: { repo: MeRepository }) => {
     return toMeProfile(user, memberships, mfa);
   };
 
-  return { getAdminProfile, getProfile, updateProfile };
+  return { getProfile, updateProfile };
 };
 
 export type MeService = ReturnType<typeof createMeService>;

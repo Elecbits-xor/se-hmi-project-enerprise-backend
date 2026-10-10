@@ -1,6 +1,6 @@
 import { and, asc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { memberships, organizations, users } from '../../db/schema/index.js';
+import { memberships, users } from '../../db/schema/index.js';
 import { ORG_FACES, type PortalType } from '../../shared/constants/constants.js';
 
 /**
@@ -95,35 +95,6 @@ export const createIdentityRepository = (db: DbClient) => ({
         ),
       )
       .orderBy(asc(memberships.portalType))
-      .limit(1);
-    return rows[0];
-  },
-
-  /**
-   * The caller's membership in an org that has the admin portal switched on — the seat that
-   * makes them an admin at all. Used when an admin acts for an org they do not belong to: the
-   * write is attributed to this seat, the way platform staff are attributed to theirs. Ordered by
-   * org then face, so the same caller resolves to the same seat every time.
-   */
-  findAdminMembership: async (
-    userId: string,
-  ): Promise<MembershipWithUserName | undefined> => {
-    const rows = await db.orm
-      .select({
-        ...getTableColumns(memberships),
-        userName: users.fullName,
-      })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-      .where(
-        and(
-          eq(memberships.userId, userId),
-          eq(organizations.adminPortalEnabled, true),
-          inArray(memberships.portalType, [...ORG_FACES]),
-        ),
-      )
-      .orderBy(asc(memberships.orgId), asc(memberships.portalType))
       .limit(1);
     return rows[0];
   },

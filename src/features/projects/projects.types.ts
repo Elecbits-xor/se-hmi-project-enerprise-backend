@@ -1,8 +1,5 @@
 import type { z } from 'zod';
 import type {
-  adminProjectDetailSchema,
-  adminProjectSchema,
-  adminProjectListSchema,
   boxBuildSummarySchema,
   sourcingSummarySchema,
   pcbAssemblySummarySchema,
@@ -55,8 +52,3 @@ export interface ProjectSourcePage<S extends ProjectSummary = ProjectSummary> {
 export interface ProjectSource<S extends ProjectSummary = ProjectSummary> {
   list(orgId: string, opts: ProjectPageOpts): Promise<ProjectSourcePage<S>>;
 }
-
-/** The admin console's list, inferred from its schema so the two cannot drift. */
-export type AdminProject = z.infer<typeof adminProjectSchema>;
-export type AdminProjectList = z.infer<typeof adminProjectListSchema>;
-export type AdminProjectDetail = z.infer<typeof adminProjectDetailSchema>;

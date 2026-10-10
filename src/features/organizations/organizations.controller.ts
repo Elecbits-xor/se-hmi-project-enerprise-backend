@@ -20,7 +20,7 @@ const service = (req: Request) =>
  */
 export const organizationsController = {
   listOrganizations: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No platform membership');
+    if (!req.membership) throw createError(403, 'No membership');
 
     // Parsed + defaulted by validateQuery (see the route).
     const query: ListOrganizationsQuery = res.locals.query;

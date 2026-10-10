@@ -33,14 +33,9 @@ const likePattern = (term: string): string =>
 export const createOrganizationsRepository = (db: DbClient) => ({
   /** Whether an organization exists — the platform existence check before acting on an org
    *  named in the path (e.g. listing its projects), so a stale/mistyped id 404s cleanly. */
-  findById: async (
-    id: string,
-  ): Promise<{ id: string; adminPortalEnabled: boolean } | undefined> => {
+  findById: async (id: string): Promise<{ id: string } | undefined> => {
     const rows = await db.orm
-      .select({
-        id: organizations.id,
-        adminPortalEnabled: organizations.adminPortalEnabled,
-      })
+      .select({ id: organizations.id })
       .from(organizations)
       .where(eq(organizations.id, id))
       .limit(1);
@@ -146,8 +141,7 @@ export const createOrganizationsRepository = (db: DbClient) => ({
 
   /**
    * Whether this user administers any org: one with the admin portal switched on in which they
-   * hold a customer or vendor membership — the same facts `loadAdminOrgAccess` checks. Gates the
-   * admin console's platform-wide org list.
+   * hold a customer or vendor membership. Gates the admin console's platform-wide org list.
    */
   administersAnyOrg: async (userId: string): Promise<boolean> => {
     const rows = await db.orm

@@ -69,16 +69,6 @@ export const authController = {
   },
 
   // Served from the portal-neutral tree (`/api/v1/auth`), so — unlike every other
-  /**
-   * `/admin/auth/login`. No `portalOf(req)`: the admin tree binds no portal, because admin is a
-   * door rather than a membership face. The service gates on the org's flag instead.
-   */
-  adminLogin: async (req: Request, res: Response): Promise<void> => {
-    const data: LoginInput = req.body;
-    const tokens = await service(req).loginAdmin(data);
-    res.json(tokens);
-  },
-
   // handler here — there is no `portalOf(req)` to read: the portal is this route's
   // output, not its input.
   emailLookup: async (req: Request, res: Response): Promise<void> => {

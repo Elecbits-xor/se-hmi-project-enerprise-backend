@@ -9,9 +9,9 @@ import { listOrganizationsQuerySchema } from './organizations.schema.js';
  *
  *   GET /   every organization on the platform (search, paged)
  *
- * Account-level, with no `:orgId`: the console's org picker. `loadAdminOrgAccess` needs an org in
- * the path, so only `authenticate` runs here and the service checks that the caller administers
- * at least one admin-enabled org before returning anything.
+ * Account-level, with no `:orgId`: the console's org picker. There is no org in the path to gate
+ * on, so only `authenticate` runs here and the service checks that the caller administers at
+ * least one admin-enabled org before returning anything.
  */
 export const adminOrganizationsRoutes = Router();
 

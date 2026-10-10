@@ -5,8 +5,7 @@ import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.product
 import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
 import { buildProjectDetailFetchers } from './projects.detail.js';
 import { createProjectsRepository } from './projects.repository.js';
-import type { ListAdminProjectsQuery, ListProjectsQuery } from './projects.schema.js';
-import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import type { ListProjectsQuery } from './projects.schema.js';
 import { buildProjectSources } from './projects.source.js';
 import { createProjectsService } from './projects.service.js';
 
@@ -19,7 +18,6 @@ const service = (req: Request) =>
     repo: createProjectsRepository(req.db),
     detail: buildProjectDetailFetchers(req.db),
     boxbuildPhases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
-    copyLinks: createProjectCopyRepository(req.db),
   });
 
 /**
@@ -41,28 +39,6 @@ export const projectsController = {
    * org comes from the path — the route has already confirmed the caller is platform staff
    * (loadPlatformMembership), so access is by that, not by membership of the target org.
    */
-  /**
-   * `/admin/orgs/:orgId/projects`. The org comes from the path and the gate
-   * (`loadAdminOrgAccess`) has already proved the caller belongs to it and that the console is
-   * switched on, so this needs no face of its own — which is the point of the admin tree.
-   */
-  listAdminProjects: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = req.params;
-    const query: ListAdminProjectsQuery = res.locals.query;
-    res.json(await service(req).listAdminProjects(orgId, query));
-  },
-
-  /**
-   * `/admin/orgs/:orgId/projects/:projectId`. The gate has proved the caller administers the org;
-   * the service decides whether THIS project is in that org's reach, and on which footing.
-   */
-  getAdminProject: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, projectId } = req.params;
-    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
-
-    res.json(await service(req).getAdminProject(orgId, projectId));
-  },
-
   listOrgProjects: async (req: Request, res: Response): Promise<void> => {
     // orgId is validated and the org confirmed to exist by loadTargetOrg on the route.
     const { orgId } = req.params;

@@ -74,19 +74,8 @@ const shipmentIdOf = (req: Request): string => {
 const scopeOf = (req: Request): OrderScope => {
   if (!req.membership) throw createError(403, 'No organization membership');
   const { portalType, orgId } = req.membership;
-  /*
-   * The admin console first, because its answer does not come from the face.
-   *
-   * A face decides a side: the customer tree reads what the org bought, the vendor tree what it
-   * sold. The console has no face — it administers the ORG — and the org is the buyer on one half
-   * of these rows and the seller on the other. Reading one of them would be reading half the
-   * business, so it reads both and each row says which it is.
-   *
-   * Checked before `portalType` rather than after it, because the gate still resolves a real
-   * membership and that membership still has a face; reading it here would hand the console
-   * whichever face the caller happened to hold.
-   */
-  if (req.adminOrgAccess) return { side: 'both', orgId };
+  // A face decides a side: the customer tree reads what the org bought, the vendor tree what it
+  // sold.
   if (portalType === 'customer') return { side: 'buyer', orgId };
   if (portalType === 'vendor') return { side: 'seller', orgId };
   throw createError(403, 'Orders are read from the customer or vendor portal');

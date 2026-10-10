@@ -17,8 +17,8 @@ import { vendorRoutes } from './vendor/index.js';
  * never at the URL; portal-specific code reads `req.portalType`, which the tree
  * binds, and behaves correctly under whichever tree mounts it.
  *
- * All four carry `/auth`. Beyond that only `/customer` is built out; `/vendor`,
- * `/platform` and `/admin` are still filling in.
+ * Customer, vendor and platform carry `/auth`; `/admin` carries only the console's org
+ * picker, and its people sign in through the customer tree.
  *
  * Above them sits `/auth` — the questions a client must ask *before* it can pick a
  * front door, so they can't be answered from inside one. Only email lookup lives
@@ -38,4 +38,4 @@ apiV1.use(neutralRoutes);
 apiV1.use('/customer', customerRoutes);
 apiV1.use('/vendor', vendorRoutes); // auth only — see routes/vendor/index.ts
 apiV1.use('/platform', platformRoutes); // auth only — see routes/platform/index.ts
-apiV1.use('/admin', adminRoutes); // auth only — see routes/admin/index.ts
+apiV1.use('/admin', adminRoutes); // org picker only — see routes/admin/index.ts

@@ -6,7 +6,6 @@ import {
   users,
   vendorProfiles,
 } from '../../db/schema/index.js';
-import { isOwnerRole } from '../../shared/constants/constants.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import type { MembershipSummary } from './me.types.js';
 
@@ -85,39 +84,6 @@ export const createMeRepository = (db: DbClient) => ({
         ? { ...membership, kycVerified: vendorVerified ?? false }
         : membership,
     );
-  },
-  /**
-   * The orgs this user may ADMINISTER: their own orgs that have the admin portal switched on.
-   *
-   * Its own query rather than a branch inside `findMemberships`, because the predicate is not a
-   * face at all — it is the org's `admin_portal_enabled` flag, and the caller's membership is
-   * only what proves they belong. A two-faced org matches once per face the caller holds, so
-   * the rows are collapsed to one per org here: the admin console lists organizations, not
-   * seats. Owner wins when they own either face, rather than whichever row came back first.
-   */
-  findAdminOrgs: async (userId: string): Promise<MembershipSummary[]> => {
-    const rows = await db.orm
-      .select({
-        orgId: memberships.orgId,
-        portalType: memberships.portalType,
-        role: memberships.role,
-        orgName: organizations.name,
-        adminPortalEnabled: organizations.adminPortalEnabled,
-      })
-      .from(memberships)
-      .innerJoin(organizations, eq(memberships.orgId, organizations.id))
-      .where(
-        and(eq(memberships.userId, userId), eq(organizations.adminPortalEnabled, true)),
-      )
-      .orderBy(organizations.name);
-
-    const byOrg = new Map<string, MembershipSummary>();
-    for (const row of rows) {
-      const seen = byOrg.get(row.orgId);
-      if (!seen || (isOwnerRole(row.role) && !isOwnerRole(seen.role)))
-        byOrg.set(row.orgId, row);
-    }
-    return [...byOrg.values()];
   },
 });
 

@@ -41,9 +41,6 @@ export interface MembershipContext {
  *  - `portalType` : the portal tree this request arrived through (withPortal) —
  *    set from the route mount, never from anything the client sends.
  *  - `membership` : the caller's org + portal + role (loadMembership).
- *  - `adminOrgAccess`: set by `loadAdminOrgAccess` alone, to say that the membership above was
- *    resolved by the admin console's gate rather than by a portal's. It is what lets the
- *    org-scoped feature routers mount on the admin tree unchanged — see `loadMembership`.
  *  - `permissions`: the caller's resolved permission keys, memoised for the request by
  *    `checkPermission` so several gates (or a controller re-reading them) cost one query.
  *    A Set, because every consumer asks "does it contain this key".
@@ -56,7 +53,6 @@ declare global {
       auth?: AuthContext;
       portalType?: PortalType;
       membership?: MembershipContext;
-      adminOrgAccess?: boolean;
       permissions?: ReadonlySet<string>;
     }
   }

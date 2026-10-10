@@ -3,7 +3,6 @@
  * registration. The service/repo are consumed via their factories where needed (e.g. the
  * un-select lock reads `findActiveByProject`).
  */
-export { adminPoPiRoutes } from './po-pi.admin.routes.js';
 export { customerPoPiRoutes } from './po-pi.routes.js';
 export { vendorPoPiRoutes } from './po-pi.vendor.routes.js';
 export { registerPoPiDocs } from './po-pi.docs.js';

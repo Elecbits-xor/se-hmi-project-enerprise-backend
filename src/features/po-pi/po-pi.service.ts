@@ -428,54 +428,6 @@ export const createPoPiService = (deps: {
     return render(customerOrgId, projectId, ctx.vendorOrgId, kind);
   };
 
-  /**
-   * The ADMIN console's list: every agreement this org is a party to, whichever end it is on.
-   *
-   * One repository call rather than the two portal lists merged here, because the two halves have
-   * to interleave and page as one — see `repo.listForAdmin`. Each row says which end it is.
-   */
-  const listForAdmin = async (orgId: string, query: PoPiListQuery): Promise<PoPiList> => {
-    const { rows, total } = await repo.listForAdmin(orgId, {
-      status: query.status,
-      search: query.search || undefined,
-      sort: query.sort,
-      limit: query.limit,
-      offset: query.offset,
-    });
-    return {
-      items: rows.map(toPoPiListItem),
-      pagination: { total, limit: query.limit, offset: query.offset },
-    };
-  };
-
-  /**
-   * One project's agreements, for the console. Read-only: issuing and answering stay on the face
-   * that is committing.
-   *
-   * An owned project is the customer read, every vendor's agreement included. A project shared
-   * with this org is the one agreement addressed to it. The agreement row is the proof of
-   * access, so a relationship that has since ended still leaves the paperwork readable.
-   */
-  const getForAdmin = async (
-    orgId: string,
-    projectId: string,
-  ): Promise<PoPiAgreementList> => {
-    const owned = await projects.findByIdWithType(orgId, projectId);
-    if (owned) return getForCustomer(orgId, projectId);
-
-    const row = await repo.findRenderableByProjectVendor(projectId, orgId);
-    if (!row) throw createError(404, 'Project not found');
-    const kind = await projectKind(row.customerOrgId, projectId);
-    return {
-      agreements: [
-        toPoPiAgreement(
-          row,
-          await quoteForVendor(row.customerOrgId, projectId, orgId, kind),
-        ),
-      ],
-    };
-  };
-
   /** The vendor's paginated inbox of POs sent to it. */
   const listForVendor = async (
     vendorOrgId: string,
@@ -519,8 +471,6 @@ export const createPoPiService = (deps: {
     respondToPo,
     issuePi,
     listForVendor,
-    listForAdmin,
-    getForAdmin,
   };
 };
 

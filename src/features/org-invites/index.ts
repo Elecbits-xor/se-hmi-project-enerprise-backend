@@ -9,7 +9,6 @@
  *   org-invites.routes.ts         customer tree — invites it sent, and its incoming queue
  *   org-invites.vendor.routes.ts  vendor tree — the mirror
  *   org-invites.neutral.routes.ts the invitee's own inbox (binds no portal)
- *   org-invites.admin.routes.ts  admin console — vendor invites, role fixed to vendor
  *
  * Other code imports from here, not from the individual files.
  */
@@ -22,7 +21,6 @@ export {
   vendorIncomingInviteRoutes,
 } from './org-invites.vendor.routes.js';
 export { inviteInboxRoutes } from './org-invites.neutral.routes.js';
-export { adminVendorInviteRoutes } from './org-invites.admin.routes.js';
 export { registerOrgInvitesDocs } from './org-invites.docs.js';
 export type {
   Inbox,

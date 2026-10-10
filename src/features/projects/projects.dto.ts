@@ -1,12 +1,7 @@
 import type { BoxBuildProjectState } from '../boxbuild/boxbuild.production.service.js';
 import { DEFAULT_BOM_TYPE } from '../../shared/constants/constants.js';
+import type { AllProjectRow, ProjectSummaryRow } from './projects.repository.js';
 import type {
-  AdminProjectRow,
-  AllProjectRow,
-  ProjectSummaryRow,
-} from './projects.repository.js';
-import type {
-  AdminProject,
   BoxBuildSummary,
   SourcingSummary,
   PcbAssemblySummary,
@@ -144,27 +139,3 @@ export const toProjectSummary = (
       );
   }
 };
-
-/**
- * One admin-console row.
- *
- * Dates are serialised here rather than in the service, like every other mapper in this module,
- * so a schema change fails to compile until this is updated and the response cannot drift from
- * what is documented.
- */
-export const toAdminProject = (row: AdminProjectRow): AdminProject => ({
-  id: row.id,
-  orgId: row.orgId,
-  type: row.type,
-  name: row.name,
-  description: row.description,
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-  ownerOrgName: row.ownerOrgName,
-  createdByName: row.createdByName,
-  relation: row.relation,
-  copyProjectId: row.copyProjectId,
-  originProjectId: row.originProjectId,
-  originOrgName: row.originOrgName,
-  source: row.source,
-});
