@@ -154,7 +154,10 @@ export const createDispatchReceipt = async (
   //     global catalogue rather than matched on MPN text alone, and its RoHS status, which the
   //     shipment does not carry. A miss leaves both null — receiving must never block on the
   //     catalogue.
-  const [vendorName, catalogue] = await Promise.all([
+  //   - the MOISTURE LEVEL THE VENDOR STATED on the offer each line was bought from, which beats
+  //     the catalogue's classification of the same MPN: the gate decides whether to bake before a
+  //     bag is opened, and what was promised for THIS stock is the answer that matters.
+  const [vendorName, catalogue, quotedMsl] = await Promise.all([
     repo.findOrgName(input.vendorOrgId),
     repo.findComponentsByMpn(
       input.lines.flatMap((line) => {
@@ -162,6 +165,7 @@ export const createDispatchReceipt = async (
         return mpn ? [mpn] : [];
       }),
     ),
+    repo.findQuotedMslByOrderItem(input.lines.map((line) => line.orderItemId)),
   ]);
 
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
@@ -194,17 +198,23 @@ export const createDispatchReceipt = async (
       dateCode: line.dateCode,
       rohsStatus: match?.rohsStatus ?? null,
       /**
-       * The catalogue's moisture level, by the same route as RoHS above it and for the same
-       * reason: the shipment does not carry it, the catalogue does, and the gate decides whether
-       * to bake before a bag is opened.
+       * The moisture level: WHAT THE VENDOR QUOTED first, the catalogue's classification second.
        *
-       * This reverses the earlier decision to leave `inward_lines.msl` to the gate alone (note 52
-       * §1, D-D). What changed is that the catalogue now HAS the value — 160 of 179 parts, from
-       * the DigiKey backfill — so the column is no longer a choice between the gate typing it and
-       * nobody knowing. A null here still means the catalogue does not know, and the gate can
-       * still type over it.
+       * The shipment does not carry it, so it has to be inherited — and the two candidates are
+       * not equal. The vendor's figure is a claim about the stock actually being sent, recorded
+       * on the offer this line was bought from (a PI/PO is an agreement, so the claim is part of
+       * it). The catalogue's is a classification of the MPN, which an alternate part or a reel
+       * stored dry can differ from. The gate decides whether to bake before a bag is opened, so
+       * the promise about this consignment outranks the general fact about the part.
+       *
+       * Both can be absent — only `component_sourcing` lines have an offer at all, and not every
+       * part is classified — and a null still means nobody knows. The gate can type over it
+       * either way.
+       *
+       * This keeps the earlier reversal of note 52 §1 D-D (leaving the column to the gate alone)
+       * and only improves where the value comes from.
        */
-      msl: match?.msl ?? null,
+      msl: quotedMsl.get(line.orderItemId) ?? match?.msl ?? null,
       materialKind: materialKindFor(line.serviceType),
       unit: RECEIVING_UNIT,
       expectedQty: line.quantity,

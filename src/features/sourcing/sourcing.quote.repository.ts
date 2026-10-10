@@ -182,11 +182,25 @@ export const createQuoteRepository = (db: DbClient) => ({
         lifecycleStatus: components.lifecycleStatus,
         rohsStatus: components.rohsStatus,
         reachStatus: components.reachStatus,
-        // The moisture level's display NAME ('MSL 3'), by the same route as the statuses above:
-        // it is the part's property, from the catalogue, so it is null for a line nothing
-        // resolved. LEFT-joined for the same reason `components` itself is — an unclassified
-        // part must still appear on the PO with its price.
-        msl: globalMslLevels.name,
+        /*
+         * The moisture level's display NAME ('MSL 3') — the SELLER's, falling back to the
+         * catalogue's.
+         *
+         * A PI/PO is a vendor-customer AGREEMENT, so it has to state what the seller said they
+         * were supplying, the same way `packaging` beside it already does. It used to read the
+         * catalogue only because the offer had nowhere to record a claim; the vendor now has both
+         * a prefill hint on the line and a field on their quote, so the claim exists.
+         *
+         * The coalesce is not politeness: 2,679 offers predate the column and carry null, and
+         * reading the offer alone would blank a value these documents show today. Once those are
+         * backfilled the fallback stops firing on its own.
+         *
+         * Still LEFT-joined for the same reason `components` is — an unclassified part must
+         * appear on the PO with its price.
+         */
+        msl: sql<
+          string | null
+        >`coalesce(${bomQuoteOffers.msl} ->> 'name', ${globalMslLevels.name})`,
       })
       .from(bomLineItems)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))

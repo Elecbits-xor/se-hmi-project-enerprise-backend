@@ -131,12 +131,16 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
  *  handles both shapes.
  *
  *  A COMPONENT SOURCING row carries four more fields, because a basket of parts is the one kind
- *  whose breakdown a buyer checks for more than money: `packaging` (the OFFER's — the same part
- *  ships on a reel from one source and cut tape from another), and `lifecycleStatus`,
- *  `rohsStatus`, `reachStatus` and `msl` (the PART's, from the catalogue, so null for a line that
- *  never resolved). `msl` is the moisture level's display name, e.g. `MSL 3` — what decides
- *  whether the part has to be baked before the bag is opened, which a buyer wants to know before
- *  signing, not after. */
+ *  whose breakdown a buyer checks for more than money: `packaging` and `msl` (the OFFER's — the
+ *  same part ships on a reel from one source and cut tape from another, and the seller states the
+ *  moisture level for the stock they are actually sending), and `lifecycleStatus`, `rohsStatus`
+ *  and `reachStatus` (the PART's, from the catalogue, so null for a line that never resolved).
+ *
+ *  `msl` is the moisture level's display name, e.g. `MSL 3` — what decides whether the part has
+ *  to be baked before the bag is opened, which a buyer wants to know before signing, not after.
+ *  It reads the seller's claim and falls back to the catalogue's classification, because an offer
+ *  written before the quote carried the field has none to state. This document is an AGREEMENT,
+ *  so a claim the seller made outranks a fact we inferred. */
 export const acceptedQuoteViewSchema = z
   .object({
     // The single offer behind this quote — NULL when the quote is not one offer. Fabrication
