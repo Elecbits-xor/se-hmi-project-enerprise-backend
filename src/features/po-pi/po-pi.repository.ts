@@ -1,4 +1,14 @@
-import { and, asc, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { allocateOrgCode } from '../org-codes/org-code.repository.js';
@@ -82,7 +92,17 @@ export type PoPiAgreementDetailRow = PoPiAgreementRow & {
 
 /** A list row: the agreement's state + its project summary + BOTH orgs (shown explicitly so the
  *  same shape serves the customer and vendor lists). */
+/**
+ * Which end of an agreement the READING org is on.
+ *
+ * `customer` issued the PO, `vendor` answers it with the PI. Constant on a portal tree, where the
+ * face already decides it, and the whole point on the admin console: the console administers the
+ * org, which buys on some of these rows and sells on others, so one list holds both.
+ */
+export type PoPiSide = 'customer' | 'vendor';
+
 export interface PoPiListRow {
+  side: PoPiSide;
   id: string;
   poNumber: string | null;
   piNumber: string | null;
@@ -534,55 +554,80 @@ export const createPoPiRepository = (db: DbClient) => ({
    *  name/description search. Newest first by default. */
   listForVendor: async (
     vendorOrgId: string,
-    opts: {
-      status?: PoPiStatus;
-      search?: string;
-      sort: 'asc' | 'desc';
-      limit: number;
-      offset: number;
-    },
+    opts: PoPiListOpts,
   ): Promise<{ rows: PoPiListRow[]; total: number }> =>
     listAgreements(db, {
-      scopeColumn: poPiAgreements.vendorOrgId,
-      scopeId: vendorOrgId,
+      scope: eq(poPiAgreements.vendorOrgId, vendorOrgId),
+      side: sql<PoPiSide>`'vendor'::text`,
       ...opts,
     }),
 
   /** The CUSTOMER's paginated list: all their agreements. */
   listForCustomer: async (
     customerOrgId: string,
-    opts: {
-      status?: PoPiStatus;
-      search?: string;
-      sort: 'asc' | 'desc';
-      limit: number;
-      offset: number;
-    },
+    opts: PoPiListOpts,
   ): Promise<{ rows: PoPiListRow[]; total: number }> =>
     listAgreements(db, {
-      scopeColumn: poPiAgreements.customerOrgId,
-      scopeId: customerOrgId,
+      scope: eq(poPiAgreements.customerOrgId, customerOrgId),
+      side: sql<PoPiSide>`'customer'::text`,
+      ...opts,
+    }),
+
+  /**
+   * The ADMIN console's list: every agreement this org is a party to, whichever end it is on.
+   *
+   * One query rather than the two lists merged in the client, for the same reason the admin
+   * project list is one: paging them separately cannot produce an honest total, because no offset
+   * means the same thing to both halves.
+   *
+   * The union cannot double-count. `org_relationships_no_self_link` keeps an org from being its
+   * own counterparty, so no agreement has this org at both ends and no row matches twice.
+   *
+   * `side` is computed from the same columns the predicate matched on, so a row can never
+   * disagree with why it came back.
+   */
+  listForAdmin: async (
+    orgId: string,
+    opts: PoPiListOpts,
+  ): Promise<{ rows: PoPiListRow[]; total: number }> =>
+    listAgreements(db, {
+      scope: or(
+        eq(poPiAgreements.customerOrgId, orgId),
+        eq(poPiAgreements.vendorOrgId, orgId),
+      ),
+      side: sql<PoPiSide>`CASE WHEN ${poPiAgreements.customerOrgId} = ${orgId} THEN 'customer' ELSE 'vendor' END`,
       ...opts,
     }),
 });
 
-/** Shared list query for both sides — differs only in which column scopes the caller; both orgs
- *  are always returned (customer sees the vendor, vendor sees the customer, same shape). */
+/** The paging and filtering every agreement list takes. Identical on all three, so it is named
+ *  once rather than repeated per entry point. */
+type PoPiListOpts = {
+  status?: PoPiStatus;
+  search?: string;
+  sort: 'asc' | 'desc';
+  limit: number;
+  offset: number;
+};
+
+/**
+ * Shared list query for every side — the joins, the search and the ordering are one question asked
+ * from different ends, and both orgs are always returned (the customer sees the vendor, the vendor
+ * sees the customer, the console sees both named).
+ *
+ * Scoped by a PREDICATE rather than by a column and an id, because the console's scope is a union
+ * and cannot name one column. `side` travels with it so the row says which end matched.
+ */
 const listAgreements = async (
   db: DbClient,
-  opts: {
-    scopeColumn: typeof poPiAgreements.vendorOrgId | typeof poPiAgreements.customerOrgId;
-    scopeId: string;
-    status?: PoPiStatus;
-    search?: string;
-    sort: 'asc' | 'desc';
-    limit: number;
-    offset: number;
+  opts: PoPiListOpts & {
+    scope: SQL | undefined;
+    side: SQL<PoPiSide>;
   },
 ): Promise<{ rows: PoPiListRow[]; total: number }> => {
   const dir = opts.sort === 'asc' ? asc : desc;
   const scope = and(
-    eq(opts.scopeColumn, opts.scopeId),
+    opts.scope,
     opts.status ? eq(poPiAgreements.status, opts.status) : undefined,
     opts.search
       ? sql`(${projectName} ILIKE ${likePattern(opts.search)} OR ${projectDescription} ILIKE ${likePattern(opts.search)})`
@@ -592,6 +637,7 @@ const listAgreements = async (
   const [rows, [{ total }]] = await Promise.all([
     db.orm
       .select({
+        side: opts.side,
         id: poPiAgreements.id,
         poNumber: poPiAgreements.poNumber,
         piNumber: poPiAgreements.piNumber,

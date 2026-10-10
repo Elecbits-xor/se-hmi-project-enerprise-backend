@@ -33,6 +33,21 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
     };
   };
 
+  /**
+   * Every organization on the platform, for a caller who administers at least one admin-enabled
+   * org — the admin console's org picker. The same page as the platform list; the check is what
+   * keeps an ordinary customer or vendor account from reading it.
+   */
+  const listOrganizationsForAdmin = async (
+    userId: string,
+    query: ListOrganizationsQuery,
+  ): Promise<OrganizationList> => {
+    if (!(await repo.administersAnyOrg(userId))) {
+      throw createError(403, 'This account has no admin access');
+    }
+    return listOrganizations(query);
+  };
+
   /** The caller's own-org profile. `orgId` comes from their membership, so it always exists;
    *  the 404 is only a guard against a row deleted mid-request. */
   const getOrgProfile = async (orgId: string): Promise<OrgProfile> => {
@@ -92,6 +107,7 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
 
   return {
     listOrganizations,
+    listOrganizationsForAdmin,
     getOrgProfile,
     updateOrgProfile,
     createOrg,

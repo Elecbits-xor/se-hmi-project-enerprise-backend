@@ -24,6 +24,16 @@ export const meController = {
     res.json(profile);
   },
 
+  /**
+   * `/admin/me`. The admin tree binds no portal — admin is a door, not a membership face — so
+   * this reads no `portalOf(req)` and answers with the orgs the caller may administer instead.
+   */
+  getAdminMe: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) throw createError(401, 'Not authenticated');
+    const profile = await service(req).getAdminProfile(req.auth.userId, bearerToken(req));
+    res.json(profile);
+  },
+
   update: async (req: Request, res: Response): Promise<void> => {
     if (!req.auth) throw createError(401, 'Not authenticated');
     const data: UpdateProfileInput = req.body;

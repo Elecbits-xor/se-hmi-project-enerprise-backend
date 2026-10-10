@@ -240,6 +240,12 @@ export const poPiListItemSchema = z
     // Both orgs shown explicitly (not a single "counterparty"), consistent with the detail view.
     customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    /*
+     * Which of those two the READING org is: it issued the PO, or it answers one. Constant on a
+     * portal tree, where the face already decides it, and the reason it is sent at all is the
+     * admin console, whose one list holds both ends and has to say which each row is.
+     */
+    side: z.enum(['customer', 'vendor']),
     poIssuedAt: z.string().datetime().nullable(),
     poRespondedAt: z.string().datetime().nullable(),
     piIssuedAt: z.string().datetime().nullable(),

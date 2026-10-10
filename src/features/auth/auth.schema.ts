@@ -1,5 +1,5 @@
 import { z } from '../../shared/zod.js';
-import { PORTAL_TYPES } from '../../shared/constants/constants.js';
+import { PORTAL_TYPES, SIGN_IN_PORTALS } from '../../shared/constants/constants.js';
 
 /**
  * Request and response schemas for the auth routes (Zod). Requests are validated
@@ -149,10 +149,13 @@ export const emailLookupOrgSchema = z
 // one entry per portal however many orgs are behind it — and stays for clients that
 // only pick a door. `organizations` breaks that down per org, so a sign-in page can
 // also offer the org before there is a session.
+//
+// SIGN_IN_PORTALS rather than PORTAL_TYPES: `admin` is a door without being a membership face,
+// so it appears here for an org that has the portal switched on, and nowhere a face is wanted.
 export const emailLookupResultSchema = z
   .object({
     email: z.string().email(),
-    portalTypes: z.array(z.enum(PORTAL_TYPES)),
+    portalTypes: z.array(z.enum(SIGN_IN_PORTALS)),
     organizations: z.array(emailLookupOrgSchema),
   })
   .openapi('EmailLookupResult');

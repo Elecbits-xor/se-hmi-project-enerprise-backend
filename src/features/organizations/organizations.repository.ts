@@ -1,14 +1,21 @@
-import { asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { memberships, organizations } from '../../db/schema/index.js';
-import type { PortalType, RoleName } from '../../shared/constants/constants.js';
+import {
+  ORG_FACES,
+  type PortalType,
+  type RoleName,
+} from '../../shared/constants/constants.js';
 import { connectDefaultVendor } from '../relationships/relationships.repository.js';
 import type { UpdateOrgProfileInput } from './organizations.schema.js';
 
 /** The result of enabling a second face — the new membership, or that it already exists. */
 export type EnableFaceOutcome =
-  | { ok: true; membership: { membershipId: string; portalType: PortalType; role: RoleName } }
+  | {
+      ok: true;
+      membership: { membershipId: string; portalType: PortalType; role: RoleName };
+    }
   | { reason: 'exists' };
 
 /**
@@ -26,9 +33,14 @@ const likePattern = (term: string): string =>
 export const createOrganizationsRepository = (db: DbClient) => ({
   /** Whether an organization exists — the platform existence check before acting on an org
    *  named in the path (e.g. listing its projects), so a stale/mistyped id 404s cleanly. */
-  findById: async (id: string): Promise<{ id: string } | undefined> => {
+  findById: async (
+    id: string,
+  ): Promise<{ id: string; adminPortalEnabled: boolean } | undefined> => {
     const rows = await db.orm
-      .select({ id: organizations.id })
+      .select({
+        id: organizations.id,
+        adminPortalEnabled: organizations.adminPortalEnabled,
+      })
       .from(organizations)
       .where(eq(organizations.id, id))
       .limit(1);
@@ -130,6 +142,27 @@ export const createOrganizationsRepository = (db: DbClient) => ({
       .where(eq(organizations.id, id))
       .returning();
     return row;
+  },
+
+  /**
+   * Whether this user administers any org: one with the admin portal switched on in which they
+   * hold a customer or vendor membership — the same facts `loadAdminOrgAccess` checks. Gates the
+   * admin console's platform-wide org list.
+   */
+  administersAnyOrg: async (userId: string): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: organizations.id })
+      .from(memberships)
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .where(
+        and(
+          eq(memberships.userId, userId),
+          eq(organizations.adminPortalEnabled, true),
+          inArray(memberships.portalType, [...ORG_FACES]),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   },
 
   /**

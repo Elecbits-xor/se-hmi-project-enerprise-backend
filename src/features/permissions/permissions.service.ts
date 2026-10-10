@@ -7,10 +7,7 @@ import {
   isOwnerRole,
 } from '../../shared/constants/constants.js';
 import type { MembersRepository } from '../members/members.repository.js';
-import {
-  buildHierarchy,
-  toPermissionGroup,
-} from './permissions.dto.js';
+import { buildHierarchy, toPermissionGroup } from './permissions.dto.js';
 import { HIDDEN_GROUP_KEYS, routeMapFor } from './permissions.constants.js';
 import type { GroupRow, PermissionsRepository } from './permissions.repository.js';
 import type {
@@ -153,7 +150,9 @@ export const createPermissionsService = (deps: {
   ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
     const hiddenIds = (
       await Promise.all(
-        [...HIDDEN_GROUP_KEYS].map((key) => repo.findStandardAccessGroupId(key, portalType)),
+        [...HIDDEN_GROUP_KEYS].map((key) =>
+          repo.findStandardAccessGroupId(key, portalType),
+        ),
       )
     ).filter((id): id is string => Boolean(id));
     const hidden = new Set(hiddenIds);

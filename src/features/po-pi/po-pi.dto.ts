@@ -61,6 +61,7 @@ export const toPoPiListItem = (row: PoPiListRow): PoPiListItem => ({
   project: { id: row.projectId, type: row.projectType, name: row.projectName },
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
   vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
+  side: row.side,
   poIssuedAt: row.poIssuedAt?.toISOString() ?? null,
   poRespondedAt: row.poRespondedAt?.toISOString() ?? null,
   piIssuedAt: row.piIssuedAt?.toISOString() ?? null,

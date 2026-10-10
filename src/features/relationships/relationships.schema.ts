@@ -12,15 +12,25 @@ import { RELATIONSHIP_STATUSES } from '../../shared/constants/constants.js';
 /**
  * Query for a partner list — the customer's vendors or the vendor's customers; one shape
  * serves both, since only the side being read differs. `search` is a case-insensitive
- * substring over the partner org's name/slug. `limit`/`offset` arrive as strings, so they're
+ * substring over the partner org's name, slug, or id. `limit`/`offset` arrive as strings, so they're
  * coerced and bounded so a caller can't ask for everything at once.
  *
- * There is no `status` filter: a link is either 'active' or 'removed', and removed partners
- * are soft-deleted and never listed — so the only value a filter could take is the one the
- * list already returns. Offering it would document a parameter that changes nothing.
+ * Omit `status` to keep the old list: live links only. `removed` is the ended ones, `all` is
+ * both. `projects` applies to a customer list only — whether that customer has shared any
+ * project with the caller. A vendor list ignores it.
  */
 export const listPartnersQuerySchema = z.object({
-  search: z.string().trim().optional(),
+  search: z.string().trim().optional().openapi({
+    description:
+      'Case-insensitive substring of the partner organization name, slug, or id. A pasted id or a prefix of it matches.',
+  }),
+  status: z.enum(['active', 'removed', 'all']).optional().openapi({
+    description: 'Omit or active for live links. removed for ended links. all for both.',
+  }),
+  projects: z.enum(['with', 'without']).optional().openapi({
+    description:
+      'Customer lists only. with = the customer has shared at least one project. without = none. Omit for either.',
+  }),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -71,6 +81,10 @@ export const customerRelationshipSchema = z
     }),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
+    projectCount: z.number().int().openapi({
+      description:
+        'Projects this customer owns and has shared with the caller for quoting.',
+    }),
   })
   .openapi('CustomerRelationship');
 
@@ -112,6 +126,11 @@ export const vendorDetailSchema = z
     }),
     kycVerified: z.boolean(), // the vendor's platform KYC (vendor_profiles.vendor_verified)
     relationshipActive: z.boolean(), // is the caller's link to this vendor currently active
+    // The link itself. A detail only exists when a link does, so these are always present.
+    // `connectedAt` is when the partnership was first formed, not when the vendor joined.
+    relationshipId: z.string().uuid(),
+    connectedAt: z.string().datetime(),
+    relationshipUpdatedAt: z.string().datetime(),
     basicDetails: vendorPublicBasicDetailsSchema,
     services: z.array(z.string()), // the vendor's active service categories
     certificates: z.array(vendorCertificateSchema),

@@ -8,16 +8,25 @@ import {
   fabProjects,
   memberships,
   organizations,
+  rfqRecipients,
   projectLinks,
   projects,
   users,
 } from '../../db/schema/index.js';
-import type { BomType, ProjectType } from '../../shared/constants/constants.js';
+import type {
+  BomType,
+  ProjectType,
+  RfqRecipientStatus,
+} from '../../shared/constants/constants.js';
 
 /** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` are matched literally, not as
  *  wildcards (`\` is Postgres's default ILIKE escape char). */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/** A uuid column has no ILIKE. Match its stored text, hyphenated, so a pasted id or a prefix hits. */
+const idMatches = (column: AnyPgColumn, term: string) =>
+  ilike(sql`cast(${column} as text)`, likePattern(term));
 
 /**
  * Where a project was copied FROM, for the caller's own list.
@@ -115,10 +124,43 @@ export interface ProjectPage {
 
 /** The cross-type variant: the same summary row, tagged with its kind (from the parent). */
 export type AllProjectRow = ProjectSummaryRow & { type: ProjectType };
+/*
+ * One row of the admin console's project list.
+ *
+ * Thinner than AllProjectRow on purpose: the console lists what a project IS and whose it is,
+ * and the copy-origin chain it does not show has no business being selected for it.
+ */
+export interface AdminProjectRow {
+  id: string;
+  orgId: string;
+  type: ProjectType;
+  name: string;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  // The org that OWNS the project: ours on an owned row, the sharing customer's on a shared one.
+  ownerOrgName: string;
+  createdByName: string | null;
+  source: 'owned' | 'shared';
+  relation: 'own' | 'copy' | 'rfq';
+  copyProjectId: string | null;
+  originProjectId: string | null;
+  originOrgName: string | null;
+}
+
+export interface AdminProjectPage {
+  rows: AdminProjectRow[];
+  total: number;
+}
+
 export interface AllProjectPage {
   rows: AllProjectRow[];
   total: number;
 }
+
+// The admin list's creator columns, kept apart from the `memberships` its ownership checks read.
+const creatorMembership = alias(memberships, 'creator_membership');
+const creatorUser = alias(users, 'creator_user');
 
 export const createProjectsRepository = (db: DbClient) => ({
   /** Whether a project of any kind exists in the org — used to validate a foreign id
@@ -161,15 +203,16 @@ export const createProjectsRepository = (db: DbClient) => ({
     },
   ): Promise<ProjectPage> => {
     const dir = opts.sort === 'asc' ? asc : desc;
-    // Org scope always; a non-empty search additionally matches name OR description
-    // (case-insensitive). Applied to BOTH the page and the count so `total` reflects
-    // the filter. `undefined` conditions are ignored by `and`/`or`.
+    // Org scope always; a non-empty search additionally matches name, description, or the
+    // project id (case-insensitive). Applied to BOTH the page and the count so `total`
+    // reflects the filter. `undefined` conditions are ignored by `and`/`or`.
     const scope = and(
       eq(sourcingProjects.orgId, orgId),
       opts.search
         ? or(
             ilike(sourcingProjects.name, likePattern(opts.search)),
             ilike(sourcingProjects.description, likePattern(opts.search)),
+            idMatches(sourcingProjects.id, opts.search),
           )
         : undefined,
     );
@@ -241,6 +284,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         ? or(
             ilike(assemblyProjects.name, likePattern(opts.search)),
             ilike(assemblyProjects.description, likePattern(opts.search)),
+            idMatches(assemblyProjects.id, opts.search),
           )
         : undefined,
     );
@@ -306,6 +350,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         ? or(
             ilike(fabProjects.name, likePattern(opts.search)),
             ilike(fabProjects.description, likePattern(opts.search)),
+            idMatches(fabProjects.id, opts.search),
           )
         : undefined,
     );
@@ -372,6 +417,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         ? or(
             ilike(boxbuildProjects.projectName, likePattern(opts.search)),
             ilike(boxbuildProjects.description, likePattern(opts.search)),
+            idMatches(boxbuildProjects.id, opts.search),
           )
         : undefined,
     );
@@ -449,12 +495,12 @@ export const createProjectsRepository = (db: DbClient) => ({
       string | null
     >`coalesce(${originCs.createdByMembershipId}, ${originAssembly.createdByMembershipId}, ${originFab.createdByMembershipId}, ${originBoxbuild.createdByMembershipId})`;
 
-    // org scope always; a search matches the coalesced name OR description of whichever
-    // detail table this project lives in.
+    // org scope always; a search matches the project id, or the coalesced name OR description
+    // of whichever detail table this project lives in.
     const scope = and(
       eq(projects.orgId, orgId),
       opts.search
-        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)})`
+        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)} OR cast(${projects.id} as text) ILIKE ${likePattern(opts.search)})`
         : undefined,
     );
 
@@ -513,6 +559,257 @@ export const createProjectsRepository = (db: DbClient) => ({
         .where(scope),
     ]);
     return { rows, total };
+  },
+
+  /**
+   * Whether an org may open a project through the admin console, and on what footing.
+   *
+   * Returns the project's KIND and its OWNER, which the caller needs for a reason worth saying
+   * out loud: access is decided by the admin's org, but the detail must be fetched with the
+   * OWNING org — `DetailFetcher` takes the owner's id, and on a shared project those are two
+   * different organizations. Resolving both here keeps that pairing in one place.
+   *
+   * It also returns THIS org's share of the project when there is one, because the share is what
+   * the console has to say about a project it does not own: who sent it, when, and where our
+   * quote stands. Those facts live on `rfq_recipients` and nowhere else — the project payload
+   * carries none of them — so a screen without them can only leave the relationship blank.
+   *
+   * `undefined` means no reach, and the caller 404s rather than 403s: an admin of one org has no
+   * business learning whether a project id exists somewhere else.
+   */
+  findAdminProjectAccess: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<
+    | {
+        type: ProjectType;
+        ownerOrgId: string;
+        ownerOrgName: string;
+        source: 'owned' | 'shared';
+        share: { recipientId: string; status: RfqRecipientStatus; sharedAt: Date } | null;
+      }
+    | undefined
+  > => {
+    const isOwned = sql`${projects.orgId} = ${orgId}`;
+    const rows = await db.orm
+      .select({
+        type: projects.type,
+        ownerOrgId: projects.orgId,
+        ownerOrgName: organizations.name,
+        source: sql<
+          'owned' | 'shared'
+        >`CASE WHEN ${isOwned} THEN 'owned' ELSE 'shared' END`,
+        recipientId: rfqRecipients.id,
+        shareStatus: rfqRecipients.status,
+        sharedAt: rfqRecipients.createdAt,
+      })
+      .from(projects)
+      .innerJoin(organizations, eq(organizations.id, projects.orgId))
+      // Left, and it cannot multiply the row: `uq_rfq_recipients_project_vendor` allows one
+      // share per (project, vendor), so matching on both columns matches at most once. That is
+      // also why this replaces the EXISTS the predicate below used to carry — the join already
+      // answers "is it shared with us", and asking twice invites the two to disagree.
+      .leftJoin(
+        rfqRecipients,
+        and(
+          eq(rfqRecipients.projectId, projects.id),
+          eq(rfqRecipients.vendorOrgId, orgId),
+        ),
+      )
+      .where(
+        and(
+          eq(projects.id, projectId),
+          sql`(${isOwned} OR ${rfqRecipients.id} IS NOT NULL)`,
+        ),
+      )
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) return undefined;
+
+    const { recipientId, shareStatus, sharedAt, ...access } = row;
+    return {
+      ...access,
+      // Present only when this org is a recipient. An owned project has no share of its own —
+      // its recipients are other organizations — so the three columns arrive null together.
+      share:
+        recipientId && shareStatus && sharedAt
+          ? { recipientId, status: shareStatus, sharedAt }
+          : null,
+    };
+  },
+
+  /**
+   * Every project an org ADMINISTERS: the ones it owns, plus the ones shared with it for
+   * quoting, in one page.
+   *
+   * The admin console's only project query. It exists because the two halves live on opposite
+   * sides of the tenancy line — `projects.org_id` for ours, `rfq_recipients.vendor_org_id` for
+   * theirs — and the console has to show them interleaved, newest first. Asking the customer and
+   * vendor trees for a page each and merging them in the client cannot produce an honest pager:
+   * there is no offset that means the same thing to both.
+   *
+   * `source` is computed from the same predicate that selects the row, so it can never disagree
+   * with why the row is here.
+   *
+   * A shared project is matched through EXISTS rather than a join: a project may be shared with
+   * several vendors, and a join would return it once per recipient.
+   */
+  listForAdmin: async (
+    orgId: string,
+    opts: {
+      search?: string;
+      source?: 'owned' | 'shared';
+      // The org that OWNS the project. Combined with `source: shared` this is one customer's
+      // projects, paged, rather than a window of every share filtered down in the client.
+      ownerOrgId?: string;
+      type?: ProjectType;
+      sortBy?: 'created' | 'type' | 'name';
+      sort: 'asc' | 'desc';
+      limit: number;
+      offset: number;
+    },
+  ): Promise<AdminProjectPage> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
+    /*
+     * One coalesce per display field, across the detail tables this build knows.
+     *
+     * The final fallback is not defensive padding: a project's kind can exist in the database
+     * before this build has the table for it — a service shipped on another branch, mid-deploy —
+     * and an admin list that answered NULL for those rows would drop real projects out of a
+     * count it also reports. Better a row that admits it cannot name itself than a hole.
+     */
+    const name = sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName}, 'Untitled project')`;
+    const description = sql<
+      string | null
+    >`coalesce(${sourcingProjects.description}, ${assemblyProjects.description}, ${fabProjects.description}, ${boxbuildProjects.description})`;
+
+    /*
+     * The two tabs, by whose org the project is in.
+     *
+     *   Our projects  everything in this org: the ones we made by hand, and the copies the
+     *                 backend makes of a customer's RFQ so we can source it (each linked back to
+     *                 the customer project it came from)
+     *   RFQ           another org's project shared with us for quoting
+     *
+     * Ownership is the org, not the creator: a project an admin starts for a customer is the
+     * customer's, and reaches us as an RFQ like any other — the Created By column is what says one
+     * of us made it.
+     */
+    const isInOrg = sql`${projects.orgId} = ${orgId}`;
+    const isShared = sql`EXISTS (
+      SELECT 1 FROM ${rfqRecipients}
+      WHERE ${rfqRecipients.projectId} = ${projects.id}
+        AND ${rfqRecipients.vendorOrgId} = ${orgId}
+    )`;
+    const isRfq = sql`(${isShared} AND NOT ${isInOrg})`;
+
+    // A copy names the customer project it was made from; an RFQ names the copy we made of it.
+    const originProjectId = sql<string | null>`(
+      SELECT ${projectLinks.originProjectId} FROM ${projectLinks}
+      WHERE ${projectLinks.copyProjectId} = ${projects.id}
+        AND ${projectLinks.copyOrgId} = ${orgId}
+      LIMIT 1
+    )`;
+    const originOrgName = sql<string | null>`(
+      SELECT origin_org.name FROM ${projectLinks}
+      JOIN ${organizations} origin_org ON origin_org.id = ${projectLinks.originOrgId}
+      WHERE ${projectLinks.copyProjectId} = ${projects.id}
+        AND ${projectLinks.copyOrgId} = ${orgId}
+      LIMIT 1
+    )`;
+    const copyProjectId = sql<string | null>`(
+      SELECT ${projectLinks.copyProjectId} FROM ${projectLinks}
+      WHERE ${projectLinks.originProjectId} = ${projects.id}
+        AND ${projectLinks.copyOrgId} = ${orgId}
+      LIMIT 1
+    )`;
+    const relation = sql<'own' | 'copy' | 'rfq'>`CASE
+      WHEN NOT ${isInOrg} THEN 'rfq'
+      WHEN ${originProjectId} IS NOT NULL THEN 'copy'
+      ELSE 'own'
+    END`;
+
+    const reach =
+      opts.source === 'owned'
+        ? isInOrg
+        : opts.source === 'shared'
+          ? isRfq
+          : sql`(${isInOrg} OR ${isRfq})`;
+
+    const scope = and(
+      reach,
+      // Still inside `reach`: naming an owner cannot surface a project this org has no stake in.
+      opts.ownerOrgId ? eq(projects.orgId, opts.ownerOrgId) : undefined,
+      opts.type ? eq(projects.type, opts.type) : undefined,
+      opts.search
+        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)} OR cast(${projects.id} as text) ILIKE ${likePattern(opts.search)} OR cast(${copyProjectId} as text) ILIKE ${likePattern(opts.search)} OR cast(${originProjectId} as text) ILIKE ${likePattern(opts.search)})`
+        : undefined,
+    );
+
+    const [rows, [totals]] = await Promise.all([
+      db.orm
+        .select({
+          id: projects.id,
+          orgId: projects.orgId,
+          type: projects.type,
+          name,
+          description,
+          createdAt: projects.createdAt,
+          updatedAt: projects.updatedAt,
+          ownerOrgName: organizations.name,
+          createdByName: creatorUser.fullName,
+          source: sql<
+            'owned' | 'shared'
+          >`CASE WHEN ${isInOrg} THEN 'owned' ELSE 'shared' END`,
+          relation,
+          copyProjectId,
+          originProjectId,
+          originOrgName,
+        })
+        .from(projects)
+        .innerJoin(organizations, eq(organizations.id, projects.orgId))
+        // The creator's name via membership -> user; left joins, since a copy has no creator and
+        // a membership can be gone. Aliased so they cannot be read as the EXISTS checks above.
+        .leftJoin(
+          creatorMembership,
+          eq(creatorMembership.id, projects.createdByMembershipId),
+        )
+        .leftJoin(creatorUser, eq(creatorUser.id, creatorMembership.userId))
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
+        .where(scope)
+        /*
+         * Ordered in SQL, not in the client.
+         *
+         * The table's header arrows used to re-sort whatever page was on screen, which under
+         * server paging sorts twenty rows out of two hundred and looks like it sorted the lot.
+         * The column is asked for here instead, and `projects.id` is always the final key so the
+         * order is TOTAL — without it, rows that tie on name or type can swap between pages and
+         * the same project appears twice while another never shows.
+         */
+        .orderBy(
+          opts.sortBy === 'type'
+            ? dir(projects.type)
+            : opts.sortBy === 'name'
+              ? dir(name)
+              : dir(projects.createdAt),
+          dir(projects.id),
+        )
+        .limit(opts.limit)
+        .offset(opts.offset),
+      db.orm
+        .select({ total: sql<number>`count(*)::int` })
+        .from(projects)
+        .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
+        .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
+        .where(scope),
+    ]);
+    return { rows, total: totals.total };
   },
 });
 

@@ -83,6 +83,12 @@ export const orderSummarySchema = z
     projectName: z.string().nullable(),
     buyerOrg: orgRefSchema,
     sellerOrg: orgRefSchema,
+    /*
+     * Which of those two the READING org is. Constant on a portal tree — the customer is always
+     * the buyer, the vendor always the seller — and the reason it is sent at all is the admin
+     * console, whose one list holds both and has to say which each row is.
+     */
+    side: z.enum(['buyer', 'seller']),
     // The three axes (docs/28 §3.1).
     status: z.enum(ORDER_STATUSES),
     paymentStatus: z.enum(ORDER_PAYMENT_STATUSES),

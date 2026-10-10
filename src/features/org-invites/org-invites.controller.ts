@@ -30,6 +30,23 @@ const inviterContext = (req: Request) => {
 };
 
 /**
+ * The admin console inviting a VENDOR.
+ *
+ * `inviteeRoleFor` inverts `membership.portalType`, and `findOrgMembership` picks the customer
+ * face before the vendor face. On this door that would invite customers whenever the caller
+ * happens to hold a vendor membership. The console's vendor page is inviting vendors, so the
+ * role is fixed here. The membership id is still the real row `loadAdminOrgAccess` resolved.
+ */
+const adminVendorInviterContext = (req: Request) => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+  return {
+    inviterOrgId: req.membership.orgId,
+    inviteeRole: 'vendor' as const,
+    invitedByMembershipId: req.membership.membershipId,
+  };
+};
+
+/**
  * The INVITEE acting on their own behalf. Keyed by the authenticated email rather than an org,
  * because an invite can reach someone who has no membership yet — which is the whole reason
  * this side of the feature is portal-neutral.
@@ -83,6 +100,25 @@ export const orgInvitesController = {
 
   revokeInvite: async (req: Request, res: Response): Promise<void> => {
     res.json(await service(req).revokeInvite(inviterContext(req), inviteId(req)));
+  },
+
+  // Admin console. Same service, invitee role fixed to vendor. See adminVendorInviterContext.
+  createAdminVendorInvite: async (req: Request, res: Response): Promise<void> => {
+    const input: CreateOrgInviteInput = req.body;
+    res
+      .status(201)
+      .json(await service(req).createInvite(adminVendorInviterContext(req), input));
+  },
+
+  listAdminVendorInvites: async (req: Request, res: Response): Promise<void> => {
+    const query: ListSentInvitesQuery = res.locals.query;
+    res.json(await service(req).listSentInvites(adminVendorInviterContext(req), query));
+  },
+
+  revokeAdminVendorInvite: async (req: Request, res: Response): Promise<void> => {
+    res.json(
+      await service(req).revokeInvite(adminVendorInviterContext(req), inviteId(req)),
+    );
   },
 
   // --- Invitee side (portal-neutral) ----------------------------------------

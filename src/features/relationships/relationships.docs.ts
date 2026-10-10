@@ -46,9 +46,9 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
     description:
       "A trimmed, customer-safe view of one of the caller's vendors: public company basics, " +
       'the services it offers, its KYC (`kycVerified`) and the current link state ' +
-      '(`relationshipActive`), and per-certificate verified status (a certificate appears only ' +
-      'when the vendor has that document on file; `verified` follows KYC). 404 if the caller ' +
-      'has no link to this vendor.',
+      '(`relationshipActive`, `connectedAt`), and per-certificate verified status (a certificate ' +
+      'appears only when the vendor has that document on file; `verified` follows KYC). 404 if ' +
+      'the caller has no link to this vendor.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorParam },
     responses: {
@@ -91,8 +91,9 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
     summary: "List the vendor's customers (search, status filter, paged)",
     description:
       "The mirror of the customer's vendor list — the same `org_relationships` rows read " +
-      'from the vendor end. An org appears here once a partner invite between the two was ' +
-      'accepted; invites still awaiting a decision are under ' +
+      'from the vendor end. Each row carries `projectCount`: projects that customer owns and ' +
+      'has shared with this org for quoting. An org appears here once a partner invite between ' +
+      'the two was accepted; invites still awaiting a decision are under ' +
       '`GET /vendor/orgs/{orgId}/customer-invites`. Read-only: ending a link is the ' +
       "customer's action.",
     security: [{ bearerAuth: [] }],

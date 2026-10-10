@@ -1,4 +1,5 @@
-import { PORTAL_TYPES } from '../../shared/constants/constants.js';
+import { SIGN_IN_PORTALS } from '../../shared/constants/constants.js';
+import type { SignInPortal } from '../../shared/constants/constants.js';
 import type { EmailMembershipRow } from './auth.repository.js';
 import type { EmailLookupOrg, EmailLookupResult } from './auth.types.js';
 
@@ -32,10 +33,16 @@ export const toEmailLookupResult = (
     org.portals.push({ portalType: row.portalType, role: row.role });
   }
 
-  const held = new Set(rows.map((row) => row.portalType));
+  const held = new Set<SignInPortal>(rows.map((row) => row.portalType));
+  // `admin` is not a membership face: an org switches it on and everyone already in that org
+  // may use it, so it is derived from the flag rather than read off a row. Added to the same
+  // list because the question this endpoint answers is "which doors does this address open",
+  // and the admin door is one of them.
+  if (rows.some((row) => row.adminPortalEnabled)) held.add('admin');
+
   return {
     email,
-    portalTypes: PORTAL_TYPES.filter((portalType) => held.has(portalType)),
+    portalTypes: SIGN_IN_PORTALS.filter((portal) => held.has(portal)),
     organizations: [...orgsById.values()],
   };
 };

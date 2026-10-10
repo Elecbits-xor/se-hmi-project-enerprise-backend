@@ -22,3 +22,17 @@ export const meRoutes = Router();
 
 meRoutes.get('/', authenticate, meController.getMe);
 meRoutes.patch('/', authenticate, validateBody(updateProfileSchema), meController.update);
+
+/**
+ * `/admin/me` — the orgs the caller may ADMINISTER.
+ *
+ * Its own router rather than the one above, because the admin tree binds no portal: `admin` is
+ * a door, not a membership face, so `portalOf(req)` has nothing to answer and `getMe` would
+ * throw 500. The rows come from the org's `admin_portal_enabled` flag instead.
+ *
+ * No PATCH: editing a profile is the same identity whichever door it is reached through, so it
+ * stays on the portal trees that already carry it rather than being offered twice.
+ */
+export const adminMeRoutes = Router();
+
+adminMeRoutes.get('/', authenticate, meController.getAdminMe);

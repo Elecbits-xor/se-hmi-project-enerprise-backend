@@ -175,6 +175,33 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
   };
 
   /**
+   * Sign in through the ADMIN door.
+   *
+   * Separate from `login` above because there is no face to pass: an admin membership does not
+   * exist. The org switches the portal on with `admin_portal_enabled`, and everyone already
+   * inside that org may use it — so the gate asks whether this email belongs to any such org,
+   * which is exactly what `findPortalTypesByEmail` already derives.
+   *
+   * Runs after the password and before the MFA branch, like the portal gate it mirrors: an
+   * account that administers nothing should not be asked for a code it cannot use.
+   */
+  const loginAdmin = async (input: LoginInput): Promise<LoginResult> => {
+    const r = await cognitoLogin(input.email, input.password);
+
+    const portals = await repo.findPortalTypesByEmail(input.email);
+    if (!portals.includes('admin')) {
+      throw createError(403, 'This account has no admin access', {
+        code: 'NO_PORTAL_ACCESS',
+      });
+    }
+
+    if (r.status === 'mfaRequired') {
+      return { mfaRequired: true, session: r.session, email: input.email };
+    }
+    return toAuthTokens(r.tokens);
+  };
+
+  /**
    * Which portals an email can sign in through, asked before there is a session.
    *
    * An unknown email is a 200 with an empty array, not a 404: the caller is
@@ -237,6 +264,7 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     forgotPassword,
     resetPassword,
     login,
+    loginAdmin,
     lookupEmail,
     refresh,
     logout,

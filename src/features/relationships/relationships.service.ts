@@ -33,11 +33,12 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     customerOrgId: string,
     query: ListPartnersQuery,
   ): Promise<VendorList> => {
-    const { search, limit, offset } = query;
+    const { search, status, limit, offset } = query;
     const { rows, total } = await repo.listPartners({
       orgId: customerOrgId,
       partnerSide: 'vendor',
       search,
+      status,
       limit,
       offset,
     });
@@ -53,11 +54,13 @@ export const createRelationshipsService = (deps: { repo: RelationshipsRepository
     vendorOrgId: string,
     query: ListPartnersQuery,
   ): Promise<CustomerList> => {
-    const { search, limit, offset } = query;
+    const { search, status, projects, limit, offset } = query;
     const { rows, total } = await repo.listPartners({
       orgId: vendorOrgId,
       partnerSide: 'customer',
       search,
+      status,
+      projects,
       limit,
       offset,
     });

@@ -31,6 +31,27 @@ import { isUuid } from '../shared/helpers/helpers.js';
 export const loadMembership: RequestHandler = async (req, _res, next) => {
   if (!req.auth) throw createError(401, 'Not authenticated');
 
+  /*
+   * The admin console reaches this with the membership already resolved, and that is the one
+   * case where this gate must stand aside rather than run.
+   *
+   * It is what lets the org-scoped feature routers — inventory, receiving, quality, the storage
+   * grid — mount on `/admin/orgs/:orgId` as they are, instead of being forked per tree. Each of
+   * them states in its own header that nothing below reads `req.portalType`, so the only thing
+   * standing between them and the admin tree was this line: `portalOf` throws 500 on a tree that
+   * binds no portal, and the admin tree deliberately binds none (see routes/admin).
+   *
+   * Standing aside is not a weakening. `loadAdminOrgAccess` proves MORE than this gate does — it
+   * requires the org to have the console switched on as well as the caller to belong to it — and
+   * it writes a real membership row, so `requireOwner` and `checkPermission` behind it read a
+   * real face's role and grants rather than a synthetic one.
+   *
+   * Keyed on the flag rather than on `req.membership` being set, so only the gate that means
+   * this can trigger it. A future middleware that happened to populate a membership would not
+   * silently disable the portal check for every route behind it.
+   */
+  if (req.adminOrgAccess && req.membership) return next();
+
   const portalType = portalOf(req);
 
   const orgId = req.params.orgId;
@@ -198,6 +219,119 @@ export const loadPlatformMembership: RequestHandler = async (req, _res, next) =>
     isOwner: isOwnerRole(membership.role),
     userName: membership.userName,
   };
+  next();
+};
+
+/**
+ * The admin portal's org gate, for `/admin/orgs/:orgId/**`.
+ *
+ * Two facts, both from the database:
+ *
+ *   1. the org has `admin_portal_enabled` — the portal is switched on for it at all, and
+ *   2. the caller holds a membership in that org, on ANY face.
+ *
+ * That second clause is the whole model. `admin` is not a membership face — nobody holds an
+ * `admin` row — so this cannot use `loadMembership`, which resolves by portal. It resolves by
+ * belonging instead: if you are inside the org and the org has the console on, the console is
+ * yours. Which face you happen to hold decides nothing here, because the admin tree exists
+ * precisely to show both.
+ *
+ * `req.membership` is still set, from whichever face answered — `findOrgMembership` picks
+ * deterministically, so the same caller is recorded as the same membership every time — and
+ * downstream writes therefore name a real membership, never a synthetic one pointing elsewhere.
+ *
+ * The 403 is deliberately the same whether the org does not exist, the portal is off, or the
+ * caller is a stranger to it. Splitting them would let anyone probe which orgs exist.
+ *
+ * It also raises `req.adminOrgAccess`, which is what makes `loadMembership` stand aside behind
+ * it. That is how the org-scoped feature routers — inventory, receiving, quality, the storage
+ * grid — mount on this tree without being forked: each applies `loadMembership` of its own, and
+ * on a tree that binds no portal that call would otherwise be a 500. See `loadMembership`.
+ */
+export const loadAdminOrgAccess: RequestHandler = async (req, _res, next) => {
+  if (!req.auth) throw createError(401, 'Not authenticated');
+
+  const orgId = req.params.orgId;
+  if (!orgId || !isUuid(orgId)) throw createError(400, 'Invalid organization id');
+
+  const org = await createOrganizationsRepository(req.db).findById(orgId);
+  const membership = org?.adminPortalEnabled
+    ? await createIdentityRepository(req.db).findOrgMembership(req.auth.userId, orgId)
+    : undefined;
+
+  if (!membership) throw createError(403, 'No admin access to this organization');
+
+  req.membership = {
+    membershipId: membership.id,
+    orgId: membership.orgId,
+    portalType: membership.portalType,
+    role: membership.role,
+    isOwner: isOwnerRole(membership.role),
+    userName: membership.userName,
+  };
+  // Read by `loadMembership`, which stands aside when it sees it. Set only here.
+  req.adminOrgAccess = true;
+  next();
+};
+
+/**
+ * The admin sourcing wizard's gate, for `/admin/orgs/:orgId/{uploads,bom-files,component-sourcing}`.
+ *
+ * An admin starts sourcing projects for ANY org on the platform, not only their own — the start
+ * page lists every org — so this is `loadAdminOrgAccess` with one more way in:
+ *
+ *   - a member of the target org, with its console on, goes through `loadAdminOrgAccess` as is;
+ *   - anyone else must administer some org (hold a seat in an admin-enabled org), and the target
+ *     org must exist. They then act in it the way platform staff do through `loadTargetOrg`: the
+ *     data is filed under the target org, and every write is attributed to their own admin seat.
+ *
+ * The acting membership is marked owner because the target org has no grants for an outsider to
+ * resolve — without it every `checkPermission` behind this gate would refuse. That is why this
+ * gate is mounted on the three sourcing routers only, and never on the general org-scoped tree:
+ * owner-level reach into another tenant's inventory or quality records is not what it is for.
+ * The face is `customer`, since a sourcing project is a buyer's project.
+ *
+ * Every cross-org pass is logged at info with both orgs and the acting seat.
+ */
+export const loadAdminSourcingAccess: RequestHandler = async (req, res, next) => {
+  if (!req.auth) throw createError(401, 'Not authenticated');
+
+  const orgId = req.params.orgId;
+  if (!orgId || !isUuid(orgId)) throw createError(400, 'Invalid organization id');
+
+  const identity = createIdentityRepository(req.db);
+  const org = await createOrganizationsRepository(req.db).findById(orgId);
+  if (
+    org?.adminPortalEnabled &&
+    (await identity.findOrgMembership(req.auth.userId, orgId))
+  ) {
+    return loadAdminOrgAccess(req, res, next);
+  }
+
+  const seat = org ? await identity.findAdminMembership(req.auth.userId) : undefined;
+  // Same 403 for a missing org and a non-admin caller, so the gate cannot be used to probe ids.
+  if (!seat) throw createError(403, 'No admin access to this organization');
+
+  req.membership = {
+    membershipId: seat.id,
+    orgId,
+    portalType: 'customer',
+    role: seat.role,
+    isOwner: true,
+    userName: seat.userName,
+  };
+  req.adminOrgAccess = true;
+  req.log.info(
+    {
+      userId: req.auth.userId,
+      actingMembershipId: seat.id,
+      actingOrgId: seat.orgId,
+      targetOrgId: orgId,
+      method: req.method,
+      path: req.originalUrl,
+    },
+    'admin acting for another organization',
+  );
   next();
 };
 

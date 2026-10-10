@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { memberships, organizations, users } from '../../db/schema/index.js';
-import type { PortalType } from '../../shared/constants/constants.js';
+import type { PortalType, SignInPortal } from '../../shared/constants/constants.js';
 import { connectDefaultVendor } from '../relationships/relationships.repository.js';
 
 /**
@@ -110,23 +110,39 @@ export const createAuthRepository = (db: DbClient) => ({
   },
 
   /**
-   * The distinct portals this email holds a membership on. DISTINCT because the
-   * question is about faces, not memberships: an email in ten customer orgs is one
-   * 'customer' entry, so the result can never exceed the three portal types.
-   * Login's portal gate; the email lookup derives the same set from
-   * `findMembershipsByEmail` instead of asking twice.
+   * The distinct portals this email can sign in through. DISTINCT because the question is
+   * about doors, not memberships: an email in ten customer orgs is one 'customer' entry.
+   * Login's portal gate; the email lookup derives the same set from `findMembershipsByEmail`
+   * instead of asking twice.
    *
-   * Ordered by the enum column, which sorts in declaration order (customer, vendor,
-   * platform), so the array is stable across calls.
+   * `admin` is the one door NOT read off a membership face. There is no admin membership: an
+   * org switches the portal on with `organizations.admin_portal_enabled`, and everyone who
+   * already belongs to that org — through whichever face — may use it. So it is derived here
+   * rather than selected, and it is the reason this returns a list the caller must not assume
+   * mirrors `memberships.portal_type`.
+   *
+   * Ordered by the enum column, which sorts in declaration order, so the array is stable
+   * across calls; the derived entry is appended last.
    */
-  findPortalTypesByEmail: async (email: string): Promise<PortalType[]> => {
+  findPortalTypesByEmail: async (email: string): Promise<SignInPortal[]> => {
     const rows = await db.orm
       .selectDistinct({ portalType: memberships.portalType })
       .from(memberships)
       .innerJoin(users, eq(memberships.userId, users.id))
       .where(eq(users.email, email))
       .orderBy(memberships.portalType);
-    return rows.map((row) => row.portalType);
+
+    const portals: SignInPortal[] = rows.map((row) => row.portalType);
+
+    const [adminOrg] = await db.orm
+      .select({ orgId: memberships.orgId })
+      .from(memberships)
+      .innerJoin(users, eq(memberships.userId, users.id))
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .where(and(eq(users.email, email), eq(organizations.adminPortalEnabled, true)))
+      .limit(1);
+
+    return adminOrg ? [...portals, 'admin'] : portals;
   },
 
   /**

@@ -2,6 +2,7 @@ import {
   BOM_TYPES,
   BOX_BUILD_DASHBOARD_PHASES,
   PROJECT_TYPES,
+  RFQ_RECIPIENT_STATUSES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
@@ -22,7 +23,8 @@ import { fabProjectSchema } from '../fab/fab.schema.js';
 /**
  * Query params for the projects list. `type` selects ONE kind; OMIT it to list projects
  * of every kind, merged and paged together (newest first by default). `search` is a
- * case-insensitive substring match over each type's text fields (name/description);
+ * case-insensitive substring match over the project id and each type's text fields
+ * (name/description);
  * `sort` orders by `created_at` (`desc` = most recent first, the default); `limit`/`offset`
  * page the result. Values arrive as strings, so numbers are coerced and bounded — a sane
  * default page and a hard ceiling so a caller can't ask for everything at once. An empty
@@ -33,13 +35,93 @@ export const listProjectsQuerySchema = z.object({
     description:
       'Filter to one kind. Omit to list every kind in one page: component_sourcing, pcb_assembly, pcb_fabrication, boxbuild.',
   }),
-  search: z.string().trim().optional(),
+  search: z.string().trim().optional().openapi({
+    description:
+      'Case-insensitive substring of the project name, description, or id. A pasted id or a prefix of it matches.',
+  }),
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
 
 export type ListProjectsQuery = z.infer<typeof listProjectsQuerySchema>;
+
+/*
+ * The admin console's project list.
+ *
+ * `source` is both a filter and a field: an admin can narrow to one side, and every row says
+ * which side it came from. Same paging and search as the customer list — name, description,
+ * or id — it is the same table on screen, so it had better page the same way.
+ */
+export const listAdminProjectsQuerySchema = z.object({
+  type: z.enum(PROJECT_TYPES).optional().openapi({
+    description: 'Filter to one kind. Omit to list every kind in one page.',
+  }),
+  source: z.enum(['owned', 'shared']).optional().openapi({
+    description:
+      'Narrow to projects this org owns, or to projects shared with it for quoting. Omit for both.',
+  }),
+  ownerOrgId: z.string().uuid().optional().openapi({
+    description:
+      'Narrow to projects owned by this organization. With source=shared, that is one customer’s projects sent here to be quoted. It never widens the list: a project this org cannot already see stays hidden.',
+  }),
+  search: z.string().trim().optional().openapi({
+    description:
+      'Case-insensitive substring of the project name, description, or id. A pasted id or a prefix of it matches.',
+  }),
+  sortBy: z.enum(['created', 'type', 'name']).default('created').openapi({
+    description:
+      'Which column orders the whole set. The list is server-paged, so this has to be asked for rather than applied to a page.',
+  }),
+  sort: z.enum(['asc', 'desc']).default('desc'),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListAdminProjectsQuery = z.infer<typeof listAdminProjectsQuerySchema>;
+
+export const adminProjectSchema = z
+  .object({
+    id: z.string().uuid(),
+    orgId: z.string().uuid(),
+    type: z.enum(PROJECT_TYPES),
+    name: z.string(),
+    description: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    /* The org that OWNS it: this org on an owned row, the sharing customer on a shared one. */
+    ownerOrgName: z.string(),
+    /* Who created it. Null for a project the platform made itself (an automatic copy) and for one
+       whose creator's membership is gone. */
+    createdByName: z.string().nullable(),
+    relation: z.enum(['own', 'copy', 'rfq']).openapi({
+      description:
+        'own = made in this org by hand. copy = in this org, the copy made of another ' +
+        "org's RFQ (see originProjectId). rfq = another org's project shared with this org.",
+    }),
+    // On an RFQ row: the copy this org made of it, if any.
+    copyProjectId: z.string().uuid().nullable(),
+    // On a copy row: the customer project it was made from, and that project's org.
+    originProjectId: z.string().uuid().nullable(),
+    originOrgName: z.string().nullable(),
+    source: z.enum(['owned', 'shared']).openapi({
+      description:
+        'owned = the project is in this organization (made here, or copied here). ' +
+        "shared = another organization's project, shared with this one for quoting.",
+    }),
+  })
+  .openapi('AdminProject');
+
+export const adminProjectListSchema = z
+  .object({
+    projects: z.array(adminProjectSchema),
+    pagination: z.object({
+      total: z.number().int(),
+      limit: z.number().int(),
+      offset: z.number().int(),
+    }),
+  })
+  .openapi('AdminProjectList');
 
 /**
  * Fields every project summary shares, whatever its type. A per-type variant spreads
@@ -217,3 +299,59 @@ export const projectDetailSchema = z
     }),
   ])
   .openapi('ProjectDetail');
+
+/*
+ * One project, opened from the admin console.
+ *
+ * An ENVELOPE around the ordinary detail rather than a second shape of it, because the spec is
+ * the same bytes whichever side you are on — the vendor's RFQ view already returns the owning
+ * customer's own payload. What differs is the relationship, and that is what the envelope
+ * carries: which side this org is on, and who owns the thing.
+ *
+ * So one screen renders both: the spec from `project`, and a relationship read off `share` —
+ * the customer who sent it to us, when, and where our quote stands.
+ */
+export const adminProjectDetailSchema = z
+  .object({
+    source: z.enum(['owned', 'shared']).openapi({
+      description:
+        'owned = this organization created it, and may edit it. shared = another organization sent it in to be quoted, and it is read-only here.',
+    }),
+    ownerOrg: z.object({ id: z.string().uuid(), name: z.string() }).openapi({
+      description:
+        'The organization the project belongs to: this one when owned, the sender when shared.',
+    }),
+    /*
+     * This org's own share, on a shared project. Beside the project rather than inside it: it is
+     * a fact about the relationship, not about the specification — and it is the only place the
+     * sender, the date and our quote's standing exist at all.
+     *
+     * Deliberately only OURS. A project shared with four vendors has four of these rows, and the
+     * other three are the owner's private bid table; administering one's own organization is not
+     * a reason to read them.
+     */
+    share: z
+      .object({
+        recipientId: z.string().uuid(),
+        status: z.enum(RFQ_RECIPIENT_STATUSES),
+        sharedAt: z.date(),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "This organization's RFQ share of the project, or null when the project is its own.",
+      }),
+    /*
+     * This org's own copy of the project, if it has made one — the id of the copy, not of the
+     * original. Beside `project` rather than inside it for the same reason `share` is: it is a
+     * fact about the CALLER, which the kind's detail service knows nothing about.
+     *
+     * Null for every org but the platform vendor, which is the only one that may copy at all.
+     * It is here because the console opens a shared project into the vendor's own screen, and
+     * that screen's copy button reads this to tell "copy it" from "open the copy" — without it
+     * the button would offer to copy a project that has already been copied.
+     */
+    copiedProjectId: z.string().uuid().nullable(),
+    project: projectDetailSchema,
+  })
+  .openapi('AdminProjectDetail');

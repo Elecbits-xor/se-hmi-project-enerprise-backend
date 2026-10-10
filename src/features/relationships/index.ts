@@ -1,3 +1,7 @@
+export {
+  adminCustomersRoutes,
+  adminVendorsRoutes,
+} from './relationships.admin.routes.js';
 /**
  * Public surface of the relationships module — the `org_relationships` resource (the live
  * customer<->vendor links). Exposes each face's view of its partners: the customer's vendors

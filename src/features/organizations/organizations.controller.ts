@@ -27,6 +27,21 @@ export const organizationsController = {
     res.json(await service(req).listOrganizations(query));
   },
 
+  // Admin console org picker: platform-wide, so the caller's admin access is checked against the
+  // user in the verified token, never anything in the request.
+  listOrganizationsForAdmin: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) throw createError(401, 'Not authenticated');
+
+    const query: ListOrganizationsQuery = res.locals.query;
+    const result = await service(req).listOrganizationsForAdmin(req.auth.userId, query);
+    // A cross-tenant read, so it is logged at info rather than left implicit.
+    req.log.info(
+      { userId: req.auth.userId, total: result.pagination.total },
+      'admin listed all organizations',
+    );
+    res.json(result);
+  },
+
   // Own-org profile: scoped by the caller's membership orgId (set by loadMembership from
   // the path), never a client-supplied field — so a caller only ever reads/writes their own.
   getOrg: async (req: Request, res: Response): Promise<void> => {

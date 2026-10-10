@@ -64,6 +64,7 @@ export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
   projectName: row.projectName,
   buyerOrg: { id: row.buyerOrgId, name: row.buyerOrgName },
   sellerOrg: { id: row.sellerOrgId, name: row.sellerOrgName },
+  side: row.side,
   status: row.status,
   paymentStatus: row.paymentStatus,
   fulfilmentStatus: row.fulfilmentStatus,
