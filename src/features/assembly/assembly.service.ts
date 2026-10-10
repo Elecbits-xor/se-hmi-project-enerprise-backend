@@ -55,8 +55,8 @@ export const createAssemblyService = (deps: {
     });
     if (sourced) {
       await quotes.quoteProjectByGhp(input, {
-        orgId: sourced.copyOrgId,
-        projectId: sourced.copyProjectId,
+        orgId: sourced.sourcedOrgId,
+        projectId: sourced.sourcedProjectId,
         quotedByOrgId: sourced.vendorOrgId,
       });
     }

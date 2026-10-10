@@ -20,7 +20,16 @@ const safeName = (name: string): string =>
   name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
 
 /** What automatic sourcing created: the copy, the org that owns it, and the vendor it went to. */
-type AutoSourced = { copyProjectId: string; copyOrgId: string; vendorOrgId: string };
+/**
+ * What got sourced, and to whom. `sourcedProjectId` is the COPY for a customer's project,
+ * and the project ITSELF when Elecbits created it (there is nothing to copy then). Named for
+ * what it is rather than `copyProjectId`, which would be a lie in the second case.
+ */
+type AutoSourced = {
+  sourcedProjectId: string;
+  sourcedOrgId: string;
+  vendorOrgId: string;
+};
 
 /**
  * Rules for copying a customer's project into one of Elecbits' own.
@@ -261,8 +270,17 @@ export const createProjectCopyService = (deps: {
   };
 
   /**
-   * Source a freshly-created project through elecbits, with no one pressing a button: copy it
-   * into elecbits' customer portal, then send the copy's RFQ to the one vendor that kind goes to.
+   * Source a freshly-created project through elecbits, with no one pressing a button: send its RFQ
+   * to the one vendor that kind goes to (JLCPCB for fabrication, GHP for assembly).
+   *
+   * WHAT GETS SOURCED depends on who owns the project, and the two cases differ only in that:
+   *
+   *   - a CUSTOMER's project is copied into elecbits' customer portal first, and the COPY takes
+   *     the vendor's RFQ. Elecbits is then the middleman: it buys from the vendor on its own
+   *     project and quotes the customer separately.
+   *   - ELECBITS' OWN project has nothing to copy — there is nobody to copy it for — so the
+   *     project ITSELF takes the RFQ. Elecbits is simply the buyer here, which is also how an
+   *     Elecbits-owned sourcing project is priced directly by DigiKey and Mouser.
    *
    * Called by the kind's create AFTER its transaction commits, for the same reason as the manual
    * copy: duplicating the files is an S3 call that must not run inside a transaction. That also
@@ -273,8 +291,8 @@ export const createProjectCopyService = (deps: {
    * The guards the manual copy needs to protect a caller are skipped: there is no caller, and the
    * project was shared with elecbits inside the create transaction that just committed.
    *
-   * Returns the copy and who it was sent to only when BOTH steps succeeded, so the caller quotes
-   * the copy on the vendor's behalf only when the vendor is actually a recipient of it; `null`
+   * Returns WHAT was sourced and who it went to, only when every step succeeded, so the caller
+   * prices it on the vendor's behalf only when the vendor is really a recipient of it; `null`
    * otherwise.
    */
   const autoSource = async (
@@ -293,8 +311,7 @@ export const createProjectCopyService = (deps: {
     };
     try {
       const elecbitsOrgId = await repo.findElecbitsOrgId();
-      // Elecbits creating its own project is buying, not selling; it has nothing to source.
-      if (!elecbitsOrgId || elecbitsOrgId === ctx.customerOrgId) return null;
+      if (!elecbitsOrgId) return null;
 
       const vendorOrgId = await repo.findOrgIdBySlug(route.vendorSlug);
       if (!vendorOrgId) {
@@ -302,27 +319,42 @@ export const createProjectCopyService = (deps: {
         return null;
       }
 
-      const copy = await route.copy({
-        originProjectId: ctx.projectId,
-        originOrgId: ctx.customerOrgId,
-        copyOrgId: elecbitsOrgId,
-        createdByMembershipId: null, // automatic, not a person
-      });
+      /*
+       * Elecbits creating its OWN project has nothing to COPY — there is nobody to copy it
+       * for — but it does have something to SOURCE: it is the buyer and the vendor is the
+       * seller. So the project itself takes the vendor's RFQ, and the caller prices that
+       * project in place rather than a copy of it.
+       *
+       * This mirrors what sourcing does: an Elecbits-owned sourcing project is priced by
+       * DigiKey and Mouser directly, and they are recipients of it. Until this existed, a
+       * fab or assembly project Elecbits created for itself reached JLCPCB/GHP not at all —
+       * the early return here skipped the share AND the price, so it simply sat unquoted.
+       */
+      const isOwnProject = elecbitsOrgId === ctx.customerOrgId;
+      const copy = isOwnProject
+        ? null
+        : await route.copy({
+            originProjectId: ctx.projectId,
+            originOrgId: ctx.customerOrgId,
+            copyOrgId: elecbitsOrgId,
+            createdByMembershipId: null, // automatic, not a person
+          });
+      const sourcedProjectId = copy?.copyProjectId ?? ctx.projectId;
 
       // Separate from the copy on purpose: a share refused (the vendor not an active, verified
       // vendor of elecbits) leaves a copy elecbits can still share by hand, which beats none.
       try {
         await rfq.sendRfq(
           { orgId: elecbitsOrgId, membershipId: null },
-          copy.copyProjectId,
+          sourcedProjectId,
           {
             vendorOrgIds: [vendorOrgId],
           },
         );
       } catch (err) {
         log.warn(
-          { ...logCtx, err, copyProjectId: copy.copyProjectId },
-          'project copied but its RFQ could not be sent to the sourcing vendor',
+          { ...logCtx, err, sourcedProjectId, ownProject: isOwnProject },
+          'project could not have its RFQ sent to the sourcing vendor',
         );
         return null;
       }
@@ -330,15 +362,18 @@ export const createProjectCopyService = (deps: {
       log.info(
         {
           ...logCtx,
-          copyProjectId: copy.copyProjectId,
-          linkId: copy.linkId,
+          sourcedProjectId,
+          linkId: copy?.linkId ?? null,
           vendorOrgId,
+          ownProject: isOwnProject,
         },
-        'project copied to elecbits and its RFQ sent to the sourcing vendor',
+        isOwnProject
+          ? "elecbits' own project shared with the sourcing vendor"
+          : 'project copied to elecbits and its RFQ sent to the sourcing vendor',
       );
       return {
-        copyProjectId: copy.copyProjectId,
-        copyOrgId: elecbitsOrgId,
+        sourcedProjectId,
+        sourcedOrgId: elecbitsOrgId,
         vendorOrgId,
       };
     } catch (err) {
@@ -369,6 +404,13 @@ export const createProjectCopyService = (deps: {
    * lock on their copies blocks nothing. But it is set on them automatically, and the day
    * either type gets an edit endpoint it will be unusable from the first request. Worth
    * deciding properly rather than discovering.
+   *
+   * That now reaches further than copies. Since `autoSource` also sources ELECBITS' OWN fab and
+   * assembly projects, `sendRfq` stamps those too — so one of Elecbits' own projects is frozen
+   * the moment it is created. The equivalent sourcing project is NOT frozen, because
+   * `addDistributorRecipients` does not stamp. Each side matches its own feature's convention,
+   * which is the best available answer while the two share no mechanism, but it is a real
+   * inconsistency and it belongs in the same decision.
    */
 
   /**
