@@ -311,8 +311,9 @@ export const bomQuoteOffers = pgTable(
       { onDelete: 'set null' },
     ),
 
-    // Frozen pricing. `quantity` is the REAL order qty — the BOM line's per-board
-    // quantity times the project's board count (bom_line_items.quantity stays per-board).
+    // Frozen pricing. `quantity` is the qty this offer is quoted for — the BOM line's per-board
+    // quantity times the project's board count (bom_line_items.quantity stays per-board), or more
+    // where a vendor stated a larger one (a full reel); never less.
     // `adjusted_qty` is the qty this offer was actually priced at — the same, unless the
     // order was below the chosen variation's MOQ and got bumped up (flag qty_bumped_to_moq).
     quantity: integer('quantity').notNull(),

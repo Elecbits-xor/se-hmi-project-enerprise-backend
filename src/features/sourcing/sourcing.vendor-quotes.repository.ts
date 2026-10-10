@@ -74,6 +74,25 @@ const resolveSupplyCatalogues = async (
   };
 };
 
+/**
+ * The quantity a vendor offer is quoted for, and the one it is charged at.
+ *
+ * `quantity` is what the vendor stated, floored at the order: never below it, so a small value
+ * cannot price the customer for less than they asked for. Omitted, it is the order itself — which
+ * is all this column held before vendors could state one.
+ *
+ * `adjustedQty` keeps its meaning: the MOQ bump, non-null whenever an MOQ was stated, as readers
+ * already expect. Every money read is `adjustedQty ?? quantity`, so both land in the line total.
+ */
+const quantitiesOf = (v: {
+  orderQuantity: number;
+  quantity?: number;
+  moq?: number;
+}): { quantity: number; adjustedQty: number | null } => {
+  const quantity = Math.max(v.orderQuantity, v.quantity ?? 0);
+  return { quantity, adjustedQty: v.moq ? Math.max(quantity, v.moq) : null };
+};
+
 // The snapshot for one write's MSL code, or null — not stated, or not an active level.
 const mslSnapshotOf = (
   msls: Map<string, QuoteMslSnapshot>,
@@ -181,6 +200,8 @@ export interface UpsertOfferInput {
   marginBps?: number;
   leadTimeDays?: number;
   moq?: number;
+  /** The quantity quoted for; floored at the order quantity. Absent means the order. */
+  quantity?: number;
   stock?: number;
   /** Catalogue ids, resolved to frozen snapshots on write — the same contract the other three
    *  services use. Null packaging means "no catalogue form", which is legitimate. */
@@ -470,8 +491,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             componentId: componentIdByLine.get(entry.lineId) ?? null,
             source: 'vendor' as const,
             reason: null, // a hand-entered price is a price; the reason codes are API outcomes
-            quantity: entry.orderQuantity,
-            adjustedQty: entry.moq ? Math.max(entry.orderQuantity, entry.moq) : null,
+            ...quantitiesOf(entry),
             currency: entry.currency,
             sourcedUnitCost: String(entry.sourcedUnitCost),
             ...mcmaFor(
@@ -554,13 +574,20 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         id: bomQuoteOffers.id,
         lineId: bomQuoteLines.bomLineItemId,
         quotedByMembershipId: bomQuoteOffers.quotedByMembershipId,
-        quantity: bomQuoteOffers.quantity,
+        /*
+         * The order quantity, from the LINE. Not the offer's `quantity`: a vendor may have quoted
+         * above the order, and reading that back as the order would make it the floor of the next
+         * revision — so a reel quoted once could never be quoted down to the order again.
+         */
+        lineQuantity: bomLineItems.quantity,
+        boardsCount: sourcingProjects.boardsCount,
         acceptedOrgSelectionId: bomQuoteLines.acceptedOrgSelectionId,
         mySelectionId: bomQuoteOrgSelections.id,
       })
       .from(bomQuoteOffers)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
       .innerJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+      .innerJoin(sourcingProjects, eq(sourcingProjects.id, bomLineItems.projectId))
       .leftJoin(
         bomQuoteOrgSelections,
         and(
@@ -582,7 +609,8 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
       id: row.id,
       lineId: row.lineId,
       quotedByMembershipId: row.quotedByMembershipId,
-      orderQuantity: row.quantity,
+      // Per board × boards — the same `orderQuantityOf` the grid prices against.
+      orderQuantity: row.lineQuantity * (row.boardsCount ?? 1),
       // Locked only when the accepted selection is THIS org's. A customer accepting a rival's
       // quote does not freeze our price — it just means ours did not win.
       isAccepted:
@@ -643,8 +671,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             tariffs,
             statedUplifts(values),
           ),
-          quantity: values.orderQuantity,
-          adjustedQty: values.moq ? Math.max(values.orderQuantity, values.moq) : null,
+          ...quantitiesOf(values),
           leadTimeDays: values.leadTimeDays ?? null,
           moq: values.moq ?? null,
           stock: values.stock ?? null,
