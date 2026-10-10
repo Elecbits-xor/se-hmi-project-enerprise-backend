@@ -1,8 +1,22 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  sql,
+} from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   assemblyQuotes,
+  bomLineItems,
+  bomQuoteLines,
+  bomQuoteOffers,
   boxbuildProjects,
   boxbuildQuotes,
   sourcingProjects,
@@ -188,32 +202,95 @@ export const setRecipientStatusTx = (
     );
 
 /**
- * Promote a recipient from `pending` to `submitted` — and only from `pending`.
- *
- * The guard is the point. Component sourcing quotes line by line, so its automated forward fires
- * once per line and can still be running after the customer has accepted (the grid fills
- * progressively, and nothing stops them accepting early). An unguarded write would demote that
- * `accepted` back to `submitted`, leaving the RFQ inbox disagreeing with an acceptance that is
- * still recorded on the quote line.
- *
- * Stated as `= 'pending'` rather than `!= 'accepted'` deliberately: this is a promotion from
- * not-yet-quoted, and spelling it that way keeps it correct if another status is ever added.
+ * Enrichment states a line can still leave. The WIDER set, including `awaiting_quote`: a
+ * customer's origin lines wait there until the copy is priced and mirrored back, so leaving it
+ * out would call a customer's project settled while its vendor had not answered. An
+ * Elecbits-owned project never has `awaiting_quote` lines, so including it costs nothing there
+ * and lets ONE statement serve both legs.
  */
-export const markRecipientSubmittedIfPending = (
-  tx: DbClient,
-  projectId: string,
-  vendorOrgId: string,
-): Promise<unknown> =>
-  tx.orm
+const SETTLING_STATUSES = ['awaiting_quote', 'pending', 'fetching'] as const;
+
+/**
+ * Promote every recipient that has quoted and whose project has stopped enriching.
+ *
+ * `submitted` is DERIVED state — "this vendor has a price on this project" — and it used to be
+ * written as a one-shot event, inside the transaction that wrote a distributor offer, guarded by
+ * "no other line of this project is still in flight". That could not work reliably:
+ *
+ *   - the enrichment worker claims up to 20 lines, sets them ALL to `fetching`, then processes
+ *     them concurrently. So when one line wrote its offers, its siblings were usually still
+ *     `fetching` — and whether ANY line ever observed "none in flight" came down to which
+ *     DigiKey/Mouser HTTP call happened to return last;
+ *   - the promotion only ran for distributors that priced THAT line, so if the last line to
+ *     settle found nothing, nothing fired for anyone;
+ *   - and an `UPDATE ... WHERE status = 'pending'` cannot reach a row created after the offers
+ *     were written, which left every backfilled row stuck for good.
+ *
+ * Derived state belongs in a reconciler, so this is swept periodically (the enrichment worker's
+ * `maybeSweep`) instead. It is idempotent and self-healing: a worker crash mid-batch, a row
+ * inserted after the fact, or a future cause all correct themselves on the next pass.
+ *
+ * THE RULE. A `pending` recipient becomes `submitted` when
+ *   (a) at least one offer on the project is credited to that recipient's vendor, and
+ *   (b) no line of the project is still in flight.
+ *
+ * (a) is deliberately per-VENDOR, not per-project, so a distributor that priced nothing is not
+ * credited with a quote it never gave — and it is why a project with no BOM lines at all stays
+ * `pending` without needing a special case. It also means the same statement covers the platform
+ * vendor on a customer's project, which the mirror leg used to handle separately.
+ *
+ * (b) uses the WIDER in-flight set, including `awaiting_quote`: a customer's origin lines wait
+ * there until the copy settles them. An Elecbits-owned project never has `awaiting_quote` lines,
+ * so including it costs nothing and makes one statement correct for both legs.
+ *
+ * `WHERE status = 'pending'` is retained and load-bearing. A customer can accept a quote while
+ * later lines are still enriching, so an unguarded write would demote that `accepted` back to
+ * `submitted` — leaving the RFQ inbox disagreeing with an acceptance still recorded on the quote
+ * line. Spelled as `= 'pending'` rather than `!= 'accepted'` on purpose: this is a promotion from
+ * not-yet-quoted, which stays correct if another status is ever added.
+ *
+ * Returns how many rows were promoted, for the sweep's log line.
+ */
+export const promoteSettledRecipients = async (db: DbClient): Promise<number> => {
+  // Correlated on `rfqRecipients`, the row being updated: "an offer on MY project credited to MY
+  // vendor". Written with the query builder rather than raw SQL on purpose — a renamed table or
+  // column becomes a compile error here, which is exactly the failure that raw SQL hid when
+  // `cs_projects` was renamed and three statements kept querying it with a green build.
+  const quotedByThisVendor = db.orm
+    .select({ one: sql`1` })
+    .from(bomQuoteOffers)
+    .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+    .innerJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+    .where(
+      and(
+        eq(bomLineItems.projectId, rfqRecipients.projectId),
+        eq(bomQuoteOffers.quotedByOrgId, rfqRecipients.vendorOrgId),
+      ),
+    );
+
+  const stillEnriching = db.orm
+    .select({ one: sql`1` })
+    .from(bomLineItems)
+    .where(
+      and(
+        eq(bomLineItems.projectId, rfqRecipients.projectId),
+        inArray(bomLineItems.enrichmentStatus, [...SETTLING_STATUSES]),
+      ),
+    );
+
+  const promoted = await db.orm
     .update(rfqRecipients)
     .set({ status: 'submitted', updatedAt: new Date() })
     .where(
       and(
-        eq(rfqRecipients.projectId, projectId),
-        eq(rfqRecipients.vendorOrgId, vendorOrgId),
         eq(rfqRecipients.status, 'pending'),
+        exists(quotedByThisVendor),
+        notExists(stillEnriching),
       ),
-    );
+    )
+    .returning({ id: rfqRecipients.id });
+  return promoted.length;
+};
 
 /**
  * Keep the RFQ recipient statuses in step with a project's ACCEPTED quote — the one bit of

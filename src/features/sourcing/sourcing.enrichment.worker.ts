@@ -4,6 +4,7 @@ import { embed } from '../../shared/bedrock.js';
 import type { OfferReason } from '../../shared/constants/constants.js';
 import { createQueueWorker, type QueueWorker } from '../../workers/queueWorker.js';
 import { createHsnRepository } from '../mpn/mpn.hsn.repository.js';
+import { promoteSettledRecipients } from '../rfq/rfq.repository.js';
 import { createHsnService } from '../mpn/mpn.hsn.service.js';
 import { createCatalogRepository } from './sourcing.catalog.repository.js';
 import {
@@ -160,6 +161,19 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
     // Lines waiting on a copy that was never made. Warn rather than info: every row here is a
     // customer who was shown a progress bar for half an hour, and an auto-copy that failed
     // without anyone noticing is the thing worth finding in the logs.
+    /*
+     * RFQ recipient statuses. Swept rather than written when an offer lands, because
+     * "this vendor has quoted" is derived from the offers and the queue, and the offer write
+     * could not see the rest of the batch — see `promoteSettledRecipients`.
+     *
+     * `info`, not `warn`, unlike the two sweeps around it: this is the normal way the status
+     * advances, not evidence that something went wrong.
+     */
+    const promoted = await promoteSettledRecipients(db);
+    if (promoted > 0) {
+      logger.info({ promoted }, 'promoted settled RFQ recipients to submitted');
+    }
+
     const orphaned = await lines.sweepOrphanedAwaitingQuote(ORPHANED_AWAITING_MINUTES);
     if (orphaned > 0) {
       logger.warn(

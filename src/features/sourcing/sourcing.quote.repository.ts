@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -11,10 +11,7 @@ import {
 } from '../../db/schema/index.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
-import {
-  markRecipientSubmittedIfPending,
-  setRecipientStatusTx,
-} from '../rfq/rfq.repository.js';
+import { setRecipientStatusTx } from '../rfq/rfq.repository.js';
 import { pickBestOffer } from './sourcing.best-offer.js';
 import {
   findCountUom,
@@ -43,9 +40,6 @@ import { createPackagingRepository } from '../packaging/packaging.repository.js'
 export type QuoteLineRow = typeof bomQuoteLines.$inferSelect;
 export type QuoteOfferRow = typeof bomQuoteOffers.$inferSelect;
 
-/** Enrichment states a line can still leave — anything else is settled for good. */
-const IN_FLIGHT = ['pending', 'fetching'] as const;
-
 /**
  * What the service hands over to freeze a line's quote: pre-shaped offer rows
  * (minus `quote_line_id` and `quoted_by_org_id`, both assigned here), one per
@@ -59,41 +53,6 @@ export interface FreezeQuoteInput {
   projectId: string | null;
   offers: Omit<typeof bomQuoteOffers.$inferInsert, 'quoteLineId' | 'quotedByOrgId'>[];
 }
-
-/**
- * Flip a distributor's RFQ recipient row to `submitted` once this line is the last one the
- * project was waiting on. Fab can do this the moment it prices, because a fab quote is one call
- * for the whole project; component sourcing prices line by line, so "this vendor has quoted"
- * only becomes true when enrichment stops running — see docs/23 §5 for why it is the last line
- * and not the first.
- *
- * `submitted` means enrichment finished ATTEMPTING every line, not that every line got a price:
- * plenty never do (not_found, out_of_stock), so waiting for a complete quote would mean never
- * marking it at all. The current line is excluded from the count because the worker settles its
- * status just after this transaction — right now it is still in flight.
- *
- * Promotion only: the customer can accept a quote while later lines are still enriching, and
- * this must not demote that acceptance back to `submitted`.
- */
-const markRecipientSubmittedIfDone = async (
-  tx: DbClient,
-  projectId: string,
-  bomLineItemId: string,
-  vendorOrgId: string,
-): Promise<void> => {
-  const [row] = await tx.orm
-    .select({ remaining: count() })
-    .from(bomLineItems)
-    .where(
-      and(
-        eq(bomLineItems.projectId, projectId),
-        ne(bomLineItems.id, bomLineItemId),
-        inArray(bomLineItems.enrichmentStatus, [...IN_FLIGHT]),
-      ),
-    );
-  if (row.remaining > 0) return;
-  await markRecipientSubmittedIfPending(tx, projectId, vendorOrgId);
-};
 
 /** Why one line of an accept could not be applied. */
 export type AcceptSkipReason = 'OFFER_NOT_FORWARDED' | 'LINE_NOT_QUOTED' | 'LINE_LOCKED';
@@ -490,19 +449,12 @@ export const createQuoteRepository = (db: DbClient) => ({
         }
       }
 
-      if (input.projectId) {
-        // Each distributor submits its own quote, so each recipient row is flipped on its
-        // own. They finish together in practice — the same batch settles the last line for
-        // all of them — but nothing requires that.
-        for (const quotedByOrgId of orgBySource.values()) {
-          await markRecipientSubmittedIfDone(
-            tx,
-            input.projectId,
-            input.bomLineItemId,
-            quotedByOrgId,
-          );
-        }
-      }
+      /*
+       * The recipient status is NOT touched here. It is derived from these offers plus the
+       * queue, and this transaction cannot see the rest of the batch — the worker claims up to
+       * 20 lines at once and processes them concurrently, so a sibling is usually still
+       * `fetching` when this runs. `promoteSettledRecipients`, swept by the worker, owns it.
+       */
 
       return { lineId: line.id, offerIds };
     }),
