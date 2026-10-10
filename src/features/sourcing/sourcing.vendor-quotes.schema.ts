@@ -254,6 +254,16 @@ export const sourcingQuotableLineSchema = z
     // What the CUSTOMER asked in — quote in this unit, or say why not. Null means unstated.
     uom: quoteUomSnapshotSchema.nullable(),
     packaging: quotePackagingSnapshotSchema.nullable(),
+    /**
+     * The CATALOGUE's level for this part — a PREFILL HINT. Not the customer's ask, and not an
+     * answer: it is what enrichment resolved from the distributor's own wording onto the
+     * component. The form can default to it so a vendor need not retype a value that barely
+     * changes; what they submit goes to `mslCode` on their offer and comes back as the offer's
+     * own `msl`.
+     *
+     * Null when the part has no classified level, or the line never resolved to a catalogue part.
+     */
+    msl: quoteMslSnapshotSchema.nullable(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
     designatorHint: z.string().nullable(),

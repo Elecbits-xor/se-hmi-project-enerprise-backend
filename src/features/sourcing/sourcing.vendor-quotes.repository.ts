@@ -22,7 +22,7 @@ import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createMslRepository } from '../msl/msl.repository.js';
-import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
+import { globalMslLevels, type QuoteMslSnapshot } from '../../db/schema/msl.js';
 import { globalUoms, type QuoteUomSnapshot } from '../../db/schema/uom.js';
 import {
   globalPackagings,
@@ -34,6 +34,8 @@ import {
  * later query needs both in one row. */
 const requestedUom = alias(globalUoms, 'requested_uom');
 const requestedPackaging = alias(globalPackagings, 'requested_packaging');
+/* The CATALOGUE's level for the part on a quotable line: a prefill hint, not an answer. */
+const catalogueMsl = alias(globalMslLevels, 'catalogue_msl');
 
 /**
  * A mirror on a customer's project points at the offer it re-presents, which lives on Elecbits'
@@ -124,6 +126,17 @@ export interface QuotableLineRow {
   packagingId: string | null;
   packagingCode: string | null;
   packagingName: string | null;
+  /*
+   * The CATALOGUE's moisture level for the part (`components.msl_level_id`) — NOT the customer's
+   * ask and NOT an answer. Returned so the quote form can prefill: the value comes from the
+   * distributor data and barely changes, so making a vendor retype it per line is pure noise.
+   * What they submit lands on their own offer as `mslCode`.
+   *
+   * Null when the part has no classified level, or the line never resolved to a catalogue part.
+   */
+  catalogueMslId: string | null;
+  catalogueMslCode: string | null;
+  catalogueMslName: string | null;
   manufacturer: string | null;
   description: string | null;
   designatorHint: string | null;
@@ -322,6 +335,9 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         packagingId: bomLineItems.packagingId,
         packagingCode: requestedPackaging.code,
         packagingName: requestedPackaging.name,
+        catalogueMslId: components.mslLevelId,
+        catalogueMslCode: catalogueMsl.code,
+        catalogueMslName: catalogueMsl.name,
         manufacturer: sql<
           string | null
         >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
@@ -338,6 +354,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
       })
       .from(bomLineItems)
       .leftJoin(components, eq(components.id, bomLineItems.componentId))
+      .leftJoin(catalogueMsl, eq(catalogueMsl.id, components.mslLevelId))
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, bomLineItems.projectId))
       // Left: both are optional on a line, and a retired entry must still read back.
       .leftJoin(requestedUom, eq(requestedUom.id, bomLineItems.uomId))

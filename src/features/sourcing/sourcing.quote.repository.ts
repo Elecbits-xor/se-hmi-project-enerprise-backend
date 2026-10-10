@@ -382,6 +382,10 @@ export const createQuoteRepository = (db: DbClient) => ({
                 ? (packagings.get(o.supplierPackaging) ?? null)
                 : null,
               taxCode: o.componentId ? (parts.get(o.componentId)?.taxCode ?? null) : null,
+              // Same source and the same freezing as `uom` above. A vendor quoting by hand can
+              // state a different level on their own offer (`mslCode`); nobody authored this one,
+              // so it carries what the catalogue knows.
+              msl: o.componentId ? (parts.get(o.componentId)?.msl ?? null) : null,
               description: o.componentId
                 ? (parts.get(o.componentId)?.description ?? null)
                 : null,
