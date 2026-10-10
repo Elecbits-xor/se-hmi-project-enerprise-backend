@@ -145,6 +145,40 @@ export const createOrganizationsRepository = (db: DbClient) => ({
   },
 
   /**
+   * Which faces this org has members on — the precondition for switching its admin console on.
+   * A face counts once it holds any membership, whoever holds it.
+   */
+  findFaces: async (orgId: string): Promise<{ customer: boolean; vendor: boolean }> => {
+    const rows = await db.orm
+      .selectDistinct({ portalType: memberships.portalType })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.orgId, orgId),
+          inArray(memberships.portalType, [...ORG_FACES]),
+        ),
+      );
+    const faces = new Set(rows.map((row) => row.portalType));
+    return { customer: faces.has('customer'), vendor: faces.has('vendor') };
+  },
+
+  /** Set the org's admin-console switch; undefined when the org does not exist. */
+  setAdminPortalEnabled: async (
+    orgId: string,
+    enabled: boolean,
+  ): Promise<{ id: string; adminPortalEnabled: boolean } | undefined> => {
+    const [row] = await db.orm
+      .update(organizations)
+      .set({ adminPortalEnabled: enabled, updatedAt: new Date() })
+      .where(eq(organizations.id, orgId))
+      .returning({
+        id: organizations.id,
+        adminPortalEnabled: organizations.adminPortalEnabled,
+      });
+    return row;
+  },
+
+  /**
    * Whether this user administers any org: one with the admin portal switched on in which they
    * hold a customer or vendor membership — the same facts `loadAdminOrgAccess` checks. Gates the
    * admin console's platform-wide org list.
