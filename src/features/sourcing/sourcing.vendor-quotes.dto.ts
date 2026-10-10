@@ -68,6 +68,7 @@ export const toSourcingQuoteOffer = (
   uom: row.uom,
   packaging: row.packaging,
   supplierPackaging: row.supplierPackaging,
+  msl: row.msl,
   taxCode: row.taxCode,
   description: row.description,
   reason: row.reason,

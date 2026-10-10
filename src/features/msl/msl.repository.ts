@@ -1,8 +1,9 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import { globalMslLevels } from '../../db/schema/index.js';
 import type { GlobalMslLevelRow } from '../../db/schema/index.js';
+import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import type { MslLevelStatus } from '../../shared/constants/constants.js';
 
 /**
@@ -54,6 +55,26 @@ export const createMslRepository = (db: DbClient) => ({
       .where(eq(globalMslLevels.code, code))
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * Snapshots for a quote write, keyed by code. ACTIVE levels only — the same contract as the
+   * packaging catalogue's `findActiveByIds`: an unknown or withdrawn code yields no snapshot, so
+   * the write still lands with no MSL rather than failing the whole batch.
+   */
+  findActiveByCodes: async (codes: string[]): Promise<Map<string, QuoteMslSnapshot>> => {
+    if (codes.length === 0) return new Map();
+    const rows = await db.orm
+      .select({
+        id: globalMslLevels.id,
+        code: globalMslLevels.code,
+        name: globalMslLevels.name,
+      })
+      .from(globalMslLevels)
+      .where(
+        and(inArray(globalMslLevels.code, codes), eq(globalMslLevels.status, 'active')),
+      );
+    return new Map(rows.map((r) => [r.code, r]));
   },
 
   /**

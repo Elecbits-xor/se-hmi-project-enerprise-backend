@@ -41,6 +41,11 @@ import {
  */
 const ratePercent = z.number().min(0).max(100).multipleOf(0.01);
 
+/** A frozen MSL level on an offer. Mirrors the packaging snapshot: id, code, display name. */
+export const quoteMslSnapshotSchema = z
+  .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+  .openapi('QuoteMslSnapshot');
+
 /**
  * The MCMA a SELLER states for their own line, and the reason this is not just `unitPrice`.
  *
@@ -103,6 +108,12 @@ export const sourcingQuoteEntrySchema = z
      */
     uomId: z.string().uuid().optional(),
     packagingId: z.string().uuid().nullable().optional(),
+    /**
+     * The moisture sensitivity level, by CODE ('msl-3') — levels are addressed by code
+     * everywhere, never by id. Resolved to a frozen snapshot on write; an unknown or withdrawn
+     * code stores no MSL rather than refusing the batch. Omitted or null means not stated.
+     */
+    mslCode: z.string().trim().min(1).max(60).nullable().optional(),
     /** HSN / SAC for this line. Optional: it defaults from the part's classified code. Worth
      *  stating while the classifier returns `default_error` for most parts. */
     taxCode: z.string().trim().min(1).max(16).nullable().optional(),
@@ -207,6 +218,8 @@ export const sourcingQuoteOfferSchema = z
     packaging: quotePackagingSnapshotSchema.nullable(),
     /** The supplier's own wording, when the price came from a provider. */
     supplierPackaging: z.string().nullable(),
+    /** The MSL the seller stated, frozen at save. Null when none was stated. */
+    msl: quoteMslSnapshotSchema.nullable(),
     taxCode: z.string().nullable(),
     description: z.string().nullable(),
     // Why this is not a real price (out_of_stock / not_found / …). Null means priced.
