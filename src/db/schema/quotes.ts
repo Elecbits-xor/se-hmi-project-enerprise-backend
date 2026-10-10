@@ -21,6 +21,7 @@ import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
 import { globalUoms, type QuoteUomSnapshot } from './uom.js';
 import { globalPackagings, type QuotePackagingSnapshot } from './packaging.js';
+import type { QuoteMslSnapshot } from './msl.js';
 
 /**
  * The quoting flow, in tiers: a parsed BOM line -> the quote line that records the customer's
@@ -474,6 +475,17 @@ export const bomQuoteOffers = pgTable(
      * is not a packaging at all — so resolving is best-effort and the original never gets lost.
      */
     supplierPackaging: text('supplier_packaging'),
+
+    /**
+     * The moisture sensitivity level the SELLER states for what they are supplying, frozen from
+     * `global_msl_levels`. NULL means not stated — which is not the same answer as the
+     * 'Not Applicable' level, and the two must not be conflated.
+     *
+     * On the offer rather than read off the component because it is the seller's claim about
+     * THEIR stock: an alternate part, or a reel stored dry, can differ from the catalogue's
+     * classification, and IQC needs what was promised, not what was assumed.
+     */
+    msl: jsonb('msl').$type<QuoteMslSnapshot>(),
 
     /** HSN (goods) or SAC (services) for THIS line. Defaults from the part's classified
      *  `hsn_code`; a vendor may state their own, which matters while the classifier is

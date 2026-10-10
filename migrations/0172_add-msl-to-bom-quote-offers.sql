@@ -1,0 +1,1 @@
+ALTER TABLE "bom_quote_offers" ADD COLUMN "msl" jsonb;

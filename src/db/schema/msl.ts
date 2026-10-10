@@ -35,6 +35,17 @@ import { memberships } from './identity.js';
  * `3 (168 Hours)` are three spellings of one answer. `components` keeps the supplier's own string
  * beside the resolved level, so a normaliser that gets it wrong can be re-run without refetching.
  */
+/**
+ * A moisture sensitivity level as a QUOTE states it, frozen from `global_msl_levels` at save —
+ * the same contract as the UOM and packaging snapshots. Frozen rather than referenced so that
+ * withdrawing a level later does not rewrite what a vendor said they were supplying.
+ */
+export type QuoteMslSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+};
+
 export const globalMslLevels = pgTable(
   'global_msl_levels',
   {

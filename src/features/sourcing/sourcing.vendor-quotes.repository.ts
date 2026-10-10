@@ -21,6 +21,8 @@ import {
 import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createMslRepository } from '../msl/msl.repository.js';
+import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import { globalUoms, type QuoteUomSnapshot } from '../../db/schema/uom.js';
 import {
   globalPackagings,
@@ -54,20 +56,29 @@ const supplierOrg = alias(organizations, 'supplier_org');
  */
 const resolveSupplyCatalogues = async (
   tx: DbClient,
-  entries: { uomId?: string; packagingId?: string | null }[],
+  entries: { uomId?: string; packagingId?: string | null; mslCode?: string | null }[],
 ): Promise<{
   uoms: Map<string, QuoteUomSnapshot>;
   packagings: Map<string, QuotePackagingSnapshot>;
+  msls: Map<string, QuoteMslSnapshot>;
 }> => {
   const uomIds = entries.map((e) => e.uomId).filter((id): id is string => !!id);
   const packagingIds = entries
     .map((e) => e.packagingId)
     .filter((id): id is string => !!id);
+  const mslCodes = entries.map((e) => e.mslCode).filter((code): code is string => !!code);
   return {
     uoms: await createUomRepository(tx).findActiveByIds(uomIds),
     packagings: await createPackagingRepository(tx).findActiveByIds(packagingIds),
+    msls: await createMslRepository(tx).findActiveByCodes(mslCodes),
   };
 };
+
+// The snapshot for one write's MSL code, or null — not stated, or not an active level.
+const mslSnapshotOf = (
+  msls: Map<string, QuoteMslSnapshot>,
+  mslCode: string | null | undefined,
+): QuoteMslSnapshot | null => (mslCode ? (msls.get(mslCode) ?? null) : null);
 
 /**
  * Vendor-side data access for component-sourcing quotes. Everything here is scoped by BOTH the
@@ -144,6 +155,7 @@ export interface VendorOfferRow {
   uom: QuoteUomSnapshot | null;
   packaging: QuotePackagingSnapshot | null;
   supplierPackaging: string | null;
+  msl: QuoteMslSnapshot | null;
   taxCode: string | null;
   description: string | null;
   reason: OfferReason | null;
@@ -174,6 +186,8 @@ export interface UpsertOfferInput {
    *  services use. Null packaging means "no catalogue form", which is legitimate. */
   uomId?: string;
   packagingId?: string | null;
+  /** An MSL level's code, frozen to a snapshot on write. Absent or null clears it. */
+  mslCode?: string | null;
   taxCode?: string | null;
   description?: string;
 }
@@ -359,6 +373,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
           uom: bomQuoteOffers.uom,
           packaging: bomQuoteOffers.packaging,
           supplierPackaging: bomQuoteOffers.supplierPackaging,
+          msl: bomQuoteOffers.msl,
           taxCode: bomQuoteOffers.taxCode,
           description: bomQuoteOffers.description,
           reason: bomQuoteOffers.reason,
@@ -442,7 +457,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         tx,
         [...componentIdByLine.values()].filter((id): id is string => id != null),
       );
-      const { uoms, packagings } = await resolveSupplyCatalogues(tx, ctx.entries);
+      const { uoms, packagings, msls } = await resolveSupplyCatalogues(tx, ctx.entries);
 
       const inserted = await tx.orm
         .insert(bomQuoteOffers)
@@ -470,6 +485,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             stock: entry.stock ?? null,
             uom: entry.uomId ? uoms.get(entry.uomId) : undefined,
             packaging: entry.packagingId ? packagings.get(entry.packagingId) : null,
+            msl: mslSnapshotOf(msls, entry.mslCode),
             taxCode: entry.taxCode ?? null,
             description: entry.description ?? null,
             flags: [],
@@ -488,6 +504,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             stock: sql`excluded.stock`,
             uom: sql`excluded.uom`,
             packaging: sql`excluded.packaging`,
+            msl: sql`excluded.msl`,
             taxCode: sql`excluded.tax_code`,
             description: sql`excluded.description`,
             // Re-stated on a revision: the line may have been re-sourced to a different part
@@ -613,7 +630,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         tx,
         row.componentId ? [row.componentId] : [],
       );
-      const { uoms, packagings } = await resolveSupplyCatalogues(tx, [values]);
+      const { uoms, packagings, msls } = await resolveSupplyCatalogues(tx, [values]);
 
       await tx.orm
         .update(bomQuoteOffers)
@@ -633,6 +650,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
           stock: values.stock ?? null,
           uom: values.uomId ? uoms.get(values.uomId) : undefined,
           packaging: values.packagingId ? packagings.get(values.packagingId) : null,
+          msl: mslSnapshotOf(msls, values.mslCode),
           taxCode: values.taxCode ?? null,
           description: values.description ?? null,
           updatedAt: new Date(),
