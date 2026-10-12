@@ -32,6 +32,7 @@ import type {
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
   BoxBuildProject,
+  OwnBoxBuildProject,
   BoxBuildSection,
   BoxBuildSectionDetail,
   BoxBuildSectionList,
@@ -97,6 +98,14 @@ export const createBoxBuildService = (deps: {
   phases: Pick<BoxBuildPhaseReader, 'stateOf' | 'assertNotInProduction'>;
 }) => {
   const { repo, poPi, phases } = deps;
+
+  // The customer block every project response carries. A project row that exists always has
+  // one, so a miss means the row was deleted between the two reads.
+  const customerOf = async (projectId: string) => {
+    const customer = await repo.findCustomer(projectId);
+    if (!customer) throw createError(404, 'Project not found');
+    return customer;
+  };
 
   /**
    * The project every handler below starts from, loaded ONCE per request and passed down.
@@ -242,7 +251,7 @@ export const createBoxBuildService = (deps: {
     });
 
     // A project just created has no quote, production or hold to derive anything else from.
-    return toBoxBuildProject(row, 'PROJECT_CREATED', false);
+    return toBoxBuildProject(row, 'PROJECT_CREATED', false, await customerOf(row.id));
   };
 
   const getProject = async (orgId: string, id: string): Promise<BoxBuildProject> => {
@@ -250,8 +259,25 @@ export const createBoxBuildService = (deps: {
       loadProject(orgId, id),
       phases.stateOf(orgId, id),
     ]);
-    return toBoxBuildProject(row, state.dashboardPhase, state.isProductionLocked);
+    return toBoxBuildProject(
+      row,
+      state.dashboardPhase,
+      state.isProductionLocked,
+      await customerOf(row.id),
+    );
   };
+
+  /**
+   * The project as its OWNER reads it: `getProject` plus where it was copied from. Only the
+   * customer tree's GET calls this — the vendor RFQ view reuses `getProject`.
+   */
+  const getOwnProject = async (
+    orgId: string,
+    id: string,
+  ): Promise<OwnBoxBuildProject> => ({
+    ...(await getProject(orgId, id)),
+    origin: await repo.findOrigin(id, orgId),
+  });
 
   /**
    * Every saved section plus how much of the form is left. The two travel together because
@@ -632,7 +658,12 @@ export const createBoxBuildService = (deps: {
     if (!updated) {
       throw createError(409, 'Requirements have already been submitted for this project');
     }
-    return toBoxBuildProject(updated, 'PROJECT_CREATED', false);
+    return toBoxBuildProject(
+      updated,
+      'PROJECT_CREATED',
+      false,
+      await customerOf(updated.id),
+    );
   };
 
   /**
@@ -661,7 +692,12 @@ export const createBoxBuildService = (deps: {
     if (!updated) {
       throw createError(409, 'Requirements have already been submitted for this project');
     }
-    return toBoxBuildProject(updated, 'PROJECT_CREATED', false);
+    return toBoxBuildProject(
+      updated,
+      'PROJECT_CREATED',
+      false,
+      await customerOf(updated.id),
+    );
   };
 
   const submitRequirements = async (
@@ -729,12 +765,18 @@ export const createBoxBuildService = (deps: {
       throw createError(409, 'Requirements have already been submitted for this project');
     }
     // Nothing past submission can exist yet: offers are only accepted from a submitted project.
-    return toBoxBuildProject(updated, 'REQUIREMENTS_SUBMITTED', false);
+    return toBoxBuildProject(
+      updated,
+      'REQUIREMENTS_SUBMITTED',
+      false,
+      await customerOf(updated.id),
+    );
   };
 
   return {
     createProject,
     getProject,
+    getOwnProject,
     listSections,
     getSection,
     saveSection,

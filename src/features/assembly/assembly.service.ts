@@ -4,7 +4,7 @@ import { toAssemblyProject } from './assembly.dto.js';
 import type { AssemblyQuotesService } from './assembly.quotes.service.js';
 import type { AssemblyRepository } from './assembly.repository.js';
 import type { CreateAssemblyProjectInput } from './assembly.schema.js';
-import type { AssemblyProject } from './assembly.types.js';
+import type { AssemblyProject, OwnAssemblyProject } from './assembly.types.js';
 
 /**
  * Assembly business logic. Factory function + DI (no classes). Row -> response
@@ -16,6 +16,14 @@ export const createAssemblyService = (deps: {
   quotes: Pick<AssemblyQuotesService, 'quoteProjectByGhp'>;
 }) => {
   const { repo, sourcing, quotes } = deps;
+
+  // The customer block every project response carries. A project row that exists always has
+  // one, so a miss means the row was deleted between the two reads.
+  const customerOf = async (projectId: string) => {
+    const customer = await repo.findCustomer(projectId);
+    if (!customer) throw createError(404, 'Project not found');
+    return customer;
+  };
 
   /**
    * Create an assembly project for the caller's org, link its files, and source it through
@@ -63,11 +71,15 @@ export const createAssemblyService = (deps: {
 
     // The linked files are exactly the (deduped) ids we just claimed — the create
     // rolls back unless every one was claimed, so there's no need to re-query.
-    return toAssemblyProject(row, {
-      bomFileIds: [...new Set(bomFileIds)],
-      gerberFileIds: [...new Set(gerberFileIds)],
-      pnpFileIds: [...new Set(pnpFileIds)],
-    });
+    return toAssemblyProject(
+      row,
+      {
+        bomFileIds: [...new Set(bomFileIds)],
+        gerberFileIds: [...new Set(gerberFileIds)],
+        pnpFileIds: [...new Set(pnpFileIds)],
+      },
+      await customerOf(row.id),
+    );
   };
 
   /** Fetch a project the caller's org owns, with its linked files. */
@@ -79,10 +91,22 @@ export const createAssemblyService = (deps: {
 
     const linkedFileIds = await repo.findLinkedFileIds(orgId, id);
 
-    return toAssemblyProject(row, linkedFileIds);
+    return toAssemblyProject(row, linkedFileIds, await customerOf(row.id));
   };
 
-  return { createProject, getProject };
+  /**
+   * The project as its OWNER reads it: `getProject` plus where it was copied from. Only the
+   * customer tree's GET calls this — the vendor RFQ view reuses `getProject`.
+   */
+  const getOwnProject = async (
+    orgId: string,
+    id: string,
+  ): Promise<OwnAssemblyProject> => ({
+    ...(await getProject(orgId, id)),
+    origin: await repo.findOrigin(id, orgId),
+  });
+
+  return { createProject, getProject, getOwnProject };
 };
 
 export type AssemblyService = ReturnType<typeof createAssemblyService>;

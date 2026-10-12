@@ -79,7 +79,7 @@ export const sourcingController = {
     const { projectId } = req.params;
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
-    res.json(await service(req).getProject(req.membership.orgId, projectId));
+    res.json(await service(req).getOwnProject(req.membership.orgId, projectId));
   },
 
   getQuotations: async (req: Request, res: Response): Promise<void> => {

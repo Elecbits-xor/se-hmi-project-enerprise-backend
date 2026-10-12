@@ -11,6 +11,7 @@ import {
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 import type { LinkedFileIds } from './assembly.types.js';
+import { createProjectPartiesRepository } from '../projects/project-parties.repository.js';
 
 /** Assembly data access — the only place this feature touches the DB. */
 export type AssemblyProjectRow = typeof assemblyProjects.$inferSelect;
@@ -44,6 +45,12 @@ const assertAllClaimed = (claimed: number, asked: number, kind: string, code: st
 };
 
 export const createAssemblyRepository = (db: DbClient) => ({
+  /** The project's customer: owner org and creator. See project-parties.repository. */
+  findCustomer: (projectId: string) =>
+    createProjectPartiesRepository(db).findCustomer(projectId),
+  /** Where the project was copied from, for its owner; null for an ordinary project. */
+  findOrigin: (projectId: string, orgId: string) =>
+    createProjectPartiesRepository(db).findOrigin(projectId, orgId),
   /**
    * Create an assembly project and attach its files, in one transaction.
    *

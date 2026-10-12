@@ -3,7 +3,7 @@ import type { ProjectCopyService } from '../project-copy/project-copy.service.js
 import { toFabProject } from './fab.dto.js';
 import type { FabQuoteService } from './fab.quote.service.js';
 import type { FabRepository } from './fab.repository.js';
-import type { FabProject } from './fab.types.js';
+import type { FabProject, OwnFabProject } from './fab.types.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
 
 /**
@@ -16,6 +16,14 @@ export const createFabService = (deps: {
   sourcing: Pick<ProjectCopyService, 'autoSourceFabrication'>;
 }) => {
   const { repo, quotes, sourcing } = deps;
+
+  // The customer block every project response carries. A project row that exists always has
+  // one, so a miss means the row was deleted between the two reads.
+  const customerOf = async (projectId: string) => {
+    const customer = await repo.findCustomer(projectId);
+    if (!customer) throw createError(404, 'Project not found');
+    return customer;
+  };
 
   /**
    * Create a fabrication project, link its Gerber archives, and source it through elecbits.
@@ -79,7 +87,7 @@ export const createFabService = (deps: {
 
     // The linked files are exactly the (deduped) ids we just claimed — the create rolls
     // back unless every one was claimed, so there's no need to re-query.
-    return toFabProject(row, [...new Set(gerberFileIds)]);
+    return toFabProject(row, [...new Set(gerberFileIds)], await customerOf(row.id));
   };
 
   /** Fetch a project the caller's org owns, with its files. The quote is fetched separately
@@ -91,10 +99,19 @@ export const createFabService = (deps: {
     if (!row) throw createError(404, 'Project not found');
 
     const gerberFileIds = await repo.findLinkedGerberFileIds(orgId, id);
-    return toFabProject(row, gerberFileIds);
+    return toFabProject(row, gerberFileIds, await customerOf(row.id));
   };
 
-  return { createProject, getProject };
+  /**
+   * The project as its OWNER reads it: `getProject` plus where it was copied from. Only the
+   * customer tree's GET calls this — the vendor RFQ view reuses `getProject`.
+   */
+  const getOwnProject = async (orgId: string, id: string): Promise<OwnFabProject> => ({
+    ...(await getProject(orgId, id)),
+    origin: await repo.findOrigin(id, orgId),
+  });
+
+  return { createProject, getProject, getOwnProject };
 };
 
 export type FabService = ReturnType<typeof createFabService>;
