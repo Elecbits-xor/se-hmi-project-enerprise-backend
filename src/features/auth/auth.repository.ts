@@ -110,14 +110,13 @@ export const createAuthRepository = (db: DbClient) => ({
   },
 
   /**
-   * The distinct portals this email holds a membership on. DISTINCT because the
-   * question is about faces, not memberships: an email in ten customer orgs is one
-   * 'customer' entry, so the result can never exceed the three portal types.
-   * Login's portal gate; the email lookup derives the same set from
-   * `findMembershipsByEmail` instead of asking twice.
+   * The distinct portals this email can sign in through. DISTINCT because the question is
+   * about doors, not memberships: an email in ten customer orgs is one 'customer' entry.
+   * Login's portal gate; the email lookup derives the same set from `findMembershipsByEmail`
+   * instead of asking twice.
    *
-   * Ordered by the enum column, which sorts in declaration order (customer, vendor,
-   * platform), so the array is stable across calls.
+   * Ordered by the enum column, which sorts in declaration order, so the array is stable
+   * across calls.
    */
   findPortalTypesByEmail: async (email: string): Promise<PortalType[]> => {
     const rows = await db.orm

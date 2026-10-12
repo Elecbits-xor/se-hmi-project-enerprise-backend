@@ -4,6 +4,7 @@
  * code imports from here, not from individual files inside the module.
  */
 export { organizationsRoutes } from './organizations.platform.routes.js';
+export { adminOrganizationsRoutes } from './organizations.admin.routes.js';
 export {
   enableVendorFaceRoutes,
   orgCreateRoutes,

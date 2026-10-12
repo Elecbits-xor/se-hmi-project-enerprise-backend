@@ -12,6 +12,7 @@ export const toOrganizationSummary = (o: OrganizationRow): OrganizationSummary =
   id: o.id,
   name: o.name,
   slug: o.slug,
+  adminPortalEnabled: o.adminPortalEnabled,
   createdAt: o.createdAt.toISOString(),
   updatedAt: o.updatedAt.toISOString(),
 });

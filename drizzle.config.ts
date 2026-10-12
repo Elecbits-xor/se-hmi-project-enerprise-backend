@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
-import { defineConfig, type Config } from "drizzle-kit";
-import "dotenv/config";
+import { readFileSync } from 'node:fs';
+import { defineConfig, type Config } from 'drizzle-kit';
+import 'dotenv/config';
 
 /**
  * drizzle-kit does not load `.env` or interpolate JSON placeholders.
@@ -11,16 +11,16 @@ import "dotenv/config";
 function ssl(): boolean | { rejectUnauthorized: boolean; ca?: string } {
   const raw = process.env.PGSSL;
   const enabled =
-    raw !== undefined && ["1", "true", "yes", "on"].includes(raw.toLowerCase());
+    raw !== undefined && ['1', 'true', 'yes', 'on'].includes(raw.toLowerCase());
   if (!enabled) return false;
   const caPath = process.env.PGSSL_CA;
   if (caPath) {
-    return { rejectUnauthorized: true, ca: readFileSync(caPath, "utf8") };
+    return { rejectUnauthorized: true, ca: readFileSync(caPath, 'utf8') };
   }
   return { rejectUnauthorized: false };
 }
 
-function dbCredentials(): Config["dbCredentials"] {
+function dbCredentials(): Config['dbCredentials'] {
   if (process.env.DATABASE_URL) {
     return { url: process.env.DATABASE_URL, ssl: ssl() };
   }
@@ -31,7 +31,7 @@ function dbCredentials(): Config["dbCredentials"] {
   const password = process.env.PGPASSWORD;
   if (!host || !database || !user || password === undefined) {
     throw new Error(
-      "Set DATABASE_URL or PGHOST, PGPORT, PGDATABASE, PGUSER, and PGPASSWORD",
+      'Set DATABASE_URL or PGHOST, PGPORT, PGDATABASE, PGUSER, and PGPASSWORD',
     );
   }
 
@@ -46,11 +46,11 @@ function dbCredentials(): Config["dbCredentials"] {
 }
 
 export default defineConfig({
-  schema: "./src/db/schema/index.ts",
+  schema: './src/db/schema/index.ts',
   // MUST match the folder src/scripts/migrate.ts applies from (`./migrations`).
   // Pointing these at different directories silently breaks the pipeline: generate
   // writes here, migrate reads there, and the new migration is never applied.
-  out: "./migrations",
-  dialect: "postgresql",
+  out: './migrations',
+  dialect: 'postgresql',
   dbCredentials: dbCredentials(),
 });

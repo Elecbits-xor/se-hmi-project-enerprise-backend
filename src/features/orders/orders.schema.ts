@@ -83,6 +83,9 @@ export const orderSummarySchema = z
     projectName: z.string().nullable(),
     buyerOrg: orgRefSchema,
     sellerOrg: orgRefSchema,
+    // Which of those two the READING org is: the customer tree is always the buyer, the vendor
+    // tree always the seller.
+    side: z.enum(['buyer', 'seller']),
     // The three axes (docs/28 §3.1).
     status: z.enum(ORDER_STATUSES),
     paymentStatus: z.enum(ORDER_PAYMENT_STATUSES),

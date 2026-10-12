@@ -1,4 +1,4 @@
-import { ORG_FACES } from '../../shared/constants/constants.js';
+import { BOM_TYPES, ORG_FACES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /** Request body for deleting files by their S3 keys. */
@@ -17,6 +17,12 @@ export type DeleteFilesInput = z.infer<typeof deleteFilesSchema>;
  * side and be readable by nobody it was uploaded for.
  */
 export const orgFaceSchema = z.enum(ORG_FACES);
+
+/**
+ * The kind of BOM a `bom` upload holds — electrical, mechanical or other — the same enum a
+ * sourcing project stores. Required on a `bom` upload, absent on every other type.
+ */
+export const uploadBomTypeSchema = z.enum(BOM_TYPES);
 
 /**
  * Upload response schema. `result` is intentionally open — each file type's

@@ -764,8 +764,10 @@ export type AssemblyQuoteSource = (typeof ASSEMBLY_QUOTE_SOURCES)[number];
 export const HSN_CODE_REASONS = ['matched', 'default_no_match', 'default_error'] as const;
 export type HsnCodeReason = (typeof HSN_CODE_REASONS)[number];
 
-// The two anchor columns a valid BOM must expose; used to locate the header row.
-export const BOM_HEADER_KEYS = ['mpn', 'quantity'] as const;
+// The anchor columns that locate a BOM's header row. Every BOM needs `quantity`; the column
+// that identifies a line depends on the kind of BOM — `mpn` for an electrical or mechanical
+// one, `itemName` for Other Materials, which is identified by name.
+export const BOM_HEADER_KEYS = ['mpn', 'quantity', 'itemName'] as const;
 export type BomHeaderKey = (typeof BOM_HEADER_KEYS)[number];
 
 /** Scan only the first N rows for the header — it's always near the top of a BOM. */
@@ -797,6 +799,11 @@ export const BOM_MPN_STANDALONE_TOKENS = ['mpn', 'pn'] as const;
 // The "number" half of the MPN rule: a 'part' token next to any of these is an MPN
 // header ("part number", "mfr part no", "vendor part #" -> '#' folds to 'number').
 export const BOM_MPN_NUMBER_TOKENS = ['number', 'no', 'num', 'nbr', 'id'] as const;
+
+// A cell is the ITEM NAME column if it is just "Name", or has a 'name' token together with one
+// of these ("Item Name", "Material Name", "Product Name"), or is one of them glued to 'name'
+// ("itemname"). Nothing wider: "Manufacturer Name" or "Vendor Name" is not the item.
+export const BOM_ITEM_NAME_TOKENS = ['item', 'material', 'product'] as const;
 
 // --- Payments & commerce ------------
 

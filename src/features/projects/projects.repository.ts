@@ -19,6 +19,10 @@ import type { BomType, ProjectType } from '../../shared/constants/constants.js';
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
+/** A uuid column has no ILIKE. Match its stored text, hyphenated, so a pasted id or a prefix hits. */
+const idMatches = (column: AnyPgColumn, term: string) =>
+  ilike(sql`cast(${column} as text)`, likePattern(term));
+
 /**
  * Where a project was copied FROM, for the caller's own list.
  *
@@ -67,6 +71,10 @@ const originBoxbuild = alias(boxbuildProjects, 'origin_boxbuild');
 const originMembership = alias(memberships, 'origin_membership');
 const originUser = alias(users, 'origin_user');
 
+// The project's own org, for its name. Aliased apart from `originOwner`, which is the other end
+// of a copy link.
+const projectOrg = alias(organizations, 'project_org');
+
 /**
  * Projects data access. Each project TYPE lives in its own table, so this layer has
  * one query per source; the service picks the source(s) from the `type` filter and
@@ -77,6 +85,7 @@ const originUser = alias(users, 'origin_user');
 export interface ProjectSummaryRow {
   id: string;
   orgId: string;
+  orgName: string;
   name: string;
   description: string | null;
   createdByMembershipId: string | null;
@@ -161,15 +170,16 @@ export const createProjectsRepository = (db: DbClient) => ({
     },
   ): Promise<ProjectPage> => {
     const dir = opts.sort === 'asc' ? asc : desc;
-    // Org scope always; a non-empty search additionally matches name OR description
-    // (case-insensitive). Applied to BOTH the page and the count so `total` reflects
-    // the filter. `undefined` conditions are ignored by `and`/`or`.
+    // Org scope always; a non-empty search additionally matches name, description, or the
+    // project id (case-insensitive). Applied to BOTH the page and the count so `total`
+    // reflects the filter. `undefined` conditions are ignored by `and`/`or`.
     const scope = and(
       eq(sourcingProjects.orgId, orgId),
       opts.search
         ? or(
             ilike(sourcingProjects.name, likePattern(opts.search)),
             ilike(sourcingProjects.description, likePattern(opts.search)),
+            idMatches(sourcingProjects.id, opts.search),
           )
         : undefined,
     );
@@ -178,6 +188,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: sourcingProjects.id,
           orgId: sourcingProjects.orgId,
+          orgName: projectOrg.name,
           name: sourcingProjects.name,
           description: sourcingProjects.description,
           createdByMembershipId: sourcingProjects.createdByMembershipId,
@@ -195,6 +206,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
         .leftJoin(memberships, eq(memberships.id, sourcingProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, sourcingProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(sourcingProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -241,6 +253,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         ? or(
             ilike(assemblyProjects.name, likePattern(opts.search)),
             ilike(assemblyProjects.description, likePattern(opts.search)),
+            idMatches(assemblyProjects.id, opts.search),
           )
         : undefined,
     );
@@ -249,6 +262,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: assemblyProjects.id,
           orgId: assemblyProjects.orgId,
+          orgName: projectOrg.name,
           name: assemblyProjects.name,
           description: assemblyProjects.description,
           createdByMembershipId: assemblyProjects.createdByMembershipId,
@@ -264,6 +278,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .from(assemblyProjects)
         .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, assemblyProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(assemblyProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -306,6 +321,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         ? or(
             ilike(fabProjects.name, likePattern(opts.search)),
             ilike(fabProjects.description, likePattern(opts.search)),
+            idMatches(fabProjects.id, opts.search),
           )
         : undefined,
     );
@@ -314,6 +330,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: fabProjects.id,
           orgId: fabProjects.orgId,
+          orgName: projectOrg.name,
           name: fabProjects.name,
           description: fabProjects.description,
           createdByMembershipId: fabProjects.createdByMembershipId,
@@ -330,6 +347,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
         .leftJoin(memberships, eq(memberships.id, fabProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, fabProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(fabProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -372,6 +390,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         ? or(
             ilike(boxbuildProjects.projectName, likePattern(opts.search)),
             ilike(boxbuildProjects.description, likePattern(opts.search)),
+            idMatches(boxbuildProjects.id, opts.search),
           )
         : undefined,
     );
@@ -380,6 +399,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: boxbuildProjects.id,
           orgId: boxbuildProjects.orgId,
+          orgName: projectOrg.name,
           name: boxbuildProjects.projectName,
           description: boxbuildProjects.description,
           createdByMembershipId: boxbuildProjects.createdByMembershipId,
@@ -395,6 +415,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .from(boxbuildProjects)
         .leftJoin(memberships, eq(memberships.id, boxbuildProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, boxbuildProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(boxbuildProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -449,12 +470,12 @@ export const createProjectsRepository = (db: DbClient) => ({
       string | null
     >`coalesce(${originCs.createdByMembershipId}, ${originAssembly.createdByMembershipId}, ${originFab.createdByMembershipId}, ${originBoxbuild.createdByMembershipId})`;
 
-    // org scope always; a search matches the coalesced name OR description of whichever
-    // detail table this project lives in.
+    // org scope always; a search matches the project id, or the coalesced name OR description
+    // of whichever detail table this project lives in.
     const scope = and(
       eq(projects.orgId, orgId),
       opts.search
-        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)})`
+        ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)} OR cast(${projects.id} as text) ILIKE ${likePattern(opts.search)})`
         : undefined,
     );
 
@@ -463,6 +484,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: projects.id,
           orgId: projects.orgId,
+          orgName: projectOrg.name,
           type: projects.type,
           name,
           description,
@@ -488,6 +510,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // defined.
         .leftJoin(memberships, eq(memberships.id, createdBy))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, projects.orgId))
         .leftJoin(projectLinks, originLinkJoin(projects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))

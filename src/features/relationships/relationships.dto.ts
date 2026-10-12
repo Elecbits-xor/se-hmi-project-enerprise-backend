@@ -21,6 +21,7 @@ export const toVendorRelationship = (r: PartnerRelationshipRow): VendorRelations
   vendor: { id: r.partnerId, name: r.partnerName, slug: r.partnerSlug },
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
+  projectCount: r.projectCount ?? 0,
 });
 
 /** The same row read from the vendor's end. One query feeds both mappers; only the key the
@@ -33,6 +34,7 @@ export const toCustomerRelationship = (
   customer: { id: r.partnerId, name: r.partnerName, slug: r.partnerSlug },
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
+  projectCount: r.projectCount ?? 0,
 });
 
 // The relationship row a single-row mutation returns (its state), separate from the vendor
@@ -53,6 +55,9 @@ export const toVendorDetail = (parts: VendorDetailParts): VendorDetail => {
     vendor: { id: parts.org.orgId, name: parts.org.name, slug: parts.org.slug },
     kycVerified: parts.vendorVerified,
     relationshipActive: parts.relationshipStatus === 'active',
+    relationshipId: parts.relationshipId,
+    connectedAt: parts.connectedAt.toISOString(),
+    relationshipUpdatedAt: parts.relationshipUpdatedAt.toISOString(),
     basicDetails: {
       website: b?.website ?? null,
       catalogUrl: b?.catalogUrl ?? null,

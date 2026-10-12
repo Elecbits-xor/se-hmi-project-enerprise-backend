@@ -1,4 +1,5 @@
 import { PORTAL_TYPES } from '../../shared/constants/constants.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 import type { EmailMembershipRow } from './auth.repository.js';
 import type { EmailLookupOrg, EmailLookupResult } from './auth.types.js';
 
@@ -32,10 +33,11 @@ export const toEmailLookupResult = (
     org.portals.push({ portalType: row.portalType, role: row.role });
   }
 
-  const held = new Set(rows.map((row) => row.portalType));
+  const held = new Set<PortalType>(rows.map((row) => row.portalType));
+
   return {
     email,
-    portalTypes: PORTAL_TYPES.filter((portalType) => held.has(portalType)),
+    portalTypes: PORTAL_TYPES.filter((portal) => held.has(portal)),
     organizations: [...orgsById.values()],
   };
 };

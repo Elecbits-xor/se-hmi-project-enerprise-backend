@@ -52,13 +52,15 @@ export type RfqRecipientList = z.infer<typeof rfqRecipientListSchema>;
 
 /**
  * Query params for the vendor's RFQ inbox. `status` filters to `pending` (not yet quoted) or
- * `submitted`; OMIT it to see every project shared with the vendor. `search` is a
+ * `submitted`; OMIT it to see every project shared with the vendor. `type` narrows to one kind
+ * of project (omit for every kind). `search` is a
  * case-insensitive substring over the project's name/description; `sort` orders by when the
  * project was shared (`desc` = most recently shared first, the default); `limit`/`offset` page.
  * Values arrive as strings, so numbers are coerced and bounded.
  */
 export const rfqInboxQuerySchema = z.object({
   status: z.enum(RFQ_RECIPIENT_STATUSES).optional(),
+  type: z.enum(PROJECT_TYPES).optional(),
   search: z.string().trim().optional(),
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),

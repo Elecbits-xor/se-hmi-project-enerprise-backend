@@ -74,6 +74,8 @@ const shipmentIdOf = (req: Request): string => {
 const scopeOf = (req: Request): OrderScope => {
   if (!req.membership) throw createError(403, 'No organization membership');
   const { portalType, orgId } = req.membership;
+  // A face decides a side: the customer tree reads what the org bought, the vendor tree what it
+  // sold.
   if (portalType === 'customer') return { side: 'buyer', orgId };
   if (portalType === 'vendor') return { side: 'seller', orgId };
   throw createError(403, 'Orders are read from the customer or vendor portal');

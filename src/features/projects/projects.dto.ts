@@ -22,18 +22,25 @@ const createdByOf = (row: ProjectSummaryRow) =>
     : null;
 
 /**
- * The ORIGIN project's creator, for a copy — the customer member who started the project this
- * one was copied from. Null for anything that is not a copy (and for every org but the copy's
- * owner), on the same terms as `originOrg`.
+ * Where a copy came from: the customer project it was copied from, the org that owns it, and the
+ * customer member who started it. Null for anything that is not a copy, and for every org but the
+ * copy's owner — the three columns come off one caller-scoped link, so they are present together
+ * or not at all.
  */
-const originCreatedByOf = (row: ProjectSummaryRow) =>
-  row.originCreatedByMembershipId
-    ? { id: row.originCreatedByMembershipId, name: row.originCreatedByName }
+const originOf = (row: ProjectSummaryRow) =>
+  row.originProjectId && row.originOrgId && row.originOrgName
+    ? {
+        projectId: row.originProjectId,
+        org: { id: row.originOrgId, name: row.originOrgName },
+        createdByMembership: row.originCreatedByMembershipId
+          ? { id: row.originCreatedByMembershipId, name: row.originCreatedByName }
+          : null,
+      }
     : null;
 
 export const toSourcingSummary = (row: ProjectSummaryRow): SourcingSummary => ({
   id: row.id,
-  orgId: row.orgId,
+  org: { id: row.orgId, name: row.orgName },
   type: 'component_sourcing',
   // The `??` is unreachable for a real row — every sourcing query selects the column and it
   // is NOT NULL. It is here only because the shared row type makes the field optional.
@@ -43,48 +50,33 @@ export const toSourcingSummary = (row: ProjectSummaryRow): SourcingSummary => ({
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
-  originProjectId: row.originProjectId,
-  originOrg:
-    row.originOrgId && row.originOrgName
-      ? { id: row.originOrgId, name: row.originOrgName }
-      : null,
-  originCreatedByMembership: originCreatedByOf(row),
+  origin: originOf(row),
 });
 
 export const toPcbAssemblySummary = (row: ProjectSummaryRow): PcbAssemblySummary => ({
   id: row.id,
-  orgId: row.orgId,
+  org: { id: row.orgId, name: row.orgName },
   type: 'pcb_assembly',
   name: row.name,
   description: row.description,
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
-  originProjectId: row.originProjectId,
-  originOrg:
-    row.originOrgId && row.originOrgName
-      ? { id: row.originOrgId, name: row.originOrgName }
-      : null,
-  originCreatedByMembership: originCreatedByOf(row),
+  origin: originOf(row),
 });
 
 export const toPcbFabricationSummary = (
   row: ProjectSummaryRow,
 ): PcbFabricationSummary => ({
   id: row.id,
-  orgId: row.orgId,
+  org: { id: row.orgId, name: row.orgName },
   type: 'pcb_fabrication',
   name: row.name,
   description: row.description,
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
-  originProjectId: row.originProjectId,
-  originOrg:
-    row.originOrgId && row.originOrgName
-      ? { id: row.originOrgId, name: row.originOrgName }
-      : null,
-  originCreatedByMembership: originCreatedByOf(row),
+  origin: originOf(row),
 });
 
 /** A box build with no phase facts yet: just created, nothing started. */
@@ -98,7 +90,7 @@ export const toBoxBuildSummary = (
   state: BoxBuildProjectState,
 ): BoxBuildSummary => ({
   id: row.id,
-  orgId: row.orgId,
+  org: { id: row.orgId, name: row.orgName },
   type: 'boxbuild',
   dashboardPhase: state.dashboardPhase,
   isProductionLocked: state.isProductionLocked,
@@ -107,12 +99,7 @@ export const toBoxBuildSummary = (
   createdByMembership: createdByOf(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
-  originProjectId: row.originProjectId,
-  originOrg:
-    row.originOrgId && row.originOrgName
-      ? { id: row.originOrgId, name: row.originOrgName }
-      : null,
-  originCreatedByMembership: originCreatedByOf(row),
+  origin: originOf(row),
 });
 
 /**

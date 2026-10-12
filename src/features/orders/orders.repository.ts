@@ -54,11 +54,20 @@ const sellerOrg = alias(organizations, 'orders_seller_org');
  * It is also what keeps the vendor mount safe without a `portal_type` column. `orders` has none,
  * unlike `documents`: a two-faced org does not need one here, because its purchases match on
  * `org_id` and its sales on `seller_org_id`, so the same row can never appear on both trees.
+ *
  */
 export type OrderScope = { side: 'buyer' | 'seller'; orgId: string };
 
-const scopeColumn = (side: OrderScope['side']) =>
-  side === 'buyer' ? orders.orgId : orders.sellerOrgId;
+// The caller's side, as a WHERE predicate: its purchases match on `org_id`, its sales on
+// `seller_org_id`.
+const scopePredicate = (scope: OrderScope) =>
+  scope.side === 'buyer'
+    ? eq(orders.orgId, scope.orgId)
+    : eq(orders.sellerOrgId, scope.orgId);
+
+// Which end of the order the reading org is on — the side that was asked for, selected as a column
+// so every row carries it.
+const sideColumn = (scope: OrderScope) => sql<'buyer' | 'seller'>`${scope.side}::text`;
 
 /**
  * How many timeline rows a shipment document carries. A ceiling rather than a page size: fifty is
@@ -95,6 +104,11 @@ const likePattern = (term: string): string =>
 export type OrderSummaryRow = {
   id: string;
   orderNumber: string;
+  /*
+   * Which end of this order the READING org is on: `buyer` on something it bought, `seller` on
+   * something it sold. Constant for a read, because the face already decides it.
+   */
+  side: 'buyer' | 'seller';
   /** The buyer's PO for this order, frozen at checkout from the agreement. */
   poNumber: string | null;
   projectId: string;
@@ -124,6 +138,12 @@ export type OrderSummaryRow = {
 export type OrderListRow = OrderSummaryRow & {
   // Set while the order refuses new dispatches; the order itself stays `open`.
   heldAt: Date | null;
+  /*
+   * When the row last moved. The public order DTO leaves this off — the list the portals
+   * render is ordered by it only when asked, and shows `createdAt`. The vendor overview's
+   * recent-activity list is ordered by it, and reads it back off the row.
+   */
+  updatedAt: Date;
 };
 
 /**
@@ -367,7 +387,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       // portals one query: the customer is the buyer, the vendor the seller, and the filters
       // below are the OTHER party — so a `buyerOrgId` filter arriving on the vendor tree narrows
       // within that vendor's own sales and can never reach another seller's orders.
-      eq(scopeColumn(opts.scope.side), opts.scope.orgId),
+      scopePredicate(opts.scope),
       opts.status ? eq(orders.status, opts.status) : undefined,
       opts.paymentStatus ? eq(orders.paymentStatus, opts.paymentStatus) : undefined,
       opts.fulfilmentStatus
@@ -435,6 +455,7 @@ export const createOrdersRepository = (db: DbClient) => ({
           buyerOrgName: buyerOrg.name,
           sellerOrgId: orders.sellerOrgId,
           sellerOrgName: sellerOrg.name,
+          side: sideColumn(opts.scope),
           status: orders.status,
           paymentStatus: orders.paymentStatus,
           fulfilmentStatus: orders.fulfilmentStatus,
@@ -448,6 +469,7 @@ export const createOrdersRepository = (db: DbClient) => ({
           shipmentsReceived: sql<number>`coalesce(${shipmentCounts.received}, 0)::int`,
           heldAt: orders.heldAt,
           createdAt: orders.createdAt,
+          updatedAt: orders.updatedAt,
         })
         .from(orders)
         .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
@@ -499,6 +521,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         buyerOrgName: buyerOrg.name,
         sellerOrgId: orders.sellerOrgId,
         sellerOrgName: sellerOrg.name,
+        side: sideColumn(scope),
         status: orders.status,
         paymentStatus: orders.paymentStatus,
         fulfilmentStatus: orders.fulfilmentStatus,
@@ -516,7 +539,7 @@ export const createOrdersRepository = (db: DbClient) => ({
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, orders.projectId))
-      .where(and(eq(orders.id, id), eq(scopeColumn(scope.side), scope.orgId)))
+      .where(and(eq(orders.id, id), scopePredicate(scope)))
       .limit(1);
 
     return rows[0];
@@ -792,7 +815,12 @@ export const createOrdersRepository = (db: DbClient) => ({
           // here without joining back — held honest by the composite FK `shipments_order_fk`.
           scope.side === 'buyer'
             ? eq(shipments.orgId, scope.orgId)
-            : eq(shipments.sellerOrgId, scope.orgId),
+            : scope.side === 'seller'
+              ? eq(shipments.sellerOrgId, scope.orgId)
+              : or(
+                  eq(shipments.orgId, scope.orgId),
+                  eq(shipments.sellerOrgId, scope.orgId),
+                ),
         ),
       )
       .limit(1);

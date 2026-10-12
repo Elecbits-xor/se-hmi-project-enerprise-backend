@@ -112,7 +112,12 @@ export type PiResponseInput = z.infer<typeof piResponseSchema>;
 /** List query for either side's paginated PO/PI list. */
 export const poPiListQuerySchema = z.object({
   status: z.enum(PO_PI_STATUSES).optional(),
-  search: z.string().trim().optional(),
+  // The kind of project the agreement is for.
+  type: z.enum(PROJECT_TYPES).optional(),
+  search: z.string().trim().optional().openapi({
+    description:
+      "Matches the project's name or description, the PO number or the PI number.",
+  }),
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
@@ -244,6 +249,9 @@ export const poPiListItemSchema = z
     // Both orgs shown explicitly (not a single "counterparty"), consistent with the detail view.
     customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    // Which of those two the READING org is: it issued the PO, or it answers one. Constant on a
+    // portal tree, where the face already decides it.
+    side: z.enum(['customer', 'vendor']),
     poIssuedAt: z.string().datetime().nullable(),
     poRespondedAt: z.string().datetime().nullable(),
     piIssuedAt: z.string().datetime().nullable(),

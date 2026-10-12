@@ -5,6 +5,7 @@ import { createOrganizationsRepository } from './organizations.repository.js';
 import type {
   CreateOrgInput,
   ListOrganizationsQuery,
+  SetAdminPortalInput,
   UpdateOrgProfileInput,
 } from './organizations.schema.js';
 import { createOrganizationsService } from './organizations.service.js';
@@ -20,11 +21,46 @@ const service = (req: Request) =>
  */
 export const organizationsController = {
   listOrganizations: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No platform membership');
+    if (!req.membership) throw createError(403, 'No membership');
 
     // Parsed + defaulted by validateQuery (see the route).
     const query: ListOrganizationsQuery = res.locals.query;
     res.json(await service(req).listOrganizations(query));
+  },
+
+  // Platform staff switching an org's admin console. The org is the one in the path, confirmed to
+  // exist by loadTargetOrg; the actor is the caller's platform membership, logged for the record.
+  setAdminPortal: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+
+    const { orgId } = req.params;
+    const { enabled }: SetAdminPortalInput = req.body;
+    const result = await service(req).setAdminPortal(orgId, enabled);
+    req.log.info(
+      {
+        orgId,
+        adminPortalEnabled: result.adminPortalEnabled,
+        actorMembershipId: req.membership.membershipId,
+        actorUserId: req.auth?.userId,
+      },
+      'admin portal switched',
+    );
+    res.json(result);
+  },
+
+  // Admin console org picker: platform-wide, so the caller's admin access is checked against the
+  // user in the verified token, never anything in the request.
+  listOrganizationsForAdmin: async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) throw createError(401, 'Not authenticated');
+
+    const query: ListOrganizationsQuery = res.locals.query;
+    const result = await service(req).listOrganizationsForAdmin(req.auth.userId, query);
+    // A cross-tenant read, so it is logged at info rather than left implicit.
+    req.log.info(
+      { userId: req.auth.userId, total: result.pagination.total },
+      'admin listed all organizations',
+    );
+    res.json(result);
   },
 
   // Own-org profile: scoped by the caller's membership orgId (set by loadMembership from

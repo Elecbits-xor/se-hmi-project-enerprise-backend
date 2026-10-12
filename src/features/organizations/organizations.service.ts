@@ -4,6 +4,7 @@ import { slugify } from '../../shared/helpers/helpers.js';
 import { toOrganizationSummary, toOrgProfile } from './organizations.dto.js';
 import type { OrganizationsRepository } from './organizations.repository.js';
 import type {
+  AdminPortalStatus,
   CreateOrgInput,
   EnabledFace,
   ListOrganizationsQuery,
@@ -31,6 +32,47 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
       organizations: rows.map(toOrganizationSummary),
       pagination: { total, limit, offset },
     };
+  };
+
+  /**
+   * Every organization on the platform, for a caller who administers at least one admin-enabled
+   * org — the admin console's org picker. The same page as the platform list; the check is what
+   * keeps an ordinary customer or vendor account from reading it.
+   */
+  const listOrganizationsForAdmin = async (
+    userId: string,
+    query: ListOrganizationsQuery,
+  ): Promise<OrganizationList> => {
+    if (!(await repo.administersAnyOrg(userId))) {
+      throw createError(403, 'This account has no admin access');
+    }
+    return listOrganizations(query);
+  };
+
+  /**
+   * Switch an org's admin console on or off (platform staff only — the route enforces it).
+   *
+   * On requires both faces: the console is one door over an org's customer AND vendor sides, and
+   * its gates resolve a member of either. An org with only one face would get a console with
+   * nothing to unify, so it is refused rather than half-enabled. Off is unconditional.
+   */
+  const setAdminPortal = async (
+    orgId: string,
+    enabled: boolean,
+  ): Promise<AdminPortalStatus> => {
+    if (enabled) {
+      const faces = await repo.findFaces(orgId);
+      if (!faces.customer || !faces.vendor) {
+        throw createError(
+          422,
+          'The admin portal needs the organization to have both a customer and a vendor membership',
+          { code: 'ADMIN_PORTAL_REQUIRES_BOTH_FACES', details: faces },
+        );
+      }
+    }
+    const row = await repo.setAdminPortalEnabled(orgId, enabled);
+    if (!row) throw createError(404, 'Organization not found');
+    return { orgId: row.id, adminPortalEnabled: row.adminPortalEnabled };
   };
 
   /** The caller's own-org profile. `orgId` comes from their membership, so it always exists;
@@ -92,6 +134,8 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
 
   return {
     listOrganizations,
+    listOrganizationsForAdmin,
+    setAdminPortal,
     getOrgProfile,
     updateOrgProfile,
     createOrg,

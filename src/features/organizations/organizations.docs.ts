@@ -2,11 +2,13 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  adminPortalStatusSchema,
   createOrgSchema,
   enabledFaceSchema,
   listOrganizationsQuerySchema,
   organizationListSchema,
   orgProfileSchema,
+  setAdminPortalSchema,
   updateOrgProfileSchema,
 } from './organizations.schema.js';
 
@@ -14,6 +16,31 @@ const orgIdParam = z.object({ orgId: z.string().uuid() });
 
 /** OpenAPI registration for the organizations routes (platform list + own-org profile). */
 export const registerOrganizationsDocs = (registry: OpenAPIRegistry): void => {
+  registry.registerPath({
+    method: 'patch',
+    path: '/platform/organizations/{orgId}/admin-portal',
+    tags: ['Organizations'],
+    summary: "Switch an organization's admin portal on or off (platform staff)",
+    description:
+      'Turning it on requires the organization to have both a customer and a vendor ' +
+      'membership; otherwise 422 ADMIN_PORTAL_REQUIRES_BOTH_FACES, with which faces exist in ' +
+      '`details`. Turning it off is always allowed.',
+    security: [{ bearerAuth: [] }],
+    request: { params: orgIdParam, body: jsonBody(setAdminPortalSchema) },
+    responses: {
+      200: jsonResponse(
+        'The admin portal switch after the change',
+        adminPortalStatusSchema,
+      ),
+      400: errorResponse('Invalid organization id or body'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a platform member'),
+      404: errorResponse('Organization not found'),
+      422: errorResponse('The organization lacks a customer or a vendor membership'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
   registry.registerPath({
     method: 'get',
     path: '/platform/organizations',
@@ -28,6 +55,27 @@ export const registerOrganizationsDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Invalid query parameters'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a platform member'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/admin/orgs',
+    tags: ['Organizations'],
+    summary: 'List every organization on the platform (admin console, paged)',
+    description:
+      'For a caller who belongs to at least one org with the admin portal enabled. ' +
+      'Returns all organizations, not only the ones the caller is a member of.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      query: listOrganizationsQuerySchema,
+    },
+    responses: {
+      200: jsonResponse('A page of organizations', organizationListSchema),
+      400: errorResponse('Invalid query parameters'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('The caller administers no org'),
       default: errorResponse('Unexpected error'),
     },
   });

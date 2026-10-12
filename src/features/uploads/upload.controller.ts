@@ -4,7 +4,11 @@ import type { OrgFace } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { isUploadType, type UploadType } from './upload.config.js';
 import { runDeletes, runUploads } from './upload.pipeline.js';
-import { orgFaceSchema, type DeleteFilesInput } from './upload.schema.js';
+import {
+  orgFaceSchema,
+  uploadBomTypeSchema,
+  type DeleteFilesInput,
+} from './upload.schema.js';
 import type { DeleteContext, UploadContext, UploadedFile } from './upload.types.js';
 
 // A `kind` is a short label shown to a human, not free-form storage.
@@ -68,6 +72,29 @@ const uploadExtras = (
 };
 
 /**
+ * The `bomType` a `bom` upload must carry, as a multipart TEXT field — checked by hand for the
+ * same reason as the extras above. Required for `bom`: the kind of BOM decides how the sheet is
+ * read, so a BOM with none is a 400 rather than a guess. Must be one of BOM_TYPES. Ignored for
+ * every other file type, which has no BOM to describe.
+ */
+const uploadBomType = (
+  req: Request,
+  fileType: UploadType,
+): Pick<UploadContext, 'bomType'> => {
+  if (fileType !== 'bom') return {};
+  const parsed = uploadBomTypeSchema.safeParse(
+    (req.body as { bomType?: unknown })?.bomType,
+  );
+  if (!parsed.success) {
+    throw createError(
+      400,
+      "Bom Type is required for a BOM upload and must be 'electrical', 'mechanical' or 'other'",
+    );
+  }
+  return { bomType: parsed.data };
+};
+
+/**
  * Shared body for the customer and platform upload handlers: resolve the `:fileType`, parse
  * the multipart files multer left on `req.files`, and run the pipeline for the given
  * (already-resolved) org context. The only thing that differs between the two callers is
@@ -76,7 +103,7 @@ const uploadExtras = (
 const runUploadRequest = async (
   req: Request,
   res: Response,
-  ctx: Omit<UploadContext, 'projectId' | 'kind'>,
+  ctx: Omit<UploadContext, 'projectId' | 'kind' | 'bomType'>,
 ): Promise<void> => {
   const { fileType } = req.params;
   if (!isUploadType(fileType)) throw createError(404, `Unknown file type: ${fileType}`);
@@ -96,6 +123,7 @@ const runUploadRequest = async (
   const outcomes = await runUploads(req.db, fileType, files, {
     ...ctx,
     ...uploadExtras(req, fileType),
+    ...uploadBomType(req, fileType),
   });
 
   res.status(201).json({ fileType, files: outcomes });

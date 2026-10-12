@@ -1,12 +1,5 @@
-import type {
-  GroupRow,
-  PermissionDetailRow,
-} from './permissions.repository.js';
-import type {
-  GroupNode,
-  PermissionGroup,
-  PermissionNode,
-} from './permissions.schema.js';
+import type { GroupRow, PermissionDetailRow } from './permissions.repository.js';
+import type { GroupNode, PermissionGroup, PermissionNode } from './permissions.schema.js';
 
 /**
  * Pure row -> response mappers for the permissions feature. No I/O: the service does the five

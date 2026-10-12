@@ -294,6 +294,7 @@ export const createPoPiService = (deps: {
   ): Promise<PoPiList> => {
     const { rows, total } = await repo.listForCustomer(orgId, {
       status: query.status,
+      type: query.type,
       search: query.search || undefined,
       sort: query.sort,
       limit: query.limit,
@@ -435,6 +436,7 @@ export const createPoPiService = (deps: {
   ): Promise<PoPiList> => {
     const { rows, total } = await repo.listForVendor(vendorOrgId, {
       status: query.status,
+      type: query.type,
       search: query.search || undefined,
       sort: query.sort,
       limit: query.limit,

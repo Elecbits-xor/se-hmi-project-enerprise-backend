@@ -1,8 +1,10 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   organizations,
   orgRelationships,
+  projects,
+  rfqRecipients,
   vendorProfiles,
   vendorServiceOfferings,
 } from '../../db/schema/index.js';
@@ -34,6 +36,8 @@ export type PartnerRelationshipRow = {
   partnerSlug: string;
   createdAt: Date;
   updatedAt: Date;
+  // Present on a customer row: projects that customer owns and has shared with the caller.
+  projectCount?: number;
 };
 
 // Just enough of an org to render it as the other side of a link.
@@ -45,7 +49,12 @@ export type PartnerOrgRef = { orgId: string; name: string; slug: string };
 // which may not exist (null) for a bare vendor.
 export type VendorDetailParts = {
   org: PartnerOrgRef;
+  relationshipId: string;
   relationshipStatus: RelationshipStatus;
+  // When this link was formed, and when it last changed. The profile's "Linked" date is this,
+  // not the vendor org's own birthday — a cold load has no list row to read it from.
+  connectedAt: Date;
+  relationshipUpdatedAt: Date;
   vendorVerified: boolean;
   basicDetails: VendorBasicDetails | null;
   serviceCategories: string[];
@@ -111,19 +120,24 @@ export const createRelationshipsRepository = (db: DbClient) => ({
    * One query, read from either end — the direction lives in `org_relationships` itself, so a
    * mirrored copy of this would only be able to drift.
    *
-   * Only live links are returned — a removed one is soft-deleted and never listed, which is
-   * why there is no status filter to pass. `search` matches the partner org's name OR slug
-   * (case-insensitive), applied to page and count alike so `total` reflects the filter.
-   * Ordered newest-added first (created_at, id as the unique tiebreaker so offset paging
-   * can't skip or duplicate rows).
+   * `status` defaults to live links. `all` includes removed ones, which stay in the table as
+   * history. `projects` narrows either list by whether any project has been shared between the
+   * two for quoting (see `sharedProjectCount`). `search` matches the partner org's name, slug, or
+   * id (case-insensitive), applied to page and count alike so `total` reflects the filter.
+   * Ordered by when the link was made — newest first unless `sort` is `asc` — with id as the
+   * unique tiebreaker so offset paging can't skip or duplicate rows.
    */
   listPartners: async (opts: {
     orgId: string;
     partnerSide: 'customer' | 'vendor';
     search?: string;
+    status?: 'active' | 'removed' | 'all';
+    projects?: 'with' | 'without';
+    sort?: 'asc' | 'desc';
     limit: number;
     offset: number;
   }): Promise<{ rows: PartnerRelationshipRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     // The caller is at the opposite end from the partner they're listing.
     const callerColumn =
       opts.partnerSide === 'vendor'
@@ -133,15 +147,51 @@ export const createRelationshipsRepository = (db: DbClient) => ({
       opts.partnerSide === 'vendor'
         ? orgRelationships.vendorOrgId
         : orgRelationships.customerOrgId;
+    /*
+     * The RFQs between the two orgs, counted from whichever end is asking. Always a project the
+     * CUSTOMER owns with an RFQ row naming the VENDOR:
+     *
+     *   customer list  the projects this customer has sent the caller to quote
+     *   vendor list    the projects the caller has sent this vendor to quote
+     */
+    const sharedProjectCount =
+      opts.partnerSide === 'customer'
+        ? sql<number>`(
+            SELECT count(*)::int FROM ${projects}
+            WHERE ${projects.orgId} = ${organizations.id}
+              AND EXISTS (
+                SELECT 1 FROM ${rfqRecipients}
+                WHERE ${rfqRecipients.projectId} = ${projects.id}
+                  AND ${rfqRecipients.vendorOrgId} = ${opts.orgId}
+              )
+          )`
+        : sql<number>`(
+            SELECT count(*)::int FROM ${projects}
+            WHERE ${projects.orgId} = ${opts.orgId}
+              AND EXISTS (
+                SELECT 1 FROM ${rfqRecipients}
+                WHERE ${rfqRecipients.projectId} = ${projects.id}
+                  AND ${rfqRecipients.vendorOrgId} = ${organizations.id}
+              )
+          )`;
     const scope = and(
       eq(callerColumn, opts.orgId),
-      eq(orgRelationships.status, 'active'),
+      opts.status === 'all'
+        ? undefined
+        : eq(orgRelationships.status, opts.status === 'removed' ? 'removed' : 'active'),
       opts.search
         ? or(
             ilike(organizations.name, likePattern(opts.search)),
             ilike(organizations.slug, likePattern(opts.search)),
+            // The id on the row is the partner org's. A uuid column has no ILIKE, so match its text.
+            ilike(sql`cast(${organizations.id} as text)`, likePattern(opts.search)),
           )
         : undefined,
+      sharedProjectCount && opts.projects === 'with'
+        ? sql`${sharedProjectCount} > 0`
+        : sharedProjectCount && opts.projects === 'without'
+          ? sql`${sharedProjectCount} = 0`
+          : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
       db.orm
@@ -153,13 +203,14 @@ export const createRelationshipsRepository = (db: DbClient) => ({
           partnerSlug: organizations.slug,
           createdAt: orgRelationships.createdAt,
           updatedAt: orgRelationships.updatedAt,
+          ...(sharedProjectCount ? { projectCount: sharedProjectCount } : {}),
         })
         .from(orgRelationships)
         .innerJoin(organizations, eq(partnerColumn, organizations.id))
         .where(scope)
-        // Newest-added first; id as the unique tiebreaker so offset paging can't skip or
-        // duplicate rows when two relationships share a created_at.
-        .orderBy(desc(orgRelationships.createdAt), desc(orgRelationships.id))
+        // By link date; id as the unique tiebreaker so offset paging can't skip or duplicate
+        // rows when two relationships share a created_at.
+        .orderBy(dir(orgRelationships.createdAt), dir(orgRelationships.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
@@ -232,7 +283,10 @@ export const createRelationshipsRepository = (db: DbClient) => ({
     // The link is the access gate + carries the current status; the org gives name/slug.
     const [link] = await db.orm
       .select({
+        relationshipId: orgRelationships.id,
         status: orgRelationships.status,
+        connectedAt: orgRelationships.createdAt,
+        updatedAt: orgRelationships.updatedAt,
         orgId: organizations.id,
         name: organizations.name,
         slug: organizations.slug,
@@ -287,7 +341,10 @@ export const createRelationshipsRepository = (db: DbClient) => ({
 
     return {
       org: { orgId: link.orgId, name: link.name, slug: link.slug },
+      relationshipId: link.relationshipId,
       relationshipStatus: link.status,
+      connectedAt: link.connectedAt,
+      relationshipUpdatedAt: link.updatedAt,
       vendorVerified,
       basicDetails: profile?.basicDetails ?? null,
       serviceCategories,
