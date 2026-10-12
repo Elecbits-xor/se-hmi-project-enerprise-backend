@@ -6,15 +6,17 @@ import { UPLOAD_TYPES } from './upload.config.js';
 import {
   deleteFilesSchema,
   orgFaceSchema,
+  uploadBomTypeSchema,
   uploadResponseSchema,
 } from './upload.schema.js';
 import { MAX_KIND_LENGTH } from './upload.controller.js';
 
 /** OpenAPI registration for the generic upload route. */
 export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
-  // The multipart body: the files themselves plus two optional TEXT parts. Both are only
-  // read for `fileType=document` — a BOM, Gerber or Pick & Place file is placed on its
-  // project when a project claims it, and is labelled with its own type.
+  // The multipart body: the files themselves plus optional TEXT parts. `projectId` and `kind` are
+  // only read for `fileType=document` — a BOM, Gerber or Pick & Place file is placed on its
+  // project when a project claims it, and is labelled with its own type. `bomType` is only read
+  // for `fileType=bom`.
   const filesForm = z.object({
     files: z.array(z.string().openapi({ format: 'binary' })),
     projectId: z
@@ -43,6 +45,11 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
           'stored as the label the document list filters on. Free text, no fixed set. ' +
           'Ignored for the typed file types, which are labelled with their own name.',
       }),
+    bomType: uploadBomTypeSchema.optional().openapi({
+      description:
+        'The kind of BOM in the file: electrical, mechanical or other. REQUIRED when ' +
+        '`fileType=bom` — missing or any other value is a 400. Ignored for every other file type.',
+    }),
   });
 
   // The god-mode form: everything the org-scoped one takes, plus the face. Separate schema
@@ -86,7 +93,9 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
           'Uploaded (per-file result varies by type)',
           uploadResponseSchema,
         ),
-        400: errorResponse('No files, unsupported extension/type, or too many files'),
+        400: errorResponse(
+          'No files, unsupported extension/type, too many files, or a BOM without a valid bomType',
+        ),
         401: errorResponse('Not authenticated'),
         403: errorResponse('Not a member of the organization'),
         404: errorResponse('Unknown file type'),
@@ -120,7 +129,9 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
         'Uploaded (per-file result varies by type)',
         uploadResponseSchema,
       ),
-      400: errorResponse('No files, unsupported extension/type, or too many files'),
+      400: errorResponse(
+        'No files, unsupported extension/type, too many files, or a BOM without a valid bomType',
+      ),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a platform member'),
       404: errorResponse('Organization or unknown file type not found'),

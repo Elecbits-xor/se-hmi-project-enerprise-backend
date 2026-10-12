@@ -1,5 +1,5 @@
 import type { DbClient } from '../../db/client.js';
-import type { PortalType } from '../../shared/constants/constants.js';
+import type { BomType, PortalType } from '../../shared/constants/constants.js';
 
 /** A received file (multer memory storage), normalised for handlers. */
 export interface UploadedFile {
@@ -32,6 +32,11 @@ export interface UploadContext {
    * other type is labelled with its own name, which the pipeline fills in.
    */
   kind?: string;
+  /**
+   * The kind of BOM a `bom` upload holds. Always set for `bom` — the controller rejects one
+   * without it — and absent on every other upload.
+   */
+  bomType?: BomType;
 }
 
 /**
@@ -40,7 +45,10 @@ export interface UploadContext {
  * rows. The customer and vendor routes always pass it — without it a vendor-side member
  * could delete customer files by quoting their keys.
  */
-export type DeleteContext = Omit<UploadContext, 'portalType' | 'projectId' | 'kind'> & {
+export type DeleteContext = Omit<
+  UploadContext,
+  'portalType' | 'projectId' | 'kind' | 'bomType'
+> & {
   portalType?: PortalType;
 };
 

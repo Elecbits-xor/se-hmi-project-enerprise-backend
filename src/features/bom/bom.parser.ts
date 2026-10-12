@@ -3,10 +3,12 @@ import ExcelJS from 'exceljs';
 import createError from 'http-errors';
 import {
   BOM_HEADER_SEARCH_LIMIT,
+  BOM_ITEM_NAME_TOKENS,
   BOM_MPN_NUMBER_TOKENS,
   BOM_MPN_STANDALONE_TOKENS,
   BOM_QUANTITY_TOKENS,
   type BomHeaderKey,
+  type BomType,
 } from '../../shared/constants/constants.js';
 import type { UploadedFile } from '../uploads/upload.types.js';
 import type { BomColumn, BomRow, HeaderRowResult } from './bom.types.js';
@@ -142,16 +144,23 @@ const tokenizeHeader = (value: unknown): string[] =>
 // "mpn", "pn") — the case tokenizing can't split because there's no separator.
 const GLUED_MPN = /^(mpn|pn|part(number|no|num|nbr|id))$/;
 
+// The same for an item-name header written as one word ("itemname", "materialname").
+const GLUED_ITEM_NAME = new RegExp(`^(${BOM_ITEM_NAME_TOKENS.join('|')})name$`);
+
 /**
- * Classify a header cell as an anchor column (MPN / quantity) from its tokens, or
- * `undefined`. Keyword rules, not a fixed alias list, so unseen phrasings still match:
+ * Classify a header cell as an anchor column (MPN / item name / quantity) from its tokens,
+ * or `undefined`. Keyword rules, not a fixed alias list, so unseen phrasings still match:
  *   quantity — any QUANTITY token (qty / quantity / count / units / ...)
  *   mpn      — a standalone token (mpn / pn / p n / p/n); a single glued token
  *              (partnumber / partno / ...); or a 'part' token WITH a number token
  *              (number / no / #->number / num / id). The maker qualifier
  *              (manufacturer / mfr / vendor / ...) is optional, so it isn't in the rule.
+ *   itemName — just "Name"; a 'name' token WITH an item token (item / material /
+ *              product); or one glued token spelling them ("itemname"). Nothing wider, so
+ *              "Manufacturer Name" is not taken for the item.
  * MPN is checked first: it's the more specific rule (a 'part' + number pairing), so it
- * can't be shadowed by a stray quantity-looking token.
+ * can't be shadowed by a stray quantity-looking token, and "Part Number" is never read as a
+ * name. Item name comes next, ahead of quantity, for the same reason.
  */
 const classifyHeaderCell = (cell: string): BomHeaderKey | undefined => {
   const tokens = tokenizeHeader(cell);
@@ -164,6 +173,12 @@ const classifyHeaderCell = (cell: string): BomHeaderKey | undefined => {
     (set.has('part') && BOM_MPN_NUMBER_TOKENS.some((t) => set.has(t)));
   if (isMpn) return 'mpn';
 
+  const isItemName =
+    (tokens.length === 1 && tokens[0] === 'name') ||
+    (set.has('name') && BOM_ITEM_NAME_TOKENS.some((t) => set.has(t))) ||
+    GLUED_ITEM_NAME.test(tokens.join(''));
+  if (isItemName) return 'itemName';
+
   if (BOM_QUANTITY_TOKENS.some((t) => set.has(t))) return 'quantity';
   return undefined;
 };
@@ -171,21 +186,39 @@ const classifyHeaderCell = (cell: string): BomHeaderKey | undefined => {
 /**
  * The same classification, for a caller holding an already-extracted BOM: `extracted_bom` rows
  * are keyed by the file's own header text, so reading one back means asking again which key is
- * the MPN and which the quantity. Exported rather than copied so the two can never disagree.
+ * the MPN, the item name and the quantity. Exported rather than copied so the two can never
+ * disagree.
  */
 export const classifyBomHeader = (header: string): BomHeaderKey | undefined =>
   classifyHeaderCell(header);
 
 /**
- * Locate the header row: the FIRST row that exposes BOTH anchor columns (MPN and
- * quantity). A BOM must have both, so the first row that has them is the header;
- * earlier rows (titles, notes, blank rows) are skipped. Only the first
- * BOM_HEADER_SEARCH_LIMIT rows are scanned — a real header is always near the top,
- * and this bounds the cost on a large non-BOM file. If no such row exists, we
+ * The column that identifies a line, per kind of BOM: an electrical or mechanical BOM is
+ * ordered by part number, so it needs an MPN; Other Materials (consumables, cables, packaging)
+ * has none and is identified by its item name. `label` is how the column is named back to the
+ * user when it is missing.
+ */
+const IDENTIFIER_BY_BOM_TYPE: Record<BomType, { key: BomHeaderKey; label: string }> = {
+  electrical: { key: 'mpn', label: 'MPN' },
+  mechanical: { key: 'mpn', label: 'MPN' },
+  other: { key: 'itemName', label: 'Item Name' },
+};
+
+/**
+ * Locate the header row: the FIRST row that exposes BOTH anchor columns — the kind of BOM's
+ * identifier (MPN, or item name for Other Materials) and the quantity. A BOM must have both,
+ * so the first row that has them is the header; earlier rows (titles, notes, blank rows) are
+ * skipped. Only the first BOM_HEADER_SEARCH_LIMIT rows are scanned — a real header is always
+ * near the top, and this bounds the cost on a large non-BOM file. If no such row exists, we
  * report which anchor was missing.
  */
-const findHeaderRow = (rows: string[][], filename: string): HeaderRowResult => {
-  let sawMpn = false;
+const findHeaderRow = (
+  rows: string[][],
+  filename: string,
+  bomType: BomType,
+): HeaderRowResult => {
+  const identifier = IDENTIFIER_BY_BOM_TYPE[bomType];
+  let sawIdentifier = false;
   let sawQty = false;
 
   const limit = Math.min(rows.length, BOM_HEADER_SEARCH_LIMIT);
@@ -197,21 +230,21 @@ const findHeaderRow = (rows: string[][], filename: string): HeaderRowResult => {
     }
 
     // A header must carry both anchors; the first one that does wins.
-    if (anchors.has('mpn') && anchors.has('quantity')) {
+    if (anchors.has(identifier.key) && anchors.has('quantity')) {
       return { success: true, headerRow: rowIndex };
     }
 
     // Track partial hits so a miss can name the specific missing column.
-    if (anchors.has('mpn')) sawMpn = true;
+    if (anchors.has(identifier.key)) sawIdentifier = true;
     if (anchors.has('quantity')) sawQty = true;
   }
 
-  if (!sawMpn && !sawQty)
+  if (!sawIdentifier && !sawQty)
     return { success: false, error: `Invalid BOM file "${filename}": header not found.` };
-  if (!sawMpn)
+  if (!sawIdentifier)
     return {
       success: false,
-      error: `Invalid BOM file "${filename}": no MPN column found.`,
+      error: `Invalid BOM file "${filename}": no ${identifier.label} column found.`,
     };
   if (!sawQty)
     return {
@@ -220,7 +253,7 @@ const findHeaderRow = (rows: string[][], filename: string): HeaderRowResult => {
     };
   return {
     success: false,
-    error: `Invalid BOM file "${filename}": MPN and Qty are not in the same row.`,
+    error: `Invalid BOM file "${filename}": ${identifier.label} and Qty are not in the same row.`,
   };
 };
 
@@ -271,14 +304,19 @@ const projectRows = (
 /**
  * Turn an uploaded .csv/.xlsx BOM into structured rows: parse to a grid, find the
  * header, then project ALL data rows onto the header's columns. Fully deterministic.
+ * `bomType` decides which column the header must identify lines by — see
+ * IDENTIFIER_BY_BOM_TYPE.
  */
-export const extractBom = async (file: UploadedFile): Promise<BomRow[]> => {
+export const extractBom = async (
+  file: UploadedFile,
+  bomType: BomType,
+): Promise<BomRow[]> => {
   const rows = await fileToRows(file);
   if (rows.every((row) => row.every((cell) => cell.trim() === ''))) {
     throw createError(422, `File "${file.originalName}" is empty`);
   }
 
-  const headerResult = findHeaderRow(rows, file.originalName);
+  const headerResult = findHeaderRow(rows, file.originalName, bomType);
   if (!headerResult.success) throw createError(422, headerResult.error);
 
   const columns = buildColumns(rows[headerResult.headerRow] ?? []);
