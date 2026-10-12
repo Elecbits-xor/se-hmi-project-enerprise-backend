@@ -29,7 +29,11 @@ export const listPartnersQuerySchema = z.object({
   }),
   projects: z.enum(['with', 'without']).optional().openapi({
     description:
-      'Customer lists only. with = the customer has shared at least one project. without = none. Omit for either.',
+      'Whether any project has been shared between the two for quoting. On a customer list, by that customer; on a vendor list, with that vendor. with = at least one, without = none. Omit for either.',
+  }),
+  sort: z.enum(['asc', 'desc']).default('desc').openapi({
+    description:
+      'By when the link was made. desc (default) = newest first, asc = oldest first.',
   }),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
@@ -49,6 +53,11 @@ export const vendorRelationshipSchema = z
     }),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
+    // On the list only; a single-row response (remove) has no count to give.
+    projectCount: z.number().int().optional().openapi({
+      description:
+        'Projects the caller owns and has shared with this vendor for quoting.',
+    }),
   })
   .openapi('VendorRelationship');
 

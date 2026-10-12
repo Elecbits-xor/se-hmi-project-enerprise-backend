@@ -24,9 +24,10 @@ export const registerRelationshipsDocs = (registry: OpenAPIRegistry): void => {
     tags: ['Vendors'],
     summary: "List the customer's vendors (search, status filter, paged)",
     description:
-      'The live customer<->vendor links. Removed vendors are never returned. A vendor the ' +
-      'org has invited but who has not accepted yet is NOT here — no relationship exists ' +
-      'until accept; see `GET /customer/orgs/{orgId}/vendor-invites`.',
+      'The customer<->vendor links, live ones by default (`status` asks for removed ones). ' +
+      'Each row carries `projectCount`: projects this org owns and has shared with that vendor ' +
+      'for quoting. A vendor the org has invited but who has not accepted yet is NOT here — no ' +
+      'relationship exists until accept; see `GET /customer/orgs/{orgId}/vendor-invites`.',
     security: [{ bearerAuth: [] }],
     request: { params: orgParam, query: listPartnersQuerySchema },
     responses: {

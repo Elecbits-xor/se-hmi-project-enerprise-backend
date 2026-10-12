@@ -21,6 +21,7 @@ export const toVendorRelationship = (r: PartnerRelationshipRow): VendorRelations
   vendor: { id: r.partnerId, name: r.partnerName, slug: r.partnerSlug },
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
+  projectCount: r.projectCount ?? 0,
 });
 
 /** The same row read from the vendor's end. One query feeds both mappers; only the key the

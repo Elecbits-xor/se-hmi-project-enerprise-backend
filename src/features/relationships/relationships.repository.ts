@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   organizations,
@@ -121,11 +121,11 @@ export const createRelationshipsRepository = (db: DbClient) => ({
    * mirrored copy of this would only be able to drift.
    *
    * `status` defaults to live links. `all` includes removed ones, which stay in the table as
-   * history. `projects` narrows a customer list by whether they have shared work with the
-   * caller; it is ignored on a vendor list. `search` matches the partner org's name, slug, or
+   * history. `projects` narrows either list by whether any project has been shared between the
+   * two for quoting (see `sharedProjectCount`). `search` matches the partner org's name, slug, or
    * id (case-insensitive), applied to page and count alike so `total` reflects the filter.
-   * Ordered newest-added first (created_at, id as the unique tiebreaker so offset paging
-   * can't skip or duplicate rows).
+   * Ordered by when the link was made — newest first unless `sort` is `asc` — with id as the
+   * unique tiebreaker so offset paging can't skip or duplicate rows.
    */
   listPartners: async (opts: {
     orgId: string;
@@ -133,9 +133,11 @@ export const createRelationshipsRepository = (db: DbClient) => ({
     search?: string;
     status?: 'active' | 'removed' | 'all';
     projects?: 'with' | 'without';
+    sort?: 'asc' | 'desc';
     limit: number;
     offset: number;
   }): Promise<{ rows: PartnerRelationshipRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     // The caller is at the opposite end from the partner they're listing.
     const callerColumn =
       opts.partnerSide === 'vendor'
@@ -146,9 +148,11 @@ export const createRelationshipsRepository = (db: DbClient) => ({
         ? orgRelationships.vendorOrgId
         : orgRelationships.customerOrgId;
     /*
-     * Projects this customer has shared with the caller. The same count the customer page
-     * shows: owned by the partner, and an RFQ row names this org as the vendor. A vendor
-     * list does not ask for it — a vendor is not the owner of the projects it was sent.
+     * The RFQs between the two orgs, counted from whichever end is asking. Always a project the
+     * CUSTOMER owns with an RFQ row naming the VENDOR:
+     *
+     *   customer list  the projects this customer has sent the caller to quote
+     *   vendor list    the projects the caller has sent this vendor to quote
      */
     const sharedProjectCount =
       opts.partnerSide === 'customer'
@@ -161,7 +165,15 @@ export const createRelationshipsRepository = (db: DbClient) => ({
                   AND ${rfqRecipients.vendorOrgId} = ${opts.orgId}
               )
           )`
-        : undefined;
+        : sql<number>`(
+            SELECT count(*)::int FROM ${projects}
+            WHERE ${projects.orgId} = ${opts.orgId}
+              AND EXISTS (
+                SELECT 1 FROM ${rfqRecipients}
+                WHERE ${rfqRecipients.projectId} = ${projects.id}
+                  AND ${rfqRecipients.vendorOrgId} = ${organizations.id}
+              )
+          )`;
     const scope = and(
       eq(callerColumn, opts.orgId),
       opts.status === 'all'
@@ -196,9 +208,9 @@ export const createRelationshipsRepository = (db: DbClient) => ({
         .from(orgRelationships)
         .innerJoin(organizations, eq(partnerColumn, organizations.id))
         .where(scope)
-        // Newest-added first; id as the unique tiebreaker so offset paging can't skip or
-        // duplicate rows when two relationships share a created_at.
-        .orderBy(desc(orgRelationships.createdAt), desc(orgRelationships.id))
+        // By link date; id as the unique tiebreaker so offset paging can't skip or duplicate
+        // rows when two relationships share a created_at.
+        .orderBy(dir(orgRelationships.createdAt), dir(orgRelationships.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
