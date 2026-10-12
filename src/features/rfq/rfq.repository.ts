@@ -498,7 +498,8 @@ export const createRfqRepository = (db: DbClient) => ({
    * (or oldest with `sort:'asc'`). Anchored on `rfq_recipients` (vendor-scoped), joined to the
    * `projects` supertype for kind + created-at, to the detail tables for the display
    * name/description (exactly one is non-null per project, so they coalesce), and to the
-   * customer org that sent it. Optional `status` narrows to pending/submitted; `search`
+   * customer org that sent it. Optional `status` narrows to pending/submitted and `type` to one
+   * kind of project; `search`
    * matches the coalesced name OR description. Returns the total matching the filter too, for
    * the page envelope.
    */
@@ -506,6 +507,7 @@ export const createRfqRepository = (db: DbClient) => ({
     vendorOrgId: string,
     opts: {
       status?: RfqRecipientStatus;
+      type?: ProjectType;
       search?: string;
       sort: 'asc' | 'desc';
       limit: number;
@@ -525,6 +527,7 @@ export const createRfqRepository = (db: DbClient) => ({
     const scope = and(
       eq(rfqRecipients.vendorOrgId, vendorOrgId),
       opts.status ? eq(rfqRecipients.status, opts.status) : undefined,
+      opts.type ? eq(projects.type, opts.type) : undefined,
       opts.search
         ? sql`(${name} ILIKE ${likePattern(opts.search)} OR ${description} ILIKE ${likePattern(opts.search)})`
         : undefined,

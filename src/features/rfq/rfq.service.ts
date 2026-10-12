@@ -270,6 +270,7 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
   ): Promise<RfqInbox> => {
     const { rows, total } = await repo.listInboxForVendor(vendorOrgId, {
       status: query.status,
+      type: query.type,
       search: query.search || undefined, // '' (trimmed empty) is no filter
       sort: query.sort,
       limit: query.limit,
