@@ -1,6 +1,12 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import { components, globalUoms, hsnImportRules } from '../../db/schema/index.js';
+import {
+  components,
+  globalMslLevels,
+  globalUoms,
+  hsnImportRules,
+} from '../../db/schema/index.js';
+import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import { percentToBps, priceOffer, type OfferUplifts } from './sourcing.pricing.js';
 
@@ -80,6 +86,15 @@ export interface PartSupplyDefaults {
   taxCode: string | null;
   /** The catalogue's description of the part. */
   description: string | null;
+  /**
+   * The part's moisture sensitivity level, already resolved onto the component by enrichment from
+   * the distributor's own wording. Frozen onto an automatic offer exactly as `uom` is: an offer
+   * has to reproduce what was quoted even if the level row is corrected later.
+   *
+   * Null when the catalogue has no level — the distributor reported none, or its wording did not
+   * normalise. That is "not stated", which is NOT the 'Not Applicable' level.
+   */
+  msl: QuoteMslSnapshot | null;
 }
 
 /**
@@ -96,17 +111,36 @@ export const findPartSupplyDefaults = async (
   const ids = [...new Set(componentIds)];
   if (ids.length === 0) return new Map();
 
+  // LEFT join: a part with no classified level still has a tax code and a description, and an
+  // inner join would silently cost an offer both of those.
   const rows = await tx.orm
     .select({
       componentId: components.id,
       taxCode: components.hsnCode,
       description: components.description,
+      mslId: globalMslLevels.id,
+      mslCode: globalMslLevels.code,
+      mslName: globalMslLevels.name,
     })
     .from(components)
+    .leftJoin(globalMslLevels, eq(globalMslLevels.id, components.mslLevelId))
     .where(inArray(components.id, ids));
 
   return new Map(
-    rows.map((r) => [r.componentId, { taxCode: r.taxCode, description: r.description }]),
+    rows.map((r) => [
+      r.componentId,
+      {
+        taxCode: r.taxCode,
+        description: r.description,
+        // Every field checked, though only the id can really be absent: the rest are NOT NULL on
+        // `global_msl_levels` and read as nullable only because the join is a LEFT one. Checking
+        // them is what keeps the snapshot's non-nullable shape without an assertion.
+        msl:
+          r.mslId && r.mslCode && r.mslName
+            ? { id: r.mslId, code: r.mslCode, name: r.mslName }
+            : null,
+      },
+    ]),
   );
 };
 

@@ -5,6 +5,7 @@ import type {
 } from './sourcing.quotation.repository.js';
 import type { ProjectRow } from './sourcing.repository.js';
 import type { Project, Quotations } from './sourcing.types.js';
+import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
 
@@ -24,6 +25,23 @@ import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
  * question and the answer have one shape. The id is what decides presence — a left join that
  * matched nothing yields an object of nulls, not null.
  */
+/**
+ * The catalogue's moisture level for a quotable line — the PREFILL HINT the vendor form defaults
+ * to, not an answer and not the customer's ask.
+ *
+ * Mirrors `requestedUomOf`: every field is checked, though only the id can really be absent. The
+ * rest are NOT NULL on `global_msl_levels` and read as nullable only because the join is a LEFT
+ * one, so checking them keeps the snapshot's non-nullable shape without an assertion.
+ */
+export const catalogueMslOf = (row: {
+  catalogueMslId: string | null;
+  catalogueMslCode: string | null;
+  catalogueMslName: string | null;
+}): QuoteMslSnapshot | null =>
+  row.catalogueMslId && row.catalogueMslCode && row.catalogueMslName
+    ? { id: row.catalogueMslId, code: row.catalogueMslCode, name: row.catalogueMslName }
+    : null;
+
 export const requestedUomOf = (row: {
   uomId: string | null;
   uomCode: string | null;

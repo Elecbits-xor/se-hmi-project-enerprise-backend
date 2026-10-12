@@ -35,6 +35,7 @@ import {
   inwardPhotos,
   inwards,
   orders,
+  bomQuoteOffers,
   orderItems,
   organizations,
   sourcingProjects,
@@ -1224,6 +1225,44 @@ export const createInwardRepository = (db: DbClient) => ({
    *
    * A missing part is simply absent from the map. Receiving must never block on the catalogue.
    */
+  /**
+   * The moisture level the VENDOR stated on the offer each order line was bought from, keyed by
+   * `order_item_id`.
+   *
+   * Receiving used to take this from the catalogue alone (see `findComponentsByMpn` below), which
+   * was the only option while an offer could not record one. It is the weaker answer: the gate
+   * decides whether to bake before a bag is opened, and what matters there is what the seller
+   * promised for THEIR stock — an alternate part, or a reel stored dry, can differ from the
+   * catalogue's classification of the MPN.
+   *
+   * Only `component_sourcing` lines have an offer behind them (`ref_type = 'bom_quote_offer'`);
+   * every other service's `ref_id` points at a project, so they are simply absent from the map
+   * and fall back as before.
+   *
+   * The NAME, not the code or the id: `inward_lines.msl` is text a person reads on the receipt.
+   */
+  findQuotedMslByOrderItem: async (
+    orderItemIds: string[],
+  ): Promise<Map<string, string>> => {
+    const ids = [...new Set(orderItemIds)];
+    if (ids.length === 0) return new Map();
+
+    const rows = await db.orm
+      .select({
+        orderItemId: orderItems.id,
+        msl: sql<string | null>`${bomQuoteOffers.msl} ->> 'name'`,
+      })
+      .from(orderItems)
+      .innerJoin(bomQuoteOffers, eq(bomQuoteOffers.id, orderItems.refId))
+      .where(and(inArray(orderItems.id, ids), eq(orderItems.refType, 'bom_quote_offer')));
+
+    // Only real answers go in the map, so a `.get()` miss and a stated null read the same at the
+    // call site — both mean "the seller said nothing", which is what the fallback is for.
+    return new Map(
+      rows.flatMap((r) => (r.msl ? [[r.orderItemId, r.msl] as [string, string]] : [])),
+    );
+  },
+
   findComponentsByMpn: async (mpns: string[]): Promise<Map<string, CatalogueMatch>> => {
     const wanted = new Map(mpns.map((mpn) => [normalizeMpn(mpn), mpn]));
     if (wanted.size === 0) return new Map();
@@ -1235,6 +1274,9 @@ export const createInwardRepository = (db: DbClient) => ({
         rohsStatus: components.rohsStatus,
         // The level's NAME ('MSL 3'), not its code or its id: `inward_lines.msl` is the text a
         // person reads on the receipt, and it has always held that wording.
+        //
+        // This is now the FALLBACK. `findQuotedMslByOrderItem` above is preferred, because what
+        // the seller promised for this consignment beats a classification of the MPN in general.
         msl: globalMslLevels.name,
       })
       .from(components)

@@ -124,6 +124,8 @@ export const createMirrorRepository = (db: DbClient) => ({
           componentId: bomQuoteOffers.componentId,
           uom: bomQuoteOffers.uom,
           packaging: bomQuoteOffers.packaging,
+          // The supplier's stated MSL travels with the price, like the packaging does.
+          msl: bomQuoteOffers.msl,
           taxCode: bomQuoteOffers.taxCode,
           description: bomQuoteOffers.description,
           // Pass-through on that leg, so this is what the platform vendor pays.
@@ -212,6 +214,7 @@ export const createMirrorRepository = (db: DbClient) => ({
           supplierPackaging: copyOffer.supplierPackaging,
           uom: copyOffer.uom,
           packaging: copyOffer.packaging,
+          msl: copyOffer.msl,
           taxCode: copyOffer.taxCode,
           description: copyOffer.description,
           sourcedUnitCost: copyOffer.quotedUnitPrice,

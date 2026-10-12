@@ -21,6 +21,8 @@ import {
 import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
+import { createMslRepository } from '../msl/msl.repository.js';
+import { globalMslLevels, type QuoteMslSnapshot } from '../../db/schema/msl.js';
 import { globalUoms, type QuoteUomSnapshot } from '../../db/schema/uom.js';
 import {
   globalPackagings,
@@ -32,6 +34,8 @@ import {
  * later query needs both in one row. */
 const requestedUom = alias(globalUoms, 'requested_uom');
 const requestedPackaging = alias(globalPackagings, 'requested_packaging');
+/* The CATALOGUE's level for the part on a quotable line: a prefill hint, not an answer. */
+const catalogueMsl = alias(globalMslLevels, 'catalogue_msl');
 
 /**
  * A mirror on a customer's project points at the offer it re-presents, which lives on Elecbits'
@@ -54,20 +58,48 @@ const supplierOrg = alias(organizations, 'supplier_org');
  */
 const resolveSupplyCatalogues = async (
   tx: DbClient,
-  entries: { uomId?: string; packagingId?: string | null }[],
+  entries: { uomId?: string; packagingId?: string | null; mslCode?: string | null }[],
 ): Promise<{
   uoms: Map<string, QuoteUomSnapshot>;
   packagings: Map<string, QuotePackagingSnapshot>;
+  msls: Map<string, QuoteMslSnapshot>;
 }> => {
   const uomIds = entries.map((e) => e.uomId).filter((id): id is string => !!id);
   const packagingIds = entries
     .map((e) => e.packagingId)
     .filter((id): id is string => !!id);
+  const mslCodes = entries.map((e) => e.mslCode).filter((code): code is string => !!code);
   return {
     uoms: await createUomRepository(tx).findActiveByIds(uomIds),
     packagings: await createPackagingRepository(tx).findActiveByIds(packagingIds),
+    msls: await createMslRepository(tx).findActiveByCodes(mslCodes),
   };
 };
+
+/**
+ * The quantity a vendor offer is quoted for, and the one it is charged at.
+ *
+ * `quantity` is what the vendor stated, floored at the order: never below it, so a small value
+ * cannot price the customer for less than they asked for. Omitted, it is the order itself — which
+ * is all this column held before vendors could state one.
+ *
+ * `adjustedQty` keeps its meaning: the MOQ bump, non-null whenever an MOQ was stated, as readers
+ * already expect. Every money read is `adjustedQty ?? quantity`, so both land in the line total.
+ */
+const quantitiesOf = (v: {
+  orderQuantity: number;
+  quantity?: number;
+  moq?: number;
+}): { quantity: number; adjustedQty: number | null } => {
+  const quantity = Math.max(v.orderQuantity, v.quantity ?? 0);
+  return { quantity, adjustedQty: v.moq ? Math.max(quantity, v.moq) : null };
+};
+
+// The snapshot for one write's MSL code, or null — not stated, or not an active level.
+const mslSnapshotOf = (
+  msls: Map<string, QuoteMslSnapshot>,
+  mslCode: string | null | undefined,
+): QuoteMslSnapshot | null => (mslCode ? (msls.get(mslCode) ?? null) : null);
 
 /**
  * Vendor-side data access for component-sourcing quotes. Everything here is scoped by BOTH the
@@ -94,6 +126,17 @@ export interface QuotableLineRow {
   packagingId: string | null;
   packagingCode: string | null;
   packagingName: string | null;
+  /*
+   * The CATALOGUE's moisture level for the part (`components.msl_level_id`) — NOT the customer's
+   * ask and NOT an answer. Returned so the quote form can prefill: the value comes from the
+   * distributor data and barely changes, so making a vendor retype it per line is pure noise.
+   * What they submit lands on their own offer as `mslCode`.
+   *
+   * Null when the part has no classified level, or the line never resolved to a catalogue part.
+   */
+  catalogueMslId: string | null;
+  catalogueMslCode: string | null;
+  catalogueMslName: string | null;
   manufacturer: string | null;
   description: string | null;
   designatorHint: string | null;
@@ -144,6 +187,7 @@ export interface VendorOfferRow {
   uom: QuoteUomSnapshot | null;
   packaging: QuotePackagingSnapshot | null;
   supplierPackaging: string | null;
+  msl: QuoteMslSnapshot | null;
   taxCode: string | null;
   description: string | null;
   reason: OfferReason | null;
@@ -169,11 +213,15 @@ export interface UpsertOfferInput {
   marginBps?: number;
   leadTimeDays?: number;
   moq?: number;
+  /** The quantity quoted for; floored at the order quantity. Absent means the order. */
+  quantity?: number;
   stock?: number;
   /** Catalogue ids, resolved to frozen snapshots on write — the same contract the other three
    *  services use. Null packaging means "no catalogue form", which is legitimate. */
   uomId?: string;
   packagingId?: string | null;
+  /** An MSL level's code, frozen to a snapshot on write. Absent or null clears it. */
+  mslCode?: string | null;
   taxCode?: string | null;
   description?: string;
 }
@@ -287,6 +335,9 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         packagingId: bomLineItems.packagingId,
         packagingCode: requestedPackaging.code,
         packagingName: requestedPackaging.name,
+        catalogueMslId: components.mslLevelId,
+        catalogueMslCode: catalogueMsl.code,
+        catalogueMslName: catalogueMsl.name,
         manufacturer: sql<
           string | null
         >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
@@ -303,6 +354,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
       })
       .from(bomLineItems)
       .leftJoin(components, eq(components.id, bomLineItems.componentId))
+      .leftJoin(catalogueMsl, eq(catalogueMsl.id, components.mslLevelId))
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, bomLineItems.projectId))
       // Left: both are optional on a line, and a retired entry must still read back.
       .leftJoin(requestedUom, eq(requestedUom.id, bomLineItems.uomId))
@@ -359,6 +411,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
           uom: bomQuoteOffers.uom,
           packaging: bomQuoteOffers.packaging,
           supplierPackaging: bomQuoteOffers.supplierPackaging,
+          msl: bomQuoteOffers.msl,
           taxCode: bomQuoteOffers.taxCode,
           description: bomQuoteOffers.description,
           reason: bomQuoteOffers.reason,
@@ -442,7 +495,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         tx,
         [...componentIdByLine.values()].filter((id): id is string => id != null),
       );
-      const { uoms, packagings } = await resolveSupplyCatalogues(tx, ctx.entries);
+      const { uoms, packagings, msls } = await resolveSupplyCatalogues(tx, ctx.entries);
 
       const inserted = await tx.orm
         .insert(bomQuoteOffers)
@@ -455,8 +508,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             componentId: componentIdByLine.get(entry.lineId) ?? null,
             source: 'vendor' as const,
             reason: null, // a hand-entered price is a price; the reason codes are API outcomes
-            quantity: entry.orderQuantity,
-            adjustedQty: entry.moq ? Math.max(entry.orderQuantity, entry.moq) : null,
+            ...quantitiesOf(entry),
             currency: entry.currency,
             sourcedUnitCost: String(entry.sourcedUnitCost),
             ...mcmaFor(
@@ -470,6 +522,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             stock: entry.stock ?? null,
             uom: entry.uomId ? uoms.get(entry.uomId) : undefined,
             packaging: entry.packagingId ? packagings.get(entry.packagingId) : null,
+            msl: mslSnapshotOf(msls, entry.mslCode),
             taxCode: entry.taxCode ?? null,
             description: entry.description ?? null,
             flags: [],
@@ -488,6 +541,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             stock: sql`excluded.stock`,
             uom: sql`excluded.uom`,
             packaging: sql`excluded.packaging`,
+            msl: sql`excluded.msl`,
             taxCode: sql`excluded.tax_code`,
             description: sql`excluded.description`,
             // Re-stated on a revision: the line may have been re-sourced to a different part
@@ -537,13 +591,20 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         id: bomQuoteOffers.id,
         lineId: bomQuoteLines.bomLineItemId,
         quotedByMembershipId: bomQuoteOffers.quotedByMembershipId,
-        quantity: bomQuoteOffers.quantity,
+        /*
+         * The order quantity, from the LINE. Not the offer's `quantity`: a vendor may have quoted
+         * above the order, and reading that back as the order would make it the floor of the next
+         * revision — so a reel quoted once could never be quoted down to the order again.
+         */
+        lineQuantity: bomLineItems.quantity,
+        boardsCount: sourcingProjects.boardsCount,
         acceptedOrgSelectionId: bomQuoteLines.acceptedOrgSelectionId,
         mySelectionId: bomQuoteOrgSelections.id,
       })
       .from(bomQuoteOffers)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
       .innerJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+      .innerJoin(sourcingProjects, eq(sourcingProjects.id, bomLineItems.projectId))
       .leftJoin(
         bomQuoteOrgSelections,
         and(
@@ -565,7 +626,8 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
       id: row.id,
       lineId: row.lineId,
       quotedByMembershipId: row.quotedByMembershipId,
-      orderQuantity: row.quantity,
+      // Per board × boards — the same `orderQuantityOf` the grid prices against.
+      orderQuantity: row.lineQuantity * (row.boardsCount ?? 1),
       // Locked only when the accepted selection is THIS org's. A customer accepting a rival's
       // quote does not freeze our price — it just means ours did not win.
       isAccepted:
@@ -613,7 +675,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         tx,
         row.componentId ? [row.componentId] : [],
       );
-      const { uoms, packagings } = await resolveSupplyCatalogues(tx, [values]);
+      const { uoms, packagings, msls } = await resolveSupplyCatalogues(tx, [values]);
 
       await tx.orm
         .update(bomQuoteOffers)
@@ -626,13 +688,13 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             tariffs,
             statedUplifts(values),
           ),
-          quantity: values.orderQuantity,
-          adjustedQty: values.moq ? Math.max(values.orderQuantity, values.moq) : null,
+          ...quantitiesOf(values),
           leadTimeDays: values.leadTimeDays ?? null,
           moq: values.moq ?? null,
           stock: values.stock ?? null,
           uom: values.uomId ? uoms.get(values.uomId) : undefined,
           packaging: values.packagingId ? packagings.get(values.packagingId) : null,
+          msl: mslSnapshotOf(msls, values.mslCode),
           taxCode: values.taxCode ?? null,
           description: values.description ?? null,
           updatedAt: new Date(),

@@ -32,14 +32,19 @@ import {
  * move only in a change that is coordinated with them.
  */
 
-/** A price a vendor member enters for one BOM line. `quantity` is not accepted: it comes from the
- *  line (per-board qty × the project's board count), so a vendor cannot quote against a
- *  quantity the customer never asked for. */
+/** A price a vendor member enters for one BOM line. `quantity` is the quantity it is quoted for,
+ *  floored at the line's order quantity (per-board qty × the project's board count), so a vendor
+ *  can quote MORE than the customer asked for but never less — see the field below. */
 /**
  * A rate stated as a percentage, to 2dp — the precision `hsn_import_rules` and the offer columns
  * both carry. Bounded at 100 because a duty rate above par is a typo, not a tariff.
  */
 const ratePercent = z.number().min(0).max(100).multipleOf(0.01);
+
+/** A frozen MSL level on an offer. Mirrors the packaging snapshot: id, code, display name. */
+export const quoteMslSnapshotSchema = z
+  .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+  .openapi('QuoteMslSnapshot');
 
 /**
  * The MCMA a SELLER states for their own line, and the reason this is not just `unitPrice`.
@@ -92,6 +97,16 @@ export const sourcingQuoteEntrySchema = z
     marginBps: z.number().int().min(0).max(1_000_000).default(0),
     leadTimeDays: z.number().int().nonnegative().optional(),
     moq: z.number().int().positive().optional(),
+    /**
+     * The quantity the vendor is quoting for — the same field the offer returns as `quantity`.
+     * Raise it to quote a full reel against an order for 3,000 pieces; the line total, the vendor
+     * totals and checkout all follow it, through `adjustedQty ?? quantity`.
+     *
+     * Never below the order: a value under it is lifted to the order quantity rather than refused,
+     * because a short quote would leave the customer short-shipped on a line they accepted as
+     * whole. Omit it and the order quantity stands. An MOQ above it still raises `adjustedQty`.
+     */
+    quantity: z.number().int().positive().optional(),
     stock: z.number().int().nonnegative().optional(),
     /*
      * What is being supplied, in the same vocabulary the other three services use — ids in,
@@ -103,6 +118,12 @@ export const sourcingQuoteEntrySchema = z
      */
     uomId: z.string().uuid().optional(),
     packagingId: z.string().uuid().nullable().optional(),
+    /**
+     * The moisture sensitivity level, by CODE ('msl-3') — levels are addressed by code
+     * everywhere, never by id. Resolved to a frozen snapshot on write; an unknown or withdrawn
+     * code stores no MSL rather than refusing the batch. Omitted or null means not stated.
+     */
+    mslCode: z.string().trim().min(1).max(60).nullable().optional(),
     /** HSN / SAC for this line. Optional: it defaults from the part's classified code. Worth
      *  stating while the classifier returns `default_error` for most parts. */
     taxCode: z.string().trim().min(1).max(16).nullable().optional(),
@@ -207,6 +228,8 @@ export const sourcingQuoteOfferSchema = z
     packaging: quotePackagingSnapshotSchema.nullable(),
     /** The supplier's own wording, when the price came from a provider. */
     supplierPackaging: z.string().nullable(),
+    /** The MSL the seller stated, frozen at save. Null when none was stated. */
+    msl: quoteMslSnapshotSchema.nullable(),
     taxCode: z.string().nullable(),
     description: z.string().nullable(),
     // Why this is not a real price (out_of_stock / not_found / …). Null means priced.
@@ -231,6 +254,16 @@ export const sourcingQuotableLineSchema = z
     // What the CUSTOMER asked in — quote in this unit, or say why not. Null means unstated.
     uom: quoteUomSnapshotSchema.nullable(),
     packaging: quotePackagingSnapshotSchema.nullable(),
+    /**
+     * The CATALOGUE's level for this part — a PREFILL HINT. Not the customer's ask, and not an
+     * answer: it is what enrichment resolved from the distributor's own wording onto the
+     * component. The form can default to it so a vendor need not retype a value that barely
+     * changes; what they submit goes to `mslCode` on their offer and comes back as the offer's
+     * own `msl`.
+     *
+     * Null when the part has no classified level, or the line never resolved to a catalogue part.
+     */
+    msl: quoteMslSnapshotSchema.nullable(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
     designatorHint: z.string().nullable(),
