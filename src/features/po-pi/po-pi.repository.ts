@@ -576,6 +576,7 @@ export const createPoPiRepository = (db: DbClient) => ({
  *  rather than repeated per entry point. */
 type PoPiListOpts = {
   status?: PoPiStatus;
+  type?: ProjectType;
   search?: string;
   sort: 'asc' | 'desc';
   limit: number;
@@ -598,8 +599,10 @@ const listAgreements = async (
   const scope = and(
     opts.scope,
     opts.status ? eq(poPiAgreements.status, opts.status) : undefined,
+    opts.type ? eq(projects.type, opts.type) : undefined,
+    // The document numbers too: a PO or PI number is what people quote back at each other.
     opts.search
-      ? sql`(${projectName} ILIKE ${likePattern(opts.search)} OR ${projectDescription} ILIKE ${likePattern(opts.search)})`
+      ? sql`(${projectName} ILIKE ${likePattern(opts.search)} OR ${projectDescription} ILIKE ${likePattern(opts.search)} OR ${poPiAgreements.poNumber} ILIKE ${likePattern(opts.search)} OR ${poPiAgreements.piNumber} ILIKE ${likePattern(opts.search)})`
       : undefined,
   );
 

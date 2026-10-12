@@ -112,7 +112,12 @@ export type PiResponseInput = z.infer<typeof piResponseSchema>;
 /** List query for either side's paginated PO/PI list. */
 export const poPiListQuerySchema = z.object({
   status: z.enum(PO_PI_STATUSES).optional(),
-  search: z.string().trim().optional(),
+  // The kind of project the agreement is for.
+  type: z.enum(PROJECT_TYPES).optional(),
+  search: z.string().trim().optional().openapi({
+    description:
+      "Matches the project's name or description, the PO number or the PI number.",
+  }),
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
