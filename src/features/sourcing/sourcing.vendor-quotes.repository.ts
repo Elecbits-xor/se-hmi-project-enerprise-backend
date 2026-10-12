@@ -79,20 +79,26 @@ const resolveSupplyCatalogues = async (
 /**
  * The quantity a vendor offer is quoted for, and the one it is charged at.
  *
- * `quantity` is what the vendor stated, floored at the order: never below it, so a small value
- * cannot price the customer for less than they asked for. Omitted, it is the order itself — which
- * is all this column held before vendors could state one.
+ * `quantity` is the vendor's bid as stated — any whole number. Above the order it quotes a full
+ * reel or pack; below it, a partial supply, which the customer's grid shows as such. Omitted, it is
+ * the order itself — which is all this column held before vendors could state one.
  *
  * `adjustedQty` keeps its meaning: the MOQ bump, non-null whenever an MOQ was stated, as readers
- * already expect. Every money read is `adjustedQty ?? quantity`, so both land in the line total.
+ * already expect. Every money read is `adjustedQty ?? quantity`, so both land in the line total —
+ * the MOQ can only ever raise what is billed. When it does raise the bid, the offer carries the
+ * same `qty_bumped_to_moq` flag the distributor rows do, so the customer is told.
  */
 const quantitiesOf = (v: {
   orderQuantity: number;
   quantity?: number;
   moq?: number;
-}): { quantity: number; adjustedQty: number | null } => {
-  const quantity = Math.max(v.orderQuantity, v.quantity ?? 0);
-  return { quantity, adjustedQty: v.moq ? Math.max(quantity, v.moq) : null };
+}): { quantity: number; adjustedQty: number | null; flags: 'qty_bumped_to_moq'[] } => {
+  const quantity = v.quantity ?? v.orderQuantity;
+  return {
+    quantity,
+    adjustedQty: v.moq ? Math.max(quantity, v.moq) : null,
+    flags: v.moq && v.moq > quantity ? ['qty_bumped_to_moq'] : [],
+  };
 };
 
 // The snapshot for one write's MSL code, or null — not stated, or not an active level.
@@ -525,7 +531,6 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             msl: mslSnapshotOf(msls, entry.mslCode),
             taxCode: entry.taxCode ?? null,
             description: entry.description ?? null,
-            flags: [],
           })),
         )
         .onConflictDoUpdate({
@@ -536,6 +541,8 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
             sourcedUnitCost: sql`excluded.sourced_unit_cost`,
             quantity: sql`excluded.quantity`,
             adjustedQty: sql`excluded.adjusted_qty`,
+            // Follows the bid and MOQ it was worked out from — see quantitiesOf.
+            flags: sql`excluded.flags`,
             leadTimeDays: sql`excluded.lead_time_days`,
             moq: sql`excluded.moq`,
             stock: sql`excluded.stock`,
