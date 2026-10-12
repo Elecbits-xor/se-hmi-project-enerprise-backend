@@ -20,6 +20,7 @@ import {
   boxbuildVendorSpecSaveResultSchema,
   createBoxBuildProjectSchema,
   firmwareBoardSelectionSchema,
+  ownBoxbuildProjectSchema,
   submitRequirementsSchema,
   vendorSpecSaveDocsSchema,
 } from './boxbuild.schema.js';
@@ -155,7 +156,7 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       params: z.object({ ...orgParam, id: z.string().uuid() }),
     },
     responses: {
-      200: jsonResponse('Box Build project', boxbuildProjectSchema),
+      200: jsonResponse('Box Build project', ownBoxbuildProjectSchema),
       400: errorResponse('Invalid id'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),

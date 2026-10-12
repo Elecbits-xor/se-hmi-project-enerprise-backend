@@ -32,9 +32,9 @@ import {
  * move only in a change that is coordinated with them.
  */
 
-/** A price a vendor member enters for one BOM line. `quantity` is the quantity it is quoted for,
- *  floored at the line's order quantity (per-board qty × the project's board count), so a vendor
- *  can quote MORE than the customer asked for but never less — see the field below. */
+/** A price a vendor member enters for one BOM line. `quantity` is the vendor's bid — any whole
+ *  number, defaulting to the line's order quantity (per-board qty × the project's board count) —
+ *  see the field below. */
 /**
  * A rate stated as a percentage, to 2dp — the precision `hsn_import_rules` and the offer columns
  * both carry. Bounded at 100 because a duty rate above par is a typo, not a tariff.
@@ -102,9 +102,9 @@ export const sourcingQuoteEntrySchema = z
      * Raise it to quote a full reel against an order for 3,000 pieces; the line total, the vendor
      * totals and checkout all follow it, through `adjustedQty ?? quantity`.
      *
-     * Never below the order: a value under it is lifted to the order quantity rather than refused,
-     * because a short quote would leave the customer short-shipped on a line they accepted as
-     * whole. Omit it and the order quantity stands. An MOQ above it still raises `adjustedQty`.
+     * Below the order is allowed too: a partial supply, which the customer's grid labels as such
+     * so it is not accepted as whole by mistake. Omit it and the order quantity stands. An MOQ
+     * above it still raises `adjustedQty`, and flags the offer `qty_bumped_to_moq`.
      */
     quantity: z.number().int().positive().optional(),
     stock: z.number().int().nonnegative().optional(),

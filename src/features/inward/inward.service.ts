@@ -90,24 +90,46 @@ export const createInwardService = (deps: {
   /**
    * Record a delivery the org is expecting, by hand.
    *
-   * There is nothing to cross-check. The body carries no reference to another table — the
-   * sender is a typed name, not an org id — so every value either belongs to the caller's own
-   * org or is a string. That is the reason this path takes no vendor, project or order link:
-   * each would be a foreign key whose target `inwards` does NOT scope by org, so accepting one
-   * would mean an ownership lookup here or a tenant leak. The dispatch path links them instead,
-   * from rows it has already proved.
+   * ONE foreign reference is accepted, `orderId`, and it is the only thing in this body that
+   * needs proving: everything else is either a string or the caller's own membership. It is
+   * proved here rather than by the database, because `inwards.order_id` is a plain FK to
+   * `orders.id` with no tenant predicate — Postgres is perfectly happy to store another org's
+   * purchase order against this org's receipt. So the order is resolved through the org-scoped
+   * lookup first, and the vendor and order links are then taken from the row that came back.
+   *
+   * The body does NOT get to name the vendor org, for the same reason it does not get to name
+   * the order's owner: the two have to agree, and only the resolved order can say what they
+   * agree on. `shipmentId` and `projectId` remain the dispatch path's, which links them from
+   * rows it has already proved.
    */
   const create = async (
     data: CreateInwardInput,
     ctx: { orgId: string; membershipId: string },
   ): Promise<Inward> => {
+    /*
+     * Scoped by the caller's org, which makes this the authorization boundary for the reference:
+     * an order belonging to another org reads as absent and answers 404, so the endpoint never
+     * confirms that a row it will not accept exists.
+     */
+    const order = data.orderId
+      ? await repo.findOrderForInward(ctx.orgId, data.orderId)
+      : undefined;
+
+    if (data.orderId && !order) {
+      throw createError(404, 'Purchase order not found', { code: 'ORDER_NOT_FOUND' });
+    }
+
     try {
       const { inward, lines } = await repo.create(
         {
           orgId: ctx.orgId,
           vendorName: data.vendorName,
-          vendorOrgId: data.vendorOrgId ?? null,
-          orderId: data.orderId ?? null,
+          // Both from the resolved order, never from the body. A caller able to set the vendor
+          // independently of the PO could file a receipt whose order says the goods came from one
+          // supplier and whose vendor column says another, and no later reader could tell which
+          // was right. The order is the authority here, exactly as it is on `createFromOrder`.
+          vendorOrgId: order?.sellerOrgId ?? null,
+          orderId: order?.id ?? null,
           poNumber: data.poNumber ?? null,
           challanNumber: data.challanNumber ?? null,
           challanDate: data.challanDate ? new Date(data.challanDate) : null,
@@ -132,7 +154,9 @@ export const createInwardService = (deps: {
           materialKind: line.materialKind ?? null,
           unit: line.unit ?? null,
           expectedQty: line.expectedQty,
-          orderId: data.orderId ?? null,
+          // `inward_lines_inward_order_fk` ties a line's order to its receipt's, so this is the
+          // resolved order or nothing — it cannot be sourced separately from the header's copy.
+          orderId: order?.id ?? null,
           orderItemId: line.orderItemId ?? null,
           remarks: line.remarks ?? null,
           // Stamped per line, not just on the receipt: the gate will append lines of its own,

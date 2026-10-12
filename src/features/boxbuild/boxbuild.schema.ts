@@ -13,6 +13,10 @@ import {
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
+  projectCustomerSchema,
+  withProjectOrigin,
+} from '../projects/project-parties.schema.js';
+import {
   BOXBUILD_SECTIONS,
   bomSetSchema,
   componentProcurementSchema,
@@ -122,8 +126,8 @@ export type AddSourcingSectionInput = z.infer<typeof addSourcingSectionSchema>;
 export const boxbuildProjectSchema = z
   .object({
     id: z.string().uuid(),
-    orgId: z.string().uuid(),
-    createdByMembershipId: z.string().uuid().nullable(),
+    // Who owns the project and who there created it — see ProjectCustomer.
+    customer: projectCustomerSchema,
     projectName: z.string(),
     boardsCount: z.number().int(),
     totalUnits: z.number().int(),
@@ -165,6 +169,11 @@ export const boxbuildProjectSchema = z
   .openapi('BoxBuildProject');
 
 export type BoxBuildProject = z.infer<typeof boxbuildProjectSchema>;
+
+// The project as its owner reads it on the customer tree: plus where it was copied from.
+export const ownBoxbuildProjectSchema =
+  withProjectOrigin(boxbuildProjectSchema).openapi('OwnBoxBuildProject');
+export type OwnBoxBuildProject = z.infer<typeof ownBoxbuildProjectSchema>;
 
 /**
  * One saved section. `boardIndex` is null exactly when the section is project-scoped, so

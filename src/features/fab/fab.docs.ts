@@ -1,7 +1,11 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
-import { createFabProjectSchema, fabProjectSchema } from './fab.schema.js';
+import {
+  createFabProjectSchema,
+  fabProjectSchema,
+  ownFabProjectSchema,
+} from './fab.schema.js';
 import {
   acceptedFabQuoteResultSchema,
   addFabQuoteSchema,
@@ -62,7 +66,7 @@ export const registerFabDocs = (registry: OpenAPIRegistry): void => {
       params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
     },
     responses: {
-      200: jsonResponse('Fabrication project', fabProjectSchema),
+      200: jsonResponse('Fabrication project', ownFabProjectSchema),
       400: errorResponse('Invalid id'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),

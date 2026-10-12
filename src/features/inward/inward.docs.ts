@@ -89,11 +89,16 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
       'status `expected`, and the gate person later verifies the physical arrival against ' +
       "it. The receipt number is not supplied: the server allocates it from the org's own " +
       'gap-free counter (INW-000001, INW-000002, …) and returns it.\n\n' +
-      'The sender is a plain `vendorName`, and it is the only required field. There is no ' +
-      '`vendorOrgId`, `orderId` or `projectId` here: linking a receipt to the vendor org, ' +
-      'the order or the project is what the dispatch path does from records it already ' +
-      'holds. The response still carries all three (null on this path) so a client need ' +
-      'not branch on how the row was created.\n\n' +
+      'The sender is a plain `vendorName`. `vendorOrgId` is NOT accepted: the vendor org is a ' +
+      'foreign reference, so the server derives it from the order rather than letting the body ' +
+      'name a supplier the order disagrees with — sending it is a 400.\n\n' +
+      "`orderId` IS accepted and optional, and it must be one of the calling org's own " +
+      'purchase orders; an order belonging to anyone else answers 404 rather than 403, so the ' +
+      'endpoint does not confirm that a row it will not accept exists. When it is supplied the ' +
+      "receipt's `vendorOrgId` is set from that order's seller and every line carries the same " +
+      "order id. `projectId` remains the dispatch path's to set. The response carries all " +
+      'three (null where this path does not fill them) so a client need not branch on how the ' +
+      'row was created.\n\n' +
       'Three values are fixed by the server: `source` is always `manual`, `status` always ' +
       '`expected`, and `kind` always `purchase` — the other kind, `free_issue`, is the ' +
       "customer's own material and requires the project link this endpoint does not take.\n\n" +
@@ -110,9 +115,14 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
     },
     responses: {
       201: jsonResponse('Inward created', inwardSchema),
-      400: errorResponse('Validation error — a missing vendorName, or an unknown field'),
+      400: errorResponse(
+        'Validation error — a missing vendorName, or an unknown field such as vendorOrgId',
+      ),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),
+      404: errorResponse(
+        'Purchase order not found — no such order, or it belongs to another org (ORDER_NOT_FOUND)',
+      ),
       409: errorResponse('Receipt number already in use'),
       default: errorResponse('Unexpected error'),
     },

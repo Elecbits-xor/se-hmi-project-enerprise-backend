@@ -512,6 +512,9 @@ export const createProjectCopyRepository = (db: DbClient) => ({
         copyProjectId,
         input.copiedFiles,
       );
+      // On the copy's own file list, as fabrication and assembly copies already are: without the
+      // self-share the BOM is attached (and quoted) but missing from the project's files.
+      await shareCopiedFiles(tx, input, copyProjectId, [...fileIdByOrigin.values()]);
 
       if (lines.length > 0) {
         await tx.orm.insert(bomLineItems).values(

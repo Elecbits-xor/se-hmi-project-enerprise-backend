@@ -1,4 +1,8 @@
 import { z } from '../../shared/zod.js';
+import {
+  projectCustomerSchema,
+  withProjectOrigin,
+} from '../projects/project-parties.schema.js';
 import { aluminumProjectSchema } from './fab-schemas/aluminum.schema.js';
 import { copperProjectSchema } from './fab-schemas/copper.schema.js';
 import { flexProjectSchema } from './fab-schemas/flex.schema.js';
@@ -30,8 +34,8 @@ export type { CreateFabProjectInput } from './fab-schemas/index.js';
  */
 const persistedFields = {
   id: z.string().uuid(),
-  orgId: z.string().uuid(),
-  createdByMembershipId: z.string().uuid().nullable(),
+  // Who owns the project and who there created it — see ProjectCustomer.
+  customer: projectCustomerSchema,
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 };
@@ -51,3 +55,7 @@ export const fabProjectSchema = z
     teflonProjectSchema.extend(persistedFields).openapi('TeflonFabProject'),
   ])
   .openapi('FabProject');
+
+// The project as its owner reads it on the customer tree: plus where it was copied from.
+export const ownFabProjectSchema =
+  withProjectOrigin(fabProjectSchema).openapi('OwnFabProject');

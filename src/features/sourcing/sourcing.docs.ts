@@ -12,6 +12,7 @@ import {
 } from './sourcing.vendor-quotes.schema.js';
 import {
   createProjectSchema,
+  ownProjectSchema,
   projectSchema,
   quotationsResponseSchema,
   selectionsResultSchema,
@@ -91,7 +92,7 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
         params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
       },
       responses: {
-        200: jsonResponse('Project', projectSchema),
+        200: jsonResponse('Project', ownProjectSchema),
         400: errorResponse('Invalid organization or project id'),
         401: errorResponse('Missing, invalid, or expired token'),
         403: errorResponse('Not a member of the org'),

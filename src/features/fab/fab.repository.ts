@@ -4,6 +4,7 @@ import type { DbClient } from '../../db/client.js';
 import { fabProjects, gerberFiles, projects } from '../../db/schema/index.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
+import { createProjectPartiesRepository } from '../projects/project-parties.repository.js';
 
 /** Fabrication project data access — the only place this feature touches fab_projects. */
 export type FabProjectRow = typeof fabProjects.$inferSelect;
@@ -13,6 +14,12 @@ export type FabProjectRow = typeof fabProjects.$inferSelect;
 export type NewFabProject = Omit<typeof fabProjects.$inferInsert, 'id'>;
 
 export const createFabRepository = (db: DbClient) => ({
+  /** The project's customer: owner org and creator. See project-parties.repository. */
+  findCustomer: (projectId: string) =>
+    createProjectPartiesRepository(db).findCustomer(projectId),
+  /** Where the project was copied from, for its owner; null for an ordinary project. */
+  findOrigin: (projectId: string, orgId: string) =>
+    createProjectPartiesRepository(db).findOrigin(projectId, orgId),
   /**
    * Create a fabrication project and attach its Gerber archives, in one transaction.
    *

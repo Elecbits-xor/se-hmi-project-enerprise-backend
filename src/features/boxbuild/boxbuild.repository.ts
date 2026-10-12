@@ -22,6 +22,7 @@ import {
   type WithdrawForwardRules,
 } from './boxbuild.quotes.repository.js';
 import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.js';
+import { createProjectPartiesRepository } from '../projects/project-parties.repository.js';
 
 export type BoxBuildProjectRow = typeof boxbuildProjects.$inferSelect;
 
@@ -172,6 +173,12 @@ const toEffectiveRow = (
       };
 
 export const createBoxBuildRepository = (db: DbClient) => ({
+  /** The project's customer: owner org and creator. See project-parties.repository. */
+  findCustomer: (projectId: string) =>
+    createProjectPartiesRepository(db).findCustomer(projectId),
+  /** Where the project was copied from, for its owner; null for an ordinary project. */
+  findOrigin: (projectId: string, orgId: string) =>
+    createProjectPartiesRepository(db).findOrigin(projectId, orgId),
   create: async (values: NewBoxBuildProject): Promise<BoxBuildProjectRow> =>
     db.transaction(async (tx) => {
       const [parent] = await tx.orm

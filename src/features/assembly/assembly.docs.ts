@@ -11,7 +11,11 @@ import {
   setAcceptedQuoteSchema,
   setForwardedOfferSchema,
 } from './assembly.quotes.schema.js';
-import { assemblyProjectSchema, createAssemblyProjectSchema } from './assembly.schema.js';
+import {
+  assemblyProjectSchema,
+  createAssemblyProjectSchema,
+  ownAssemblyProjectSchema,
+} from './assembly.schema.js';
 
 // Shared by both create routes, which run the same service.
 const AUTO_SOURCING_NOTE =
@@ -82,7 +86,7 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
       params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
     },
     responses: {
-      200: jsonResponse('Assembly project', assemblyProjectSchema),
+      200: jsonResponse('Assembly project', ownAssemblyProjectSchema),
       400: errorResponse('Invalid id'),
       401: errorResponse('Not authenticated'),
       403: errorResponse('Not a member of the organization'),

@@ -22,6 +22,7 @@ import {
   addElecbitsRecipient,
   elecbitsIsRecipientOf,
 } from '../rfq/rfq.repository.js';
+import { createProjectPartiesRepository } from '../projects/project-parties.repository.js';
 
 /** Component-sourcing data access — the only place this feature touches the DB. */
 export type ProjectRow = typeof sourcingProjects.$inferSelect;
@@ -61,6 +62,12 @@ const isQuotableRow = (row: {
 };
 
 export const createSourcingRepository = (db: DbClient) => ({
+  /** The project's customer: owner org and creator. See project-parties.repository. */
+  findCustomer: (projectId: string) =>
+    createProjectPartiesRepository(db).findCustomer(projectId),
+  /** Where the project was copied from, for its owner; null for an ordinary project. */
+  findOrigin: (projectId: string, orgId: string) =>
+    createProjectPartiesRepository(db).findOrigin(projectId, orgId),
   /**
    * Insert a project and attach one or more existing BOMs in one transaction. A
    * project is two rows: the `projects` supertype that owns the identity, and the
