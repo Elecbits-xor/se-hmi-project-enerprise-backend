@@ -5,6 +5,7 @@ import { createIqcRepository } from './iqc.repository.js';
 import type { IqcTaskWithDetails } from './iqc.repository.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
+import type { StockService } from '../stock/stock.service.js';
 import {
   toAqlPlanDto,
   toChecklistDto,
@@ -147,6 +148,43 @@ export const createIqcService = (deps: {
   const { repo, db, log } = deps;
 
   /**
+   * The lot a task's stock is booked under.
+   *
+   * The lot already holding this task's quarantine stock wins over a fresh lookup by code. The
+   * code is re-derived from the GRN line on every call, and a receipt booked under the supplier's
+   * code would otherwise be released from a manufacturer-coded lot holding nothing, which the
+   * ledger refuses as STOCK_INSUFFICIENT. Only a task with nothing booked yet resolves by code.
+   */
+  const lotOfTask = async (
+    stock: StockService,
+    orgId: string,
+    itemId: string,
+    task: IqcTaskWithDetails,
+    membershipId: string,
+  ): Promise<string> => {
+    const { positions } = await stock.listPositions(orgId, {
+      iqcTaskId: task.id,
+      materialId: itemId,
+      qualityState: 'quarantine',
+    });
+    const heldLotId = positions.find((position) => position.lotId)?.lotId;
+    if (heldLotId) return heldLotId;
+
+    return stock.resolveLot({
+      orgId,
+      materialId: itemId,
+      supplierLotCode: task.lotNumber,
+      manufacturerLotCode: task.manufacturerLotCode,
+      manufacturedAt: task.manufacturingDate ?? null,
+      expiresAt: task.expiryDate ?? null,
+      supplierName: task.vendorName,
+      grnLineId: task.grnLineId,
+      iqcTaskId: task.id,
+      membershipId,
+    });
+  };
+
+  /**
    * Release an inspected lot: record the verdict and move the stock it judged, in ONE transaction.
    *
    * THE RELEASE IS A MOVE, not a credit. The material was already posted at the GRN into the
@@ -206,18 +244,7 @@ export const createIqcService = (deps: {
             warehouseId,
             'receiving',
           );
-          const lotId = await stock.resolveLot({
-            orgId,
-            materialId: itemId,
-            supplierLotCode: task.lotNumber,
-            manufacturerLotCode: task.manufacturerLotCode,
-            manufacturedAt: task.manufacturingDate ?? null,
-            expiresAt: task.expiryDate ?? null,
-            supplierName: task.vendorName,
-            grnLineId: task.grnLineId,
-            iqcTaskId: task.id,
-            membershipId,
-          });
+          const lotId = await lotOfTask(stock, orgId, itemId, task, membershipId);
 
           /**
            * THE RECEIPT MUST EXIST BEFORE IT CAN BE RELEASED.
@@ -386,18 +413,7 @@ export const createIqcService = (deps: {
         warehouseId,
         'receiving',
       );
-      const lotId = await stock.resolveLot({
-        orgId,
-        materialId: itemId,
-        supplierLotCode: task.lotNumber,
-        manufacturerLotCode: task.manufacturerLotCode,
-        manufacturedAt: task.manufacturingDate ?? null,
-        expiresAt: task.expiryDate ?? null,
-        supplierName: task.vendorName,
-        grnLineId: task.grnLineId,
-        iqcTaskId: task.id,
-        membershipId,
-      });
+      const lotId = await lotOfTask(stock, orgId, itemId, task, membershipId);
       return { stock, itemId, warehouseId, receivingBinId, lotId };
     } catch (err) {
       if (!isUnplacedReceipt(err)) throw err;
@@ -2069,18 +2085,7 @@ export const createIqcService = (deps: {
         tx,
         bin.warehouseId,
       );
-      const lotId = await stock.resolveLot({
-        orgId,
-        materialId: itemId,
-        supplierLotCode: task.lotNumber,
-        manufacturerLotCode: task.manufacturerLotCode,
-        manufacturedAt: task.manufacturingDate ?? null,
-        expiresAt: task.expiryDate ?? null,
-        supplierName: task.vendorName,
-        grnLineId: task.grnLineId,
-        iqcTaskId: task.id,
-        membershipId,
-      });
+      const lotId = await lotOfTask(stock, orgId, itemId, task, membershipId);
       /*
        * Where the goods WERE while they were being received and inspected. `resolveSystemBin`
        * refuses rather than inventing one, and that refusal must not fail the put-away, so a

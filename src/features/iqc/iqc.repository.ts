@@ -1287,6 +1287,9 @@ export const createIqcRepository = (db: DbClient) => {
             grnId: grns.id,
             lineNo: grnLines.lineNo,
             lotNumber: grnLines.lotNumber,
+            // The receipt posted from this list resolves its lot by this code before the
+            // supplier's; without it the receipt and the release land in different lots.
+            manufacturerLotCode: grnLines.manufacturerLotCode,
             manufacturingDate: grnLines.manufacturingDate,
             expiryDate: grnLines.expiryDate,
             packagingId: grnLines.packagingId,
