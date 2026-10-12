@@ -40,7 +40,7 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
     method: 'post',
     path: '/customer/orgs/{orgId}/inwards/{id}/grns',
     tags: ['GRN'],
-    summary: 'Create a GRN against a receipt',
+    summary: 'Create and issue a GRN against a receipt line',
     description:
       'One `lines[]` entry per PHYSICAL PACKAGE. A receipt line of 500 that arrived as two reels ' +
       'of 250 is two entries naming the same `inwardLineId` with different `lotNumber` values, ' +
@@ -50,8 +50,15 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       'a live GRN is refused with 409 `GRN_LINES_ALREADY_RECEIVED`, and repeating the pair within ' +
       'one payload is a 400. Cartons with NO lot number are exempt from both \u2014 there is ' +
       'nothing to compare them on.\n\n' +
-      "The document lands at `draft` with a number from the org's counter. Package numbers come " +
-      'from array order. The whole thing is one transaction with the receipt locked.\n\n' +
+      "The document gets a number from the org's counter. Package numbers come from array order. " +
+      'The whole thing is one transaction with the receipt locked.\n\n' +
+      'It is then ISSUED in the same request: IQC tasks are opened for its cartons and they are ' +
+      'received into stock at `quarantine`, so a line goes to inspection as soon as it is ' +
+      'counted, whatever the rest of the delivery is doing. `notStockedLineNos` names any carton ' +
+      'whose stock did not post.\n\n' +
+      'The exception is `discrepancies`: the mismatches the clerk flagged on these cartons. They ' +
+      'are filed against the line in the same transaction, and the GRN stays a `draft`, out of ' +
+      'inspection, until they are resolved. Resolving the last note that holds it issues it.\n\n' +
       'A GRN documents ONE receipt line: cartons spanning two lines answer 400, so cut a ' +
       'document per line. ONE OPEN document per LINE: while that line has a `draft` a second ' +
       'attempt answers 409 naming it, because the carton belongs on that document rather than a ' +
@@ -59,9 +66,9 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       'block a new one \u2014 it takes no further cartons, so a line left short must be able to ' +
       'open a second document. A carton naming a line that is not on this receipt answers 400 ' +
       'listing the ids.\n\n' +
-      'An unresolved discrepancy on the receipt answers 409 `UNRESOLVED_DISCREPANCIES` listing ' +
-      'the notes: receiving is blocked at the door rather than at issue, because a GRN that ' +
-      'cannot be issued is a document nobody can finish.\n\n' +
+      'An unresolved discrepancy on THIS line, or one raised against the whole delivery, answers ' +
+      '409 `UNRESOLVED_DISCREPANCIES` listing the notes. A note on another line does not block ' +
+      'this one.\n\n' +
       'Creating one advances the receipt: off the gate as soon as anything is counted, and to ' +
       '`completed` once every line is on a document with no note outstanding.\n\n' +
       "The cartons define the count, so each receipt line's `receivedQty` is recomputed from them. " +
@@ -70,10 +77,8 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       '`acceptedQty` and `rejectedQty` are optional here: a carton whose damage is visible at ' +
       'the dock can be split on the way in rather than cut and then patched line by line. Their ' +
       'sum may not exceed that carton`s `receivedQty`. Recording them does NOT skip inspection ' +
-      '— issuing still generates IQC tasks, and IQC writes the final numbers over these.' +
-      '\n\nThe document lands as a `draft` and moves NO stock — inventory changes when it is ' +
-      'issued. Creating one also does not advance the receipt: several GRNs against one receipt ' +
-      'are legal, so a terminal status here would prevent the second.',
+      '— issuing still generates IQC tasks, and IQC writes the final numbers over these. ' +
+      '`expiryDate` must be after `manufacturingDate` when both are given.',
     security: [{ bearerAuth: [] }],
     request: { params: inwardParam, body: jsonBody(createGrnSchema) },
     responses: {
@@ -134,6 +139,9 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
     tags: ['GRN'],
     summary: 'Issue a GRN',
     description:
+      'Issues a draft by hand. GRNs issue themselves on create, or when the notes holding them ' +
+      'are resolved, so this is the fallback for a draft nothing issued. An open discrepancy on ' +
+      'its line, or on the whole delivery, answers 409 `UNRESOLVED_DISCREPANCIES`.\n\n' +
       "Moves `draft` to `issued`. The status is part of the update's WHERE, so the transition is " +
       'atomic and two callers cannot both succeed. After issue a correction is a new document or ' +
       'a cancellation, never an edit. Any other state answers 409.',

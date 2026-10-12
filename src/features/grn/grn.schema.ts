@@ -1,7 +1,29 @@
-import { GRN_STATUSES, MATERIAL_KINDS } from '../../shared/constants/constants.js';
+import {
+  GRN_STATUSES,
+  INWARD_DISCREPANCY_CATEGORIES,
+  MATERIAL_KINDS,
+} from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /** Request and response schemas for goods receiving notes. */
+
+/**
+ * Whether a carton's shelf life ends after it begins. Strictly after, matching
+ * `lots_expiry_after_manufacture_chk`.
+ *
+ * Checked at the door because that constraint only meets the dates when the GRN is issued and its
+ * lot is born. A bad pair used to be saved without complaint and then fail there, after the
+ * document was already issued, leaving it with no stock and no way to correct the carton.
+ */
+export const isShelfLifeInOrder = (
+  manufacturingDate: string | Date | null | undefined,
+  expiryDate: string | Date | null | undefined,
+): boolean =>
+  !manufacturingDate ||
+  !expiryDate ||
+  new Date(expiryDate).getTime() > new Date(manufacturingDate).getTime();
+
+const SHELF_LIFE_ORDER_MESSAGE = 'Expiry date must be after the manufacturing date';
 
 // --- Requests ---------------------------------------------------------------
 
@@ -87,6 +109,13 @@ const createGrnLineSchema = z
         message: `Accepted plus rejected exceeds the ${line.receivedQty} in this carton`,
       });
     }
+    if (!isShelfLifeInOrder(line.manufacturingDate, line.expiryDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expiryDate'],
+        message: SHELF_LIFE_ORDER_MESSAGE,
+      });
+    }
   });
 
 /**
@@ -98,13 +127,29 @@ const createGrnLineSchema = z
  * The receipt comes from the PATH, not the body. One authoritative source: a body field could
  * disagree with the URL, and then either the route is lying or the payload is.
  *
- * What the body cannot set: `grnNumber` (allocated from the org's counter), `status` (always
- * `draft`, since no label has been printed yet), and `orgId` (from the caller's membership).
+ * What the body cannot set: `grnNumber` (allocated from the org's counter), `status` (derived:
+ * the document issues itself unless `discrepancies` holds it), and `orgId` (from the caller's
+ * membership).
+ *
+ * `discrepancies` are the mismatches the clerk flagged while counting these cartons (wrong part,
+ * damaged, mislabelled). They are filed against the line in the same transaction as the document,
+ * and any one of them keeps it a draft, out of inspection, until the notes are resolved.
  */
 export const createGrnSchema = z
   .object({
     remarks: z.string().trim().max(2000).optional(),
     lines: z.array(createGrnLineSchema).min(1).max(500),
+    discrepancies: z
+      .array(
+        z
+          .object({
+            category: z.enum(INWARD_DISCREPANCY_CATEGORIES),
+            remarks: z.string().trim().max(2000).optional(),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -232,6 +277,13 @@ export const addGrnLineSchema = z
         code: z.ZodIssueCode.custom,
         path: ['acceptedQty'],
         message: `Accepted plus rejected exceeds the ${line.receivedQty} in this carton`,
+      });
+    }
+    if (!isShelfLifeInOrder(line.manufacturingDate, line.expiryDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expiryDate'],
+        message: SHELF_LIFE_ORDER_MESSAGE,
       });
     }
   });

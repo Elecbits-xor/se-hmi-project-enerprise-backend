@@ -14,8 +14,11 @@ import { createInwardRepository } from '../inward/inward.repository.js';
 import { createIqcRepository } from '../iqc/iqc.repository.js';
 import { createIqcService } from '../iqc/iqc.service.js';
 
-/** Composition root: the GRN service needs both repositories and IQC service for quality hold tasks */
-const service = (req: Request) =>
+/**
+ * Composition root: the GRN service needs both repositories and IQC service for quality hold
+ * tasks. Exported for the inward controller, whose note resolution can release a held GRN.
+ */
+export const grnServiceFor = (req: Request) =>
   createGrnService({
     repo: createGrnRepository(req.db),
     inwardRepo: createInwardRepository(req.db),
@@ -47,7 +50,7 @@ export const grnController = {
     const data: CreateGrnInput = req.body;
     const inwardId = uuidParam(req, 'id');
 
-    const grn = await service(req).create(orgId, inwardId, data, membershipId);
+    const grn = await grnServiceFor(req).create(orgId, inwardId, data, membershipId);
 
     req.log.info(
       {
@@ -66,19 +69,19 @@ export const grnController = {
   list: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
     const query: ListGrnsQuery = res.locals.query;
-    res.json(await service(req).list(orgId, query));
+    res.json(await grnServiceFor(req).list(orgId, query));
   },
 
   get: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
-    res.json(await service(req).get(orgId, uuidParam(req, 'id')));
+    res.json(await grnServiceFor(req).get(orgId, uuidParam(req, 'id')));
   },
 
   issue: async (req: Request, res: Response): Promise<void> => {
     const { orgId, membershipId } = context(req);
     const id = uuidParam(req, 'id');
 
-    const grn = await service(req).issue(orgId, id, membershipId);
+    const grn = await grnServiceFor(req).issue(orgId, id, membershipId);
 
     req.log.info({ orgId, grnId: id, grnNumber: grn.grnNumber }, 'grn issued');
     res.json(grn);
@@ -90,7 +93,7 @@ export const grnController = {
     const id = uuidParam(req, 'id');
     const lineId = uuidParam(req, 'lineId');
 
-    const line = await service(req).updateLine(orgId, id, lineId, data);
+    const line = await grnServiceFor(req).updateLine(orgId, id, lineId, data);
 
     req.log.info(
       // Which fields changed, not their values: a lot number is the supplier's data.
@@ -106,7 +109,7 @@ export const grnController = {
     const data: AddGrnLineInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const line = await service(req).addLine(orgId, id, data, membershipId);
+    const line = await grnServiceFor(req).addLine(orgId, id, data, membershipId);
 
     req.log.info(
       { orgId, grnId: id, grnLineId: line.id, lineNo: line.lineNo },
@@ -121,7 +124,7 @@ export const grnController = {
     const id = uuidParam(req, 'id');
     const lineId = uuidParam(req, 'lineId');
 
-    await service(req).removeLine(orgId, id, lineId);
+    await grnServiceFor(req).removeLine(orgId, id, lineId);
 
     req.log.info({ orgId, grnId: id, grnLineId: lineId }, 'grn carton removed');
     res.status(204).send();
@@ -132,7 +135,7 @@ export const grnController = {
     const data: CancelGrnInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const grn = await service(req).cancel(orgId, id, data, membershipId);
+    const grn = await grnServiceFor(req).cancel(orgId, id, data, membershipId);
 
     req.log.info(
       { orgId, grnId: id, grnNumber: grn.grnNumber, previousStatus: grn.status },

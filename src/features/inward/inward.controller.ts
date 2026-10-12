@@ -12,10 +12,15 @@ import type {
   UpdateInwardLineInput,
 } from './inward.schema.js';
 import { createInwardService } from './inward.service.js';
+import { grnServiceFor } from '../grn/grn.controller.js';
 
 /** Composition root: build the receiving service with request-scoped repositories. */
 const service = (req: Request) =>
-  createInwardService({ repo: createInwardRepository(req.db) });
+  createInwardService({
+    repo: createInwardRepository(req.db),
+    grnService: grnServiceFor(req),
+    log: req.log,
+  });
 
 /** A validated uuid path param, or a 400 naming which one was wrong. */
 const uuidParam = (req: Request, name: string): string => {

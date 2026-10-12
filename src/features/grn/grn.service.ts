@@ -7,6 +7,7 @@ import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
 import { createIqcRepository } from '../iqc/iqc.repository.js';
 import type { GrnRefusal, GrnRepository } from './grn.repository.js';
+import { isShelfLifeInOrder } from './grn.schema.js';
 import type {
   AddGrnLineInput,
   CancelGrnInput,
@@ -83,11 +84,16 @@ export const createGrnService = (deps: GrnServiceDeps) => {
   const { repo, inwardRepo, iqcService, db, log } = deps;
 
   /**
-   * Create a document against a receipt.
+   * Create a document against a receipt line, and issue it.
    *
-   * The document lands as a draft and moves no stock — see `issue`, which is where inventory
-   * changes. Deliberately does NOT advance the receipt's status either: several documents may be
-   * created against one receipt, so marking it terminal here would prevent the second.
+   * A GRN documents one line, so nothing about the REST of the delivery is a reason to hold it:
+   * the line's cartons go to IQC as soon as they are counted. The one exception is a mismatch the
+   * clerk flagged on these very cartons (`data.discrepancies`). Those are filed with the document,
+   * and it stays a draft, out of inspection, until they are resolved; resolving the last one
+   * issues it (`issueHeldDrafts`).
+   *
+   * Deliberately does NOT mark the receipt terminal: several documents may be created against
+   * one receipt, so its status is re-derived from the rows instead.
    */
   const create = async (
     orgId: string,
@@ -112,11 +118,17 @@ export const createGrnService = (deps: GrnServiceDeps) => {
      * rule, and the receipt was left holding a GRN nobody could finish. Refusing at the door says
      * the same thing at the point the person can still act on it.
      */
-    const openNotes = await inwardRepo.findOpenDiscrepancies(orgId, inwardId);
+    // Only the notes on this line, or on the delivery as a whole: a problem with another line's
+    // cartons says nothing about these. The schema guarantees one line per document.
+    const openNotes = await inwardRepo.findOpenDiscrepancies(
+      orgId,
+      inwardId,
+      data.lines[0].inwardLineId,
+    );
     if (openNotes.length > 0) {
       throw createError(
         409,
-        `Resolve ${openNotes.join(', ')} on this receipt before creating a GRN.`,
+        `Resolve ${openNotes.join(', ')} on this receipt line before creating a GRN.`,
         { code: 'UNRESOLVED_DISCREPANCIES', details: { openDiscrepancies: openNotes } },
       );
     }
@@ -147,6 +159,10 @@ export const createGrnService = (deps: GrnServiceDeps) => {
             : null,
           expiryDate: line.expiryDate ? new Date(line.expiryDate) : null,
         })),
+        (data.discrepancies ?? []).map((note) => ({
+          category: note.category,
+          remarks: note.remarks ?? null,
+        })),
       );
     } catch (err) {
       // Should be unreachable — the counter only moves forward and no endpoint accepts a number.
@@ -169,10 +185,17 @@ export const createGrnService = (deps: GrnServiceDeps) => {
      */
     await inwardRepo.refreshReceivingStatus(orgId, inwardId);
 
-    // Re-read through the join so the response carries the receipt's number and the part identity
-    // that the insert's `returning()` cannot supply. `notStockedLineNos` is empty here by
-    // definition: a draft has credited nothing yet.
-    return get(orgId, result.grn.id);
+    if (result.noteNumbers.length > 0) {
+      log?.info(
+        { orgId, grnId: result.grn.id, discrepancies: result.noteNumbers },
+        'grn held as a draft by the mismatches flagged on its cartons',
+      );
+      // Re-read through the join so the response carries the receipt's number and the part
+      // identity. `notStockedLineNos` is empty by definition: a draft has credited nothing yet.
+      return get(orgId, result.grn.id);
+    }
+
+    return issueDraft(orgId, result.grn.id, membershipId);
   };
 
   const get = async (orgId: string, id: string): Promise<Grn> => {
@@ -198,16 +221,57 @@ export const createGrnService = (deps: GrnServiceDeps) => {
 
   /**
    * Move a draft to `issued`, open its IQC tasks, and receive its packages into stock at
-   * `quarantine`.
+   * `quarantine`. The checks a caller must pass come first; this is only the transition.
    *
-   * The repository makes the status part of its WHERE, so a null result means the row is either
-   * absent or not a draft. The two are separated here by re-reading, so the caller is told which.
+   * The repository makes the status part of its WHERE, so a null result means the row is no
+   * longer a draft (a concurrent issue or cancel won).
    *
    * The tasks and the receipt run AFTER the status change and outside its transaction, and a
    * failure in either does not undo the issue: both are idempotent and both are retried — the
    * tasks by `POST /iqc/tasks/generate-from-grn`, the receipt by the back-post at approval. The
    * failure is logged rather than swallowed, and packages whose stock did not post are named in
    * `notStockedLineNos`.
+   */
+  const issueDraft = async (
+    orgId: string,
+    id: string,
+    membershipId: string,
+  ): Promise<Grn> => {
+    const issued = await repo.issue(orgId, id);
+    if (!issued) {
+      throw createError(409, `Failed to issue GRN`, { code: 'GRN_ISSUE_FAILED' });
+    }
+
+    const lines = await repo.findLines(orgId, id);
+    let notStockedLineNos = lines.map((line) => line.lineNo);
+    if (iqcService) {
+      try {
+        await iqcService.generateTasksFromGrn(orgId, id, membershipId);
+        const { notStockedGrnLineIds } = await iqcService.postReceiptsForGrn(
+          orgId,
+          id,
+          membershipId,
+        );
+        const skipped = new Set(notStockedGrnLineIds);
+        notStockedLineNos = lines
+          .filter((line) => skipped.has(line.id))
+          .map((line) => line.lineNo);
+      } catch (err) {
+        log?.error(
+          { err, orgId, grnId: id },
+          'grn issued but its iqc tasks or stock receipt failed; retry from the iqc screen',
+        );
+      }
+    }
+    const row = await repo.findById(orgId, id);
+    if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
+    // Carried across from this call: only this moment knows which packages were skipped.
+    return toGrn(row, lines, notStockedLineNos);
+  };
+
+  /**
+   * Issue a draft by hand: the fallback for a draft that nothing issued automatically, such as
+   * one created before GRNs issued themselves.
    */
   const issue = async (orgId: string, id: string, membershipId: string): Promise<Grn> => {
     const existing = await repo.findById(orgId, id);
@@ -222,14 +286,17 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       );
     }
 
+    // Held by the same notes that would refuse creating it: this line's, and the delivery's.
+    const [firstLine] = await repo.findLines(orgId, id);
     const openDiscrepancies = await inwardRepo.findOpenDiscrepancies(
       orgId,
       existing.inwardId,
+      firstLine?.inwardLineId,
     );
     if (openDiscrepancies.length > 0) {
       throw createError(
         409,
-        `Cannot issue GRN to stock: inward has unresolved discrepancies (${openDiscrepancies.join(', ')}). Resolve them before posting to inventory.`,
+        `Cannot issue GRN to stock: its receipt line has unresolved discrepancies (${openDiscrepancies.join(', ')}). Resolve them before posting to inventory.`,
         {
           code: 'UNRESOLVED_DISCREPANCIES',
           details: { openDiscrepancies },
@@ -237,37 +304,48 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       );
     }
 
-    const issued = await repo.issue(orgId, id);
+    return issueDraft(orgId, id, membershipId);
+  };
 
-    if (issued) {
-      const lines = await repo.findLines(orgId, id);
-      let notStockedLineNos = lines.map((line) => line.lineNo);
-      if (iqcService) {
-        try {
-          await iqcService.generateTasksFromGrn(orgId, id, membershipId);
-          const { notStockedGrnLineIds } = await iqcService.postReceiptsForGrn(
-            orgId,
-            id,
-            membershipId,
-          );
-          const skipped = new Set(notStockedGrnLineIds);
-          notStockedLineNos = lines
-            .filter((line) => skipped.has(line.id))
-            .map((line) => line.lineNo);
-        } catch (err) {
-          log?.error(
-            { err, orgId, grnId: id },
-            'grn issued but its iqc tasks or stock receipt failed; retry from the iqc screen',
-          );
-        }
+  /**
+   * Issue every draft on a receipt that no open note holds any longer.
+   *
+   * Called when a note is resolved, which is what releases a GRN held by the mismatches flagged
+   * on its cartons. Each draft is judged on its own line's notes, so resolving the last note on
+   * line 1 issues line 1's draft while line 2's stays held. One draft failing does not stop the
+   * rest; it stays a draft and can be issued by hand. Returns the numbers that were issued.
+   */
+  const issueHeldDrafts = async (
+    orgId: string,
+    inwardId: string,
+    membershipId: string,
+  ): Promise<string[]> => {
+    const drafts = await repo.findDraftsOnInward(orgId, inwardId);
+    const issued: string[] = [];
+    for (const draft of drafts) {
+      const openNotes = await inwardRepo.findOpenDiscrepancies(
+        orgId,
+        inwardId,
+        draft.inwardLineId,
+      );
+      if (openNotes.length > 0) continue;
+      try {
+        await issueDraft(orgId, draft.id, membershipId);
+        issued.push(draft.grnNumber);
+      } catch (err) {
+        log?.warn(
+          { err, orgId, grnId: draft.id },
+          'held grn could not be issued after its notes were resolved',
+        );
       }
-      const row = await repo.findById(orgId, id);
-      if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
-      // Carried across from this call: only this moment knows which packages were skipped.
-      return toGrn(row, lines, notStockedLineNos);
     }
-
-    throw createError(409, `Failed to issue GRN`, { code: 'GRN_ISSUE_FAILED' });
+    if (issued.length > 0) {
+      log?.info(
+        { orgId, inwardId, grnNumbers: issued },
+        'issued grns released by resolved notes',
+      );
+    }
+    return issued;
   };
 
   /**
@@ -314,6 +392,19 @@ export const createGrnService = (deps: GrnServiceDeps) => {
         `Accepted plus rejected (${accepted ?? 0} + ${rejected ?? 0}) exceeds the ${received} in this carton`,
         { code: 'GRN_VERDICT_EXCEEDS_RECEIVED' },
       );
+    }
+
+    // The shelf-life pair is merged the same way: changing one date is judged against the other.
+    const manufacturingDate =
+      data.manufacturingDate === undefined
+        ? current.manufacturingDate
+        : data.manufacturingDate;
+    const expiryDate =
+      data.expiryDate === undefined ? current.expiryDate : data.expiryDate;
+    if (!isShelfLifeInOrder(manufacturingDate, expiryDate)) {
+      throw createError(400, 'Expiry date must be after the manufacturing date', {
+        code: 'GRN_EXPIRY_BEFORE_MANUFACTURE',
+      });
     }
 
     const updated = await repo.updateLine(orgId, grnId, lineId, {
@@ -552,7 +643,17 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     );
   };
 
-  return { create, get, list, issue, updateLine, addLine, removeLine, cancel };
+  return {
+    create,
+    get,
+    list,
+    issue,
+    issueHeldDrafts,
+    updateLine,
+    addLine,
+    removeLine,
+    cancel,
+  };
 };
 
 export type GrnService = ReturnType<typeof createGrnService>;

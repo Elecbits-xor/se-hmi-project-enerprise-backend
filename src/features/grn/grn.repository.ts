@@ -9,12 +9,18 @@ import {
   grnNumberSequences,
   grns,
   materials,
+  inwardDiscrepancies,
   inwardLines,
   inwards,
   memberships,
   users,
 } from '../../db/schema/index.js';
-import type { GrnStatus, MaterialKind } from '../../shared/constants/constants.js';
+import type {
+  GrnStatus,
+  InwardDiscrepancyCategory,
+  MaterialKind,
+} from '../../shared/constants/constants.js';
+import { allocateDiscrepancyNumber } from '../inward/inward.repository.js';
 
 /**
  * GRN data access — the only place this feature touches the DB.
@@ -80,6 +86,12 @@ export type NewGrnLine = {
   shelfLifeUnit?: string | null;
   manufacturingDate?: Date | null;
   expiryDate?: Date | null;
+};
+
+/** A mismatch found while counting a carton, filed against the carton's receipt line. */
+export type NewGrnNote = {
+  category: InwardDiscrepancyCategory;
+  remarks: string | null;
 };
 
 /**
@@ -262,7 +274,8 @@ export const createGrnRepository = (db: DbClient) => ({
     inwardId: string,
     values: { remarks: string | null; createdByMembershipId: string },
     lines: NewGrnLine[],
-  ): Promise<{ grn: GrnRow; lines: GrnLineRow[] } | GrnRefusal> =>
+    notes: NewGrnNote[] = [],
+  ): Promise<{ grn: GrnRow; lines: GrnLineRow[]; noteNumbers: string[] } | GrnRefusal> =>
     db.transaction(async (tx) => {
       await tx.orm
         .select({ id: inwards.id })
@@ -395,11 +408,56 @@ export const createGrnRepository = (db: DbClient) => ({
 
       await syncReceivedQty(tx, orgId, requestedIds);
 
-      // Stock is NOT credited here. A draft is a working document — cartons get opened, counts get
-      // corrected, verdicts get recorded — so moving inventory now would commit a quantity nobody
-      // has committed to. `issue` does it.
-      return { grn, lines: created };
+      /*
+       * The mismatches the clerk flagged on these cartons, filed in the SAME transaction.
+       *
+       * They used to be raised by the client after the GRN came back, which left a window in which
+       * the document existed with nothing holding it. Now that a GRN issues itself unless a note
+       * holds it, that window would send a carton known to be wrong into inspection. Written here,
+       * the note and the document land together or not at all. A GRN covers one receipt line, so
+       * every note is filed against that line.
+       */
+      const noteNumbers: string[] = [];
+      for (const note of notes) {
+        const discrepancyNumber = await allocateDiscrepancyNumber(tx, orgId);
+        await tx.orm.insert(inwardDiscrepancies).values({
+          orgId,
+          inwardId,
+          inwardLineId: requestedIds[0],
+          discrepancyNumber,
+          category: note.category,
+          status: 'open',
+          remarks: note.remarks,
+          createdByMembershipId: values.createdByMembershipId,
+        });
+        noteNumbers.push(discrepancyNumber);
+      }
+
+      // Stock is NOT credited here: the document lands as a draft, and `issue` is the one place
+      // inventory moves. The service issues it straight after unless a note above holds it.
+      return { grn, lines: created, noteNumbers };
     }),
+
+  /**
+   * The draft GRNs on a receipt, each with the receipt line it documents. A GRN covers exactly
+   * one line, so the line read off any of its cartons is the document's line.
+   */
+  findDraftsOnInward: async (
+    orgId: string,
+    inwardId: string,
+  ): Promise<{ id: string; grnNumber: string; inwardLineId: string }[]> =>
+    db.orm
+      .selectDistinct({
+        id: grns.id,
+        grnNumber: grns.grnNumber,
+        inwardLineId: grnLines.inwardLineId,
+      })
+      .from(grns)
+      .innerJoin(grnLines, eq(grnLines.grnId, grns.id))
+      .where(
+        and(eq(grns.orgId, orgId), eq(grns.inwardId, inwardId), eq(grns.status, 'draft')),
+      )
+      .orderBy(asc(grns.grnNumber)),
 
   /** One GRN the org owns, with its receipt's number and vendor. */
   findById: async (orgId: string, id: string): Promise<GrnWithInward | undefined> => {

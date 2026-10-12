@@ -286,8 +286,11 @@ const allocateInwardNumber = async (tx: DbClient, orgId: string): Promise<string
 /**
  * Gap-free sequential discrepancy note allocation: DISC-YYYY-00001.
  * Partitioned per org and per calendar year.
+ *
+ * Exported for the GRN repository, which files a carton's mismatch notes in the same transaction
+ * as the carton so the document can never be issued in the gap between the two writes.
  */
-const allocateDiscrepancyNumber = async (
+export const allocateDiscrepancyNumber = async (
   tx: DbClient,
   orgId: string,
 ): Promise<string> => {
@@ -886,7 +889,19 @@ export const createInwardRepository = (db: DbClient) => ({
     return Boolean(row);
   },
 
-  findOpenDiscrepancies: async (orgId: string, inwardId: string): Promise<string[]> => {
+  /**
+   * The open notes that hold up receiving, by number.
+   *
+   * Given a line, only the notes that concern IT: those raised against the line, plus those raised
+   * against the delivery as a whole (no line - a paper mismatch, a damaged consignment), which
+   * hold every line. A damaged box on line 2 says nothing about the reels on line 1, so it must
+   * not keep them out of inspection. Without a line, every open note on the receipt.
+   */
+  findOpenDiscrepancies: async (
+    orgId: string,
+    inwardId: string,
+    inwardLineId?: string,
+  ): Promise<string[]> => {
     const rows = await db.orm
       .select({ discrepancyNumber: inwardDiscrepancies.discrepancyNumber })
       .from(inwardDiscrepancies)
@@ -895,6 +910,12 @@ export const createInwardRepository = (db: DbClient) => ({
           eq(inwardDiscrepancies.inwardId, inwardId),
           eq(inwardDiscrepancies.orgId, orgId),
           eq(inwardDiscrepancies.status, 'open'),
+          inwardLineId
+            ? or(
+                eq(inwardDiscrepancies.inwardLineId, inwardLineId),
+                isNull(inwardDiscrepancies.inwardLineId),
+              )
+            : undefined,
         ),
       );
     return rows.map((r) => r.discrepancyNumber);

@@ -259,7 +259,9 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
     tags: ['Inward'],
     summary: 'Update or resolve a discrepancy',
     description:
-      'Updates the status (resolved or cancelled) and remarks for a discrepancy note.',
+      'Updates the status (resolved or cancelled) and remarks for a discrepancy note. Resolving ' +
+      'a note issues any draft GRN it was the last thing holding, which sends those cartons to ' +
+      'IQC.',
     security: [{ bearerAuth: [] }],
     request: { params: discrepancyParam, body: jsonBody(updateInwardDiscrepancySchema) },
     responses: {

@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { Logger } from 'pino';
 import {
   toInward,
   toInwardDiscrepancy,
@@ -68,8 +69,23 @@ const PACKAGE_CONDITION_WORDS: Record<Exclude<InwardPackageCondition, 'good'>, s
  * Receiving business logic. Factory function + DI (no classes). Row -> response mapping lives
  * in the DTO module; this file is rules + orchestration.
  */
-export const createInwardService = (deps: { repo: InwardRepository }) => {
-  const { repo } = deps;
+export const createInwardService = (deps: {
+  repo: InwardRepository;
+  /*
+   * Only the one call receiving needs back from GRNs: resolving a note can release a GRN the
+   * note was holding. Injected rather than imported because the GRN service already depends on
+   * this feature's repository.
+   */
+  grnService?: {
+    issueHeldDrafts: (
+      orgId: string,
+      inwardId: string,
+      membershipId: string,
+    ) => Promise<string[]>;
+  };
+  log?: Logger;
+}) => {
+  const { repo, grnService, log } = deps;
 
   /**
    * Record a delivery the org is expecting, by hand.
@@ -623,6 +639,19 @@ export const createInwardService = (deps: { repo: InwardRepository }) => {
       // here as well as on the receiving side. Without it a fully counted receipt would sit at
       // "In Progress" forever because nothing touched it after the note was resolved.
       await repo.refreshReceivingStatus(ctx.orgId, inwardId);
+
+      // A GRN held by the mismatches flagged on its cartons is issued once nothing holds it. The
+      // note is resolved either way: a draft that fails to issue here keeps its manual Issue.
+      if (grnService) {
+        try {
+          await grnService.issueHeldDrafts(ctx.orgId, inwardId, ctx.membershipId);
+        } catch (err) {
+          log?.error(
+            { err, orgId: ctx.orgId, inwardId, discrepancyId },
+            'note resolved but releasing its held grns failed',
+          );
+        }
+      }
     }
 
     return toInwardDiscrepancy(updated!);
