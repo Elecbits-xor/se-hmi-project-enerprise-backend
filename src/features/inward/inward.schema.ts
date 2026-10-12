@@ -9,6 +9,7 @@ import {
   INWARD_SOURCES,
   INWARD_STATUSES,
   MATERIAL_KINDS,
+  MATERIAL_TYPES,
   UNITS_OF_MEASURE,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
@@ -492,6 +493,9 @@ export const inwardLineSchema = z
     rohsStatus: z.string().nullable().optional(),
     materialCode: z.string().nullable().optional(),
     materialKind: z.enum(MATERIAL_KINDS).nullable(),
+    // What to SHOW the line as: `materialKind`, or Mechanical / Other when the receipt's sourcing
+    // project has that BOM type. Read-only and derived; `materialKind` is what IQC uses.
+    materialType: z.enum(MATERIAL_TYPES).nullable(),
     unit: z.enum(UNITS_OF_MEASURE).nullable(),
     // What was promised, and what was found. `receivedQty` is null until the gate counts —
     // which is different from a counted zero, and the difference is the whole point of the

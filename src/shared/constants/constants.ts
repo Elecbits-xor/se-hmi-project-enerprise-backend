@@ -1209,6 +1209,17 @@ export const MATERIAL_KINDS = ['component', 'pcb', 'solder_paste'] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
 
 /**
+ * What a received line is SHOWN as. The stored kind, plus `mechanical` and `other` for a line from
+ * a sourcing project whose BOM is Mechanical or Other.
+ *
+ * Derived on read rather than stored: those lines are ordered as component sourcing and stored
+ * as `component`, which keeps them on the component checklist without a new enum value, while
+ * the screens can still say what they really are.
+ */
+export const MATERIAL_TYPES = [...MATERIAL_KINDS, 'mechanical', 'other'] as const;
+export type MaterialType = (typeof MATERIAL_TYPES)[number];
+
+/**
  * WHAT a quantity counts. Deliberately NOT prefixed for one table: a unit is the same fact on a
  * receipt line, a GRN line and an issue slip, and the moment two of them spell pieces differently
  * ('pcs' vs 'PCS' vs 'nos') no report can add them up.

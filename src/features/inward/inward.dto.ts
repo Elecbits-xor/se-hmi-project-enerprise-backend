@@ -1,10 +1,12 @@
+import type { InwardDiscrepancyRow, InwardRow } from '../../db/schema/index.js';
 import type {
-  InwardDiscrepancyRow,
-  InwardLineRow,
-  InwardRow,
-} from '../../db/schema/index.js';
+  BomType,
+  MaterialKind,
+  MaterialType,
+} from '../../shared/constants/constants.js';
 import type {
   InwardDocumentJoinedRow,
+  InwardLineWithPart,
   InwardPhotoJoinedRow,
   InwardSummaryRow,
 } from './inward.repository.js';
@@ -27,9 +29,25 @@ import type {
  * to the client would serialize the same way while typechecking as something else.
  */
 
-export const toInwardLine = (
-  row: InwardLineRow & { materialCode?: string | null },
-): InwardLine => ({
+/**
+ * What a line is shown as. A Mechanical or Other sourcing BOM is ordered, and so received, as
+ * component sourcing; the project's BOM type is what says it is not an electronic part. Any other
+ * line is shown as its stored kind.
+ */
+const materialTypeOf = (
+  kind: MaterialKind | null,
+  bomType: BomType | null | undefined,
+): MaterialType | null => {
+  if (
+    (kind === 'component' || kind === null) &&
+    (bomType === 'mechanical' || bomType === 'other')
+  ) {
+    return bomType;
+  }
+  return kind;
+};
+
+export const toInwardLine = (row: InwardLineWithPart): InwardLine => ({
   id: row.id,
   lineNo: row.lineNo,
   componentId: row.componentId,
@@ -48,6 +66,7 @@ export const toInwardLine = (
   rohsStatus: row.rohsStatus,
   materialCode: row.materialCode ?? null,
   materialKind: row.materialKind,
+  materialType: materialTypeOf(row.materialKind, row.bomType),
   unit: row.unit,
   expectedQty: row.expectedQty,
   receivedQty: row.receivedQty,
@@ -101,7 +120,7 @@ export const toInwardPhoto = (row: InwardPhotoJoinedRow): InwardPhoto => ({
 
 export const toInward = (
   row: InwardRow,
-  lines: (InwardLineRow & { materialCode?: string | null })[],
+  lines: InwardLineWithPart[],
   discrepancies: InwardDiscrepancyRow[] = [],
   documents: InwardDocumentJoinedRow[] = [],
   photos: InwardPhotoJoinedRow[] = [],

@@ -37,10 +37,12 @@ import {
   orders,
   orderItems,
   organizations,
+  sourcingProjects,
   warehouses,
 } from '../../db/schema/index.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type {
+  BomType,
   InwardDiscrepancyCategory,
   InwardDiscrepancyStatus,
   InwardDocumentKind,
@@ -315,6 +317,15 @@ export const allocateDiscrepancyNumber = async (
     });
 
   return `${row.prefix}${row.year}-${String(row.value).padStart(DISCREPANCY_NUMBER_PAD, '0')}`;
+};
+
+/**
+ * A receipt line as the detail reads it: the stock code its MPN matches, and the BOM type of the
+ * sourcing project the receipt belongs to (null when it belongs to none).
+ */
+export type InwardLineWithPart = InwardLineRow & {
+  materialCode?: string | null;
+  bomType?: BomType | null;
 };
 
 export const createInwardRepository = (db: DbClient) => ({
@@ -765,14 +776,12 @@ export const createInwardRepository = (db: DbClient) => ({
   },
 
   /** A receipt's lines, in the order a person counts them. */
-  findLines: async (
-    orgId: string,
-    inwardId: string,
-  ): Promise<(InwardLineRow & { materialCode?: string | null })[]> => {
+  findLines: async (orgId: string, inwardId: string): Promise<InwardLineWithPart[]> => {
     const rows = await db.orm
       .select({
         line: inwardLines,
         materialCode: materials.materialCode,
+        bomType: sourcingProjects.bomType,
       })
       .from(inwardLines)
       .leftJoin(
@@ -782,12 +791,23 @@ export const createInwardRepository = (db: DbClient) => ({
           sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
         ),
       )
+      .innerJoin(inwards, eq(inwards.id, inwardLines.inwardId))
+      // The receipt's project, when it is a sourcing project: its BOM type decides whether a
+      // component-sourced line is shown as Mechanical or Other. No row for any other project.
+      .leftJoin(
+        sourcingProjects,
+        and(
+          eq(sourcingProjects.id, inwards.projectId),
+          eq(sourcingProjects.orgId, inwards.orgId),
+        ),
+      )
       .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)))
       .orderBy(asc(inwardLines.lineNo));
 
     return rows.map((r) => ({
       ...r.line,
       materialCode: r.materialCode ?? null,
+      bomType: r.bomType ?? null,
     }));
   },
 
@@ -796,11 +816,12 @@ export const createInwardRepository = (db: DbClient) => ({
     orgId: string,
     inwardId: string,
     lineId: string,
-  ): Promise<(InwardLineRow & { materialCode?: string | null }) | undefined> => {
+  ): Promise<InwardLineWithPart | undefined> => {
     const rows = await db.orm
       .select({
         line: inwardLines,
         materialCode: materials.materialCode,
+        bomType: sourcingProjects.bomType,
       })
       .from(inwardLines)
       .leftJoin(
@@ -808,6 +829,16 @@ export const createInwardRepository = (db: DbClient) => ({
         and(
           eq(materials.orgId, inwardLines.orgId),
           sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
+        ),
+      )
+      .innerJoin(inwards, eq(inwards.id, inwardLines.inwardId))
+      // The receipt's project, when it is a sourcing project: its BOM type decides whether a
+      // component-sourced line is shown as Mechanical or Other. No row for any other project.
+      .leftJoin(
+        sourcingProjects,
+        and(
+          eq(sourcingProjects.id, inwards.projectId),
+          eq(sourcingProjects.orgId, inwards.orgId),
         ),
       )
       .where(
@@ -823,6 +854,7 @@ export const createInwardRepository = (db: DbClient) => ({
     return {
       ...rows[0].line,
       materialCode: rows[0].materialCode ?? null,
+      bomType: rows[0].bomType ?? null,
     };
   },
 
