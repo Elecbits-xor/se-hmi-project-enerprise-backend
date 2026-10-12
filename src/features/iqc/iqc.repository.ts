@@ -26,7 +26,7 @@ import { allocateInternalPartNumber } from '../inventory/inventory.repository.js
 import { globalUoms } from '../../db/schema/uom.js';
 import createHttpError from 'http-errors';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
-import type { QualityState } from '../../shared/constants/constants.js';
+import type { BinPurpose, QualityState } from '../../shared/constants/constants.js';
 import {
   DEFAULT_AQL_PLANS,
   DEFAULT_CHECKLISTS,
@@ -205,6 +205,13 @@ export type IqcAuditLogWithUser = IqcAuditLogRow & {
 export type IqcTaskLocation = {
   binId: string;
   binCode: string;
+  // What the bin is for. A receiving bin means the stock has not been put away yet, which the
+  // bin code alone does not say.
+  binPurpose: BinPurpose | null;
+  // The building the bin stands in. A put-away may shelve stock in another warehouse from the
+  // one it arrived at, so the bin code alone does not say where it is.
+  warehouseId: string;
+  warehouseName: string;
   qualityState: QualityState;
   quantity: number;
   lotCode: string | null;
@@ -1114,6 +1121,9 @@ export const createIqcRepository = (db: DbClient) => {
         material_code: string;
         bin_id: string;
         bin_code: string;
+        bin_purpose: BinPurpose | null;
+        warehouse_id: string;
+        warehouse_name: string;
         quality_state: QualityState;
         quantity: string;
         lot_code: string | null;
@@ -1124,7 +1134,9 @@ export const createIqcRepository = (db: DbClient) => {
          * "nowhere" for exactly the deliveries that had been shelved properly. The lot is what
          * survives the move.
          */
-        `SELECT DISTINCT m.material_code, b.id AS bin_id, b.bin_code, sp.quality_state,
+        `SELECT DISTINCT m.material_code, b.id AS bin_id, b.bin_code,
+                b.purpose AS bin_purpose, w.id AS warehouse_id, w.name AS warehouse_name,
+                sp.quality_state,
                 sp.quantity::text, l.lot_code
            FROM stock_transactions st
            JOIN stock_movements mv
@@ -1133,6 +1145,7 @@ export const createIqcRepository = (db: DbClient) => {
              ON sp.org_id = mv.org_id AND sp.material_id = mv.material_id
             AND sp.lot_id IS NOT DISTINCT FROM mv.lot_id
            JOIN bins b ON b.id = sp.bin_id
+           JOIN warehouses w ON w.id = b.warehouse_id
            JOIN materials m ON m.id = sp.material_id
            LEFT JOIN lots l ON l.id = sp.lot_id
           WHERE st.org_id = $1 AND st.source_type = 'iqc_task' AND st.source_id = $2
@@ -1144,6 +1157,9 @@ export const createIqcRepository = (db: DbClient) => {
       const locations = rows.map((row) => ({
         binId: row.bin_id,
         binCode: row.bin_code,
+        binPurpose: row.bin_purpose,
+        warehouseId: row.warehouse_id,
+        warehouseName: row.warehouse_name,
         qualityState: row.quality_state,
         quantity: Number(row.quantity),
         lotCode: row.lot_code,

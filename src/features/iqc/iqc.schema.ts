@@ -1,5 +1,6 @@
 import { z } from '../../shared/zod.js';
 import {
+  BIN_PURPOSES,
   IQC_INSPECTION_LEVELS,
   IQC_INSPECTION_METHODS,
   IQC_PARAMETER_APPLIES_TO,
@@ -403,6 +404,10 @@ export const iqcTaskLocationSchema = z
   .object({
     binId: z.string().uuid(),
     binCode: z.string(),
+    // `receiving` means released but not yet put away; null on a bin from before purposes.
+    binPurpose: z.enum(BIN_PURPOSES).nullable(),
+    warehouseId: z.string().uuid(),
+    warehouseName: z.string(),
     qualityState: z.enum(QUALITY_STATES),
     quantity: z.number().int(),
     lotCode: z.string().nullable(),

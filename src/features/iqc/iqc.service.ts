@@ -1153,8 +1153,9 @@ export const createIqcService = (deps: {
       note: `Assigned task ${task.taskNumber} to operator`,
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   const updateTaskSample = async (
@@ -1277,8 +1278,9 @@ export const createIqcService = (deps: {
       note: `Sampling method updated to ${inspectionMethod} (${requiredInspQty} pcs required) before inspection start.`,
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   const startTask = async (
@@ -1316,8 +1318,9 @@ export const createIqcService = (deps: {
       note: `Operator started inspection on ${task.taskNumber}`,
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   const submitInspection = async (
@@ -1508,8 +1511,9 @@ export const createIqcService = (deps: {
       note: `Inspection submitted for ${taskWithDetails.taskNumber}: ${input.passedQty} passed, ${input.failedQty} failed`,
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   const approveTask = async (
@@ -1594,8 +1598,9 @@ export const createIqcService = (deps: {
       note: `QC Manager signed off and approved ${task.taskNumber}. Released to usable inventory stock.`,
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   const rejectTask = async (
@@ -1742,7 +1747,8 @@ export const createIqcService = (deps: {
       note: `QC Manager rejected ${task.taskNumber}: ${input.reason}. Material quarantined for RTV.`,
     });
 
-    return toIqcTaskDto(refreshed!);
+    // Full detail, as every other action returns; see `getTask`.
+    return getTask(orgId, taskId);
   };
 
   const requestReinspection = async (
@@ -1799,8 +1805,9 @@ export const createIqcService = (deps: {
       note: `QC Manager requested re-inspection for ${task.taskNumber}: ${input.directive}`,
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   const generateTasksFromGrn = async (
@@ -2006,10 +2013,19 @@ export const createIqcService = (deps: {
           { code: 'BIN_NOT_STORABLE' },
         );
       }
+      // Any active warehouse of the org: the store may shelve a delivery somewhere other than the
+      // building it arrived at. The move is still one ledger posting out of the receiving bin, so
+      // where the stock came from stays on record.
       if (task.warehouseId && bin.warehouseId !== task.warehouseId) {
-        throw createError(422, 'That bin is in a different warehouse from this receipt', {
-          code: 'BIN_WAREHOUSE_MISMATCH',
-        });
+        log?.info(
+          {
+            orgId,
+            taskId,
+            fromWarehouseId: task.warehouseId,
+            toWarehouseId: bin.warehouseId,
+          },
+          'iqc lot put away into another warehouse',
+        );
       }
 
       const available = (
@@ -2184,8 +2200,9 @@ export const createIqcService = (deps: {
       }
     });
 
-    const refreshed = await repo.findTaskById(orgId, taskId);
-    return toIqcTaskDto(refreshed!);
+    // The full detail, IPN and locations included: the screen caches this reply as the task,
+    // so a bare row here blanked both until the next reload.
+    return getTask(orgId, taskId);
   };
 
   return {
