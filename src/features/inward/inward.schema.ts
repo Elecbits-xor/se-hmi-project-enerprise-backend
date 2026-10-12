@@ -334,12 +334,18 @@ export type UpdateInwardDiscrepancyInput = z.infer<typeof updateInwardDiscrepanc
 /**
  * Create a receipt by hand, for a delivery that has not arrived yet.
  *
- * Five fields, and the sender is a plain NAME — no `vendorOrgId`. A receipt says who it came
- * from, and `inwards_has_sender` is satisfied by either column, so the typed name alone is a
- * valid answer for a supplier whether or not they are on the platform. Linking a receipt to
- * the vendor's org (and to an order or project) is what the dispatch path does, from records
- * it already holds; there is nothing for a person at a keyboard to add there but a chance to
- * point at the wrong row.
+ * The sender is a plain NAME. `inwards_has_sender` is satisfied by either column, so the typed
+ * name alone is a valid answer for a supplier whether or not they are on the platform — and it
+ * is the only one a person at a keyboard gets to give. `vendorOrgId` is deliberately NOT here:
+ * it is a foreign key to another org, so letting the body choose it independently of the order
+ * would admit a receipt whose PO names one supplier and whose vendor column names another, with
+ * nothing downstream able to say which is true. The server derives it from the resolved order
+ * instead (see `create`).
+ *
+ * `orderId` IS accepted — it is how "ordered 5,000, received 4,800 across two deliveries" stays
+ * answerable for a supplier who dispatches offline. Being a foreign reference, it is not trusted:
+ * the service resolves it against the CALLER'S org before writing anything, and an order
+ * belonging to anyone else answers 404.
  *
  * What this body CANNOT set is as much of the design as what it can:
  *
@@ -353,7 +359,8 @@ export type UpdateInwardDiscrepancyInput = z.infer<typeof updateInwardDiscrepanc
  *    with no `projectId` accepted here, offering the value would only produce a receipt the
  *    database refuses.
  *  - `inwardNumber` is allocated by the server from the org's gap-free counter.
- *  - `shipmentId`, `orderId`, `projectId` are the dispatch path's to set.
+ *  - `shipmentId` and `projectId` are the dispatch path's to set. `orderId` is taken here,
+ *    but authorized rather than trusted; `vendorOrgId` is derived from it, never sent.
  *  - `arrivedAt` / `vehicleNumber` / `receivedCartonCount` are the gate's fields, recorded
  *    when the truck is physically there rather than guessed in advance.
  */
@@ -362,7 +369,6 @@ export const createInwardSchema = z
     // Required, because it is now the only thing naming the sender — the one fact
     // `inwards_has_sender` insists a receipt cannot be without.
     vendorName: z.string().trim().min(1).max(200),
-    vendorOrgId: z.string().uuid().optional(),
     orderId: z.string().uuid().optional(),
     poNumber: z.string().trim().min(1).max(100),
     challanNumber: z.string().trim().min(1).max(100).optional(),
