@@ -74,6 +74,6 @@ export const fabController = {
     const { id } = req.params;
     if (!isUuid(id)) throw createError(400, 'Invalid project id');
 
-    res.json(await service(req).getProject(req.membership.orgId, id));
+    res.json(await service(req).getOwnProject(req.membership.orgId, id));
   },
 };

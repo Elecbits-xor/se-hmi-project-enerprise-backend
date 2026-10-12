@@ -12,6 +12,10 @@ import {
   WORKMANSHIP_STANDARDS,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import {
+  projectCustomerSchema,
+  withProjectOrigin,
+} from '../projects/project-parties.schema.js';
 
 /**
  * The four configuration groups of an assembly project, one per wizard section.
@@ -240,8 +244,8 @@ export type CreateAssemblyProjectInput = z.infer<typeof createAssemblyProjectSch
 export const assemblyProjectSchema = z
   .object({
     id: z.string().uuid(),
-    orgId: z.string().uuid(),
-    createdByMembershipId: z.string().uuid().nullable(),
+    // Who owns the project and who there created it — see ProjectCustomer.
+    customer: projectCustomerSchema,
 
     name: z.string(),
     description: z.string().nullable(),
@@ -261,3 +265,7 @@ export const assemblyProjectSchema = z
     updatedAt: z.string().datetime(),
   })
   .openapi('AssemblyProject');
+
+// The project as its owner reads it on the customer tree: plus where it was copied from.
+export const ownAssemblyProjectSchema =
+  withProjectOrigin(assemblyProjectSchema).openapi('OwnAssemblyProject');

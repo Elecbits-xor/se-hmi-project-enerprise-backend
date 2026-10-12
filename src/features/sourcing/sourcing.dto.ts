@@ -3,6 +3,7 @@ import type {
   QuoteLineRow,
   QuoteOfferRow,
 } from './sourcing.quotation.repository.js';
+import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type { ProjectRow } from './sourcing.repository.js';
 import type { Project, Quotations } from './sourcing.types.js';
 import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
@@ -71,10 +72,13 @@ export const requestedPackagingOf = (row: {
     ? { id: row.packagingId, code: row.packagingCode, name: row.packagingName }
     : null;
 
-export const toProject = (row: ProjectRow, bomFileIds: string[]): Project => ({
+export const toProject = (
+  row: ProjectRow,
+  bomFileIds: string[],
+  customer: ProjectCustomer,
+): Project => ({
   id: row.id,
-  orgId: row.orgId,
-  createdByMembershipId: row.createdByMembershipId,
+  customer,
   name: row.name,
   bomType: row.bomType,
   boardsCount: row.boardsCount,

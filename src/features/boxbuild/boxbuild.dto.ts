@@ -1,5 +1,6 @@
 import type { BoxBuildDashboardPhase } from '../../shared/constants/constants.js';
 import type { BomSet } from './boxbuild-sections/index.js';
+import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type {
   BoxBuildEffectiveSectionRow,
   BoxBuildProjectRow,
@@ -31,10 +32,10 @@ export const toBoxBuildProject = (
   row: BoxBuildProjectRow,
   dashboardPhase: BoxBuildDashboardPhase,
   isProductionLocked: boolean,
+  customer: ProjectCustomer,
 ): BoxBuildProject => ({
   id: row.id,
-  orgId: row.orgId,
-  createdByMembershipId: row.createdByMembershipId,
+  customer,
   projectName: row.projectName,
   boardsCount: row.boardsCount,
   totalUnits: row.totalUnits,

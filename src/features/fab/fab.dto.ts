@@ -1,13 +1,17 @@
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
+import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type { FabProjectRow } from './fab.repository.js';
 import type { FabProject } from './fab.types.js';
 
 /** The fields every arm shares, assembled once. The quote is not part of the project read —
  *  it has its own endpoint. */
-const baseFields = (row: FabProjectRow, gerberFileIds: string[]) => ({
+const baseFields = (
+  row: FabProjectRow,
+  gerberFileIds: string[],
+  customer: ProjectCustomer,
+) => ({
   id: row.id,
-  orgId: row.orgId,
-  createdByMembershipId: row.createdByMembershipId,
+  customer,
   name: row.name,
   description: row.description,
   buildType: (row.buildType ?? undefined) as CreateFabProjectInput['buildType'],
@@ -25,8 +29,12 @@ const baseFields = (row: FabProjectRow, gerberFileIds: string[]) => ({
  * cast couldn't do this — the response type is a union, and only the branch tells the
  * compiler which member is being built.
  */
-export const toFabProject = (row: FabProjectRow, gerberFileIds: string[]): FabProject => {
-  const base = baseFields(row, gerberFileIds);
+export const toFabProject = (
+  row: FabProjectRow,
+  gerberFileIds: string[],
+  customer: ProjectCustomer,
+): FabProject => {
+  const base = baseFields(row, gerberFileIds, customer);
   const groups = {
     pcbSpecification: row.pcbSpecification,
     packagingAndHandling: row.packagingAndHandling,

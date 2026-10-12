@@ -10,7 +10,12 @@ import type {
   SetSelectionsInput,
   UpdateProjectInput,
 } from './sourcing.schema.js';
-import type { Project, SelectionsResult, VendorTotals } from './sourcing.types.js';
+import type {
+  OwnProject,
+  Project,
+  SelectionsResult,
+  VendorTotals,
+} from './sourcing.types.js';
 
 /**
  * Component-sourcing business logic. Factory function + DI (no classes). Row ->
@@ -25,6 +30,14 @@ export const createSourcingService = (deps: {
   projectCopy: Pick<ProjectCopyService, 'autoCopyForPlatformVendor'>;
 }) => {
   const { repo, quotes, poPi, projectCopy } = deps;
+
+  // The customer block every project response carries. A project row that exists always has
+  // one, so a miss means the row was deleted between the two reads.
+  const customerOf = async (projectId: string) => {
+    const customer = await repo.findCustomer(projectId);
+    if (!customer) throw createError(404, 'Project not found');
+    return customer;
+  };
 
   /** Create a project for the caller's org and link it to the given BOMs. */
   const createProject = async (
@@ -60,7 +73,7 @@ export const createSourcingService = (deps: {
     );
     // The linked BOMs are exactly the (deduped) ids we just attached — createWithBoms
     // rolls back unless every one was claimed, so no need to re-query them here.
-    const created = toProject(row, [...new Set(bomFileIds)]);
+    const created = toProject(row, [...new Set(bomFileIds)], await customerOf(row.id));
 
     /*
      * The platform vendor is a recipient of every project from the moment it is created, and a
@@ -107,8 +120,18 @@ export const createSourcingService = (deps: {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Project not found');
     const bomFileIds = await repo.findBomFileIds(orgId, id);
-    return toProject(row, bomFileIds);
+    return toProject(row, bomFileIds, await customerOf(row.id));
   };
+
+  /**
+   * The project as its OWNER reads it: `getProject` plus where it was copied from. Only the
+   * customer tree's GET calls this — the vendor RFQ view reuses `getProject`, and must never
+   * learn a copy's end customer.
+   */
+  const getOwnProject = async (orgId: string, id: string): Promise<OwnProject> => ({
+    ...(await getProject(orgId, id)),
+    origin: await repo.findOrigin(id, orgId),
+  });
 
   /**
    * Accept (or clear) vendors' forwarded quotes across a project's BOM lines.
@@ -265,7 +288,14 @@ export const createSourcingService = (deps: {
     return getProject(orgId, projectId);
   };
 
-  return { createProject, getProject, updateProject, setSelections, getVendorTotals };
+  return {
+    createProject,
+    getProject,
+    getOwnProject,
+    updateProject,
+    setSelections,
+    getVendorTotals,
+  };
 };
 
 export type SourcingService = ReturnType<typeof createSourcingService>;

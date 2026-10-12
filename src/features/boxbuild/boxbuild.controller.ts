@@ -91,7 +91,7 @@ export const boxbuildController = {
     const { id } = req.params;
     if (!isUuid(id)) throw createError(400, 'Invalid project id');
 
-    res.json(await service(req).getProject(orgId, id));
+    res.json(await service(req).getOwnProject(orgId, id));
   },
 
   listSections: async (req: Request, res: Response): Promise<void> => {

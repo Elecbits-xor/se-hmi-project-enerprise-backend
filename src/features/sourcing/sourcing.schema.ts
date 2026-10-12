@@ -12,6 +12,10 @@ import {
   PRODUCTION_STAGES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import {
+  projectCustomerSchema,
+  withProjectOrigin,
+} from '../projects/project-parties.schema.js';
 
 /**
  * The conditional groups of a project. Extracted so the request schema (validating
@@ -99,8 +103,8 @@ export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 export const projectSchema = z
   .object({
     id: z.string().uuid(),
-    orgId: z.string().uuid(),
-    createdByMembershipId: z.string().uuid().nullable(),
+    // Who owns the project and who there created it — see ProjectCustomer.
+    customer: projectCustomerSchema,
     name: z.string(),
     bomType: z.enum(BOM_TYPES),
     // Always a real number. On a `mechanical` or `other` project it reads 1 and means nothing —
@@ -117,6 +121,9 @@ export const projectSchema = z
     updatedAt: z.string().datetime(),
   })
   .openapi('Project');
+
+// The project as its owner reads it on the customer tree: plus where it was copied from.
+export const ownProjectSchema = withProjectOrigin(projectSchema).openapi('OwnProject');
 
 // --- Quotations (read model) -----------------------------------------------
 

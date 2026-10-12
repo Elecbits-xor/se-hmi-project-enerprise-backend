@@ -1,3 +1,4 @@
+import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type { AssemblyProjectRow } from './assembly.repository.js';
 import type { AssemblyProject, LinkedFileIds } from './assembly.types.js';
 
@@ -15,10 +16,10 @@ import type { AssemblyProject, LinkedFileIds } from './assembly.types.js';
 export const toAssemblyProject = (
   row: AssemblyProjectRow,
   files: LinkedFileIds,
+  customer: ProjectCustomer,
 ): AssemblyProject => ({
   id: row.id,
-  orgId: row.orgId,
-  createdByMembershipId: row.createdByMembershipId,
+  customer,
   name: row.name,
   description: row.description,
   buildType: row.buildType,
