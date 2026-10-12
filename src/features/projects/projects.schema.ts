@@ -51,7 +51,8 @@ export type ListProjectsQuery = z.infer<typeof listProjectsQuerySchema>;
  */
 const projectSummaryBase = {
   id: z.string().uuid(),
-  orgId: z.string().uuid(),
+  // The org the project belongs to — the caller's own, on this list.
+  org: z.object({ id: z.string().uuid(), name: z.string() }),
   name: z.string(),
   description: z.string().nullable(),
   // The member who created the project, as { id, name }; null once that membership is removed.
@@ -61,50 +62,36 @@ const projectSummaryBase = {
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   /**
-   * The project this one was copied FROM, for the org that made the copy. Null for an
-   * ordinary project, and null for every org but the copy's owner.
+   * Where this project was copied FROM, for the org that made the copy. Null for an ordinary
+   * project, and null for every org but the copy's owner.
    *
    * The platform vendor copies a customer's project into one of its own and buys against it
    * (note 38). The copy is an ordinary project, so without this it cannot be told apart from
    * work the org started itself — they even inherit the customer's project name.
    *
-   * ⚠️ This and `originOrg` are on the LIST, which is org-scoped, and NEITHER may be added to
-   * `projectDetailSchema`. The vendor RFQ view reuses the customer's project detail, so a field
-   * there would reach the sub-vendor the copy exists to keep the customer away from
-   * (note 38 §3.5). `originOrg.name` is now the field that would hurt most — it names the
-   * customer outright, where the project name only hints.
+   *   projectId            the customer project it was copied from
+   *   org                  the org that owns that project — the customer this copy was made for.
+   *                        Named here so the list can label the row without resolving the id
+   *                        through the vendor RFQ list; only the copy's owner sees it, and they
+   *                        received the RFQ that caused the copy
+   *   createdByMembership  who at the customer started the origin project. The copy's own
+   *                        `createdByMembership` is whoever made the copy, which is usually
+   *                        nobody: the copy is made automatically
+   *
+   * ⚠️ This is on the LIST, which is org-scoped, and must NOT be added to `projectDetailSchema`.
+   * The vendor RFQ view reuses the customer's project detail, so a field there would reach the
+   * sub-vendor the copy exists to keep the customer away from (note 38 §3.5). `org.name` is the
+   * field that would hurt most — it names the customer outright, where the project name only
+   * hints.
    */
-  originProjectId: z.string().uuid().nullable(),
-
-  /**
-   * The org that owns that project — the customer this copy was made for. Null on exactly the
-   * same terms as `originProjectId`: same join, same org scoping, so a name can never appear
-   * without the link it belongs to.
-   *
-   * The name is here because the alternative was worse. Without it the copy list shows the
-   * customer's inherited project name beside an opaque uuid, and the UI has to resolve that id
-   * through the vendor RFQ list to label the row — spreading the same information across more
-   * call paths with less control over where it lands. It reveals nothing new to the reader
-   * either: only the copy's owner sees this, and they received the RFQ that caused the copy.
-   *
-   * See the warning above before putting it anywhere else.
-   */
-  originOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
-
-  /**
-   * Who created the ORIGIN project — the customer's member who started it — as { id, name }.
-   * Null unless this row is a copy, on exactly the same terms as `originOrg` (same link, same
-   * org scoping); the name is null if that member never set one.
-   *
-   * Why it is needed: `createdByMembership` on a copy is whoever made the COPY, which is usually
-   * nobody — the copy is made automatically the moment the customer creates the project. The
-   * question the copy's owner actually asks is who at the customer started it.
-   *
-   * Same rule as `originOrg`: LIST only. It names a person at another company, and the project
-   * DETAIL reaches the vendor RFQ view.
-   */
-  originCreatedByMembership: z
-    .object({ id: z.string().uuid(), name: z.string().nullable() })
+  origin: z
+    .object({
+      projectId: z.string().uuid(),
+      org: z.object({ id: z.string().uuid(), name: z.string() }),
+      createdByMembership: z
+        .object({ id: z.string().uuid(), name: z.string().nullable() })
+        .nullable(),
+    })
     .nullable(),
 };
 

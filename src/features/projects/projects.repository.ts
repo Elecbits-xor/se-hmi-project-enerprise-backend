@@ -71,6 +71,10 @@ const originBoxbuild = alias(boxbuildProjects, 'origin_boxbuild');
 const originMembership = alias(memberships, 'origin_membership');
 const originUser = alias(users, 'origin_user');
 
+// The project's own org, for its name. Aliased apart from `originOwner`, which is the other end
+// of a copy link.
+const projectOrg = alias(organizations, 'project_org');
+
 /**
  * Projects data access. Each project TYPE lives in its own table, so this layer has
  * one query per source; the service picks the source(s) from the `type` filter and
@@ -81,6 +85,7 @@ const originUser = alias(users, 'origin_user');
 export interface ProjectSummaryRow {
   id: string;
   orgId: string;
+  orgName: string;
   name: string;
   description: string | null;
   createdByMembershipId: string | null;
@@ -183,6 +188,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: sourcingProjects.id,
           orgId: sourcingProjects.orgId,
+          orgName: projectOrg.name,
           name: sourcingProjects.name,
           description: sourcingProjects.description,
           createdByMembershipId: sourcingProjects.createdByMembershipId,
@@ -200,6 +206,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
         .leftJoin(memberships, eq(memberships.id, sourcingProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, sourcingProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(sourcingProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -255,6 +262,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: assemblyProjects.id,
           orgId: assemblyProjects.orgId,
+          orgName: projectOrg.name,
           name: assemblyProjects.name,
           description: assemblyProjects.description,
           createdByMembershipId: assemblyProjects.createdByMembershipId,
@@ -270,6 +278,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .from(assemblyProjects)
         .leftJoin(memberships, eq(memberships.id, assemblyProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, assemblyProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(assemblyProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -321,6 +330,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: fabProjects.id,
           orgId: fabProjects.orgId,
+          orgName: projectOrg.name,
           name: fabProjects.name,
           description: fabProjects.description,
           createdByMembershipId: fabProjects.createdByMembershipId,
@@ -337,6 +347,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // Resolve the creator's name via membership -> user (left: the membership may be gone).
         .leftJoin(memberships, eq(memberships.id, fabProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, fabProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(fabProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -388,6 +399,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: boxbuildProjects.id,
           orgId: boxbuildProjects.orgId,
+          orgName: projectOrg.name,
           name: boxbuildProjects.projectName,
           description: boxbuildProjects.description,
           createdByMembershipId: boxbuildProjects.createdByMembershipId,
@@ -403,6 +415,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .from(boxbuildProjects)
         .leftJoin(memberships, eq(memberships.id, boxbuildProjects.createdByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, boxbuildProjects.orgId))
         .leftJoin(projectLinks, originLinkJoin(boxbuildProjects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
@@ -471,6 +484,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         .select({
           id: projects.id,
           orgId: projects.orgId,
+          orgName: projectOrg.name,
           type: projects.type,
           name,
           description,
@@ -496,6 +510,7 @@ export const createProjectsRepository = (db: DbClient) => ({
         // defined.
         .leftJoin(memberships, eq(memberships.id, createdBy))
         .leftJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(projectOrg, eq(projectOrg.id, projects.orgId))
         .leftJoin(projectLinks, originLinkJoin(projects.id, orgId))
         .leftJoin(originProject, eq(originProject.id, projectLinks.originProjectId))
         .leftJoin(originOwner, eq(originOwner.id, originProject.orgId))
