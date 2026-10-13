@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { alias } from 'drizzle-orm/pg-core';
 import {
@@ -7,6 +7,7 @@ import {
   bomQuoteOffers,
   bomQuoteOrgSelections,
   components,
+  materials,
   organizations,
 } from '../../db/schema/index.js';
 
@@ -53,6 +54,22 @@ export interface QuoteLineRow {
   quantity: number;
   status: EnrichmentStatus;
   componentId: string | null;
+  /**
+   * This ORG's own code for the part, when the part is already in their material master.
+   *
+   * Matched on the MPN, which is what the buyer typed and what their master is keyed on. NOT on
+   * `component_id`: that needs the line AND the material to have resolved to the same catalogue
+   * part, and most material rows were created by hand with no catalogue link at all — measured,
+   * it finds a strict subset and misses 194 lines on one org alone.
+   *
+   * Null means the org does not stock the part. Present means they do, EVEN AT ZERO STOCK: the
+   * match is against the material master, never against a stock level, because the question this
+   * answers is "do we already have a code for this?", not "do we have any?".
+   *
+   * Org-scoped on both sides, so one org's codes can never appear on another's. The vendor-side
+   * quoting shape is a different schema entirely and does not carry this.
+   */
+  materialCode: string | null;
   error: string | null;
 }
 
@@ -123,11 +140,32 @@ export const createQuotationRepository = (db: DbClient) => ({
         status: bomLineItems.enrichmentStatus,
         componentId: bomLineItems.componentId,
         error: bomLineItems.error,
+        materialCode: materials.materialCode,
       })
       .from(bomLineItems)
       // Left: both are optional on a line, and a retired entry must still read back.
       .leftJoin(globalUoms, eq(globalUoms.id, bomLineItems.uomId))
       .leftJoin(globalPackagings, eq(globalPackagings.id, bomLineItems.packagingId))
+      /*
+       * The org's own material master, matched on MPN. Shaped to hit
+       * `uq_materials_org_spec_mpn` — UNIQUE on (org_id, lower(specs->>'mpn')) WHERE
+       * item_type = 'component' AND specs->>'mpn' IS NOT NULL — so all three of those conditions
+       * are spelled here rather than left to the planner. Unique is what makes the LEFT JOIN safe
+       * to add to a list query: it cannot multiply rows.
+       *
+       * `lower(trim(...))` on the LINE side only. The index stores `lower(...)` with no trim, and
+       * trimming the stored side too would not match the index expression and would turn this
+       * into a sequential scan; a material whose stored MPN carries stray whitespace is a data
+       * problem, not something to pay for on every read.
+       */
+      .leftJoin(
+        materials,
+        and(
+          eq(materials.orgId, bomLineItems.orgId),
+          eq(materials.itemType, 'component'),
+          sql`lower(${materials.specs} ->> 'mpn') = lower(trim(${bomLineItems.rawMpn}))`,
+        ),
+      )
       .where(and(eq(bomLineItems.orgId, orgId), eq(bomLineItems.bomFileId, bomFileId)))
       .orderBy(asc(bomLineItems.position), asc(bomLineItems.id)),
 

@@ -230,6 +230,18 @@ const quotationLineSchema = z
     quantity: z.number().int(),
     status: z.enum(ENRICHMENT_STATUSES),
     error: z.string().nullable(),
+    /**
+     * YOUR OWN code for this part, when it is already in your material master — matched on the
+     * MPN, scoped to your org.
+     *
+     * Null means you do not stock it. A code means you do, EVEN AT ZERO STOCK: this matches the
+     * material master, never a stock level, so it answers "do we already have a code for this?"
+     * rather than "do we have any?".
+     *
+     * Customer-side only. The vendor quoting screens are a different shape entirely and never
+     * carry it, so one org's codes cannot reach another's.
+     */
+    materialCode: z.string().nullable(),
     component: quoteComponentSchema.nullable(), // null until sourced
     offers: z.array(quoteOfferSchema), // one per provider; empty until settled
   })
