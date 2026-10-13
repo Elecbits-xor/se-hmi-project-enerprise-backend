@@ -197,6 +197,7 @@ export const toQuotations = (
         quantity: line.quantity,
         status: line.status,
         error: line.error,
+        materialCode: line.materialCode,
         component: componentRow ? toComponent(componentRow) : null,
         offers: lineOffers.map(toOffer),
       };
