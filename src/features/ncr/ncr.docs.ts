@@ -174,7 +174,11 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
       'stock ledger out of `rejected` in the same transaction that closes the report. A ' +
       '`sorting` disposition requires `sortedGoodQty` — the units the sort found good are ' +
       'released and the remainder stays rejected, awaiting its own disposition. The response ' +
-      'carries `materialOutcome`, read back from the ledger.',
+      'carries `materialOutcome`, read back from the ledger.\n\n' +
+      'Closed before the inspection is approved, the disposition acts on the failed units while ' +
+      "they are still in quarantine: they move straight to what the decision says (a sort's " +
+      'remainder to `rejected`), and the approval then releases only the rest. Closing before ' +
+      'the inspection is submitted answers 409 `INSPECTION_NOT_SUBMITTED`.',
     security: [{ bearerAuth: [] }],
     request: {
       params: itemParam,
@@ -184,6 +188,10 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
       200: {
         description: 'Closed NCR, with what its disposition did to the material',
         content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+      409: {
+        description:
+          'The inspection has not been submitted yet (INSPECTION_NOT_SUBMITTED)',
       },
       422: {
         description:

@@ -1102,6 +1102,48 @@ export const createIqcRepository = (db: DbClient) => {
     },
 
     /**
+     * Where the task's NCRs stand: the number of one still open, and how many failed units
+     * closed NCRs have already taken out of quarantine.
+     *
+     * An NCR closed before the verdict disposes of the failed units straight from quarantine, so
+     * the verdict must not move them a second time. Only postings made after the current
+     * inspection count: a closed NCR from an earlier round judged units that were re-inspected.
+     */
+    findNcrHoldForTask: async (
+      orgId: string,
+      taskId: string,
+    ): Promise<{ openNcrNumber: string | null; settledQty: number }> => {
+      const rows = await db.query<{
+        open_ncr_number: string | null;
+        settled_qty: number;
+      }>(
+        `SELECT
+           (SELECT n.ncr_number FROM ncrs n
+             WHERE n.org_id = $1 AND n.iqc_task_id = $2
+               AND n.status IN ('open', 'disposition_approved')
+             ORDER BY n.created_at
+             LIMIT 1) AS open_ncr_number,
+           COALESCE((
+             SELECT -SUM(m.quantity)
+               FROM ncrs n
+               JOIN iqc_tasks it ON it.id = n.iqc_task_id AND it.org_id = n.org_id
+               JOIN stock_transactions t
+                 ON t.org_id = n.org_id AND t.source_type = 'ncr'::stock_source_kind
+                AND t.source_id = n.id
+               JOIN stock_movements m ON m.transaction_id = t.id AND m.org_id = t.org_id
+              WHERE n.org_id = $1 AND n.iqc_task_id = $2
+                AND m.quality_state = 'quarantine' AND m.quantity < 0
+                AND (it.inspected_at IS NULL OR t.posted_at >= it.inspected_at)
+           ), 0)::int AS settled_qty`,
+        [orgId, taskId],
+      );
+      return {
+        openNcrNumber: rows[0]?.open_ncr_number ?? null,
+        settledQty: rows[0]?.settled_qty ?? 0,
+      };
+    },
+
+    /**
      * The item this inspection was filed under, and where its quantity sits NOW.
      *
      * Read from the LEDGER, not from the task: a task records a verdict, not a shelf, and the

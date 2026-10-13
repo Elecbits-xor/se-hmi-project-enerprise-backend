@@ -230,7 +230,12 @@ export const createIqcService = (deps: {
       const txRepo = createIqcRepository(tx);
       const stock = createStockService({ repo: createStockRepository(tx), db: tx });
 
-      if (releasedQty > 0 || task.failedQty > 0) {
+      // Failed units an NCR closed before this verdict has already disposed of, straight from
+      // quarantine. Rejecting them again would move stock that is no longer there.
+      const { settledQty } = await txRepo.findNcrHoldForTask(orgId, taskId);
+      const failedToReject = Math.max(0, task.failedQty - settledQty);
+
+      if (releasedQty > 0 || failedToReject > 0) {
         try {
           const { itemId, warehouseId } = await txRepo.resolveArrivalContext(
             orgId,
@@ -268,7 +273,7 @@ export const createIqcService = (deps: {
             })
           ).positions.reduce((sum, p) => sum + p.quantity, 0);
 
-          const shortfall = releasedQty + task.failedQty - onHandInQuarantine;
+          const shortfall = releasedQty + failedToReject - onHandInQuarantine;
           if (shortfall > 0) {
             log?.warn(
               { orgId, taskId: task.id, grnLineId: task.grnLineId, shortfall },
@@ -323,7 +328,7 @@ export const createIqcService = (deps: {
             });
           }
 
-          if (task.failedQty > 0) {
+          if (failedToReject > 0) {
             // Rejected material becomes its own POSITION rather than a deduction: it keeps a bin
             // and a quantity, so an NCR has something to point at and a concession something to
             // move. Falls back to the receiving bin where a warehouse has no hold bin yet.
@@ -344,14 +349,14 @@ export const createIqcService = (deps: {
                   binId: receivingBinId,
                   lotId,
                   qualityState: 'quarantine',
-                  quantity: -task.failedQty,
+                  quantity: -failedToReject,
                 },
                 {
                   materialId: itemId,
                   binId: holdBinId,
                   lotId,
                   qualityState: 'rejected',
-                  quantity: task.failedQty,
+                  quantity: failedToReject,
                 },
               ],
             });
@@ -1559,6 +1564,16 @@ export const createIqcService = (deps: {
       );
     }
 
+    // The NCR decides what happens to the failed units, so it is closed before the verdict:
+    // approving first would park them in `rejected` and leave the decision nothing to act on.
+    const { openNcrNumber } = await repo.findNcrHoldForTask(orgId, taskId);
+    if (openNcrNumber) {
+      throw createError(409, `Close ${openNcrNumber} before approving this inspection`, {
+        code: 'NCR_OPEN_ON_TASK',
+        ncrNumber: openNcrNumber,
+      });
+    }
+
     const taskWithDetails = await repo.findTaskById(orgId, taskId);
     if (!taskWithDetails) {
       throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
@@ -1677,6 +1692,14 @@ export const createIqcService = (deps: {
       if (!arrival) return { updated: row, stockPosted: false };
       const { stock } = arrival;
 
+      // Units a closed NCR already took out of quarantine are not this verdict's to move.
+      const { settledQty } = await createIqcRepository(tx).findNcrHoldForTask(
+        orgId,
+        taskId,
+      );
+      const toReject = Math.max(0, lotQty - settledQty);
+      if (toReject === 0) return { updated: row, stockPosted: false };
+
       // Back-post the receipt for a GRN issued before receipts were posted at issue.
       const onHandInQuarantine = (
         await stock.listPositions(orgId, {
@@ -1684,7 +1707,7 @@ export const createIqcService = (deps: {
           qualityState: 'quarantine',
         })
       ).positions.reduce((sum, p) => sum + p.quantity, 0);
-      if (lotQty > onHandInQuarantine) {
+      if (toReject > onHandInQuarantine) {
         await stock.postTransaction({
           orgId,
           reason: 'grn_receipt',
@@ -1698,7 +1721,7 @@ export const createIqcService = (deps: {
               binId: arrival.receivingBinId,
               lotId: arrival.lotId,
               qualityState: 'quarantine',
-              quantity: lotQty - onHandInQuarantine,
+              quantity: toReject - onHandInQuarantine,
             },
           ],
         });
@@ -1720,14 +1743,14 @@ export const createIqcService = (deps: {
             binId: arrival.receivingBinId,
             lotId: arrival.lotId,
             qualityState: 'quarantine',
-            quantity: -lotQty,
+            quantity: -toReject,
           },
           {
             materialId: arrival.itemId,
             binId: holdBinId,
             lotId: arrival.lotId,
             qualityState: 'rejected',
-            quantity: lotQty,
+            quantity: toReject,
           },
         ],
       });
