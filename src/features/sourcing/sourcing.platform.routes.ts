@@ -9,7 +9,8 @@ import { createProjectSchema } from './sourcing.schema.js';
  * Component-sourcing routes for the PLATFORM portal — mounted at
  * /api/v1/platform/organizations/:orgId/component-sourcing.
  *
- *   POST /projects   create a CS project FOR the customer org named in the path (god-mode)
+ *   POST /projects                       create a CS project FOR the customer org named in the path (god-mode)
+ *   GET  /projects/:projectId/timeline   that project's timeline, as its owner sees it
  *
  * The admin counterpart of the customer create (sourcing.routes.ts): same body
  * schema and service, but access is by platform membership (loadPlatformMembership) and the
@@ -24,4 +25,9 @@ platformSourcingRoutes.post(
   '/projects',
   validateBody(createProjectSchema),
   sourcingController.createProjectForOrg,
+);
+
+platformSourcingRoutes.get(
+  '/projects/:projectId/timeline',
+  sourcingController.getTimelineForOrg,
 );

@@ -16,6 +16,8 @@ import { createProjectCopyService } from '../project-copy/project-copy.service.j
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createSourcingService } from './sourcing.service.js';
+import { createSourcingTimelineRepository } from './sourcing.timeline.repository.js';
+import { createSourcingTimelineService } from './sourcing.timeline.service.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
 const service = (req: Request) =>
@@ -35,6 +37,10 @@ const quotationService = (req: Request) =>
   createQuotationService({
     quotations: createQuotationRepository(req.db),
   });
+
+/** Composition root for the read-side timeline service. */
+const timelineService = (req: Request) =>
+  createSourcingTimelineService({ repo: createSourcingTimelineRepository(req.db) });
 
 /**
  * HTTP layer for component sourcing. The route chain has already authenticated the
@@ -99,6 +105,51 @@ export const sourcingController = {
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
     res.json(await service(req).getVendorTotals(req.membership.orgId, projectId));
+  },
+
+  /** Where the project stands — derived from the records each stage belongs to. */
+  getTimeline: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(await timelineService(req).getTimeline(req.membership.orgId, projectId));
+  },
+
+  /**
+   * Platform variant: the same timeline for a project of the customer org in the path. The
+   * route confirmed the caller is platform staff and that the org exists (loadTargetOrg).
+   */
+  getTimelineForOrg: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+
+    const { orgId, projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(await timelineService(req).getTimeline(orgId, projectId));
+  },
+
+  /**
+   * Vendor portal: this vendor's own journey on a sourcing project shared with it. Gated by the
+   * same check as opening the project (a share, and a live relationship), and a 404 for any
+   * other kind of project rather than an empty timeline.
+   */
+  getVendorTimeline: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const vendorOrgId = req.membership.orgId;
+    const { customerOrgId, type } = await createRfqService({
+      repo: createRfqRepository(req.db),
+    }).resolveSharedProject(projectId, vendorOrgId);
+    if (type !== 'component_sourcing') throw createError(404, 'Project not found');
+
+    res.json(
+      await timelineService(req).getVendorTimeline(customerOrgId, projectId, vendorOrgId),
+    );
   },
 
   /** Accept (or clear) forwarded quotes across a project's lines — bulk, one transaction. */

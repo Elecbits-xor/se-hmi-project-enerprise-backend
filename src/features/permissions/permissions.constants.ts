@@ -362,6 +362,8 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'sourcing-project:view': [
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:id',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/timeline',
+      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/timeline',
     ],
     'sourcing-quote:accept': [
       'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/selections',
@@ -607,6 +609,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'rfq:view': [
       'GET /api/v1/vendor/orgs/:orgId/rfq',
       'GET /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId',
+      'GET /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId/timeline',
     ],
     'shipment:create': ['POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments'],
     'shipment:transition': [
