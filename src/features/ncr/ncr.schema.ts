@@ -77,6 +77,11 @@ export const closeNcrSchema = z
      * cage at all leaves the stock where it stands rather than blocking the disposition.
      */
     scrapBinId: z.string().uuid().optional(),
+    /*
+     * The warehouse the delivery is in, for a receipt that never named one. Its stock was not
+     * booked at the GRN, so closing books it here first (`WAREHOUSE_REQUIRED` until it is named).
+     */
+    warehouseId: z.string().uuid().optional(),
   })
   .strict();
 export type CloseNcrInput = z.infer<typeof closeNcrSchema>;

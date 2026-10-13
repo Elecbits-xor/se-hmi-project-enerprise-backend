@@ -431,6 +431,70 @@ export const createIqcService = (deps: {
   };
 
   /**
+   * Post one task's lot into the receiving bin at `quarantine`. Idempotent on the GRN line, so a
+   * receipt that already exists adds nothing. False when there is still nowhere to put it.
+   */
+  const postReceipt = async (
+    tx: DbClient,
+    orgId: string,
+    task: IqcTaskWithDetails,
+    lotQty: number,
+    membershipId: string,
+    fallbackWarehouseId?: string,
+  ): Promise<boolean> => {
+    const arrival = await arrivalOf(tx, orgId, task, membershipId, fallbackWarehouseId);
+    if (!arrival) return false;
+    await arrival.stock.postTransaction({
+      orgId,
+      reason: 'grn_receipt',
+      sourceKind: 'grn_line',
+      sourceId: task.grnLineId,
+      idempotencyKey: `grn-receipt:${task.grnLineId}`,
+      membershipId,
+      legs: [
+        {
+          materialId: arrival.itemId,
+          binId: arrival.receivingBinId,
+          lotId: arrival.lotId,
+          qualityState: 'quarantine',
+          quantity: lotQty,
+        },
+      ],
+    });
+    return true;
+  };
+
+  /**
+   * Book one inspection's lot into quarantine when its GRN could not, because the receipt had no
+   * warehouse then. `warehouseId` is used only when the receipt still names none, and is saved on
+   * it, exactly as approval does. Refuses with WAREHOUSE_REQUIRED rather than posting nothing.
+   */
+  const bookReceiptForTask = async (
+    orgId: string,
+    taskId: string,
+    membershipId: string,
+    warehouseId?: string,
+  ): Promise<void> => {
+    const task = await repo.findTaskById(orgId, taskId);
+    if (!task)
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    const lotQty = lotQtyOf(task);
+    if (lotQty <= 0) return;
+
+    const posted = await db.transaction((tx) =>
+      postReceipt(tx, orgId, task, lotQty, membershipId, warehouseId),
+    );
+    if (!posted) {
+      throw createError(
+        422,
+        'This delivery has no warehouse yet. Choose the warehouse it is in.',
+        { code: 'WAREHOUSE_REQUIRED' },
+      );
+    }
+    log?.info({ orgId, taskId, warehouseId }, 'late receipt booked for an inspection');
+  };
+
+  /**
    * Put a just-issued GRN's goods into stock, at `quarantine` in the receiving bin.
    *
    * Stock begins at the GRN: from the moment the count is signed the material is in the building,
@@ -461,28 +525,9 @@ export const createIqcService = (deps: {
       const lotQty = lotQtyOf(task);
       if (lotQty <= 0) continue;
 
-      const posted = await db.transaction(async (tx) => {
-        const arrival = await arrivalOf(tx, orgId, task, membershipId);
-        if (!arrival) return false;
-        await arrival.stock.postTransaction({
-          orgId,
-          reason: 'grn_receipt',
-          sourceKind: 'grn_line',
-          sourceId: task.grnLineId,
-          idempotencyKey: `grn-receipt:${task.grnLineId}`,
-          membershipId,
-          legs: [
-            {
-              materialId: arrival.itemId,
-              binId: arrival.receivingBinId,
-              lotId: arrival.lotId,
-              qualityState: 'quarantine',
-              quantity: lotQty,
-            },
-          ],
-        });
-        return true;
-      });
+      const posted = await db.transaction((tx) =>
+        postReceipt(tx, orgId, task, lotQty, membershipId),
+      );
       if (!posted) notStockedGrnLineIds.push(task.grnLineId);
     }
 
@@ -2263,6 +2308,7 @@ export const createIqcService = (deps: {
     requestReinspection,
     generateTasksFromGrn,
     postReceiptsForGrn,
+    bookReceiptForTask,
   };
 };
 

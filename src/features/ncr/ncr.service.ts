@@ -8,6 +8,8 @@ import type {
 } from '../../shared/constants/constants.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
+import { createIqcRepository } from '../iqc/iqc.repository.js';
+import { createIqcService } from '../iqc/iqc.service.js';
 import { toEligibleIqcTaskDto, toNcrDto, toNcrMaterialOutcome } from './ncr.dto.js';
 import { createNcrRepository } from './ncr.repository.js';
 import type { IqcTaskForNcr, NcrRepository } from './ncr.repository.js';
@@ -331,6 +333,7 @@ export const createNcrService = ({
     membershipId: string,
     sortedGoodQty?: number,
     scrapBinId?: string,
+    warehouseId?: string,
   ): Promise<NcrResponse> => {
     const existing = await repo.findNcrById(orgId, id);
     if (!existing) {
@@ -408,15 +411,29 @@ export const createNcrService = ({
           { code: 'INSPECTION_NOT_SUBMITTED' },
         );
       }
-      const quarantined =
-        task?.status === 'pending_approval' && task.failedQty > 0
-          ? (
-              await stock.listPositions(orgId, {
-                iqcTaskId: task.id,
-                qualityState: 'quarantine',
-              })
-            ).positions.filter((position) => position.quantity > 0)
-          : [];
+      const isAwaitingVerdict = task?.status === 'pending_approval' && task.failedQty > 0;
+      const listQuarantined = async (taskId: string) =>
+        (
+          await stock.listPositions(orgId, {
+            iqcTaskId: taskId,
+            qualityState: 'quarantine',
+          })
+        ).positions.filter((position) => position.quantity > 0);
+      let quarantined = task && isAwaitingVerdict ? await listQuarantined(task.id) : [];
+
+      /*
+       * A GRN on a receipt with no warehouse books nothing, so there is no stock yet for the
+       * decision to act on. It is booked here, into the warehouse the closer names (saved on the
+       * receipt, as approval would), rather than closing the report with nothing moved.
+       */
+      if (task && isAwaitingVerdict && quarantined.length === 0) {
+        await createIqcService({
+          repo: createIqcRepository(tx),
+          db: tx,
+          log,
+        }).bookReceiptForTask(orgId, task.id, membershipId, warehouseId);
+        quarantined = await listQuarantined(task.id);
+      }
 
       const source =
         rejected.length > 0
@@ -528,6 +545,23 @@ export const createNcrService = ({
           qualityState: QualityState;
           quantity: number;
         }> = [];
+        /*
+         * Released units join the inspection's passed ones, so the lot stays in one bin: on the
+         * shelf it was put away to, or in receiving where put-away will collect both. Where
+         * nothing has passed yet they stay where they stand.
+         */
+        const passedBinId =
+          outcome.to === 'available' && existing.iqcTaskId
+            ? ((
+                await stock.listPositions(orgId, {
+                  iqcTaskId: existing.iqcTaskId,
+                  qualityState: 'available',
+                })
+              ).positions
+                .filter((position) => position.quantity > 0)
+                .sort((a, b) => b.quantity - a.quantity)[0]?.binId ?? null)
+            : null;
+
         let toDraw = source.qualityState === 'rejected' ? moving : available;
         let toDecide = moving;
         for (const position of source.positions) {
@@ -546,7 +580,7 @@ export const createNcrService = ({
           if (decided > 0 && outcome.to) {
             legs.push({
               materialId: position.materialId,
-              binId: destinationBin ?? position.binId,
+              binId: destinationBin ?? passedBinId ?? position.binId,
               lotId: position.lotId,
               qualityState: outcome.to,
               quantity: decided,
