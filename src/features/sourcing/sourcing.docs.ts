@@ -17,7 +17,9 @@ import {
   quotationsResponseSchema,
   selectionsResultSchema,
   setSelectionsSchema,
+  sourcingTimelineSchema,
   updateProjectSchema,
+  vendorSourcingTimelineSchema,
   vendorTotalsSchema,
 } from './sourcing.schema.js';
 
@@ -162,6 +164,41 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
         default: errorResponse('Unexpected error'),
       },
     });
+
+    // One definition for both portals: the platform reads the customer's timeline as-is.
+    // (The vendor's own timeline is on the RFQ router, registered once below the loop.)
+    for (const portal of ['customer', 'platform'] as const) {
+      registry.registerPath({
+        method: 'get',
+        path:
+          portal === 'customer'
+            ? `/customer/orgs/{orgId}/${segment}/projects/{projectId}/timeline`
+            : `/platform/organizations/{orgId}/${segment}/projects/{projectId}/timeline`,
+        deprecated,
+        tags: ['Component Sourcing'],
+        summary:
+          portal === 'customer'
+            ? 'Where the project stands — quote, RFQ, PO/PI, payment, dispatch, inward, quality'
+            : "A customer project's timeline — god-mode",
+        security: [{ bearerAuth: [] }],
+        request: {
+          params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+        },
+        responses: {
+          200: jsonResponse(
+            'The project rail and one track per seller',
+            sourcingTimelineSchema,
+          ),
+          400: errorResponse('Invalid organization or project id'),
+          401: errorResponse('Missing, invalid, or expired token'),
+          403: errorResponse(
+            portal === 'customer' ? 'Not a member of the org' : 'Not a platform member',
+          ),
+          404: errorResponse('Project not found'),
+          default: errorResponse('Unexpected error'),
+        },
+      });
+    }
 
     // --- Vendor portal: quoting a customer's BOM ------------------------------------------------
     // Every path is gated by the RFQ share (`resolveInvitedVendor`), so a 404 covers both "no such
@@ -312,4 +349,26 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       },
     });
   }
+
+  // Outside the loop: the vendor reads its timeline off the RFQ router, which has one segment.
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/rfq/projects/{projectId}/timeline',
+    tags: ['Component Sourcing'],
+    summary: "This vendor's own journey on a shared sourcing project — RFQ to inspection",
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse("The vendor's own stages", vendorSourcingTimelineSchema),
+      400: errorResponse('Invalid organization or project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of the org, or the project is no longer shared (RFQ_ACCESS_REVOKED)',
+      ),
+      404: errorResponse('Not shared with this vendor, or not a sourcing project'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
 };

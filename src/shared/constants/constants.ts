@@ -358,6 +358,140 @@ export const BOX_BUILD_DASHBOARD_PHASES = [
 ] as const;
 export type BoxBuildDashboardPhase = (typeof BOX_BUILD_DASHBOARD_PHASES)[number];
 
+/**
+ * A component-sourcing project's timeline, in order. Nothing stores it: every stage is a fact
+ * another table already owns (a recipient's status, an agreement's PI response, an order's
+ * payment state, a receipt's GRN), so `sourcing.timeline.ts` derives it on read and it cannot
+ * disagree with the records it summarises.
+ *
+ * RFQ_SENT and VENDOR_QUOTES are optional — a customer may buy from the platform's quote alone —
+ * which is why the timeline can report a stage as skipped rather than pending.
+ */
+export const SOURCING_TIMELINE_STAGES = [
+  'PROJECT_CREATED',
+  'ELECBITS_QUOTE',
+  'RFQ_SENT',
+  'VENDOR_QUOTES',
+  'QUOTE_ACCEPTED',
+  'PO_PI',
+  'ORDER_PLACED',
+  'PAYMENT',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'GATE_ENTRY',
+  'GRN_ISSUED',
+  'QUALITY',
+  'COMPLETED',
+] as const;
+export type SourcingTimelineStage = (typeof SOURCING_TIMELINE_STAGES)[number];
+
+/**
+ * The stages that run once per seller rather than once per project. A PO/PI agreement, an
+ * order and its shipments are each one per (project, vendor), so from PO_PI onward the platform
+ * and every accepted vendor move on their own track.
+ */
+export const SOURCING_VENDOR_STAGES = [
+  'PO_PI',
+  'ORDER_PLACED',
+  'PAYMENT',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'GATE_ENTRY',
+  'GRN_ISSUED',
+  'QUALITY',
+] as const satisfies readonly SourcingTimelineStage[];
+export type SourcingVendorStage = (typeof SOURCING_VENDOR_STAGES)[number];
+
+/**
+ * One seller's movement, step by step — the same track as SOURCING_VENDOR_STAGES, with the PO/PI
+ * split into its four stamps. After the PI: checkout places the order, payment follows, the
+ * vendor marks the shipment ready, dispatched and delivered in OMS, the buyer's gate records the
+ * arrival, the GRN is issued, and IQC (with any NCR it raises) closes it out.
+ */
+export const SOURCING_VENDOR_MILESTONES = [
+  'PO_ISSUED',
+  'PO_ACCEPTED',
+  'PI_ISSUED',
+  'PI_ACCEPTED',
+  'ORDER_PLACED',
+  'PAID',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'GATE_ENTRY',
+  'GRN_ISSUED',
+  'QUALITY_CLEARED',
+] as const;
+export type SourcingVendorMilestone = (typeof SOURCING_VENDOR_MILESTONES)[number];
+
+/**
+ * The timeline a VENDOR sees on a project shared with it: its own journey only, from the RFQ
+ * arriving to its goods clearing the buyer's inspection. Never the project rail — that would
+ * show the customer's other vendors, and whether they quoted, to a competitor.
+ */
+export const SOURCING_SELLER_VIEW_STAGES = [
+  'RFQ_RECEIVED',
+  'QUOTE_SUBMITTED',
+  'QUOTE_ACCEPTED',
+  ...SOURCING_VENDOR_MILESTONES,
+] as const;
+export type SourcingSellerViewStage = (typeof SOURCING_SELLER_VIEW_STAGES)[number];
+
+/**
+ * The customer's order tracker: five steps, each opening onto the events inside it. A coarser
+ * reading of SOURCING_TIMELINE_STAGES — see `sourcing.journey.ts` for which stage closes which.
+ */
+export const SOURCING_JOURNEY_STEPS = [
+  'PROJECT_CREATED',
+  'RFQ_SENT',
+  'QUOTE_ACCEPTED',
+  'PAYMENT',
+  'DELIVERED',
+] as const;
+export type SourcingJourneyStep = (typeof SOURCING_JOURNEY_STEPS)[number];
+
+/** Every event the tracker can show under a step. The client words them; the server dates them. */
+export const SOURCING_JOURNEY_EVENT_CODES = [
+  'project_created',
+  'rfq_sent',
+  'quote_received',
+  'quote_pending',
+  'quote_accepted',
+  'po_issued',
+  'po_accepted',
+  'po_rejected',
+  'pi_issued',
+  'pi_accepted',
+  'pi_rejected',
+  'order_placed',
+  'installment_due',
+  'installment_paid',
+  'shipment_ready',
+  'shipment_dispatched',
+  'shipment_tracking',
+  'shipment_expected',
+  'shipment_delivered',
+  'gate_entry',
+  'grn_issued',
+  'iqc_passed',
+  'iqc_failed',
+  'ncr_raised',
+  'ncr_closed',
+  'stock_added',
+  'delivery_done',
+] as const;
+export type SourcingJourneyEventCode = (typeof SOURCING_JOURNEY_EVENT_CODES)[number];
+
+export const SOURCING_STAGE_STATES = [
+  'completed',
+  'current',
+  'pending',
+  'skipped',
+] as const;
+export type SourcingStageState = (typeof SOURCING_STAGE_STATES)[number];
+
 // --- Box build production ----------------------------------------------------
 // Text + Zod rather than pgEnums, for the reason the section statuses are: the shop floor
 // vocabulary is new and still settling, and a new value must not cost a migration.

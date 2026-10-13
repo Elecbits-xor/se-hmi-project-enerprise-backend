@@ -19,6 +19,7 @@ import {
  *   PATCH /projects/:projectId             reshape it before it is shared
  *   GET   /bom-files/:bomFileId/quotations poll a BOM file's quotations
  *   PATCH /lines/:lineId/selected-offer    manually select / clear a line's offer
+ *   GET   /projects/:projectId/timeline    where the project stands, stage by stage
  *
  * Protected: the caller must present a valid Cognito access token and be a member
  * of the org in the path. The chain runs authenticate -> loadMembership ->
@@ -70,6 +71,14 @@ sourcingRoutes.get(
   '/projects/:projectId/vendor-totals',
   checkPermission(PERMISSIONS.SOURCING_QUOTE.VIEW),
   sourcingController.getVendorTotals,
+);
+
+// Where the project stands, stage by stage — derived on read, so there is nothing to advance.
+// Behind the project's VIEW permission: the timeline is a summary of the project, not a quote.
+sourcingRoutes.get(
+  '/projects/:projectId/timeline',
+  checkPermission(PERMISSIONS.SOURCING_PROJECT.VIEW),
+  sourcingController.getTimeline,
 );
 
 // Accept (or clear) vendors' forwarded quotes across the project's lines. Bulk and project-
