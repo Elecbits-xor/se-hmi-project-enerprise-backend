@@ -3,11 +3,13 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { LOT_KINDS, QUALITY_STATES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
+  addStockSchema,
   adjustStockSchema,
   pendingPutawayListSchema,
   putawayResultSchema,
   putawaySchema,
   stockMovementListSchema,
+  stockAddResultSchema,
   stockAdjustmentResultSchema,
   stockPositionListSchema,
 } from './stock.schema.js';
@@ -116,6 +118,37 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         409: errorResponse(
           'The position changed since it was counted (STOCK_POSITION_CHANGED), the lot is ' +
             'blocked, or the bin is out of service',
+        ),
+        ...commonErrors,
+      },
+    });
+
+    registry.registerPath({
+      method: 'post',
+      path: `${base}/add`,
+      tags,
+      summary: 'Put stock of an existing part on a bin by hand',
+      description:
+        'For material found on the shelves, or a part whose stock was never booked. Each line ' +
+        'lands as `available` on the storage bin named; a receiving, hold or scrap bin is ' +
+        'refused. A line without `lotCode` joins a lot named `ADD-<yyyymmdd>`, and naming an ' +
+        'existing lot code adds to that lot.\n\n' +
+        'A part with no stock history at all gets its `opening_balance` this way; after that the ' +
+        'posting is an `adjustment_gain`. All lines post in one transaction. A reason and a note ' +
+        'are required and kept on the posting. Needs `stock:adjust`.',
+      security: [{ bearerAuth: [] }],
+      request: { params: orgParam, body: jsonBody(addStockSchema) },
+      responses: {
+        200: jsonResponse('Added, with every position of the part', stockAddResultSchema),
+        400: errorResponse('Validation error'),
+        404: errorResponse('Item or bin not found'),
+        409: errorResponse(
+          'A bin refuses the part (not a mixed bin, out of service, or the wrong ESD or ' +
+            'temperature zone), or the lot is blocked',
+        ),
+        422: errorResponse(
+          'A bin is a receiving, hold or scrap bin (OPENING_STOCK_BIN_NOT_STORAGE), or a lot ' +
+            'code was given for a part that is not lot-tracked',
         ),
         ...commonErrors,
       },

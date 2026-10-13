@@ -5,6 +5,7 @@ import {
   type StockRepository,
 } from './stock.repository.js';
 import type {
+  AddStockInput,
   AdjustStockInput,
   ListPendingPutawayQuery,
   ListPositionsQuery,
@@ -18,6 +19,7 @@ import { toPendingPutaway, toStockMovement, toStockPosition } from './stock.dto.
 import type {
   PendingPutawayList,
   PutawayResult,
+  StockAddResult,
   StockAdjustmentResult,
   StockPositionList,
 } from './stock.types.js';
@@ -852,39 +854,37 @@ export const createStockService = (deps: {
   };
 
   /**
-   * Book the stock a part already holds when it is first listed, as available material on the
-   * shelves named.
+   * The legs for stock put on the books by hand: available, on the storage bins named, each line
+   * in its own lot or the day's catch-all one.
    *
-   * Runs on the caller's client so it can share a transaction with the part's own creation: a
-   * part saved without the stock its creator typed in would read as "out of stock" with nothing
-   * to say why.
-   *
-   * Keyed once per part, so a retried create cannot book the same opening balance twice; stock
-   * found later is an adjustment, not a second opening.
+   * Shared by the opening balance and by stock added later, so the two cannot disagree about
+   * which bins are allowed or how an unlabelled pile is named.
    */
-  const postOpeningStock = async (input: {
+  const manualLegs = async (input: {
     orgId: string;
     materialId: string;
-    openingStock: OpeningStockInput;
+    lines: OpeningStockInput['lines'];
     membershipId: string;
-  }): Promise<PostStockResult> => {
-    const { orgId, materialId, openingStock } = input;
+    /** Names the batch for a line with no lot code: `OPEN` for an opening, `ADD` after it. */
+    lotPrefix: string;
+  }): Promise<StockLeg[]> => {
+    const { orgId, materialId } = input;
 
     const item = await repo.findItemPolicy(orgId, materialId);
     if (!item) throw createError(404, 'Item not found', { code: 'ITEM_NOT_FOUND' });
 
-    // Named after the day it was keyed in, so every unlabelled opening pile of one part shares a
-    // batch rather than each line inventing its own.
-    const fallbackLotCode = `OPEN-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`;
+    // Named after the day it was keyed in, so every unlabelled pile keyed that day shares a batch
+    // rather than each line inventing its own.
+    const fallbackLotCode = `${input.lotPrefix}-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`;
 
     const legs: StockLeg[] = [];
-    for (const line of openingStock.lines) {
+    for (const line of input.lines) {
       const bin = await repo.findBinContext(orgId, line.binId);
       if (!bin) throw createError(404, 'Bin not found', { code: 'BIN_NOT_FOUND' });
       if (bin.purpose && OPENING_STOCK_REFUSED_PURPOSES.has(bin.purpose)) {
         throw createError(
           422,
-          `Bin ${bin.binCode} is a ${bin.purpose.replace('_', ' ')} bin. Opening stock goes on a storage bin.`,
+          `Bin ${bin.binCode} is a ${bin.purpose.replace('_', ' ')} bin. Stock added by hand goes on a storage bin.`,
           { code: 'OPENING_STOCK_BIN_NOT_STORAGE' },
         );
       }
@@ -909,22 +909,114 @@ export const createStockService = (deps: {
         materialId,
         binId: line.binId,
         lotId,
-        // Stock already in use on the shelves, with no delivery to inspect.
+        // Stock already on the shelves, with no delivery to inspect.
         qualityState: 'available',
         quantity: line.quantity,
       });
     }
+    return legs;
+  };
 
+  /**
+   * Book the stock a part already holds when it is first listed, as available material on the
+   * shelves named.
+   *
+   * Runs on the caller's client so it can share a transaction with the part's own creation: a
+   * part saved without the stock its creator typed in would read as "out of stock" with nothing
+   * to say why.
+   *
+   * Keyed once per part, so a retried create cannot book the same opening balance twice; stock
+   * found later is added as a gain, not a second opening.
+   */
+  const postOpeningStock = async (input: {
+    orgId: string;
+    materialId: string;
+    openingStock: OpeningStockInput;
+    membershipId: string;
+  }): Promise<PostStockResult> => {
+    const legs = await manualLegs({
+      orgId: input.orgId,
+      materialId: input.materialId,
+      lines: input.openingStock.lines,
+      membershipId: input.membershipId,
+      lotPrefix: 'OPEN',
+    });
     return postTransaction({
-      orgId,
+      orgId: input.orgId,
       reason: 'opening_balance',
       sourceKind: 'manual',
       sourceId: null,
-      idempotencyKey: `opening-balance:${materialId}`,
-      note: openingStock.note,
+      idempotencyKey: `opening-balance:${input.materialId}`,
+      note: input.openingStock.note,
       membershipId: input.membershipId,
       legs,
     });
+  };
+
+  /**
+   * Put stock of an existing part on any storage bin by hand: material found, or a part whose
+   * stock was never booked.
+   *
+   * A part with no history at all gets its OPENING balance this way, so the ledger still starts
+   * with one; after that it is an `adjustment_gain`, carrying the reason and note an adjustment
+   * needs. Either way it is one transaction, so a refused bin on the third line adds nothing.
+   */
+  const addStock = async (
+    orgId: string,
+    input: AddStockInput,
+    membershipId: string,
+  ): Promise<StockAddResult> => {
+    const note = `${ADJUSTMENT_REASON_LABEL[input.reason]}: ${input.note}`;
+
+    const result = await db.transaction(async (tx) => {
+      const txRepo = createStockRepository(tx);
+      const inTx = createStockService({ repo: txRepo, db: tx, log });
+
+      if (!(await txRepo.hasAnyMovement(orgId, input.materialId))) {
+        return inTx.postOpeningStock({
+          orgId,
+          materialId: input.materialId,
+          openingStock: { lines: input.lines, note },
+          membershipId,
+        });
+      }
+
+      const legs = await inTx.manualLegs({
+        orgId,
+        materialId: input.materialId,
+        lines: input.lines,
+        membershipId,
+        lotPrefix: 'ADD',
+      });
+      return inTx.postTransaction({
+        orgId,
+        reason: 'adjustment_gain',
+        sourceKind: 'manual',
+        sourceId: null,
+        note,
+        membershipId,
+        legs,
+      });
+    });
+
+    log?.info(
+      {
+        orgId,
+        materialId: input.materialId,
+        lines: input.lines.length,
+        reason: input.reason,
+        transactionId: result.transactionId,
+      },
+      'stock added by hand',
+    );
+
+    const positions = await repo.listPositions(orgId, { materialId: input.materialId });
+    return {
+      transactionId: result.transactionId,
+      transactionNo: result.transactionNo,
+      posted: result.posted,
+      positions: positions.map(toStockPosition),
+    };
   };
 
   return {
@@ -935,6 +1027,8 @@ export const createStockService = (deps: {
     listPositions,
     putaway,
     adjust,
+    addStock,
+    manualLegs,
     postOpeningStock,
     resolveLot,
     resolveSystemBin,

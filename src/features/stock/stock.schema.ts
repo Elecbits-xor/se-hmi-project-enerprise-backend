@@ -125,6 +125,20 @@ export const openingStockSchema = z
   })
   .strict();
 
+/**
+ * Stock of an existing part put on a bin by hand: material found, or never booked. The lines are
+ * the opening-stock shape; the reason and note are an adjustment's, because after the first
+ * movement that is what this posts.
+ */
+export const addStockSchema = z
+  .object({
+    materialId: z.string().uuid(),
+    lines: z.array(openingStockLineSchema).min(1).max(50),
+    reason: z.enum(STOCK_ADJUSTMENT_REASONS),
+    note: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
 export const listPendingPutawayQuerySchema = z
   .object({
     warehouseId: z.string().uuid().optional(),
@@ -247,6 +261,16 @@ export const stockAdjustmentResultSchema = z
   })
   .openapi('StockAdjustmentResult');
 
+export const stockAddResultSchema = z
+  .object({
+    transactionId: z.string().uuid(),
+    transactionNo: z.string().nullable(),
+    posted: z.boolean(),
+    /** Every position of the part after the posting, so the screen redraws without a refetch. */
+    positions: z.array(stockPositionSchema),
+  })
+  .openapi('StockAddResult');
+
 export const listMovementsQuerySchema = z
   .object({
     materialId: z.string().uuid(),
@@ -295,6 +319,7 @@ export const stockMovementListSchema = z
 export type PutawayInput = z.infer<typeof putawaySchema>;
 export type AdjustStockInput = z.infer<typeof adjustStockSchema>;
 export type OpeningStockInput = z.infer<typeof openingStockSchema>;
+export type AddStockInput = z.infer<typeof addStockSchema>;
 export type ListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;
 export type ListPendingPutawayQuery = z.infer<typeof listPendingPutawayQuerySchema>;
 export type ListPositionsQuery = z.infer<typeof listPositionsQuerySchema>;
