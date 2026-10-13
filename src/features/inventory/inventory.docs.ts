@@ -60,7 +60,12 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         'The global component catalog is consulted by MPN and ' +
         'linked when it knows the part, so the row inherits its datasheet and ' +
         'classification; a part the catalog has never seen is still accepted, with a ' +
-        'null link.',
+        'null link.\n\n' +
+        '`openingStock` books stock the org already holds, as `available` on the storage bins ' +
+        'named, posted as an `opening_balance` in the same transaction: a refused bin rolls the ' +
+        'part back too. A line without `lotCode` lands in a lot named `OPEN-<yyyymmdd>`. Sending ' +
+        'it needs `stock:adjust` on top of create, because it puts material on the books with ' +
+        'no PO, GRN or inspection behind it.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(createInventoryItemSchema) },
       responses: {
@@ -68,7 +73,16 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         400: errorResponse(
           'Validation error — an unknown field, or unordered price breaks',
         ),
-        409: errorResponse('This org already stocks that MPN'),
+        404: errorResponse('An opening-stock bin was not found'),
+        409: errorResponse(
+          'This org already stocks that MPN, or an opening-stock bin refuses the part ' +
+            '(not a mixed bin, out of service, or the wrong ESD or temperature zone)',
+        ),
+        422: errorResponse(
+          'An opening-stock bin is a receiving, hold or scrap bin ' +
+            '(OPENING_STOCK_BIN_NOT_STORAGE), or a lot code was given for a part that is not ' +
+            'lot-tracked',
+        ),
         ...commonErrors,
       },
     });

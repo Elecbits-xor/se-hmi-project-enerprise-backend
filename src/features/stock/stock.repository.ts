@@ -17,7 +17,11 @@ import {
   shelves,
   zones,
 } from '../../db/schema/index.js';
-import type { LotKind, QualityState } from '../../shared/constants/constants.js';
+import type {
+  BinPurpose,
+  LotKind,
+  QualityState,
+} from '../../shared/constants/constants.js';
 
 /**
  * Whether a write was refused because it would take a pile below zero.
@@ -73,6 +77,8 @@ export type BinContext = {
   id: string;
   warehouseId: string;
   binCode: string;
+  // What the bin is for. Null for an ordinary bin the org named itself.
+  purpose: BinPurpose | null;
   allowsMixedItems: boolean;
   status: 'active' | 'disabled';
   zoneIsEsdProtected: boolean | null;
@@ -131,6 +137,7 @@ export const createStockRepository = (db: DbClient) => ({
         id: bins.id,
         warehouseId: bins.warehouseId,
         binCode: bins.binCode,
+        purpose: bins.purpose,
         allowsMixedItems: bins.allowsMixedItems,
         status: bins.status,
         zoneIsEsdProtected: zones.isEsdProtected,
@@ -237,6 +244,37 @@ export const createStockRepository = (db: DbClient) => ({
     );
     const row = rows[0];
     return row ? { id: row.id, quantity: Number(row.quantity) } : undefined;
+  },
+
+  /**
+   * One position by id, locked for the rest of the transaction, with the whole grain a leg needs
+   * to land back on it.
+   *
+   * An adjustment reads the balance and then posts the difference, so the row has to stay put in
+   * between: without the lock a put-away committed in that window would be silently undone by a
+   * delta computed against the old figure.
+   */
+  lockPositionById: async (orgId: string, positionId: string) => {
+    const rows = await db.query<{
+      id: string;
+      materialId: string;
+      materialPackagingId: string | null;
+      binId: string;
+      containerId: string | null;
+      lotId: string | null;
+      qualityState: QualityState;
+      quantity: string;
+    }>(
+      `SELECT id, material_id AS "materialId", material_packaging_id AS "materialPackagingId",
+              bin_id AS "binId", container_id AS "containerId", lot_id AS "lotId",
+              quality_state AS "qualityState", quantity::text
+         FROM stock_positions
+        WHERE org_id = $1 AND id = $2
+          FOR UPDATE`,
+      [orgId, positionId],
+    );
+    const row = rows[0];
+    return row ? { ...row, quantity: Number(row.quantity) } : undefined;
   },
 
   /**
@@ -655,6 +693,7 @@ export const createStockRepository = (db: DbClient) => ({
         transactionId: stockMovements.transactionId,
         transactionNo: stockTransactions.transactionNo,
         kind: stockTransactions.kind,
+        note: stockTransactions.note,
         binCode: bins.binCode,
         binPurpose: bins.purpose,
         lotCode: lots.lotCode,

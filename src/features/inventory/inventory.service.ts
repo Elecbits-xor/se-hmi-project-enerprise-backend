@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
+import type { DbClient } from '../../db/client.js';
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import { withMaterialFamily } from '../org-codes/material-code.js';
@@ -9,7 +10,12 @@ import {
   toInventoryItemSummary,
   toInventoryPackaging,
 } from './inventory.dto.js';
-import { inventoryConflictOf } from './inventory.repository.js';
+import { createStockRepository } from '../stock/stock.repository.js';
+import { createStockService } from '../stock/stock.service.js';
+import {
+  createInventoryRepository,
+  inventoryConflictOf,
+} from './inventory.repository.js';
 import type {
   InventoryConflict,
   InventoryItemEdit,
@@ -43,9 +49,11 @@ import type {
  */
 export const createInventoryService = (deps: {
   repo: InventoryRepository;
+  /** The client the repository was built on, so a part and its opening stock share a transaction. */
+  db: DbClient;
   log?: Logger;
 }) => {
-  const { repo, log } = deps;
+  const { repo, db, log } = deps;
 
   /** A part the caller's org owns, with its packaging forms. */
   const getItem = async (orgId: string, id: string): Promise<InventoryItem> => {
@@ -96,37 +104,54 @@ export const createInventoryService = (deps: {
     }
 
     const { item } = await withConflict(() =>
-      repo.create(
-        {
-          orgId: ctx.orgId,
-          componentId,
-          manufacturer: input.manufacturer,
-          description: input.description,
-          name: input.name,
-          revision: input.revision,
-          itemType: input.itemType,
-          // Already validated against the shape for this itemType by the request schema, so it is
-          // stored as given. `{}` rather than null: the column is NOT NULL with an object CHECK.
-          specs,
-          // Stated by the caller now that no item-type row carries defaults. The optional ones
-          // fall through to the column defaults rather than being guessed here.
-          baseUomId: input.baseUomId,
-          trackingMethod: input.trackingMethod,
-          shelfLifeApplicable: input.shelfLifeApplicable,
-          shelfLifeDays: input.shelfLifeDays,
-          inspectionRequired: input.inspectionRequired,
-          isEsdSensitive: input.isEsdSensitive,
-          isStockable: input.isStockable,
-          minRemainingShelfLifeDays: input.minRemainingShelfLifeDays,
-          mslLevelId: input.mslLevelId,
-          rohsStatus: input.rohsStatus,
-          hsnCode: input.hsnCode,
-          minStorageTemperatureC: toNumeric(input.minStorageTemperatureC),
-          maxStorageTemperatureC: toNumeric(input.maxStorageTemperatureC),
-          createdByMembershipId: ctx.membershipId,
-        },
-        input.packagings.map((form) => toPackagingValues(form, input.itemType)),
-      ),
+      // One transaction for the part and its opening stock: a bin refused for the stock rolls the
+      // part back too, rather than leaving a part that reads "out of stock" for no visible reason.
+      db.transaction(async (tx) => {
+        const created = await createInventoryRepository(tx).create(
+          {
+            orgId: ctx.orgId,
+            componentId,
+            manufacturer: input.manufacturer,
+            description: input.description,
+            name: input.name,
+            revision: input.revision,
+            itemType: input.itemType,
+            // Already validated against the shape for this itemType by the request schema, so it is
+            // stored as given. `{}` rather than null: the column is NOT NULL with an object CHECK.
+            specs,
+            // Stated by the caller now that no item-type row carries defaults. The optional ones
+            // fall through to the column defaults rather than being guessed here.
+            baseUomId: input.baseUomId,
+            trackingMethod: input.trackingMethod,
+            shelfLifeApplicable: input.shelfLifeApplicable,
+            shelfLifeDays: input.shelfLifeDays,
+            inspectionRequired: input.inspectionRequired,
+            isEsdSensitive: input.isEsdSensitive,
+            isStockable: input.isStockable,
+            minRemainingShelfLifeDays: input.minRemainingShelfLifeDays,
+            mslLevelId: input.mslLevelId,
+            rohsStatus: input.rohsStatus,
+            hsnCode: input.hsnCode,
+            minStorageTemperatureC: toNumeric(input.minStorageTemperatureC),
+            maxStorageTemperatureC: toNumeric(input.maxStorageTemperatureC),
+            createdByMembershipId: ctx.membershipId,
+          },
+          input.packagings.map((form) => toPackagingValues(form, input.itemType)),
+        );
+        if (input.openingStock) {
+          await createStockService({
+            repo: createStockRepository(tx),
+            db: tx,
+            log,
+          }).postOpeningStock({
+            orgId: ctx.orgId,
+            materialId: created.item.id,
+            openingStock: input.openingStock,
+            membershipId: ctx.membershipId,
+          });
+        }
+        return created;
+      }),
     );
 
     // Re-read rather than shaping the INSERT's own rows: the response reports the creator

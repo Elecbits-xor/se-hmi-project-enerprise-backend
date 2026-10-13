@@ -13,7 +13,11 @@ import { createInventoryService } from './inventory.service.js';
 
 /** Composition root: build the inventory service with request-scoped repositories. */
 const service = (req: Request) =>
-  createInventoryService({ repo: createInventoryRepository(req.db), log: req.log });
+  createInventoryService({
+    repo: createInventoryRepository(req.db),
+    db: req.db,
+    log: req.log,
+  });
 
 /** The caller's resolved org + membership, or a 403. Every handler needs both, so the
  *  check lives in one place rather than at the top of each. */
@@ -54,6 +58,7 @@ export const inventoryController = {
         // downstream (no datasheet, no HSN), so it is worth being able to count them.
         catalogLinked: item.componentId !== null,
         packagings: item.packagings.length,
+        openingStockLines: data.openingStock?.lines.length ?? 0,
       },
       'inventory item created',
     );

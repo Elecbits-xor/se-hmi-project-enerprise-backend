@@ -3,6 +3,7 @@ import type {
   pendingPutawayListSchema,
   pendingPutawaySchema,
   putawayResultSchema,
+  stockAdjustmentResultSchema,
   stockMovementSchema,
   stockPositionListSchema,
   stockPositionSchema,
@@ -76,3 +77,4 @@ export type StockMovement = z.infer<typeof stockMovementSchema>;
 export type PendingPutaway = z.infer<typeof pendingPutawaySchema>;
 export type PendingPutawayList = z.infer<typeof pendingPutawayListSchema>;
 export type PutawayResult = z.infer<typeof putawayResultSchema>;
+export type StockAdjustmentResult = z.infer<typeof stockAdjustmentResultSchema>;

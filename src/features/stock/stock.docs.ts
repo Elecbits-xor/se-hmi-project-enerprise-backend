@@ -3,10 +3,12 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { LOT_KINDS, QUALITY_STATES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
+  adjustStockSchema,
   pendingPutawayListSchema,
   putawayResultSchema,
   putawaySchema,
   stockMovementListSchema,
+  stockAdjustmentResultSchema,
   stockPositionListSchema,
 } from './stock.schema.js';
 
@@ -83,6 +85,37 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         ),
         422: errorResponse(
           'A lot is required for this item, or the quantity is not a whole base unit',
+        ),
+        ...commonErrors,
+      },
+    });
+
+    registry.registerPath({
+      method: 'post',
+      path: `${base}/adjust`,
+      tags,
+      summary: 'Correct one position to a physical count',
+      description:
+        'Send the COUNTED quantity of one position, not a difference: the service posts the ' +
+        'gap as an `adjustment_gain` or `adjustment_loss`. Only the quantity changes; the bin, ' +
+        "lot and quality state stay the position's own, so rejected material cannot become " +
+        'available this way.\n\n' +
+        '`systemQuantity` is the figure the operator saw when they counted. If the position has ' +
+        'moved since, the call is refused with `STOCK_POSITION_CHANGED` rather than applying a ' +
+        'count made against an old number. A reason and a note are required, and both are kept ' +
+        'on the posting. Needs `stock:adjust`, which standard access does not include.',
+      security: [{ bearerAuth: [] }],
+      request: { params: orgParam, body: jsonBody(adjustStockSchema) },
+      responses: {
+        200: jsonResponse(
+          'Adjusted, with the position as it now stands',
+          stockAdjustmentResultSchema,
+        ),
+        400: errorResponse('Validation error, or the count equals the system quantity'),
+        404: errorResponse('Position not found (STOCK_POSITION_NOT_FOUND)'),
+        409: errorResponse(
+          'The position changed since it was counted (STOCK_POSITION_CHANGED), the lot is ' +
+            'blocked, or the bin is out of service',
         ),
         ...commonErrors,
       },

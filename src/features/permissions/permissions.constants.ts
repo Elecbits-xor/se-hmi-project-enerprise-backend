@@ -373,6 +373,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/vendor-totals',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
     ],
+    'stock:adjust': ['POST /api/v1/customer/orgs/:orgId/stock/adjust'],
     'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
     'stock:view': [
       'GET /api/v1/customer/orgs/:orgId/stock/movements',
@@ -632,6 +633,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes',
       'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
     ],
+    'stock:adjust': ['POST /api/v1/vendor/orgs/:orgId/stock/adjust'],
     'stock:putaway': ['POST /api/v1/vendor/orgs/:orgId/stock/putaway'],
     'stock:view': [
       'GET /api/v1/vendor/orgs/:orgId/stock/movements',

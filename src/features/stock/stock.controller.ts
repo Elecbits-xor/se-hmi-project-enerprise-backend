@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { createStockRepository } from './stock.repository.js';
 import { createStockService } from './stock.service.js';
 import type {
+  AdjustStockInput,
   ListMovementsQuery,
   ListPendingPutawayQuery,
   ListPositionsQuery,
@@ -72,5 +73,12 @@ export const stockController = {
     );
 
     res.json(result);
+  },
+
+  adjust: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const data: AdjustStockInput = req.body;
+
+    res.json(await service(req).adjust(orgId, data, membershipId));
   },
 };

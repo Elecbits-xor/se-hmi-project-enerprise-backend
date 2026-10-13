@@ -4,7 +4,13 @@ import {
   isInsufficientStockError,
   type StockRepository,
 } from './stock.repository.js';
-import type { ListPendingPutawayQuery, ListPositionsQuery } from './stock.schema.js';
+import type {
+  AdjustStockInput,
+  ListPendingPutawayQuery,
+  ListPositionsQuery,
+  OpeningStockInput,
+  StockAdjustmentReason,
+} from './stock.schema.js';
 import type { PostStockInput, PostStockResult, StockLeg } from './stock.types.js';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
@@ -12,6 +18,7 @@ import { toPendingPutaway, toStockMovement, toStockPosition } from './stock.dto.
 import type {
   PendingPutawayList,
   PutawayResult,
+  StockAdjustmentResult,
   StockPositionList,
 } from './stock.types.js';
 import { STOCK_TRANSACTION_CODE_HEAD } from '../../shared/constants/constants.js';
@@ -93,6 +100,22 @@ const REASON_COLUMN_KINDS = new Set<StockTransactionKind>([
  * posting's legs by the same key means they queue instead. The key is the position grain, and
  * NULL sorts first consistently because it is stringified rather than compared as SQL NULL.
  */
+/** How each adjustment reason reads at the head of the posting's note. */
+const ADJUSTMENT_REASON_LABEL: Record<StockAdjustmentReason, string> = {
+  count_mismatch: 'Count mismatch',
+  damaged: 'Damaged in store',
+  lost: 'Lost or missing',
+  found: 'Found stock',
+  data_entry_error: 'Data-entry error',
+};
+
+/**
+ * Bins opening stock may be placed in. It is released material, so it belongs on a shelf: a
+ * receiving bin is the put-away worklist, and a hold or scrap bin would put good stock among the
+ * goods waiting on a quality decision.
+ */
+const OPENING_STOCK_REFUSED_PURPOSES = new Set(['receiving', 'quality_hold', 'scrap']);
+
 const legLockKey = (leg: StockLeg) =>
   `${leg.materialId}|${leg.binId}|${leg.lotId ?? ''}|${leg.qualityState}`;
 
@@ -444,11 +467,17 @@ export const createStockService = (deps: {
   const resolveLot = async (input: {
     orgId: string;
     materialId: string;
+    /**
+     * Our own name for the batch, for stock no supplier label describes (an opening balance).
+     * Wins over both supplier-authored codes, which are then left empty rather than guessed.
+     */
+    lotCode?: string | null;
     supplierLotCode?: string | null;
     manufacturerLotCode?: string | null;
     dateCode?: string | null;
     manufacturedAt?: Date | null;
     expiresAt?: Date | null;
+    receivedAt?: Date | null;
     supplierOrgId?: string | null;
     supplierName?: string | null;
     countryOfOrigin?: string | null;
@@ -459,6 +488,7 @@ export const createStockService = (deps: {
     // Prefer the manufacturer's code: it is what a recall names, and it is the same string
     // across every distributor who resold that batch.
     const natural =
+      input.lotCode?.trim() ||
       input.manufacturerLotCode?.trim() ||
       input.supplierLotCode?.trim() ||
       // No label at all — fall back to a per-receipt code so the material is still traceable to
@@ -515,6 +545,7 @@ export const createStockService = (deps: {
       dateCode: input.dateCode ?? null,
       manufacturingDate: input.manufacturedAt ?? null,
       expiryDate: input.expiresAt ?? null,
+      receivedDate: input.receivedAt ?? null,
       // Both columns are never set at once — the CHECK enforces it — because a supplier is
       // either on the platform or is a name on a challan, not both.
       supplierOrgId: input.supplierOrgId ?? null,
@@ -728,6 +759,174 @@ export const createStockService = (deps: {
     };
   };
 
+  /**
+   * Correct one position to a physical count.
+   *
+   * Only the QUANTITY changes. The quality state, bin and lot are the position's own, so an
+   * adjustment can never turn rejected material into available stock or move it to another
+   * shelf — those have their own postings (the NCR decision, put-away) with their own evidence.
+   *
+   * The position is locked before its balance is compared, and the difference is posted inside
+   * the same transaction, so a movement landing between the read and the write cannot be undone
+   * by a delta computed against the old figure.
+   */
+  const adjust = async (
+    orgId: string,
+    input: AdjustStockInput,
+    membershipId: string,
+  ): Promise<StockAdjustmentResult> => {
+    const { result, position } = await db.transaction(async (tx) => {
+      const txRepo = createStockRepository(tx);
+      const inTx = createStockService({ repo: txRepo, db: tx, log });
+
+      const position = await txRepo.lockPositionById(orgId, input.positionId);
+      if (!position) {
+        throw createError(404, 'Stock position not found', {
+          code: 'STOCK_POSITION_NOT_FOUND',
+        });
+      }
+      if (position.quantity !== input.systemQuantity) {
+        throw createError(
+          409,
+          `This stock has changed to ${position.quantity} since it was opened. Refresh and count again.`,
+          { code: 'STOCK_POSITION_CHANGED' },
+        );
+      }
+
+      const delta = input.countedQuantity - position.quantity;
+      const result = await inTx.postTransaction({
+        orgId,
+        reason: delta > 0 ? 'adjustment_gain' : 'adjustment_loss',
+        // No document stands behind a count, so the source is declared rather than left null.
+        sourceKind: 'manual',
+        sourceId: null,
+        note: `${ADJUSTMENT_REASON_LABEL[input.reason]}: ${input.note}`,
+        membershipId,
+        legs: [
+          {
+            materialId: position.materialId,
+            materialPackagingId: position.materialPackagingId,
+            containerId: position.containerId,
+            binId: position.binId,
+            lotId: position.lotId,
+            qualityState: position.qualityState,
+            quantity: delta,
+          },
+        ],
+      });
+      return { result, position };
+    });
+
+    log?.info(
+      {
+        orgId,
+        positionId: input.positionId,
+        reason: input.reason,
+        from: input.systemQuantity,
+        to: input.countedQuantity,
+        transactionId: result.transactionId,
+      },
+      'stock adjusted',
+    );
+
+    // Read back with empties included: a count of zero leaves the row at zero, and the screen
+    // still needs it to show what happened.
+    const rows = await repo.listPositions(orgId, {
+      materialId: position.materialId,
+      binId: position.binId,
+      lotId: position.lotId ?? undefined,
+      qualityState: position.qualityState,
+      includeEmpty: true,
+    });
+    const adjusted = rows.find((row) => row.id === position.id);
+    if (!adjusted) {
+      throw createError(500, 'The adjusted position could not be read back');
+    }
+
+    return {
+      transactionId: result.transactionId,
+      transactionNo: result.transactionNo,
+      posted: result.posted,
+      position: toStockPosition(adjusted),
+    };
+  };
+
+  /**
+   * Book the stock a part already holds when it is first listed, as available material on the
+   * shelves named.
+   *
+   * Runs on the caller's client so it can share a transaction with the part's own creation: a
+   * part saved without the stock its creator typed in would read as "out of stock" with nothing
+   * to say why.
+   *
+   * Keyed once per part, so a retried create cannot book the same opening balance twice; stock
+   * found later is an adjustment, not a second opening.
+   */
+  const postOpeningStock = async (input: {
+    orgId: string;
+    materialId: string;
+    openingStock: OpeningStockInput;
+    membershipId: string;
+  }): Promise<PostStockResult> => {
+    const { orgId, materialId, openingStock } = input;
+
+    const item = await repo.findItemPolicy(orgId, materialId);
+    if (!item) throw createError(404, 'Item not found', { code: 'ITEM_NOT_FOUND' });
+
+    // Named after the day it was keyed in, so every unlabelled opening pile of one part shares a
+    // batch rather than each line inventing its own.
+    const fallbackLotCode = `OPEN-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`;
+
+    const legs: StockLeg[] = [];
+    for (const line of openingStock.lines) {
+      const bin = await repo.findBinContext(orgId, line.binId);
+      if (!bin) throw createError(404, 'Bin not found', { code: 'BIN_NOT_FOUND' });
+      if (bin.purpose && OPENING_STOCK_REFUSED_PURPOSES.has(bin.purpose)) {
+        throw createError(
+          422,
+          `Bin ${bin.binCode} is a ${bin.purpose.replace('_', ' ')} bin. Opening stock goes on a storage bin.`,
+          { code: 'OPENING_STOCK_BIN_NOT_STORAGE' },
+        );
+      }
+
+      if (item.trackingMethod === 'none' && line.lotCode) {
+        throw createError(422, `${item.name} is not lot-tracked`, {
+          code: 'STOCK_LOT_NOT_ALLOWED',
+        });
+      }
+      const lotId =
+        item.trackingMethod === 'none'
+          ? null
+          : await resolveLot({
+              orgId,
+              materialId,
+              lotCode: line.lotCode ?? fallbackLotCode,
+              receivedAt: line.receivedAt ? new Date(line.receivedAt) : null,
+              membershipId: input.membershipId,
+            });
+
+      legs.push({
+        materialId,
+        binId: line.binId,
+        lotId,
+        // Stock already in use on the shelves, with no delivery to inspect.
+        qualityState: 'available',
+        quantity: line.quantity,
+      });
+    }
+
+    return postTransaction({
+      orgId,
+      reason: 'opening_balance',
+      sourceKind: 'manual',
+      sourceId: null,
+      idempotencyKey: `opening-balance:${materialId}`,
+      note: openingStock.note,
+      membershipId: input.membershipId,
+      legs,
+    });
+  };
+
   return {
     postTransaction,
     reverseForSources,
@@ -735,6 +934,8 @@ export const createStockService = (deps: {
     listMovements,
     listPositions,
     putaway,
+    adjust,
+    postOpeningStock,
     resolveLot,
     resolveSystemBin,
     listBinsForPurpose: repo.listBinsForPurpose,

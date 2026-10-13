@@ -8,6 +8,7 @@ import {
   ROHS_STATUSES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { openingStockSchema } from '../stock/stock.schema.js';
 
 /**
  * Request and response schemas for inventory.
@@ -294,6 +295,12 @@ export const createInventoryItemSchema = z
      * read first and the shape looked up from it.
      */
     specs: z.record(z.string(), z.unknown()).optional(),
+    /**
+     * Stock the org already holds of this part, booked as available on the shelves named, in the
+     * same transaction as the part. Needs `stock:adjust` on top of create: it puts material on
+     * the books with no PO, GRN or inspection behind it.
+     */
+    openingStock: openingStockSchema.optional(),
   })
   .strict()
   .superRefine((body, ctx) => {

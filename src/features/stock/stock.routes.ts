@@ -6,6 +6,7 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { stockController } from './stock.controller.js';
 import {
+  adjustStockSchema,
   listMovementsQuerySchema,
   listPendingPutawayQuerySchema,
   listPositionsQuerySchema,
@@ -17,6 +18,7 @@ import {
  *
  *   GET  /putaway/pending   what is waiting in a receiving bin
  *   POST /putaway           move it onto a shelf
+ *   POST /adjust            correct one position to a physical count
  *   GET  /positions         where everything is, filtered
  *   GET  /movements         the ledger for one part
  *
@@ -50,6 +52,13 @@ stockRoutes.post(
   checkPermission(PERMISSIONS.STOCK.PUTAWAY),
   validateBody(putawaySchema),
   stockController.putaway,
+);
+
+stockRoutes.post(
+  '/adjust',
+  checkPermission(PERMISSIONS.STOCK.ADJUST),
+  validateBody(adjustStockSchema),
+  stockController.adjust,
 );
 
 stockRoutes.get(
