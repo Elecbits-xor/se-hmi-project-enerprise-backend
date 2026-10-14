@@ -180,6 +180,13 @@ resolver) to bolt on a feature.
   can't double-apply. Commit the generated `*.sql` and the `meta/` journal together.
 - **Parameterize every query.** Use bound params (`$1`) or the query builder. Never
   string-concatenate user input into SQL.
+- **Drizzle (`db.orm`) is the default; raw SQL (`db.query`) is the exception.** Raw SQL
+  is not type-checked: the row type you pass is an unchecked assertion, so a column renamed
+  in `src/db/schema/` breaks it at runtime, not at compile time. Use `db.query` only when
+  Drizzle can't express the query cleanly (e.g. `FOR UPDATE`, CTEs, window functions,
+  complex upserts or aggregates), and add a one-line comment saying why. Simple
+  selects, inserts and updates — even ones with enum values or `IN` lists — go through
+  `db.orm`.
 - **Multi-tenant scoping is mandatory.** Every query that reads tenant data is scoped by
   the caller's `org_id` (and relationship for cross-org reads). Platform/god-mode access
   is the audited exception, not the default.
@@ -326,6 +333,7 @@ its purpose and contract.
 - [ ] Schema change: edited `src/db/schema/`, ran `npm run db:generate`, committed the
       generated `*.sql` **and** `meta/` journal.
 - [ ] DB access stays behind `DbClient`; no `pg`/`drizzle` imports leaked upward.
+- [ ] Raw `db.query` is used only where Drizzle can't express the query cleanly, with a comment saying why.
 - [ ] Logs are structured, secret-free, at the right level.
 - [ ] Consequential mutations write an `audit_log` row in the same transaction.
 - [ ] New/changed endpoints are registered in the feature's `<feature>.docs.ts`
