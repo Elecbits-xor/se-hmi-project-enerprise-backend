@@ -4,6 +4,8 @@ import { grnLines, grns } from '../../db/schema/grn.js';
 import { inwardLines, inwards } from '../../db/schema/inward.js';
 import { iqcNumberSequences, iqcTasks } from '../../db/schema/iqc.js';
 import { ncrs, type NcrRow, type NewNcrRow } from '../../db/schema/ncr.js';
+import { lots, stockMovements, stockTransactions } from '../../db/schema/stock.js';
+import { bins } from '../../db/schema/storage.js';
 import { vendorReturnNotes } from '../../db/schema/vendor-returns.js';
 import type { QualityState } from '../../shared/constants/constants.js';
 import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
@@ -336,25 +338,35 @@ export const createNcrRepository = (db: DbClient) => {
       orgId: string,
       ncrId: string,
     ): Promise<DispositionPostingRow[]> =>
-      db.query<DispositionPostingRow>(
-        `SELECT t.transaction_no      AS "transactionNo",
-                -- kind is the enum the posting was made under; the reason COLUMN is free text.
-                t.kind::text          AS "reason",
-                t.posted_at           AS "postedAt",
-                b.bin_code            AS "binCode",
-                l.lot_code            AS "lotCode",
-                m.quality_state::text AS "qualityState",
-                m.quantity::int       AS "quantity"
-           FROM stock_movements m
-           JOIN stock_transactions t ON t.id = m.transaction_id AND t.org_id = m.org_id
-           JOIN bins b ON b.id = m.bin_id
-           LEFT JOIN lots l ON l.id = m.lot_id
-          WHERE m.org_id = $1
-            AND t.source_type = 'ncr'::stock_source_kind
-            AND t.source_id = $2
-          ORDER BY m.created_at ASC, m.id ASC`,
-        [orgId, ncrId],
-      ),
+      db.orm
+        .select({
+          transactionNo: stockTransactions.transactionNo,
+          // kind is the enum the posting was made under; the reason COLUMN is free text.
+          reason: stockTransactions.kind,
+          postedAt: stockTransactions.postedAt,
+          binCode: bins.binCode,
+          lotCode: lots.lotCode,
+          qualityState: stockMovements.qualityState,
+          quantity: stockMovements.quantity,
+        })
+        .from(stockMovements)
+        .innerJoin(
+          stockTransactions,
+          and(
+            eq(stockTransactions.id, stockMovements.transactionId),
+            eq(stockTransactions.orgId, stockMovements.orgId),
+          ),
+        )
+        .innerJoin(bins, eq(bins.id, stockMovements.binId))
+        .leftJoin(lots, eq(lots.id, stockMovements.lotId))
+        .where(
+          and(
+            eq(stockMovements.orgId, orgId),
+            eq(stockTransactions.sourceType, 'ncr'),
+            eq(stockTransactions.sourceId, ncrId),
+          ),
+        )
+        .orderBy(asc(stockMovements.createdAt), asc(stockMovements.id)),
 
     updateNcr: async (
       orgId: string,

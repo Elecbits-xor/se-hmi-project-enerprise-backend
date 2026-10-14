@@ -1,4 +1,17 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
@@ -20,6 +33,13 @@ import { inwards, inwardLines } from '../../db/schema/inward.js';
 import { warehouses } from '../../db/schema/facilities.js';
 import { bins } from '../../db/schema/storage.js';
 import { materials } from '../../db/schema/inventory.js';
+import { ncrs } from '../../db/schema/ncr.js';
+import {
+  lots,
+  stockMovements,
+  stockPositions,
+  stockTransactions,
+} from '../../db/schema/stock.js';
 import { components } from '../../db/schema/components.js';
 import { componentCategoryFromCatalogue } from '../inventory/component-category.js';
 import { allocateInternalPartNumber } from '../inventory/inventory.repository.js';
@@ -1113,33 +1133,60 @@ export const createIqcRepository = (db: DbClient) => {
       orgId: string,
       taskId: string,
     ): Promise<{ openNcrNumber: string | null; settledQty: number }> => {
-      const rows = await db.query<{
-        open_ncr_number: string | null;
-        settled_qty: number;
-      }>(
-        `SELECT
-           (SELECT n.ncr_number FROM ncrs n
-             WHERE n.org_id = $1 AND n.iqc_task_id = $2
-               AND n.status IN ('open', 'disposition_approved')
-             ORDER BY n.created_at
-             LIMIT 1) AS open_ncr_number,
-           COALESCE((
-             SELECT -SUM(m.quantity)
-               FROM ncrs n
-               JOIN iqc_tasks it ON it.id = n.iqc_task_id AND it.org_id = n.org_id
-               JOIN stock_transactions t
-                 ON t.org_id = n.org_id AND t.source_type = 'ncr'::stock_source_kind
-                AND t.source_id = n.id
-               JOIN stock_movements m ON m.transaction_id = t.id AND m.org_id = t.org_id
-              WHERE n.org_id = $1 AND n.iqc_task_id = $2
-                AND m.quality_state = 'quarantine' AND m.quantity < 0
-                AND (it.inspected_at IS NULL OR t.posted_at >= it.inspected_at)
-           ), 0)::int AS settled_qty`,
-        [orgId, taskId],
-      );
+      const [openNcrs, settled] = await Promise.all([
+        db.orm
+          .select({ ncrNumber: ncrs.ncrNumber })
+          .from(ncrs)
+          .where(
+            and(
+              eq(ncrs.orgId, orgId),
+              eq(ncrs.iqcTaskId, taskId),
+              inArray(ncrs.status, ['open', 'disposition_approved']),
+            ),
+          )
+          .orderBy(asc(ncrs.createdAt))
+          .limit(1),
+        db.orm
+          .select({
+            // Withdrawals are negative legs, so the units taken out are the negated sum.
+            qty: sql<number>`coalesce(-sum(${stockMovements.quantity}), 0)::int`,
+          })
+          .from(ncrs)
+          .innerJoin(
+            iqcTasks,
+            and(eq(iqcTasks.id, ncrs.iqcTaskId), eq(iqcTasks.orgId, ncrs.orgId)),
+          )
+          .innerJoin(
+            stockTransactions,
+            and(
+              eq(stockTransactions.orgId, ncrs.orgId),
+              eq(stockTransactions.sourceType, 'ncr'),
+              eq(stockTransactions.sourceId, ncrs.id),
+            ),
+          )
+          .innerJoin(
+            stockMovements,
+            and(
+              eq(stockMovements.transactionId, stockTransactions.id),
+              eq(stockMovements.orgId, stockTransactions.orgId),
+            ),
+          )
+          .where(
+            and(
+              eq(ncrs.orgId, orgId),
+              eq(ncrs.iqcTaskId, taskId),
+              eq(stockMovements.qualityState, 'quarantine'),
+              lt(stockMovements.quantity, 0),
+              or(
+                isNull(iqcTasks.inspectedAt),
+                gte(stockTransactions.postedAt, iqcTasks.inspectedAt),
+              ),
+            ),
+          ),
+      ]);
       return {
-        openNcrNumber: rows[0]?.open_ncr_number ?? null,
-        settledQty: rows[0]?.settled_qty ?? 0,
+        openNcrNumber: openNcrs[0]?.ncrNumber ?? null,
+        settledQty: settled[0]?.qty ?? 0,
       };
     },
 
@@ -1159,54 +1206,59 @@ export const createIqcRepository = (db: DbClient) => {
       taskId: string,
       mpn: string | null,
     ): Promise<{ ipn: string | null; locations: IqcTaskLocation[] }> => {
-      const rows = await db.query<{
-        material_code: string;
-        bin_id: string;
-        bin_code: string;
-        bin_purpose: BinPurpose | null;
-        warehouse_id: string;
-        warehouse_name: string;
-        quality_state: QualityState;
-        quantity: string;
-        lot_code: string | null;
-      }>(
+      const rows = await db.orm
+        .selectDistinct({
+          materialCode: materials.materialCode,
+          binId: bins.id,
+          binCode: bins.binCode,
+          binPurpose: bins.purpose,
+          warehouseId: warehouses.id,
+          warehouseName: warehouses.name,
+          qualityState: stockPositions.qualityState,
+          quantity: stockPositions.quantity,
+          lotCode: lots.lotCode,
+        })
+        .from(stockTransactions)
+        .innerJoin(
+          stockMovements,
+          and(
+            eq(stockMovements.transactionId, stockTransactions.id),
+            eq(stockMovements.orgId, stockTransactions.orgId),
+            gt(stockMovements.quantity, 0),
+          ),
+        )
         /*
          * Matched on the LOT, not on the bin the task posted to. A put-away moves the quantity
          * off the receiving shelf within minutes of approval, so keying on that bin reported
          * "nowhere" for exactly the deliveries that had been shelved properly. The lot is what
-         * survives the move.
+         * survives the move. IS NOT DISTINCT FROM so an untracked item's NULL lot still matches.
          */
-        `SELECT DISTINCT m.material_code, b.id AS bin_id, b.bin_code,
-                b.purpose AS bin_purpose, w.id AS warehouse_id, w.name AS warehouse_name,
-                sp.quality_state,
-                sp.quantity::text, l.lot_code
-           FROM stock_transactions st
-           JOIN stock_movements mv
-             ON mv.transaction_id = st.id AND mv.org_id = st.org_id AND mv.quantity > 0
-           JOIN stock_positions sp
-             ON sp.org_id = mv.org_id AND sp.material_id = mv.material_id
-            AND sp.lot_id IS NOT DISTINCT FROM mv.lot_id
-           JOIN bins b ON b.id = sp.bin_id
-           JOIN warehouses w ON w.id = b.warehouse_id
-           JOIN materials m ON m.id = sp.material_id
-           LEFT JOIN lots l ON l.id = sp.lot_id
-          WHERE st.org_id = $1 AND st.source_type = 'iqc_task' AND st.source_id = $2
-            AND sp.quantity > 0
-          ORDER BY b.bin_code`,
-        [orgId, taskId],
-      );
+        .innerJoin(
+          stockPositions,
+          and(
+            eq(stockPositions.orgId, stockMovements.orgId),
+            eq(stockPositions.materialId, stockMovements.materialId),
+            sql`${stockPositions.lotId} IS NOT DISTINCT FROM ${stockMovements.lotId}`,
+          ),
+        )
+        .innerJoin(bins, eq(bins.id, stockPositions.binId))
+        .innerJoin(warehouses, eq(warehouses.id, bins.warehouseId))
+        .innerJoin(materials, eq(materials.id, stockPositions.materialId))
+        .leftJoin(lots, eq(lots.id, stockPositions.lotId))
+        .where(
+          and(
+            eq(stockTransactions.orgId, orgId),
+            eq(stockTransactions.sourceType, 'iqc_task'),
+            eq(stockTransactions.sourceId, taskId),
+            gt(stockPositions.quantity, 0),
+          ),
+        )
+        .orderBy(bins.binCode);
 
-      const locations = rows.map((row) => ({
-        binId: row.bin_id,
-        binCode: row.bin_code,
-        binPurpose: row.bin_purpose,
-        warehouseId: row.warehouse_id,
-        warehouseName: row.warehouse_name,
-        qualityState: row.quality_state,
-        quantity: Number(row.quantity),
-        lotCode: row.lot_code,
-      }));
-      if (rows[0]) return { ipn: rows[0].material_code, locations };
+      const locations = rows.map(
+        ({ materialCode: _materialCode, ...location }) => location,
+      );
+      if (rows[0]) return { ipn: rows[0].materialCode, locations };
 
       const mpnKey = mpn ? normalizeMpn(mpn) : null;
       if (!mpnKey) return { ipn: null, locations };

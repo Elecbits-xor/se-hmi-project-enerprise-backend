@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  countDistinct,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  ne,
+  sql,
+  sum,
+  type Column,
+  type SQL,
+} from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { CHECK_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
@@ -21,6 +35,7 @@ import type {
   BinPurpose,
   LotKind,
   QualityState,
+  StockSourceKind,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -86,6 +101,14 @@ export type BinContext = {
   zoneMaxTemperatureC: string | null;
   zoneMaxRelativeHumidityPercent: string | null;
 };
+
+/**
+ * Match one nullable grain column of a position. `= NULL` is never true in SQL, and an untracked
+ * item's position is exactly the row whose lot (and container, and packaging) IS NULL — the same
+ * reason the grain's unique constraint is NULLS NOT DISTINCT.
+ */
+const matchesNullable = (column: Column, value: string | null) =>
+  value === null ? isNull(column) : eq(column, value);
 
 export const createStockRepository = (db: DbClient) => ({
   /**
@@ -180,13 +203,18 @@ export const createStockRepository = (db: DbClient) => ({
     binId: string,
     materialId: string,
   ): Promise<number> => {
-    const rows = await db.query<{ n: string }>(
-      `SELECT count(DISTINCT material_id)::text AS n
-         FROM stock_positions
-        WHERE org_id = $1 AND bin_id = $2 AND material_id <> $3 AND quantity > 0`,
-      [orgId, binId, materialId],
-    );
-    return Number(rows[0]?.n ?? 0);
+    const rows = await db.orm
+      .select({ n: countDistinct(stockPositions.materialId) })
+      .from(stockPositions)
+      .where(
+        and(
+          eq(stockPositions.orgId, orgId),
+          eq(stockPositions.binId, binId),
+          ne(stockPositions.materialId, materialId),
+          gt(stockPositions.quantity, 0),
+        ),
+      );
+    return rows[0]?.n ?? 0;
   },
 
   findTransactionByIdempotencyKey: async (orgId: string, key: string) => {
@@ -223,8 +251,8 @@ export const createStockRepository = (db: DbClient) => ({
    * exist yet cannot be locked, which is why the insert path below uses ON CONFLICT — between
    * this read and that write another transaction may create it.
    *
-   * The `lot_id IS NULL` branch is written out rather than parameterized because `= NULL` is
-   * never true in SQL, and an untracked item's position is exactly the row that has one.
+   * The lot is matched through `matchesNullable` because `= NULL` is never true in SQL, and an
+   * untracked item's position is exactly the row that has one.
    */
   lockPosition: async (
     orgId: string,
@@ -233,17 +261,20 @@ export const createStockRepository = (db: DbClient) => ({
     lotId: string | null,
     qualityState: QualityState,
   ): Promise<{ id: string; quantity: number } | undefined> => {
-    const rows = await db.query<{ id: string; quantity: string }>(
-      `SELECT id, quantity::text
-         FROM stock_positions
-        WHERE org_id = $1 AND material_id = $2 AND bin_id = $3
-          AND lot_id IS NOT DISTINCT FROM $4::uuid
-          AND quality_state = $5::quality_state
-          FOR UPDATE`,
-      [orgId, materialId, binId, lotId, qualityState],
-    );
-    const row = rows[0];
-    return row ? { id: row.id, quantity: Number(row.quantity) } : undefined;
+    const rows = await db.orm
+      .select({ id: stockPositions.id, quantity: stockPositions.quantity })
+      .from(stockPositions)
+      .where(
+        and(
+          eq(stockPositions.orgId, orgId),
+          eq(stockPositions.materialId, materialId),
+          eq(stockPositions.binId, binId),
+          matchesNullable(stockPositions.lotId, lotId),
+          eq(stockPositions.qualityState, qualityState),
+        ),
+      )
+      .for('update');
+    return rows[0];
   },
 
   /**
@@ -255,26 +286,21 @@ export const createStockRepository = (db: DbClient) => ({
    * delta computed against the old figure.
    */
   lockPositionById: async (orgId: string, positionId: string) => {
-    const rows = await db.query<{
-      id: string;
-      materialId: string;
-      materialPackagingId: string | null;
-      binId: string;
-      containerId: string | null;
-      lotId: string | null;
-      qualityState: QualityState;
-      quantity: string;
-    }>(
-      `SELECT id, material_id AS "materialId", material_packaging_id AS "materialPackagingId",
-              bin_id AS "binId", container_id AS "containerId", lot_id AS "lotId",
-              quality_state AS "qualityState", quantity::text
-         FROM stock_positions
-        WHERE org_id = $1 AND id = $2
-          FOR UPDATE`,
-      [orgId, positionId],
-    );
-    const row = rows[0];
-    return row ? { ...row, quantity: Number(row.quantity) } : undefined;
+    const rows = await db.orm
+      .select({
+        id: stockPositions.id,
+        materialId: stockPositions.materialId,
+        materialPackagingId: stockPositions.materialPackagingId,
+        binId: stockPositions.binId,
+        containerId: stockPositions.containerId,
+        lotId: stockPositions.lotId,
+        qualityState: stockPositions.qualityState,
+        quantity: stockPositions.quantity,
+      })
+      .from(stockPositions)
+      .where(and(eq(stockPositions.orgId, orgId), eq(stockPositions.id, positionId)))
+      .for('update');
+    return rows[0];
   },
 
   /**
@@ -322,68 +348,69 @@ export const createStockRepository = (db: DbClient) => ({
     delta: number;
     at: Date;
   }): Promise<{ id: string; quantity: number }> => {
-    // Two parameter lists, because the UPDATE does not name warehouse_id and Postgres cannot
-    // infer the type of a parameter no statement references.
-    const key = [
-      values.orgId,
-      values.materialId,
-      values.materialPackagingId,
-      values.binId,
-      values.containerId,
-      values.lotId,
-      values.qualityState,
-      values.delta,
-      values.at,
-    ];
-    // `IS NOT DISTINCT FROM` rather than `=` on every nullable grain column: an untracked item's
-    // position has a NULL lot and no container, and `= NULL` is never true — the same reason the
-    // grain's unique constraint is NULLS NOT DISTINCT.
-    const applyDelta = `UPDATE stock_positions
-          SET quantity         = quantity + $8,
-              last_movement_at = GREATEST(last_movement_at, $9),
-              updated_at       = $9
-        WHERE org_id = $1 AND material_id = $2
-          AND material_packaging_id IS NOT DISTINCT FROM $3::uuid
-          AND bin_id = $4
-          AND container_id IS NOT DISTINCT FROM $5::uuid
-          AND lot_id IS NOT DISTINCT FROM $6::uuid
-          AND quality_state = $7::quality_state
-        RETURNING id, quantity::text`;
+    const applyDelta = () =>
+      db.orm
+        .update(stockPositions)
+        .set({
+          quantity: sql`${stockPositions.quantity} + ${values.delta}`,
+          lastMovementAt: sql`GREATEST(${stockPositions.lastMovementAt}, ${values.at})`,
+          updatedAt: values.at,
+        })
+        .where(
+          and(
+            eq(stockPositions.orgId, values.orgId),
+            eq(stockPositions.materialId, values.materialId),
+            matchesNullable(
+              stockPositions.materialPackagingId,
+              values.materialPackagingId,
+            ),
+            eq(stockPositions.binId, values.binId),
+            matchesNullable(stockPositions.containerId, values.containerId),
+            matchesNullable(stockPositions.lotId, values.lotId),
+            eq(stockPositions.qualityState, values.qualityState),
+          ),
+        )
+        .returning({ id: stockPositions.id, quantity: stockPositions.quantity });
 
-    const updated = await db.query<{ id: string; quantity: string }>(applyDelta, key);
-    if (updated[0]) return { id: updated[0].id, quantity: Number(updated[0].quantity) };
+    const updated = await applyDelta();
+    if (updated[0]) return updated[0];
 
-    const inserted = await db.query<{ id: string; quantity: string }>(
-      `INSERT INTO stock_positions
-         (org_id, material_id, material_packaging_id, bin_id, warehouse_id, container_id,
-          lot_id, quality_state, quantity, first_received_at, last_movement_at,
-          created_at, updated_at)
-       VALUES ($1, $2, $3::uuid, $4, $5, $6::uuid, $7::uuid, $8::quality_state, $9, $10, $10,
-               $10, $10)
-       ON CONFLICT (org_id, material_id, material_packaging_id, bin_id, container_id, lot_id,
-                    quality_state) DO NOTHING
-       RETURNING id, quantity::text`,
-      [
-        values.orgId,
-        values.materialId,
-        values.materialPackagingId,
-        values.binId,
-        values.warehouseId,
-        values.containerId,
-        values.lotId,
-        values.qualityState,
-        values.delta,
-        values.at,
-      ],
-    );
-    if (inserted[0])
-      return { id: inserted[0].id, quantity: Number(inserted[0].quantity) };
+    const inserted = await db.orm
+      .insert(stockPositions)
+      .values({
+        orgId: values.orgId,
+        materialId: values.materialId,
+        materialPackagingId: values.materialPackagingId,
+        binId: values.binId,
+        warehouseId: values.warehouseId,
+        containerId: values.containerId,
+        lotId: values.lotId,
+        qualityState: values.qualityState,
+        quantity: values.delta,
+        firstReceivedAt: values.at,
+        lastMovementAt: values.at,
+        createdAt: values.at,
+        updatedAt: values.at,
+      })
+      .onConflictDoNothing({
+        // Must name the columns `uq_stock_positions_grain` is declared on, which is the GRAIN.
+        target: [
+          stockPositions.orgId,
+          stockPositions.materialId,
+          stockPositions.materialPackagingId,
+          stockPositions.binId,
+          stockPositions.containerId,
+          stockPositions.lotId,
+          stockPositions.qualityState,
+        ],
+      })
+      .returning({ id: stockPositions.id, quantity: stockPositions.quantity });
+    if (inserted[0]) return inserted[0];
 
     // The race above: somebody else created the row between the update and the insert. Apply the
     // delta to what they made rather than failing a posting that is perfectly legal.
-    const retried = await db.query<{ id: string; quantity: string }>(applyDelta, key);
-    const row = retried[0]!;
-    return { id: row.id, quantity: Number(row.quantity) };
+    const retried = await applyDelta();
+    return retried[0]!;
   },
 
   insertMovements: async (values: (typeof stockMovements.$inferInsert)[]) => {
@@ -493,24 +520,39 @@ export const createStockRepository = (db: DbClient) => ({
    * choices". A site with one scrap cage wants the first; a site with a cage per line has to be
    * asked, and cannot be unless the options can be listed.
    */
-  listBinsForPurpose: async (orgId: string, warehouseId: string, purpose: string) =>
-    db.query<{ id: string; binCode: string; name: string; isSystemDefault: boolean }>(
-      `SELECT id, bin_code AS "binCode", name, is_system_default AS "isSystemDefault"
-         FROM bins
-        WHERE org_id = $1 AND warehouse_id = $2 AND purpose = $3::bin_purpose
-          AND status = 'active'
-        ORDER BY is_system_default DESC, bin_code`,
-      [orgId, warehouseId, purpose],
-    ),
+  listBinsForPurpose: async (orgId: string, warehouseId: string, purpose: BinPurpose) =>
+    db.orm
+      .select({
+        id: bins.id,
+        binCode: bins.binCode,
+        name: bins.name,
+        isSystemDefault: bins.isSystemDefault,
+      })
+      .from(bins)
+      .where(
+        and(
+          eq(bins.orgId, orgId),
+          eq(bins.warehouseId, warehouseId),
+          eq(bins.purpose, purpose),
+          eq(bins.status, 'active'),
+        ),
+      )
+      .orderBy(desc(bins.isSystemDefault), bins.binCode),
 
-  findSystemBin: async (orgId: string, warehouseId: string, purpose: string) => {
-    const rows = await db.query<{ id: string }>(
-      `SELECT id FROM bins
-        WHERE org_id = $1 AND warehouse_id = $2 AND purpose = $3::bin_purpose
-          AND is_system_default = true AND status = 'active'
-        LIMIT 1`,
-      [orgId, warehouseId, purpose],
-    );
+  findSystemBin: async (orgId: string, warehouseId: string, purpose: BinPurpose) => {
+    const rows = await db.orm
+      .select({ id: bins.id })
+      .from(bins)
+      .where(
+        and(
+          eq(bins.orgId, orgId),
+          eq(bins.warehouseId, warehouseId),
+          eq(bins.purpose, purpose),
+          eq(bins.isSystemDefault, true),
+          eq(bins.status, 'active'),
+        ),
+      )
+      .limit(1);
     return rows[0];
   },
 
@@ -523,39 +565,48 @@ export const createStockRepository = (db: DbClient) => ({
    */
   listMovementsForSources: async (
     orgId: string,
-    sourceKind: string,
+    sourceKind: StockSourceKind,
     sourceIds: string[],
   ) => {
     if (sourceIds.length === 0) return [];
-    return db.query<{
-      material_id: string;
-      bin_id: string;
-      lot_id: string | null;
-      quality_state: QualityState;
-      quantity: string;
-    }>(
-      `SELECT m.material_id, m.bin_id, m.lot_id, m.quality_state, m.quantity::text
-         FROM stock_movements m
-         JOIN stock_transactions t ON t.id = m.transaction_id AND t.org_id = m.org_id
-        WHERE m.org_id = $1
-          AND t.source_type = $2::stock_source_kind
-          AND t.source_id = ANY($3::uuid[])
-          -- The KIND, not reason: reason is free text and NULL on almost every row, and
-          -- NULL <> 'x' is not true, so filtering on it dropped every leg and a cancellation
-          -- reversed nothing.
-          AND t.kind <> 'grn_cancel_reversal'
-        ORDER BY m.created_at ASC`,
-      [orgId, sourceKind, sourceIds],
-    );
+    return db.orm
+      .select({
+        materialId: stockMovements.materialId,
+        binId: stockMovements.binId,
+        lotId: stockMovements.lotId,
+        qualityState: stockMovements.qualityState,
+        quantity: stockMovements.quantity,
+      })
+      .from(stockMovements)
+      .innerJoin(
+        stockTransactions,
+        and(
+          eq(stockTransactions.id, stockMovements.transactionId),
+          eq(stockTransactions.orgId, stockMovements.orgId),
+        ),
+      )
+      .where(
+        and(
+          eq(stockMovements.orgId, orgId),
+          eq(stockTransactions.sourceType, sourceKind),
+          inArray(stockTransactions.sourceId, sourceIds),
+          // The KIND, not reason: reason is free text and NULL on almost every row, and
+          // NULL <> 'x' is not true, so filtering on it dropped every leg and a cancellation
+          // reversed nothing.
+          ne(stockTransactions.kind, 'grn_cancel_reversal'),
+        ),
+      )
+      .orderBy(asc(stockMovements.createdAt));
   },
 
   /** On-hand for one item across every bin, lot and quality state. */
   sumOnHand: async (orgId: string, materialId: string): Promise<number> => {
-    const rows = await db.query<{ total: string }>(
-      `SELECT COALESCE(SUM(quantity), 0)::text AS total
-         FROM stock_positions WHERE org_id = $1 AND material_id = $2`,
-      [orgId, materialId],
-    );
+    const rows = await db.orm
+      .select({ total: sum(stockPositions.quantity) })
+      .from(stockPositions)
+      .where(
+        and(eq(stockPositions.orgId, orgId), eq(stockPositions.materialId, materialId)),
+      );
     return Number(rows[0]?.total ?? 0);
   },
 
@@ -568,14 +619,17 @@ export const createStockRepository = (db: DbClient) => ({
     itemIds: string[],
   ): Promise<Map<string, number>> => {
     if (itemIds.length === 0) return new Map();
-    const rows = await db.query<{ material_id: string; total: string }>(
-      `SELECT material_id, COALESCE(SUM(quantity), 0)::text AS total
-         FROM stock_positions
-        WHERE org_id = $1 AND material_id = ANY($2::uuid[])
-        GROUP BY material_id`,
-      [orgId, itemIds],
-    );
-    return new Map(rows.map((r) => [r.material_id, Number(r.total)]));
+    const rows = await db.orm
+      .select({
+        materialId: stockPositions.materialId,
+        total: sum(stockPositions.quantity),
+      })
+      .from(stockPositions)
+      .where(
+        and(eq(stockPositions.orgId, orgId), inArray(stockPositions.materialId, itemIds)),
+      )
+      .groupBy(stockPositions.materialId);
+    return new Map(rows.map((r) => [r.materialId, Number(r.total ?? 0)]));
   },
 
   /**
@@ -902,36 +956,48 @@ export const createStockRepository = (db: DbClient) => ({
     materialIds: string[],
   ): Promise<ShippableStockRow[]> => {
     if (materialIds.length === 0) return [];
-    const expired = `(lot.status::text = 'expired'
-                      OR (lot.expiry_date IS NOT NULL AND lot.expiry_date < current_date))`;
-    const blocked = `(lot.status::text = 'blocked')`;
-    return db.query<ShippableStockRow>(
-      `SELECT sp.material_id AS "materialId",
-              coalesce(sum(sp.quantity - sp.reserved_quantity) FILTER (
-                WHERE sp.quality_state = 'available' AND NOT ${expired} AND NOT ${blocked}
-              ), 0)::int AS "usable",
-              coalesce(sum(sp.reserved_quantity) FILTER (
-                WHERE sp.quality_state = 'available' AND NOT ${expired} AND NOT ${blocked}
-              ), 0)::int AS "reserved",
-              coalesce(sum(sp.quantity) FILTER (
-                WHERE sp.quality_state = 'quarantine'
-              ), 0)::int AS "quarantine",
-              coalesce(sum(sp.quantity) FILTER (
-                WHERE sp.quality_state IN ('on_hold', 'rejected')
-                   OR (sp.quality_state = 'available' AND ${blocked} AND NOT ${expired})
-              ), 0)::int AS "onHold",
-              coalesce(sum(sp.quantity) FILTER (
-                WHERE sp.quality_state = 'available' AND ${expired}
-              ), 0)::int AS "expired"
-         FROM stock_positions sp
-         LEFT JOIN lots lot ON lot.id = sp.lot_id
-        WHERE sp.org_id = $1
-          AND sp.material_id = ANY($2::uuid[])
-          AND sp.quantity > 0
-          AND coalesce(lot.kind::text, 'purchase') <> 'free_issue'
-        GROUP BY sp.material_id`,
-      [orgId, materialIds],
-    );
+    // The query builder has no FILTER clause, so each bucket is a `sql` aggregate. Columns are
+    // still referenced through the schema, so a rename fails to compile rather than at runtime.
+    const expired = sql`(${lots.status}::text = 'expired'
+      OR (${lots.expiryDate} IS NOT NULL AND ${lots.expiryDate} < current_date))`;
+    const blocked = sql`(${lots.status}::text = 'blocked')`;
+    const available = sql`${stockPositions.qualityState} = 'available'`;
+    const sumWhere = (amount: SQL | Column, condition: SQL) =>
+      sql<number>`coalesce(sum(${amount}) FILTER (WHERE ${condition}), 0)::int`;
+
+    return db.orm
+      .select({
+        materialId: stockPositions.materialId,
+        usable: sumWhere(
+          sql`${stockPositions.quantity} - ${stockPositions.reservedQuantity}`,
+          sql`${available} AND NOT ${expired} AND NOT ${blocked}`,
+        ),
+        reserved: sumWhere(
+          stockPositions.reservedQuantity,
+          sql`${available} AND NOT ${expired} AND NOT ${blocked}`,
+        ),
+        quarantine: sumWhere(
+          stockPositions.quantity,
+          sql`${stockPositions.qualityState} = 'quarantine'`,
+        ),
+        onHold: sumWhere(
+          stockPositions.quantity,
+          sql`${stockPositions.qualityState} IN ('on_hold', 'rejected')
+            OR (${available} AND ${blocked} AND NOT ${expired})`,
+        ),
+        expired: sumWhere(stockPositions.quantity, sql`${available} AND ${expired}`),
+      })
+      .from(stockPositions)
+      .leftJoin(lots, eq(lots.id, stockPositions.lotId))
+      .where(
+        and(
+          eq(stockPositions.orgId, orgId),
+          inArray(stockPositions.materialId, materialIds),
+          gt(stockPositions.quantity, 0),
+          sql`coalesce(${lots.kind}::text, 'purchase') <> 'free_issue'`,
+        ),
+      )
+      .groupBy(stockPositions.materialId);
   },
 });
 
