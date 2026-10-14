@@ -625,11 +625,11 @@ export const createStockService = (deps: {
       note: input.note ?? null,
       membershipId: input.membershipId ?? null,
       legs: legs.map((l) => ({
-        materialId: l.material_id,
-        binId: l.bin_id,
-        lotId: l.lot_id,
-        qualityState: l.quality_state,
-        quantity: -Number(l.quantity),
+        materialId: l.materialId,
+        binId: l.binId,
+        lotId: l.lotId,
+        qualityState: l.qualityState,
+        quantity: -l.quantity,
       })),
     });
   };
