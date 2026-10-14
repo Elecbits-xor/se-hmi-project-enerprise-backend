@@ -104,8 +104,8 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         'available this way.\n\n' +
         '`systemQuantity` is the figure the operator saw when they counted. If the position has ' +
         'moved since, the call is refused with `STOCK_POSITION_CHANGED` rather than applying a ' +
-        'count made against an old number. A reason and a note are required, and both are kept ' +
-        'on the posting. Needs `stock:adjust`, which standard access does not include.',
+        'count made against an old number. `reason` and `note` are optional; when sent they are ' +
+        'kept on the posting. Needs `stock:adjust`, which standard access does not include.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(adjustStockSchema) },
       responses: {
@@ -134,8 +134,8 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         'refused. A line without `lotCode` joins a lot named `ADD-<yyyymmdd>`, and naming an ' +
         'existing lot code adds to that lot.\n\n' +
         'A part with no stock history at all gets its `opening_balance` this way; after that the ' +
-        'posting is an `adjustment_gain`. All lines post in one transaction. A reason and a note ' +
-        'are required and kept on the posting. Needs `stock:adjust`.',
+        'posting is an `adjustment_gain`. All lines post in one transaction. `reason` and `note` ' +
+        'are optional; when sent they are kept on the posting. Needs `stock:adjust`.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(addStockSchema) },
       responses: {
