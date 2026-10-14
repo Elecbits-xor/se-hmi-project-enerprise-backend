@@ -1,8 +1,12 @@
 import { and, eq, inArray, isNotNull, min, ne, notInArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
+  assemblyQuoteOrgSelections,
+  assemblyQuotes,
   bomQuoteLines,
   bomQuoteOrgSelections,
+  fabQuoteOrgSelections,
+  fabQuotes,
   grnLines,
   grns,
   inwards,
@@ -17,7 +21,6 @@ import {
   rfqRecipients,
   shipmentEvents,
   shipments,
-  sourcingProjects,
   stockTransactions,
 } from '../../db/schema/index.js';
 import type {
@@ -26,6 +29,7 @@ import type {
   OrderPaymentStatus,
   PoPiStatus,
   RfqRecipientStatus,
+  TimelineProjectType,
 } from '../../shared/constants/constants.js';
 
 type Org = { id: string; name: string };
@@ -157,42 +161,82 @@ const DEAD_ORDER_STATUSES = ['cancelled', 'expired'] as const;
 // A draft shipment has been started but not offered for pickup; a cancelled one never will be.
 const DEAD_SHIPMENT_STATUSES = ['draft', 'cancelled'] as const;
 
+type ForwardRow = SourcingTimelineFacts['forwards'][number];
+type AcceptedRow = {
+  id: string;
+  name: string;
+  slug: string;
+  firstAcceptedAt: Date | null;
+};
+
 /**
- * Read side of the component-sourcing timeline. Every read is scoped by the CUSTOMER org that
- * owns the project, including the receiving tables: the inward, GRN and IQC rows for a purchase
- * live in the buyer's org, which is the org in the path.
+ * A board service's two reads. Fab and assembly have the same quote tables under two names —
+ * one sheet per project, one forwarded offer per org, one accept on the sheet — so one pair of
+ * queries serves both.
  */
-export const createSourcingTimelineRepository = (db: DbClient) => ({
-  loadFacts: async (
-    orgId: string,
-    projectId: string,
-  ): Promise<SourcingTimelineFacts | undefined> => {
-    const [project] = await db.orm
-      .select({ createdAt: projects.createdAt, sharedAt: projects.sharedAt })
-      .from(projects)
-      // The join is the type check: a fab or box build id gets a 404, not a timeline.
-      .innerJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
-      .where(and(eq(projects.id, projectId), eq(projects.orgId, orgId)))
-      .limit(1);
-    if (!project) return undefined;
-
-    const [recipients, forwards, accepted, agreements, liveOrders] = await Promise.all([
-      db.orm
-        .select({
-          vendorOrgId: rfqRecipients.vendorOrgId,
-          vendorName: organizations.name,
-          vendorSlug: organizations.slug,
-          status: rfqRecipients.status,
-          createdAt: rfqRecipients.createdAt,
-          updatedAt: rfqRecipients.updatedAt,
-        })
-        .from(rfqRecipients)
-        .innerJoin(organizations, eq(organizations.id, rfqRecipients.vendorOrgId))
-        .where(
-          and(eq(rfqRecipients.projectId, projectId), eq(rfqRecipients.orgId, orgId)),
+const boardQuoteReads = (
+  db: DbClient,
+  sheets: typeof fabQuotes | typeof assemblyQuotes,
+  selections: typeof fabQuoteOrgSelections | typeof assemblyQuoteOrgSelections,
+) => ({
+  // One selection row per org, created on its first forward and re-pointed after that, so its
+  // created_at is when that org's price first reached the customer. Un-forwarding clears the
+  // offer and keeps the row, so only live ones count.
+  forwards: (orgId: string, projectId: string): Promise<ForwardRow[]> =>
+    db.orm
+      .select({
+        vendorOrgId: selections.quotedByOrgId,
+        vendorSlug: organizations.slug,
+        firstForwardedAt: min(selections.createdAt),
+      })
+      .from(selections)
+      .innerJoin(organizations, eq(organizations.id, selections.quotedByOrgId))
+      .where(
+        and(
+          eq(selections.projectId, projectId),
+          eq(selections.orgId, orgId),
+          isNotNull(selections.selectedOfferId),
         ),
+      )
+      .groupBy(selections.quotedByOrgId, organizations.slug),
 
-      // A withdrawn forward keeps its row with the offer cleared, so only live ones count.
+  // The sheet holds the one accept, and setting it is the only thing that touches the sheet
+  // after it is created — so its updated_at is when the quote was accepted. An accept whose
+  // forward was since withdrawn charges nothing at checkout, so it is not an accept here.
+  accepted: (orgId: string, projectId: string): Promise<AcceptedRow[]> =>
+    db.orm
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+        firstAcceptedAt: sheets.updatedAt,
+      })
+      .from(sheets)
+      .innerJoin(selections, eq(selections.id, sheets.acceptedOrgSelectionId))
+      .innerJoin(organizations, eq(organizations.id, selections.quotedByOrgId))
+      .where(
+        and(
+          eq(sheets.projectId, projectId),
+          eq(sheets.orgId, orgId),
+          isNotNull(selections.selectedOfferId),
+        ),
+      ),
+});
+
+// Everything from the RFQ to the inspection is keyed on the shared `projects.id`, so every kind
+// reads the same tables for it — only how a quote is forwarded and accepted differs.
+const quoteReads = (
+  db: DbClient,
+): Record<
+  TimelineProjectType,
+  {
+    forwards: (orgId: string, projectId: string) => Promise<ForwardRow[]>;
+    accepted: (orgId: string, projectId: string) => Promise<AcceptedRow[]>;
+  }
+> => ({
+  component_sourcing: {
+    // A withdrawn forward keeps its row with the offer cleared, so only live ones count.
+    forwards: (orgId, projectId) =>
       db.orm
         .select({
           vendorOrgId: bomQuoteOrgSelections.quotedByOrgId,
@@ -213,8 +257,9 @@ export const createSourcingTimelineRepository = (db: DbClient) => ({
         )
         .groupBy(bomQuoteOrgSelections.quotedByOrgId, organizations.slug),
 
-      // Acceptance has no timestamp of its own; the quote line is touched when it is accepted,
-      // so its updated_at is the closest record of the moment.
+    // Acceptance has no timestamp of its own; the quote line is touched when it is accepted,
+    // so its updated_at is the closest record of the moment.
+    accepted: (orgId, projectId) =>
       db.orm
         .select({
           id: organizations.id,
@@ -238,6 +283,56 @@ export const createSourcingTimelineRepository = (db: DbClient) => ({
           ),
         )
         .groupBy(organizations.id, organizations.name, organizations.slug),
+  },
+  pcb_fabrication: boardQuoteReads(db, fabQuotes, fabQuoteOrgSelections),
+  pcb_assembly: boardQuoteReads(db, assemblyQuotes, assemblyQuoteOrgSelections),
+});
+
+/**
+ * Read side of the project timeline, for every kind in TimelineProjectType. Every read is scoped
+ * by the CUSTOMER org that owns the project, including the receiving tables: the inward, GRN and
+ * IQC rows for a purchase live in the buyer's org, which is the org in the path.
+ */
+export const createSourcingTimelineRepository = (db: DbClient) => ({
+  loadFacts: async (
+    orgId: string,
+    projectId: string,
+    kind: TimelineProjectType = 'component_sourcing',
+  ): Promise<SourcingTimelineFacts | undefined> => {
+    const [project] = await db.orm
+      .select({ createdAt: projects.createdAt, sharedAt: projects.sharedAt })
+      .from(projects)
+      // The type is the check: a box build id, or a fab id on the assembly route, gets a 404
+      // rather than a timeline read off tables that do not describe it.
+      .where(
+        and(
+          eq(projects.id, projectId),
+          eq(projects.orgId, orgId),
+          eq(projects.type, kind),
+        ),
+      )
+      .limit(1);
+    if (!project) return undefined;
+
+    const quotes = quoteReads(db)[kind];
+    const [recipients, forwards, accepted, agreements, liveOrders] = await Promise.all([
+      db.orm
+        .select({
+          vendorOrgId: rfqRecipients.vendorOrgId,
+          vendorName: organizations.name,
+          vendorSlug: organizations.slug,
+          status: rfqRecipients.status,
+          createdAt: rfqRecipients.createdAt,
+          updatedAt: rfqRecipients.updatedAt,
+        })
+        .from(rfqRecipients)
+        .innerJoin(organizations, eq(organizations.id, rfqRecipients.vendorOrgId))
+        .where(
+          and(eq(rfqRecipients.projectId, projectId), eq(rfqRecipients.orgId, orgId)),
+        ),
+
+      quotes.forwards(orgId, projectId),
+      quotes.accepted(orgId, projectId),
 
       db.orm
         .select({

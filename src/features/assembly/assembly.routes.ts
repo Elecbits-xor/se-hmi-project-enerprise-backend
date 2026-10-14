@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { sourcingController } from '../sourcing/sourcing.controller.js';
 import { assemblyController } from './assembly.controller.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
 import { setAcceptedQuoteSchema } from './assembly.quotes.schema.js';
@@ -15,6 +16,7 @@ import { createAssemblyProjectSchema } from './assembly.schema.js';
  *   GET  /projects/:id                         fetch one project with its files + stage timeline
  *   GET  /projects/:projectId/quotes           list each org's forwarded quote (compare list)
  *   PUT  /projects/:projectId/quotes/selection accept one forwarded quote / clear it (owner)
+ *   GET  /projects/:projectId/timeline         where the project stands, stage by stage
  *
  * Protected: the caller must present a valid Cognito access token and be a member
  * of the org in the path. The chain runs authenticate -> loadMembership ->
@@ -36,6 +38,15 @@ assemblyRoutes.get(
   '/projects/:id',
   checkPermission(PERMISSIONS.ASSEMBLY_PROJECT.VIEW),
   assemblyController.getProject,
+);
+
+// Where the project stands, stage by stage — the component-sourcing timeline, whose handler and
+// rules it shares (see sourcing.timeline.ts). Behind the project's VIEW permission: the timeline
+// is a summary of the project, not a quote.
+assemblyRoutes.get(
+  '/projects/:projectId/timeline',
+  checkPermission(PERMISSIONS.ASSEMBLY_PROJECT.VIEW),
+  sourcingController.getTimelineOfKind('pcb_assembly', 'customer'),
 );
 
 // The customer's compare list: every quoting org's forwarded quote for the project. Any member

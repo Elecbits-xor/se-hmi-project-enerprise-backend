@@ -41,7 +41,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/addresses/:id',
     ],
     'assembly-project:create': ['POST /api/v1/customer/orgs/:orgId/assembly/projects'],
-    'assembly-project:view': ['GET /api/v1/customer/orgs/:orgId/assembly/projects/:id'],
+    'assembly-project:view': [
+      'GET /api/v1/customer/orgs/:orgId/assembly/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/assembly/projects/:projectId/timeline',
+    ],
     'assembly-quote:accept': [
       'PUT /api/v1/customer/orgs/:orgId/assembly/projects/:projectId/quotes/selection',
     ],
@@ -126,7 +129,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/documents/:id',
     ],
     'fab-project:create': ['POST /api/v1/customer/orgs/:orgId/fab/projects'],
-    'fab-project:view': ['GET /api/v1/customer/orgs/:orgId/fab/projects/:id'],
+    'fab-project:view': [
+      'GET /api/v1/customer/orgs/:orgId/fab/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/fab/projects/:projectId/timeline',
+    ],
     'fab-quote:accept': [
       'PUT /api/v1/customer/orgs/:orgId/fab/projects/:projectId/quotes/selection',
     ],

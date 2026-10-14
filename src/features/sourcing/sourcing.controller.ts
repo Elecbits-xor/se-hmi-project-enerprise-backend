@@ -1,5 +1,9 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import {
+  isTimelineProjectType,
+  type TimelineProjectType,
+} from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createQuotationRepository } from './sourcing.quotation.repository.js';
@@ -131,9 +135,9 @@ export const sourcingController = {
   },
 
   /**
-   * Vendor portal: this vendor's own journey on a sourcing project shared with it. Gated by the
-   * same check as opening the project (a share, and a live relationship), and a 404 for any
-   * other kind of project rather than an empty timeline.
+   * Vendor portal: this vendor's own journey on a sourcing, fab or assembly project shared with
+   * it. Gated by the same check as opening the project (a share, and a live relationship), and a
+   * 404 for a box build rather than an empty timeline — its production stages are not this one.
    */
   getVendorTimeline: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
@@ -145,12 +149,40 @@ export const sourcingController = {
     const { customerOrgId, type } = await createRfqService({
       repo: createRfqRepository(req.db),
     }).resolveSharedProject(projectId, vendorOrgId);
-    if (type !== 'component_sourcing') throw createError(404, 'Project not found');
+    if (!isTimelineProjectType(type)) throw createError(404, 'Project not found');
 
     res.json(
-      await timelineService(req).getVendorTimeline(customerOrgId, projectId, vendorOrgId),
+      await timelineService(req).getVendorTimeline(
+        customerOrgId,
+        projectId,
+        vendorOrgId,
+        type,
+      ),
     );
   },
+
+  /**
+   * The customer and platform timeline for a fab or assembly project. A factory rather than two
+   * near-identical handlers: the kind is all that differs, and it is fixed by the router the
+   * handler is mounted on. The org comes from the path on the platform (loadTargetOrg proved
+   * it) and from the membership everywhere else.
+   */
+  getTimelineOfKind:
+    (kind: TimelineProjectType, portal: 'customer' | 'platform') =>
+    async (req: Request, res: Response): Promise<void> => {
+      if (!req.membership) {
+        throw createError(
+          403,
+          portal === 'customer' ? 'No organization membership' : 'No platform membership',
+        );
+      }
+
+      const { projectId } = req.params;
+      if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+      const orgId = portal === 'customer' ? req.membership.orgId : req.params.orgId;
+      res.json(await timelineService(req).getTimeline(orgId, projectId, kind));
+    },
 
   /** Accept (or clear) forwarded quotes across a project's lines — bulk, one transaction. */
   setSelections: async (req: Request, res: Response): Promise<void> => {
