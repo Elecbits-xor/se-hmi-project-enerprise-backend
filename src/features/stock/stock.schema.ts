@@ -93,8 +93,9 @@ export const adjustStockSchema = z
     positionId: z.string().uuid(),
     systemQuantity: z.number().int().min(0),
     countedQuantity: z.number().int().min(0),
-    reason: z.enum(STOCK_ADJUSTMENT_REASONS),
-    note: z.string().trim().min(1).max(500),
+    // Both optional, as on add-stock: the count is what matters, and a blank note is no note.
+    reason: z.enum(STOCK_ADJUSTMENT_REASONS).optional(),
+    note: z.string().trim().max(500).optional(),
   })
   .strict()
   .refine((body) => body.countedQuantity !== body.systemQuantity, {
@@ -127,15 +128,18 @@ export const openingStockSchema = z
 
 /**
  * Stock of an existing part put on a bin by hand: material found, or never booked. The lines are
- * the opening-stock shape; the reason and note are an adjustment's, because after the first
- * movement that is what this posts.
+ * the opening-stock shape.
+ *
+ * Reason and note are both optional: the person adding stock is often on the floor and may have
+ * nothing to say beyond the quantity. When either is sent it is kept on the posting. A blank note is
+ * the same as none.
  */
 export const addStockSchema = z
   .object({
     materialId: z.string().uuid(),
     lines: z.array(openingStockLineSchema).min(1).max(50),
-    reason: z.enum(STOCK_ADJUSTMENT_REASONS),
-    note: z.string().trim().min(1).max(500),
+    reason: z.enum(STOCK_ADJUSTMENT_REASONS).optional(),
+    note: z.string().trim().max(500).optional(),
   })
   .strict();
 

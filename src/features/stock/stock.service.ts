@@ -112,6 +112,25 @@ const ADJUSTMENT_REASON_LABEL: Record<StockAdjustmentReason, string> = {
 };
 
 /**
+ * The note kept on a manual posting: "Reason: note" when both are given, either alone otherwise.
+ *
+ * When the person at the shelf gives neither, `fallback` describes what happened instead. An
+ * adjustment moves a balance against no document, so it must still say why: the service and the
+ * `stock_transactions_reason_required_chk` CHECK both refuse one without a reason. A plain
+ * description of the change keeps that record honest without making the floor type one.
+ */
+const adjustmentNote = (
+  reason: StockAdjustmentReason | undefined,
+  note: string | undefined,
+  fallback: string,
+): string => {
+  const reasonLabel = reason ? ADJUSTMENT_REASON_LABEL[reason] : null;
+  const text = note || null;
+  if (reasonLabel && text) return `${reasonLabel}: ${text}`;
+  return reasonLabel ?? text ?? fallback;
+};
+
+/**
  * Bins opening stock may be placed in. It is released material, so it belongs on a shelf: a
  * receiving bin is the put-away worklist, and a hold or scrap bin would put good stock among the
  * goods waiting on a quality decision.
@@ -802,7 +821,11 @@ export const createStockService = (deps: {
         // No document stands behind a count, so the source is declared rather than left null.
         sourceKind: 'manual',
         sourceId: null,
-        note: `${ADJUSTMENT_REASON_LABEL[input.reason]}: ${input.note}`,
+        note: adjustmentNote(
+          input.reason,
+          input.note,
+          `Counted ${input.countedQuantity}, system showed ${position.quantity}`,
+        ),
         membershipId,
         legs: [
           {
@@ -931,7 +954,8 @@ export const createStockService = (deps: {
   const postOpeningStock = async (input: {
     orgId: string;
     materialId: string;
-    openingStock: OpeningStockInput;
+    // The note is optional here because add-stock may post a part's first stock without one.
+    openingStock: Omit<OpeningStockInput, 'note'> & { note: string | null };
     membershipId: string;
   }): Promise<PostStockResult> => {
     const legs = await manualLegs({
@@ -966,7 +990,7 @@ export const createStockService = (deps: {
     input: AddStockInput,
     membershipId: string,
   ): Promise<StockAddResult> => {
-    const note = `${ADJUSTMENT_REASON_LABEL[input.reason]}: ${input.note}`;
+    const note = adjustmentNote(input.reason, input.note, 'Added by hand');
 
     const result = await db.transaction(async (tx) => {
       const txRepo = createStockRepository(tx);
