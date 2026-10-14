@@ -355,7 +355,8 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     method: 'get',
     path: '/vendor/orgs/{orgId}/rfq/projects/{projectId}/timeline',
     tags: ['Component Sourcing'],
-    summary: "This vendor's own journey on a shared sourcing project — RFQ to inspection",
+    summary:
+      "This vendor's own journey on a shared sourcing, fab or assembly project — RFQ to inspection",
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -367,7 +368,7 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse(
         'Not a member of the org, or the project is no longer shared (RFQ_ACCESS_REVOKED)',
       ),
-      404: errorResponse('Not shared with this vendor, or not a sourcing project'),
+      404: errorResponse('Not shared with this vendor, or a box build'),
       default: errorResponse('Unexpected error'),
     },
   });

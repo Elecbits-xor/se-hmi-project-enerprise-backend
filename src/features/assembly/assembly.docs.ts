@@ -16,6 +16,7 @@ import {
   createAssemblyProjectSchema,
   ownAssemblyProjectSchema,
 } from './assembly.schema.js';
+import { sourcingTimelineSchema } from '../sourcing/sourcing.schema.js';
 
 // Shared by both create routes, which run the same service.
 const AUTO_SOURCING_NOTE =
@@ -94,6 +95,40 @@ export const registerAssemblyDocs = (registry: OpenAPIRegistry): void => {
       default: errorResponse('Unexpected error'),
     },
   });
+
+  // The project timeline, on both portals: the platform reads the customer's as-is. The vendor's
+  // own journey is the RFQ router's, documented with component sourcing.
+  for (const portal of ['customer', 'platform'] as const) {
+    registry.registerPath({
+      method: 'get',
+      path:
+        portal === 'customer'
+          ? '/customer/orgs/{orgId}/assembly/projects/{projectId}/timeline'
+          : '/platform/organizations/{orgId}/assembly/projects/{projectId}/timeline',
+      tags: ['PCB Assembly'],
+      summary:
+        portal === 'customer'
+          ? 'Where the project stands — quote, RFQ, PO/PI, payment, dispatch, inward, quality'
+          : "A customer's assembly project timeline — god-mode",
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+      },
+      responses: {
+        200: jsonResponse(
+          'The project rail and the journey of every vendor on it',
+          sourcingTimelineSchema,
+        ),
+        400: errorResponse('Invalid organization or project id'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse(
+          portal === 'customer' ? 'Not a member of the org' : 'Not a platform member',
+        ),
+        404: errorResponse('Assembly project not found'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+  }
 
   // Customer: the compare list — every quoting org's forwarded offer + the accepted selection.
   registry.registerPath({

@@ -6,6 +6,7 @@ import {
   requireOwner,
 } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { sourcingController } from '../sourcing/sourcing.controller.js';
 import { assemblyController } from './assembly.controller.js';
 import { assemblyQuotesController } from './assembly.quotes.controller.js';
 import {
@@ -21,6 +22,7 @@ import { createAssemblyProjectSchema } from './assembly.schema.js';
  *   POST /projects                          create a PCB-assembly project (god-mode)
  *   POST /projects/:projectId/quotes        add the caller's quote (offer) to a project
  *   PUT  /projects/:projectId/quotes/selection  set/clear the forwarded offer (admin/owner)
+ *   GET  /projects/:projectId/timeline      that project's timeline, as its owner sees it
  *
  * The admin counterpart of the customer routes: same body schemas and services, but access is
  * by platform membership (loadPlatformMembership), the org comes from the path (loadTargetOrg
@@ -51,4 +53,9 @@ platformAssemblyRoutes.put(
   requireOwner,
   validateBody(setForwardedOfferSchema),
   assemblyQuotesController.setForwardedOffer,
+);
+
+platformAssemblyRoutes.get(
+  '/projects/:projectId/timeline',
+  sourcingController.getTimelineOfKind('pcb_assembly', 'platform'),
 );

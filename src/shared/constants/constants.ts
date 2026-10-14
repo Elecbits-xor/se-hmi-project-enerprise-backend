@@ -359,7 +359,23 @@ export const BOX_BUILD_DASHBOARD_PHASES = [
 export type BoxBuildDashboardPhase = (typeof BOX_BUILD_DASHBOARD_PHASES)[number];
 
 /**
- * A component-sourcing project's timeline, in order. Nothing stores it: every stage is a fact
+ * The project kinds the timeline below describes. Fab and assembly move through the same
+ * stages as component sourcing — RFQ, quote, PO/PI, order, payment, delivery, inspection — on the
+ * same tables, with a single accepted seller. A box build is not here: its production stages are
+ * a journey of their own.
+ */
+export const TIMELINE_PROJECT_TYPES = [
+  'component_sourcing',
+  'pcb_fabrication',
+  'pcb_assembly',
+] as const satisfies readonly ProjectType[];
+export type TimelineProjectType = (typeof TIMELINE_PROJECT_TYPES)[number];
+
+export const isTimelineProjectType = (type: ProjectType): type is TimelineProjectType =>
+  (TIMELINE_PROJECT_TYPES as readonly string[]).includes(type);
+
+/**
+ * A project's timeline, in order. Nothing stores it: every stage is a fact
  * another table already owns (a recipient's status, an agreement's PI response, an order's
  * payment state, a receipt's GRN), so `sourcing.timeline.ts` derives it on read and it cannot
  * disagree with the records it summarises.
