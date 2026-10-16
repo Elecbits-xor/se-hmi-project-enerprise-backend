@@ -6,6 +6,7 @@ import {
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
   CONTAINER_STATUSES,
+  EMAIL_DELIVERY_STATUSES,
   ENRICHMENT_STATUSES,
   FAB_QUOTE_SOURCES,
   GRN_STATUSES,
@@ -360,4 +361,12 @@ export const orgTermsStatus = pgEnum('org_terms_status', ORG_TERMS_STATUSES);
 export const vendorReturnNoteType = pgEnum(
   'vendor_return_note_type',
   VENDOR_RETURN_NOTE_TYPES,
+);
+
+// --- Notifications ---
+// A queued email's outcome. Closed: the email Lambda branches on it (skips a row already
+// `sent`, so a redelivered job never mails twice).
+export const emailDeliveryStatus = pgEnum(
+  'email_delivery_status',
+  EMAIL_DELIVERY_STATUSES,
 );
