@@ -28,11 +28,6 @@ export const toPoPiAgreement = (
   sellerShipFromSnapshot: row.sellerShipFromSnapshot ?? null,
   buyerTermsSnapshot: row.buyerTermsSnapshot ?? null,
   sellerTermsSnapshot: row.sellerTermsSnapshot ?? null,
-  placeOfSupply: row.placeOfSupply,
-  buyerTaxId: row.buyerTaxId,
-  buyerTaxIdType: row.buyerTaxIdType,
-  sellerTaxId: row.sellerTaxId,
-  sellerTaxIdType: row.sellerTaxIdType,
   issuedByMembership: memberRef(row.issuedByMembershipId, row.issuedByName),
   poRespondedByMembership: memberRef(
     row.poRespondedByMembershipId,

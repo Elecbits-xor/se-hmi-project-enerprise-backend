@@ -12,6 +12,7 @@ import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
 import { platformCatalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
 import { platformMslRoutes } from '../../features/msl/index.js';
+import { platformDocumentKindRoutes } from '../../features/document-kind/index.js';
 import { platformPackagingRoutes } from '../../features/packaging/index.js';
 import { platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
@@ -104,5 +105,7 @@ platformRoutes.use('/packagings', platformPackagingRoutes);
 // The moisture sensitivity levels. A transcription of J-STD-020, so it is written rarely — but it
 // is written here, like the other two.
 platformRoutes.use('/msl-levels', platformMslRoutes);
+// What a file is labelled as — one list every organization files under, written only here.
+platformRoutes.use('/document-kinds', platformDocumentKindRoutes);
 // One queue for both: `kind` on each row says which list a decision writes to.
 platformRoutes.use('/catalogue-requests', platformCatalogueRequestRoutes);

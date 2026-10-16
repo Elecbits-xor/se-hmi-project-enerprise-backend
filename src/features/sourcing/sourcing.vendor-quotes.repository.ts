@@ -19,6 +19,7 @@ import {
   type OfferReason,
 } from '../../shared/constants/constants.js';
 import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
+import type { QuoteComponentRow } from './sourcing.quotation.repository.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createMslRepository } from '../msl/msl.repository.js';
@@ -144,6 +145,8 @@ export interface QuotableLineRow {
   catalogueMslCode: string | null;
   catalogueMslName: string | null;
   manufacturer: string | null;
+  // The catalogue part, as the customer's quotations read it. Null until the line resolves to one.
+  component: QuoteComponentRow | null;
   description: string | null;
   designatorHint: string | null;
   quantity: number;
@@ -347,6 +350,23 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         manufacturer: sql<
           string | null
         >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
+        // A nested object off the left join: null as a whole when the line has no catalogue part.
+        component: {
+          id: components.id,
+          mpn: components.mpn,
+          manufacturer: components.manufacturer,
+          primarySource: components.primarySource,
+          description: components.description,
+          detailedDescription: components.detailedDescription,
+          category: components.category,
+          datasheetUrl: components.datasheetUrl,
+          imageUrl: components.imageUrl,
+          productUrl: components.productUrl,
+          lifecycleStatus: components.lifecycleStatus,
+          rohsStatus: components.rohsStatus,
+          eccn: components.eccn,
+          htsusCode: components.htsusCode,
+        },
         description: sql<
           string | null
         >`coalesce(${components.description}, ${bomLineItems.descriptionHint})`,

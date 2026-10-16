@@ -4,7 +4,7 @@ import type {
   QuoteOfferRow,
 } from './sourcing.quotation.repository.js';
 import type { ProjectCustomer } from '../projects/project-parties.schema.js';
-import type { ProjectRow } from './sourcing.repository.js';
+import type { ProjectBomFile, ProjectRow } from './sourcing.repository.js';
 import type { Project, Quotations } from './sourcing.types.js';
 import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
@@ -74,7 +74,7 @@ export const requestedPackagingOf = (row: {
 
 export const toProject = (
   row: ProjectRow,
-  bomFileIds: string[],
+  bomFiles: ProjectBomFile[],
   customer: ProjectCustomer,
 ): Project => ({
   id: row.id,
@@ -87,7 +87,7 @@ export const toProject = (
   certification: row.certification as Project['certification'],
   production: row.production as Project['production'],
   alternate: row.alternate as Project['alternate'],
-  bomFileIds,
+  bomFiles,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -114,7 +114,8 @@ const toProgress = (lines: QuoteLineRow[]): Quotations['progress'] => {
   return progress;
 };
 
-const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
+// Shared with the vendor's quoting lines, so the part reads the same on both sides.
+export const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
   id: row.id,
   mpn: row.mpn,
   manufacturer: row.manufacturer,

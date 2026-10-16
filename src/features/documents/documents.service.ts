@@ -1,5 +1,6 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
+import type { DocumentKindSnapshot } from '../../db/schema/index.js';
 import { presignGetUrl } from '../../shared/s3.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { createDocumentAccess } from './documents.access.js';
@@ -107,7 +108,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     portalType: PortalType;
     membershipId: string;
     projectId?: string;
-    kind: string;
+    kindSnapshot: DocumentKindSnapshot | null;
     filename: string;
     filetype: string;
     location: string;
@@ -125,7 +126,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
       orgId: input.orgId,
       portalType: input.portalType,
       uploadedByMembershipId: input.membershipId,
-      kind: input.kind,
+      kindSnapshot: input.kindSnapshot,
       filename: input.filename,
       filetype: input.filetype,
       filelocation: input.location,
@@ -176,7 +177,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     portalType: PortalType,
     query: ListDocumentsQuery,
   ): Promise<DocumentList> => {
-    const { projectId, source, kind, search, limit, offset } = query;
+    const { projectId, source, kind, search, sort, limit, offset } = query;
 
     // Both share-driven questions in one branch: one project's room, or — with no project
     // named — every file shared IN, across all of them. Only the project case is gated;
@@ -200,6 +201,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
         source: source ?? 'owned',
         kind,
         search,
+        sort,
         limit,
         offset,
       });
@@ -225,6 +227,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
       portalType,
       kind,
       search,
+      sort,
       limit,
       offset,
     });

@@ -74,6 +74,7 @@ import {
   STOCK_TRANSACTION_KINDS,
   CATALOGUE_KINDS,
   CATALOGUE_REQUEST_STATUSES,
+  DOCUMENT_KIND_STATUSES,
   MSL_LEVEL_STATUSES,
   ORG_TERMS_KINDS,
   ORG_TERMS_STATUSES,
@@ -304,6 +305,11 @@ export const catalogueRequestStatus = pgEnum(
 // Retirement, not deletion: a component resolved to a level years ago, and that has to keep
 // reading. A level is withdrawn by disabling it, which only stops NEW references.
 export const mslLevelStatus = pgEnum('msl_level_status', MSL_LEVEL_STATUSES);
+
+// --- Document kinds (the platform-wide list a file is labelled from) ---
+// Retirement, not deletion, as with the lists above: every file labelled with a kind keeps its
+// label after the kind is withdrawn.
+export const documentKindStatus = pgEnum('document_kind_status', DOCUMENT_KIND_STATUSES);
 
 // --- Packaging (the platform-wide packaging list) ---
 // Retirement, not deletion — the same rule as a unit.

@@ -115,4 +115,32 @@ export const paymentController = {
 
     res.json(await paymentService(req).getReceipt(req.membership.orgId, id));
   },
+
+  /** The vendor's view of a project's payments: its own orders on it, and their receipts. */
+  getProjectPaymentSummaryForVendor: async (
+    req: Request,
+    res: Response,
+  ): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(
+      await paymentService(req).getProjectPaymentSummaryForVendor(
+        req.membership.orgId,
+        projectId,
+      ),
+    );
+  },
+
+  /** One receipt for an order this vendor sells. */
+  getReceiptForVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { id } = req.params;
+    if (!isUuid(id)) throw createError(400, 'Invalid receipt id');
+
+    res.json(await paymentService(req).getReceiptForVendor(req.membership.orgId, id));
+  },
 };

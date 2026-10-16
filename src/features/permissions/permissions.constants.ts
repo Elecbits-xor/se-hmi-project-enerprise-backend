@@ -594,12 +594,14 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/vendor/orgs/:orgId/customer-invites/:id/revoke',
     ],
     'partner-invite:view': ['GET /api/v1/vendor/orgs/:orgId/customer-invites'],
+    'payment:view': ['GET /api/v1/vendor/orgs/:orgId/payments/project/:projectId'],
     'pi:create': ['POST /api/v1/vendor/orgs/:orgId/po/projects/:projectId/pi'],
     'po:respond': ['POST /api/v1/vendor/orgs/:orgId/po/projects/:projectId/po-response'],
     'po:view': [
       'GET /api/v1/vendor/orgs/:orgId/po',
       'GET /api/v1/vendor/orgs/:orgId/po/projects/:projectId',
     ],
+    'receipt:view': ['GET /api/v1/vendor/orgs/:orgId/payments/receipts/:id'],
     'rfq:view': [
       'GET /api/v1/vendor/orgs/:orgId/rfq',
       'GET /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId',

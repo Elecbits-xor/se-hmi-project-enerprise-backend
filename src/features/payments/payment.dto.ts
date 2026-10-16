@@ -40,14 +40,16 @@ export const toProjectPaymentSummary = (
   orders: {
     order: OrderRow;
     vendorOrg: { id: string; name: string };
+    customerOrg: { id: string; name: string };
     installments: OrderInstallmentRow[];
     payments: PaymentRow[];
   }[],
   receipts: ReceiptDetailRow[],
 ): ProjectPaymentSummaryDto => ({
   projectId,
-  orders: orders.map(({ order, vendorOrg, installments, payments }) => ({
+  orders: orders.map(({ order, vendorOrg, customerOrg, installments, payments }) => ({
     vendorOrg,
+    customerOrg,
     order: {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -88,6 +90,8 @@ export const toReceipt = ({
   receipt,
   order,
   installment,
+  vendorOrg,
+  customerOrg,
 }: ReceiptDetailRow): ReceiptDto => ({
   id: receipt.id,
   receiptNumber: receipt.receiptNumber,
@@ -100,6 +104,8 @@ export const toReceipt = ({
   order: {
     id: order.id,
     orderNumber: order.orderNumber,
+    vendorOrg,
+    customerOrg,
     currency: order.currency,
     totalAmount: order.totalAmount,
     amountPaid: order.amountPaid,
@@ -120,6 +126,8 @@ export const toReceiptListItem = ({
   receipt,
   order,
   installment,
+  vendorOrg,
+  customerOrg,
 }: ReceiptDetailRow): ReceiptListItemDto => ({
   id: receipt.id,
   receiptNumber: receipt.receiptNumber,
@@ -129,6 +137,8 @@ export const toReceiptListItem = ({
   receivedAt: receipt.receivedAt.toISOString(),
   orderId: order.id,
   orderNumber: order.orderNumber,
+  vendorOrg,
+  customerOrg,
   installment: {
     id: installment.id,
     sequence: installment.sequence,

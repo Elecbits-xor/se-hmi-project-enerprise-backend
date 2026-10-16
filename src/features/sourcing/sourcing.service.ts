@@ -71,9 +71,13 @@ export const createSourcingService = (deps: {
       },
       bomFileIds,
     );
-    // The linked BOMs are exactly the (deduped) ids we just attached — createWithBoms
-    // rolls back unless every one was claimed, so no need to re-query them here.
-    const created = toProject(row, [...new Set(bomFileIds)], await customerOf(row.id));
+    // createWithBoms rolls back unless every id was claimed, so these are exactly the files just
+    // attached — read back for their names and sizes.
+    const created = toProject(
+      row,
+      await repo.findBomFiles(ctx.orgId, row.id),
+      await customerOf(row.id),
+    );
 
     /*
      * The platform vendor is a recipient of every project from the moment it is created, and a
@@ -119,8 +123,8 @@ export const createSourcingService = (deps: {
   const getProject = async (orgId: string, id: string): Promise<Project> => {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Project not found');
-    const bomFileIds = await repo.findBomFileIds(orgId, id);
-    return toProject(row, bomFileIds, await customerOf(row.id));
+    const bomFiles = await repo.findBomFiles(orgId, id);
+    return toProject(row, bomFiles, await customerOf(row.id));
   };
 
   /**

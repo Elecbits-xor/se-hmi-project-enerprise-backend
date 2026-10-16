@@ -518,7 +518,8 @@ export const createBoxBuildProductionRepository = (db: DbClient) => ({
           eq(documents.id, documentId),
           eq(documents.orgId, vendorOrgId),
           eq(documents.portalType, 'vendor'),
-          eq(documents.kind, 'boxbuild-production-media'),
+          // By the tree its key sits in, which the upload pipeline writes from the type.
+          sql`starts_with(${documents.filekey}, 'boxbuild-production-media/')`,
         ),
       )
       .limit(1);

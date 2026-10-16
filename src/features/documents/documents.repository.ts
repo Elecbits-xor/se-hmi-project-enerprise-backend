@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import {
@@ -52,7 +52,7 @@ const documentSelection = {
   filelocation: documents.filelocation,
   filekey: documents.filekey,
   filesize: documents.filesize,
-  kind: documents.kind,
+  kindSnapshot: documents.kindSnapshot,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   ownerOrgName: organizations.name,
@@ -109,7 +109,7 @@ const sharedDocumentSelection = {
   filelocation: documents.filelocation,
   filekey: documents.filekey,
   filesize: documents.filesize,
-  kind: documents.kind,
+  kindSnapshot: documents.kindSnapshot,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   projectId: documentShares.projectId,
@@ -169,13 +169,16 @@ export const createDocumentsRepository = (db: DbClient) => ({
     portalType: PortalType;
     kind?: string;
     search?: string;
+    sort?: 'asc' | 'desc';
     limit: number;
     offset: number;
   }): Promise<{ rows: DocumentRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(documents.orgId, opts.orgId),
       eq(documents.portalType, opts.portalType),
-      opts.kind ? eq(documents.kind, opts.kind) : undefined,
+      // The code frozen in the snapshot — what the file was labelled, whatever the kind is now.
+      opts.kind ? sql`${documents.kindSnapshot}->>'code' = ${opts.kind}` : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
@@ -186,7 +189,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
-        .orderBy(desc(documents.createdAt), desc(documents.id))
+        .orderBy(dir(documents.createdAt), dir(documents.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
@@ -584,9 +587,11 @@ export const createDocumentsRepository = (db: DbClient) => ({
     source?: 'owned' | 'received';
     kind?: string;
     search?: string;
+    sort?: 'asc' | 'desc';
     limit: number;
     offset: number;
   }): Promise<{ rows: SharedDocumentRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(documentShares.sharedWithOrgId, opts.audienceOrgId),
       eq(documentShares.sharedWithPortal, opts.audiencePortal),
@@ -596,7 +601,8 @@ export const createDocumentsRepository = (db: DbClient) => ({
         : opts.source === 'received'
           ? ne(documentShares.sharedByOrgId, opts.audienceOrgId)
           : undefined,
-      opts.kind ? eq(documents.kind, opts.kind) : undefined,
+      // The code frozen in the snapshot — what the file was labelled, whatever the kind is now.
+      opts.kind ? sql`${documents.kindSnapshot}->>'code' = ${opts.kind}` : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
@@ -611,7 +617,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
-        .orderBy(desc(documentShares.createdAt), desc(documentShares.id))
+        .orderBy(dir(documentShares.createdAt), dir(documentShares.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm

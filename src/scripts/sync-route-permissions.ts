@@ -51,6 +51,9 @@ import { UNGATED_ROUTES, isUngatedRouter, scanRoutes, srcDir } from './lib/route
  */
 const KEY_OVERRIDES: Record<string, string> = {
   'iqc/iqc.routes.ts POST /tasks/generate-from-grn': 'iqc-task:create',
+  // The vendor's reads of the buyer's two payment keys — same names on both faces.
+  'payments/payment.vendor.routes.ts GET /project/:projectId': 'payment:view',
+  'payments/payment.vendor.routes.ts GET /receipts/:id': 'receipt:view',
 };
 
 // Verb segments that are really edits or reads, not a capability of their own.

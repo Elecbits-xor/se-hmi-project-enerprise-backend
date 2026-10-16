@@ -1,5 +1,9 @@
 import { PO_PI_STATUSES, PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import {
+  quotePackagingSnapshotSchema,
+  quoteUomSnapshotSchema,
+} from '../boxbuild/boxbuild.quotes.schema.js';
 
 /**
  * PO→PI approval schemas (see docs/po-pi-approval-flow.md). The PO/PI carry no independent price:
@@ -126,26 +130,55 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
 
 // --- Responses --------------------------------------------------------------
 
+/**
+ * One line of the accepted quote, the SAME shape for every project kind, so both portals draw one
+ * table. Every key is always present; a kind that has nothing to say for one sends null rather
+ * than leaving it out.
+ *
+ * Only QUOTED figures: a PO is raised on what the customer is charged, never the seller's cost.
+ * `amount` is the line's own total — `quantity × unitCost`, rounded per line in the order the
+ * subtotal is summed — so the rows add up to `subtotalAmount` (GST is the gap to `totalAmount`,
+ * never a row).
+ *
+ * `uom`, `packaging` and `taxCode` are the line's own, frozen when it was priced. `description` is
+ * the line's own words — on a component, what the customer wrote on the BOM, else the part's
+ * catalogue description; on box build, the category's note.
+ * `leadTimeDays` is the seller's stated lead time, which only a component offer records; every
+ * other kind quotes none, so it is null there. `make`, `msl`,
+ * `lifecycleStatus`, `rohsStatus` and `reachStatus` describe a PART, so only component sourcing
+ * fills them, and only where it knows them:
+ *   - `make`, the part's manufacturer — the catalogue's, else the one written on the BOM;
+ *   - `msl`, the moisture level's display name (`MSL 3`) — the seller's claim on the offer, else
+ *     the catalogue's classification, because offers priced before the field existed state none;
+ *   - the three statuses, the catalogue's, so null for a line that never resolved to a part.
+ * A box build row is a whole cost category, so it has no single UOM, packaging or tax code.
+ */
+export const poPiCostLineSchema = z
+  .object({
+    // Kept for the rows already rendered by kind: 'component' on a sourcing line, the UOM symbol
+    // on assembly and fabrication, the category on box build. `uom` is the unit itself.
+    unitType: z.string(),
+    label: z.string(),
+    quantity: z.number(),
+    unitCost: z.number(), // major units, quoted
+    amount: z.number(), // major units, quoted — quantity × unitCost
+    amortization: z.boolean(),
+    uom: quoteUomSnapshotSchema.nullable(),
+    packaging: quotePackagingSnapshotSchema.nullable(),
+    taxCode: z.string().nullable(),
+    description: z.string().nullable(),
+    leadTimeDays: z.number().int().nullable(),
+    make: z.string().nullable(),
+    msl: z.string().nullable(),
+    lifecycleStatus: z.string().nullable(),
+    rohsStatus: z.string().nullable(),
+    reachStatus: z.string().nullable(),
+  })
+  .openapi('PoPiCostLine');
+export type PoPiCostLine = z.infer<typeof poPiCostLineSchema>;
+
 /** The live view of the accepted offer the PO/PI represents — read from the project's quote sheet,
- *  never copied onto the agreement (§4.1 / §5).
- *
- *  `costBreakdown` differs by kind, so it is passed through untyped. Component sourcing, box build
- *  and assembly return rows — `{ unitType, label, quantity, unitCost, amortization }`, where
- *  `quantity × unitCost` is the line's amount and the rows sum to `subtotalAmount` (GST is the gap
- *  to `totalAmount`, never a row). Fabrication returns its keyed cost object as stored; the client
- *  handles both shapes.
- *
- *  A COMPONENT SOURCING row carries four more fields, because a basket of parts is the one kind
- *  whose breakdown a buyer checks for more than money: `packaging` and `msl` (the OFFER's — the
- *  same part ships on a reel from one source and cut tape from another, and the seller states the
- *  moisture level for the stock they are actually sending), and `lifecycleStatus`, `rohsStatus`
- *  and `reachStatus` (the PART's, from the catalogue, so null for a line that never resolved).
- *
- *  `msl` is the moisture level's display name, e.g. `MSL 3` — what decides whether the part has
- *  to be baked before the bag is opened, which a buyer wants to know before signing, not after.
- *  It reads the seller's claim and falls back to the catalogue's classification, because an offer
- *  written before the quote carried the field has none to state. This document is an AGREEMENT,
- *  so a claim the seller made outranks a fact we inferred. */
+ *  never copied onto the agreement (§4.1 / §5). */
 export const acceptedQuoteViewSchema = z
   .object({
     // The single offer behind this quote — NULL when the quote is not one offer. Fabrication
@@ -157,7 +190,7 @@ export const acceptedQuoteViewSchema = z
     currency: z.string(),
     subtotalAmount: z.number(), // major units, the offer's currency (before GST)
     totalAmount: z.number(), // major units, the offer's currency
-    costBreakdown: z.unknown(),
+    costBreakdown: z.array(poPiCostLineSchema),
   })
   .openapi('AcceptedQuoteView');
 export type AcceptedQuoteView = z.infer<typeof acceptedQuoteViewSchema>;
@@ -206,11 +239,10 @@ export const poPiAgreementSchema = z
     // carries its own id — render it as-is; the content was sanitised when it was stored.
     buyerTermsSnapshot: z.unknown().nullable(),
     sellerTermsSnapshot: z.unknown().nullable(),
-    placeOfSupply: z.string().nullable(),
-    buyerTaxId: z.string().nullable(),
-    buyerTaxIdType: z.string().nullable(),
-    sellerTaxId: z.string().nullable(),
-    sellerTaxIdType: z.string().nullable(),
+    // No separate tax id or place-of-supply fields: they are columns copied from these same
+    // snapshots at issue (the tax ids from each billing snapshot, the place of supply from the
+    // shipping one), kept for checkout to read off the row. Returned beside the snapshots they read
+    // as a second source that could disagree, so the snapshots are the one the API carries.
     // Who fired each transition (null until it happens / member removed).
     issuedByMembership: membershipRefSchema.nullable(),
     poRespondedByMembership: membershipRefSchema.nullable(),

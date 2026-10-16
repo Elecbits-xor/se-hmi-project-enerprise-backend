@@ -1,7 +1,12 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
-import type { OrgFace } from '../../shared/constants/constants.js';
+import { DEFAULT_DOCUMENT_KIND, type OrgFace } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import {
+  createDocumentKindRepository,
+  createDocumentKindService,
+  toDocumentKindSnapshot,
+} from '../document-kind/index.js';
 import { isUploadType, type UploadType } from './upload.config.js';
 import { runDeletes, runUploads } from './upload.pipeline.js';
 import {
@@ -10,9 +15,6 @@ import {
   type DeleteFilesInput,
 } from './upload.schema.js';
 import type { DeleteContext, UploadContext, UploadedFile } from './upload.types.js';
-
-// A `kind` is a short label shown to a human, not free-form storage.
-export const MAX_KIND_LENGTH = 200;
 
 /**
  * The face a god-mode UPLOAD is filed under, read from the request.
@@ -45,29 +47,34 @@ const targetFace = (req: Request): OrgFace => {
  * multipart stream is parsed — which is the same reason `:fileType` is checked by hand.
  *
  * Both are read only for the general `document` type. A typed upload is claimed by a later
- * project create and is labelled with its own name, so accepting either here would let a
+ * project create and is labelled with its own type, so accepting either here would let a
  * client put a BOM's `documents` row out of step with `bom_files` — the two must agree.
+ *
+ * `kindId` is a document kind's id, frozen onto the row as its snapshot. An unknown or withdrawn
+ * one is a 400 before anything is stored. Left out, the file is Other — looked up rather than
+ * resolved, so a list that lost its Other row still takes the upload.
  */
-const uploadExtras = (
+const uploadExtras = async (
   req: Request,
   fileType: UploadType,
-): Pick<UploadContext, 'projectId' | 'kind'> => {
+): Promise<Pick<UploadContext, 'projectId' | 'kindSnapshot'>> => {
   if (fileType !== 'document') return {};
-  const body = req.body as { projectId?: unknown; kind?: unknown };
+  const body = req.body as { projectId?: unknown; kindId?: unknown };
 
   const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
   if (projectId.length > 0 && !isUuid(projectId)) {
     throw createError(400, 'Invalid project id');
   }
 
-  const kind = typeof body.kind === 'string' ? body.kind.trim() : '';
-  if (kind.length > MAX_KIND_LENGTH) {
-    throw createError(400, `kind must be ${MAX_KIND_LENGTH} characters or fewer`);
-  }
+  const kindId = typeof body.kindId === 'string' ? body.kindId.trim() : '';
+  const kinds = createDocumentKindService({ repo: createDocumentKindRepository(req.db) });
+  const kind = kindId
+    ? await kinds.resolveUsable(kindId)
+    : await kinds.findActive(DEFAULT_DOCUMENT_KIND);
 
   return {
     projectId: projectId.length > 0 ? projectId : undefined,
-    kind: kind.length > 0 ? kind : undefined,
+    kindSnapshot: kind ? toDocumentKindSnapshot(kind) : undefined,
   };
 };
 
@@ -103,7 +110,7 @@ const uploadBomType = (
 const runUploadRequest = async (
   req: Request,
   res: Response,
-  ctx: Omit<UploadContext, 'projectId' | 'kind' | 'bomType'>,
+  ctx: Omit<UploadContext, 'projectId' | 'kindSnapshot' | 'bomType'>,
 ): Promise<void> => {
   const { fileType } = req.params;
   if (!isUploadType(fileType)) throw createError(404, `Unknown file type: ${fileType}`);
@@ -122,7 +129,7 @@ const runUploadRequest = async (
 
   const outcomes = await runUploads(req.db, fileType, files, {
     ...ctx,
-    ...uploadExtras(req, fileType),
+    ...(await uploadExtras(req, fileType)),
     ...uploadBomType(req, fileType),
   });
 

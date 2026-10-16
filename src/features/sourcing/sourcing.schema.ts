@@ -115,8 +115,18 @@ export const projectSchema = z
     certification: certificationSchema,
     production: productionSchema,
     alternate: alternateSchema,
-    // The BOM files attached to this project (bom_files.project_id), oldest first.
-    bomFileIds: z.array(z.string().uuid()),
+    /*
+     * The BOM files attached to this project (bom_files.project_id), oldest first — each with its
+     * name and size, so a screen can list them without a read of its own. A BOM file's `id` is
+     * also its document id, so it downloads through the documents route of whichever tree reads.
+     */
+    bomFiles: z.array(
+      z.object({
+        id: z.string().uuid(),
+        filename: z.string(),
+        filesize: z.number().int(), // bytes
+      }),
+    ),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -190,7 +200,7 @@ const quoteOfferSchema = z
   })
   .openapi('QuoteOffer');
 
-const quoteComponentSchema = z
+export const quoteComponentSchema = z
   .object({
     id: z.string().uuid(),
     mpn: z.string(),

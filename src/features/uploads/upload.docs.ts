@@ -9,11 +9,10 @@ import {
   uploadBomTypeSchema,
   uploadResponseSchema,
 } from './upload.schema.js';
-import { MAX_KIND_LENGTH } from './upload.controller.js';
 
 /** OpenAPI registration for the generic upload route. */
 export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
-  // The multipart body: the files themselves plus optional TEXT parts. `projectId` and `kind` are
+  // The multipart body: the files themselves plus optional TEXT parts. `projectId` and `kindId` are
   // only read for `fileType=document` — a BOM, Gerber or Pick & Place file is placed on its
   // project when a project claims it, and is labelled with its own type. `bomType` is only read
   // for `fileType=bom`.
@@ -35,15 +34,17 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
           'Omit for org-level papers (e.g. KYC), which belong to no project. Ignored for ' +
           'the typed file types.',
       }),
-    kind: z
+    kindId: z
       .string()
-      .max(MAX_KIND_LENGTH)
+      .uuid()
       .optional()
       .openapi({
         description:
-          "What the document IS to a human ('inward_invoice', 'gst_certificate', …), " +
-          'stored as the label the document list filters on. Free text, no fixed set. ' +
-          'Ignored for the typed file types, which are labelled with their own name.',
+          'The id of an active document kind (GET /document-kinds), frozen onto the file as ' +
+          '`kindSnapshot` — `{ id, code, name }` — which the document list shows and filters ' +
+          'on. An id that names no kind is `400 DOCUMENT_KIND_UNKNOWN` ("Wrong document ' +
+          'kind"), a withdrawn one `400 DOCUMENT_KIND_DISABLED`; omitted, the file is `other`. ' +
+          "Ignored for the typed file types, which are labelled with their own type's kind.",
       }),
     bomType: uploadBomTypeSchema.optional().openapi({
       description:

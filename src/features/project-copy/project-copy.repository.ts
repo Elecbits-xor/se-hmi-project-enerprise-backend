@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
+import type { DocumentKindSnapshot } from '../../db/schema/index.js';
 import {
   assemblyProjects,
   bomFiles,
@@ -60,7 +61,7 @@ export interface OriginFile {
   filelocation: string;
   filekey: string;
   filesize: number;
-  kind: string | null;
+  kindSnapshot: DocumentKindSnapshot | null;
   extractedBom: unknown;
   updatedBom: unknown;
   mergedSourceRows: unknown;
@@ -74,7 +75,7 @@ export interface OriginGerberFile {
   filelocation: string;
   filekey: string;
   filesize: number;
-  kind: string | null;
+  kindSnapshot: DocumentKindSnapshot | null;
   extractedGerber: unknown;
 }
 
@@ -86,7 +87,7 @@ export interface OriginPnpFile {
   filelocation: string;
   filekey: string;
   filesize: number;
-  kind: string | null;
+  kindSnapshot: DocumentKindSnapshot | null;
   extractedPnp: unknown;
   updatedPnp: unknown;
 }
@@ -158,7 +159,7 @@ const insertCopiedDocument = async (
     filename: string;
     filetype: string;
     filesize: number;
-    kind: string | null;
+    kindSnapshot: DocumentKindSnapshot | null;
   }>,
 ): Promise<string> => {
   const [doc] = await tx.orm
@@ -174,7 +175,7 @@ const insertCopiedDocument = async (
       uploadedByMembershipId: target.createdByMembershipId,
       // No `project_id` here on purpose — `documents` has none. A document reaches its project
       // through the typed detail row and its `document_shares` row.
-      kind: file.kind ?? undefined,
+      kindSnapshot: file.kindSnapshot,
       filename: file.filename,
       filetype: file.filetype,
       filelocation: file.newFilelocation,
@@ -237,7 +238,7 @@ const selectBomFiles = (db: DbClient, projectId: string, orgId: string) =>
       filelocation: bomFiles.filelocation,
       filekey: bomFiles.filekey,
       filesize: documents.filesize,
-      kind: documents.kind,
+      kindSnapshot: documents.kindSnapshot,
       extractedBom: bomFiles.extractedBom,
       updatedBom: bomFiles.updatedBom,
       mergedSourceRows: bomFiles.mergedSourceRows,
@@ -259,7 +260,7 @@ const selectGerberFiles = (
       filelocation: gerberFiles.filelocation,
       filekey: gerberFiles.filekey,
       filesize: documents.filesize,
-      kind: documents.kind,
+      kindSnapshot: documents.kindSnapshot,
       extractedGerber: gerberFiles.extractedGerber,
     })
     .from(gerberFiles)
@@ -279,7 +280,7 @@ const selectPnpFiles = (
       filelocation: pnpFiles.filelocation,
       filekey: pnpFiles.filekey,
       filesize: documents.filesize,
-      kind: documents.kind,
+      kindSnapshot: documents.kindSnapshot,
       extractedPnp: pnpFiles.extractedPnp,
       updatedPnp: pnpFiles.updatedPnp,
     })

@@ -7,7 +7,12 @@ import type {
   SourcingQuoteOffer,
 } from './sourcing.vendor-quotes.schema.js';
 // Shared, not restated: the customer's requested unit reads the same on either side.
-import { catalogueMslOf, requestedPackagingOf, requestedUomOf } from './sourcing.dto.js';
+import {
+  catalogueMslOf,
+  requestedPackagingOf,
+  requestedUomOf,
+  toComponent,
+} from './sourcing.dto.js';
 
 /**
  * Row -> response mappers for vendor-side CS quotes. Pure: no repository, no logger, no await.
@@ -99,9 +104,11 @@ export const toSourcingQuotableLine = (
   packaging: requestedPackagingOf(row),
   msl: catalogueMslOf(row),
   manufacturer: row.manufacturer,
+  component: row.component ? toComponent(row.component) : null,
   description: row.description,
   designatorHint: row.designatorHint,
   quantity: row.quantity,
+  boardsCount: row.boardsCount ?? 1,
   orderQuantity: orderQuantityOf(row),
   enrichmentStatus: row.enrichmentStatus,
   forwardedOfferId: row.forwardedOfferId,

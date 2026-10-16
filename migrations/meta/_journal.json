@@ -1219,6 +1219,27 @@
       "when": 1791628090417,
       "tag": "0172_add-msl-to-bom-quote-offers",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1792047822469,
+      "tag": "0173_add-global-document-kinds-and-kind-snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1792047846572,
+      "tag": "0174_backfill-document-kind-snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1792048213713,
+      "tag": "0175_drop-documents-kind",
+      "breakpoints": true
     }
   ]
 }

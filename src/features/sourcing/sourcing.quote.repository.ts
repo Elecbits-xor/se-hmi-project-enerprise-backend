@@ -143,10 +143,12 @@ export const createQuoteRepository = (db: DbClient) => ({
       uom: QuoteUomSnapshot | null;
       taxCode: string | null;
       description: string | null;
+      leadTimeDays: number | null;
       lifecycleStatus: string | null;
       rohsStatus: string | null;
       reachStatus: string | null;
       msl: string | null;
+      make: string | null;
     }[]
   > => {
     const rows = await db.orm
@@ -178,10 +180,21 @@ export const createQuoteRepository = (db: DbClient) => ({
         supplierPackaging: bomQuoteOffers.supplierPackaging,
         uom: bomQuoteOffers.uom,
         taxCode: bomQuoteOffers.taxCode,
-        description: bomQuoteOffers.description,
+        // What the line is, in words: what the customer wrote on the BOM, else the catalogue's
+        // description of the part it resolved to.
+        description: sql<
+          string | null
+        >`coalesce(${bomLineItems.descriptionHint}, ${components.description})`,
+        // The seller's stated lead time on the accepted offer, in days.
+        leadTimeDays: bomQuoteOffers.leadTimeDays,
         lifecycleStatus: components.lifecycleStatus,
         rohsStatus: components.rohsStatus,
         reachStatus: components.reachStatus,
+        // Who makes the part: the catalogue's manufacturer where the line resolved to one, else
+        // the maker the customer wrote on the BOM. Null when neither says.
+        make: sql<
+          string | null
+        >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
         /*
          * The moisture level's display NAME ('MSL 3') — the SELLER's, falling back to the
          * catalogue's.
@@ -242,10 +255,12 @@ export const createQuoteRepository = (db: DbClient) => ({
       uom: r.uom,
       taxCode: r.taxCode,
       description: r.description,
+      leadTimeDays: r.leadTimeDays,
       lifecycleStatus: r.lifecycleStatus,
       rohsStatus: r.rohsStatus,
       reachStatus: r.reachStatus,
       msl: r.msl,
+      make: r.make,
     }));
   },
 
