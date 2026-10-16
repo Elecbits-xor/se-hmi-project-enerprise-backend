@@ -1,14 +1,15 @@
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
 import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type { FabProjectRow } from './fab.repository.js';
-import type { FabProject } from './fab.types.js';
+import type { FabProject, ProjectGerberFile } from './fab.types.js';
 
 /** The fields every arm shares, assembled once. The quote is not part of the project read —
  *  it has its own endpoint. */
 const baseFields = (
   row: FabProjectRow,
-  gerberFileIds: string[],
+  gerberFiles: ProjectGerberFile[],
   customer: ProjectCustomer,
+  acceptedSelectionId: string | null,
 ) => ({
   id: row.id,
   customer,
@@ -16,7 +17,14 @@ const baseFields = (
   description: row.description,
   buildType: (row.buildType ?? undefined) as CreateFabProjectInput['buildType'],
   pcbQuantity: row.pcbQuantity,
-  gerberFileIds,
+  /*
+   * Both shapes, from one read. `gerberFileIds` is what create takes and what older callers
+   * still read; `gerberFiles` is what a screen needs to LIST them — name and size — without a
+   * second trip to the document store. Derived from the same array so the two cannot disagree.
+   */
+  gerberFileIds: gerberFiles.map((file) => file.id),
+  gerberFiles,
+  acceptedSelectionId,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -31,10 +39,11 @@ const baseFields = (
  */
 export const toFabProject = (
   row: FabProjectRow,
-  gerberFileIds: string[],
+  gerberFiles: ProjectGerberFile[],
   customer: ProjectCustomer,
+  acceptedSelectionId: string | null,
 ): FabProject => {
-  const base = baseFields(row, gerberFileIds, customer);
+  const base = baseFields(row, gerberFiles, customer, acceptedSelectionId);
   const groups = {
     pcbSpecification: row.pcbSpecification,
     packagingAndHandling: row.packagingAndHandling,

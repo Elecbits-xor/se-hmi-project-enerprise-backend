@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import { fabProjects, gerberFiles, projects } from '../../db/schema/index.js';
+import { documents, fabProjects, gerberFiles, projects } from '../../db/schema/index.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
 import { createProjectPartiesRepository } from '../projects/project-parties.repository.js';
@@ -126,6 +126,29 @@ export const createFabRepository = (db: DbClient) => ({
       .orderBy(asc(gerberFiles.createdAt));
     return rows.map((r) => r.id);
   },
+
+  /**
+   * The gerber archives on a project, oldest first, with the name and the size — the mirror of
+   * sourcing's `findBomFiles`, and for the same reason: the Summary lists a project's own files
+   * and should not have to read the whole document store to learn what they are called.
+   *
+   * The size lives on the `documents` row every gerber file details, so it is joined rather than
+   * duplicated. Scoped by org, so a caller only ever sees their own.
+   */
+  findGerberFiles: async (
+    orgId: string,
+    projectId: string,
+  ): Promise<{ id: string; filename: string; filesize: number }[]> =>
+    db.orm
+      .select({
+        id: gerberFiles.id,
+        filename: gerberFiles.filename,
+        filesize: documents.filesize,
+      })
+      .from(gerberFiles)
+      .innerJoin(documents, eq(documents.id, gerberFiles.id))
+      .where(and(eq(gerberFiles.projectId, projectId), eq(gerberFiles.orgId, orgId)))
+      .orderBy(asc(gerberFiles.createdAt)),
 });
 
 export type FabRepository = ReturnType<typeof createFabRepository>;

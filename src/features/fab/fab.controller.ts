@@ -23,6 +23,7 @@ const service = (req: Request) => {
   const rfq = createRfqService({ repo: createRfqRepository(req.db) });
   return createFabService({
     repo: createFabRepository(req.db),
+    quoteSheets: createFabQuoteRepository(req.db),
     quotes: createFabQuoteService({
       repo: createFabQuoteRepository(req.db),
       log: req.log,
