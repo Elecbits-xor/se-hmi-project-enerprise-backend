@@ -367,9 +367,18 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
           eccn: components.eccn,
           htsusCode: components.htsusCode,
         },
+        /*
+         * What the line IS, in words: what the customer wrote on their BOM first, and the
+         * catalogue's description of the part it resolved to only when they wrote nothing.
+         *
+         * The customer's own text outranks the catalogue's because it is the requirement — the
+         * part was matched to it, not the other way round — and a vendor pricing the line is
+         * answering what was asked for. Same order as the accepted-lines read that feeds the
+         * PO and PI, so a description cannot change wording between quoting and signing.
+         */
         description: sql<
           string | null
-        >`coalesce(${components.description}, ${bomLineItems.descriptionHint})`,
+        >`coalesce(${bomLineItems.descriptionHint}, ${components.description})`,
         designatorHint: bomLineItems.designatorHint,
         quantity: bomLineItems.quantity,
         boardsCount: sourcingProjects.boardsCount,
