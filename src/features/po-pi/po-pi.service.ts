@@ -8,6 +8,8 @@ import {
 import type { ProjectType } from '../../shared/constants/constants.js';
 import type { BillingRepository } from '../billing/billing.repository.js';
 import type { BoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
+import type { PoPiEventPayload } from '../notifications/events.catalogue.js';
+import type { Notifier } from '../notifications/notify.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
@@ -45,8 +47,18 @@ export const createPoPiService = (deps: {
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
   /** A box build whose production has started is frozen for the customer, PO/PI included. */
   boxbuildPhases: Pick<BoxBuildPhaseReader, 'assertNotInProduction'>;
+  notifier: Notifier;
 }) => {
-  const { repo, projects, acceptedOffer, billing, rfq, orgTerms, boxbuildPhases } = deps;
+  const {
+    repo,
+    projects,
+    acceptedOffer,
+    billing,
+    rfq,
+    orgTerms,
+    boxbuildPhases,
+    notifier,
+  } = deps;
 
   /** The box build production lock on a customer write. Other kinds have no such lock. */
   const assertCustomerMayChange = async (
@@ -122,6 +134,17 @@ export const createPoPiService = (deps: {
       await quoteForVendor(customerOrgId, projectId, vendorOrgId, kind),
     );
   };
+
+  /** The PO/PI event payload, read off the rendered agreement so it names the parties and numbers
+   *  exactly as the response does. */
+  const eventPayload = (agreement: PoPiAgreement): PoPiEventPayload => ({
+    agreementId: agreement.id,
+    projectId: agreement.projectId,
+    customerOrg: agreement.customerOrg,
+    vendorOrg: agreement.vendorOrg,
+    poNumber: agreement.poNumber,
+    piNumber: agreement.piNumber,
+  });
 
   // --- Customer side --------------------------------------------------------
 
@@ -223,7 +246,15 @@ export const createPoPiService = (deps: {
         },
       },
     );
-    return render(ctx.orgId, projectId, vendorOrgId, kind);
+    const agreement = await render(ctx.orgId, projectId, vendorOrgId, kind);
+    // After the write has committed (the repo's transaction is closed by now), never inside it:
+    // an event published from inside could announce a PO that then rolls back.
+    await notifier.notify({
+      type: 'po.issued',
+      actor: { membershipId: ctx.membershipId, orgId: ctx.orgId, portalType: 'customer' },
+      payload: eventPayload(agreement),
+    });
+    return agreement;
   };
 
   /** Every PO/PI agreement on a project (customer view), each with its own vendor's live quote.
@@ -284,7 +315,22 @@ export const createPoPiService = (deps: {
       );
       if (!updated) throw stale();
     }
-    return render(ctx.orgId, projectId, active.vendorOrgId, kind);
+    const agreement = await render(ctx.orgId, projectId, active.vendorOrgId, kind);
+    const actor = {
+      membershipId: ctx.membershipId,
+      orgId: ctx.orgId,
+      portalType: 'customer',
+    } as const;
+    await notifier.notify(
+      input.action === 'accept'
+        ? { type: 'pi.accepted', actor, payload: eventPayload(agreement) }
+        : {
+            type: 'pi.rejected',
+            actor,
+            payload: { ...eventPayload(agreement), rejectionNote: input.rejectionNote! },
+          },
+    );
+    return agreement;
   };
 
   /** The customer's paginated list of all their PO/PI agreements across projects. */
@@ -349,7 +395,22 @@ export const createPoPiService = (deps: {
         : await repo.rejectPo(row.id, ctx.membershipId, input.rejectionNote!);
     if (!updated) throw stale();
 
-    return render(customerOrgId, projectId, ctx.vendorOrgId, kind);
+    const agreement = await render(customerOrgId, projectId, ctx.vendorOrgId, kind);
+    const actor = {
+      membershipId: ctx.membershipId,
+      orgId: ctx.vendorOrgId,
+      portalType: 'vendor',
+    } as const;
+    await notifier.notify(
+      input.action === 'accept'
+        ? { type: 'po.accepted', actor, payload: eventPayload(agreement) }
+        : {
+            type: 'po.rejected',
+            actor,
+            payload: { ...eventPayload(agreement), rejectionNote: input.rejectionNote! },
+          },
+    );
+    return agreement;
   };
 
   /** Vendor issues the PI (`po_accepted → pi_issued`), freezing the SELLER tax identity from the
@@ -426,7 +487,17 @@ export const createPoPiService = (deps: {
     });
     if (!updated) throw stale();
 
-    return render(customerOrgId, projectId, ctx.vendorOrgId, kind);
+    const agreement = await render(customerOrgId, projectId, ctx.vendorOrgId, kind);
+    await notifier.notify({
+      type: 'pi.issued',
+      actor: {
+        membershipId: ctx.membershipId,
+        orgId: ctx.vendorOrgId,
+        portalType: 'vendor',
+      },
+      payload: eventPayload(agreement),
+    });
+    return agreement;
   };
 
   /** The vendor's paginated inbox of POs sent to it. */

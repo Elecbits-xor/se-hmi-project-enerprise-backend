@@ -147,6 +147,14 @@ export const env = {
     region: process.env.SES_REGION ?? required('COGNITO_REGION'),
   },
 
+  // --- Notifications (AWS SNS, docs/42) -------------------------------------
+  // eventsTopicArn is the topic notify() publishes domain events to. When unset,
+  // events are logged instead of published, so dev and tests run without AWS.
+  notifications: {
+    eventsTopicArn: process.env.NOTIF_EVENTS_TOPIC_ARN || undefined,
+    snsRegion: process.env.SNS_REGION ?? required('COGNITO_REGION'),
+  },
+
   // --- File uploads (AWS S3) ------------------------------------------------
   // bucket is optional so the app boots without it; upload endpoints return a
   // clear error until S3_BUCKET is set.
