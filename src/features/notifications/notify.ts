@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { publishMessage } from '../../shared/sns.js';
-import { notificationEventSchema, type NotifyInput } from './events.catalogue.js';
+import {
+  EVENT_ENVELOPE_VERSION,
+  notificationEventSchema,
+  type NotifyInput,
+} from './events/index.js';
 
 /**
  * notify — how a feature announces that something happened. It stamps the event with an id and
@@ -21,6 +25,7 @@ export const createNotifier = () => {
     const event = {
       ...input,
       eventId: randomUUID(),
+      version: EVENT_ENVELOPE_VERSION,
       occurredAt: new Date().toISOString(),
     };
 
@@ -57,3 +62,6 @@ export const createNotifier = () => {
 };
 
 export type Notifier = ReturnType<typeof createNotifier>;
+
+/** The shared notifier — stateless, so one instance serves every caller. */
+export const notifier = createNotifier();

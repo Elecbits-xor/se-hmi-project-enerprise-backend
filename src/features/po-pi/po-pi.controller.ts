@@ -4,7 +4,8 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.production.repository.js';
 import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
-import { createNotifier } from '../notifications/notify.js';
+import { poPiEvents } from '../notifications/emitters/po-pi.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createOrgTermsRepository } from '../org-terms/index.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
@@ -23,16 +24,20 @@ import { createPoPiService } from './po-pi.service.js';
 /** Composition root: wire the PO/PI service with its request-scoped repositories, the per-kind
  *  accepted-offer resolvers, the billing repo (buyer snapshot), and the RFQ gate (vendor side). */
 const service = (req: Request) =>
-  createPoPiService({
-    repo: createPoPiRepository(req.db),
-    projects: createProjectsRepository(req.db),
-    acceptedOffer: buildAcceptedQuoteResolvers(req.db),
-    billing: createBillingRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    orgTerms: createOrgTermsRepository(req.db),
-    boxbuildPhases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
-    notifier: createNotifier(),
-  });
+  withNotifications(
+    createPoPiService({
+      repo: createPoPiRepository(req.db),
+      projects: createProjectsRepository(req.db),
+      acceptedOffer: buildAcceptedQuoteResolvers(req.db),
+      billing: createBillingRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      orgTerms: createOrgTermsRepository(req.db),
+      boxbuildPhases: createBoxBuildPhaseReader(
+        createBoxBuildProductionRepository(req.db),
+      ),
+    }),
+    poPiEvents,
+  );
 
 /** The project id from the path, validated. */
 const projectIdOf = (req: Request): string => {
