@@ -13,3 +13,4 @@ export { facilitiesRoutes } from './facilities.routes.js';
 export { registerFacilitiesDocs } from './facilities.docs.js';
 export { storageRoutes } from './storage.routes.js';
 export { registerStorageDocs } from './storage.docs.js';
+export { registerStorageRulesDocs } from './storage-rules.docs.js';

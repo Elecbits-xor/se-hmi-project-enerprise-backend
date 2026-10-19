@@ -1,3 +1,4 @@
+import type { ReportedCategory } from '../../distributor-categories/index.js';
 import type { OfferReason, OfferSource } from '../../../shared/constants/constants.js';
 
 /**
@@ -53,6 +54,12 @@ export interface NormalizedComponent {
   mslRaw?: string;
   eccn?: string;
   htsusCode?: string;
+  /**
+   * The distributor's category for the part, as it reported it: DigiKey's whole path with ids,
+   * or Mouser's one leaf name. Recorded into `distributor_categories` and linked from the
+   * catalogue row, which is how a part's material category is worked out.
+   */
+  distributorCategory?: ReportedCategory;
 }
 
 /**

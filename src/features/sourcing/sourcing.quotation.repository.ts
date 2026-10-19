@@ -7,6 +7,7 @@ import {
   bomQuoteOffers,
   bomQuoteOrgSelections,
   components,
+  materialCategories,
   materials,
   organizations,
 } from '../../db/schema/index.js';
@@ -54,6 +55,11 @@ export interface QuoteLineRow {
   quantity: number;
   status: EnrichmentStatus;
   componentId: string | null;
+  // The category on this line, when it carries one (see bom_line_items): chosen by hand when a
+  // member is recorded against it, else the default its BOM's kind gave it.
+  chosenCategoryCode: string | null;
+  chosenCategoryName: string | null;
+  chosenCategorySetBy: string | null;
   /**
    * This ORG's own code for the part, when the part is already in their material master.
    *
@@ -107,6 +113,8 @@ export interface QuoteComponentRow {
   description: string | null;
   detailedDescription: string | null;
   category: string | null;
+  // The distributor's category, which `materialCategory` in the response is worked out from.
+  distributorCategoryId: string | null;
   datasheetUrl: string | null;
   imageUrl: string | null;
   productUrl: string | null;
@@ -139,6 +147,9 @@ export const createQuotationRepository = (db: DbClient) => ({
         quantity: bomLineItems.quantity,
         status: bomLineItems.enrichmentStatus,
         componentId: bomLineItems.componentId,
+        chosenCategoryCode: materialCategories.code,
+        chosenCategoryName: materialCategories.name,
+        chosenCategorySetBy: bomLineItems.materialCategorySetByMembershipId,
         error: bomLineItems.error,
         materialCode: materials.materialCode,
       })
@@ -146,6 +157,10 @@ export const createQuotationRepository = (db: DbClient) => ({
       // Left: both are optional on a line, and a retired entry must still read back.
       .leftJoin(globalUoms, eq(globalUoms.id, bomLineItems.uomId))
       .leftJoin(globalPackagings, eq(globalPackagings.id, bomLineItems.packagingId))
+      .leftJoin(
+        materialCategories,
+        eq(materialCategories.id, bomLineItems.materialCategoryId),
+      )
       /*
        * The org's own material master, matched on MPN. Shaped to hit
        * `uq_materials_org_spec_mpn` — UNIQUE on (org_id, lower(specs->>'mpn')) WHERE
@@ -243,6 +258,7 @@ export const createQuotationRepository = (db: DbClient) => ({
         description: components.description,
         detailedDescription: components.detailedDescription,
         category: components.category,
+        distributorCategoryId: components.distributorCategoryId,
         datasheetUrl: components.datasheetUrl,
         imageUrl: components.imageUrl,
         productUrl: components.productUrl,

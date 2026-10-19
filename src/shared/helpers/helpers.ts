@@ -29,6 +29,14 @@ export const isUuid = (value: string): boolean => UUID_RE.test(value);
 export const normalizeMpn = (mpn: string): string => mpn.trim().toLowerCase();
 
 /**
+ * A distributor link made absolute. DigiKey returns some as protocol-relative ("//mm.digikey.com/…"),
+ * which a browser follows but a URL check rejects, so a lookup that prefilled one left a form that
+ * could not be saved. Distributor links are all served over https.
+ */
+export const absoluteUrl = <T extends string | null | undefined>(url: T): T =>
+  (typeof url === 'string' && url.startsWith('//') ? `https:${url}` : url) as T;
+
+/**
  * Normalise an organization name into its unique slug (lowercase, hyphenated). The slug is the
  * signup dedupe key, so anything that creates an org (self-serve signup, invited-vendor
  * onboarding) must derive it the same way — hence one shared helper. Returns '' for a name

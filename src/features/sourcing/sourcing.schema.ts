@@ -7,6 +7,7 @@ import {
   ENRICHMENT_STATUSES,
   OFFER_FLAGS,
   OFFER_REASONS,
+  COMPONENT_CATEGORY_SOURCES,
   OFFER_SOURCES,
   PAYMENT_TERMS,
   PO_PI_STATUSES,
@@ -197,6 +198,32 @@ const quoteOfferSchema = z
   })
   .openapi('QuoteOffer');
 
+/**
+ * Our category for a line's part: what it is filed under when it becomes inventory, and where that
+ * came from. Any of them may be set by hand on the line until the part is in inventory.
+ */
+export const componentCategorySchema = z
+  .object({
+    code: z.string(), // "Dio"
+    name: z.string(), // "Diode"
+    source: z.enum(COMPONENT_CATEGORY_SOURCES), // "manual" when the org chose it
+  })
+  .openapi('ComponentCategory');
+
+/** Body of PUT /lines/:lineId/category: the category chosen by hand for the line's part. */
+export const setLineCategorySchema = z
+  .object({ categoryId: z.string().uuid() })
+  .strict()
+  .openapi('SetLineCategoryRequest');
+export type SetLineCategoryInput = z.infer<typeof setLineCategorySchema>;
+
+export const setLineCategoryResponseSchema = z
+  .object({
+    lineId: z.string().uuid(),
+    materialCategory: componentCategorySchema,
+  })
+  .openapi('SetLineCategoryResponse');
+
 const quoteComponentSchema = z
   .object({
     id: z.string().uuid(),
@@ -205,7 +232,10 @@ const quoteComponentSchema = z
     primarySource: z.enum(OFFER_SOURCES).nullable(), // distributor the data came from
     description: z.string().nullable(),
     detailedDescription: z.string().nullable(),
-    category: z.string().nullable(),
+    category: z.string().nullable(), // the distributor's own words, e.g. "Zener Diodes"
+    // Our category: what the part is filed under when it becomes inventory. The one chosen by
+    // hand on this line when there is one, else worked out from the distributor's category.
+    materialCategory: componentCategorySchema,
     datasheetUrl: z.string().nullable(),
     imageUrl: z.string().nullable(),
     productUrl: z.string().nullable(),
@@ -249,6 +279,10 @@ const quotationLineSchema = z
      * carry it, so one org's codes cannot reach another's.
      */
     materialCode: z.string().nullable(),
+    // The line's category: the same as `component.materialCategory` for a sourced part, and for a
+    // mechanical or other-material line (no catalogue part) the one its BOM's kind gave it or a
+    // person chose. Null for a line with neither yet.
+    materialCategory: componentCategorySchema.nullable(),
     component: quoteComponentSchema.nullable(), // null until sourced
     offers: z.array(quoteOfferSchema), // one per provider; empty until settled
   })

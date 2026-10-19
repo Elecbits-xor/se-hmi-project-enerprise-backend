@@ -18,6 +18,7 @@ import { bomFiles } from './bom.js';
 import { components } from './components.js';
 import { enrichmentStatus, offerFlag, offerReason, offerSource } from './enums.js';
 import { memberships, organizations } from './identity.js';
+import { materialCategories } from './material-categories.js';
 import { projects } from './projects.js';
 import { globalUoms, type QuoteUomSnapshot } from './uom.js';
 import { globalPackagings, type QuotePackagingSnapshot } from './packaging.js';
@@ -150,6 +151,19 @@ export const bomLineItems = pgTable(
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
     designatorHint: text('designator_hint'), // the BOM's reference designators (e.g. "R1, R2"), merged across duplicate MPNs
     quantity: integer('quantity').notNull(), // required for this line — from the BOM; lines without a qty aren't enqueued
+    /*
+     * Our category for the line's part, chosen by hand on the sourcing screen where the automatic
+     * filing (the distributor category mapping, then the catalogue's own words) left it under
+     * Other. NULL means automatic.
+     *
+     * On the LINE, so it belongs to this project: another project with the same part decides for
+     * itself, and the shared catalogue is never touched. When the part arrives at IQC against this
+     * project, it is filed under this category. Keys are named below: the generated names would
+     * pass Postgres's 63-character limit.
+     */
+    materialCategoryId: uuid('material_category_id'),
+    // Who chose it. There is no general audit log, so the line carries its own answer.
+    materialCategorySetByMembershipId: uuid('material_category_set_by_membership_id'),
 
     // Enrichment lifecycle + work-queue state (see header). A DB enum — the set is
     // fixed: pending | fetching | sourced | no_source | failed.
@@ -166,6 +180,17 @@ export const bomLineItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Restrict: a category in use is retired (status), never deleted, so a choice keeps resolving.
+    foreignKey({
+      columns: [t.materialCategoryId],
+      foreignColumns: [materialCategories.id],
+      name: 'bom_line_items_material_category_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [t.materialCategorySetByMembershipId],
+      foreignColumns: [memberships.id],
+      name: 'bom_line_items_category_set_by_fk',
+    }).onDelete('set null'),
     index('idx_bom_line_items_component').on(t.componentId),
     index('idx_bom_line_items_org').on(t.orgId),
     // Per-file quotations screen: progress rollups (count by status) and the

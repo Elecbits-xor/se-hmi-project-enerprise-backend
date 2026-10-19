@@ -43,6 +43,8 @@ export type GrnWithInward = GrnRow & {
 
 /** A package row plus the identity read through its receipt line. */
 export type GrnLineWithPart = GrnLineRow & {
+  // The category the line's part is, or will be, filed under; filled in by the service.
+  category?: { code: string; name: string } | null;
   // The packaging form's NAME, resolved from `packaging_id` so the response keeps exposing a
   // readable string rather than a uuid the client would have to look up.
   packaging: string | null;

@@ -1,3 +1,4 @@
+import type { DistributorCategoriesService } from '../distributor-categories/index.js';
 import { toQuotations } from './sourcing.dto.js';
 import type { QuotationRepository } from './sourcing.quotation.repository.js';
 import type { Quotations } from './sourcing.types.js';
@@ -8,9 +9,15 @@ import type { Quotations } from './sourcing.types.js';
  * resolved component and the per-provider offers (each carrying the reason its cell
  * shows). Polled by the frontend while enrichment runs; lines fill in as the worker
  * settles them.
+ *
+ * Each component also says which of OUR categories it files under, so the sourcing screen shows
+ * the same category the part will get when it arrives as inventory.
  */
-export const createQuotationService = (deps: { quotations: QuotationRepository }) => {
-  const { quotations } = deps;
+export const createQuotationService = (deps: {
+  quotations: QuotationRepository;
+  distributorCategories: Pick<DistributorCategoriesService, 'fileUnderMany'>;
+}) => {
+  const { quotations, distributorCategories } = deps;
 
   const getQuotations = async (orgId: string, bomFileId: string): Promise<Quotations> => {
     const lineRows = await quotations.listLines(orgId, bomFileId);
@@ -26,8 +33,9 @@ export const createQuotationService = (deps: { quotations: QuotationRepository }
       ),
     ];
     const componentRows = await quotations.findComponentsByIds(componentIds);
+    const materialCategories = await distributorCategories.fileUnderMany(componentRows);
 
-    return toQuotations(lineRows, offers, componentRows);
+    return toQuotations(lineRows, offers, componentRows, materialCategories);
   };
 
   return { getQuotations };

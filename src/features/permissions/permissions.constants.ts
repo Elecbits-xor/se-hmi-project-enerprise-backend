@@ -204,7 +204,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/customer/orgs/:orgId/incoming-invites/:id/decline',
     ],
     'incoming-invite:view': ['GET /api/v1/customer/orgs/:orgId/incoming-invites'],
-    'inventory-item:create': ['POST /api/v1/customer/orgs/:orgId/inventory/items'],
+    'inventory-item:create': [
+      'POST /api/v1/customer/orgs/:orgId/inventory/items',
+      'GET /api/v1/customer/orgs/:orgId/inventory/mpn-lookup',
+    ],
     'inventory-item:update': ['PATCH /api/v1/customer/orgs/:orgId/inventory/items/:id'],
     'inventory-item:view': [
       'GET /api/v1/customer/orgs/:orgId/inventory/items',
@@ -295,6 +298,11 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/iqc/tasks/:id/timeline',
       'GET /api/v1/customer/orgs/:orgId/iqc/tasks/summary',
     ],
+    'material-category:create': ['POST /api/v1/customer/orgs/:orgId/material-categories'],
+    'material-category:update': [
+      'PATCH /api/v1/customer/orgs/:orgId/material-categories/:id',
+    ],
+    'material-category:view': ['GET /api/v1/customer/orgs/:orgId/material-categories'],
     'member-invitation:create': ['POST /api/v1/customer/orgs/:orgId/invitations'],
     'member-invitation:revoke': [
       'POST /api/v1/customer/orgs/:orgId/invitations/:id/revoke',
@@ -387,10 +395,17 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
     'stock:view': [
+      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId',
+      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId/to-buy.xlsx',
       'GET /api/v1/customer/orgs/:orgId/stock/movements',
       'GET /api/v1/customer/orgs/:orgId/stock/positions',
       'GET /api/v1/customer/orgs/:orgId/stock/putaway/pending',
     ],
+    'storage-rule:update': [
+      'POST /api/v1/customer/orgs/:orgId/storage/category-rules/preview',
+      'PUT /api/v1/customer/orgs/:orgId/storage/category-rules',
+    ],
+    'storage-rule:view': ['GET /api/v1/customer/orgs/:orgId/storage/category-rules'],
     'submission:create': ['POST /api/v1/customer/orgs/:orgId/submissions'],
     'upload:delete': ['DELETE /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/customer/orgs/:orgId/uploads/:fileType'],
@@ -564,7 +579,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/vendor/orgs/:orgId/incoming-invites/:id/decline',
     ],
     'incoming-invite:view': ['GET /api/v1/vendor/orgs/:orgId/incoming-invites'],
-    'inventory-item:create': ['POST /api/v1/vendor/orgs/:orgId/inventory/items'],
+    'inventory-item:create': [
+      'POST /api/v1/vendor/orgs/:orgId/inventory/items',
+      'GET /api/v1/vendor/orgs/:orgId/inventory/mpn-lookup',
+    ],
     'inventory-item:update': ['PATCH /api/v1/vendor/orgs/:orgId/inventory/items/:id'],
     'inventory-item:view': [
       'GET /api/v1/vendor/orgs/:orgId/inventory/items',
@@ -579,6 +597,11 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'inventory-packaging:update': [
       'PATCH /api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId',
     ],
+    'material-category:create': ['POST /api/v1/vendor/orgs/:orgId/material-categories'],
+    'material-category:update': [
+      'PATCH /api/v1/vendor/orgs/:orgId/material-categories/:id',
+    ],
+    'material-category:view': ['GET /api/v1/vendor/orgs/:orgId/material-categories'],
     'member-invitation:create': ['POST /api/v1/vendor/orgs/:orgId/invitations'],
     'member-invitation:revoke': [
       'POST /api/v1/vendor/orgs/:orgId/invitations/:id/revoke',
@@ -655,6 +678,11 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/stock/positions',
       'GET /api/v1/vendor/orgs/:orgId/stock/putaway/pending',
     ],
+    'storage-rule:update': [
+      'POST /api/v1/vendor/orgs/:orgId/storage/category-rules/preview',
+      'PUT /api/v1/vendor/orgs/:orgId/storage/category-rules',
+    ],
+    'storage-rule:view': ['GET /api/v1/vendor/orgs/:orgId/storage/category-rules'],
     'upload:delete': ['DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'vendor-overview:view': ['GET /api/v1/vendor/orgs/:orgId/overview'],

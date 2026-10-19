@@ -41,8 +41,17 @@ import {
   stockTransactions,
 } from '../../db/schema/stock.js';
 import { components } from '../../db/schema/components.js';
-import { componentCategoryFromCatalogue } from '../inventory/component-category.js';
+import { materialCategories } from '../../db/schema/material-categories.js';
+import { bomLineItems, bomQuoteLines, bomQuoteOffers } from '../../db/schema/quotes.js';
+import { orderItems } from '../../db/schema/orders.js';
+import { fabProjects, sourcingProjects } from '../../db/schema/projects.js';
+import {
+  createDistributorCategoriesRepository,
+  mappedMaterialCategory,
+} from '../distributor-categories/index.js';
+import { fileComponentUnder, isFilable } from '../inventory/component-category.js';
 import { allocateInternalPartNumber } from '../inventory/inventory.repository.js';
+import { classifyArrival, type ArrivalFacts } from './iqc.arrival.js';
 import { globalUoms } from '../../db/schema/uom.js';
 import createHttpError from 'http-errors';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
@@ -66,29 +75,41 @@ import type {
  *
  * This is the path `inventory_items.internal_part_number` was written for: "an arriving part
  * nobody has listed still gets a number, where a required user-entered field would fail the
- * delivery." Nothing here may throw for a missing classification, so an unrecognised arrival is
- * filed under the seeded `GEN` type and someone classifies it later — the IPN carries no class,
- * so reclassifying is one column.
+ * delivery." What it is created AS comes from where it was ordered (`classifyArrival`): a fab
+ * order arrives as a PCB, an assembly order as an assembly, a sourcing line under its category.
+ * Nothing here may throw for a missing classification: an arrival nobody can place is a component
+ * under `Oth`, for someone to correct.
  *
  * `mpn` is no longer required. A bare PCB has none, and `name` is what identifies it now.
  */
 const resolveItemForArrival = async (
   tx: DbClient,
   orgId: string,
-  task: { mpn: string | null; manufacturer: string | null; description: string | null },
+  task: {
+    mpn: string | null;
+    manufacturer: string | null;
+    description: string | null;
+    grnLineId: string;
+  },
   membershipId: string,
 ): Promise<{ id: string }> => {
   const mpnKey = task.mpn ? normalizeMpn(task.mpn) : null;
+  const name = task.description?.trim() || task.mpn?.trim() || null;
+  const kind = classifyArrival(await readArrivalFacts(tx, orgId, task.grnLineId));
 
-  if (mpnKey) {
+  // The org already holds it: the same kind of item, by MPN for a part, by name for anything else
+  // (a board or a bracket is ordered under the project's or the line's name, not a part number).
+  if (kind.itemType === 'component' ? mpnKey : name) {
     const [existing] = await tx.orm
       .select({ id: materials.id })
       .from(materials)
       .where(
         and(
           eq(materials.orgId, orgId),
-          eq(materials.itemType, 'component'),
-          sql`lower(${materials.specs}->>'mpn') = ${mpnKey}`,
+          eq(materials.itemType, kind.itemType),
+          kind.itemType === 'component'
+            ? sql`lower(${materials.specs}->>'mpn') = ${mpnKey}`
+            : sql`lower(${materials.name}) = lower(${name})`,
         ),
       )
       .limit(1);
@@ -109,34 +130,74 @@ const resolveItemForArrival = async (
     });
   }
 
-  // The family from the catalogue when the part is catalogued; `Oth` otherwise, for someone to
-  // correct. An arrival must never fail over a classification.
+  if (kind.itemType !== 'component') {
+    // Not a part: its category is its family (PCB, ASM, MEC…), which the material code prints.
+    const materialCode = await allocateInternalPartNumber(
+      tx,
+      orgId,
+      kind.itemType,
+      undefined,
+    );
+    const [created] = await tx.orm
+      .insert(materials)
+      .values({
+        orgId,
+        itemType: kind.itemType,
+        baseUomId: pcs.id,
+        name: name || materialCode,
+        specs: kind.specs,
+        manufacturer: task.manufacturer,
+        materialCode,
+        materialCodeKey: materialCode.trim().toLowerCase(),
+        createdByMembershipId: membershipId,
+      })
+      .returning({ id: materials.id });
+    return created!;
+  }
+
+  /*
+   * A component, filed from what is already known: the category its order line carries (chosen
+   * by hand on the sourcing project), else one chosen on the project for the same catalogue part,
+   * else the one its distributor category maps to, else its category text, else `Oth` for someone
+   * to correct. No distributor is called from here — this runs inside the putaway transaction —
+   * and an arrival must never fail over a classification.
+   */
   const [catalogued] = mpnKey
     ? await tx.orm
-        .select({ category: components.category })
+        .select({
+          id: components.id,
+          category: components.category,
+          distributorCategoryId: components.distributorCategoryId,
+        })
         .from(components)
         .where(eq(components.mpnKey, mpnKey))
         .limit(1)
     : [];
-  const category = componentCategoryFromCatalogue(catalogued?.category) ?? 'Oth';
+  const chosen =
+    kind.categoryCode ??
+    (catalogued
+      ? (await projectChosenCategory(tx, orgId, task.grnLineId, catalogued.id))?.code
+      : undefined);
+  const mapped =
+    !chosen && catalogued?.distributorCategoryId
+      ? await mappedMaterialCategory(
+          createDistributorCategoriesRepository(tx),
+          catalogued.distributorCategoryId,
+        )
+      : undefined;
+  const category = chosen ?? fileComponentUnder(mapped, catalogued?.category);
 
   const materialCode = await allocateInternalPartNumber(tx, orgId, 'component', category);
   const [created] = await tx.orm
     .insert(materials)
     .values({
       orgId,
-      /**
-       * `component` is the fallback for a part arriving that nobody listed.
-       *
-       * It used to resolve a per-org `GEN` item type, which could be missing and made receiving
-       * fail on a provisioning gap. A closed enum cannot be missing, so the receipt no longer
-       * depends on seed data — and reclassifying afterwards is one column while the material has
-       * no movements.
-       */
+      // Linked like a part created by hand, so it inherits the catalogue's datasheet and HSN.
+      componentId: catalogued?.id ?? null,
       itemType: 'component',
       baseUomId: pcs.id,
       // Identity is the IPN plus the name now, so a part with no MPN is still a nameable row.
-      name: task.description?.trim() || task.mpn || materialCode,
+      name: name || materialCode,
       specs: task.mpn ? { mpn: task.mpn, category } : { category },
       manufacturer: task.manufacturer,
       materialCode,
@@ -145,6 +206,103 @@ const resolveItemForArrival = async (
     })
     .returning({ id: materials.id });
   return created!;
+};
+
+/**
+ * What the arriving receipt line was ordered as, read along its order chain in one query: the
+ * order line's service, and for a sourcing order the BOM line it came from (receipt line -> order
+ * item -> quoted offer -> quote line -> BOM line), with that line's category and its project's
+ * BOM kind; for a fab order, the board specification. Left joins throughout: a manual receipt
+ * has no order line and still arrives.
+ */
+const readArrivalFacts = async (
+  tx: DbClient,
+  orgId: string,
+  grnLineId: string,
+): Promise<ArrivalFacts> => {
+  const [row] = await tx.orm
+    .select({
+      materialKind: inwardLines.materialKind,
+      serviceType: orderItems.serviceType,
+      categoryCode: materialCategories.code,
+      categoryItemType: materialCategories.itemType,
+      categoryStatus: materialCategories.status,
+      bomType: sourcingProjects.bomType,
+      pcbSpecification: fabProjects.pcbSpecification,
+    })
+    .from(grnLines)
+    .innerJoin(inwardLines, eq(inwardLines.id, grnLines.inwardLineId))
+    .innerJoin(inwards, eq(inwards.id, grnLines.inwardId))
+    .leftJoin(orderItems, eq(orderItems.id, inwardLines.orderItemId))
+    .leftJoin(
+      bomQuoteOffers,
+      and(
+        eq(orderItems.refType, 'bom_quote_offer'),
+        eq(bomQuoteOffers.id, orderItems.refId),
+      ),
+    )
+    .leftJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+    .leftJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+    .leftJoin(
+      materialCategories,
+      eq(materialCategories.id, bomLineItems.materialCategoryId),
+    )
+    .leftJoin(sourcingProjects, eq(sourcingProjects.id, inwards.projectId))
+    .leftJoin(fabProjects, eq(fabProjects.id, inwards.projectId))
+    .where(and(eq(grnLines.id, grnLineId), eq(grnLines.orgId, orgId)))
+    .limit(1);
+  return {
+    materialKind: row?.materialKind ?? null,
+    serviceType: row?.serviceType ?? null,
+    lineCategory:
+      row?.categoryCode && row.categoryItemType && row.categoryStatus
+        ? {
+            code: row.categoryCode,
+            itemType: row.categoryItemType,
+            status: row.categoryStatus,
+          }
+        : null,
+    bomType: row?.bomType ?? null,
+    pcbSpecification: row?.pcbSpecification ?? null,
+  };
+};
+
+/**
+ * The category someone chose by hand for this part on the sourcing project the delivery was booked
+ * against (receipt line -> inward -> project -> its BOM lines for the part). The latest choice
+ * wins when the project lists the part twice. None when the inward names no project, nobody chose
+ * one, or the choice can no longer take a new part (retired, or not a component category).
+ */
+const projectChosenCategory = async (
+  tx: DbClient,
+  orgId: string,
+  grnLineId: string,
+  componentId: string,
+): Promise<{ code: string } | undefined> => {
+  const [row] = await tx.orm
+    .select({
+      code: materialCategories.code,
+      itemType: materialCategories.itemType,
+      status: materialCategories.status,
+    })
+    .from(grnLines)
+    .innerJoin(inwards, eq(inwards.id, grnLines.inwardId))
+    .innerJoin(
+      bomLineItems,
+      and(
+        eq(bomLineItems.projectId, inwards.projectId),
+        eq(bomLineItems.orgId, orgId),
+        eq(bomLineItems.componentId, componentId),
+      ),
+    )
+    .innerJoin(
+      materialCategories,
+      eq(materialCategories.id, bomLineItems.materialCategoryId),
+    )
+    .where(and(eq(grnLines.id, grnLineId), eq(grnLines.orgId, orgId)))
+    .orderBy(desc(bomLineItems.updatedAt))
+    .limit(1);
+  return isFilable(row) ? row : undefined;
 };
 
 /**
@@ -247,6 +405,8 @@ export type IqcTaskWithDetails = Omit<
   defectSummary?: unknown[];
   grnNumber: string;
   grnId: string;
+  // The receipt line the GRN line documents, for what is read through it (the category).
+  inwardLineId?: string;
   lineNo: number;
   lotNumber: string | null;
   manufacturingDate?: Date | null;
@@ -1053,6 +1213,7 @@ export const createIqcRepository = (db: DbClient) => {
           updatedAt: iqcTasks.updatedAt,
           grnNumber: grns.grnNumber,
           grnId: grns.id,
+          inwardLineId: grnLines.inwardLineId,
           lineNo: grnLines.lineNo,
           lotNumber: grnLines.lotNumber,
           manufacturingDate: grnLines.manufacturingDate,

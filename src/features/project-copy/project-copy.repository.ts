@@ -538,6 +538,9 @@ export const createProjectCopyRepository = (db: DbClient) => ({
             manufacturerHint: line.manufacturerHint,
             descriptionHint: line.descriptionHint,
             designatorHint: line.designatorHint,
+            // The line's category travels with it (who chose it does not: that is the origin
+            // org's member), so the copy's vendor sees the part filed the same way.
+            materialCategoryId: line.materialCategoryId,
             quantity: line.quantity,
             position: line.position,
             /*

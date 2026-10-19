@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
   bins,
   components,
   globalMslLevels,
+  materialCategories,
   materialPackagings,
   materials,
   memberships,
@@ -12,10 +13,10 @@ import {
   stockMovements,
   stockPositions,
   users,
+  type MaterialCategoryRow,
 } from '../../db/schema/index.js';
 import {
   MATERIAL_CODE_FAMILIES,
-  type ComponentCategory,
   type MaterialItemType,
 } from '../../shared/constants/constants.js';
 import { allocateMaterialCode } from '../org-codes/org-code.repository.js';
@@ -97,6 +98,18 @@ export type NewInventoryItem = Omit<
   typeof materials.$inferInsert,
   'id' | 'createdAt' | 'updatedAt' | 'materialCode' | 'materialCodeKey'
 >;
+
+/** A catalogue part as inventory reads it: enough to link, file and preview a part. */
+export type CatalogueEntry = {
+  id: string;
+  mpn: string;
+  manufacturer: string;
+  description: string | null;
+  datasheetUrl: string | null;
+  lifecycleStatus: string | null;
+  category: string | null;
+  distributorCategoryId: string | null;
+};
 
 /**
  * The only item fields an edit may touch.
@@ -189,7 +202,8 @@ export const allocateInternalPartNumber = async (
   tx: DbClient,
   orgId: string,
   itemType: MaterialItemType,
-  category: ComponentCategory | undefined,
+  // A material category code — shared or the org's own, already validated by the caller.
+  category: string | undefined,
 ): Promise<string> =>
   allocateMaterialCode(
     tx,
@@ -198,18 +212,140 @@ export const allocateInternalPartNumber = async (
   );
 
 export const createInventoryRepository = (db: DbClient) => ({
+  /**
+   * A material category this org may file a part under — a shared default or its own — by code,
+   * ignoring case. The stored code is returned as the category spells it, so `res` is kept as
+   * `Res` and the part code prints one spelling.
+   */
+  findCategoryForOrg: async (
+    orgId: string,
+    code: string,
+  ): Promise<
+    Pick<MaterialCategoryRow, 'code' | 'name' | 'itemType' | 'status'> | undefined
+  > => {
+    const rows = await db.orm
+      .select({
+        code: materialCategories.code,
+        name: materialCategories.name,
+        itemType: materialCategories.itemType,
+        status: materialCategories.status,
+      })
+      .from(materialCategories)
+      .where(
+        and(
+          or(isNull(materialCategories.orgId), eq(materialCategories.orgId, orgId)),
+          eq(sql`lower(${materialCategories.code})`, code.toLowerCase()),
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
   /** The catalog entry for a normalized MPN, if the global catalog knows the part: its id, to
-   *  link a new inventory row so it inherits datasheet/classification/HSN, and its category,
-   *  from which the part's family is read. */
+   *  link a new inventory row so it inherits datasheet/classification/HSN; its categories, from
+   *  which the part is filed; and what an MPN preview shows before the part is saved. */
   findCatalogueComponentByMpnKey: async (
     mpnKey: string,
-  ): Promise<{ id: string; category: string | null } | undefined> => {
+  ): Promise<CatalogueEntry | undefined> => {
     const rows = await db.orm
-      .select({ id: components.id, category: components.category })
+      .select({
+        id: components.id,
+        mpn: components.mpn,
+        manufacturer: components.manufacturer,
+        description: components.description,
+        datasheetUrl: components.datasheetUrl,
+        lifecycleStatus: components.lifecycleStatus,
+        category: components.category,
+        distributorCategoryId: components.distributorCategoryId,
+      })
       .from(components)
       .where(eq(components.mpnKey, mpnKey))
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * Components with an MPN that the catalogue backfill can still improve: not linked to a
+   * catalogue part, or filed under `Oth`. Across every org unless one is named — this serves the
+   * platform backfill script, never a request.
+   */
+  listCatalogueBackfillCandidates: async (
+    orgId?: string,
+  ): Promise<
+    Array<{
+      id: string;
+      orgId: string;
+      materialCode: string;
+      componentId: string | null;
+      mpn: string;
+      category: string | null;
+    }>
+  > => {
+    const mpn = sql<string>`${materials.specs}->>'mpn'`;
+    const category = sql<string | null>`${materials.specs}->>'category'`;
+    return db.orm
+      .select({
+        id: materials.id,
+        orgId: materials.orgId,
+        materialCode: materials.materialCode,
+        componentId: materials.componentId,
+        mpn,
+        category,
+      })
+      .from(materials)
+      .where(
+        and(
+          eq(materials.itemType, 'component'),
+          sql`nullif(btrim(${mpn}), '') IS NOT NULL`,
+          or(isNull(materials.componentId), sql`${category} = 'Oth'`),
+          orgId ? eq(materials.orgId, orgId) : undefined,
+        ),
+      )
+      .orderBy(asc(materials.orgId), asc(materials.materialCode));
+  },
+
+  /** The org's part with this MPN, if it has one: a second would be refused on create. */
+  findItemByMpnKey: async (
+    orgId: string,
+    mpnKey: string,
+  ): Promise<{ id: string; materialCode: string; name: string } | undefined> => {
+    // `lower()` to match the unique index the create would be refused by.
+    const rows = await db.orm
+      .select({
+        id: materials.id,
+        materialCode: materials.materialCode,
+        name: materials.name,
+      })
+      .from(materials)
+      .where(
+        and(
+          eq(materials.orgId, orgId),
+          eq(materials.itemType, 'component'),
+          sql`lower(${materials.specs}->>'mpn') = ${mpnKey}`,
+        ),
+      )
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Link a part to its catalogue entry. Only an unlinked part: an existing link is kept. */
+  linkComponent: async (
+    orgId: string,
+    id: string,
+    componentId: string,
+  ): Promise<boolean> => {
+    const rows = await db.orm
+      .update(materials)
+      .set({ componentId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(materials.id, id),
+          eq(materials.orgId, orgId),
+          isNull(materials.componentId),
+        ),
+      )
+      .returning({ id: materials.id });
+    return rows.length > 0;
   },
 
   /**
@@ -227,7 +363,7 @@ export const createInventoryRepository = (db: DbClient) => ({
         tx,
         values.orgId,
         values.itemType,
-        (values.specs as { category?: ComponentCategory } | undefined)?.category,
+        (values.specs as { category?: string } | undefined)?.category,
       );
 
       const [item] = await tx.orm

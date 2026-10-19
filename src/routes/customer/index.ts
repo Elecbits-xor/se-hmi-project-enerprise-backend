@@ -11,9 +11,10 @@ import { documentsRoutes } from '../../features/documents/index.js';
 import { fabRoutes } from '../../features/fab/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
+import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { stockRoutes } from '../../features/stock/index.js';
+import { ownedStockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
 import { iqcRoutes } from '../../features/iqc/index.js';
@@ -155,6 +156,9 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// What the org's own projects need, held against its own stock. Before `/stock` so the demand
+// paths reach their own router; the vendor tree mounts the shared-project twin the same way.
+orgScoped.use('/stock/demand', ownedStockDemandRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.
@@ -167,6 +171,9 @@ orgScoped.use('/facilities', facilitiesRoutes);
 // rather than under it because a zone is addressed by its own id, not by walking down from the
 // warehouse in the path — and shared with the vendor tree for the same reason /facilities is.
 orgScoped.use('/storage', storageRoutes);
+// What the org files its materials under. Shared with the other tree: a category belongs to the
+// org, and both faces store the same materials.
+orgScoped.use('/material-categories', materialCategoriesRoutes);
 // The movable carriers that travel through that grid — trays, reels, tubes, totes, pallets. Beside
 // /storage rather than under it because a carrier is not a sixth level of the grid: it is in one bin
 // today and on the line tomorrow, so it is addressed by the code printed on it. Shared with the

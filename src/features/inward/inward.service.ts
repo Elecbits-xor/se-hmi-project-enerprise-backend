@@ -8,6 +8,7 @@ import {
 } from './inward.dto.js';
 import { inwardConflictOf } from './inward.repository.js';
 import type {
+  InwardLineWithPart,
   GateDocumentWrite,
   InwardPhotoJoinedRow,
   InwardRepository,
@@ -23,6 +24,8 @@ import type {
   UpdateInwardLineInput,
 } from './inward.schema.js';
 import { presignGetUrl } from '../../shared/s3.js';
+import type { DistributorCategoriesService } from '../distributor-categories/index.js';
+import { createInwardLineCategoriesService } from './inward.line-categories.service.js';
 import {
   UNITS_OF_MEASURE,
   type InwardPackageCondition,
@@ -84,8 +87,28 @@ export const createInwardService = (deps: {
     ) => Promise<string[]>;
   };
   log?: Logger;
+  /**
+   * The distributor-category mapping, for a catalogued part's category on a receipt line. Absent
+   * (scripts, other features' calls), a line shows the category it is ordered or held as, and a
+   * part only known by its catalogue entry shows none.
+   */
+  distributorCategories?: Pick<DistributorCategoriesService, 'fileUnderMany'>;
 }) => {
-  const { repo, grnService, log } = deps;
+  const { repo, grnService, log, distributorCategories } = deps;
+
+  const lineCategories = createInwardLineCategoriesService({
+    inwardRepo: repo,
+    distributorCategories,
+  });
+
+  /** Each line with the category it is, or will be, filed under. */
+  const withCategories = async (
+    orgId: string,
+    rows: InwardLineWithPart[],
+  ): Promise<InwardLineWithPart[]> => {
+    const categories = await lineCategories.forRows(orgId, rows);
+    return rows.map((row) => ({ ...row, category: categories.get(row.id) ?? null }));
+  };
 
   /**
    * Record a delivery the org is expecting, by hand.
@@ -285,7 +308,7 @@ export const createInwardService = (deps: {
     let row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Inward not found', { code: 'INWARD_NOT_FOUND' });
     const [lines, discrepancies, papers, photos] = await Promise.all([
-      repo.findLines(orgId, id),
+      repo.findLines(orgId, id).then((rows) => withCategories(orgId, rows)),
       repo.findDiscrepancies(orgId, id),
       repo.findDocuments(orgId, id),
       repo.findPhotos(orgId, id).then(signPhotos),
@@ -558,7 +581,7 @@ export const createInwardService = (deps: {
       }
 
       const [lines, discrepancies, storedPapers, photos] = await Promise.all([
-        repo.findLines(orgId, id),
+        repo.findLines(orgId, id).then((rows) => withCategories(orgId, rows)),
         repo.findDiscrepancies(orgId, id),
         repo.findDocuments(orgId, id),
         repo.findPhotos(orgId, id).then(signPhotos),

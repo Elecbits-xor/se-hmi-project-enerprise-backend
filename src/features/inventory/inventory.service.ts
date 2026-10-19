@@ -4,11 +4,14 @@ import type { DbClient } from '../../db/client.js';
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import { withMaterialFamily } from '../org-codes/material-code.js';
-import { componentCategoryFromCatalogue } from './component-category.js';
+import type { DistributorCategoriesService } from '../distributor-categories/index.js';
+import type { CatalogueLookup } from '../sourcing/sourcing.catalogue-lookup.js';
+import { fileComponentUnder } from './component-category.js';
 import {
   toInventoryItem,
   toInventoryItemSummary,
   toInventoryPackaging,
+  toMpnLookup,
 } from './inventory.dto.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
@@ -17,6 +20,7 @@ import {
   inventoryConflictOf,
 } from './inventory.repository.js';
 import type {
+  CatalogueEntry,
   InventoryConflict,
   InventoryItemEdit,
   InventoryRepository,
@@ -31,6 +35,7 @@ import type {
   CreateInventoryItemInput,
   CreatePackagingInput,
   ListInventoryQuery,
+  MpnLookupQuery,
   UpdateInventoryItemInput,
   UpdatePackagingInput,
 } from './inventory.schema.js';
@@ -38,6 +43,7 @@ import type {
   InventoryItem,
   InventoryList,
   InventoryPackaging,
+  MpnLookup,
 } from './inventory.types.js';
 
 /**
@@ -47,13 +53,127 @@ import type {
  * Every mutation writes its history row inside the repository's transaction, so there is
  * no path here that changes stock without recording who changed it.
  */
+// Long enough for the distributors to be asked in turn (each rate-limited), short enough that
+// saving a part never hangs on one: past it the part is created without the lookup's answer.
+const CATALOGUE_LOOKUP_TIMEOUT_MS = 15_000;
+
 export const createInventoryService = (deps: {
   repo: InventoryRepository;
   /** The client the repository was built on, so a part and its opening stock share a transaction. */
   db: DbClient;
   log?: Logger;
+  /**
+   * Looks an MPN up at the distributors when the catalogue does not know it yet, so a part typed in
+   * by hand still gets its distributor category. Absent where calling out is unwanted (tests,
+   * scripts); the part is then filed from the catalogue alone, as before.
+   */
+  catalogueLookup?: Pick<CatalogueLookup, 'lookup'>;
+  // Resolves a distributor category to the material category it files under, and names it.
+  distributorCategories?: Pick<DistributorCategoriesService, 'resolve' | 'describe'>;
 }) => {
-  const { repo, db, log } = deps;
+  const { repo, db, log, catalogueLookup, distributorCategories } = deps;
+
+  /**
+   * The catalogue entry for an MPN, asking the distributors when it is missing or has no
+   * distributor category. Bounded and forgiving: a part is still created when the lookup is slow
+   * or fails — it is filed from what the catalogue has, and can be re-filed later. `timedOut`
+   * tells a preview that "not found" may only mean "not yet".
+   */
+  const catalogueEntryFor = async (
+    rawMpn: string,
+    mpnKey: string,
+  ): Promise<{ entry: CatalogueEntry | undefined; timedOut: boolean }> => {
+    const known = await repo.findCatalogueComponentByMpnKey(mpnKey);
+    if (known?.distributorCategoryId || !catalogueLookup) {
+      return { entry: known, timedOut: false };
+    }
+    // Caught on the lookup itself, not around the race: past the timeout it keeps running (and
+    // still fills the catalogue for next time), and a failure then must not surface as an
+    // unhandled rejection.
+    const pending = catalogueLookup.lookup(rawMpn).catch((err: unknown) => {
+      log?.warn(
+        { err, mpn: rawMpn },
+        'catalogue lookup failed; filing from the catalogue alone',
+      );
+      return undefined;
+    });
+    const timedOut = Symbol('timed out');
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<typeof timedOut>((resolve) => {
+      timer = setTimeout(() => resolve(timedOut), CATALOGUE_LOOKUP_TIMEOUT_MS);
+    });
+    const found = await Promise.race([pending, timeout]).finally(() =>
+      clearTimeout(timer),
+    );
+    if (found === timedOut) {
+      log?.warn(
+        { mpn: rawMpn, timeoutMs: CATALOGUE_LOOKUP_TIMEOUT_MS },
+        'catalogue lookup timed out; filing from the catalogue alone',
+      );
+      return { entry: known, timedOut: true };
+    }
+    return { entry: found ?? known, timedOut: false };
+  };
+
+  /** The category a new component files under when the caller named none. */
+  const derivedComponentCategory = async (
+    catalogued:
+      | { category: string | null; distributorCategoryId: string | null }
+      | undefined,
+  ): Promise<string> => {
+    const mapped =
+      catalogued?.distributorCategoryId && distributorCategories
+        ? await distributorCategories.resolve(catalogued.distributorCategoryId)
+        : undefined;
+    return fileComponentUnder(mapped, catalogued?.category);
+  };
+
+  /**
+   * The category a component may be filed under, spelled as the category stores it. Refused when
+   * the org cannot see it (another org's), it is retired, or it is not a component category: the
+   * code is printed in the part code, so it must name a category that will keep resolving.
+   */
+  const componentCategoryCode = async (orgId: string, code: string): Promise<string> => {
+    const category = await repo.findCategoryForOrg(orgId, code);
+    if (!category || category.status !== 'active' || category.itemType !== 'component') {
+      throw createError(422, `"${code}" is not an active component category`, {
+        code: 'INVENTORY_CATEGORY_UNKNOWN',
+      });
+    }
+    return category.code;
+  };
+
+  /**
+   * What adding a component with this MPN would do, before it is saved: whether the org already
+   * holds it, the part the distributors know it as, and the category it would be filed under when
+   * none is picked. The same lookup and filing rule as create, so the preview and the save agree.
+   *
+   * A part the org already holds is not looked up at the distributors: it cannot be added again,
+   * so a call would be spent on a part the form is about to refuse.
+   */
+  const lookupMpn = async (orgId: string, query: MpnLookupQuery): Promise<MpnLookup> => {
+    const mpnKey = normalizeMpn(query.mpn);
+    const existingItem = await repo.findItemByMpnKey(orgId, mpnKey);
+    const { entry, timedOut } = existingItem
+      ? { entry: await repo.findCatalogueComponentByMpnKey(mpnKey), timedOut: false }
+      : await catalogueEntryFor(query.mpn, mpnKey);
+
+    const code = await derivedComponentCategory(entry);
+    const category = await repo.findCategoryForOrg(orgId, code);
+    const distributorCategory =
+      entry?.distributorCategoryId && distributorCategories
+        ? await distributorCategories.describe(entry.distributorCategoryId)
+        : undefined;
+
+    return toMpnLookup({
+      mpn: query.mpn,
+      existingItem,
+      entry,
+      distributorCategory,
+      category: { code, name: category?.name ?? code },
+      timedOut,
+    });
+  };
 
   /** A part the caller's org owns, with its packaging forms. */
   const getItem = async (orgId: string, id: string): Promise<InventoryItem> => {
@@ -94,13 +214,16 @@ export const createInventoryService = (deps: {
     const rawMpn =
       input.itemType === 'component' && typeof specs.mpn === 'string' ? specs.mpn : null;
     const mpnKey = rawMpn ? normalizeMpn(rawMpn) : null;
-    const catalogued = mpnKey
-      ? await repo.findCatalogueComponentByMpnKey(mpnKey)
-      : undefined;
+    const catalogued =
+      rawMpn && mpnKey ? (await catalogueEntryFor(rawMpn, mpnKey)).entry : undefined;
     const componentId = catalogued?.id ?? null;
-    // Every component leaves here with a family: the caller's, else the catalogue's, else `Oth`.
-    if (input.itemType === 'component' && !specs.category) {
-      specs.category = componentCategoryFromCatalogue(catalogued?.category) ?? 'Oth';
+    // Every component leaves here with a category: the caller's (checked), else the one its
+    // distributor category maps to, else `Oth`.
+    if (input.itemType === 'component') {
+      specs.category =
+        typeof specs.category === 'string'
+          ? await componentCategoryCode(ctx.orgId, specs.category)
+          : await derivedComponentCategory(catalogued);
     }
 
     const { item } = await withConflict(() =>
@@ -264,6 +387,15 @@ export const createInventoryService = (deps: {
       specsPatch !== undefined
         ? mergeSpecs(current.itemType, current.specs, specsPatch)
         : undefined;
+    // A category the part is MOVED to must be one the org can file under (mergeSpecs only knows
+    // the move is allowed, not that the target exists).
+    if (
+      current.itemType === 'component' &&
+      typeof nextSpecs?.category === 'string' &&
+      nextSpecs.category !== (current.specs as { category?: unknown } | null)?.category
+    ) {
+      nextSpecs.category = await componentCategoryCode(orgId, nextSpecs.category);
+    }
     // A component's code prints its category, so moving a part out of `Oth` (the only change
     // mergeSpecs allows) moves the code with it: `EL-Oth-0000012` -> `EL-Dio-0000012`. Only the
     // family segment; the number is the part's.
@@ -406,6 +538,7 @@ export const createInventoryService = (deps: {
 
   return {
     createItem,
+    lookupMpn,
     listItems,
     getItem,
     updateItem,

@@ -1,5 +1,7 @@
 import createError from 'http-errors';
+import type { InwardLineCategoriesService } from '../inward/inward.line-categories.service.js';
 import { toGrn, toGrnLine, toGrnList } from './grn.dto.js';
+import type { GrnLineWithPart } from './grn.repository.js';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
 import { createGrnRepository, grnConflictOf } from './grn.repository.js';
@@ -78,10 +80,28 @@ export type GrnServiceDeps = {
     ) => Promise<{ notStockedGrnLineIds: string[] }>;
   };
   log?: Logger;
+  // The category each line is, or will be, filed under, read through its inward line.
+  lineCategories?: Pick<InwardLineCategoriesService, 'forLineIds'>;
 };
 
 export const createGrnService = (deps: GrnServiceDeps) => {
-  const { repo, inwardRepo, iqcService, db, log } = deps;
+  const { repo, inwardRepo, iqcService, db, log, lineCategories } = deps;
+
+  /** Each line with its category, from the receipt line it documents. */
+  const withCategories = async (
+    orgId: string,
+    lines: GrnLineWithPart[],
+  ): Promise<GrnLineWithPart[]> => {
+    if (!lineCategories || lines.length === 0) return lines;
+    const categories = await lineCategories.forLineIds(
+      orgId,
+      lines.map((line) => line.inwardLineId),
+    );
+    return lines.map((line) => ({
+      ...line,
+      category: categories.get(line.inwardLineId) ?? null,
+    }));
+  };
 
   /**
    * Create a document against a receipt line, and issue it.
@@ -201,7 +221,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
   const get = async (orgId: string, id: string): Promise<Grn> => {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
-    return toGrn(row, await repo.findLines(orgId, id));
+    return toGrn(row, await withCategories(orgId, await repo.findLines(orgId, id)));
   };
 
   const list = async (orgId: string, query: ListGrnsQuery): Promise<GrnList> => {
@@ -266,7 +286,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
     // Carried across from this call: only this moment knows which packages were skipped.
-    return toGrn(row, lines, notStockedLineNos);
+    return toGrn(row, await withCategories(orgId, lines), notStockedLineNos);
   };
 
   /**
