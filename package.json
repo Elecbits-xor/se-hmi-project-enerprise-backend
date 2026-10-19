@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
+    "build:lambdas": "tsx src/scripts/build-lambdas.ts",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
@@ -55,7 +56,7 @@
     "@aws-sdk/client-cognito-identity-provider": "^3.1075.0",
     "@aws-sdk/client-s3": "^3.1079.0",
     "@aws-sdk/client-sesv2": "^3.1078.0",
-    "@aws-sdk/client-sns": "^3.1152.0",
+    "@aws-sdk/client-sqs": "^3.1152.0",
     "@aws-sdk/s3-request-presigner": "^3.1084.0",
     "@smithy/node-http-handler": "^4.9.3",
     "aws-jwt-verify": "^5.2.1",
@@ -79,6 +80,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@types/aws-lambda": "^8.10.164",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^4.17.25",
@@ -89,6 +91,7 @@
     "@types/sanitize-html": "^2.16.1",
     "@types/swagger-ui-express": "^4.1.7",
     "drizzle-kit": "^0.31.10",
+    "esbuild": "^0.28.2",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.8",
     "openapi-typescript": "^7.13.0",

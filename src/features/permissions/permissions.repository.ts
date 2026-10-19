@@ -88,6 +88,72 @@ const RESOLVE_PERMISSIONS_SQL = `
   WHERE p.portal_type = $2::portal_type
 `;
 
+/** A member who holds a permission, with what's needed to reach them. */
+export interface PermissionHolderRow {
+  membershipId: string;
+  orgId: string;
+  portalType: PortalType;
+  email: string;
+  fullName: string | null;
+}
+
+/**
+ * The reverse of RESOLVE_PERMISSIONS_SQL: every ACTIVE member of one (org, portal) whose
+ * effective set contains the key — used to work out who to notify. Each stage mirrors a forward
+ * stage, walked the other way:
+ *  1. `target` — the permission itself, on the portal (the forward query's final filter).
+ *  2. `implying` — it, plus every permission that depends on it, transitively: holding one of
+ *     those pulls the target in through the forward dependency closure.
+ *  3. `granting_groups` — groups holding an implying permission, then every group that
+ *     includes one of those (the forward query walks parent → child, so this walks child →
+ *     parent). `UNION` terminates on cycles for the same reason as the forward CTE.
+ * A member qualifies through a granting group, an inline grant of an implying permission, or by
+ * being the owner — owners bypass permission checks entirely (`checkPermission`).
+ *
+ * Raw SQL for the same reason as the forward query: Drizzle expresses `WITH RECURSIVE` poorly.
+ */
+const LIST_PERMISSION_HOLDERS_SQL = `
+  WITH RECURSIVE target AS (
+    SELECT id FROM permissions WHERE key = $3 AND portal_type = $2::portal_type
+  ),
+  implying AS (
+    SELECT id AS permission_id FROM target
+    UNION
+    SELECT pd.permission_id
+    FROM permission_dependencies pd
+    JOIN implying i ON i.permission_id = pd.depends_on_permission_id
+  ),
+  granting_groups AS (
+    SELECT pgp.group_id
+    FROM permission_group_permissions pgp
+    JOIN implying i ON i.permission_id = pgp.permission_id
+    UNION
+    SELECT pgc.parent_group_id
+    FROM permission_group_children pgc
+    JOIN granting_groups g ON g.group_id = pgc.child_group_id
+  )
+  SELECT m.id AS "membershipId", m.org_id AS "orgId", m.portal_type AS "portalType",
+         u.email, u.full_name AS "fullName"
+  FROM memberships m
+  JOIN users u ON u.id = m.user_id
+  WHERE m.org_id = $1
+    AND m.portal_type = $2::portal_type
+    AND u.is_active
+    AND (
+      m.role = 'owner'
+      OR EXISTS (
+        SELECT 1 FROM membership_groups mg
+        JOIN granting_groups g ON g.group_id = mg.group_id
+        WHERE mg.membership_id = m.id
+      )
+      OR EXISTS (
+        SELECT 1 FROM membership_permissions mp
+        JOIN implying i ON i.permission_id = mp.permission_id
+        WHERE mp.membership_id = m.id
+      )
+    )
+`;
+
 export const createPermissionsRepository = (db: DbClient) => ({
   /**
    * The membership's effective permission KEYS. The gate's only read, so it returns the
@@ -103,6 +169,15 @@ export const createPermissionsRepository = (db: DbClient) => ({
     ]);
     return rows.map((r) => r.key);
   },
+
+  /** Every active member of (org, portal) holding `key`, the owner included — see
+   *  LIST_PERMISSION_HOLDERS_SQL. */
+  listMembershipsWithPermission: async (
+    orgId: string,
+    portalType: PortalType,
+    key: string,
+  ): Promise<PermissionHolderRow[]> =>
+    db.query<PermissionHolderRow>(LIST_PERMISSION_HOLDERS_SQL, [orgId, portalType, key]),
 
   /** Every permission on a portal — the leaves of the hierarchy tree. */
   listPermissions: async (portalType: OrgFace): Promise<PermissionDetailRow[]> =>

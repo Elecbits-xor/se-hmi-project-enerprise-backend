@@ -147,12 +147,15 @@ export const env = {
     region: process.env.SES_REGION ?? required('COGNITO_REGION'),
   },
 
-  // --- Notifications (AWS SNS, docs/42) -------------------------------------
-  // eventsTopicArn is the topic notify() publishes domain events to. When unset,
-  // events are logged instead of published, so dev and tests run without AWS.
+  // --- Notifications (AWS SQS, docs/42) -------------------------------------
+  // eventsQueueUrl is where the API's notify() sends domain events; the processor
+  // Lambda consumes it. When unset, events are logged instead of sent, so dev and
+  // tests run without AWS. emailQueueUrl is set only on the processor Lambda,
+  // which queues the email jobs the email Lambda sends.
   notifications: {
-    eventsTopicArn: process.env.NOTIF_EVENTS_TOPIC_ARN || undefined,
-    snsRegion: process.env.SNS_REGION ?? required('COGNITO_REGION'),
+    eventsQueueUrl: process.env.NOTIF_EVENTS_QUEUE_URL || undefined,
+    emailQueueUrl: process.env.NOTIF_EMAIL_QUEUE_URL || undefined,
+    sqsRegion: process.env.SQS_REGION ?? required('COGNITO_REGION'),
   },
 
   // --- File uploads (AWS S3) ------------------------------------------------

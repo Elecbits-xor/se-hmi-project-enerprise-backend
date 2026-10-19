@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
-import { publishMessage } from '../../shared/sns.js';
+import { sendMessage } from '../../shared/sqs.js';
 import {
   EVENT_ENVELOPE_VERSION,
   notificationEventSchema,
@@ -10,7 +10,7 @@ import {
 
 /**
  * notify — how a feature announces that something happened. It stamps the event with an id and
- * time, validates it against the catalogue and publishes it to the events topic; the notification
+ * time, validates it against the catalogue and sends it to the events queue; the notification
  * processor Lambda takes it from there (docs/42).
  *
  * Call it AFTER the action's transaction commits, never inside it: publishing from inside could
@@ -35,26 +35,21 @@ export const createNotifier = () => {
       return;
     }
 
-    const topicArn = env.notifications.eventsTopicArn;
-    if (!topicArn) {
-      // Dev fallback, like sendEmail without SES: record the event instead of publishing it.
-      logger.info(
-        { event: parsed.data },
-        'Notification event not published (SNS disabled)',
-      );
+    const queueUrl = env.notifications.eventsQueueUrl;
+    if (!queueUrl) {
+      // Dev fallback, like sendEmail without SES: record the event instead of sending it.
+      logger.info({ event: parsed.data }, 'Notification event not sent (SQS disabled)');
       return;
     }
 
     try {
-      const messageId = await publishMessage(topicArn, parsed.data, {
-        type: parsed.data.type,
-      });
+      const messageId = await sendMessage(queueUrl, parsed.data);
       logger.debug(
         { eventId: event.eventId, type: event.type, messageId },
-        'Notification event published',
+        'Notification event sent',
       );
     } catch (err) {
-      logger.error({ err, event: parsed.data }, 'Notification event publish failed');
+      logger.error({ err, event: parsed.data }, 'Notification event send failed');
     }
   };
 
