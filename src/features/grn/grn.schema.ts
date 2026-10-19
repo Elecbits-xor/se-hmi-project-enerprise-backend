@@ -362,6 +362,8 @@ export const grnLineSchema = z
     msl: z.string().nullable().optional(),
     rohsStatus: z.string().nullable().optional(),
     materialCode: z.string().nullable().optional(),
+    // The category the part is, or will be, filed under at IQC (same rule as the inward line).
+    category: z.object({ code: z.string(), name: z.string() }).nullable(),
     lotNumber: z.string().nullable(),
     manufacturerLotCode: z.string().nullable(),
     /** The maker's YYWW marking. The package's own, or the gate's reading where it has none. */

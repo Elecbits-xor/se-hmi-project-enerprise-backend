@@ -4,6 +4,12 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
+import { storageRulesController } from './storage-rules.controller.js';
+import {
+  listStorageRulesQuerySchema,
+  putawaySuggestionsQuerySchema,
+  setStorageRulesSchema,
+} from './storage-rules.schema.js';
 import { storageController } from './storage.controller.js';
 import {
   createAisleSchema,
@@ -33,6 +39,11 @@ import {
  *                                                              ancestor, status and name
  *   GET   /zones/:id  …                                         one location
  *   PATCH /zones/:id  …                                         edit, re-parent, retire
+ *
+ *   GET   /category-rules?warehouseId=   what every location may hold, own rule and inherited
+ *   PUT   /category-rules                set one rule on many locations (or back to inherit)
+ *   POST  /category-rules/preview        what that change would do to stock already stored
+ *   GET   /putaway-suggestions?warehouseId=&materialId=   bins for a part, best first
  *
  * Part of the facilities module rather than a feature of its own: a bin is the bottom of the
  * same geography a plant is the top of, and splitting them would put one hierarchy behind two
@@ -186,4 +197,39 @@ storageRoutes.patch(
   checkPermission(PERMISSIONS.FACILITY_BIN.UPDATE),
   validateBody(updateBinSchema),
   storageController.updateBin,
+);
+
+/*
+ * What each location may hold. One rule resource across all five levels, so ticking racks and
+ * bins together is one request under one permission rather than five.
+ */
+storageRoutes.get(
+  '/category-rules',
+  checkPermission(PERMISSIONS.STORAGE_RULE.VIEW),
+  validateQuery(listStorageRulesQuerySchema),
+  storageRulesController.list,
+);
+
+storageRoutes.put(
+  '/category-rules',
+  checkPermission(PERMISSIONS.STORAGE_RULE.UPDATE),
+  validateBody(setStorageRulesSchema),
+  storageRulesController.set,
+);
+
+// Read-only, but gated like the change it previews: it exists for whoever is about to make it.
+storageRoutes.post(
+  '/category-rules/preview',
+  checkPermission(PERMISSIONS.STORAGE_RULE.UPDATE),
+  validateBody(setStorageRulesSchema),
+  storageRulesController.preview,
+);
+
+// Where a part should be put away, by the rules. Gated by stock:view rather than the rules'
+// own key: it serves whoever is putting stock away, not whoever maps the store.
+storageRoutes.get(
+  '/putaway-suggestions',
+  checkPermission(PERMISSIONS.STOCK.VIEW),
+  validateQuery(putawaySuggestionsQuerySchema),
+  storageRulesController.putawaySuggestions,
 );

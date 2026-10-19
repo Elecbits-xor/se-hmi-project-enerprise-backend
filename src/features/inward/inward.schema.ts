@@ -502,6 +502,10 @@ export const inwardLineSchema = z
     // What to SHOW the line as: `materialKind`, or Mechanical / Other when the receipt's sourcing
     // project has that BOM type. Read-only and derived; `materialKind` is what IQC uses.
     materialType: z.enum(MATERIAL_TYPES).nullable(),
+    // The category the line is, or will be, filed under at IQC: the item's own when the org
+    // already holds it, else what it was ordered as (a fab order is PCB, a sourcing line its
+    // category), else its catalogue part's mapping. Null when nothing says.
+    category: z.object({ code: z.string(), name: z.string() }).nullable(),
     unit: z.enum(UNITS_OF_MEASURE).nullable(),
     // What was promised, and what was found. `receivedQty` is null until the gate counts —
     // which is different from a counted zero, and the difference is the whole point of the

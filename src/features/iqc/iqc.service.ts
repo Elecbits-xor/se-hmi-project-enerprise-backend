@@ -1,3 +1,4 @@
+import type { InwardLineCategoriesService } from '../inward/inward.line-categories.service.js';
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
@@ -144,8 +145,10 @@ export const createIqcService = (deps: {
    * would invert the layering this file's header describes.
    */
   db: DbClient;
+  // The category the inspected part is, or will be, filed under, read through its receipt line.
+  lineCategories?: Pick<InwardLineCategoriesService, 'forLineIds'>;
 }) => {
-  const { repo, db, log } = deps;
+  const { repo, db, log, lineCategories } = deps;
 
   /**
    * The lot a task's stock is booked under.
@@ -1180,11 +1183,17 @@ export const createIqcService = (deps: {
       throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
     }
     // Both reads are independent of each other, so they go together rather than in series.
-    const [timelineData, placement] = await Promise.all([
+    const [timelineData, placement, categories] = await Promise.all([
       getTaskTimeline(orgId, taskId),
       repo.findTaskPlacement(orgId, taskId, task.mpn),
+      lineCategories && task.inwardLineId
+        ? lineCategories.forLineIds(orgId, [task.inwardLineId])
+        : undefined,
     ]);
-    return toIqcTaskDto(task, timelineData.timeline, placement);
+    return toIqcTaskDto(task, timelineData.timeline, {
+      ...placement,
+      category: (task.inwardLineId && categories?.get(task.inwardLineId)) || null,
+    });
   };
 
   const assignTask = async (
@@ -2129,6 +2138,7 @@ export const createIqcService = (deps: {
               lotId: source.lotId,
               fromBinId: source.binId,
               placements: [{ toBinId: bin.id, quantity: source.quantity }],
+              allowCategoryMismatch: input.allowCategoryMismatch,
             },
             membershipId,
           );
@@ -2267,6 +2277,7 @@ export const createIqcService = (deps: {
             lotId,
             fromBinId: arrivalBinId,
             placements: [{ toBinId: bin.id, quantity: releasedQty }],
+            allowCategoryMismatch: input.allowCategoryMismatch,
           },
           membershipId,
         );

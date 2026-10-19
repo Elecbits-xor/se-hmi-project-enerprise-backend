@@ -1,3 +1,7 @@
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
 import { logger } from '../../config/logger.js';
 import type { DbClient } from '../../db/client.js';
 import { embed } from '../../shared/bedrock.js';
@@ -52,6 +56,10 @@ export const createEnrichmentWorker = (db: DbClient): QueueWorker => {
     catalog: createCatalogRepository(db),
     providers: getConfiguredProviders(),
     hsn: createHsnService({ repo: createHsnRepository(db), embed }),
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(db),
+      log: logger,
+    }),
   });
 
   /** Transient failure: retry under the cap, else freeze the error rows + fail. */

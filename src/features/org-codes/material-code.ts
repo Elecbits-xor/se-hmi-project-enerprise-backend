@@ -19,6 +19,7 @@ export const formatMaterialCode = (
  * this shape (one issued before it), which the caller leaves alone.
  */
 export const withMaterialFamily = (code: string, family: string): string | null => {
-  const match = /^([A-Z0-9]{2})-[A-Za-z]+-(\d+)$/.exec(code);
+  // The family may hold digits: category codes are 2 to 4 letters OR digits.
+  const match = /^([A-Z0-9]{2})-[A-Za-z0-9]+-(\d+)$/.exec(code);
   return match ? `${match[1]}-${family}-${match[2]}` : null;
 };

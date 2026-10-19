@@ -1,6 +1,6 @@
 import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
-import { normalizeMpn } from '../../../shared/helpers/helpers.js';
+import { absoluteUrl, normalizeMpn } from '../../../shared/helpers/helpers.js';
 import { classifyHttpError, leadTextToDays, parseIntSafe, parsePrice } from './parse.js';
 import { createRateLimiter } from './rateLimiter.js';
 import type {
@@ -71,10 +71,14 @@ const mapComponent = (part: MouserPart): NormalizedComponent => ({
   manufacturer: part.Manufacturer ?? '',
   description: part.Description || undefined,
   category: part.Category || undefined,
+  // Mouser reports only the leaf name; it has no ids and no path.
+  distributorCategory: part.Category
+    ? { source: 'mouser', name: part.Category }
+    : undefined,
   lifecycleStatus: part.LifecycleStatus || undefined,
-  datasheetUrl: part.DataSheetUrl || undefined,
-  imageUrl: part.ImagePath || undefined,
-  productUrl: part.ProductDetailUrl || undefined,
+  datasheetUrl: absoluteUrl(part.DataSheetUrl || undefined),
+  imageUrl: absoluteUrl(part.ImagePath || undefined),
+  productUrl: absoluteUrl(part.ProductDetailUrl || undefined),
   rohsStatus: part.ROHSStatus || undefined,
   // No `mslRaw`: Mouser's payload carries RoHS, REACH, lifecycle and trade compliance, and no
   // moisture field at all — not one response in the cache contains one. A part sourced only from

@@ -41,6 +41,11 @@ export const putawaySchema = z
      */
     placements: z.array(z.object(placementShape)).min(1).max(20),
     note: z.string().trim().max(500).optional(),
+    /**
+     * A destination whose category rule does not take this part is refused (409
+     * BIN_CATEGORY_MISMATCH) unless this says the person chose it knowingly.
+     */
+    allowCategoryMismatch: z.boolean().optional(),
   })
   .strict()
   .superRefine((body, ctx) => {

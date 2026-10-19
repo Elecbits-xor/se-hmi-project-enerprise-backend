@@ -344,10 +344,13 @@ export const approveTaskSchema = z.object({
  *
  * `binId` must name an active bin in this org. Receiving, quality-hold, and scrap bins are
  * refused in the service: those are system bins, and passed quantity does not belong in them.
+ * A bin whose category rule does not take the part is refused (409 BIN_CATEGORY_MISMATCH) unless
+ * `allowCategoryMismatch` says the person chose it knowingly.
  */
 export const putAwayTaskSchema = z
   .object({
     binId: z.string().uuid(),
+    allowCategoryMismatch: z.boolean().optional(),
   })
   .strict();
 export type PutAwayTaskInput = z.infer<typeof putAwayTaskSchema>;
@@ -485,6 +488,9 @@ export const iqcTaskResponseSchema = z
      * the record claiming a shelf it no longer occupies.
      */
     ipn: z.string().nullable().optional(),
+    // The category the part is, or will be, filed under: the item's own once it exists, else what
+    // it was ordered as (same rule as the inward line).
+    category: z.object({ code: z.string(), name: z.string() }).nullable().optional(),
     locations: z.array(iqcTaskLocationSchema).optional(),
     createdAt: z.string(),
     updatedAt: z.string(),

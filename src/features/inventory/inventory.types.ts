@@ -4,6 +4,7 @@ import type {
   inventoryItemSummarySchema,
   inventoryListSchema,
   inventoryPackagingSchema,
+  mpnLookupSchema,
 } from './inventory.schema.js';
 
 /**
@@ -14,3 +15,4 @@ export type InventoryItem = z.infer<typeof inventoryItemSchema>;
 export type InventoryItemSummary = z.infer<typeof inventoryItemSummarySchema>;
 export type InventoryPackaging = z.infer<typeof inventoryPackagingSchema>;
 export type InventoryList = z.infer<typeof inventoryListSchema>;
+export type MpnLookup = z.infer<typeof mpnLookupSchema>;

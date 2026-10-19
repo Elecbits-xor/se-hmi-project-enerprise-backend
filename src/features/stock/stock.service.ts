@@ -28,6 +28,11 @@ import type { QualityState } from '../../shared/constants/constants.js';
 import type { StockTransactionKind } from '../../shared/constants/constants.js';
 import { NO_SERIES } from '../../shared/helpers/document-series.js';
 import { allocateTaggedOrgCode } from '../org-codes/org-code.repository.js';
+import { createStorageRulesRepository } from '../facilities/storage-rules.repository.js';
+import {
+  createStorageRulesService,
+  type StorageRulesService,
+} from '../facilities/storage-rules.service.js';
 
 /**
  * THE POSTING PATH — the only code in this repository permitted to change a stock quantity.
@@ -152,8 +157,16 @@ export const createStockService = (deps: {
    */
   db: DbClient;
   log?: Logger;
+  /**
+   * Whether a bin's category rule takes a part, asked before a putaway. Built on `db` when not
+   * given, so the many in-transaction callers need not wire it.
+   */
+  binRules?: Pick<StorageRulesService, 'checkBinTakes'>;
 }) => {
   const { repo, db, log } = deps;
+  const binRules =
+    deps.binRules ??
+    createStorageRulesService({ repo: createStorageRulesRepository(db), db, log });
 
   /**
    * Validate one leg against the item's policy and the bin's conditions.
@@ -719,10 +732,38 @@ export const createStockService = (deps: {
       fromBinId: string;
       placements: { toBinId: string; quantity: number }[];
       note?: string;
+      // The person chose a bin whose category rule does not take this part, knowingly.
+      allowCategoryMismatch?: boolean;
     },
     membershipId: string,
   ): Promise<PutawayResult> => {
     const lotId = input.lotId ?? null;
+
+    /*
+     * A bin whose category rule does not take this part is refused unless the caller says the
+     * person chose it knowingly. Checked before anything posts, and per destination: a split
+     * across a matching and a mismatching bin is one decision, refused as a whole.
+     */
+    if (!input.allowCategoryMismatch) {
+      for (const toBinId of new Set(input.placements.map((p) => p.toBinId))) {
+        const check = await binRules.checkBinTakes(orgId, toBinId, input.materialId);
+        if (!check.fits) {
+          throw createError(
+            409,
+            `${check.binCode} is set for ${check.takes.join(', ')}, not ${check.categoryCode}`,
+            {
+              code: 'BIN_CATEGORY_MISMATCH',
+              details: {
+                binId: toBinId,
+                binCode: check.binCode,
+                categoryCode: check.categoryCode,
+                takes: check.takes,
+              },
+            },
+          );
+        }
+      }
+    }
 
     /*
      * The posting runs on the TRANSACTION's client, through a service built on it. The callback

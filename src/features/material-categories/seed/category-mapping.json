@@ -1,0 +1,554 @@
+{
+  "description": "Default mapping from distributor categories to material categories. Every DigiKey and Mouser category resolves by walking up to its parent (see distributor-categories.json): an override on the exact path wins, else the parent mapping. Each org starts with this mapping and its categories; an org can re-point any line to its own categories later.",
+  "version": 1,
+  "generatedAt": "2026-10-15T05:32:46.964Z",
+  "resolution": [
+    "override on the category path (nearest first)",
+    "parent mapping",
+    "fallback: component / Oth"
+  ],
+  "fallback": {
+    "itemType": "component",
+    "categoryCode": "Oth"
+  },
+  "categories": [
+    {
+      "code": "Res",
+      "name": "Resistor",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Cap",
+      "name": "Capacitor",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "IC",
+      "name": "Integrated circuit",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Dio",
+      "name": "Diode",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Ind",
+      "name": "Inductor",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Trn",
+      "name": "Transistor",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Con",
+      "name": "Connector",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Xtl",
+      "name": "Crystal / oscillator",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Oth",
+      "name": "Other",
+      "itemType": "component",
+      "isNew": false
+    },
+    {
+      "code": "Opt",
+      "name": "Optoelectronics",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Sw",
+      "name": "Switch",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Rly",
+      "name": "Relay",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Sen",
+      "name": "Sensor",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Prt",
+      "name": "Circuit protection",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Pwr",
+      "name": "Power module",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "RF",
+      "name": "RF & wireless",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Bat",
+      "name": "Battery",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Aud",
+      "name": "Audio",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Thm",
+      "name": "Thermal",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Cbl",
+      "name": "Cable & wire",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "Mod",
+      "name": "Module / dev board",
+      "itemType": "component",
+      "isNew": true
+    },
+    {
+      "code": "PCB",
+      "name": "Printed circuit board",
+      "itemType": "pcb",
+      "isNew": false
+    },
+    {
+      "code": "ENC",
+      "name": "Enclosure",
+      "itemType": "enclosure",
+      "isNew": false
+    },
+    {
+      "code": "ASM",
+      "name": "Assembly",
+      "itemType": "assembly",
+      "isNew": false
+    },
+    {
+      "code": "MEC",
+      "name": "Mechanical part",
+      "itemType": "mechanical",
+      "isNew": false
+    },
+    {
+      "code": "CSM",
+      "name": "Consumable",
+      "itemType": "consumable",
+      "isNew": false
+    },
+    {
+      "code": "PKG",
+      "name": "Packing material",
+      "itemType": "packing_material",
+      "isNew": false
+    }
+  ],
+  "parents": [
+    {
+      "digikeyId": 28,
+      "parent": "Anti-Static, ESD, Clean Room Products",
+      "itemType": "packing_material",
+      "categoryCode": "PKG",
+      "categoryName": "Packing material"
+    },
+    {
+      "digikeyId": 10,
+      "parent": "Audio Products",
+      "itemType": "component",
+      "categoryCode": "Aud",
+      "categoryName": "Audio"
+    },
+    {
+      "digikeyId": 6,
+      "parent": "Battery Products",
+      "itemType": "component",
+      "categoryCode": "Bat",
+      "categoryName": "Battery"
+    },
+    {
+      "digikeyId": 27,
+      "parent": "Boxes, Enclosures, Racks",
+      "itemType": "enclosure",
+      "categoryCode": "ENC",
+      "categoryName": "Enclosure"
+    },
+    {
+      "digikeyId": 21,
+      "parent": "Cable Assemblies",
+      "itemType": "component",
+      "categoryCode": "Cbl",
+      "categoryName": "Cable & wire"
+    },
+    {
+      "digikeyId": 22,
+      "parent": "Cables, Wires",
+      "itemType": "component",
+      "categoryCode": "Cbl",
+      "categoryName": "Cable & wire"
+    },
+    {
+      "digikeyId": 23,
+      "parent": "Cables, Wires - Management",
+      "itemType": "component",
+      "categoryCode": "Cbl",
+      "categoryName": "Cable & wire"
+    },
+    {
+      "digikeyId": 3,
+      "parent": "Capacitors",
+      "itemType": "component",
+      "categoryCode": "Cap",
+      "categoryName": "Capacitor"
+    },
+    {
+      "digikeyId": 9,
+      "parent": "Circuit Protection",
+      "itemType": "component",
+      "categoryCode": "Prt",
+      "categoryName": "Circuit protection"
+    },
+    {
+      "digikeyId": 38,
+      "parent": "Computer Equipment",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 20,
+      "parent": "Connectors, Interconnects",
+      "itemType": "component",
+      "categoryCode": "Con",
+      "categoryName": "Connector"
+    },
+    {
+      "digikeyId": 12,
+      "parent": "Crystals, Oscillators, Resonators",
+      "itemType": "component",
+      "categoryCode": "Xtl",
+      "categoryName": "Crystal / oscillator"
+    },
+    {
+      "digikeyId": 33,
+      "parent": "Development Boards, Kits, Programmers",
+      "itemType": "component",
+      "categoryCode": "Mod",
+      "categoryName": "Module / dev board"
+    },
+    {
+      "digikeyId": 19,
+      "parent": "Discrete Semiconductor Products",
+      "itemType": "component",
+      "categoryCode": "Trn",
+      "categoryName": "Transistor"
+    },
+    {
+      "digikeyId": 45,
+      "parent": "Embedded Computers",
+      "itemType": "component",
+      "categoryCode": "Mod",
+      "categoryName": "Module / dev board"
+    },
+    {
+      "digikeyId": 16,
+      "parent": "Fans, Blowers, Thermal Management",
+      "itemType": "component",
+      "categoryCode": "Thm",
+      "categoryName": "Thermal"
+    },
+    {
+      "digikeyId": 36,
+      "parent": "Filters",
+      "itemType": "component",
+      "categoryCode": "Ind",
+      "categoryName": "Inductor"
+    },
+    {
+      "digikeyId": 26,
+      "parent": "Hardware, Fasteners, Accessories",
+      "itemType": "mechanical",
+      "categoryCode": "MEC",
+      "categoryName": "Mechanical part"
+    },
+    {
+      "digikeyId": 4,
+      "parent": "Inductors, Coils, Chokes",
+      "itemType": "component",
+      "categoryCode": "Ind",
+      "categoryName": "Inductor"
+    },
+    {
+      "digikeyId": 34,
+      "parent": "Industrial Automation and Controls",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 49,
+      "parent": "Industrial Supplies",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 32,
+      "parent": "Integrated Circuits (ICs)",
+      "itemType": "component",
+      "categoryCode": "IC",
+      "categoryName": "Integrated circuit"
+    },
+    {
+      "digikeyId": 39,
+      "parent": "Isolators",
+      "itemType": "component",
+      "categoryCode": "IC",
+      "categoryName": "Integrated circuit"
+    },
+    {
+      "digikeyId": 31,
+      "parent": "Kits",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 980,
+      "parent": "Labels, Signs, Barriers, Identification",
+      "itemType": "packing_material",
+      "categoryCode": "PKG",
+      "categoryName": "Packing material"
+    },
+    {
+      "digikeyId": 35,
+      "parent": "Line Protection, Distribution, Backups",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 46,
+      "parent": "Magnetics - Transformer, Inductor Components",
+      "itemType": "component",
+      "categoryCode": "Ind",
+      "categoryName": "Inductor"
+    },
+    {
+      "digikeyId": 47,
+      "parent": "Maker/DIY, Educational",
+      "itemType": "component",
+      "categoryCode": "Mod",
+      "categoryName": "Module / dev board"
+    },
+    {
+      "digikeyId": 24,
+      "parent": "Memory - Modules, Cards",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 13,
+      "parent": "Motors, Actuators, Solenoids and Drivers",
+      "itemType": "mechanical",
+      "categoryCode": "MEC",
+      "categoryName": "Mechanical part"
+    },
+    {
+      "digikeyId": 44,
+      "parent": "Networking Solutions",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 42,
+      "parent": "Optical Inspection Equipment",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 41,
+      "parent": "Optics",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 7,
+      "parent": "Optoelectronics",
+      "itemType": "component",
+      "categoryCode": "Opt",
+      "categoryName": "Optoelectronics"
+    },
+    {
+      "digikeyId": 5,
+      "parent": "Potentiometers, Variable Resistors",
+      "itemType": "component",
+      "categoryCode": "Res",
+      "categoryName": "Resistor"
+    },
+    {
+      "digikeyId": 43,
+      "parent": "Power Supplies - Board Mount",
+      "itemType": "component",
+      "categoryCode": "Pwr",
+      "categoryName": "Power module"
+    },
+    {
+      "digikeyId": 8,
+      "parent": "Power Supplies - External/Internal (Off-Board)",
+      "itemType": "component",
+      "categoryCode": "Pwr",
+      "categoryName": "Power module"
+    },
+    {
+      "digikeyId": 30,
+      "parent": "Prototyping, Fabrication Products",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 14,
+      "parent": "Relays",
+      "itemType": "component",
+      "categoryCode": "Rly",
+      "categoryName": "Relay"
+    },
+    {
+      "digikeyId": 2,
+      "parent": "Resistors",
+      "itemType": "component",
+      "categoryCode": "Res",
+      "categoryName": "Resistor"
+    },
+    {
+      "digikeyId": 37,
+      "parent": "RF and Wireless",
+      "itemType": "component",
+      "categoryCode": "RF",
+      "categoryName": "RF & wireless"
+    },
+    {
+      "digikeyId": 2116,
+      "parent": "Safety Products",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 25,
+      "parent": "Sensors, Transducers",
+      "itemType": "component",
+      "categoryCode": "Sen",
+      "categoryName": "Sensor"
+    },
+    {
+      "digikeyId": 18,
+      "parent": "Soldering, Desoldering, Rework Products",
+      "itemType": "consumable",
+      "categoryCode": "CSM",
+      "categoryName": "Consumable"
+    },
+    {
+      "digikeyId": 15,
+      "parent": "Switches",
+      "itemType": "component",
+      "categoryCode": "Sw",
+      "categoryName": "Switch"
+    },
+    {
+      "digikeyId": 40,
+      "parent": "Tapes, Adhesives, Materials",
+      "itemType": "consumable",
+      "categoryCode": "CSM",
+      "categoryName": "Consumable"
+    },
+    {
+      "digikeyId": 29,
+      "parent": "Test and Measurement",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 17,
+      "parent": "Tools",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    },
+    {
+      "digikeyId": 11,
+      "parent": "Transformers",
+      "itemType": "component",
+      "categoryCode": "Ind",
+      "categoryName": "Inductor"
+    },
+    {
+      "digikeyId": 1,
+      "parent": "Uncategorized",
+      "itemType": "component",
+      "categoryCode": "Oth",
+      "categoryName": "Other",
+      "notStocked": true
+    }
+  ],
+  "overrides": [
+    {
+      "digikeyId": 2042,
+      "path": "Discrete Semiconductor Products > Diodes",
+      "itemType": "component",
+      "categoryCode": "Dio",
+      "categoryName": "Diode",
+      "reason": "Diodes, rectifiers, Zener and TVS sit with diodes, not transistors."
+    }
+  ]
+}

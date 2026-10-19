@@ -512,7 +512,9 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
       ),
       404: errorResponse('Task or bin not found'),
       409: errorResponse(
-        'Inspection is not approved yet, or the lot is already in that bin',
+        "Inspection is not approved yet, the lot is already in that bin, or the bin's category " +
+          'rule does not take this part (BIN_CATEGORY_MISMATCH, with binCode, categoryCode and ' +
+          'takes; send allowCategoryMismatch: true to put it there anyway)',
       ),
       422: errorResponse(
         'Nothing passed, the bin is inactive, it is a receiving, quality-hold, or scrap bin, or it is in a different warehouse from the receipt',

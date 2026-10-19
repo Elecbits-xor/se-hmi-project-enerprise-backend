@@ -2,7 +2,7 @@ import createError from 'http-errors';
 import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
 import type { OfferReason } from '../../../shared/constants/constants.js';
-import { normalizeMpn } from '../../../shared/helpers/helpers.js';
+import { absoluteUrl, normalizeMpn } from '../../../shared/helpers/helpers.js';
 import { classifyHttpError, weeksToDays } from './parse.js';
 import { createRateLimiter } from './rateLimiter.js';
 import type {
@@ -39,6 +39,13 @@ interface DkParameter {
   ValueText?: string;
 }
 
+// DigiKey nests the part's category from the top level down: one child per level, to the leaf.
+interface DkCategory {
+  CategoryId?: number;
+  Name?: string;
+  ChildCategories?: DkCategory[];
+}
+
 interface DkProduct {
   Description?: { ProductDescription?: string; DetailedDescription?: string };
   Manufacturer?: { Name?: string };
@@ -51,7 +58,7 @@ interface DkProduct {
   QuantityAvailable?: number;
   ProductStatus?: { Status?: string };
   Parameters?: DkParameter[];
-  Category?: { Name?: string };
+  Category?: DkCategory;
   ManufacturerLeadWeeks?: string;
   Series?: { Name?: string };
   Classifications?: {
@@ -141,16 +148,33 @@ const getToken = async (): Promise<string> => {
   return inFlightToken;
 };
 
+/**
+ * The part's category path, top level first, down to the leaf. Follows the first child at each
+ * level: a product sits in exactly one leaf, so each level carries one child. Undefined when
+ * DigiKey sent no usable category.
+ */
+const digikeyCategoryPath = (
+  category: DkCategory | undefined,
+): NormalizedComponent['distributorCategory'] => {
+  const path: Array<{ externalId: string; name: string }> = [];
+  for (let node = category; node; node = node.ChildCategories?.[0]) {
+    if (node.CategoryId === undefined || !node.Name) break;
+    path.push({ externalId: String(node.CategoryId), name: node.Name });
+  }
+  return path.length ? { source: 'digikey', path } : undefined;
+};
+
 const mapComponent = (product: DkProduct): NormalizedComponent => ({
   mpn: product.ManufacturerProductNumber ?? '',
   manufacturer: product.Manufacturer?.Name ?? '',
   description: product.Description?.ProductDescription || undefined,
   detailedDescription: product.Description?.DetailedDescription || undefined,
   category: product.Category?.Name || undefined,
+  distributorCategory: digikeyCategoryPath(product.Category),
   lifecycleStatus: product.ProductStatus?.Status || undefined,
-  datasheetUrl: product.DatasheetUrl || undefined,
-  imageUrl: product.PhotoUrl || undefined,
-  productUrl: product.ProductUrl || undefined,
+  datasheetUrl: absoluteUrl(product.DatasheetUrl || undefined),
+  imageUrl: absoluteUrl(product.PhotoUrl || undefined),
+  productUrl: absoluteUrl(product.ProductUrl || undefined),
   rohsStatus: product.Classifications?.RohsStatus || undefined,
   reachStatus: product.Classifications?.ReachStatus || undefined,
   mslRaw: product.Classifications?.MoistureSensitivityLevel || undefined,

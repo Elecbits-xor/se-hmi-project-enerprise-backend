@@ -12,6 +12,7 @@ import {
   notInArray,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
@@ -39,6 +40,9 @@ import {
   orderItems,
   organizations,
   sourcingProjects,
+  bomLineItems,
+  bomQuoteLines,
+  materialCategories,
   warehouses,
 } from '../../db/schema/index.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
@@ -53,6 +57,8 @@ import type {
   InwardSource,
   InwardStatus,
   InwardVehicleType,
+  MaterialItemType,
+  ServiceType,
 } from '../../shared/constants/constants.js';
 
 /** Receiving data access — the only place this feature touches the DB. */
@@ -327,6 +333,134 @@ export const allocateDiscrepancyNumber = async (
 export type InwardLineWithPart = InwardLineRow & {
   materialCode?: string | null;
   bomType?: BomType | null;
+  // What the line's category is worked out from (see inward.category.ts). Absent on a row
+  // written and returned straight back, which has none of these joins.
+  categoryFacts?: InwardLineCategoryFacts;
+  // The answer, filled in by the service from the facts.
+  category?: { code: string; name: string } | null;
+};
+
+/**
+ * Where a receipt line's category comes from, read along the same joins: the inventory item it
+ * already is, else what it was ordered as (the order line's service, and for a sourcing order the
+ * BOM line's category), else its catalogue part's distributor category. The catalogue part is the
+ * one the line links to, or for a line typed in by hand, the one its MPN names.
+ */
+export type InwardLineCategoryFacts = {
+  materialItemType: MaterialItemType | null;
+  materialSpecs: unknown;
+  serviceType: ServiceType | null;
+  lineCategory: {
+    code: string;
+    name: string;
+    itemType: MaterialItemType;
+    status: string;
+  } | null;
+  componentId: string | null;
+  componentCategory: string | null;
+  distributorCategoryId: string | null;
+};
+
+/**
+ * Receipt lines with what they are: the org's own code for the part, the project's BOM kind, and
+ * the facts their category is worked out from. Left joins throughout: a manual line has no order
+ * line, and a line nobody has received has no inventory item yet.
+ */
+const readLines = async (
+  db: DbClient,
+  where: SQL | undefined,
+): Promise<InwardLineWithPart[]> => {
+  const rows = await db.orm
+    .select({
+      line: inwardLines,
+      materialCode: materials.materialCode,
+      materialItemType: materials.itemType,
+      materialSpecs: materials.specs,
+      bomType: sourcingProjects.bomType,
+      serviceType: orderItems.serviceType,
+      lineCategoryCode: materialCategories.code,
+      lineCategoryName: materialCategories.name,
+      lineCategoryItemType: materialCategories.itemType,
+      lineCategoryStatus: materialCategories.status,
+      componentId: components.id,
+      componentCategory: components.category,
+      distributorCategoryId: components.distributorCategoryId,
+    })
+    .from(inwardLines)
+    .leftJoin(
+      materials,
+      and(
+        eq(materials.orgId, inwardLines.orgId),
+        sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
+      ),
+    )
+    .innerJoin(inwards, eq(inwards.id, inwardLines.inwardId))
+    // The receipt's project, when it is a sourcing project: its BOM type decides whether a
+    // component-sourced line is shown as Mechanical or Other. No row for any other project.
+    .leftJoin(
+      sourcingProjects,
+      and(
+        eq(sourcingProjects.id, inwards.projectId),
+        eq(sourcingProjects.orgId, inwards.orgId),
+      ),
+    )
+    // What it was ordered as: the order line, and for a sourcing order the BOM line it was
+    // quoted for (order item -> quoted offer -> quote line -> BOM line) with its category.
+    .leftJoin(orderItems, eq(orderItems.id, inwardLines.orderItemId))
+    .leftJoin(
+      bomQuoteOffers,
+      and(
+        eq(orderItems.refType, 'bom_quote_offer'),
+        eq(bomQuoteOffers.id, orderItems.refId),
+      ),
+    )
+    .leftJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+    .leftJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+    .leftJoin(
+      materialCategories,
+      eq(materialCategories.id, bomLineItems.materialCategoryId),
+    )
+    // The linked catalogue part, else the one the line's MPN names: a line typed in by hand carries
+    // no link, and IQC files it by MPN, so this shows the category it will arrive as. `mpn_key` is
+    // the unique normalised MPN (trimmed, lower-case), so this matches one part at most.
+    .leftJoin(
+      components,
+      or(
+        eq(components.id, inwardLines.componentId),
+        and(
+          isNull(inwardLines.componentId),
+          sql`${components.mpnKey} = lower(trim(${inwardLines.mpn}))`,
+        ),
+      ),
+    )
+    .where(where)
+    .orderBy(asc(inwardLines.lineNo));
+
+  return rows.map((r) => ({
+    ...r.line,
+    materialCode: r.materialCode ?? null,
+    bomType: r.bomType ?? null,
+    categoryFacts: {
+      materialItemType: r.materialItemType ?? null,
+      materialSpecs: r.materialSpecs ?? null,
+      serviceType: r.serviceType ?? null,
+      lineCategory:
+        r.lineCategoryCode &&
+        r.lineCategoryName &&
+        r.lineCategoryItemType &&
+        r.lineCategoryStatus
+          ? {
+              code: r.lineCategoryCode,
+              name: r.lineCategoryName,
+              itemType: r.lineCategoryItemType,
+              status: r.lineCategoryStatus,
+            }
+          : null,
+      componentId: r.componentId ?? null,
+      componentCategory: r.componentCategory ?? null,
+      distributorCategoryId: r.distributorCategoryId ?? null,
+    },
+  }));
 };
 
 export const createInwardRepository = (db: DbClient) => ({
@@ -776,88 +910,53 @@ export const createInwardRepository = (db: DbClient) => ({
     return rows[0];
   },
 
-  /** A receipt's lines, in the order a person counts them. */
-  findLines: async (orgId: string, inwardId: string): Promise<InwardLineWithPart[]> => {
+  /** Category names by code, among those the org can see (shared or its own). */
+  findCategoryNames: async (
+    orgId: string,
+    codes: string[],
+  ): Promise<Map<string, string>> => {
+    if (codes.length === 0) return new Map();
     const rows = await db.orm
-      .select({
-        line: inwardLines,
-        materialCode: materials.materialCode,
-        bomType: sourcingProjects.bomType,
-      })
-      .from(inwardLines)
-      .leftJoin(
-        materials,
+      .select({ code: materialCategories.code, name: materialCategories.name })
+      .from(materialCategories)
+      .where(
         and(
-          eq(materials.orgId, inwardLines.orgId),
-          sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
+          inArray(materialCategories.code, [...new Set(codes)]),
+          or(isNull(materialCategories.orgId), eq(materialCategories.orgId, orgId)),
         ),
-      )
-      .innerJoin(inwards, eq(inwards.id, inwardLines.inwardId))
-      // The receipt's project, when it is a sourcing project: its BOM type decides whether a
-      // component-sourced line is shown as Mechanical or Other. No row for any other project.
-      .leftJoin(
-        sourcingProjects,
-        and(
-          eq(sourcingProjects.id, inwards.projectId),
-          eq(sourcingProjects.orgId, inwards.orgId),
-        ),
-      )
-      .where(and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId)))
-      .orderBy(asc(inwardLines.lineNo));
-
-    return rows.map((r) => ({
-      ...r.line,
-      materialCode: r.materialCode ?? null,
-      bomType: r.bomType ?? null,
-    }));
+      );
+    return new Map(rows.map((row) => [row.code, row.name]));
   },
+
+  /** A receipt's lines, in the order a person counts them. */
+  findLines: async (orgId: string, inwardId: string): Promise<InwardLineWithPart[]> =>
+    readLines(db, and(eq(inwardLines.inwardId, inwardId), eq(inwardLines.orgId, orgId))),
+
+  /** Lines of any of the org's receipts, by id, with the same facts as `findLines`. */
+  findLinesByIds: async (orgId: string, ids: string[]): Promise<InwardLineWithPart[]> =>
+    ids.length === 0
+      ? []
+      : readLines(
+          db,
+          and(inArray(inwardLines.id, [...new Set(ids)]), eq(inwardLines.orgId, orgId)),
+        ),
 
   /** One line of a receipt the org owns, or undefined. */
   findLine: async (
     orgId: string,
     inwardId: string,
     lineId: string,
-  ): Promise<InwardLineWithPart | undefined> => {
-    const rows = await db.orm
-      .select({
-        line: inwardLines,
-        materialCode: materials.materialCode,
-        bomType: sourcingProjects.bomType,
-      })
-      .from(inwardLines)
-      .leftJoin(
-        materials,
-        and(
-          eq(materials.orgId, inwardLines.orgId),
-          sql`lower(trim(${inwardLines.mpn})) = lower(${materials.specs}->>'mpn')`,
-        ),
-      )
-      .innerJoin(inwards, eq(inwards.id, inwardLines.inwardId))
-      // The receipt's project, when it is a sourcing project: its BOM type decides whether a
-      // component-sourced line is shown as Mechanical or Other. No row for any other project.
-      .leftJoin(
-        sourcingProjects,
-        and(
-          eq(sourcingProjects.id, inwards.projectId),
-          eq(sourcingProjects.orgId, inwards.orgId),
-        ),
-      )
-      .where(
+  ): Promise<InwardLineWithPart | undefined> =>
+    (
+      await readLines(
+        db,
         and(
           eq(inwardLines.id, lineId),
           eq(inwardLines.inwardId, inwardId),
           eq(inwardLines.orgId, orgId),
         ),
       )
-      .limit(1);
-
-    if (rows.length === 0) return undefined;
-    return {
-      ...rows[0].line,
-      materialCode: rows[0].materialCode ?? null,
-      bomType: rows[0].bomType ?? null,
-    };
-  },
+    )[0],
 
   /** A receipt's discrepancies, in chronological order. */
   findDiscrepancies: async (

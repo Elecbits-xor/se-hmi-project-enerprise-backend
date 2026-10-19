@@ -6,3 +6,8 @@
  */
 export { inwardRoutes } from './inward.routes.js';
 export { registerInwardDocs } from './inward.docs.js';
+export {
+  createInwardLineCategoriesService,
+  type InwardLineCategoriesService,
+  type LineCategory,
+} from './inward.line-categories.service.js';
