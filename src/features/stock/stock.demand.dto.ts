@@ -1,11 +1,13 @@
-import type { RfqRecipientStatus } from '../../shared/constants/constants.js';
+import type { BomType, RfqRecipientStatus } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import { classifyBomHeader } from '../bom/bom.parser.js';
 import type {
-  AssemblyBomRow,
+  BomFileRows,
   DemandLineRow,
   DemandProjectRow,
+  FabBoardRow,
   MpnMatchRow,
+  PcbMatchRow,
 } from './stock.demand.repository.js';
 import type {
   DemandLine,
@@ -15,6 +17,7 @@ import type {
   DemandSummary,
   ProjectDemand,
   ProjectDemandType,
+  UnreadBomFile,
 } from './stock.demand.schema.js';
 import type { ShippableStockRow } from './stock.repository.js';
 
@@ -23,7 +26,7 @@ import type { ShippableStockRow } from './stock.repository.js';
  * arithmetic on rows already read, so they live here rather than in the service.
  */
 
-// --- PCB assembly: requirement lines out of a parsed BOM file ---------------------------------
+// --- PCB assembly and box build: requirement lines out of a parsed BOM file ------------------
 
 const tokensOf = (header: string): Set<string> =>
   new Set(
@@ -98,23 +101,28 @@ const quantityOf = (value: unknown): number | null => {
   return Number.isFinite(parsed) && parsed > 0 ? Math.ceil(parsed) : null;
 };
 
-/** One assembly line before matching: everything but the vendor's item. */
-export type AssemblyRequirement = Omit<
+/** One requirement line before matching: everything but the stock org's item. */
+export type UnmatchedRequirement = Omit<
   DemandLineRow,
-  'materialId' | 'materialCode' | 'materialName' | 'matchedByCatalog'
+  'materialId' | 'materialCode' | 'materialName' | 'matchedBy'
 >;
 
 /**
- * An assembly's stored BOM rows as requirement lines.
+ * A BOM file's rows as requirement lines.
  *
- * The rows come in two shapes, and one pass handles both: the customer's edit (`updated_bom`,
- * keys `mpn` / `quantity` / `designator`...) and the raw parse (`extracted_bom`, keyed by the
- * file's own headers, "MPN" / "Qty" / "Reference"...). The parser classifies either spelling.
+ * The rows come in two shapes, and one pass handles both: an assembly customer's edit
+ * (`updated_bom`, keys `mpn` / `quantity` / `designator`...) and a raw parse (an assembly's
+ * `extracted_bom`, or a box build attachment parsed on read, keyed by the file's own headers,
+ * "MPN" / "Qty" / "Reference"...). The parser classifies either spelling.
  *
  * A row is skipped when it has no MPN, no positive quantity, or is marked do-not-place: none of
- * those is a part the assembly consumes.
+ * those is a part the build consumes. `positionOffset` numbers a project's lines on from the
+ * files before this one, since a box build can name several.
  */
-export const assemblyRequirementsFrom = (bom: AssemblyBomRow): AssemblyRequirement[] => {
+export const bomFileRequirementsFrom = (
+  bom: BomFileRows,
+  positionOffset = 0,
+): UnmatchedRequirement[] => {
   if (!Array.isArray(bom.rows)) return [];
   const rows = bom.rows.filter(
     (row): row is Record<string, unknown> => typeof row === 'object' && row !== null,
@@ -122,7 +130,7 @@ export const assemblyRequirementsFrom = (bom: AssemblyBomRow): AssemblyRequireme
   const columns = columnsOf([...new Set(rows.flatMap((row) => Object.keys(row)))]);
   if (!columns.mpn || !columns.quantity) return [];
 
-  return rows.flatMap((row, index): AssemblyRequirement[] => {
+  return rows.flatMap((row, index): UnmatchedRequirement[] => {
     const mpn = textOf(row[columns.mpn as string]);
     const perUnitQty = quantityOf(row[columns.quantity as string]);
     if (!mpn || !perUnitQty) return [];
@@ -131,7 +139,7 @@ export const assemblyRequirementsFrom = (bom: AssemblyBomRow): AssemblyRequireme
       {
         projectId: bom.projectId,
         lineId: `${bom.bomFileId}:${index}`,
-        position: index,
+        position: positionOffset + index,
         materialKind: 'component',
         mpn,
         manufacturer: columns.manufacturer ? textOf(row[columns.manufacturer]) : null,
@@ -144,9 +152,9 @@ export const assemblyRequirementsFrom = (bom: AssemblyBomRow): AssemblyRequireme
   });
 };
 
-/** Attach the vendor's matched item to each assembly line, by normalised MPN. */
-export const withMatches = (
-  lines: AssemblyRequirement[],
+/** Attach the stock org's matched item to each BOM-file line, by normalised MPN. */
+export const withMpnMatches = (
+  lines: UnmatchedRequirement[],
   matches: MpnMatchRow[],
 ): DemandLineRow[] => {
   const byKey = new Map(matches.map((match) => [match.mpnKey, match]));
@@ -157,7 +165,111 @@ export const withMatches = (
       materialId: match?.materialId ?? null,
       materialCode: match?.materialCode ?? null,
       materialName: match?.materialName ?? null,
-      matchedByCatalog: match?.matchedByCatalog ?? null,
+      matchedBy: match ? (match.matchedByCatalog ? 'catalog' : 'mpn') : null,
+    };
+  });
+};
+
+// --- Box build: which attached files are its BOMs ---------------------------------------------
+
+/** A file a box build names as a BOM, and how its sheet identifies a line. */
+export type BoxBuildBomRef = { documentId: string; bomType: BomType };
+
+const documentIdsIn = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap((ref) =>
+        ref &&
+        typeof ref === 'object' &&
+        typeof (ref as { documentId?: unknown }).documentId === 'string'
+          ? [(ref as { documentId: string }).documentId]
+          : [],
+      )
+    : [];
+
+/**
+ * The BOM files in a box build's saved pairs, each file once.
+ *
+ * Electronics BOMs are what the build procures; the electro-mechanical one is read too, since its
+ * connectors and switches carry part numbers and are stocked like any component (a row without
+ * one is skipped, as in any BOM). The HYBRID customer half lists what the CUSTOMER supplies, so it
+ * belongs only in the owner's own check, never in a vendor's.
+ */
+export const boxBuildBomRefsFrom = (
+  bomSets: unknown,
+  includeCustomerHalf: boolean,
+): BoxBuildBomRef[] => {
+  if (!Array.isArray(bomSets)) return [];
+  const refs = new Map<string, BoxBuildBomRef>();
+  const add = (ids: string[], bomType: BomType) => {
+    for (const documentId of ids) {
+      if (!refs.has(documentId)) refs.set(documentId, { documentId, bomType });
+    }
+  };
+  for (const set of bomSets) {
+    if (!set || typeof set !== 'object') continue;
+    const pair = set as Record<string, unknown>;
+    add(documentIdsIn(pair.electronicBomFiles), 'electrical');
+    if (includeCustomerHalf)
+      add(documentIdsIn(pair.customerElectronicBomFiles), 'electrical');
+    add(documentIdsIn(pair.electroMechanicalBomFile), 'mechanical');
+  }
+  return [...refs.values()];
+};
+
+// --- PCB fabrication: the board itself ---------------------------------------------------------
+
+const positiveNumber = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+
+/** "4 layers, 100 x 80 mm, FR-4": what tells two boards of one name apart on a shelf. */
+const boardDescriptionOf = (board: FabBoardRow): string => {
+  const spec =
+    board.pcbSpecification && typeof board.pcbSpecification === 'object'
+      ? (board.pcbSpecification as Record<string, unknown>)
+      : {};
+  const layers = positiveNumber(spec.layers);
+  const length = positiveNumber(spec.length);
+  const width = positiveNumber(spec.width);
+  return [
+    layers ? `${layers} ${layers === 1 ? 'layer' : 'layers'}` : null,
+    length && width ? `${length} x ${width} mm` : null,
+    board.baseMaterial,
+  ]
+    .filter(Boolean)
+    .join(', ');
+};
+
+/** A fab order as its one requirement line: the board, once per board ordered. */
+export const fabRequirementFrom = (board: FabBoardRow): UnmatchedRequirement => ({
+  projectId: board.projectId,
+  lineId: board.projectId,
+  position: 0,
+  materialKind: 'pcb',
+  mpn: board.name,
+  manufacturer: null,
+  description: boardDescriptionOf(board),
+  designators: null,
+  perUnitQty: 1,
+  buildQuantity: board.pcbQuantity,
+});
+
+/** How a board's name is compared: trimmed and lower-cased, as `matchPcbsByName` reads it. */
+export const boardNameKey = (name: string): string => name.trim().toLowerCase();
+
+/** Attach the stock org's PCB item to each board line, by name. */
+export const withNameMatches = (
+  lines: UnmatchedRequirement[],
+  matches: PcbMatchRow[],
+): DemandLineRow[] => {
+  const byKey = new Map(matches.map((match) => [match.nameKey, match]));
+  return lines.map((line) => {
+    const match = byKey.get(boardNameKey(line.mpn));
+    return {
+      ...line,
+      materialId: match?.materialId ?? null,
+      materialCode: match?.materialCode ?? null,
+      materialName: match?.materialName ?? null,
+      matchedBy: match ? 'name' : null,
     };
   });
 };
@@ -213,12 +325,12 @@ const statusOf = (
 };
 
 const materialOf = (row: DemandLineRow): DemandLine['material'] =>
-  row.materialId && row.materialCode && row.materialName
+  row.materialId && row.materialCode && row.materialName && row.matchedBy
     ? {
         id: row.materialId,
         materialCode: row.materialCode,
         name: row.materialName,
-        matchedBy: row.matchedByCatalog ? 'catalog' : 'mpn',
+        matchedBy: row.matchedBy,
       }
     : null;
 
@@ -283,16 +395,18 @@ const summarize = (
 export const toProjectDemand = (
   project: { projectId: string; projectType: string; buildQuantity: number },
   lines: DemandLine[],
+  unreadFiles: UnreadBomFile[],
 ): ProjectDemand => ({
   projectId: project.projectId,
   projectType: project.projectType as ProjectDemandType,
   buildQuantity: project.buildQuantity,
   summary: summarize(lines),
   lines,
+  unreadFiles,
 });
 
 /*
- * One part across every project. Keyed on the vendor's ITEM when a line matched one, so two
+ * One part across every project. Keyed on the stock org's ITEM when a line matched one, so two
  * spellings of an MPN that resolve to the same item are one demand; an unmatched line has no item
  * to key on, so its kind and normalised MPN are the best identity there is.
  */

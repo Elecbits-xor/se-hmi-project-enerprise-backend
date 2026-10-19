@@ -387,6 +387,8 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
     'stock:view': [
+      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId',
+      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId/to-buy.xlsx',
       'GET /api/v1/customer/orgs/:orgId/stock/movements',
       'GET /api/v1/customer/orgs/:orgId/stock/positions',
       'GET /api/v1/customer/orgs/:orgId/stock/putaway/pending',

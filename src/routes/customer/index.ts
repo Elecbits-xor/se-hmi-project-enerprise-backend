@@ -13,7 +13,7 @@ import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { stockRoutes } from '../../features/stock/index.js';
+import { ownedStockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
 import { iqcRoutes } from '../../features/iqc/index.js';
@@ -155,6 +155,9 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
+// What the org's own projects need, held against its own stock. Before `/stock` so the demand
+// paths reach their own router; the vendor tree mounts the shared-project twin the same way.
+orgScoped.use('/stock/demand', ownedStockDemandRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.
