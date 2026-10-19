@@ -1,5 +1,5 @@
 {
-  "id": "7517386d-cd4c-4b85-954e-391ec3d58822",
+  "id": "cf985020-7fee-4084-ab33-18742931ad19",
   "prevId": "da538fd5-f368-42bf-84c5-63a9ab2d48d4",
   "version": "7",
   "dialect": "postgresql",
@@ -12109,6 +12109,12 @@
         "error": {
           "name": "error",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "locked_until": {
+          "name": "locked_until",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

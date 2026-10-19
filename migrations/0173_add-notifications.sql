@@ -9,6 +9,7 @@ CREATE TABLE "email_deliveries" (
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"ses_message_id" text,
 	"error" text,
+	"locked_until" timestamp with time zone,
 	"sent_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
