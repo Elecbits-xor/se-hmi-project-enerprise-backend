@@ -442,7 +442,9 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       ...(data.lotInformationVerified === undefined
         ? {}
         : { lotInformationVerified: data.lotInformationVerified }),
-      ...(data.packagingId === undefined ? {} : { packaging: data.packagingId }),
+      // `packagingId`, the column's name. A key Drizzle does not know is dropped without an
+      // error, so the old `packaging` key answered 200 and changed nothing.
+      ...(data.packagingId === undefined ? {} : { packagingId: data.packagingId }),
       ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
       ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
       ...(data.rejectedQty === undefined ? {} : { rejectedQty: data.rejectedQty }),

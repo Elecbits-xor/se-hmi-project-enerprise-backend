@@ -7,8 +7,10 @@ import {
   gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   lte,
+  ne,
   notInArray,
   or,
   sql,
@@ -463,6 +465,58 @@ const readLines = async (
   }));
 };
 
+/**
+ * Write a receipt at `expected` and its lines inside the caller's transaction. Shared by the
+ * manual create and the purchase-order create, which differ only in what they check first.
+ */
+const insertInward = async (
+  tx: DbClient,
+  values: NewInward,
+  lines: NewInwardLine[],
+): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> => {
+  const inwardNumber = await allocateInwardNumber(tx, values.orgId);
+  const isDispatch = values.source === 'dispatch';
+
+  const [inward] = await tx.orm
+    .insert(inwards)
+    .values({
+      ...values,
+      inwardNumber,
+      // Generated numbers are already normalized, but the key is derived the same way a
+      // user-supplied one would be, so the two paths cannot disagree about what the
+      // uniqueness is computed from.
+      inwardNumberKey: inwardNumber.trim().toLowerCase(),
+      source: values.source ?? 'manual',
+      status: 'expected',
+      kind: values.kind ?? 'purchase',
+      createdByMembershipId: isDispatch ? null : (values.createdByMembershipId ?? null),
+    })
+    .returning();
+
+  // Numbered from the array's position, 1-based to satisfy `inward_lines_line_no_positive`.
+  // Assigned here rather than accepted, so the `(inward_id, line_no)` unique cannot be hit
+  // by a body that repeats a number — and a line added at the gate later continues the
+  // series from MAX(line_no) rather than colliding with it.
+  const created = lines.length
+    ? await tx.orm
+        .insert(inwardLines)
+        .values(
+          lines.map((line, index) => ({
+            ...line,
+            inwardId: inward.id,
+            orgId: inward.orgId,
+            lineNo: index + 1,
+            createdByMembershipId: isDispatch
+              ? null
+              : (line.createdByMembershipId ?? null),
+          })),
+        )
+        .returning()
+    : [];
+
+  return { inward, lines: created };
+};
+
 export const createInwardRepository = (db: DbClient) => ({
   /**
    * One page of the org's receipts, newest first by default, with the count matching the same
@@ -768,9 +822,11 @@ export const createInwardRepository = (db: DbClient) => ({
          * and `completed` is what the detail screen disables its Add carton on — so the missing
          * 150 could never be booked against a receipt that was still short.
          *
-         * The escape hatch is a RESOLVED discrepancy note on the line. That is how a short ship
-         * the vendor will never make good gets accepted and closed out; without it a shortfall
-         * holds the receipt at `verified`, which is exactly the state that keeps it workable.
+         * The escape hatch is a RESOLVED SHORTAGE note on the line. That is how a short ship the
+         * vendor will never make good gets accepted and closed out; without it a shortfall holds
+         * the receipt at `verified`, which is exactly the state that keeps it workable. Only a
+         * shortage note closes the gap: resolving a damage or mislabel note settles that problem,
+         * not the missing quantity, and counting it froze receipts that were still short.
          *
          * `>=` rather than `=` so an over-receipt also counts as finished; the surplus is the
          * variance column's business, not a reason to hold the receipt open.
@@ -787,7 +843,9 @@ export const createInwardRepository = (db: DbClient) => ({
               ), 0) < l.expected_qty
               AND NOT EXISTS (
                 SELECT 1 FROM ${inwardDiscrepancies} d
-                WHERE d.inward_line_id = l.id AND d.status = 'resolved'
+                WHERE d.inward_line_id = l.id
+                  AND d.status = 'resolved'
+                  AND d.category = 'shortage'
               )
           ) THEN 'verified'
           WHEN EXISTS (
@@ -1196,7 +1254,6 @@ export const createInwardRepository = (db: DbClient) => ({
         | 'materialKind'
         | 'unit'
         | 'expectedQty'
-        | 'receivedQty'
         | 'remarks'
       >
     >,
@@ -1233,50 +1290,54 @@ export const createInwardRepository = (db: DbClient) => ({
     values: NewInward,
     lines: NewInwardLine[],
   ): Promise<{ inward: InwardRow; lines: InwardLineRow[] }> =>
+    db.transaction((tx) => insertInward(tx, values, lines)),
+
+  /**
+   * Raise a receipt for what is still outstanding on a purchase order, or nothing.
+   *
+   * `buildLines` is handed, per order item, the quantity already expected on the org's live
+   * receipts for this order, and returns the lines to write. Reading those sums and inserting
+   * happen under a lock on the order row, so two clicks of "Create Inward" cannot both see the
+   * order as unreceived and both expect the full quantity.
+   *
+   * Returns undefined when `buildLines` returns no lines — the order is already fully expected.
+   */
+  createForOrder: async (
+    values: NewInward & { orderId: string },
+    buildLines: (expectedByItem: Map<string, number>) => NewInwardLine[],
+  ): Promise<{ inward: InwardRow; lines: InwardLineRow[] } | undefined> =>
     db.transaction(async (tx) => {
-      const inwardNumber = await allocateInwardNumber(tx, values.orgId);
-      const isDispatch = values.source === 'dispatch';
+      await tx.orm
+        .select({ id: orders.id })
+        .from(orders)
+        .where(and(eq(orders.id, values.orderId), eq(orders.orgId, values.orgId)))
+        .for('update');
 
-      const [inward] = await tx.orm
-        .insert(inwards)
-        .values({
-          ...values,
-          inwardNumber,
-          // Generated numbers are already normalized, but the key is derived the same way a
-          // user-supplied one would be, so the two paths cannot disagree about what the
-          // uniqueness is computed from.
-          inwardNumberKey: inwardNumber.trim().toLowerCase(),
-          source: values.source ?? 'manual',
-          status: 'expected',
-          kind: values.kind ?? 'purchase',
-          createdByMembershipId: isDispatch
-            ? null
-            : (values.createdByMembershipId ?? null),
+      // A cancelled receipt expects nothing; every other status — waiting at the gate, counting,
+      // or completed (short-closed included) — has already claimed its quantity.
+      const expected = await tx.orm
+        .select({
+          orderItemId: inwardLines.orderItemId,
+          quantity: sql<number>`coalesce(sum(${inwardLines.expectedQty}), 0)::int`,
         })
-        .returning();
+        .from(inwardLines)
+        .innerJoin(inwards, eq(inwards.id, inwardLines.inwardId))
+        .where(
+          and(
+            eq(inwardLines.orgId, values.orgId),
+            eq(inwardLines.orderId, values.orderId),
+            isNotNull(inwardLines.orderItemId),
+            ne(inwards.status, 'cancelled'),
+          ),
+        )
+        .groupBy(inwardLines.orderItemId);
 
-      // Numbered from the array's position, 1-based to satisfy `inward_lines_line_no_positive`.
-      // Assigned here rather than accepted, so the `(inward_id, line_no)` unique cannot be hit
-      // by a body that repeats a number — and a line added at the gate later continues the
-      // series from MAX(line_no) rather than colliding with it.
-      const created = lines.length
-        ? await tx.orm
-            .insert(inwardLines)
-            .values(
-              lines.map((line, index) => ({
-                ...line,
-                inwardId: inward.id,
-                orgId: inward.orgId,
-                lineNo: index + 1,
-                createdByMembershipId: isDispatch
-                  ? null
-                  : (line.createdByMembershipId ?? null),
-              })),
-            )
-            .returning()
-        : [];
+      const lines = buildLines(
+        new Map(expected.map((row) => [row.orderItemId as string, Number(row.quantity)])),
+      );
+      if (!lines.length) return undefined;
 
-      return { inward, lines: created };
+      return insertInward(tx, values, lines);
     }),
 
   /**
