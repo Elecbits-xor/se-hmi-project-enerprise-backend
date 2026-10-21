@@ -293,6 +293,22 @@ export const env = {
     keySecret: process.env.RAZORPAY_KEY_SECRET || undefined,
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || undefined,
   },
+
+  // --- PDF rendering (headless Chromium) -------------------------------------
+  // We ship `puppeteer-core`, which bundles NO browser, so the executable has to be named.
+  // The Dockerfile installs Debian's `chromium` at the path below; a developer on Windows or
+  // macOS points this at their own Chrome. Optional, like razorpay: a deployment that sets
+  // nothing still boots, and only the PDF routes 503 — a missing browser must not stop the
+  // server starting.
+  //
+  // `shell: false` under the unprivileged `node` user needs Chrome's sandbox disabled, which is
+  // safe only because the only HTML we ever render is our own templates, never user-supplied
+  // markup. If that ever stops being true, this needs a real sandbox instead of a flag.
+  pdf: {
+    chromiumPath: process.env.CHROMIUM_PATH || undefined,
+    // A render that hangs must not hold a request open for ever; a PO is a page or two.
+    timeoutMs: int('PDF_RENDER_TIMEOUT_MS', 30_000),
+  },
 } as const;
 
 export type Env = typeof env;

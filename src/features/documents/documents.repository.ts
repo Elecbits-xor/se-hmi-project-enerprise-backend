@@ -154,6 +154,29 @@ export const createDocumentsRepository = (db: DbClient) => ({
   },
 
   /**
+   * Re-point an existing row at freshly written bytes under the SAME `filekey`.
+   *
+   * For the generated documents — a PO or PI re-rendered after its agreement moved — where the
+   * object is overwritten in place rather than written beside the old one. `filekey` is UNIQUE,
+   * which is the schema saying one row per object; a second insert for the same key is a
+   * constraint violation, and orphaning the old bytes to dodge it would leave a dead PDF in the
+   * bucket for every revision anyone ever made.
+   *
+   * Deliberately narrow: the size and the name, nothing else. The owner, the face and the kind
+   * of a document do not change because it was re-rendered, and letting this touch them would
+   * make it a general-purpose update on a table that otherwise has none (see documents.routes).
+   */
+  updateGeneratedFile: async (
+    documentId: string,
+    values: { filename: string; filesize: number },
+  ): Promise<void> => {
+    await db.orm
+      .update(documents)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(documents.id, documentId));
+  },
+
+  /**
    * A page of the org's OWN documents — its library — plus the total matching the filter, so
    * the caller can build the page envelope without a second round of its own. Ordered
    * newest-first, with id as the unique tiebreaker so offset paging can't skip or duplicate

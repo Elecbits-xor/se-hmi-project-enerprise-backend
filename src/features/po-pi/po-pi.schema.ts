@@ -263,6 +263,28 @@ export const poPiAgreementSchema = z
   .openapi('PoPiAgreement');
 export type PoPiAgreement = z.infer<typeof poPiAgreementSchema>;
 
+/**
+ * The generated PO or PI, ready to download.
+ *
+ * `downloadUrl` is a presigned S3 URL that expires in minutes — the signature IS the
+ * authorization, so it is minted per request and never stored. `regenerated` says whether this
+ * call rendered a new file or served the stored one; it is reported rather than hidden because
+ * it is the one thing a caller cannot work out for itself, and it makes a staleness bug visible
+ * from the outside.
+ */
+export const poPiGeneratedDocumentSchema = z
+  .object({
+    documentId: z.string().uuid(),
+    downloadUrl: z.string().url(),
+    filename: z.string(),
+    regenerated: z.boolean(),
+  })
+  .openapi('PoPiGeneratedDocument');
+export type PoPiGeneratedDocument = z.infer<typeof poPiGeneratedDocumentSchema>;
+
+/** Which paper to generate — the `:kind` path param. */
+export const poPiDocumentKindSchema = z.enum(['po', 'pi']);
+
 /** Every agreement on one project, each carrying its own vendor's live quote. Empty when none has
  *  been raised — a project with no agreements is an ordinary state, not a missing resource. */
 export const poPiAgreementListSchema = z

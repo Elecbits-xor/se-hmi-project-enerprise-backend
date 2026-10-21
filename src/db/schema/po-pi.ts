@@ -8,6 +8,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { documents } from './documents.js';
 import { poPiStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
@@ -87,8 +88,40 @@ export const poPiAgreements = pgTable(
 
     // Optional uploaded-document S3 KEYS (customer's PO pdf / vendor's PI pdf). We store the S3
     // object key directly, not a documents row. Null when no file was attached.
+    //
+    // NOT the generated PDF — see `poDocumentId` below. These two are reserved for the buyer
+    // attaching its OWN purchase order in its own format instead of ours, which is a separate
+    // feature; they are unused today (0 of 143 rows).
     poDocumentKey: text('po_document_key'),
     piDocumentKey: text('pi_document_key'),
+
+    /**
+     * The BACKEND-GENERATED PO and PI, as rows in `documents` — the file the two sides download.
+     *
+     * A documents row rather than a bare S3 key, unlike the two columns above, because a
+     * generated PO has to be SHARED: the counterparty reads it through the ordinary
+     * owner-or-shared download route, and it has to appear in the project's file room. A key
+     * alone carries neither audience nor project.
+     *
+     * `set null` on delete: losing the row must not take the agreement with it. The next
+     * download then regenerates, which is exactly the recovery we want.
+     */
+    poDocumentId: uuid('po_document_id'),
+    piDocumentId: uuid('pi_document_id'),
+
+    /**
+     * A hash of the exact document model the template rendered, so a stored PDF can be told
+     * apart from a stale one.
+     *
+     * Comparing `updated_at` was the alternative and it is fragile both ways: every unrelated
+     * bump regenerates, and any mutation site that forgets to bump serves a stale file for ever.
+     * A hash of the render INPUT cannot drift, because it is derived from the same thing the
+     * template consumes — no mutation site has to remember anything.
+     *
+     * Null until the document is first generated.
+     */
+    poDocumentHash: text('po_document_hash'),
+    piDocumentHash: text('pi_document_hash'),
 
     // --- Party snapshots, frozen when the PO is raised (the buyer side) and the PI is issued
     //     (the seller side). A PO is a formal document, so the parties are captured at issue time
@@ -184,6 +217,18 @@ export const poPiAgreements = pgTable(
     // the vendor issuing it, not within the customer receiving it, so two vendors both holding
     // PI-2026-27-00001 is correct and expected.
     unique('uq_po_pi_org_pi_number').on(t.vendorOrgId, t.piNumberKey),
+    // The generated PO and PI. `set null` rather than `cascade`: a deleted document must not
+    // take the agreement with it — the next download simply regenerates.
+    foreignKey({
+      columns: [t.poDocumentId],
+      foreignColumns: [documents.id],
+      name: 'po_pi_agreements_po_document_fk',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [t.piDocumentId],
+      foreignColumns: [documents.id],
+      name: 'po_pi_agreements_pi_document_fk',
+    }).onDelete('set null'),
     // The vendor's "POs sent to me" inbox.
     index('idx_po_pi_vendor').on(t.vendorOrgId),
     index('idx_po_pi_project').on(t.projectId),

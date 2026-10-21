@@ -25,6 +25,22 @@ FROM node:22-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 
+# Headless Chromium for PDF rendering (PO/PI, and the other printed documents as they move
+# back here). `puppeteer-core` bundles no browser on purpose — this is the browser, installed
+# from Debian so it is patched by the distro rather than pinned to whatever a package manager
+# downloaded once.
+#
+# The font packages are not optional: without them Chromium renders tofu for anything outside
+# its built-in set, and the rupee sign on every INR purchase order is the first casualty.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      chromium \
+      fonts-liberation \
+      fonts-dejavu-core \
+      fonts-noto-core \
+ && rm -rf /var/lib/apt/lists/*
+ENV CHROMIUM_PATH=/usr/bin/chromium
+
 # RDS global CA bundle, baked in so verified TLS works out of the box.
 # Set PGSSL=true and PGSSL_CA=./certs/global-bundle.pem at runtime to use it.
 ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
