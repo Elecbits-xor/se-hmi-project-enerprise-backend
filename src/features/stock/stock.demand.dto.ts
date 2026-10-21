@@ -5,9 +5,7 @@ import type {
   BomFileRows,
   DemandLineRow,
   DemandProjectRow,
-  FabBoardRow,
   MpnMatchRow,
-  PcbMatchRow,
 } from './stock.demand.repository.js';
 import type {
   DemandLine,
@@ -214,64 +212,6 @@ export const boxBuildBomRefsFrom = (
     add(documentIdsIn(pair.electroMechanicalBomFile), 'mechanical');
   }
   return [...refs.values()];
-};
-
-// --- PCB fabrication: the board itself ---------------------------------------------------------
-
-const positiveNumber = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
-
-/** "4 layers, 100 x 80 mm, FR-4": what tells two boards of one name apart on a shelf. */
-const boardDescriptionOf = (board: FabBoardRow): string => {
-  const spec =
-    board.pcbSpecification && typeof board.pcbSpecification === 'object'
-      ? (board.pcbSpecification as Record<string, unknown>)
-      : {};
-  const layers = positiveNumber(spec.layers);
-  const length = positiveNumber(spec.length);
-  const width = positiveNumber(spec.width);
-  return [
-    layers ? `${layers} ${layers === 1 ? 'layer' : 'layers'}` : null,
-    length && width ? `${length} x ${width} mm` : null,
-    board.baseMaterial,
-  ]
-    .filter(Boolean)
-    .join(', ');
-};
-
-/** A fab order as its one requirement line: the board, once per board ordered. */
-export const fabRequirementFrom = (board: FabBoardRow): UnmatchedRequirement => ({
-  projectId: board.projectId,
-  lineId: board.projectId,
-  position: 0,
-  materialKind: 'pcb',
-  mpn: board.name,
-  manufacturer: null,
-  description: boardDescriptionOf(board),
-  designators: null,
-  perUnitQty: 1,
-  buildQuantity: board.pcbQuantity,
-});
-
-/** How a board's name is compared: trimmed and lower-cased, as `matchPcbsByName` reads it. */
-export const boardNameKey = (name: string): string => name.trim().toLowerCase();
-
-/** Attach the stock org's PCB item to each board line, by name. */
-export const withNameMatches = (
-  lines: UnmatchedRequirement[],
-  matches: PcbMatchRow[],
-): DemandLineRow[] => {
-  const byKey = new Map(matches.map((match) => [match.nameKey, match]));
-  return lines.map((line) => {
-    const match = byKey.get(boardNameKey(line.mpn));
-    return {
-      ...line,
-      materialId: match?.materialId ?? null,
-      materialCode: match?.materialCode ?? null,
-      materialName: match?.materialName ?? null,
-      matchedBy: match ? 'name' : null,
-    };
-  });
 };
 
 // --- Stock and roll-ups -----------------------------------------------------------------------

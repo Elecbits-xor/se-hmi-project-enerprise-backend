@@ -3,15 +3,12 @@ import type { RfqService } from '../rfq/rfq.service.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type { BomFileReader } from './stock.demand.bom-reader.js';
 import {
-  boardNameKey,
   bomFileRequirementsFrom,
   boxBuildBomRefsFrom,
-  fabRequirementFrom,
   toDemandLine,
   toDemandOverview,
   toProjectDemand,
   withMpnMatches,
-  withNameMatches,
   withStock,
   type UnmatchedRequirement,
 } from './stock.demand.dto.js';
@@ -121,19 +118,17 @@ export const createStockDemandService = (deps: {
    * Every requirement line of the given projects, from whichever source each type has.
    *
    * Sourcing lines are table rows, matched to the stock org's items in the same query. Assembly
-   * and box build lines come out of BOM files, and a fab order is its one board, so those are
-   * built here and matched in one further query per kind: by MPN for parts, by name for boards.
-   * Then they are one list: nothing after this point cares where a line came from.
+   * and box build lines come out of BOM files, so those are built here and matched by MPN in one
+   * further query. Then they are one list: nothing after this point cares where a line came from.
    */
   const requirementLines = async (
     scope: DemandScope,
     projectIds: string[],
   ): Promise<{ lines: DemandLineRow[]; unreadFiles: UnreadBomFile[] }> => {
     const stockOrgId = stockOrgOf(scope);
-    const [sourcing, assemblyBoms, fabBoards, boxBuilds] = await Promise.all([
+    const [sourcing, assemblyBoms, boxBuilds] = await Promise.all([
       demandRepo.listSourcingLines(projectIds, scope),
       demandRepo.listAssemblyBoms(projectIds, scope),
-      demandRepo.listFabBoards(projectIds, scope),
       demandRepo.listBoxBuildBomSets(projectIds, scope),
     ]);
     const boxBuild = await readBoxBuildBoms(scope, boxBuilds);
@@ -142,22 +137,12 @@ export const createStockDemandService = (deps: {
       ...assemblyBoms.flatMap((bom) => bomFileRequirementsFrom(bom)),
       ...boxBuild.lines,
     ];
-    const boardLines = fabBoards.map(fabRequirementFrom);
-    const [mpnMatches, pcbMatches] = await Promise.all([
-      demandRepo.matchComponentsByMpn(stockOrgId, [
-        ...new Set(partLines.map((line) => normalizeMpn(line.mpn))),
-      ]),
-      demandRepo.matchPcbsByName(stockOrgId, [
-        ...new Set(boardLines.map((line) => boardNameKey(line.mpn))),
-      ]),
+    const mpnMatches = await demandRepo.matchComponentsByMpn(stockOrgId, [
+      ...new Set(partLines.map((line) => normalizeMpn(line.mpn))),
     ]);
 
     return {
-      lines: [
-        ...sourcing,
-        ...withMpnMatches(partLines, mpnMatches),
-        ...withNameMatches(boardLines, pcbMatches),
-      ],
+      lines: [...sourcing, ...withMpnMatches(partLines, mpnMatches)],
       unreadFiles: boxBuild.unreadFiles,
     };
   };

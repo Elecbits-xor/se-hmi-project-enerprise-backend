@@ -20,7 +20,6 @@ import { materials } from '../../db/schema/inventory.js';
 import {
   assemblyProjects,
   boxbuildProjects,
-  fabProjects,
   projects,
   sourcingProjects,
 } from '../../db/schema/projects.js';
@@ -89,15 +88,6 @@ export type BomFileRows = {
   buildQuantity: number;
 };
 
-/** A fab order: one board, built `pcbQuantity` times. */
-export type FabBoardRow = {
-  projectId: string;
-  name: string;
-  baseMaterial: string;
-  pcbQuantity: number;
-  pcbSpecification: unknown;
-};
-
 /** A box build's BOM pairs as saved on the project, with how many units it builds. */
 export type BoxBuildBomSetsRow = {
   projectId: string;
@@ -112,14 +102,6 @@ export type BomDocumentRow = {
   orgId: string;
   filename: string;
   filekey: string;
-};
-
-/** The stock org's PCB item whose name matches a board's, normalised to lower case. */
-export type PcbMatchRow = {
-  nameKey: string;
-  materialId: string;
-  materialCode: string;
-  materialName: string;
 };
 
 /** The vendor's best item for one normalised MPN. */
@@ -143,15 +125,15 @@ const ASSEMBLY_BOARDS_COUNT = sql<number | null>`CASE
 /*
  * The one place a project TYPE matters: its name and how many units its requirement is built
  * for live on its own detail table. Every other query here only sees `project_id`. Both fields
- * need the four detail tables LEFT joined onto `projects`.
+ * need the three detail tables LEFT joined onto `projects`.
  */
 const PROJECT_FIELDS = {
   name: sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name},
-    ${fabProjects.name}, ${boxbuildProjects.projectName}, 'Project')`,
+    ${boxbuildProjects.projectName}, 'Project')`,
   // A box build's `boards_count` is how many DIFFERENT boards the product has; the units it
   // builds are `total_units`, which is what its BOM quantities are multiplied by.
   buildQuantity: sql<number>`coalesce(${sourcingProjects.boardsCount},
-    ${boxbuildProjects.totalUnits}, ${fabProjects.pcbQuantity}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
+    ${boxbuildProjects.totalUnits}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
 };
 
 // The owner check reads `projects` inside queries that may already have it in FROM; an alias
@@ -210,7 +192,6 @@ export const createStockDemandRepository = (db: DbClient) => {
         .from(projects)
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
-        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(
           and(
@@ -245,7 +226,6 @@ export const createStockDemandRepository = (db: DbClient) => {
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
-        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(
           and(
@@ -450,65 +430,6 @@ export const createStockDemandRepository = (db: DbClient) => {
           ),
         )
         .orderBy(mpnKey, desc(byCatalog), asc(materials.createdAt));
-    },
-
-    /**
-     * PCB FABRICATION: each given fab order, read as the one board it asks for.
-     *
-     * A fab order is a custom board with no part number, so its requirement is the board itself
-     * times the PCB quantity; the spec is returned for the line's description.
-     */
-    listFabBoards: async (
-      projectIds: string[],
-      scope: DemandScope,
-    ): Promise<FabBoardRow[]> => {
-      if (projectIds.length === 0) return [];
-      return db.orm
-        .select({
-          projectId: fabProjects.id,
-          name: fabProjects.name,
-          baseMaterial: fabProjects.baseMaterial,
-          pcbQuantity: fabProjects.pcbQuantity,
-          pcbSpecification: fabProjects.pcbSpecification,
-        })
-        .from(fabProjects)
-        .where(
-          and(inArray(fabProjects.id, projectIds), readableBy(fabProjects.id, scope)),
-        );
-    },
-
-    /**
-     * The stock org's PCB item for each board name, compared trimmed and lower-cased.
-     *
-     * By name because that is the only identity a custom board has: a fab delivery is received
-     * under its project's name, and a board added by hand is named the same way. The oldest item
-     * wins a tie, as for MPNs.
-     */
-    matchPcbsByName: async (
-      stockOrgId: string,
-      nameKeys: string[],
-    ): Promise<PcbMatchRow[]> => {
-      if (nameKeys.length === 0) return [];
-      // One array parameter, for the reason given in `matchComponentsByMpn`.
-      const keys = sql`unnest(${sql.param(nameKeys)}::text[]) AS k(key)`;
-      const nameKey = sql<string>`k.key`;
-      return db.orm
-        .selectDistinctOn([nameKey], {
-          nameKey,
-          materialId: materials.id,
-          materialCode: materials.materialCode,
-          materialName: materials.name,
-        })
-        .from(keys)
-        .innerJoin(
-          materials,
-          and(
-            eq(materials.orgId, stockOrgId),
-            eq(materials.itemType, 'pcb'),
-            sql`lower(trim(${materials.name})) = ${nameKey}`,
-          ),
-        )
-        .orderBy(nameKey, asc(materials.createdAt));
     },
 
     /**

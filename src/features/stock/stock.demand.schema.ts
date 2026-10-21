@@ -24,25 +24,24 @@ import { z } from '../../shared/zod.js';
  *
  *   component_sourcing  the BOM's table rows (`bom_line_items`)
  *   pcb_assembly        the latest uploaded BOM file's parsed rows (`bom_files`)
- *   pcb_fabrication     the board itself, times the PCB quantity
  *   boxbuild            the BOM files attached to its Component Sourcing stage, parsed on read
  *
- * A type not listed appears nowhere here. Adding one is a repository read, a line mapper, and
- * an entry here.
+ * A type not listed appears nowhere here. PCB fabrication is left out on purpose: a fab order
+ * is a custom board made to order, not something held on a shelf. Adding a type is a repository
+ * read, a line mapper, and an entry here.
  */
 export const PROJECT_DEMAND_TYPES = [
   'component_sourcing',
   'pcb_assembly',
-  'pcb_fabrication',
   'boxbuild',
 ] as const;
 export type ProjectDemandType = (typeof PROJECT_DEMAND_TYPES)[number];
 
 /**
- * How a line found its item: the same catalog component, the same MPN ignoring case and
- * spacing, or (for a custom board, which has no part number) the same name.
+ * How a line found its item: the same catalog component, or the same MPN ignoring case and
+ * spacing.
  */
-export const DEMAND_MATCHED_BY = ['catalog', 'mpn', 'name'] as const;
+export const DEMAND_MATCHED_BY = ['catalog', 'mpn'] as const;
 export type DemandMatchedBy = (typeof DEMAND_MATCHED_BY)[number];
 
 /**
@@ -76,14 +75,13 @@ export const demandLineSchema = z
   .object({
     /**
      * Stable within a read, not a row id you can act on: a sourcing line's own uuid; for an
-     * assembly or box build (whose BOM is a file, not rows) the file id and the row's index in it;
-     * for a fab order, the project id.
+     * assembly or box build (whose BOM is a file, not rows) the file id and the row's index in it.
      */
     lineId: z.string(),
     position: z.number().int(),
     /** What KIND of material the line asks for. Matching never crosses kinds. */
     materialKind: z.enum(MATERIAL_ITEM_TYPES),
-    /** The part number; for a custom board, which has none, the board's name. */
+    /** The part number as the specification gives it. */
     mpn: z.string(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),

@@ -9,8 +9,7 @@ import { demandOverviewSchema, projectDemandSchema } from './stock.demand.schema
  */
 const SOURCES_NOTE =
   'Lines come from the project’s own specification: a component sourcing BOM’s rows, a PCB ' +
-  'assembly’s latest BOM file, a PCB fab order’s board (once per board ordered, matched to a ' +
-  'PCB item by name), or the BOM files attached to a box build’s Component Sourcing stage ' +
+  'assembly’s latest BOM file, or the BOM files attached to a box build’s Component Sourcing stage ' +
   '(parsed on read; any that cannot be read are listed in `unreadFiles`, and their lines are ' +
   'missing).';
 
@@ -28,8 +27,8 @@ export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
       'across all of them: each part’s demand summed over the included projects and held ' +
       'against its usable stock counted once, so two projects cannot claim the same reel. ' +
       'Only usable stock counts (quality-cleared, in date, unblocked, not reserved, not ' +
-      'customer free-issue). Every project type is included: component sourcing, PCB assembly, ' +
-      'PCB fabrication and box build. Filter by RFQ status with `status` (repeatable). The two lists page independently ' +
+      'customer free-issue). Component sourcing, PCB assembly and box build ' +
+      'projects are included; PCB fabrication is not. Filter by RFQ status with `status` (repeatable). The two lists page independently ' +
       '(`projectsLimit`/`projectsOffset`, `partsLimit`/`partsOffset`, 20 by default, 100 max); ' +
       '`totals` always covers everything the filter includes, not the page. Read-only.',
     security: [{ bearerAuth: [] }],
