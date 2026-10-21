@@ -74,9 +74,9 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       "The cartons define the count, so each receipt line's `receivedQty` is recomputed from them. " +
       'Nothing is checked against `expectedQty` — a delivery may be short or over, and that ' +
       'variance is what the document exists to record.\n\n' +
-      '`acceptedQty` and `rejectedQty` are optional here: a carton whose damage is visible at ' +
-      'the dock can be split on the way in rather than cut and then patched line by line. Their ' +
-      'sum may not exceed that carton`s `receivedQty`. Recording them does NOT skip inspection ' +
+      '`acceptedQty` and `rejectedQty` are required on every carton and must add up to its ' +
+      '`receivedQty` exactly: every piece that arrived is either usable or turned away at the ' +
+      'dock. Recording them does NOT skip inspection ' +
       '— issuing still generates IQC tasks, and IQC writes the final numbers over these. ' +
       '`expiryDate` must be after `manufacturingDate` when both are given.',
     security: [{ bearerAuth: [] }],
@@ -121,8 +121,8 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
     summary: 'One GRN with every package',
     description:
       'Each package carries the part identity read through its receipt line rather than a copy, ' +
-      'so the two cannot disagree. `acceptedQty` and `rejectedQty` are null until judged, which ' +
-      'is different from a judged zero.',
+      'so the two cannot disagree. `acceptedQty` and `rejectedQty` are always set on a carton ' +
+      'created now; they can be null only on a carton written before the split became required.',
     security: [{ bearerAuth: [] }],
     request: { params: grnParam },
     responses: {
@@ -217,8 +217,9 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       '`receivedQty` is editable because the figure recorded at receipt is a reading off a label and ' +
       'opening the carton establishes the truth — which may be more or less. Changing it recomputes ' +
       "the receipt line's total, so the two cannot disagree.\n\n" +
-      '`acceptedQty` and `rejectedQty` may not sum past what the carton holds. Sending `null` clears ' +
-      'a verdict, which differs from `0`: zero accepted condemns the whole carton.\n\n' +
+      'When any of `receivedQty`, `acceptedQty` or `rejectedQty` is sent, accepted plus rejected ' +
+      'must equal received after the edit (400 `GRN_SPLIT_MISMATCH`), and a carton with no split ' +
+      'yet must be given both (400 `GRN_SPLIT_REQUIRED`). The split cannot be cleared.\n\n' +
       'Draft only — 409 once issued, when the labels are out and the stock has moved.',
     security: [{ bearerAuth: [] }],
     request: { params: grnLineParam, body: jsonBody(updateGrnLineSchema) },
