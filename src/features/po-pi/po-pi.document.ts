@@ -339,14 +339,25 @@ const humaniseUnitType = (unitType: string): string => {
  * The handling fields under a component line.
  *
  * MSL is the SELLER's claim falling back to the catalogue's classification, and RoHS is the
- * catalogue part's; ESD is not in the data at all, so the paper prints a blank rule for the
- * handler to write in. A part that never resolved to a catalogue entry gets blanks rather than
- * a guess — on a document both sides sign, an absent fact must read as absent.
+ * catalogue part's. A part that never resolved to a catalogue entry gets blanks rather than a
+ * guess — on a document both sides sign, an absent fact must read as absent.
+ *
+ * ── No ESD line ──
+ *
+ * There was one, always null, printed as a blank rule for the handler to write on. That made
+ * sense while the paper was something you printed; it is generated and downloaded now, so the
+ * rule was a label with nothing after it on every line of every PO.
+ *
+ * Nothing can fill it either. The catalogue carries no ESD field beside `msl` and
+ * `rohsStatus`; the only ESD data in the system is `materials.is_esd_sensitive`, which is the
+ * BUYER's own put-away rule — checked against `zones.is_esd_protected` when storing stock —
+ * and printing that on a purchase order would read as a packing instruction the seller never
+ * agreed to. If the paper is ever to carry one, it belongs on the catalogue part next to the
+ * other two, where it describes the component rather than one buyer's warehouse.
  */
 const componentHandling = (line: CostLine): PoPiDocumentHandling[] => [
   { label: 'MSL', value: asText(line.msl) },
   { label: 'RoHS', value: asText(line.rohsStatus) },
-  { label: 'ESD Packaging/Handling', value: null },
 ];
 
 /**

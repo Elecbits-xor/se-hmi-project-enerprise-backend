@@ -138,8 +138,10 @@ const lineTable = (document: PoPiDocument, money: (amount: number) => string): s
 /**
  * The handling instructions, one paragraph per component line that has any.
  *
- * A field with no value prints a blank rule rather than a dash: MSL and ESD are the handler's to
- * write in at the bench, and a rule says "fill this in" where a dash says "nothing to say".
+ * A field with no value prints a blank rule rather than a dash. The reasoning was a printed
+ * paper the handler wrote on at the bench, where a rule says "fill this in" and a dash says
+ * "nothing to say" — ESD was the field it was written for, and that one is gone. It still
+ * holds for MSL, which the catalogue genuinely does not always know.
  */
 const handlingSection = (document: PoPiDocument): string => {
   const rows = document.lines
