@@ -96,9 +96,14 @@ export const toIqcAuditLogDto = (
 export const toIqcTaskDto = (
   task: IqcTaskWithDetails,
   timeline?: IqcTimelineItem[] | unknown,
-  placement?: { ipn: string | null; locations: IqcTaskLocation[] },
+  placement?: {
+    ipn: string | null;
+    locations: IqcTaskLocation[];
+    category?: { code: string; name: string } | null;
+  },
 ): IqcTaskResponse => ({
   ipn: placement?.ipn ?? null,
+  category: placement?.category ?? null,
   locations: placement?.locations ?? [],
   id: task.id,
   orgId: task.orgId,

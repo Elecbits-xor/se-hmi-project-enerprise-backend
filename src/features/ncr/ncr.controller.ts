@@ -124,6 +124,7 @@ export const ncrController = {
       membershipId,
       data.sortedGoodQty,
       data.scrapBinId,
+      data.warehouseId,
     );
     req.log.info(
       { orgId, ncrId: id, disposition: result.disposition },

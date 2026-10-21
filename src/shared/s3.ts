@@ -157,6 +157,18 @@ export const objectExists = async (key: string): Promise<boolean> => {
   }
 };
 
+/**
+ * Read an object's bytes back, for a file the server has to parse after it was stored (a box
+ * build BOM is kept as a plain attachment). This buffers the whole object, which is fine for
+ * files the upload limits already bound.
+ */
+export const getObjectBuffer = async (key: string): Promise<Buffer> => {
+  const bucket = requireBucket();
+  const response = await client!.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  if (!response.Body) throw createError(502, 'Stored file came back empty');
+  return Buffer.from(await response.Body.transformToByteArray());
+};
+
 /** Delete objects by key. S3 DeleteObjects handles up to 1000 keys per call. */
 export const deleteObjects = async (keys: string[]): Promise<void> => {
   if (keys.length === 0) return;

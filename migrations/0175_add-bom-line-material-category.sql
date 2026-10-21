@@ -1,0 +1,4 @@
+ALTER TABLE "bom_line_items" ADD COLUMN "material_category_id" uuid;--> statement-breakpoint
+ALTER TABLE "bom_line_items" ADD COLUMN "material_category_set_by_membership_id" uuid;--> statement-breakpoint
+ALTER TABLE "bom_line_items" ADD CONSTRAINT "bom_line_items_material_category_fk" FOREIGN KEY ("material_category_id") REFERENCES "public"."material_categories"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "bom_line_items" ADD CONSTRAINT "bom_line_items_category_set_by_fk" FOREIGN KEY ("material_category_set_by_membership_id") REFERENCES "public"."memberships"("id") ON DELETE set null ON UPDATE no action;

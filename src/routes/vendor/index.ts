@@ -8,6 +8,7 @@ import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorSourcingRoutes } from '../../features/sourcing/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
+import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
 import { stockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
@@ -185,6 +186,9 @@ orgScoped.use('/facilities', facilitiesRoutes);
 // router the customer tree mounts. A vendor picks and packs out of the same bins the customer
 // face counts, and none of the five tables carries a portal_type.
 orgScoped.use('/storage', storageRoutes);
+// What the org files its materials under. Shared with the other tree: a category belongs to the
+// org, and both faces store the same materials.
+orgScoped.use('/material-categories', materialCategoriesRoutes);
 // The carriers moving through that grid — the SAME router again, and shared for a sharper version of
 // the same reason: a reel is one physical object with one code on it, and it is the vendor face that
 // ships it out and the customer face that later counts it, so two lists of it would be two answers

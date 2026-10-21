@@ -80,6 +80,7 @@ type MovementRow = {
   transactionId: string;
   transactionNo: string | null;
   kind: string;
+  note: string | null;
   binCode: string;
   binPurpose: BinPurpose | null;
   lotCode: string | null;
@@ -94,6 +95,7 @@ export const toStockMovement = (row: MovementRow): StockMovement => ({
   transactionId: row.transactionId,
   transactionNo: row.transactionNo,
   kind: row.kind,
+  note: row.note,
   binCode: row.binCode,
   binPurpose: row.binPurpose,
   lotCode: row.lotCode,

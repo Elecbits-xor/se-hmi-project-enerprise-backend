@@ -9,6 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { distributorCategories } from './distributor-categories.js';
 import { hsnCodeReason, offerSource } from './enums.js';
 import { globalMslLevels } from './msl.js';
 
@@ -48,6 +49,15 @@ export const components = pgTable(
     description: text('description'), // short line, e.g. "MOSFET P-CH 20V 3.7A SOT23"
     detailedDescription: text('detailed_description'), // long-form spec string
     category: text('category'),
+    /*
+     * The exact distributor category the part came from, resolved at lookup. `category` keeps the
+     * raw text; this is what the material category is worked out from, because a name alone is
+     * ambiguous ("Accessories" exists under a dozen DigiKey parents).
+     */
+    distributorCategoryId: uuid('distributor_category_id').references(
+      () => distributorCategories.id,
+      { onDelete: 'set null' },
+    ),
     lifecycleStatus: text('lifecycle_status'), // Active | Obsolete | NRND | ... (distributor strings vary; text, not enum)
 
     // Reference links / media (intrinsic to the part).

@@ -1,3 +1,4 @@
+import type { InwardLineCategoriesService } from '../inward/inward.line-categories.service.js';
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
@@ -5,6 +6,7 @@ import { createIqcRepository } from './iqc.repository.js';
 import type { IqcTaskWithDetails } from './iqc.repository.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
+import type { StockService } from '../stock/stock.service.js';
 import {
   toAqlPlanDto,
   toChecklistDto,
@@ -143,8 +145,47 @@ export const createIqcService = (deps: {
    * would invert the layering this file's header describes.
    */
   db: DbClient;
+  // The category the inspected part is, or will be, filed under, read through its receipt line.
+  lineCategories?: Pick<InwardLineCategoriesService, 'forLineIds'>;
 }) => {
-  const { repo, db, log } = deps;
+  const { repo, db, log, lineCategories } = deps;
+
+  /**
+   * The lot a task's stock is booked under.
+   *
+   * The lot already holding this task's quarantine stock wins over a fresh lookup by code. The
+   * code is re-derived from the GRN line on every call, and a receipt booked under the supplier's
+   * code would otherwise be released from a manufacturer-coded lot holding nothing, which the
+   * ledger refuses as STOCK_INSUFFICIENT. Only a task with nothing booked yet resolves by code.
+   */
+  const lotOfTask = async (
+    stock: StockService,
+    orgId: string,
+    itemId: string,
+    task: IqcTaskWithDetails,
+    membershipId: string,
+  ): Promise<string> => {
+    const { positions } = await stock.listPositions(orgId, {
+      iqcTaskId: task.id,
+      materialId: itemId,
+      qualityState: 'quarantine',
+    });
+    const heldLotId = positions.find((position) => position.lotId)?.lotId;
+    if (heldLotId) return heldLotId;
+
+    return stock.resolveLot({
+      orgId,
+      materialId: itemId,
+      supplierLotCode: task.lotNumber,
+      manufacturerLotCode: task.manufacturerLotCode,
+      manufacturedAt: task.manufacturingDate ?? null,
+      expiresAt: task.expiryDate ?? null,
+      supplierName: task.vendorName,
+      grnLineId: task.grnLineId,
+      iqcTaskId: task.id,
+      membershipId,
+    });
+  };
 
   /**
    * Release an inspected lot: record the verdict and move the stock it judged, in ONE transaction.
@@ -192,7 +233,12 @@ export const createIqcService = (deps: {
       const txRepo = createIqcRepository(tx);
       const stock = createStockService({ repo: createStockRepository(tx), db: tx });
 
-      if (releasedQty > 0 || task.failedQty > 0) {
+      // Failed units an NCR closed before this verdict has already disposed of, straight from
+      // quarantine. Rejecting them again would move stock that is no longer there.
+      const { settledQty } = await txRepo.findNcrHoldForTask(orgId, taskId);
+      const failedToReject = Math.max(0, task.failedQty - settledQty);
+
+      if (releasedQty > 0 || failedToReject > 0) {
         try {
           const { itemId, warehouseId } = await txRepo.resolveArrivalContext(
             orgId,
@@ -206,18 +252,7 @@ export const createIqcService = (deps: {
             warehouseId,
             'receiving',
           );
-          const lotId = await stock.resolveLot({
-            orgId,
-            materialId: itemId,
-            supplierLotCode: task.lotNumber,
-            manufacturerLotCode: task.manufacturerLotCode,
-            manufacturedAt: task.manufacturingDate ?? null,
-            expiresAt: task.expiryDate ?? null,
-            supplierName: task.vendorName,
-            grnLineId: task.grnLineId,
-            iqcTaskId: task.id,
-            membershipId,
-          });
+          const lotId = await lotOfTask(stock, orgId, itemId, task, membershipId);
 
           /**
            * THE RECEIPT MUST EXIST BEFORE IT CAN BE RELEASED.
@@ -241,7 +276,7 @@ export const createIqcService = (deps: {
             })
           ).positions.reduce((sum, p) => sum + p.quantity, 0);
 
-          const shortfall = releasedQty + task.failedQty - onHandInQuarantine;
+          const shortfall = releasedQty + failedToReject - onHandInQuarantine;
           if (shortfall > 0) {
             log?.warn(
               { orgId, taskId: task.id, grnLineId: task.grnLineId, shortfall },
@@ -296,7 +331,7 @@ export const createIqcService = (deps: {
             });
           }
 
-          if (task.failedQty > 0) {
+          if (failedToReject > 0) {
             // Rejected material becomes its own POSITION rather than a deduction: it keeps a bin
             // and a quantity, so an NCR has something to point at and a concession something to
             // move. Falls back to the receiving bin where a warehouse has no hold bin yet.
@@ -317,14 +352,14 @@ export const createIqcService = (deps: {
                   binId: receivingBinId,
                   lotId,
                   qualityState: 'quarantine',
-                  quantity: -task.failedQty,
+                  quantity: -failedToReject,
                 },
                 {
                   materialId: itemId,
                   binId: holdBinId,
                   lotId,
                   qualityState: 'rejected',
-                  quantity: task.failedQty,
+                  quantity: failedToReject,
                 },
               ],
             });
@@ -386,18 +421,7 @@ export const createIqcService = (deps: {
         warehouseId,
         'receiving',
       );
-      const lotId = await stock.resolveLot({
-        orgId,
-        materialId: itemId,
-        supplierLotCode: task.lotNumber,
-        manufacturerLotCode: task.manufacturerLotCode,
-        manufacturedAt: task.manufacturingDate ?? null,
-        expiresAt: task.expiryDate ?? null,
-        supplierName: task.vendorName,
-        grnLineId: task.grnLineId,
-        iqcTaskId: task.id,
-        membershipId,
-      });
+      const lotId = await lotOfTask(stock, orgId, itemId, task, membershipId);
       return { stock, itemId, warehouseId, receivingBinId, lotId };
     } catch (err) {
       if (!isUnplacedReceipt(err)) throw err;
@@ -407,6 +431,70 @@ export const createIqcService = (deps: {
       );
       return null;
     }
+  };
+
+  /**
+   * Post one task's lot into the receiving bin at `quarantine`. Idempotent on the GRN line, so a
+   * receipt that already exists adds nothing. False when there is still nowhere to put it.
+   */
+  const postReceipt = async (
+    tx: DbClient,
+    orgId: string,
+    task: IqcTaskWithDetails,
+    lotQty: number,
+    membershipId: string,
+    fallbackWarehouseId?: string,
+  ): Promise<boolean> => {
+    const arrival = await arrivalOf(tx, orgId, task, membershipId, fallbackWarehouseId);
+    if (!arrival) return false;
+    await arrival.stock.postTransaction({
+      orgId,
+      reason: 'grn_receipt',
+      sourceKind: 'grn_line',
+      sourceId: task.grnLineId,
+      idempotencyKey: `grn-receipt:${task.grnLineId}`,
+      membershipId,
+      legs: [
+        {
+          materialId: arrival.itemId,
+          binId: arrival.receivingBinId,
+          lotId: arrival.lotId,
+          qualityState: 'quarantine',
+          quantity: lotQty,
+        },
+      ],
+    });
+    return true;
+  };
+
+  /**
+   * Book one inspection's lot into quarantine when its GRN could not, because the receipt had no
+   * warehouse then. `warehouseId` is used only when the receipt still names none, and is saved on
+   * it, exactly as approval does. Refuses with WAREHOUSE_REQUIRED rather than posting nothing.
+   */
+  const bookReceiptForTask = async (
+    orgId: string,
+    taskId: string,
+    membershipId: string,
+    warehouseId?: string,
+  ): Promise<void> => {
+    const task = await repo.findTaskById(orgId, taskId);
+    if (!task)
+      throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
+    const lotQty = lotQtyOf(task);
+    if (lotQty <= 0) return;
+
+    const posted = await db.transaction((tx) =>
+      postReceipt(tx, orgId, task, lotQty, membershipId, warehouseId),
+    );
+    if (!posted) {
+      throw createError(
+        422,
+        'This delivery has no warehouse yet. Choose the warehouse it is in.',
+        { code: 'WAREHOUSE_REQUIRED' },
+      );
+    }
+    log?.info({ orgId, taskId, warehouseId }, 'late receipt booked for an inspection');
   };
 
   /**
@@ -440,28 +528,9 @@ export const createIqcService = (deps: {
       const lotQty = lotQtyOf(task);
       if (lotQty <= 0) continue;
 
-      const posted = await db.transaction(async (tx) => {
-        const arrival = await arrivalOf(tx, orgId, task, membershipId);
-        if (!arrival) return false;
-        await arrival.stock.postTransaction({
-          orgId,
-          reason: 'grn_receipt',
-          sourceKind: 'grn_line',
-          sourceId: task.grnLineId,
-          idempotencyKey: `grn-receipt:${task.grnLineId}`,
-          membershipId,
-          legs: [
-            {
-              materialId: arrival.itemId,
-              binId: arrival.receivingBinId,
-              lotId: arrival.lotId,
-              qualityState: 'quarantine',
-              quantity: lotQty,
-            },
-          ],
-        });
-        return true;
-      });
+      const posted = await db.transaction((tx) =>
+        postReceipt(tx, orgId, task, lotQty, membershipId),
+      );
       if (!posted) notStockedGrnLineIds.push(task.grnLineId);
     }
 
@@ -1114,11 +1183,17 @@ export const createIqcService = (deps: {
       throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
     }
     // Both reads are independent of each other, so they go together rather than in series.
-    const [timelineData, placement] = await Promise.all([
+    const [timelineData, placement, categories] = await Promise.all([
       getTaskTimeline(orgId, taskId),
       repo.findTaskPlacement(orgId, taskId, task.mpn),
+      lineCategories && task.inwardLineId
+        ? lineCategories.forLineIds(orgId, [task.inwardLineId])
+        : undefined,
     ]);
-    return toIqcTaskDto(task, timelineData.timeline, placement);
+    return toIqcTaskDto(task, timelineData.timeline, {
+      ...placement,
+      category: (task.inwardLineId && categories?.get(task.inwardLineId)) || null,
+    });
   };
 
   const assignTask = async (
@@ -1543,6 +1618,16 @@ export const createIqcService = (deps: {
       );
     }
 
+    // The NCR decides what happens to the failed units, so it is closed before the verdict:
+    // approving first would park them in `rejected` and leave the decision nothing to act on.
+    const { openNcrNumber } = await repo.findNcrHoldForTask(orgId, taskId);
+    if (openNcrNumber) {
+      throw createError(409, `Close ${openNcrNumber} before approving this inspection`, {
+        code: 'NCR_OPEN_ON_TASK',
+        ncrNumber: openNcrNumber,
+      });
+    }
+
     const taskWithDetails = await repo.findTaskById(orgId, taskId);
     if (!taskWithDetails) {
       throw createError(404, 'IQC task not found', { code: 'IQC_TASK_NOT_FOUND' });
@@ -1661,6 +1746,14 @@ export const createIqcService = (deps: {
       if (!arrival) return { updated: row, stockPosted: false };
       const { stock } = arrival;
 
+      // Units a closed NCR already took out of quarantine are not this verdict's to move.
+      const { settledQty } = await createIqcRepository(tx).findNcrHoldForTask(
+        orgId,
+        taskId,
+      );
+      const toReject = Math.max(0, lotQty - settledQty);
+      if (toReject === 0) return { updated: row, stockPosted: false };
+
       // Back-post the receipt for a GRN issued before receipts were posted at issue.
       const onHandInQuarantine = (
         await stock.listPositions(orgId, {
@@ -1668,7 +1761,7 @@ export const createIqcService = (deps: {
           qualityState: 'quarantine',
         })
       ).positions.reduce((sum, p) => sum + p.quantity, 0);
-      if (lotQty > onHandInQuarantine) {
+      if (toReject > onHandInQuarantine) {
         await stock.postTransaction({
           orgId,
           reason: 'grn_receipt',
@@ -1682,7 +1775,7 @@ export const createIqcService = (deps: {
               binId: arrival.receivingBinId,
               lotId: arrival.lotId,
               qualityState: 'quarantine',
-              quantity: lotQty - onHandInQuarantine,
+              quantity: toReject - onHandInQuarantine,
             },
           ],
         });
@@ -1704,14 +1797,14 @@ export const createIqcService = (deps: {
             binId: arrival.receivingBinId,
             lotId: arrival.lotId,
             qualityState: 'quarantine',
-            quantity: -lotQty,
+            quantity: -toReject,
           },
           {
             materialId: arrival.itemId,
             binId: holdBinId,
             lotId: arrival.lotId,
             qualityState: 'rejected',
-            quantity: lotQty,
+            quantity: toReject,
           },
         ],
       });
@@ -2045,6 +2138,7 @@ export const createIqcService = (deps: {
               lotId: source.lotId,
               fromBinId: source.binId,
               placements: [{ toBinId: bin.id, quantity: source.quantity }],
+              allowCategoryMismatch: input.allowCategoryMismatch,
             },
             membershipId,
           );
@@ -2069,18 +2163,7 @@ export const createIqcService = (deps: {
         tx,
         bin.warehouseId,
       );
-      const lotId = await stock.resolveLot({
-        orgId,
-        materialId: itemId,
-        supplierLotCode: task.lotNumber,
-        manufacturerLotCode: task.manufacturerLotCode,
-        manufacturedAt: task.manufacturingDate ?? null,
-        expiresAt: task.expiryDate ?? null,
-        supplierName: task.vendorName,
-        grnLineId: task.grnLineId,
-        iqcTaskId: task.id,
-        membershipId,
-      });
+      const lotId = await lotOfTask(stock, orgId, itemId, task, membershipId);
       /*
        * Where the goods WERE while they were being received and inspected. `resolveSystemBin`
        * refuses rather than inventing one, and that refusal must not fail the put-away, so a
@@ -2194,6 +2277,7 @@ export const createIqcService = (deps: {
             lotId,
             fromBinId: arrivalBinId,
             placements: [{ toBinId: bin.id, quantity: releasedQty }],
+            allowCategoryMismatch: input.allowCategoryMismatch,
           },
           membershipId,
         );
@@ -2235,6 +2319,7 @@ export const createIqcService = (deps: {
     requestReinspection,
     generateTasksFromGrn,
     postReceiptsForGrn,
+    bookReceiptForTask,
   };
 };
 

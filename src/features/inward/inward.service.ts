@@ -8,6 +8,7 @@ import {
 } from './inward.dto.js';
 import { inwardConflictOf } from './inward.repository.js';
 import type {
+  InwardLineWithPart,
   GateDocumentWrite,
   InwardPhotoJoinedRow,
   InwardRepository,
@@ -23,6 +24,8 @@ import type {
   UpdateInwardLineInput,
 } from './inward.schema.js';
 import { presignGetUrl } from '../../shared/s3.js';
+import type { DistributorCategoriesService } from '../distributor-categories/index.js';
+import { createInwardLineCategoriesService } from './inward.line-categories.service.js';
 import {
   UNITS_OF_MEASURE,
   type InwardPackageCondition,
@@ -69,6 +72,26 @@ const PACKAGE_CONDITION_WORDS: Record<Exclude<InwardPackageCondition, 'good'>, s
  * Receiving business logic. Factory function + DI (no classes). Row -> response mapping lives
  * in the DTO module; this file is rules + orchestration.
  */
+/**
+ * The part details an order item's frozen `metadata` snapshot may carry, as strings. The column is
+ * untyped JSON, so anything that is not a non-empty string reads as absent.
+ */
+const metadataOf = (
+  value: unknown,
+): Partial<Record<'mpn' | 'manufacturer' | 'cpn' | 'msl' | 'rohsStatus', string>> => {
+  if (!value || typeof value !== 'object') return {};
+  const record = value as Record<string, unknown>;
+  const text = (key: string): string | undefined =>
+    typeof record[key] === 'string' && record[key] ? (record[key] as string) : undefined;
+  return {
+    mpn: text('mpn'),
+    manufacturer: text('manufacturer'),
+    cpn: text('cpn'),
+    msl: text('msl'),
+    rohsStatus: text('rohsStatus'),
+  };
+};
+
 export const createInwardService = (deps: {
   repo: InwardRepository;
   /*
@@ -84,8 +107,28 @@ export const createInwardService = (deps: {
     ) => Promise<string[]>;
   };
   log?: Logger;
+  /**
+   * The distributor-category mapping, for a catalogued part's category on a receipt line. Absent
+   * (scripts, other features' calls), a line shows the category it is ordered or held as, and a
+   * part only known by its catalogue entry shows none.
+   */
+  distributorCategories?: Pick<DistributorCategoriesService, 'fileUnderMany'>;
 }) => {
-  const { repo, grnService, log } = deps;
+  const { repo, grnService, log, distributorCategories } = deps;
+
+  const lineCategories = createInwardLineCategoriesService({
+    inwardRepo: repo,
+    distributorCategories,
+  });
+
+  /** Each line with the category it is, or will be, filed under. */
+  const withCategories = async (
+    orgId: string,
+    rows: InwardLineWithPart[],
+  ): Promise<InwardLineWithPart[]> => {
+    const categories = await lineCategories.forRows(orgId, rows);
+    return rows.map((row) => ({ ...row, category: categories.get(row.id) ?? null }));
+  };
 
   /**
    * Record a delivery the org is expecting, by hand.
@@ -191,6 +234,22 @@ export const createInwardService = (deps: {
       throw createError(404, 'Purchase order not found', { code: 'ORDER_NOT_FOUND' });
     }
 
+    // Only a live order has goods coming. A draft never checked out, and a cancelled or expired
+    // one will not ship, so a receipt against them would wait at the gate forever.
+    if (order.status !== 'open' && order.status !== 'closed') {
+      log?.warn(
+        { orgId: ctx.orgId, orderId, orderStatus: order.status },
+        'inward from order refused: order is not live',
+      );
+      throw createError(
+        409,
+        `This purchase order is ${order.status}; nothing will arrive against it`,
+        {
+          code: 'ORDER_NOT_RECEIVABLE',
+        },
+      );
+    }
+
     const seller = await repo.findOrg(order.sellerOrgId);
     const items = await repo.findOrderItemsForInward(orderId);
     if (!items.length) {
@@ -199,7 +258,13 @@ export const createInwardService = (deps: {
       });
     }
 
-    const { inward, lines } = await repo.create(
+    /*
+     * Each line expects only what is still OUTSTANDING: ordered, less cancelled, less what the
+     * org's other live receipts for this order already expect (a dispatch receipt, or an earlier
+     * click). Without this every click raised another receipt for the full order, and as variance
+     * is worked out per receipt, the over-receipt was never flagged anywhere.
+     */
+    const created = await repo.createForOrder(
       {
         orgId: ctx.orgId,
         vendorOrgId: order.sellerOrgId,
@@ -222,32 +287,59 @@ export const createInwardService = (deps: {
         source: 'manual',
         kind: 'purchase',
       },
-      items
-        .filter((item) => item.quantity - item.cancelledQuantity > 0)
-        .map((item) => {
-          const metadata = (item.metadata as Record<string, any>) || {};
-          return {
-            orderId: order.id,
-            orderItemId: item.id,
-            mpn: metadata.mpn || item.name || null,
-            manufacturer: metadata.manufacturer || null,
-            description: item.description || item.name || null,
-            cpn: metadata.cpn || null,
-            msl: metadata.msl || null,
-            rohsStatus: metadata.rohsStatus || null,
-            materialKind: 'component',
-            unit: (item.unit &&
-            (UNITS_OF_MEASURE as readonly string[]).includes(item.unit)
-              ? item.unit
-              : 'pcs') as any,
-            expectedQty: item.quantity - item.cancelledQuantity,
-            remarks: null,
-            createdByMembershipId: ctx.membershipId,
-          };
-        }),
+      (expectedByItem) =>
+        items
+          .map((item) => ({
+            item,
+            outstanding:
+              item.quantity - item.cancelledQuantity - (expectedByItem.get(item.id) ?? 0),
+          }))
+          .filter(({ outstanding }) => outstanding > 0)
+          .map(({ item, outstanding }) => {
+            const metadata = metadataOf(item.metadata);
+            return {
+              orderId: order.id,
+              orderItemId: item.id,
+              mpn: metadata.mpn || item.name || null,
+              manufacturer: metadata.manufacturer || null,
+              description: item.description || item.name || null,
+              cpn: metadata.cpn || null,
+              msl: metadata.msl || null,
+              rohsStatus: metadata.rohsStatus || null,
+              materialKind: 'component' as const,
+              // The order's unit when it is one a receipt line can carry, pieces otherwise.
+              unit: UNITS_OF_MEASURE.find((unit) => unit === item.unit) ?? 'pcs',
+              expectedQty: outstanding,
+              remarks: null,
+              createdByMembershipId: ctx.membershipId,
+            };
+          }),
     );
 
-    return toInward(inward, lines, []);
+    if (!created) {
+      log?.warn(
+        { orgId: ctx.orgId, orderId },
+        'inward from order refused: every item is already expected',
+      );
+      throw createError(
+        409,
+        'Every item on this purchase order is already expected on another receipt',
+        { code: 'ORDER_ALREADY_EXPECTED' },
+      );
+    }
+
+    log?.info(
+      {
+        orgId: ctx.orgId,
+        orderId,
+        inwardId: created.inward.id,
+        lineCount: created.lines.length,
+        orderItemCount: items.length,
+      },
+      'inward raised for the outstanding quantity on an order',
+    );
+
+    return toInward(created.inward, created.lines, []);
   };
 
   /**
@@ -285,7 +377,7 @@ export const createInwardService = (deps: {
     let row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'Inward not found', { code: 'INWARD_NOT_FOUND' });
     const [lines, discrepancies, papers, photos] = await Promise.all([
-      repo.findLines(orgId, id),
+      repo.findLines(orgId, id).then((rows) => withCategories(orgId, rows)),
       repo.findDiscrepancies(orgId, id),
       repo.findDocuments(orgId, id),
       repo.findPhotos(orgId, id).then(signPhotos),
@@ -558,7 +650,7 @@ export const createInwardService = (deps: {
       }
 
       const [lines, discrepancies, storedPapers, photos] = await Promise.all([
-        repo.findLines(orgId, id),
+        repo.findLines(orgId, id).then((rows) => withCategories(orgId, rows)),
         repo.findDiscrepancies(orgId, id),
         repo.findDocuments(orgId, id),
         repo.findPhotos(orgId, id).then(signPhotos),

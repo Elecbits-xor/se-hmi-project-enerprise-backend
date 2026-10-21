@@ -7,9 +7,17 @@ import {
   ENRICHMENT_STATUSES,
   OFFER_FLAGS,
   OFFER_REASONS,
+  COMPONENT_CATEGORY_SOURCES,
   OFFER_SOURCES,
   PAYMENT_TERMS,
+  PO_PI_STATUSES,
   PRODUCTION_STAGES,
+  SOURCING_STAGE_STATES,
+  RFQ_RECIPIENT_STATUSES,
+  SOURCING_JOURNEY_EVENT_CODES,
+  SOURCING_JOURNEY_STEPS,
+  SOURCING_SELLER_VIEW_STAGES,
+  SOURCING_TIMELINE_STAGES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
@@ -200,6 +208,37 @@ const quoteOfferSchema = z
   })
   .openapi('QuoteOffer');
 
+/**
+ * Our category for a line's part: what it is filed under when it becomes inventory, and where that
+ * came from. Any of them may be set by hand on the line until the part is in inventory.
+ */
+export const componentCategorySchema = z
+  .object({
+    code: z.string(), // "Dio"
+    name: z.string(), // "Diode"
+    source: z.enum(COMPONENT_CATEGORY_SOURCES), // "manual" when the org chose it
+  })
+  .openapi('ComponentCategory');
+
+/** Body of PUT /lines/:lineId/category: the category chosen by hand for the line's part. */
+export const setLineCategorySchema = z
+  .object({ categoryId: z.string().uuid() })
+  .strict()
+  .openapi('SetLineCategoryRequest');
+export type SetLineCategoryInput = z.infer<typeof setLineCategorySchema>;
+
+export const setLineCategoryResponseSchema = z
+  .object({
+    lineId: z.string().uuid(),
+    materialCategory: componentCategorySchema,
+  })
+  .openapi('SetLineCategoryResponse');
+
+/*
+ * Exported because the VENDOR quoting lines reuse it: a part has to read the same on both sides
+ * of one quote. Only the shape is shared — the buyer's own line-level category and material code
+ * are separate fields, and the vendor row selects neither.
+ */
 export const quoteComponentSchema = z
   .object({
     id: z.string().uuid(),
@@ -208,7 +247,10 @@ export const quoteComponentSchema = z
     primarySource: z.enum(OFFER_SOURCES).nullable(), // distributor the data came from
     description: z.string().nullable(),
     detailedDescription: z.string().nullable(),
-    category: z.string().nullable(),
+    category: z.string().nullable(), // the distributor's own words, e.g. "Zener Diodes"
+    // Our category: what the part is filed under when it becomes inventory. The one chosen by
+    // hand on this line when there is one, else worked out from the distributor's category.
+    materialCategory: componentCategorySchema,
     datasheetUrl: z.string().nullable(),
     imageUrl: z.string().nullable(),
     productUrl: z.string().nullable(),
@@ -252,6 +294,10 @@ const quotationLineSchema = z
      * carry it, so one org's codes cannot reach another's.
      */
     materialCode: z.string().nullable(),
+    // The line's category: the same as `component.materialCategory` for a sourced part, and for a
+    // mechanical or other-material line (no catalogue part) the one its BOM's kind gave it or a
+    // person chose. Null for a line with neither yet.
+    materialCategory: componentCategorySchema.nullable(),
     component: quoteComponentSchema.nullable(), // null until sourced
     offers: z.array(quoteOfferSchema), // one per provider; empty until settled
   })
@@ -422,3 +468,92 @@ export const vendorTotalsSchema = z
     ),
   })
   .openapi('VendorTotals');
+
+/**
+ * One stop on a timeline rail. `at` is when the stage was reached — null while it is pending or
+ * skipped, and also when the record that completed it carries no timestamp of its own.
+ */
+const timelineStopSchema = <T extends z.ZodTypeAny>(stage: T) =>
+  z.object({
+    stage,
+    state: z.enum(SOURCING_STAGE_STATES),
+    at: z.string().datetime().nullable(),
+  });
+
+/**
+ * One thing that happened (or is still to) under a tracker step. `done: false` is a step not
+ * reached yet — an awaited quote, an instalment due — so it has no `at`. `amount` is integer
+ * paise in `currency`. `reference` is the document number the event is about (PO, PI, order,
+ * shipment, inward, GRN, IQC task, NCR or stock posting); `detail` and `location` are free text
+ * from the record (carrier and AWB, a tracking line, an instalment's label, a due date).
+ */
+const journeyEventSchema = z.object({
+  code: z.enum(SOURCING_JOURNEY_EVENT_CODES),
+  at: z.string().datetime().nullable(),
+  done: z.boolean(),
+  vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  reference: z.string().nullable(),
+  amount: z.number().int().nullable(),
+  currency: z.string().nullable(),
+  detail: z.string().nullable(),
+  location: z.string().nullable(),
+});
+
+/**
+ * A component-sourcing project's timeline, derived on read from the records each stage belongs
+ * to — see SOURCING_TIMELINE_STAGES.
+ *
+ * `stages` is the project rail, and from PO_PI onward it reports the FURTHEST any seller has got.
+ * `vendors` is everyone the RFQ went to (the platform included) plus any seller bought from, each
+ * with its own journey — the same one that vendor sees on its own portal.
+ * COMPLETED is the exception — it waits for every track, because a project with one vendor's
+ * goods still on the road is not complete.
+ */
+export const sourcingTimelineSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    currentStage: z.enum(SOURCING_TIMELINE_STAGES),
+    stages: z.array(timelineStopSchema(z.enum(SOURCING_TIMELINE_STAGES))),
+    vendors: z.array(
+      z.object({
+        vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+        /** The platform vendor rather than one of the customer's own. */
+        isPlatform: z.boolean(),
+        /** Where its quote stands on the RFQ; null for a seller that was never a recipient. */
+        rfqStatus: z.enum(RFQ_RECIPIENT_STATUSES).nullable(),
+        /** When the RFQ reached it; null for a seller that was never a recipient. */
+        sharedAt: z.string().datetime().nullable(),
+        /** Where its agreement stands; null before a PO is raised. */
+        poPiStatus: z.enum(PO_PI_STATUSES).nullable(),
+        /** Null once its journey is complete. */
+        currentStage: z.enum(SOURCING_SELLER_VIEW_STAGES).nullable(),
+        /** RFQ received → quote → PO/PI → paid → shipped → received → quality cleared. */
+        stages: z.array(timelineStopSchema(z.enum(SOURCING_SELLER_VIEW_STAGES))),
+      }),
+    ),
+    /** The order tracker: five steps, each with the events inside it. */
+    journey: z.array(
+      z.object({
+        step: z.enum(SOURCING_JOURNEY_STEPS),
+        state: z.enum(['completed', 'current', 'pending']),
+        at: z.string().datetime().nullable(),
+        events: z.array(journeyEventSchema),
+      }),
+    ),
+  })
+  .openapi('SourcingTimeline');
+
+/**
+ * The vendor's own timeline on a project shared with it — see SOURCING_SELLER_VIEW_STAGES. Built
+ * from the same records as the customer's, filtered to this one seller before anything leaves.
+ */
+export const vendorSourcingTimelineSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    /** Where this vendor's agreement stands; null before a PO is raised. */
+    poPiStatus: z.enum(PO_PI_STATUSES).nullable(),
+    /** Null once the journey is complete. */
+    currentStage: z.enum(SOURCING_SELLER_VIEW_STAGES).nullable(),
+    stages: z.array(timelineStopSchema(z.enum(SOURCING_SELLER_VIEW_STAGES))),
+  })
+  .openapi('VendorSourcingTimeline');

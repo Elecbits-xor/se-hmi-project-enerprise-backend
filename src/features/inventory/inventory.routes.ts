@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
@@ -9,13 +9,15 @@ import {
   createInventoryItemSchema,
   createPackagingSchema,
   listInventoryQuerySchema,
+  mpnLookupQuerySchema,
   updateInventoryItemSchema,
   updatePackagingSchema,
 } from './inventory.schema.js';
 
 /**
  * Inventory routes (mounted at /{portal}/orgs/:orgId/inventory).
- *   POST   /items                                 add a part to the org's inventory
+ *   POST   /items                                 add a part, optionally with opening stock
+ *   GET    /mpn-lookup?mpn=                       what adding a part with this MPN would do
  *   GET    /items                                 list, with search / in-stock filter
  *   GET    /items/:id                             one part with its packaging forms
  *   PATCH  /items/:id                             edit the descriptive fields only
@@ -40,11 +42,34 @@ export const inventoryRoutes = Router({ mergeParams: true });
 
 inventoryRoutes.use(authenticate, loadMembership);
 
+/**
+ * Opening stock puts material on the books with no PO, GRN or inspection behind it, so a create
+ * that carries any needs `stock:adjust` as well. A create without it stays open to whoever may
+ * add parts. Runs after `validateBody`, so it reads the parsed body.
+ */
+const checkOpeningStockPermission: RequestHandler = (req, res, next) =>
+  req.body?.openingStock
+    ? checkPermission(PERMISSIONS.STOCK.ADJUST)(req, res, next)
+    : next();
+
 inventoryRoutes.post(
   '/items',
   checkPermission(PERMISSIONS.INVENTORY_ITEM.CREATE),
   validateBody(createInventoryItemSchema),
+  checkOpeningStockPermission,
   inventoryController.createItem,
+);
+
+/**
+ * Gated by create, not view: it exists to fill in the add-part form, and it can call the
+ * distributors (a rate-limited quota) for an MPN the catalogue lacks. Outside `/items` so the
+ * path cannot be read as an item id.
+ */
+inventoryRoutes.get(
+  '/mpn-lookup',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.CREATE),
+  validateQuery(mpnLookupQuerySchema),
+  inventoryController.lookupMpn,
 );
 
 inventoryRoutes.get(

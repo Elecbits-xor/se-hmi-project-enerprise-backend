@@ -32,6 +32,7 @@ import {
   ORG_INVITE_ROLES,
   ORG_INVITE_STATUSES,
   OFFER_REASONS,
+  OFFER_PROVIDER_SOURCES,
   OFFER_SOURCES,
   ORDER_CLOSED_REASONS,
   ORDER_FULFILMENT_STATUSES,
@@ -66,7 +67,9 @@ import {
   ITEM_STATUSES,
   ITEM_TRACKING_METHODS,
   LOT_KINDS,
+  MATERIAL_CATEGORY_STATUSES,
   MATERIAL_ITEM_TYPES,
+  STORAGE_RULE_MODES,
   LOT_STATUSES,
   QUALITY_STATES,
   ROHS_STATUSES,
@@ -103,6 +106,12 @@ export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
+// Which distributor a category belongs to. Only the two whose APIs report categories, so a value
+// here always has a catalogue to come from.
+export const distributorCategorySource = pgEnum(
+  'distributor_category_source',
+  OFFER_PROVIDER_SOURCES,
+);
 export const fabQuoteSource = pgEnum('fab_quote_source', FAB_QUOTE_SOURCES);
 export const assemblyQuoteSource = pgEnum(
   'assembly_quote_source',
@@ -338,6 +347,14 @@ export const lotStatus = pgEnum('lot_status', LOT_STATUSES);
 export const lotKind = pgEnum('lot_kind', LOT_KINDS);
 // What kind of thing a material is. Replaced the per-org `item_types` table.
 export const materialItemType = pgEnum('material_item_type', MATERIAL_ITEM_TYPES);
+// Retirement, not deletion: a category is printed in IPNs and named by stored materials, so
+// `disabled` only stops NEW references.
+export const materialCategoryStatus = pgEnum(
+  'material_category_status',
+  MATERIAL_CATEGORY_STATUSES,
+);
+// What a storage category rule says. No `inherit` value: inheriting is having no rule at all.
+export const storageRuleMode = pgEnum('storage_rule_mode', STORAGE_RULE_MODES);
 // Why a posting happened. On the TRANSACTION, never on a leg: a putaway is one reason and two
 // legs, so a reason per leg would store it twice.
 export const stockTransactionKind = pgEnum(

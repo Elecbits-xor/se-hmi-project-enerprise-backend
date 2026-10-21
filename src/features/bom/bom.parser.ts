@@ -99,14 +99,17 @@ const xlsxToRows = async (buffer: Buffer, filename: string): Promise<string[][]>
   if (!sheet)
     throw createError(422, `Invalid Excel file "${filename}": no worksheets found.`);
 
-  // Read every column up to the sheet width so cell positions (and thus column
-  // indices) stay aligned across rows, including empty cells.
+  // Every row is as wide as the sheet so cell positions (and thus column indices) stay
+  // aligned across rows. Only the cells that exist are read and the rest stay blank: asking
+  // ExcelJS for a missing cell builds a styled cell object, which on a sheet formatted far past
+  // its data cost seconds per file.
+  const width = sheet.columnCount;
   const rows: string[][] = [];
   sheet.eachRow({ includeEmpty: true }, (row) => {
-    const cells: string[] = [];
-    for (let col = 1; col <= sheet.columnCount; col++) {
-      cells.push(cellText(row.getCell(col)));
-    }
+    const cells = new Array<string>(width).fill('');
+    row.eachCell((cell, col) => {
+      if (col <= width) cells[col - 1] = cellText(cell);
+    });
     rows.push(cells);
   });
   return rows;

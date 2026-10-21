@@ -3,10 +3,14 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { LOT_KINDS, QUALITY_STATES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
+  addStockSchema,
+  adjustStockSchema,
   pendingPutawayListSchema,
   putawayResultSchema,
   putawaySchema,
   stockMovementListSchema,
+  stockAddResultSchema,
+  stockAdjustmentResultSchema,
   stockPositionListSchema,
 } from './stock.schema.js';
 
@@ -79,10 +83,74 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         ),
         404: errorResponse('Item, lot or bin not found'),
         409: errorResponse(
-          'Refused: not enough on hand, the bin is not a mixed bin, or the zone does not suit the item',
+          'Refused: not enough on hand, the bin is not a mixed bin, the zone does not suit the ' +
+            "item, or a destination's category rule does not take it (BIN_CATEGORY_MISMATCH; send " +
+            'allowCategoryMismatch: true to put it there anyway)',
         ),
         422: errorResponse(
           'A lot is required for this item, or the quantity is not a whole base unit',
+        ),
+        ...commonErrors,
+      },
+    });
+
+    registry.registerPath({
+      method: 'post',
+      path: `${base}/adjust`,
+      tags,
+      summary: 'Correct one position to a physical count',
+      description:
+        'Send the COUNTED quantity of one position, not a difference: the service posts the ' +
+        'gap as an `adjustment_gain` or `adjustment_loss`. Only the quantity changes; the bin, ' +
+        "lot and quality state stay the position's own, so rejected material cannot become " +
+        'available this way.\n\n' +
+        '`systemQuantity` is the figure the operator saw when they counted. If the position has ' +
+        'moved since, the call is refused with `STOCK_POSITION_CHANGED` rather than applying a ' +
+        'count made against an old number. `reason` and `note` are optional; when sent they are ' +
+        'kept on the posting. Needs `stock:adjust`, which standard access does not include.',
+      security: [{ bearerAuth: [] }],
+      request: { params: orgParam, body: jsonBody(adjustStockSchema) },
+      responses: {
+        200: jsonResponse(
+          'Adjusted, with the position as it now stands',
+          stockAdjustmentResultSchema,
+        ),
+        400: errorResponse('Validation error, or the count equals the system quantity'),
+        404: errorResponse('Position not found (STOCK_POSITION_NOT_FOUND)'),
+        409: errorResponse(
+          'The position changed since it was counted (STOCK_POSITION_CHANGED), the lot is ' +
+            'blocked, or the bin is out of service',
+        ),
+        ...commonErrors,
+      },
+    });
+
+    registry.registerPath({
+      method: 'post',
+      path: `${base}/add`,
+      tags,
+      summary: 'Put stock of an existing part on a bin by hand',
+      description:
+        'For material found on the shelves, or a part whose stock was never booked. Each line ' +
+        'lands as `available` on the storage bin named; a receiving, hold or scrap bin is ' +
+        'refused. A line without `lotCode` joins a lot named `ADD-<yyyymmdd>`, and naming an ' +
+        'existing lot code adds to that lot.\n\n' +
+        'A part with no stock history at all gets its `opening_balance` this way; after that the ' +
+        'posting is an `adjustment_gain`. All lines post in one transaction. `reason` and `note` ' +
+        'are optional; when sent they are kept on the posting. Needs `stock:adjust`.',
+      security: [{ bearerAuth: [] }],
+      request: { params: orgParam, body: jsonBody(addStockSchema) },
+      responses: {
+        200: jsonResponse('Added, with every position of the part', stockAddResultSchema),
+        400: errorResponse('Validation error'),
+        404: errorResponse('Item or bin not found'),
+        409: errorResponse(
+          'A bin refuses the part (not a mixed bin, out of service, or the wrong ESD or ' +
+            'temperature zone), or the lot is blocked',
+        ),
+        422: errorResponse(
+          'A bin is a receiving, hold or scrap bin (OPENING_STOCK_BIN_NOT_STORAGE), or a lot ' +
+            'code was given for a part that is not lot-tracked',
         ),
         ...commonErrors,
       },

@@ -41,6 +41,11 @@ export const putawaySchema = z
      */
     placements: z.array(z.object(placementShape)).min(1).max(20),
     note: z.string().trim().max(500).optional(),
+    /**
+     * A destination whose category rule does not take this part is refused (409
+     * BIN_CATEGORY_MISMATCH) unless this says the person chose it knowingly.
+     */
+    allowCategoryMismatch: z.boolean().optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -63,6 +68,85 @@ export const putawaySchema = z
       seen.add(p.toBinId);
     });
   });
+
+/**
+ * Why a counted quantity differs from the system's. A closed list rather than free text so the
+ * adjustments can be reported on; the note beside it carries the specifics.
+ */
+export const STOCK_ADJUSTMENT_REASONS = [
+  'count_mismatch',
+  'damaged',
+  'lost',
+  'found',
+  'data_entry_error',
+] as const;
+export type StockAdjustmentReason = (typeof STOCK_ADJUSTMENT_REASONS)[number];
+
+/**
+ * Correct one position to what is physically there.
+ *
+ * The caller states the COUNTED quantity, not a delta: a delta typed by hand is a sum the
+ * operator can get wrong, while a count is what they actually have in front of them. The service
+ * works out the difference.
+ *
+ * `systemQuantity` is the figure the operator was looking at when they counted. If the position
+ * has moved since, the count was made against a different number and is refused rather than
+ * applied — which is also what stops a double-clicked submit from posting twice.
+ */
+export const adjustStockSchema = z
+  .object({
+    positionId: z.string().uuid(),
+    systemQuantity: z.number().int().min(0),
+    countedQuantity: z.number().int().min(0),
+    // Both optional, as on add-stock: the count is what matters, and a blank note is no note.
+    reason: z.enum(STOCK_ADJUSTMENT_REASONS).optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine((body) => body.countedQuantity !== body.systemQuantity, {
+    path: ['countedQuantity'],
+    message: 'The counted quantity matches the system. There is nothing to adjust.',
+  });
+
+/**
+ * Stock a part already sits in when it is first listed: no PO, no GRN, no inspection behind it.
+ *
+ * `lotCode` is optional because old stock often has no readable label; the service then names
+ * the batch after the day it was keyed in. `receivedAt` is when the goods physically arrived,
+ * kept on the lot so ageing is measured from the shelf rather than from the day of data entry.
+ */
+export const openingStockLineSchema = z
+  .object({
+    binId: z.string().uuid(),
+    lotCode: z.string().trim().min(1).max(100).optional(),
+    receivedAt: z.string().datetime().optional(),
+    quantity: z.number().int().positive(),
+  })
+  .strict();
+
+export const openingStockSchema = z
+  .object({
+    lines: z.array(openingStockLineSchema).min(1).max(50),
+    note: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+/**
+ * Stock of an existing part put on a bin by hand: material found, or never booked. The lines are
+ * the opening-stock shape.
+ *
+ * Reason and note are both optional: the person adding stock is often on the floor and may have
+ * nothing to say beyond the quantity. When either is sent it is kept on the posting. A blank note is
+ * the same as none.
+ */
+export const addStockSchema = z
+  .object({
+    materialId: z.string().uuid(),
+    lines: z.array(openingStockLineSchema).min(1).max(50),
+    reason: z.enum(STOCK_ADJUSTMENT_REASONS).optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
 
 export const listPendingPutawayQuerySchema = z
   .object({
@@ -176,6 +260,26 @@ export const putawayResultSchema = z
   })
   .openapi('PutawayResult');
 
+export const stockAdjustmentResultSchema = z
+  .object({
+    transactionId: z.string().uuid(),
+    transactionNo: z.string().nullable(),
+    posted: z.boolean(),
+    /** The adjusted position as it now stands. */
+    position: stockPositionSchema,
+  })
+  .openapi('StockAdjustmentResult');
+
+export const stockAddResultSchema = z
+  .object({
+    transactionId: z.string().uuid(),
+    transactionNo: z.string().nullable(),
+    posted: z.boolean(),
+    /** Every position of the part after the posting, so the screen redraws without a refetch. */
+    positions: z.array(stockPositionSchema),
+  })
+  .openapi('StockAddResult');
+
 export const listMovementsQuerySchema = z
   .object({
     materialId: z.string().uuid(),
@@ -191,6 +295,8 @@ export const stockMovementSchema = z
     transactionId: z.string().uuid(),
     transactionNo: z.string().nullable(),
     kind: z.string(),
+    /** What the operator wrote on the posting. Always present on an adjustment. */
+    note: z.string().nullable(),
     binCode: z.string(),
     /*
      * What that bin is FOR, so a reader can tell the dock from a shelf. A receipt and an
@@ -220,6 +326,9 @@ export const stockMovementListSchema = z
   .openapi('StockMovementList');
 
 export type PutawayInput = z.infer<typeof putawaySchema>;
+export type AdjustStockInput = z.infer<typeof adjustStockSchema>;
+export type OpeningStockInput = z.infer<typeof openingStockSchema>;
+export type AddStockInput = z.infer<typeof addStockSchema>;
 export type ListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;
 export type ListPendingPutawayQuery = z.infer<typeof listPendingPutawayQuerySchema>;
 export type ListPositionsQuery = z.infer<typeof listPositionsQuerySchema>;

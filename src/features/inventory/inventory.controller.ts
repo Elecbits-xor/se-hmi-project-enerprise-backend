@@ -1,19 +1,43 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
+import { getConfiguredProviders } from '../sourcing/providers/index.js';
+import { createCatalogRepository } from '../sourcing/sourcing.catalog.repository.js';
+import { createCatalogueLookup } from '../sourcing/sourcing.catalogue-lookup.js';
 import { createInventoryRepository } from './inventory.repository.js';
 import type {
   CreateInventoryItemInput,
   CreatePackagingInput,
   ListInventoryQuery,
+  MpnLookupQuery,
   UpdateInventoryItemInput,
   UpdatePackagingInput,
 } from './inventory.schema.js';
 import { createInventoryService } from './inventory.service.js';
 
 /** Composition root: build the inventory service with request-scoped repositories. */
-const service = (req: Request) =>
-  createInventoryService({ repo: createInventoryRepository(req.db), log: req.log });
+const service = (req: Request) => {
+  const distributorCategories = createDistributorCategoriesService({
+    repo: createDistributorCategoriesRepository(req.db),
+    log: req.log,
+  });
+  return createInventoryService({
+    repo: createInventoryRepository(req.db),
+    db: req.db,
+    log: req.log,
+    catalogueLookup: createCatalogueLookup({
+      catalog: createCatalogRepository(req.db),
+      providers: getConfiguredProviders(),
+      distributorCategories,
+      log: req.log,
+    }),
+    distributorCategories,
+  });
+};
 
 /** The caller's resolved org + membership, or a 403. Every handler needs both, so the
  *  check lives in one place rather than at the top of each. */
@@ -54,11 +78,31 @@ export const inventoryController = {
         // downstream (no datasheet, no HSN), so it is worth being able to count them.
         catalogLinked: item.componentId !== null,
         packagings: item.packagings.length,
+        openingStockLines: data.openingStock?.lines.length ?? 0,
       },
       'inventory item created',
     );
 
     res.status(201).json(item);
+  },
+
+  lookupMpn: async (req: Request, res: Response): Promise<void> => {
+    const { orgId } = context(req);
+    // Parsed by validateQuery (see the route).
+    const query: MpnLookupQuery = res.locals.query;
+    const lookup = await service(req).lookupMpn(orgId, query);
+    req.log.info(
+      {
+        orgId,
+        mpn: query.mpn,
+        found: lookup.part !== null,
+        category: lookup.category.code,
+        alreadyHeld: lookup.existingItem !== null,
+        timedOut: lookup.timedOut,
+      },
+      'inventory MPN looked up',
+    );
+    res.json(lookup);
   },
 
   listItems: async (req: Request, res: Response): Promise<void> => {

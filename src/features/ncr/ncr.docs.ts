@@ -174,7 +174,15 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
       'stock ledger out of `rejected` in the same transaction that closes the report. A ' +
       '`sorting` disposition requires `sortedGoodQty` — the units the sort found good are ' +
       'released and the remainder stays rejected, awaiting its own disposition. The response ' +
-      'carries `materialOutcome`, read back from the ledger.',
+      'carries `materialOutcome`, read back from the ledger.\n\n' +
+      'Closed before the inspection is approved, the disposition acts on the failed units while ' +
+      "they are still in quarantine: they move straight to what the decision says (a sort's " +
+      'remainder to `rejected`), and the approval then releases only the rest. Closing before ' +
+      'the inspection is submitted answers 409 `INSPECTION_NOT_SUBMITTED`.\n\n' +
+      'A receipt with no warehouse booked no stock at its GRN, so closing books it first into ' +
+      '`warehouseId` (saved on the receipt) and answers 422 `WAREHOUSE_REQUIRED` until one is ' +
+      "sent. `use_as_is` and a sort's good units land in the bin holding the inspection's " +
+      'passed units.',
     security: [{ bearerAuth: [] }],
     request: {
       params: itemParam,
@@ -185,9 +193,14 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
         description: 'Closed NCR, with what its disposition did to the material',
         content: { 'application/json': { schema: ncrResponseSchema } },
       },
+      409: {
+        description:
+          'The inspection has not been submitted yet (INSPECTION_NOT_SUBMITTED)',
+      },
       422: {
         description:
-          'No disposition approved yet, or a sorting close without a valid `sortedGoodQty`',
+          'No disposition approved yet, a sorting close without a valid `sortedGoodQty`, or a ' +
+          'receipt with no warehouse and none sent (WAREHOUSE_REQUIRED)',
       },
     },
   });

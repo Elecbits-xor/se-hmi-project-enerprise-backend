@@ -1,13 +1,22 @@
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import {
-  COMPONENT_CATEGORIES,
   CURRENCIES,
   ITEM_STATUSES,
   ITEM_TRACKING_METHODS,
+  MATERIAL_CATEGORY_CODE_PATTERN,
   MATERIAL_ITEM_TYPES,
+  OFFER_PROVIDER_SOURCES,
   ROHS_STATUSES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { openingStockSchema } from '../stock/stock.schema.js';
+
+// A material category code's shape. Which codes exist is data (`material_categories`), not a list
+// fixed here, so the service checks the org may use it.
+const materialCategoryCodeSchema = z
+  .string()
+  .trim()
+  .regex(new RegExp(MATERIAL_CATEGORY_CODE_PATTERN), 'Use 2 to 4 letters or digits');
 
 /**
  * Request and response schemas for inventory.
@@ -294,6 +303,12 @@ export const createInventoryItemSchema = z
      * read first and the shape looked up from it.
      */
     specs: z.record(z.string(), z.unknown()).optional(),
+    /**
+     * Stock the org already holds of this part, booked as available on the shelves named, in the
+     * same transaction as the part. Needs `stock:adjust` on top of create: it puts material on
+     * the books with no PO, GRN or inspection behind it.
+     */
+    openingStock: openingStockSchema.optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -405,11 +420,16 @@ export const listInventoryQuerySchema = z.object({
   inStock: booleanFlag,
   packagingId: z.string().uuid().optional(),
   lowStock: booleanFlag,
-  // Components of one family. Boards and enclosures have none, so filtering drops them.
-  category: z.enum(COMPONENT_CATEGORIES).optional(),
+  // Components of one category. Other item types store none, so filtering drops them.
+  category: materialCategoryCodeSchema.optional(),
   sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
+});
+
+// The MPN a part is about to be added with, looked up before it is saved.
+export const mpnLookupQuerySchema = z.object({
+  mpn: z.string().trim().min(1).max(200),
 });
 
 export type CreateInventoryItemInput = z.infer<typeof createInventoryItemSchema>;
@@ -417,6 +437,7 @@ export type UpdateInventoryItemInput = z.infer<typeof updateInventoryItemSchema>
 export type CreatePackagingInput = z.infer<typeof createPackagingSchema>;
 export type UpdatePackagingInput = z.infer<typeof updatePackagingSchema>;
 export type ListInventoryQuery = z.infer<typeof listInventoryQuerySchema>;
+export type MpnLookupQuery = z.infer<typeof mpnLookupQuerySchema>;
 
 // --- Responses --------------------------------------------------------------
 
@@ -551,6 +572,39 @@ export const inventoryListSchema = z
   })
   .openapi('InventoryList');
 
+/**
+ * What adding a component with this MPN would do, worked out before it is saved: the part the
+ * distributors know it as, and the category it would be filed under when none is picked.
+ */
+export const mpnLookupSchema = z
+  .object({
+    mpn: z.string(),
+    // The org already holds this MPN: adding it again is refused, so the form can say so first.
+    existingItem: z
+      .object({ id: z.string().uuid(), materialCode: z.string(), name: z.string() })
+      .nullable(),
+    // The catalogue part, from the catalogue or a distributor; null when neither knows the MPN.
+    part: z
+      .object({
+        componentId: z.string().uuid(),
+        mpn: z.string(),
+        manufacturer: z.string(),
+        description: z.string().nullable(),
+        datasheetUrl: z.string().nullable(),
+        lifecycleStatus: z.string().nullable(),
+      })
+      .nullable(),
+    // The distributor's category, top level first, so a filing can be traced to its mapping.
+    distributorCategory: z
+      .object({ source: z.enum(OFFER_PROVIDER_SOURCES), path: z.array(z.string()) })
+      .nullable(),
+    // Where the part is filed when the caller picks no category: always one, `Oth` at worst.
+    category: z.object({ code: z.string(), name: z.string() }),
+    // The distributors did not answer in time; a later lookup may still find the part.
+    timedOut: z.boolean(),
+  })
+  .openapi('InventoryMpnLookup');
+
 // --- Type-specific `specs` ---------------------------------------------------
 
 /**
@@ -570,11 +624,13 @@ const componentSpecs = z
     // a column on the material: only this shape accepts it.
     mpn: z.string().trim().min(1).max(200).optional(),
     /*
-     * The family — Res, Cap, IC... — that the IPN will print. Optional on the way in because not
-     * every caller can know it (a part created at the gate, an API client); the service fills it
-     * from the catalogue, else `Oth`, so every stored component has one.
+     * The material category code — Res, Cap, IC, or one the org added — that the IPN will print.
+     * Only its shape is checked here; whether the org may use it is a lookup the service makes.
+     * Optional on the way in because not every caller can know it (a part created at the gate, an
+     * API client); the service fills it from the part's distributor category, else `Oth`, so every
+     * stored component has one.
      */
-    category: z.enum(COMPONENT_CATEGORIES).optional(),
+    category: materialCategoryCodeSchema.optional(),
     /*
      * The manufacturer's datasheet, as a URL rather than an upload: the document lives on the
      * manufacturer's site, is revised there, and a copy taken today is a copy that goes stale
@@ -623,6 +679,52 @@ const enclosureSpecs = z
   })
   .strict();
 
+/*
+ * The four kinds below carry only what tells one apart from another of its kind. Their revision
+ * is the material's own `revision` column, and shelf life and storage temperature are material
+ * policy columns, so neither is repeated here.
+ */
+
+// Something built from a BOM: a PCBA, a sub-assembly, a finished product.
+const assemblySpecs = z
+  .object({
+    firmwareVersion: z.string().trim().max(40).optional(),
+    lengthMm: z.number().positive().optional(),
+    widthMm: z.number().positive().optional(),
+    heightMm: z.number().positive().optional(),
+    weightG: z.number().positive().optional(),
+  })
+  .strict();
+
+const mechanicalSpecs = z
+  .object({
+    drawingNumber: z.string().trim().max(60).optional(),
+    size: z.string().trim().max(60).optional(), // M3 x 10, 20 mm standoff
+    material: z.string().trim().max(60).optional(), // steel, brass, nylon
+    finish: z.string().trim().max(60).optional(), // zinc plated, anodised
+  })
+  .strict();
+
+const consumableSpecs = z
+  .object({
+    // Decides how it is stored and handled, which is why it is a closed list and not free text.
+    hazardClass: z
+      .enum(['none', 'flammable', 'corrosive', 'toxic', 'irritant'])
+      .optional(),
+    safetyDataSheetUrl: z.string().trim().url().max(2000).optional(),
+  })
+  .strict();
+
+const packingMaterialSpecs = z
+  .object({
+    material: z.string().trim().max(60).optional(), // corrugated board, PE foam
+    esdProtection: z.enum(['none', 'dissipative', 'shielding']).optional(),
+    lengthMm: z.number().positive().optional(),
+    widthMm: z.number().positive().optional(),
+    heightMm: z.number().positive().optional(),
+  })
+  .strict();
+
 /**
  * The union, discriminated on `item_type` — the reason that column is a closed enum rather than a
  * per-org row. A discriminated union cannot key on a value the type system has never seen.
@@ -634,6 +736,10 @@ export const materialSpecsSchema = z.discriminatedUnion('itemType', [
   z.object({ itemType: z.literal('component'), specs: componentSpecs }),
   z.object({ itemType: z.literal('pcb'), specs: pcbSpecs }),
   z.object({ itemType: z.literal('enclosure'), specs: enclosureSpecs }),
+  z.object({ itemType: z.literal('assembly'), specs: assemblySpecs }),
+  z.object({ itemType: z.literal('mechanical'), specs: mechanicalSpecs }),
+  z.object({ itemType: z.literal('consumable'), specs: consumableSpecs }),
+  z.object({ itemType: z.literal('packing_material'), specs: packingMaterialSpecs }),
 ]);
 
 /**
@@ -646,6 +752,10 @@ export const SPECS_BY_ITEM_TYPE = {
   component: componentSpecs,
   pcb: pcbSpecs,
   enclosure: enclosureSpecs,
+  assembly: assemblySpecs,
+  mechanical: mechanicalSpecs,
+  consumable: consumableSpecs,
+  packing_material: packingMaterialSpecs,
 } as const satisfies Record<MaterialItemType, z.ZodTypeAny>;
 
 /**
@@ -667,7 +777,9 @@ const pcbPackagingSpecs = z
   })
   .strict();
 
-const enclosurePackagingSpecs = z
+// What every boxed kind shares: an enclosure, an assembly, hardware, consumables and packing
+// material are all bought or shipped by the carton.
+const cartonPackagingSpecs = z
   .object({
     unitsPerCarton: z.number().int().positive().optional(),
   })
@@ -676,11 +788,19 @@ const enclosurePackagingSpecs = z
 export const packagingSpecsSchema = z.discriminatedUnion('itemType', [
   z.object({ itemType: z.literal('component'), specs: componentPackagingSpecs }),
   z.object({ itemType: z.literal('pcb'), specs: pcbPackagingSpecs }),
-  z.object({ itemType: z.literal('enclosure'), specs: enclosurePackagingSpecs }),
+  z.object({ itemType: z.literal('enclosure'), specs: cartonPackagingSpecs }),
+  z.object({ itemType: z.literal('assembly'), specs: cartonPackagingSpecs }),
+  z.object({ itemType: z.literal('mechanical'), specs: cartonPackagingSpecs }),
+  z.object({ itemType: z.literal('consumable'), specs: cartonPackagingSpecs }),
+  z.object({ itemType: z.literal('packing_material'), specs: cartonPackagingSpecs }),
 ]);
 
 export const PACKAGING_SPECS_BY_ITEM_TYPE = {
   component: componentPackagingSpecs,
   pcb: pcbPackagingSpecs,
-  enclosure: enclosurePackagingSpecs,
+  enclosure: cartonPackagingSpecs,
+  assembly: cartonPackagingSpecs,
+  mechanical: cartonPackagingSpecs,
+  consumable: cartonPackagingSpecs,
+  packing_material: cartonPackagingSpecs,
 } as const satisfies Record<MaterialItemType, z.ZodTypeAny>;

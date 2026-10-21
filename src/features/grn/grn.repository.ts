@@ -43,6 +43,8 @@ export type GrnWithInward = GrnRow & {
 
 /** A package row plus the identity read through its receipt line. */
 export type GrnLineWithPart = GrnLineRow & {
+  // The category the line's part is, or will be, filed under; filled in by the service.
+  category?: { code: string; name: string } | null;
   // The packaging form's NAME, resolved from `packaging_id` so the response keeps exposing a
   // readable string rather than a uuid the client would have to look up.
   packaging: string | null;
@@ -585,6 +587,10 @@ export const createGrnRepository = (db: DbClient) => ({
     patch: {
       lotNumber?: string | null;
       dateCode?: string | null;
+      manufacturerLotCode?: string | null;
+      manufacturerVerified?: boolean;
+      physicalConditionVerified?: boolean;
+      lotInformationVerified?: boolean;
       // The physical form, as a row in the platform's `packagings` master.
       packagingId?: string | null;
       receivedQty?: number;
@@ -702,8 +708,16 @@ export const createGrnRepository = (db: DbClient) => ({
           lotNumber: values.lotNumber,
           manufacturerLotCode: values.manufacturerLotCode ?? null,
           dateCode: values.dateCode ?? null,
+          // The bench checks and the split, as the create path stores them. Leaving them out made
+          // every carton after the first arrive with no checks and no split, so IQC inspected the
+          // whole count however much the store had already rejected.
+          manufacturerVerified: values.manufacturerVerified ?? false,
+          physicalConditionVerified: values.physicalConditionVerified ?? false,
+          lotInformationVerified: values.lotInformationVerified ?? false,
           packagingId: values.packagingId ?? null,
           receivedQty: values.receivedQty,
+          acceptedQty: values.acceptedQty ?? null,
+          rejectedQty: values.rejectedQty ?? null,
           shelfLifeApplicable: values.shelfLifeApplicable ?? false,
           shelfLifeDuration: values.shelfLifeDuration ?? null,
           shelfLifeUnit: values.shelfLifeUnit ?? null,

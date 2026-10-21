@@ -19,6 +19,7 @@ import { registerFabDocs } from "../features/fab/fab.docs.js";
 import {
   registerFacilitiesDocs,
   registerStorageDocs,
+  registerStorageRulesDocs,
 } from "../features/facilities/index.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
 import { registerInventoryDocs } from "../features/inventory/index.js";
@@ -51,6 +52,7 @@ import { registerMslDocs } from "../features/msl/index.js";
 import { registerDocumentKindDocs } from "../features/document-kind/index.js";
 import { registerOrgTermsDocs } from "../features/org-terms/index.js";
 import { registerPackagingDocs } from "../features/packaging/index.js";
+import { registerMaterialCategoriesDocs } from "../features/material-categories/index.js";
 import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
 import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
@@ -105,6 +107,8 @@ export const buildOpenApiDocument = () => {
   registerCatalogueRequestDocs(registry);
   registerFacilitiesDocs(registry);
   registerStorageDocs(registry);
+  registerStorageRulesDocs(registry);
+  registerMaterialCategoriesDocs(registry);
   registerContainersDocs(registry);
   registerInwardDocs(registry);
   registerGrnDocs(registry);

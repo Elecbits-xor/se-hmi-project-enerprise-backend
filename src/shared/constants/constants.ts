@@ -358,6 +358,156 @@ export const BOX_BUILD_DASHBOARD_PHASES = [
 ] as const;
 export type BoxBuildDashboardPhase = (typeof BOX_BUILD_DASHBOARD_PHASES)[number];
 
+/**
+ * The project kinds the timeline below describes. Fab and assembly move through the same
+ * stages as component sourcing — RFQ, quote, PO/PI, order, payment, delivery, inspection — on the
+ * same tables, with a single accepted seller. A box build is not here: its production stages are
+ * a journey of their own.
+ */
+export const TIMELINE_PROJECT_TYPES = [
+  'component_sourcing',
+  'pcb_fabrication',
+  'pcb_assembly',
+] as const satisfies readonly ProjectType[];
+export type TimelineProjectType = (typeof TIMELINE_PROJECT_TYPES)[number];
+
+export const isTimelineProjectType = (type: ProjectType): type is TimelineProjectType =>
+  (TIMELINE_PROJECT_TYPES as readonly string[]).includes(type);
+
+/**
+ * A project's timeline, in order. Nothing stores it: every stage is a fact
+ * another table already owns (a recipient's status, an agreement's PI response, an order's
+ * payment state, a receipt's GRN), so `sourcing.timeline.ts` derives it on read and it cannot
+ * disagree with the records it summarises.
+ *
+ * RFQ_SENT and VENDOR_QUOTES are optional — a customer may buy from the platform's quote alone —
+ * which is why the timeline can report a stage as skipped rather than pending.
+ */
+export const SOURCING_TIMELINE_STAGES = [
+  'PROJECT_CREATED',
+  'ELECBITS_QUOTE',
+  'RFQ_SENT',
+  'VENDOR_QUOTES',
+  'QUOTE_ACCEPTED',
+  'PO_PI',
+  'ORDER_PLACED',
+  'PAYMENT',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'GATE_ENTRY',
+  'GRN_ISSUED',
+  'QUALITY',
+  'COMPLETED',
+] as const;
+export type SourcingTimelineStage = (typeof SOURCING_TIMELINE_STAGES)[number];
+
+/**
+ * The stages that run once per seller rather than once per project. A PO/PI agreement, an
+ * order and its shipments are each one per (project, vendor), so from PO_PI onward the platform
+ * and every accepted vendor move on their own track.
+ */
+export const SOURCING_VENDOR_STAGES = [
+  'PO_PI',
+  'ORDER_PLACED',
+  'PAYMENT',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'GATE_ENTRY',
+  'GRN_ISSUED',
+  'QUALITY',
+] as const satisfies readonly SourcingTimelineStage[];
+export type SourcingVendorStage = (typeof SOURCING_VENDOR_STAGES)[number];
+
+/**
+ * One seller's movement, step by step — the same track as SOURCING_VENDOR_STAGES, with the PO/PI
+ * split into its four stamps. After the PI: checkout places the order, payment follows, the
+ * vendor marks the shipment ready, dispatched and delivered in OMS, the buyer's gate records the
+ * arrival, the GRN is issued, and IQC (with any NCR it raises) closes it out.
+ */
+export const SOURCING_VENDOR_MILESTONES = [
+  'PO_ISSUED',
+  'PO_ACCEPTED',
+  'PI_ISSUED',
+  'PI_ACCEPTED',
+  'ORDER_PLACED',
+  'PAID',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'GATE_ENTRY',
+  'GRN_ISSUED',
+  'QUALITY_CLEARED',
+] as const;
+export type SourcingVendorMilestone = (typeof SOURCING_VENDOR_MILESTONES)[number];
+
+/**
+ * The timeline a VENDOR sees on a project shared with it: its own journey only, from the RFQ
+ * arriving to its goods clearing the buyer's inspection. Never the project rail — that would
+ * show the customer's other vendors, and whether they quoted, to a competitor.
+ */
+export const SOURCING_SELLER_VIEW_STAGES = [
+  'RFQ_RECEIVED',
+  'QUOTE_SUBMITTED',
+  'QUOTE_ACCEPTED',
+  ...SOURCING_VENDOR_MILESTONES,
+] as const;
+export type SourcingSellerViewStage = (typeof SOURCING_SELLER_VIEW_STAGES)[number];
+
+/**
+ * The customer's order tracker: five steps, each opening onto the events inside it. A coarser
+ * reading of SOURCING_TIMELINE_STAGES — see `sourcing.journey.ts` for which stage closes which.
+ */
+export const SOURCING_JOURNEY_STEPS = [
+  'PROJECT_CREATED',
+  'RFQ_SENT',
+  'QUOTE_ACCEPTED',
+  'PAYMENT',
+  'DELIVERED',
+] as const;
+export type SourcingJourneyStep = (typeof SOURCING_JOURNEY_STEPS)[number];
+
+/** Every event the tracker can show under a step. The client words them; the server dates them. */
+export const SOURCING_JOURNEY_EVENT_CODES = [
+  'project_created',
+  'rfq_sent',
+  'quote_received',
+  'quote_pending',
+  'quote_accepted',
+  'po_issued',
+  'po_accepted',
+  'po_rejected',
+  'pi_issued',
+  'pi_accepted',
+  'pi_rejected',
+  'order_placed',
+  'installment_due',
+  'installment_paid',
+  'shipment_ready',
+  'shipment_dispatched',
+  'shipment_tracking',
+  'shipment_expected',
+  'shipment_delivered',
+  'gate_entry',
+  'grn_issued',
+  'iqc_passed',
+  'iqc_failed',
+  'ncr_raised',
+  'ncr_closed',
+  'stock_added',
+  'delivery_done',
+] as const;
+export type SourcingJourneyEventCode = (typeof SOURCING_JOURNEY_EVENT_CODES)[number];
+
+export const SOURCING_STAGE_STATES = [
+  'completed',
+  'current',
+  'pending',
+  'skipped',
+] as const;
+export type SourcingStageState = (typeof SOURCING_STAGE_STATES)[number];
+
 // --- Box build production ----------------------------------------------------
 // Text + Zod rather than pgEnums, for the reason the section statuses are: the shop floor
 // vocabulary is new and still settling, and a new value must not cost a migration.
@@ -1932,13 +2082,30 @@ export type LotStatus = (typeof LOT_STATUSES)[number];
  * material inherited and let an org name its own kinds, where this cannot. What it buys is that
  * two orgs' materials are comparable, and that `specs` can be validated against a closed set.
  *
- * THREE VALUES FOR NOW, deliberately fewer than the doc's eight: `assembly`, `mechanical`,
- * `consumable`, `tool` and `service` arrive when something actually reads them, since an enum
- * value that ships before its consumer becomes a path nobody agreed on.
+ * A new value earns its place only when the thing needs DIFFERENT FIELDS or behaviour: its own
+ * specs shape, IPN family or default tracking. Everything finer-grained is an org's material
+ * category (`material_categories`), which needs no code. So the list stays short:
+ *
+ *   assembly          things built from a BOM: a PCBA, a sub-assembly, a finished product
+ *   mechanical        screws, standoffs, brackets, heat sinks
+ *   consumable        solder paste, flux, cleaning fluid, tape — they expire and may be hazardous
+ *   packing_material  cartons, ESD bags, foam, labels. Not `packaging`: that word already means
+ *                     the form a part is bought in (a reel, a tray)
+ *
+ * `tool` and `service` still wait for something that reads them, since an enum value that ships
+ * before its consumer becomes a path nobody agreed on. A value is cheap to add and hard to remove.
  *
  * Note the granularity it does NOT have: a resistor, a capacitor and an IC are all `component`.
  */
-export const MATERIAL_ITEM_TYPES = ['component', 'pcb', 'enclosure'] as const;
+export const MATERIAL_ITEM_TYPES = [
+  'component',
+  'pcb',
+  'enclosure',
+  'assembly',
+  'mechanical',
+  'consumable',
+  'packing_material',
+] as const;
 export type MaterialItemType = (typeof MATERIAL_ITEM_TYPES)[number];
 
 /**
@@ -1974,8 +2141,9 @@ export const COMPONENT_CATEGORY_LABELS: Record<ComponentCategory, string> = {
 };
 
 /**
- * The family a board or an enclosure prints in its code. A component prints its own
- * `specs.category` instead (see COMPONENT_CATEGORIES), so it has no entry here.
+ * The family every non-component prints in its code (`EL-ASM-0000001`). A component prints its own
+ * `specs.category` instead (see COMPONENT_CATEGORIES), so it has no entry here. Printed on labels,
+ * so a family never changes once a material carries it.
  */
 export const MATERIAL_CODE_FAMILIES: Record<
   Exclude<MaterialItemType, 'component'>,
@@ -1983,10 +2151,66 @@ export const MATERIAL_CODE_FAMILIES: Record<
 > = {
   pcb: 'PCB',
   enclosure: 'ENC',
+  assembly: 'ASM',
+  mechanical: 'MEC',
+  consumable: 'CSM',
+  packing_material: 'PKG',
 };
 
 /** Digits in a material code's number — `EL-Res-0000001`. */
 export const MATERIAL_CODE_PAD = 7;
+
+/**
+ * An org's material categories (`material_categories`). Retirement, not deletion: a category is
+ * printed in IPNs and named by stored materials, so `disabled` only stops NEW references.
+ */
+export const MATERIAL_CATEGORY_STATUSES = ['active', 'disabled'] as const;
+export type MaterialCategoryStatus = (typeof MATERIAL_CATEGORY_STATUSES)[number];
+
+/**
+ * A category's code is the segment an IPN prints (`Res` in `EL-Res-0000001`), so it is kept to
+ * the short letters-and-digits shape today's codes already have.
+ */
+export const MATERIAL_CATEGORY_CODE_PATTERN = '^[A-Za-z0-9]{2,4}$';
+export const MATERIAL_CATEGORY_NAME_MAX_LENGTH = 60;
+export const MATERIAL_CATEGORY_DESCRIPTION_MAX_LENGTH = 300;
+
+/**
+ * The category a part falls back to when nothing places it. It must stay usable, so it is the
+ * one category an org cannot retire.
+ */
+export const MATERIAL_CATEGORY_FALLBACK_CODE = 'Oth';
+
+/** The storage levels a category rule can sit on, widest first. */
+export const STORAGE_RULE_LEVELS = ['zone', 'aisle', 'rack', 'shelf', 'bin'] as const;
+export type StorageRuleLevel = (typeof STORAGE_RULE_LEVELS)[number];
+
+/**
+ * What a stored rule says. `only`: just the listed categories may be stored there. `any`: open,
+ * even inside a mapped rack (an overflow row). "Same as the level above" is not a mode: it is the
+ * absence of a rule, so the request uses `inherit` to delete one.
+ */
+export const STORAGE_RULE_MODES = ['only', 'any'] as const;
+export type StorageRuleMode = (typeof STORAGE_RULE_MODES)[number];
+/** Most categories one rule may list, and most locations one request may set. */
+export const STORAGE_RULE_MAX_CATEGORIES = 50;
+export const STORAGE_RULE_MAX_TARGETS = 500;
+
+/**
+ * Where a line's category came from, so a screen can tell a person's choice from the automatic
+ * one: `manual` chosen by hand on the line, `default` set from the BOM's kind when the project was
+ * created (a mechanical or other-material line has no catalogue part to file it by), `mapped` its
+ * distributor category maps to it, `keyword` the catalogue's own words placed it, `none` nothing
+ * did and it is `Oth`.
+ */
+export const COMPONENT_CATEGORY_SOURCES = [
+  'manual',
+  'default',
+  'mapped',
+  'keyword',
+  'none',
+] as const;
+export type ComponentCategorySource = (typeof COMPONENT_CATEGORY_SOURCES)[number];
 
 /** Stock-transaction numbers. One series per org, not one per posting kind. */
 export const STOCK_TRANSACTION_CODE_HEAD = 'STX';

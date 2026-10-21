@@ -95,6 +95,17 @@ export const orderQuantityOf = (row: {
 export const toSourcingQuotableLine = (
   row: QuotableLineRow,
   offers: SourcingQuoteOffer[],
+  /*
+   * What the part files under, derived from the DISTRIBUTOR's category on the catalogue entry —
+   * the same value the customer's grid shows, because it is a fact about the part rather than
+   * about either party. The buyer's own line-level choice is a different field and stays theirs.
+   *
+   * Null where the mapping is unavailable, which costs the line its component block rather than
+   * its price: the schema requires a category on a component, so there is no half-answer.
+   */
+  materialCategory:
+    | NonNullable<SourcingQuotableLine['component']>['materialCategory']
+    | null,
 ): SourcingQuotableLine => ({
   lineId: row.lineId,
   position: row.position,
@@ -104,7 +115,10 @@ export const toSourcingQuotableLine = (
   packaging: requestedPackagingOf(row),
   msl: catalogueMslOf(row),
   manufacturer: row.manufacturer,
-  component: row.component ? toComponent(row.component) : null,
+  component:
+    row.component && materialCategory
+      ? toComponent(row.component, materialCategory)
+      : null,
   description: row.description,
   designatorHint: row.designatorHint,
   quantity: row.quantity,

@@ -1,6 +1,5 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
-import { COMPONENT_CATEGORIES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   createInventoryItemSchema,
@@ -8,6 +7,8 @@ import {
   inventoryItemSchema,
   inventoryListSchema,
   inventoryPackagingSchema,
+  mpnLookupQuerySchema,
+  mpnLookupSchema,
   updateInventoryItemSchema,
   updatePackagingSchema,
 } from './inventory.schema.js';
@@ -54,13 +55,20 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         "from the org's own gap-free counter, one per org across every kind: the org's two " +
         'letters, the family and seven digits — EL-Res-0000001 for a component (its ' +
         '`specs.category`), EL-PCB-0000002 for a board, EL-ENC-0000003 for an enclosure — and ' +
-        "returns it. A component's `specs.category` is one of " +
-        `${COMPONENT_CATEGORIES.join(', ')}; ` +
-        'left out, it is read off the catalog entry for the MPN, else `Oth`. ' +
-        'The global component catalog is consulted by MPN and ' +
-        'linked when it knows the part, so the row inherits its datasheet and ' +
-        'classification; a part the catalog has never seen is still accepted, with a ' +
-        'null link.',
+        "returns it. A component's `specs.category` is the code of an active component " +
+        'category the organization can see (a shared default such as Res, Cap, IC, or one of ' +
+        'its own; see material categories), else **422** `INVENTORY_CATEGORY_UNKNOWN`. Left ' +
+        "out, it is the category the MPN's distributor category maps to, else `Oth`. " +
+        'An MPN the global component catalog does not know yet is looked up at the ' +
+        'distributors (at most 15 seconds; past that the part is saved without the answer), ' +
+        'and the part is linked to the catalog entry, so the row inherits its datasheet and ' +
+        'classification; a part no distributor knows is still accepted, with a null link. ' +
+        '`GET /mpn-lookup` previews all of this before saving.\n\n' +
+        '`openingStock` books stock the org already holds, as `available` on the storage bins ' +
+        'named, posted as an `opening_balance` in the same transaction: a refused bin rolls the ' +
+        'part back too. A line without `lotCode` lands in a lot named `OPEN-<yyyymmdd>`. Sending ' +
+        'it needs `stock:adjust` on top of create, because it puts material on the books with ' +
+        'no PO, GRN or inspection behind it.',
       security: [{ bearerAuth: [] }],
       request: { params: orgParam, body: jsonBody(createInventoryItemSchema) },
       responses: {
@@ -68,7 +76,16 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         400: errorResponse(
           'Validation error — an unknown field, or unordered price breaks',
         ),
-        409: errorResponse('This org already stocks that MPN'),
+        404: errorResponse('An opening-stock bin was not found'),
+        409: errorResponse(
+          'This org already stocks that MPN, or an opening-stock bin refuses the part ' +
+            '(not a mixed bin, out of service, or the wrong ESD or temperature zone)',
+        ),
+        422: errorResponse(
+          'An opening-stock bin is a receiving, hold or scrap bin ' +
+            '(OPENING_STOCK_BIN_NOT_STORAGE), or a lot code was given for a part that is not ' +
+            'lot-tracked',
+        ),
         ...commonErrors,
       },
     });
@@ -86,8 +103,8 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
         'least one position actually holding something; `packagingId` to parts offered in that ' +
         'form; `lowStock=true` to parts whose on-hand is below the smallest MOQ any of their ' +
         'forms declares — the reorder list (a form with no MOQ has no threshold, so it never ' +
-        'counts as low); `category` to components of one family (boards and enclosures have ' +
-        'none, so they drop out). All filters combine.',
+        'counts as low); `category` to components of one material category, by code (other ' +
+        'item types have none, so they drop out). All filters combine.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgParam,
@@ -96,7 +113,7 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
           inStock: z.enum(['true', 'false']).optional(),
           packagingId: z.string().uuid().optional(),
           lowStock: z.enum(['true', 'false']).optional(),
-          category: z.enum(COMPONENT_CATEGORIES).optional(),
+          category: z.string().optional(),
           sort: z.enum(['asc', 'desc']).optional(),
           limit: z.number().int().optional(),
           offset: z.number().int().optional(),
@@ -105,6 +122,30 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
       responses: {
         200: jsonResponse('A page of inventory items', inventoryListSchema),
         400: errorResponse('Invalid query parameters'),
+        ...commonErrors,
+      },
+    });
+
+    registry.registerPath({
+      method: 'get',
+      path: `${base}/mpn-lookup`,
+      tags,
+      summary: 'Preview what adding a part with this MPN would do',
+      description:
+        'For the add-part form, before saving. Says whether the org already holds the MPN ' +
+        '(`existingItem`: adding it again would be a **409**), the catalog part the ' +
+        'distributors know it as (`part`, null when none does), the distributor category with ' +
+        'its full path, and the material category the part would be filed under when none is ' +
+        'picked (`category`, `Oth` at worst). Uses the same lookup and filing rule as create, ' +
+        'so the preview and the save agree. An MPN the catalog lacks is looked up at the ' +
+        'distributors, which writes it to the shared catalog; `timedOut` means they did not ' +
+        'answer within 15 seconds and a later lookup may still find it. An MPN the org ' +
+        'already holds is not sent to the distributors. Needs `inventory-item:create`.',
+      security: [{ bearerAuth: [] }],
+      request: { params: orgParam, query: mpnLookupQuerySchema },
+      responses: {
+        200: jsonResponse('What adding this MPN would do', mpnLookupSchema),
+        400: errorResponse('Missing or too long `mpn`'),
         ...commonErrors,
       },
     });

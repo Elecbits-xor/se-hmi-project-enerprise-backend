@@ -13,6 +13,11 @@ import { createGrnService } from './grn.service.js';
 import { createInwardRepository } from '../inward/inward.repository.js';
 import { createIqcRepository } from '../iqc/iqc.repository.js';
 import { createIqcService } from '../iqc/iqc.service.js';
+import { createInwardLineCategoriesService } from '../inward/inward.line-categories.service.js';
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
 
 /**
  * Composition root: the GRN service needs both repositories and IQC service for quality hold
@@ -29,6 +34,13 @@ export const grnServiceFor = (req: Request) =>
       log: req.log,
     }),
     log: req.log,
+    lineCategories: createInwardLineCategoriesService({
+      inwardRepo: createInwardRepository(req.db),
+      distributorCategories: createDistributorCategoriesService({
+        repo: createDistributorCategoriesRepository(req.db),
+        log: req.log,
+      }),
+    }),
   });
 
 const uuidParam = (req: Request, name: string): string => {

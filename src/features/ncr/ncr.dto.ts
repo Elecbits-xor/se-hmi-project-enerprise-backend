@@ -30,9 +30,18 @@ export const toNcrMaterialOutcome = (
     transactionNo: first.transactionNo,
     reason: first.reason,
     postedAt: new Date(first.postedAt).toISOString(),
-    quantity: rows
-      .filter((r) => r.qualityState === 'rejected' && r.quantity < 0)
-      .reduce((sum, r) => sum - r.quantity, 0),
+    // What the decision acted on: the units it drew out of `rejected` (or out of quarantine,
+    // when the NCR was closed before the verdict), less a sort's remainder sent back to
+    // `rejected` to wait for its own decision.
+    quantity: rows.reduce((sum, r) => {
+      if (
+        r.quantity < 0 &&
+        (r.qualityState === 'rejected' || r.qualityState === 'quarantine')
+      )
+        return sum - r.quantity;
+      if (r.quantity > 0 && r.qualityState === 'rejected') return sum - r.quantity;
+      return sum;
+    }, 0),
     movements: rows.map((r) => ({
       binCode: r.binCode,
       lotCode: r.lotCode,

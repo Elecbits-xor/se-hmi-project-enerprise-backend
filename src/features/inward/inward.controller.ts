@@ -1,3 +1,7 @@
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
@@ -20,6 +24,10 @@ const service = (req: Request) =>
     repo: createInwardRepository(req.db),
     grnService: grnServiceFor(req),
     log: req.log,
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(req.db),
+      log: req.log,
+    }),
   });
 
 /** A validated uuid path param, or a 400 naming which one was wrong. */

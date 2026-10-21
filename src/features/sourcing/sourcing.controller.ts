@@ -1,13 +1,24 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
+import {
+  isTimelineProjectType,
+  type TimelineProjectType,
+} from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
+import { createLineCategoryRepository } from './sourcing.line-category.repository.js';
+import { createLineCategoryService } from './sourcing.line-category.service.js';
 import { createQuotationRepository } from './sourcing.quotation.repository.js';
 import { createQuotationService } from './sourcing.quotation.service.js';
 import { createQuoteRepository } from './sourcing.quote.repository.js';
 import { createSourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
+  SetLineCategoryInput,
   SetSelectionsInput,
   UpdateProjectInput,
 } from './sourcing.schema.js';
@@ -16,6 +27,8 @@ import { createProjectCopyService } from '../project-copy/project-copy.service.j
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createSourcingService } from './sourcing.service.js';
+import { createSourcingTimelineRepository } from './sourcing.timeline.repository.js';
+import { createSourcingTimelineService } from './sourcing.timeline.service.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
 const service = (req: Request) =>
@@ -34,7 +47,22 @@ const service = (req: Request) =>
 const quotationService = (req: Request) =>
   createQuotationService({
     quotations: createQuotationRepository(req.db),
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(req.db),
+      log: req.log,
+    }),
   });
+
+/** Composition root for a BOM line's hand-chosen category. */
+const lineCategoryService = (req: Request) =>
+  createLineCategoryService({
+    repo: createLineCategoryRepository(req.db),
+    log: req.log,
+  });
+
+/** Composition root for the read-side timeline service. */
+const timelineService = (req: Request) =>
+  createSourcingTimelineService({ repo: createSourcingTimelineRepository(req.db) });
 
 /**
  * HTTP layer for component sourcing. The route chain has already authenticated the
@@ -91,6 +119,24 @@ export const sourcingController = {
     res.json(await quotationService(req).getQuotations(req.membership.orgId, bomFileId));
   },
 
+  /** File a line's part the automatic categories left under Other, for this project. */
+  setLineCategory: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { lineId } = req.params;
+    if (!isUuid(lineId)) throw createError(400, 'Invalid line id');
+
+    const data: SetLineCategoryInput = req.body;
+    res.json(
+      await lineCategoryService(req).setCategory(
+        req.membership.orgId,
+        lineId,
+        data,
+        req.membership.membershipId,
+      ),
+    );
+  },
+
   /** What each vendor's accepted lines come to — one row per PO the customer will raise. */
   getVendorTotals: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
@@ -100,6 +146,79 @@ export const sourcingController = {
 
     res.json(await service(req).getVendorTotals(req.membership.orgId, projectId));
   },
+
+  /** Where the project stands — derived from the records each stage belongs to. */
+  getTimeline: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(await timelineService(req).getTimeline(req.membership.orgId, projectId));
+  },
+
+  /**
+   * Platform variant: the same timeline for a project of the customer org in the path. The
+   * route confirmed the caller is platform staff and that the org exists (loadTargetOrg).
+   */
+  getTimelineForOrg: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No platform membership');
+
+    const { orgId, projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(await timelineService(req).getTimeline(orgId, projectId));
+  },
+
+  /**
+   * Vendor portal: this vendor's own journey on a sourcing, fab or assembly project shared with
+   * it. Gated by the same check as opening the project (a share, and a live relationship), and a
+   * 404 for a box build rather than an empty timeline — its production stages are not this one.
+   */
+  getVendorTimeline: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const vendorOrgId = req.membership.orgId;
+    const { customerOrgId, type } = await createRfqService({
+      repo: createRfqRepository(req.db),
+    }).resolveSharedProject(projectId, vendorOrgId);
+    if (!isTimelineProjectType(type)) throw createError(404, 'Project not found');
+
+    res.json(
+      await timelineService(req).getVendorTimeline(
+        customerOrgId,
+        projectId,
+        vendorOrgId,
+        type,
+      ),
+    );
+  },
+
+  /**
+   * The customer and platform timeline for a fab or assembly project. A factory rather than two
+   * near-identical handlers: the kind is all that differs, and it is fixed by the router the
+   * handler is mounted on. The org comes from the path on the platform (loadTargetOrg proved
+   * it) and from the membership everywhere else.
+   */
+  getTimelineOfKind:
+    (kind: TimelineProjectType, portal: 'customer' | 'platform') =>
+    async (req: Request, res: Response): Promise<void> => {
+      if (!req.membership) {
+        throw createError(
+          403,
+          portal === 'customer' ? 'No organization membership' : 'No platform membership',
+        );
+      }
+
+      const { projectId } = req.params;
+      if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+      const orgId = portal === 'customer' ? req.membership.orgId : req.params.orgId;
+      res.json(await timelineService(req).getTimeline(orgId, projectId, kind));
+    },
 
   /** Accept (or clear) forwarded quotes across a project's lines — bulk, one transaction. */
   setSelections: async (req: Request, res: Response): Promise<void> => {

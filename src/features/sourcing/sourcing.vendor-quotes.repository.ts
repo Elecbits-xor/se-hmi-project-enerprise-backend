@@ -359,6 +359,10 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
           description: components.description,
           detailedDescription: components.detailedDescription,
           category: components.category,
+          // The distributor's own category on the part, which is what the material category is
+          // derived from. Catalogue data like every other field here — the buyer's own filing
+          // choice lives on the LINE and is deliberately not selected.
+          distributorCategoryId: components.distributorCategoryId,
           datasheetUrl: components.datasheetUrl,
           imageUrl: components.imageUrl,
           productUrl: components.productUrl,

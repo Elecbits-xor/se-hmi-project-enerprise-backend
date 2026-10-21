@@ -41,7 +41,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/addresses/:id',
     ],
     'assembly-project:create': ['POST /api/v1/customer/orgs/:orgId/assembly/projects'],
-    'assembly-project:view': ['GET /api/v1/customer/orgs/:orgId/assembly/projects/:id'],
+    'assembly-project:view': [
+      'GET /api/v1/customer/orgs/:orgId/assembly/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/assembly/projects/:projectId/timeline',
+    ],
     'assembly-quote:accept': [
       'PUT /api/v1/customer/orgs/:orgId/assembly/projects/:projectId/quotes/selection',
     ],
@@ -80,6 +83,8 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'boxbuild-requirement:update': [
       'PATCH /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/boards/:boardIndex/sections/:section',
       'PATCH /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/sections/:section',
+      'POST /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/sourcing-sections',
+      'PUT /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/engagement',
       'PUT /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/firmware-boards',
     ],
     'boxbuild-requirement:view': [
@@ -126,7 +131,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/documents/:id',
     ],
     'fab-project:create': ['POST /api/v1/customer/orgs/:orgId/fab/projects'],
-    'fab-project:view': ['GET /api/v1/customer/orgs/:orgId/fab/projects/:id'],
+    'fab-project:view': [
+      'GET /api/v1/customer/orgs/:orgId/fab/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/fab/projects/:projectId/timeline',
+    ],
     'fab-quote:accept': [
       'PUT /api/v1/customer/orgs/:orgId/fab/projects/:projectId/quotes/selection',
     ],
@@ -198,7 +206,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/customer/orgs/:orgId/incoming-invites/:id/decline',
     ],
     'incoming-invite:view': ['GET /api/v1/customer/orgs/:orgId/incoming-invites'],
-    'inventory-item:create': ['POST /api/v1/customer/orgs/:orgId/inventory/items'],
+    'inventory-item:create': [
+      'POST /api/v1/customer/orgs/:orgId/inventory/items',
+      'GET /api/v1/customer/orgs/:orgId/inventory/mpn-lookup',
+    ],
     'inventory-item:update': ['PATCH /api/v1/customer/orgs/:orgId/inventory/items/:id'],
     'inventory-item:view': [
       'GET /api/v1/customer/orgs/:orgId/inventory/items',
@@ -289,6 +300,11 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/iqc/tasks/:id/timeline',
       'GET /api/v1/customer/orgs/:orgId/iqc/tasks/summary',
     ],
+    'material-category:create': ['POST /api/v1/customer/orgs/:orgId/material-categories'],
+    'material-category:update': [
+      'PATCH /api/v1/customer/orgs/:orgId/material-categories/:id',
+    ],
+    'material-category:view': ['GET /api/v1/customer/orgs/:orgId/material-categories'],
     'member-invitation:create': ['POST /api/v1/customer/orgs/:orgId/invitations'],
     'member-invitation:revoke': [
       'POST /api/v1/customer/orgs/:orgId/invitations/:id/revoke',
@@ -347,6 +363,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'po:view': [
       'GET /api/v1/customer/orgs/:orgId/po',
       'GET /api/v1/customer/orgs/:orgId/po/projects/:projectId',
+      'GET /api/v1/customer/orgs/:orgId/po/projects/:projectId/vendors/:vendorOrgId/documents/:kind',
     ],
     'project:view': ['GET /api/v1/customer/orgs/:orgId/projects'],
     'receipt:view': ['GET /api/v1/customer/orgs/:orgId/payments/receipts/:id'],
@@ -356,12 +373,20 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId/shipments/:shipmentId',
     ],
     'sourcing-project:create': [
-      'POST /api/v1/customer/orgs/:orgId/sourcing/projects',
+      'PATCH /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId',
+      'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId',
       'POST /api/v1/customer/orgs/:orgId/component-sourcing/projects',
+      'POST /api/v1/customer/orgs/:orgId/sourcing/projects',
+      'PUT /api/v1/customer/orgs/:orgId/component-sourcing/lines/:lineId/category',
+      'PUT /api/v1/customer/orgs/:orgId/sourcing/lines/:lineId/category',
     ],
     'sourcing-project:view': [
-      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:id',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId',
+      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/timeline',
+      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:id',
+      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId',
+      'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/timeline',
     ],
     'sourcing-quote:accept': [
       'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/selections',
@@ -373,12 +398,24 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/vendor-totals',
       'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
     ],
+    'stock:adjust': [
+      'POST /api/v1/customer/orgs/:orgId/stock/add',
+      'POST /api/v1/customer/orgs/:orgId/stock/adjust',
+    ],
     'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
     'stock:view': [
+      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId',
+      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId/to-buy.xlsx',
       'GET /api/v1/customer/orgs/:orgId/stock/movements',
       'GET /api/v1/customer/orgs/:orgId/stock/positions',
       'GET /api/v1/customer/orgs/:orgId/stock/putaway/pending',
+      'GET /api/v1/customer/orgs/:orgId/storage/putaway-suggestions',
     ],
+    'storage-rule:update': [
+      'POST /api/v1/customer/orgs/:orgId/storage/category-rules/preview',
+      'PUT /api/v1/customer/orgs/:orgId/storage/category-rules',
+    ],
+    'storage-rule:view': ['GET /api/v1/customer/orgs/:orgId/storage/category-rules'],
     'submission:create': ['POST /api/v1/customer/orgs/:orgId/submissions'],
     'upload:delete': ['DELETE /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/customer/orgs/:orgId/uploads/:fileType'],
@@ -386,6 +423,14 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'vendor-link:view': [
       'GET /api/v1/customer/orgs/:orgId/vendors',
       'GET /api/v1/customer/orgs/:orgId/vendors/:vendorOrgId',
+    ],
+    'vendor-return-note:create': [
+      'GET /api/v1/customer/orgs/:orgId/ncrs/return-notes/eligible-ncrs',
+      'POST /api/v1/customer/orgs/:orgId/ncrs/return-notes',
+    ],
+    'vendor-return-note:view': [
+      'GET /api/v1/customer/orgs/:orgId/ncrs/return-notes',
+      'GET /api/v1/customer/orgs/:orgId/ncrs/return-notes/:id',
     ],
   },
   vendor: {
@@ -424,6 +469,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/stages/:stage/start',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/units',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/units/:unitId/runs',
+      'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/stages/:stage/status',
     ],
     'boxbuild-production:view': [
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/production',
@@ -490,6 +536,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'fab-quote:create': [
       'POST /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes',
+      'POST /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes/refresh',
     ],
     'fab-quote:forward': [
       'PUT /api/v1/vendor/orgs/:orgId/fab/projects/:projectId/quotes/selection',
@@ -552,7 +599,10 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/vendor/orgs/:orgId/incoming-invites/:id/decline',
     ],
     'incoming-invite:view': ['GET /api/v1/vendor/orgs/:orgId/incoming-invites'],
-    'inventory-item:create': ['POST /api/v1/vendor/orgs/:orgId/inventory/items'],
+    'inventory-item:create': [
+      'POST /api/v1/vendor/orgs/:orgId/inventory/items',
+      'GET /api/v1/vendor/orgs/:orgId/inventory/mpn-lookup',
+    ],
     'inventory-item:update': ['PATCH /api/v1/vendor/orgs/:orgId/inventory/items/:id'],
     'inventory-item:view': [
       'GET /api/v1/vendor/orgs/:orgId/inventory/items',
@@ -567,6 +617,11 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'inventory-packaging:update': [
       'PATCH /api/v1/vendor/orgs/:orgId/inventory/items/:itemId/packagings/:packagingId',
     ],
+    'material-category:create': ['POST /api/v1/vendor/orgs/:orgId/material-categories'],
+    'material-category:update': [
+      'PATCH /api/v1/vendor/orgs/:orgId/material-categories/:id',
+    ],
+    'material-category:view': ['GET /api/v1/vendor/orgs/:orgId/material-categories'],
     'member-invitation:create': ['POST /api/v1/vendor/orgs/:orgId/invitations'],
     'member-invitation:revoke': [
       'POST /api/v1/vendor/orgs/:orgId/invitations/:id/revoke',
@@ -600,19 +655,30 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'po:view': [
       'GET /api/v1/vendor/orgs/:orgId/po',
       'GET /api/v1/vendor/orgs/:orgId/po/projects/:projectId',
+      'GET /api/v1/vendor/orgs/:orgId/po/projects/:projectId/documents/:kind',
     ],
     'receipt:view': ['GET /api/v1/vendor/orgs/:orgId/payments/receipts/:id'],
     'rfq:view': [
       'GET /api/v1/vendor/orgs/:orgId/rfq',
       'GET /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId',
+      'GET /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId/timeline',
+      'GET /api/v1/vendor/orgs/:orgId/stock/demand',
+      'GET /api/v1/vendor/orgs/:orgId/stock/demand/projects/:projectId',
+      'GET /api/v1/vendor/orgs/:orgId/stock/demand/projects/:projectId/to-buy.xlsx',
+      'POST /api/v1/vendor/orgs/:orgId/rfq/projects/:projectId/copy',
     ],
     'shipment:create': ['POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments'],
     'shipment:transition': [
       'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/transition',
     ],
     'shipment:update': [
+      'DELETE /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/documents/:documentRowId',
       'PATCH /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId',
       'PATCH /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/tracking',
+      'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan',
+      'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan/cancel',
+      'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan/document',
+      'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/documents',
       'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/events',
     ],
     'shipment:view': [
@@ -634,12 +700,22 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes',
       'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
     ],
+    'stock:adjust': [
+      'POST /api/v1/vendor/orgs/:orgId/stock/add',
+      'POST /api/v1/vendor/orgs/:orgId/stock/adjust',
+    ],
     'stock:putaway': ['POST /api/v1/vendor/orgs/:orgId/stock/putaway'],
     'stock:view': [
       'GET /api/v1/vendor/orgs/:orgId/stock/movements',
       'GET /api/v1/vendor/orgs/:orgId/stock/positions',
       'GET /api/v1/vendor/orgs/:orgId/stock/putaway/pending',
+      'GET /api/v1/vendor/orgs/:orgId/storage/putaway-suggestions',
     ],
+    'storage-rule:update': [
+      'POST /api/v1/vendor/orgs/:orgId/storage/category-rules/preview',
+      'PUT /api/v1/vendor/orgs/:orgId/storage/category-rules',
+    ],
+    'storage-rule:view': ['GET /api/v1/vendor/orgs/:orgId/storage/category-rules'],
     'upload:delete': ['DELETE /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/vendor/orgs/:orgId/uploads/:fileType'],
     'vendor-overview:view': ['GET /api/v1/vendor/orgs/:orgId/overview'],

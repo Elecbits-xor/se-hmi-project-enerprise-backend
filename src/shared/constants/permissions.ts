@@ -204,6 +204,11 @@ export const PERMISSIONS = {
     UPDATE: 'item-type:update',
     VIEW: 'item-type:view',
   },
+  MATERIAL_CATEGORY: {
+    CREATE: 'material-category:create',
+    UPDATE: 'material-category:update',
+    VIEW: 'material-category:view',
+  },
   MEMBER: {
     REMOVE: 'member:remove',
     UPDATE: 'member:update',
@@ -297,6 +302,10 @@ export const PERMISSIONS = {
     PUTAWAY: 'stock:putaway',
     VIEW: 'stock:view',
   },
+  STORAGE_RULE: {
+    UPDATE: 'storage-rule:update',
+    VIEW: 'storage-rule:view',
+  },
   SUBMISSION: {
     CREATE: 'submission:create',
   },
@@ -311,14 +320,14 @@ export const PERMISSIONS = {
   VENDOR_OVERVIEW: {
     VIEW: 'vendor-overview:view',
   },
-  VENDOR_RETURN_NOTE: {
-    CREATE: 'vendor-return-note:create',
-    VIEW: 'vendor-return-note:view',
-  },
   VENDOR_PROFILE: {
     CREATE: 'vendor-profile:create',
     UPDATE: 'vendor-profile:update',
     VIEW: 'vendor-profile:view',
+  },
+  VENDOR_RETURN_NOTE: {
+    CREATE: 'vendor-return-note:create',
+    VIEW: 'vendor-return-note:view',
   },
 } as const;
 

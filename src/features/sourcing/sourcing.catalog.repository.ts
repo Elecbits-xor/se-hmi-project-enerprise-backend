@@ -90,12 +90,28 @@ export const createCatalogRepository = (db: DbClient) => ({
           htsusCode: values.htsusCode,
           hsnCode: values.hsnCode,
           hsnCodeReason: values.hsnCodeReason,
+          // Like moisture: a run that brings no category keeps the one already recorded.
+          distributorCategoryId: sql`coalesce(excluded.distributor_category_id, ${components.distributorCategoryId})`,
           lastEnrichedAt: values.lastEnrichedAt ?? new Date(),
           updatedAt: new Date(),
         },
       })
       .returning();
     return row;
+  },
+
+  /**
+   * Link an existing catalogue row to its distributor category, touching nothing else: a lookup
+   * that only needed the category must not overwrite descriptive fields another provider owns.
+   */
+  setDistributorCategory: async (
+    componentId: string,
+    distributorCategoryId: string,
+  ): Promise<void> => {
+    await db.orm
+      .update(components)
+      .set({ distributorCategoryId, updatedAt: new Date() })
+      .where(eq(components.id, componentId));
   },
 
   /**

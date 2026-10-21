@@ -8,6 +8,8 @@ import type {
 } from '../../shared/constants/constants.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
+import { createIqcRepository } from '../iqc/iqc.repository.js';
+import { createIqcService } from '../iqc/iqc.service.js';
 import { toEligibleIqcTaskDto, toNcrDto, toNcrMaterialOutcome } from './ncr.dto.js';
 import { createNcrRepository } from './ncr.repository.js';
 import type { IqcTaskForNcr, NcrRepository } from './ncr.repository.js';
@@ -129,6 +131,13 @@ const DISPOSITION_OUTCOME: Record<
   rework: { reason: 'rework', to: 'on_hold' },
   sorting: { reason: 'sorting', to: 'available' },
 };
+
+// Inspection states with no submitted failed count yet, so nothing an NCR could dispose of.
+const INSPECTION_NOT_SUBMITTED = new Set([
+  'awaiting_iqc',
+  'in_progress',
+  'reinspection_requested',
+]);
 
 export const createNcrService = ({
   repo,
@@ -324,6 +333,7 @@ export const createNcrService = ({
     membershipId: string,
     sortedGoodQty?: number,
     scrapBinId?: string,
+    warehouseId?: string,
   ): Promise<NcrResponse> => {
     const existing = await repo.findNcrById(orgId, id);
     if (!existing) {
@@ -381,8 +391,70 @@ export const createNcrService = ({
           ).positions.filter((position) => position.quantity > 0)
         : [];
 
-      if (rejected.length > 0) {
-        const available = rejected.reduce((sum, position) => sum + position.quantity, 0);
+      /*
+       * CLOSED BEFORE THE VERDICT, THE FAILED UNITS ARE STILL IN QUARANTINE.
+       *
+       * The NCR is meant to be closed before the inspection is approved, so its decision is what
+       * happens to the failed units rather than a correction applied after they were parked in
+       * `rejected`. They are taken straight out of quarantine here, and the approval then moves
+       * only what is left. Before the inspection is submitted there is no failed count to act
+       * on, so closing then is refused rather than posting nothing.
+       */
+      const task =
+        rejected.length === 0 && existing.iqcTaskId
+          ? await txRepo.findIqcTaskForPrefill(orgId, existing.iqcTaskId)
+          : null;
+      if (task && INSPECTION_NOT_SUBMITTED.has(task.status)) {
+        throw createError(
+          409,
+          `Submit the inspection on ${task.taskNumber} before closing this NCR`,
+          { code: 'INSPECTION_NOT_SUBMITTED' },
+        );
+      }
+      const isAwaitingVerdict = task?.status === 'pending_approval' && task.failedQty > 0;
+      const listQuarantined = async (taskId: string) =>
+        (
+          await stock.listPositions(orgId, {
+            iqcTaskId: taskId,
+            qualityState: 'quarantine',
+          })
+        ).positions.filter((position) => position.quantity > 0);
+      let quarantined = task && isAwaitingVerdict ? await listQuarantined(task.id) : [];
+
+      /*
+       * A GRN on a receipt with no warehouse books nothing, so there is no stock yet for the
+       * decision to act on. It is booked here, into the warehouse the closer names (saved on the
+       * receipt, as approval would), rather than closing the report with nothing moved.
+       */
+      if (task && isAwaitingVerdict && quarantined.length === 0) {
+        await createIqcService({
+          repo: createIqcRepository(tx),
+          db: tx,
+          log,
+        }).bookReceiptForTask(orgId, task.id, membershipId, warehouseId);
+        quarantined = await listQuarantined(task.id);
+      }
+
+      const source =
+        rejected.length > 0
+          ? {
+              qualityState: 'rejected' as const,
+              positions: rejected,
+              total: rejected.reduce((sum, position) => sum + position.quantity, 0),
+            }
+          : quarantined.length > 0 && task
+            ? {
+                qualityState: 'quarantine' as const,
+                positions: quarantined,
+                total: Math.min(
+                  task.failedQty,
+                  quarantined.reduce((sum, position) => sum + position.quantity, 0),
+                ),
+              }
+            : null;
+
+      if (source) {
+        const available = source.total;
 
         /*
          * Sorting is the one disposition whose outcome is two piles. The caller says how many
@@ -398,7 +470,7 @@ export const createNcrService = ({
         if (moving > available) {
           throw createError(
             422,
-            `Only ${available} units are rejected against this NCR; cannot release ${moving}`,
+            `Only ${available} units failed against this NCR; cannot release ${moving}`,
             { code: 'SORTED_QTY_TOO_HIGH' },
           );
         }
@@ -413,7 +485,7 @@ export const createNcrService = ({
         if (outcome.toBin) {
           const choices = await stock.listBinsForPurpose(
             orgId,
-            rejected[0].warehouseId,
+            source.positions[0].warehouseId,
             outcome.toBin,
           );
           /*
@@ -459,42 +531,76 @@ export const createNcrService = ({
           destinationBin = chosen?.id ?? null;
         }
 
-        if (moving > 0) {
-          /*
-           * Taken from the positions in order until the quantity is met, so a lot split across
-           * two bins is drawn down bin by bin rather than posted against whichever row happened
-           * to come back first.
-           */
-          const legs: Array<{
-            materialId: string;
-            binId: string;
-            lotId: string | null;
-            qualityState: QualityState;
-            quantity: number;
-          }> = [];
-          let remaining = moving;
-          for (const position of rejected) {
-            if (remaining <= 0) break;
-            const take = Math.min(position.quantity, remaining);
-            remaining -= take;
+        /*
+         * Taken from the positions in order until the quantity is met, so a lot split across
+         * two bins is drawn down bin by bin rather than posted against whichever row happened
+         * to come back first. From `rejected` only the decided quantity moves and a sort's
+         * remainder stays where it is; from quarantine every failed unit leaves, and a sort's
+         * remainder goes to the hold rack as `rejected` to wait for its own decision.
+         */
+        const legs: Array<{
+          materialId: string;
+          binId: string;
+          lotId: string | null;
+          qualityState: QualityState;
+          quantity: number;
+        }> = [];
+        /*
+         * Released units join the inspection's passed ones, so the lot stays in one bin: on the
+         * shelf it was put away to, or in receiving where put-away will collect both. Where
+         * nothing has passed yet they stay where they stand.
+         */
+        const passedBinId =
+          outcome.to === 'available' && existing.iqcTaskId
+            ? ((
+                await stock.listPositions(orgId, {
+                  iqcTaskId: existing.iqcTaskId,
+                  qualityState: 'available',
+                })
+              ).positions
+                .filter((position) => position.quantity > 0)
+                .sort((a, b) => b.quantity - a.quantity)[0]?.binId ?? null)
+            : null;
+
+        let toDraw = source.qualityState === 'rejected' ? moving : available;
+        let toDecide = moving;
+        for (const position of source.positions) {
+          if (toDraw <= 0) break;
+          const take = Math.min(position.quantity, toDraw);
+          toDraw -= take;
+          const decided = Math.min(take, toDecide);
+          toDecide -= decided;
+          legs.push({
+            materialId: position.materialId,
+            binId: position.binId,
+            lotId: position.lotId,
+            qualityState: source.qualityState,
+            quantity: -take,
+          });
+          if (decided > 0 && outcome.to) {
             legs.push({
               materialId: position.materialId,
-              binId: position.binId,
+              binId: destinationBin ?? passedBinId ?? position.binId,
+              lotId: position.lotId,
+              qualityState: outcome.to,
+              quantity: decided,
+            });
+          }
+          if (take > decided) {
+            const holdBinId = await stock
+              .resolveSystemBin(orgId, position.warehouseId, 'quality_hold')
+              .catch(() => position.binId);
+            legs.push({
+              materialId: position.materialId,
+              binId: holdBinId,
               lotId: position.lotId,
               qualityState: 'rejected',
-              quantity: -take,
+              quantity: take - decided,
             });
-            if (outcome.to) {
-              legs.push({
-                materialId: position.materialId,
-                binId: destinationBin ?? position.binId,
-                lotId: position.lotId,
-                qualityState: outcome.to,
-                quantity: take,
-              });
-            }
           }
+        }
 
+        if (legs.length > 0) {
           await stock.postTransaction({
             orgId,
             reason: outcome.reason,

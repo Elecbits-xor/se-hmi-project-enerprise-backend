@@ -6,6 +6,7 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { sourcingController } from './sourcing.controller.js';
 import {
   createProjectSchema,
+  setLineCategorySchema,
   setSelectionsSchema,
   updateProjectSchema,
 } from './sourcing.schema.js';
@@ -19,6 +20,8 @@ import {
  *   PATCH /projects/:projectId             reshape it before it is shared
  *   GET   /bom-files/:bomFileId/quotations poll a BOM file's quotations
  *   PATCH /lines/:lineId/selected-offer    manually select / clear a line's offer
+ *   GET   /projects/:projectId/timeline    where the project stands, stage by stage
+ *   PUT   /lines/:lineId/category          file a line's part left under Other, for this project
  *
  * Protected: the caller must present a valid Cognito access token and be a member
  * of the org in the path. The chain runs authenticate -> loadMembership ->
@@ -72,6 +75,14 @@ sourcingRoutes.get(
   sourcingController.getVendorTotals,
 );
 
+// Where the project stands, stage by stage — derived on read, so there is nothing to advance.
+// Behind the project's VIEW permission: the timeline is a summary of the project, not a quote.
+sourcingRoutes.get(
+  '/projects/:projectId/timeline',
+  checkPermission(PERMISSIONS.SOURCING_PROJECT.VIEW),
+  sourcingController.getTimeline,
+);
+
 // Accept (or clear) vendors' forwarded quotes across the project's lines. Bulk and project-
 // scoped rather than one call per line: the customer's action is "source these lines from this
 // vendor", and applying it in pieces can leave the project split across two vendors mid-way.
@@ -80,4 +91,15 @@ sourcingRoutes.patch(
   checkPermission(PERMISSIONS.SOURCING_QUOTE.ACCEPT),
   validateBody(setSelectionsSchema),
   sourcingController.setSelections,
+);
+
+// File a line's part the automatic categories left under Other. Guarded by the same CREATE
+// permission as reshaping a project, for the same reason: a new key would leave it unreachable
+// until every role was re-granted, and whoever may build a sourcing project may say what its parts
+// are.
+sourcingRoutes.put(
+  '/lines/:lineId/category',
+  checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
+  validateBody(setLineCategorySchema),
+  sourcingController.setLineCategory,
 );

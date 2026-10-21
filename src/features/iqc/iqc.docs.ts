@@ -470,6 +470,9 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
       "warehouse's receiving bin — the material was already posted at the GRN, so this is a move " +
       'rather than a credit. Failed units move to rejected in the hold bin, as their own position ' +
       'rather than a deduction.\n\n' +
+      'An NCR on the task must be closed first, and its decision is what happens to the failed ' +
+      'units: they leave quarantine when the NCR closes, so approval moves only what is left. ' +
+      'While an NCR is still open, approval answers 409 `NCR_OPEN_ON_TASK`.\n\n' +
       'Stock is posted into the receiving bin when that warehouse has one. Put-away, a separate ' +
       'call, moves the passed quantity onto the bin the operator picks. The posting is idempotent ' +
       'on the task, so a retried or double-clicked approval credits once.',
@@ -481,7 +484,9 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
     responses: {
       200: jsonResponse('Approved IQC task with stock released', iqcTaskResponseSchema),
       404: errorResponse('Task not found'),
-      409: errorResponse('Task already approved'),
+      409: errorResponse(
+        'Task already approved, or an NCR on it is still open (NCR_OPEN_ON_TASK)',
+      ),
       ...commonErrors,
     },
   });
@@ -507,7 +512,9 @@ export const registerIqcDocs = (registry: OpenAPIRegistry): void => {
       ),
       404: errorResponse('Task or bin not found'),
       409: errorResponse(
-        'Inspection is not approved yet, or the lot is already in that bin',
+        "Inspection is not approved yet, the lot is already in that bin, or the bin's category " +
+          'rule does not take this part (BIN_CATEGORY_MISMATCH, with binCode, categoryCode and ' +
+          'takes; send allowCategoryMismatch: true to put it there anyway)',
       ),
       422: errorResponse(
         'Nothing passed, the bin is inactive, it is a receiving, quality-hold, or scrap bin, or it is in a different warehouse from the receipt',
