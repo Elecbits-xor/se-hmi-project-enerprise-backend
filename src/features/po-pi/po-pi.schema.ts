@@ -1,4 +1,8 @@
-import { PO_PI_STATUSES, PROJECT_TYPES } from '../../shared/constants/constants.js';
+import {
+  BOM_TYPES,
+  PO_PI_STATUSES,
+  PROJECT_TYPES,
+} from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   quotePackagingSnapshotSchema,
@@ -276,6 +280,9 @@ export const poPiListItemSchema = z
     project: z.object({
       id: z.string().uuid(),
       type: z.enum(PROJECT_TYPES),
+      // Which kind of BOM a sourcing project holds (electrical, mechanical or other), as the
+      // project list returns it. Sent on component sourcing only; absent on every other type.
+      bomType: z.enum(BOM_TYPES).optional(),
       name: z.string(),
     }),
     // Both orgs shown explicitly (not a single "counterparty"), consistent with the detail view.

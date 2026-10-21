@@ -23,7 +23,11 @@ import {
   users,
 } from '../../db/schema/index.js';
 import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
-import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
+import type {
+  BomType,
+  PoPiStatus,
+  ProjectType,
+} from '../../shared/constants/constants.js';
 import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
 
 // Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
@@ -108,6 +112,9 @@ export interface PoPiListRow {
   projectId: string;
   projectType: ProjectType;
   projectName: string;
+  /** The BOM kind, for a sourcing project only — null for every other kind, because
+   *  `sourcing_projects` is left-joined and only it has the column. */
+  bomType: BomType | null;
   customerOrgId: string;
   customerOrgName: string;
   vendorOrgId: string;
@@ -617,6 +624,8 @@ const listAgreements = async (
         projectId: projects.id,
         projectType: projects.type,
         projectName,
+        // Already left-joined below for the name coalesce.
+        bomType: sourcingProjects.bomType,
         customerOrgId: customerOrg.id,
         customerOrgName: customerOrg.name,
         vendorOrgId: vendorOrg.id,

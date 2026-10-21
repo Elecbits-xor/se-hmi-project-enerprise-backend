@@ -53,7 +53,13 @@ export const toPoPiListItem = (row: PoPiListRow): PoPiListItem => ({
   poNumber: row.poNumber,
   piNumber: row.piNumber,
   status: row.status,
-  project: { id: row.projectId, type: row.projectType, name: row.projectName },
+  project: {
+    id: row.projectId,
+    type: row.projectType,
+    // Only where it means something: a sourcing project. Left out, not null, on the rest.
+    ...(row.bomType ? { bomType: row.bomType } : {}),
+    name: row.projectName,
+  },
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
   vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
   side: row.side,

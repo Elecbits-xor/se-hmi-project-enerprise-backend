@@ -29,6 +29,9 @@ export const toRfqInboxItem = (row: RfqInboxRow): RfqInboxItem => ({
     createdAt: row.projectCreatedAt.toISOString(),
   },
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
+  createdBy: row.createdByMembershipId
+    ? { id: row.createdByMembershipId, name: row.createdByName }
+    : null,
   copiedProjectId: row.copiedProjectId,
 });
 

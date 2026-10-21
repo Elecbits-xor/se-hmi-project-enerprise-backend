@@ -334,6 +334,9 @@ export interface RfqInboxRow {
   projectCreatedAt: Date;
   customerOrgId: string;
   customerOrgName: string;
+  /** The customer's member who created the project. Null when that membership is gone. */
+  createdByMembershipId: string | null;
+  createdByName: string | null;
   /** The caller's own copy of this project, if it has made one. Null for every vendor but the
    *  platform one, because nobody else can copy. */
   copiedProjectId: string | null;
@@ -625,6 +628,8 @@ export const createRfqRepository = (db: DbClient) => ({
           projectCreatedAt: projects.createdAt,
           customerOrgId: organizations.id,
           customerOrgName: organizations.name,
+          createdByMembershipId: projects.createdByMembershipId,
+          createdByName: users.fullName,
           copiedProjectId: projectLinks.copyProjectId,
         })
         .from(rfqRecipients)
@@ -635,6 +640,9 @@ export const createRfqRepository = (db: DbClient) => ({
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         // The customer org that shared it (the project's owner).
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
+        // Who on the customer's side created it. Left: the membership can be gone.
+        .leftJoin(memberships, eq(memberships.id, projects.createdByMembershipId))
+        .leftJoin(users, eq(users.id, memberships.userId))
         /*
          * "Have I already copied this one?" — answered in the list rather than by a second
          * endpoint, because the inbox is where the copy button lives and it is the only place

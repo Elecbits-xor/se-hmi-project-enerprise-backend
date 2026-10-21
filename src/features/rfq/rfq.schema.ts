@@ -96,6 +96,11 @@ export const rfqInboxItemSchema = z
       createdAt: z.string().datetime(),
     }),
     customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    // The customer's member who created the project — a membership id and the person's name.
+    // Null when the project has no creator on record or that membership has been removed.
+    createdBy: z
+      .object({ id: z.string().uuid(), name: z.string().nullable() })
+      .nullable(),
     /**
      * The caller's own copy of this project, if it has made one — the same field the project
      * detail carries, so the inbox can show which rows are already copied without a second
