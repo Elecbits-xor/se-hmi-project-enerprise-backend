@@ -4,6 +4,7 @@ import { z } from '../../shared/zod.js';
 import {
   addInwardLineSchema,
   createInwardDiscrepancySchema,
+  createInwardFromOrderSchema,
   createInwardSchema,
   gateEntrySchema,
   inwardDiscrepancySchema,
@@ -129,6 +130,42 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
   });
 
   registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/inwards/from-order/{orderId}',
+    tags: ['Inward'],
+    summary: 'Raise a receipt for what is still outstanding on a purchase order',
+    description:
+      'Creates an `expected` receipt with one line per order item, vendor and PO number taken ' +
+      "from the order. The order must be one of the calling org's own; anyone else's answers 404.\n\n" +
+      'Each line expects only what is still OUTSTANDING: ordered, less cancelled, less what the ' +
+      "org's other live (not cancelled) receipts for this order already expect — a receipt the " +
+      "vendor's dispatch raised, or an earlier call. Items with nothing outstanding are left " +
+      'out, and the order is locked while this is worked out, so two calls at once cannot both ' +
+      'expect the full quantity.\n\n' +
+      'Refused with 409 when the order is not live (`ORDER_NOT_RECEIVABLE` — draft, cancelled or ' +
+      'expired) or when every item is already expected (`ORDER_ALREADY_EXPECTED`). The body is ' +
+      'optional.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), orderId: z.string().uuid() }),
+      body: jsonBody(createInwardFromOrderSchema.unwrap()),
+    },
+    responses: {
+      201: jsonResponse('Inward created', inwardSchema),
+      400: errorResponse(
+        'Validation error, or an order with no items (ORDER_HAS_NO_ITEMS)',
+      ),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('Purchase order not found (ORDER_NOT_FOUND)'),
+      409: errorResponse(
+        'The order is not live (ORDER_NOT_RECEIVABLE), or nothing on it is outstanding (ORDER_ALREADY_EXPECTED)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
     method: 'get',
     path: '/customer/orgs/{orgId}/inwards/{id}',
     tags: ['Inward'],
@@ -157,8 +194,9 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
       'rather than a conflict. Numbers are never reused.\n\n' +
       'Unlike the lines sent with a create, `expectedQty` is optional here and `receivedQty` is ' +
       'accepted, with at least one required: material found at the gate that appears on no ' +
-      'paperwork has no expectation to record, only a count. `receivedQty` may be zero, which ' +
-      'means the paperwork promised something and the carton was empty.\n\n' +
+      'paperwork has no expectation to record, only a count. Sent with an `expectedQty`, ' +
+      '`receivedQty` may only be zero (the paperwork promised something and the carton was ' +
+      'empty); any other count of an expected line comes from its GRN cartons.\n\n' +
       'Rejected with 409 once the receipt is `completed` (a GRN cites these lines) or ' +
       '`cancelled`.',
     security: [{ bearerAuth: [] }],
@@ -183,7 +221,8 @@ export const registerInwardDocs = (registry: OpenAPIRegistry): void => {
       'The identity rules are checked against the line as it will be AFTER the write, not ' +
       'against the body: whether a cleared description is legal depends on the `materialKind` ' +
       'already stored, so clearing it on a board is refused even when the kind is not resent. ' +
-      '`lineNo` is not editable — it is the number written on the sheet somebody annotated.\n\n' +
+      '`lineNo` is not editable — it is the number written on the sheet somebody annotated. ' +
+      "`receivedQty` is not editable either: it is the sum of the line's GRN cartons.\n\n" +
       'Rejected with 409 once the receipt is `completed` or `cancelled`.',
     security: [{ bearerAuth: [] }],
     request: { params: lineParam, body: jsonBody(updateInwardLineSchema) },

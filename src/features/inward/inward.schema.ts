@@ -144,6 +144,10 @@ const createInwardLineSchema = z
  *
  * `receivedQty` allows zero, where `expectedQty` must be positive: an expectation of nothing is
  * not an expectation, but a count of zero is a short delivery and has to be recordable.
+ *
+ * Against an expectation, zero is the ONLY count accepted. Any other number for an expected line
+ * comes from its GRN cartons: a typed count of 300 against 300 made the line look received, hid
+ * its Create GRN, and nothing ever reached IQC or stock.
  */
 export const addInwardLineSchema = z
   .object({
@@ -159,6 +163,18 @@ export const addInwardLineSchema = z
         code: z.ZodIssueCode.custom,
         path: ['expectedQty'],
         message: 'Either expectedQty or receivedQty is required',
+      });
+    }
+    if (
+      line.expectedQty !== undefined &&
+      line.receivedQty !== undefined &&
+      line.receivedQty > 0
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['receivedQty'],
+        message:
+          'An expected line is counted through its GRN cartons; only 0 (an empty carton) can be entered here',
       });
     }
   });
@@ -187,7 +203,8 @@ export const updateInwardLineSchema = z
     materialKind: z.enum(MATERIAL_KINDS).nullish(),
     unit: z.enum(UNITS_OF_MEASURE).nullish(),
     expectedQty: z.number().int().positive().nullish(),
-    receivedQty: z.number().int().min(0).nullish(),
+    // No `receivedQty`: once a line exists its count is the sum of its GRN cartons, written by the
+    // GRN, so a typed number could only disagree with the cartons until the next one overwrote it.
     remarks: z.string().trim().max(2000).nullish(),
   })
   .strict()
