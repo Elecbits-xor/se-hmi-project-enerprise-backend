@@ -63,7 +63,7 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 | File | Holds |
 |---|---|
 | `rules/types.ts` | `RecipientSpec` (`permission` / `membership`), `RenderedNotification`, `Rule<E>` |
-| `rules/<domain>.rules.ts` | Who hears about each event and what they're told. Pure: no DB access |
+| `rules/<domain>.rules.ts` | Who hears about each event, what they're told, and whether it's emailed (`sendEmail`, default false). Pure: no DB access |
 | `rules/index.ts` | The registry, typed as a total map over the catalogue. An event without a rule fails to compile |
 | `notifications.email.ts` | `emailLayout()`, the single email layout. Escapes every line |
 | `notifications.processor.service.ts` | `processEvent(event, deps)` and `emailJobSchema` |
@@ -93,12 +93,14 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 Code that has no service method to hang an event on (webhooks, crons) calls `notifier.notify()` directly.
 
 ## 4. PO/PI events (v1)
-| Event | Emitted by | Notifies |
-|---|---|---|
-| `po.issued` | `issuePo` | vendor org, holders of `po:respond` + owner |
-| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner |
-| `pi.issued` | `issuePi` | customer org, holders of `pi:respond` + owner |
-| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner |
+| Event | Emitted by | Notifies | Email |
+|---|---|---|---|
+| `po.issued` | `issuePo` | vendor org, holders of `po:respond` + owner | yes |
+| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner | no |
+| `pi.issued` | `issuePi` | customer org, holders of `pi:respond` + owner | yes |
+| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner | no |
+
+**Email is opt-in per event type.** A rule sends email only when it sets `sendEmail: true`; omitted or `false` means in-app only. In that case no `email_deliveries` rows and no email job are created, and the email Lambda never runs. Changing it needs only a processor redeploy.
 
 The actor is never notified. The org names and numbers in the payload are frozen at the moment of the action.
 

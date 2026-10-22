@@ -67,6 +67,9 @@ export const processEvent = async (
   if (recipients.length === 0) return [];
 
   const content = rule.render(event);
+  // Email is opt-in per event type: only a rule marked `sendEmail: true` produces deliveries and
+  // jobs. Everything else stops at the in-app notification, and the email Lambda never wakes.
+  const email = rule.sendEmail === true ? content.email : null;
   await deps.repo.saveForEvent({
     notifications: recipients.map((r) => ({
       eventId: event.eventId,
@@ -79,7 +82,7 @@ export const processEvent = async (
       body: content.body,
       target: content.target,
     })),
-    deliveries: content.email
+    deliveries: email
       ? recipients.map((r) => ({
           eventId: event.eventId,
           membershipId: r.membershipId,
@@ -89,7 +92,6 @@ export const processEvent = async (
       : [],
   });
 
-  const email = content.email;
   if (!email) return [];
   const queued = await deps.repo.listQueuedDeliveries(event.eventId);
   return queued.map((d) => ({ deliveryId: d.id, to: d.toEmail, ...email }));

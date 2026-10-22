@@ -114,6 +114,9 @@ export interface RenderedNotification {
 }
 
 export interface Rule<E> {
+  /** Whether this event type also emails its recipients. Opt-in: omitted or false means in-app
+   *  only — no delivery rows, no email job, so the email Lambda is never triggered. */
+  sendEmail?: boolean;
   recipients: (event: E) => RecipientSpec[];
   render: (event: E) => RenderedNotification;
 }

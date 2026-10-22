@@ -18,6 +18,9 @@ import type {
  * the party that now has to act, or that is waiting on the outcome — gated by the permission
  * that side's own routes use for it, so a notification never points someone at a page they
  * can't open. The actor is removed by the processor, not here.
+ *
+ * Email is opt-in (`sendEmail`): only the two events that hand the other side something to act
+ * on — a PO or a PI awaiting their response — are emailed; outcomes are in-app only.
  */
 
 const holders = (
@@ -44,6 +47,7 @@ const piLabel = (p: PoPiEventPayload) => p.piNumber ?? 'PI';
 
 export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   'po.issued': {
+    sendEmail: true,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.RESPOND),
     render: ({ payload: p }) => ({
       title: `New purchase order ${poLabel(p)} from ${p.customerOrg.name}`,
@@ -58,6 +62,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'po.accepted': {
+    sendEmail: false,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} accepted purchase order ${poLabel(p)}`,
@@ -75,6 +80,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'po.rejected': {
+    sendEmail: false,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} rejected purchase order ${poLabel(p)}`,
@@ -92,6 +98,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'pi.issued': {
+    sendEmail: true,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PI.RESPOND),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} issued proforma invoice ${piLabel(p)}`,
@@ -109,6 +116,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'pi.accepted': {
+    sendEmail: false,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} accepted proforma invoice ${piLabel(p)}`,
@@ -126,6 +134,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'pi.rejected': {
+    sendEmail: false,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} rejected proforma invoice ${piLabel(p)}`,
