@@ -57,7 +57,8 @@ export const createFabService = (deps: {
    */
   const createProject = async (
     input: CreateFabProjectInput,
-    ctx: { orgId: string; membershipId: string },
+    // Null for a project the admin console creates for a customer: it records no creator.
+    ctx: { orgId: string; membershipId: string | null },
   ): Promise<FabProject> => {
     const { gerberFileIds, name, description, buildType, pcbQuantity } = input;
 

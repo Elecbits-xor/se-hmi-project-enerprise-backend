@@ -11,6 +11,8 @@
  */
 export { documentsRoutes } from './documents.routes.js';
 export { vendorDocumentsRoutes } from './documents.vendor.routes.js';
+export { adminDocumentsRoutes } from './documents.admin.routes.js';
+export { registerAdminDocumentsDocs } from './documents.admin.docs.js';
 export { registerDocumentsDocs } from './documents.docs.js';
 export type {
   Document,

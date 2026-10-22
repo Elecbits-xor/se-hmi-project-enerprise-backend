@@ -75,7 +75,7 @@ export const createBomService = (deps: { repo: BomRepository }) => {
     // identity. Minted by the pipeline, never here.
     id: string;
     orgId: string;
-    membershipId: string;
+    membershipId: string | null;
     filename: string;
     filetype: string;
     location: string;

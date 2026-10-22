@@ -1,5 +1,10 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import {
+  actForCustomerQuery,
+  errorResponse,
+  jsonBody,
+  jsonResponse,
+} from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { ORG_FACES } from '../../shared/constants/constants.js';
 import { UPLOAD_TYPES } from './upload.config.js';
@@ -84,6 +89,7 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
           orgId: z.string().uuid(),
           fileType: z.string(),
         }),
+        ...(face === 'customer' ? { query: actForCustomerQuery } : {}),
         body: {
           required: true,
           content: { 'multipart/form-data': { schema: filesForm } },
@@ -157,6 +163,7 @@ export const registerUploadDocs = (registry: OpenAPIRegistry): void => {
       security: [{ bearerAuth: [] }],
       request: {
         params: z.object({ orgId: z.string().uuid(), fileType: z.string() }),
+        ...(face === 'customer' ? { query: actForCustomerQuery } : {}),
         body: jsonBody(deleteFilesSchema),
       },
       responses: {

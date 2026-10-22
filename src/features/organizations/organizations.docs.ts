@@ -59,27 +59,6 @@ export const registerOrganizationsDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
-  registry.registerPath({
-    method: 'get',
-    path: '/admin/orgs',
-    tags: ['Organizations'],
-    summary: 'List every organization on the platform (admin console, paged)',
-    description:
-      'For a caller who belongs to at least one org with the admin portal enabled. ' +
-      'Returns all organizations, not only the ones the caller is a member of.',
-    security: [{ bearerAuth: [] }],
-    request: {
-      query: listOrganizationsQuerySchema,
-    },
-    responses: {
-      200: jsonResponse('A page of organizations', organizationListSchema),
-      400: errorResponse('Invalid query parameters'),
-      401: errorResponse('Missing, invalid, or expired token'),
-      403: errorResponse('The caller administers no org'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
-
   // The own-org profile is the same company row on either face (one company, one profile —
   // like billing/addresses), so it's mounted on both trees and documented per portal.
   for (const portal of ['customer', 'vendor'] as const) {

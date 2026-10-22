@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { adminOrganizationsRoutes } from '../../features/organizations/index.js';
+import { adminDocumentsRoutes } from '../../features/documents/index.js';
 
 /**
  * Composition root for the **admin portal** — `/api/v1/admin`.
@@ -9,13 +9,14 @@ import { adminOrganizationsRoutes } from '../../features/organizations/index.js'
  * inside that org — through whichever face — may use it.
  *
  * ⚠ The console has no tree of its own beyond this. It signs in, reads `/me`, and does all of
- * its work on the customer and vendor trees with that session; the one thing neither of them
- * can answer is the platform-wide org list its org picker needs, so that alone is mounted here.
+ * its work on the customer and vendor trees with that session. What is mounted here is what
+ * neither of them can answer: the reads that merge an org's two faces into one list.
  *
  * This tree binds no portal: `admin` is not a membership face, so nothing mounted here may call
  * `portalOf(req)`.
  */
 export const adminRoutes = Router();
 
-// Every org on the platform, for the console's org picker.
-adminRoutes.use('/orgs', adminOrganizationsRoutes);
+// One org's files on both faces as one list. Gated per face inside the route
+// (loadFaceMemberships), since this tree binds no portal for `loadMembership` to read.
+adminRoutes.use('/orgs/:orgId/documents', adminDocumentsRoutes);

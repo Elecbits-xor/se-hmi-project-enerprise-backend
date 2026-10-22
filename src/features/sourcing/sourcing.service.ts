@@ -42,7 +42,8 @@ export const createSourcingService = (deps: {
   /** Create a project for the caller's org and link it to the given BOMs. */
   const createProject = async (
     input: CreateProjectInput,
-    ctx: { orgId: string; membershipId: string },
+    // Null for a project the admin console creates for a customer: it records no creator.
+    ctx: { orgId: string; membershipId: string | null },
   ): Promise<Project> => {
     const { bomFileIds, ...project } = input;
     const row = await repo.createWithBoms(

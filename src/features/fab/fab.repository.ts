@@ -38,7 +38,7 @@ export const createFabRepository = (db: DbClient) => ({
   createWithFiles: async (
     values: NewFabProject,
     gerberFileIds: string[],
-    membershipId: string,
+    membershipId: string | null,
   ): Promise<FabProjectRow> =>
     db.transaction(async (tx) => {
       const { orgId } = values;
