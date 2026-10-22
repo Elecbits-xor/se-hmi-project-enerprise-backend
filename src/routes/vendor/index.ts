@@ -37,6 +37,7 @@ import { vendorDocumentsRoutes } from '../../features/documents/index.js';
 import { vendorOrdersRoutes } from '../../features/orders/index.js';
 import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
+import { vendorPaymentRoutes } from '../../features/payments/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
 import {
@@ -109,6 +110,8 @@ orgScoped.use('/rfq', vendorRfqRoutes);
 
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
+// What the customer has paid towards this vendor's orders. Read-only.
+orgScoped.use('/payments', vendorPaymentRoutes);
 // The orders this vendor must fulfil — the same rows the customer tree reads as its purchases,
 // from the selling end. Safe on this tree WITHOUT a portal_type column, unlike the project tables
 // docs/14 D6 warns about: every read is bounded by a PARTY of the order, so this tree matches on

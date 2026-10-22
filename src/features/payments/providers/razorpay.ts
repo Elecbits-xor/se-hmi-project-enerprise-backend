@@ -102,7 +102,44 @@ export const createRazorpayProvider = (): PaymentProvider => {
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       logger.warn({ status: res.status, path, text }, 'razorpay returned an error');
-      throw createError(502, `Razorpay error (${res.status})`);
+
+      /*
+       * Razorpay's own words, when it gave any.
+       *
+       * Its 4xx bodies carry `error.description` — "Amount exceeds maximum amount allowed.",
+       * "The receipt field may not be greater than 40 characters." — and those are the only
+       * thing that tells a buyer what to do next. Throwing a bare `Razorpay error (400)` logged
+       * the reason and showed the customer nothing, which is how an amount over the account's
+       * ceiling reached the screen as "Internal Server Error".
+       *
+       * 502 and not 500: the gateway refused, this service did not fail. A 4xx from Razorpay is
+       * a refusal we are relaying, so it is exposed; anything else stays generic.
+       */
+      const description = (() => {
+        try {
+          const body = JSON.parse(text) as {
+            error?: { description?: unknown; code?: unknown };
+          };
+          const said = body.error?.description;
+          return typeof said === 'string' && said.trim() ? said.trim() : null;
+        } catch {
+          return null;
+        }
+      })();
+
+      throw createError(
+        502,
+        description
+          ? `Payment gateway refused this request: ${description}`
+          : 'The payment gateway could not be reached',
+        {
+          code: 'PAYMENT_GATEWAY_REFUSED',
+          // `expose` because the message is the gateway's own refusal, not our internals — the
+          // error handler drops the message of anything it is not told to expose.
+          expose: true,
+          details: { gatewayStatus: res.status },
+        },
+      );
     }
     return (await res.json()) as T;
   };

@@ -3,12 +3,14 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { DocumentKindSnapshot } from './document-kinds.js';
 import { portalType } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { projects } from './projects.js';
@@ -65,11 +67,11 @@ export const documents = pgTable(
     filelocation: text('filelocation').notNull(), // S3 URL
     filekey: text('filekey').notNull().unique(), // S3 object key
     filesize: integer('filesize').notNull(), // bytes
-    // What the document IS to a human ('inward_invoice', 'gst_certificate', …), as
-    // opposed to `filetype`, which is only its MIME type. Text and nullable rather
-    // than a pgEnum — the set is still being discovered, so Zod validates it at the
-    // boundary and a new kind costs no migration. The role `submissions.kind` plays.
-    kind: text('kind'),
+    // What the document IS to a person — a code and name from `global_document_kinds`,
+    // frozen when the file was labelled, so a kind withdrawn later does not change what this
+    // file says it is. The Documents filter matches its `code`. NULL on files no person files
+    // under: box build and chat attachments, inward photos, production media.
+    kindSnapshot: jsonb('kind_snapshot').$type<DocumentKindSnapshot>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -82,6 +84,8 @@ export const documents = pgTable(
     unique('uq_documents_id_org').on(t.id, t.orgId),
     // (org_id, portal_type) is every read's predicate now, not org_id alone.
     index('idx_documents_org_portal').on(t.orgId, t.portalType),
+    // The Documents filter: `?kind=` matches the code frozen in the snapshot.
+    index('idx_documents_kind_code').on(sql`(${t.kindSnapshot}->>'code')`),
     // Trigram GIN index for the document-list substring search (filename ILIKE '%q%').
     // A leading wildcard can't use a btree, so trigram is what makes that search
     // index-backed. One column, unlike the org list, because a file is
@@ -147,7 +151,7 @@ export const documentShares = pgTable(
     sharedWithPortal: portalType('shared_with_portal').notNull(),
 
     // Why it was shared, in the sharer's words. Optional and free-form; the file's own
-    // `kind` still says what it IS.
+    // `kindSnapshot` still says what it IS.
     note: text('note'),
 
     sharedByMembershipId: uuid('shared_by_membership_id').references(

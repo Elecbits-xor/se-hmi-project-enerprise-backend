@@ -19,6 +19,7 @@ import {
   type OfferReason,
 } from '../../shared/constants/constants.js';
 import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
+import type { QuoteComponentRow } from './sourcing.quotation.repository.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createMslRepository } from '../msl/msl.repository.js';
@@ -144,6 +145,8 @@ export interface QuotableLineRow {
   catalogueMslCode: string | null;
   catalogueMslName: string | null;
   manufacturer: string | null;
+  // The catalogue part, as the customer's quotations read it. Null until the line resolves to one.
+  component: QuoteComponentRow | null;
   description: string | null;
   designatorHint: string | null;
   quantity: number;
@@ -347,9 +350,39 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         manufacturer: sql<
           string | null
         >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
+        // A nested object off the left join: null as a whole when the line has no catalogue part.
+        component: {
+          id: components.id,
+          mpn: components.mpn,
+          manufacturer: components.manufacturer,
+          primarySource: components.primarySource,
+          description: components.description,
+          detailedDescription: components.detailedDescription,
+          category: components.category,
+          // The distributor's own category on the part, which is what the material category is
+          // derived from. Catalogue data like every other field here — the buyer's own filing
+          // choice lives on the LINE and is deliberately not selected.
+          distributorCategoryId: components.distributorCategoryId,
+          datasheetUrl: components.datasheetUrl,
+          imageUrl: components.imageUrl,
+          productUrl: components.productUrl,
+          lifecycleStatus: components.lifecycleStatus,
+          rohsStatus: components.rohsStatus,
+          eccn: components.eccn,
+          htsusCode: components.htsusCode,
+        },
+        /*
+         * What the line IS, in words: what the customer wrote on their BOM first, and the
+         * catalogue's description of the part it resolved to only when they wrote nothing.
+         *
+         * The customer's own text outranks the catalogue's because it is the requirement — the
+         * part was matched to it, not the other way round — and a vendor pricing the line is
+         * answering what was asked for. Same order as the accepted-lines read that feeds the
+         * PO and PI, so a description cannot change wording between quoting and signing.
+         */
         description: sql<
           string | null
-        >`coalesce(${components.description}, ${bomLineItems.descriptionHint})`,
+        >`coalesce(${bomLineItems.descriptionHint}, ${components.description})`,
         designatorHint: bomLineItems.designatorHint,
         quantity: bomLineItems.quantity,
         boardsCount: sourcingProjects.boardsCount,

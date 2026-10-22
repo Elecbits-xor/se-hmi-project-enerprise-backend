@@ -11,6 +11,8 @@ import type { BoxBuildPhaseReader } from '../boxbuild/boxbuild.production.servic
 import type { ProjectsRepository } from '../projects/projects.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import { toPoPiAgreement, toPoPiListItem } from './po-pi.dto.js';
+import type { PoPiDocumentKind } from './po-pi.document.js';
+import type { PoPiDocumentService } from './po-pi.document.service.js';
 import type { AcceptedQuoteResolver } from './po-pi.quote-source.js';
 import type { PoPiRepository } from './po-pi.repository.js';
 import { poPiActiveConflictReason } from './po-pi.util.js';
@@ -22,6 +24,7 @@ import type {
   PoPiAgreement,
   PoPiAgreementList,
   PoPiList,
+  PoPiGeneratedDocument,
   PoPiListQuery,
   PoResponseInput,
 } from './po-pi.schema.js';
@@ -45,8 +48,19 @@ export const createPoPiService = (deps: {
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
   /** A box build whose production has started is frozen for the customer, PO/PI included. */
   boxbuildPhases: Pick<BoxBuildPhaseReader, 'assertNotInProduction'>;
+  /** Generating, storing and presigning the PO/PI PDFs. */
+  documents: PoPiDocumentService;
 }) => {
-  const { repo, projects, acceptedOffer, billing, rfq, orgTerms, boxbuildPhases } = deps;
+  const {
+    repo,
+    projects,
+    acceptedOffer,
+    billing,
+    rfq,
+    orgTerms,
+    boxbuildPhases,
+    documents,
+  } = deps;
 
   /** The box build production lock on a customer write. Other kinds have no such lock. */
   const assertCustomerMayChange = async (
@@ -247,6 +261,56 @@ export const createPoPiService = (deps: {
       ),
     );
     return { agreements };
+  };
+
+  /**
+   * The customer's download of one agreement's PO or PI.
+   *
+   * The vendor is named rather than discovered, exactly as `respondToPi` names it and for the
+   * same reason: a project carries one agreement per vendor, so "the" agreement does not exist
+   * and picking an arbitrary one would hand the customer another vendor's paper.
+   *
+   * The gate is `resolveCustomerProject` — the project must be theirs and of a kind the flow
+   * supports — which is the same gate the detail endpoint passes through.
+   */
+  const getDocumentForCustomer = async (
+    ctx: { orgId: string; membershipId: string },
+    projectId: string,
+    vendorOrgId: string,
+    kind: PoPiDocumentKind,
+  ): Promise<PoPiGeneratedDocument> => {
+    const projectType = await resolveCustomerProject(ctx.orgId, projectId);
+    return documents.ensureDocument({
+      projectId,
+      vendorOrgId,
+      kind,
+      projectType,
+      membershipId: ctx.membershipId,
+    });
+  };
+
+  /**
+   * The vendor's download of its own agreement's PO or PI.
+   *
+   * No vendor parameter: the caller IS the vendor, and `resolveInvitedVendor` is what proves it
+   * still holds the RFQ. Deliberately NOT gated on `assertVendorMayCommit` — reading the paper
+   * is not committing to it, and a box build vendor who has not finished approving sections must
+   * still be able to see the PO it is being asked to accept.
+   */
+  const getDocumentForVendor = async (
+    ctx: { vendorOrgId: string; membershipId: string },
+    projectId: string,
+    kind: PoPiDocumentKind,
+  ): Promise<PoPiGeneratedDocument> => {
+    const customerOrgId = await rfq.resolveInvitedVendor(projectId, ctx.vendorOrgId);
+    const projectType = await projectKind(customerOrgId, projectId);
+    return documents.ensureDocument({
+      projectId,
+      vendorOrgId: ctx.vendorOrgId,
+      kind,
+      projectType,
+      membershipId: ctx.membershipId,
+    });
   };
 
   /** Customer accepts or rejects ONE VENDOR's PI. Accept → `pi_accepted` (deal set, checkout
@@ -467,6 +531,8 @@ export const createPoPiService = (deps: {
   return {
     issuePo,
     getForCustomer,
+    getDocumentForCustomer,
+    getDocumentForVendor,
     respondToPi,
     listForCustomer,
     getForVendor,

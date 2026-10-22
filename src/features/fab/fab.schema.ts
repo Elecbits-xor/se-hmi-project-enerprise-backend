@@ -32,10 +32,40 @@ export type { CreateFabProjectInput } from './fab-schemas/index.js';
  * every arm is refined. That is why `description` is declared nullable at its source in
  * common.schema.ts rather than being restated here, and why `gerberFileIds` is not repeated.
  */
+/** One gerber archive on a project, as a screen lists it. Mirrors sourcing's BOM file shape. */
+export const projectGerberFileSchema = z
+  .object({
+    id: z.string().uuid(),
+    filename: z.string(),
+    filesize: z.number().int(), // bytes
+  })
+  .openapi('ProjectGerberFile');
+
 const persistedFields = {
   id: z.string().uuid(),
   // Who owns the project and who there created it — see ProjectCustomer.
   customer: projectCustomerSchema,
+  /*
+   * The gerber archives attached to this project, oldest first — each with its name and size,
+   * so the Summary can list them without a read of its own. A gerber file's `id` is also its
+   * document id, so it downloads through the documents route of whichever tree reads it.
+   *
+   * `gerberFileIds` stays beside it: that is what create takes, and both are derived from one
+   * query so they cannot disagree.
+   */
+  gerberFiles: z.array(projectGerberFileSchema),
+  /*
+   * The org selection the customer has ACCEPTED on this project, or null.
+   *
+   * On the project rather than only on the quote sheet because a screen needs the FACT far more
+   * often than it needs the quotes: a fabrication project accepts one offer for the whole
+   * project, so an acceptance standing is also "this RFQ is closed" — which the header's Send
+   * RFQ reads on every tab. Without it the page pulled every vendor's full quote, on every tab,
+   * to derive one boolean.
+   *
+   * The id and not a flag, so the caller can tell WHICH selection it is without a second read.
+   */
+  acceptedSelectionId: z.string().uuid().nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 };

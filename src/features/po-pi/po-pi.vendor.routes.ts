@@ -34,6 +34,12 @@ vendorPoPiRoutes.get(
   checkPermission(PERMISSIONS.PO.VIEW),
   poPiController.getForVendor,
 );
+/* The vendor's own copy of either paper. No vendor id in the path: the caller is the vendor. */
+vendorPoPiRoutes.get(
+  '/projects/:projectId/documents/:kind',
+  checkPermission(PERMISSIONS.PO.VIEW),
+  poPiController.getDocumentForVendor,
+);
 vendorPoPiRoutes.post(
   '/projects/:projectId/po-response',
   checkPermission(PERMISSIONS.PO.RESPOND, { legacyOwnerOnly: true }),

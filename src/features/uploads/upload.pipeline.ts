@@ -2,9 +2,15 @@ import createError from 'http-errors';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import type { DbClient } from '../../db/client.js';
+import type { DocumentKindSnapshot } from '../../db/schema/index.js';
 import { deleteObjects, putObject } from '../../shared/s3.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { createDocumentsService } from '../documents/documents.service.js';
+import {
+  createDocumentKindRepository,
+  createDocumentKindService,
+  toDocumentKindSnapshot,
+} from '../document-kind/index.js';
 import { UPLOAD_CONFIGS, type UploadConfig, type UploadType } from './upload.config.js';
 import { resolveHandler } from './upload.registry.js';
 import type { DeleteContext, UploadContext, UploadedFile } from './upload.types.js';
@@ -30,6 +36,29 @@ const assertValid = (file: UploadedFile, config: UploadConfig): void => {
 
 const documentsService = (db: DbClient) =>
   createDocumentsService({ repo: createDocumentsRepository(db) });
+
+// The upload types a person files under a document kind of the same code. The rest — box build
+// and chat attachments, inward photos, production media — carry no kind at all.
+const TYPED_KIND_CODES: readonly UploadType[] = ['bom', 'gerber', 'pnp'];
+
+/**
+ * The kind a batch is labelled with: the caller's pick for a general document (resolved by the
+ * controller), the type's own kind for a BOM, Gerber or Pick & Place, and none otherwise. A typed
+ * kind that is missing or withdrawn leaves the file unlabelled rather than failing an upload the
+ * user did nothing wrong in.
+ */
+const batchKindSnapshot = async (
+  db: DbClient,
+  fileType: UploadType,
+  ctx: UploadContext,
+): Promise<DocumentKindSnapshot | null> => {
+  if (ctx.kindSnapshot) return ctx.kindSnapshot;
+  if (!TYPED_KIND_CODES.includes(fileType)) return null;
+  const kind = await createDocumentKindService({
+    repo: createDocumentKindRepository(db),
+  }).findActive(fileType);
+  return kind ? toDocumentKindSnapshot(kind) : null;
+};
 
 export interface UploadOutcome {
   /**
@@ -82,6 +111,9 @@ export const runUploads = async (
     processed.push(preprocess ? await preprocess(file, ctx) : undefined);
   }
 
+  // One kind for the whole batch, looked up once rather than per file.
+  const kindSnapshot = await batchKindSnapshot(db, fileType, ctx);
+
   // Phase 3 — store, then record. A store-only type (the general `document`) has no handler
   // at all: its `documents` row IS the persist.
   const outcomes: UploadOutcome[] = [];
@@ -101,9 +133,7 @@ export const runUploads = async (
           portalType: ctx.portalType,
           membershipId: ctx.membershipId,
           projectId: ctx.projectId,
-          // A typed upload is labelled with its own type, so `kind` and the key prefix
-          // always agree; only the general document carries a caller-chosen label.
-          kind: ctx.kind ?? fileType,
+          kindSnapshot,
           filename: file.originalName,
           filetype: file.mimeType,
           location,

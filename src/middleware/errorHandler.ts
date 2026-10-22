@@ -69,6 +69,20 @@ function errorCode(err: unknown, http: boolean, statusCode: number): string {
   return statusText(statusCode).toUpperCase().replace(/\s+/g, '_');
 }
 
+/*
+ * The fallback text for an error we are not exposing.
+ *
+ * 500 stays deliberately blank-faced: an unhandled failure's message is our internals and says
+ * nothing a caller can act on. The GATEWAY statuses are different — 502, 503 and 504 describe
+ * something OUTSIDE this service, carry no detail of ours, and are the difference between "we
+ * broke" and "the thing we depend on did". Collapsing them all to 500 is what made a payment
+ * gateway refusing an amount read as an internal server error.
+ */
+const UPSTREAM_STATUSES = new Set([502, 503, 504]);
+
 function statusText(statusCode: number): string {
-  return statusCode >= 500 ? 'Internal Server Error' : createError(statusCode).message;
+  if (statusCode < 500 || UPSTREAM_STATUSES.has(statusCode)) {
+    return createError(statusCode).message;
+  }
+  return 'Internal Server Error';
 }

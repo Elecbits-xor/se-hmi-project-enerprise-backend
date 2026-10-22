@@ -89,6 +89,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     const rfq = createRfqService({ repo: createRfqRepository(db) });
     const service = createFabService({
       repo: createFabRepository(db),
+      quoteSheets: createFabQuoteRepository(db),
       quotes: createFabQuoteService({
         repo: createFabQuoteRepository(db),
         log: logger,

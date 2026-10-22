@@ -320,14 +320,14 @@ export const PERMISSIONS = {
   VENDOR_OVERVIEW: {
     VIEW: 'vendor-overview:view',
   },
-  VENDOR_RETURN_NOTE: {
-    CREATE: 'vendor-return-note:create',
-    VIEW: 'vendor-return-note:view',
-  },
   VENDOR_PROFILE: {
     CREATE: 'vendor-profile:create',
     UPDATE: 'vendor-profile:update',
     VIEW: 'vendor-profile:view',
+  },
+  VENDOR_RETURN_NOTE: {
+    CREATE: 'vendor-return-note:create',
+    VIEW: 'vendor-return-note:view',
   },
 } as const;
 

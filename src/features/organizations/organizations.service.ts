@@ -35,21 +35,6 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
   };
 
   /**
-   * Every organization on the platform, for a caller who administers at least one admin-enabled
-   * org — the admin console's org picker. The same page as the platform list; the check is what
-   * keeps an ordinary customer or vendor account from reading it.
-   */
-  const listOrganizationsForAdmin = async (
-    userId: string,
-    query: ListOrganizationsQuery,
-  ): Promise<OrganizationList> => {
-    if (!(await repo.administersAnyOrg(userId))) {
-      throw createError(403, 'This account has no admin access');
-    }
-    return listOrganizations(query);
-  };
-
-  /**
    * Switch an org's admin console on or off (platform staff only — the route enforces it).
    *
    * On requires both faces: the console is one door over an org's customer AND vendor sides, and
@@ -134,7 +119,6 @@ export const createOrganizationsService = (deps: { repo: OrganizationsRepository
 
   return {
     listOrganizations,
-    listOrganizationsForAdmin,
     setAdminPortal,
     getOrgProfile,
     updateOrgProfile,

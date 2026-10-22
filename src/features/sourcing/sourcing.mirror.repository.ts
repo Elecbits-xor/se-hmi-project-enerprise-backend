@@ -55,6 +55,8 @@ export const createMirrorRepository = (db: DbClient) => ({
           id: bomLineItems.id,
           originLineId: bomLineItems.originLineId,
           projectId: bomLineItems.projectId,
+          // The part enrichment resolved, on the copy — the line the worker actually sourced.
+          componentId: bomLineItems.componentId,
         })
         .from(bomLineItems)
         .where(eq(bomLineItems.id, copyLineId))
@@ -307,7 +309,13 @@ export const createMirrorRepository = (db: DbClient) => ({
         .update(bomLineItems)
         .set({
           enrichmentStatus: settledAs,
-          componentId: originLine.componentId,
+          /*
+           * The copy's part, not the origin's own: the origin was never enriched (it waited as
+           * `awaiting_quote`), so its column is empty, and writing it back to itself left every
+           * mirrored line without the part the copy resolved. The origin keeps its own only if
+           * the copy has none.
+           */
+          componentId: copyLine.componentId ?? originLine.componentId,
           updatedAt: new Date(),
         })
         .where(eq(bomLineItems.id, originLine.id));

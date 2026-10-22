@@ -29,6 +29,7 @@ import { createRfqService } from '../rfq/rfq.service.js';
 import { createSourcingService } from './sourcing.service.js';
 import { createSourcingTimelineRepository } from './sourcing.timeline.repository.js';
 import { createSourcingTimelineService } from './sourcing.timeline.service.js';
+import { creatorMembershipId } from '../../middleware/authorize.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
 const service = (req: Request) =>
@@ -76,7 +77,7 @@ export const sourcingController = {
     const data: CreateProjectInput = req.body;
     const project = await service(req).createProject(data, {
       orgId: req.membership.orgId,
-      membershipId: req.membership.membershipId,
+      membershipId: creatorMembershipId(req),
     });
 
     res.status(201).json(project);

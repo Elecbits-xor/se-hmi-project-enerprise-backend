@@ -10,7 +10,6 @@ export const toBoxBuildProjectFile = (
 ): BoxBuildProjectFile => ({
   id: row.id,
   projectId,
-  kind: row.kind,
   filename: row.filename,
   filetype: row.filetype,
   filesize: row.filesize,

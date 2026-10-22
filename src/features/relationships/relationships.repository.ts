@@ -228,6 +228,31 @@ export const createRelationshipsRepository = (db: DbClient) => ({
    * not-already-removed row is changed. Scoped by customerOrgId so a caller only removes its
    * own vendors. Returns the vendor org too, so the response is a full vendor row.
    */
+  /**
+   * Whether `vendorOrgId` may act for `customerOrgId` from its admin console: the vendor org has
+   * the console switched on and an ACTIVE link to that customer. A removed link, or a console
+   * that is off, answers false. Gates `actForCustomer`.
+   */
+  canActForCustomer: async (
+    vendorOrgId: string,
+    customerOrgId: string,
+  ): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: orgRelationships.id })
+      .from(orgRelationships)
+      .innerJoin(organizations, eq(organizations.id, orgRelationships.vendorOrgId))
+      .where(
+        and(
+          eq(orgRelationships.vendorOrgId, vendorOrgId),
+          eq(orgRelationships.customerOrgId, customerOrgId),
+          eq(orgRelationships.status, 'active'),
+          eq(organizations.adminPortalEnabled, true),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  },
+
   removeVendor: async (customerOrgId: string, id: string): Promise<RemoveVendorOutcome> =>
     db.transaction(async (tx) => {
       const [rel] = await tx.orm

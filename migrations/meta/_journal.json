@@ -1240,6 +1240,34 @@
       "when": 1792135900527,
       "tag": "0175_add-bom-line-material-category",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1792047822469,
+      "tag": "0173_add-global-document-kinds-and-kind-snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1792047846572,
+      "tag": "0174_backfill-document-kind-snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1792048213713,
+      "tag": "0175_drop-documents-kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1792562644314,
+      "tag": "0176_add-po-pi-generated-document-refs",
+      "breakpoints": true
     }
   ]
 }

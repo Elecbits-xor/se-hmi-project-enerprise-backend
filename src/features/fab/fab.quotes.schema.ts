@@ -200,6 +200,10 @@ export const fabQuoteOfferWithMemberSchema = fabQuoteOfferSchema
     quotedByMembership: z
       .object({ id: z.string().uuid(), name: z.string().nullable() })
       .nullable(),
+    /* The supplier a MIRROR was copied from, resolved through `source_quote_offer_id`. Null on
+     * anything this org priced itself. It is the only way to name that supplier: `source`
+     * records how the price was obtained, so every offline one reads `offline_vendor`. */
+    sourcedFromOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   })
   .openapi('FabQuoteOfferWithMember');
 
@@ -212,6 +216,16 @@ export const fabQuoteListSchema = z
   .object({
     offers: z.array(fabQuoteOfferWithMemberSchema),
     forwardedOfferId: z.string().uuid().nullable(),
+    /*
+     * The CUSTOMER accepted the forwarded offer. The same field, and the same meaning, as
+     * component sourcing's vendor grid carries per line — it was missing on these two trees, so
+     * the screens inferred it from the RFQ recipient's status on another endpoint, which held
+     * only because an org forwards exactly one offer.
+     *
+     * Reversible: it goes back to false if the customer clears the acceptance or picks another
+     * vendor, so it is read live rather than stamped.
+     */
+    isAccepted: z.boolean(),
   })
   .openapi('FabQuoteList');
 

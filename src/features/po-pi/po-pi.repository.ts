@@ -23,7 +23,11 @@ import {
   users,
 } from '../../db/schema/index.js';
 import type { PoPiAgreementRow } from '../../db/schema/po-pi.js';
-import type { PoPiStatus, ProjectType } from '../../shared/constants/constants.js';
+import type {
+  BomType,
+  PoPiStatus,
+  ProjectType,
+} from '../../shared/constants/constants.js';
 import { syncAcceptedRecipient } from '../rfq/rfq.repository.js';
 
 // Aliased tables for the detail fetch: both orgs, and each transition's actor resolved to a name
@@ -108,6 +112,9 @@ export interface PoPiListRow {
   projectId: string;
   projectType: ProjectType;
   projectName: string;
+  /** The BOM kind, for a sourcing project only — null for every other kind, because
+   *  `sourcing_projects` is left-joined and only it has the column. */
+  bomType: BomType | null;
   customerOrgId: string;
   customerOrgName: string;
   vendorOrgId: string;
@@ -570,6 +577,50 @@ export const createPoPiRepository = (db: DbClient) => ({
       side: sql<PoPiSide>`'customer'::text`,
       ...opts,
     }),
+
+  /**
+   * The project's display name, whichever kind it is — printed on the PO under "Project:".
+   *
+   * The name lives on each kind's own table, never on `projects`, so this reaches all four
+   * through left joins and coalesces. Reuses the same `projectName` fragment the agreement list
+   * sorts and searches on, so the paper and the list can never disagree about what a project is
+   * called.
+   */
+  findProjectName: async (projectId: string): Promise<string | null> => {
+    const rows = await db.orm
+      .select({ name: projectName })
+      .from(projects)
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
+      .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
+      .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
+      .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return rows[0]?.name ?? null;
+  },
+
+  /**
+   * Record the PDF just generated for one side of an agreement, and the hash of the model it was
+   * rendered from.
+   *
+   * The hash is written with the id, never separately: a row carrying a hash that does not belong
+   * to the document beside it would make every later download trust a stale file. Writing both in
+   * one statement is what makes that pair impossible to split.
+   */
+  saveGeneratedDocument: async (
+    agreementId: string,
+    kind: 'po' | 'pi',
+    input: { documentId: string; hash: string },
+  ): Promise<void> => {
+    await db.orm
+      .update(poPiAgreements)
+      .set(
+        kind === 'po'
+          ? { poDocumentId: input.documentId, poDocumentHash: input.hash }
+          : { piDocumentId: input.documentId, piDocumentHash: input.hash },
+      )
+      .where(eq(poPiAgreements.id, agreementId));
+  },
 });
 
 /** The paging and filtering every agreement list takes. Identical on both, so it is named once
@@ -617,6 +668,8 @@ const listAgreements = async (
         projectId: projects.id,
         projectType: projects.type,
         projectName,
+        // Already left-joined below for the name coalesce.
+        bomType: sourcingProjects.bomType,
         customerOrgId: customerOrg.id,
         customerOrgName: customerOrg.name,
         vendorOrgId: vendorOrg.id,
