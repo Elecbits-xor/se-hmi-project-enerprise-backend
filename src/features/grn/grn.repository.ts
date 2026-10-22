@@ -79,8 +79,8 @@ export type NewGrnLine = {
   manufacturerVerified?: boolean;
   physicalConditionVerified?: boolean;
   lotInformationVerified?: boolean;
-  // The store's split at labelling time, when there is one. Null means nobody has looked yet,
-  // which is a different statement from a judged zero — see `updateGrnLineSchema`.
+  // The store's split at labelling time. The request schemas require it and that it add up to
+  // `receivedQty`; optional here only because cartons written before that rule carry none.
   acceptedQty?: number | null;
   rejectedQty?: number | null;
   shelfLifeApplicable?: boolean;

@@ -9,7 +9,7 @@ import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
 import { createIqcRepository } from '../iqc/iqc.repository.js';
 import type { GrnRefusal, GrnRepository } from './grn.repository.js';
-import { isShelfLifeInOrder } from './grn.schema.js';
+import { isShelfLifeInOrder, splitMismatchMessage } from './grn.schema.js';
 import type {
   AddGrnLineInput,
   CancelGrnInput,
@@ -398,20 +398,33 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     if (!current)
       throw createError(404, 'GRN line not found', { code: 'GRN_LINE_NOT_FOUND' });
 
-    // Validated against the merged row: sending one field leaves the others stored, so whether the
-    // pair fits inside what arrived depends on all three.
-    const received = data.receivedQty ?? current.receivedQty;
-    const accepted =
-      data.acceptedQty === undefined ? current.acceptedQty : data.acceptedQty;
-    const rejected =
-      data.rejectedQty === undefined ? current.rejectedQty : data.rejectedQty;
+    /*
+     * Validated against the merged row: sending one field leaves the others stored, so whether the
+     * split accounts for what arrived depends on all three.
+     *
+     * Only when a quantity is in the patch. A carton written before the split became required can
+     * still have its lot or packaging corrected; touching any quantity on it means giving the full
+     * split, because accepted plus rejected must then equal what was received.
+     */
+    const touchesQuantities =
+      data.receivedQty !== undefined ||
+      data.acceptedQty !== undefined ||
+      data.rejectedQty !== undefined;
+    if (touchesQuantities) {
+      const received = data.receivedQty ?? current.receivedQty;
+      const accepted = data.acceptedQty ?? current.acceptedQty;
+      const rejected = data.rejectedQty ?? current.rejectedQty;
 
-    if ((accepted ?? 0) + (rejected ?? 0) > received) {
-      throw createError(
-        400,
-        `Accepted plus rejected (${accepted ?? 0} + ${rejected ?? 0}) exceeds the ${received} in this carton`,
-        { code: 'GRN_VERDICT_EXCEEDS_RECEIVED' },
-      );
+      if (accepted === null || rejected === null) {
+        throw createError(400, 'Enter both the accepted and the rejected quantity', {
+          code: 'GRN_SPLIT_REQUIRED',
+        });
+      }
+      if (accepted + rejected !== received) {
+        throw createError(400, splitMismatchMessage(accepted, rejected, received), {
+          code: 'GRN_SPLIT_MISMATCH',
+        });
+      }
     }
 
     // The shelf-life pair is merged the same way: changing one date is judged against the other.
@@ -494,8 +507,8 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       lotInformationVerified: data.lotInformationVerified,
       packagingId: data.packagingId ?? null,
       receivedQty: data.receivedQty,
-      acceptedQty: data.acceptedQty ?? null,
-      rejectedQty: data.rejectedQty ?? null,
+      acceptedQty: data.acceptedQty,
+      rejectedQty: data.rejectedQty,
       shelfLifeApplicable: data.shelfLifeApplicable ?? false,
       shelfLifeDuration: data.shelfLifeDuration ?? null,
       shelfLifeUnit: data.shelfLifeUnit ?? null,
