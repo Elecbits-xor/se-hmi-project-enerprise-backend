@@ -19,8 +19,8 @@ import type {
  * that side's own routes use for it, so a notification never points someone at a page they
  * can't open. The actor is removed by the processor, not here.
  *
- * Email is opt-in (`sendEmail`): only the two events that hand the other side something to act
- * on — a PO or a PI awaiting their response — are emailed; outcomes are in-app only.
+ * Email is opt-in (`sendEmail`), and every PO/PI transition opts in: each one is a commercial
+ * step the other side should hear about outside the app, not only the ones they must act on.
  */
 
 const holders = (
@@ -62,7 +62,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'po.accepted': {
-    sendEmail: false,
+    sendEmail: true,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} accepted purchase order ${poLabel(p)}`,
@@ -80,7 +80,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'po.rejected': {
-    sendEmail: false,
+    sendEmail: true,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} rejected purchase order ${poLabel(p)}`,
@@ -116,7 +116,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'pi.accepted': {
-    sendEmail: false,
+    sendEmail: true,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} accepted proforma invoice ${piLabel(p)}`,
@@ -134,7 +134,7 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   },
 
   'pi.rejected': {
-    sendEmail: false,
+    sendEmail: true,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} rejected proforma invoice ${piLabel(p)}`,

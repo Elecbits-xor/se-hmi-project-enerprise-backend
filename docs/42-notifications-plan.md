@@ -96,9 +96,9 @@ Code that has no service method to hang an event on (webhooks, crons) calls `not
 | Event | Emitted by | Notifies | Email |
 |---|---|---|---|
 | `po.issued` | `issuePo` | vendor org, holders of `po:respond` + owner | yes |
-| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner | no |
+| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner | yes |
 | `pi.issued` | `issuePi` | customer org, holders of `pi:respond` + owner | yes |
-| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner | no |
+| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner | yes |
 
 **Email is opt-in per event type.** A rule sends email only when it sets `sendEmail: true`; omitted or `false` means in-app only. In that case no `email_deliveries` rows and no email job are created, and the email Lambda never runs. Changing it needs only a processor redeploy.
 
