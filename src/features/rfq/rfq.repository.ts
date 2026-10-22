@@ -14,6 +14,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   assemblyQuotes,
+  bomFiles,
   bomLineItems,
   bomQuoteLines,
   bomQuoteOffers,
@@ -22,15 +23,18 @@ import {
   sourcingProjects,
   fabProjects,
   fabQuotes,
+  gerberFiles,
   memberships,
   organizations,
   orgRelationships,
+  pnpFiles,
   projectLinks,
   projects,
   rfqRecipients,
   users,
   vendorProfiles,
 } from '../../db/schema/index.js';
+import { createDocumentsRepository } from '../documents/documents.repository.js';
 import type { RfqRecipientRow } from '../../db/schema/rfq.js';
 import {
   DISTRIBUTOR_ORG_SLUGS,
@@ -146,6 +150,82 @@ export const addDistributorRecipients = async (
   // Deliberately no stampProjectShared. See above.
   return distributors.map((d) => d.id);
 };
+/*
+ * Put the project's design files in front of the vendors it was just shared with.
+ *
+ * ── Why this is here and not on the client ──
+ *
+ * An upload records only a SELF-share: `recordUpload` lands the file on its project for the
+ * uploader and nobody else, because putting a file in front of someone else is meant to be a
+ * deliberate act rather than a side effect (documents.service.ts, "Only a self-share"). The
+ * consequence was that an invited vendor held an RFQ grant for the project and no grant for any
+ * of its files, so their file room was empty until the CUSTOMER happened to open the Quotes or
+ * Vendors tab, where a React effect noticed the gap and posted the shares one by one.
+ *
+ * That made a vendor's access depend on somebody clicking a tab: a project nobody revisited left
+ * its vendors quoting a build they could not see. Inviting a vendor to quote and withholding the
+ * design is not a coherent state, so the invitation now carries the files — which is the same
+ * deliberate act, made once, by the person who sent the RFQ.
+ *
+ * ── What it shares ──
+ *
+ * The three typed kinds a build is quoted from — the BOM, the Gerber archive and the centroid.
+ * Each typed table's primary key IS its document id, so the ids need no join to `documents`.
+ * Anything else uploaded to the project stays the customer's until they share it themselves.
+ *
+ * Idempotent: `createShares` upserts on (document, project, audience), so a re-send, a vendor
+ * added later, or the client's old effect running against an already-shared project all settle
+ * to the same rows.
+ */
+const shareDesignFiles = async (
+  tx: DbClient,
+  projectId: string,
+  customerOrgId: string,
+  vendorOrgIds: readonly string[],
+  sharedByMembershipId: string | null,
+): Promise<void> => {
+  const audiences = [...new Set(vendorOrgIds)].map((orgId) => ({
+    orgId,
+    portalType: 'vendor' as const,
+  }));
+  if (audiences.length === 0) return;
+
+  const scoped = (table: typeof bomFiles | typeof gerberFiles | typeof pnpFiles) =>
+    tx.orm
+      .select({ id: table.id })
+      .from(table)
+      .where(and(eq(table.projectId, projectId), eq(table.orgId, customerOrgId)));
+
+  const [boms, gerbers, pnps] = await Promise.all([
+    scoped(bomFiles),
+    scoped(gerberFiles),
+    scoped(pnpFiles),
+  ]);
+  const documentIds = [...boms, ...gerbers, ...pnps].map((row) => row.id);
+  if (documentIds.length === 0) return;
+
+  /*
+   * Straight to the repository, skipping `shareDocument`'s `prepareShare`.
+   *
+   * That gate answers "may this actor share with this audience", and both halves are already
+   * established here by stronger evidence than it could gather: the service has checked the
+   * project belongs to the caller and that every vendor is an eligible recipient, and the rows
+   * making them recipients were written three lines ago — inside this transaction, where a
+   * fresh read of `rfq_recipients` would not see them. The chat attachment path skips it for
+   * the same reason.
+   */
+  await createDocumentsRepository(tx).createShares(
+    {
+      documentIds,
+      sharedByOrgId: customerOrgId,
+      projectId,
+      sharedByMembershipId,
+      audiences,
+    },
+    tx,
+  );
+};
+
 /**
  * Materialise elecbits (the platform default vendor) as an RFQ recipient of a freshly-created
  * project, so it's a normal recipient everywhere — the vendor inbox, the reply gate, forwarding
@@ -180,6 +260,22 @@ export const addElecbitsRecipient = async (
     .onConflictDoNothing({
       target: [rfqRecipients.projectId, rfqRecipients.vendorOrgId],
     });
+
+  /*
+   * And the design files, as a customer's own send does.
+   *
+   * This runs inside project creation, after the typed files have been claimed and self-shared
+   * — so they exist to be shared. Elecbits is a recipient of every project from birth, and a
+   * recipient that cannot read the build is the same empty file room an invited vendor used to
+   * get: the one this function's caller exists to avoid.
+   */
+  await shareDesignFiles(
+    tx,
+    projectId,
+    customerOrgId,
+    [elecbits.id],
+    invitedByMembershipId,
+  );
 };
 
 /** Set one vendor's recipient status on a project (tx-scoped). Shared by the sync below, and by
@@ -512,7 +608,9 @@ export const createRfqRepository = (db: DbClient) => ({
 
   /** Share the project with these vendors — one row per (project, vendor). A re-send of an
    *  already-shared vendor is a no-op (keeps its status, e.g. an existing `submitted`), so the
-   *  call is idempotent. `values` is assumed already validated + deduped by the service. */
+   *  call is idempotent. `values` is assumed already validated + deduped by the service.
+   *
+   *  The design files go with them, in the same transaction — see `shareDesignFiles` below. */
   upsertRecipients: async (
     values: (typeof rfqRecipients.$inferInsert)[],
   ): Promise<void> => {
@@ -526,7 +624,15 @@ export const createRfqRepository = (db: DbClient) => ({
         });
       // Every row in one call names the same project (the service shares ONE project with a set
       // of vendors), so the stamp is taken once, from the first.
-      await stampProjectShared(tx, values[0].projectId);
+      const { projectId, orgId } = values[0];
+      await stampProjectShared(tx, projectId);
+      await shareDesignFiles(
+        tx,
+        projectId,
+        orgId,
+        values.map((value) => value.vendorOrgId),
+        values[0].invitedByMembershipId ?? null,
+      );
     });
   },
 
