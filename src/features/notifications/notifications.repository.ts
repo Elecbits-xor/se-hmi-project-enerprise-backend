@@ -4,10 +4,12 @@ import {
   emailDeliveries,
   memberships,
   notifications,
+  projects,
   users,
   type NewEmailDeliveryRow,
   type NewNotificationRow,
 } from '../../db/schema/index.js';
+import type { ProjectType } from '../../shared/constants/constants.js';
 import type { QueuedDelivery, RecipientContact } from './notifications.types.js';
 
 /**
@@ -55,6 +57,16 @@ export const createNotificationsRepository = (db: DbClient) => ({
       .where(
         and(eq(emailDeliveries.eventId, eventId), eq(emailDeliveries.status, 'queued')),
       ),
+
+  /** A project's type, for the notification's link target; null when the project is gone. */
+  findProjectType: async (projectId: string): Promise<ProjectType | null> => {
+    const rows = await db.orm
+      .select({ type: projects.type })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return rows[0]?.type ?? null;
+  },
 
   /** Named memberships with their contact details — active users only. */
   findMembershipContacts: async (

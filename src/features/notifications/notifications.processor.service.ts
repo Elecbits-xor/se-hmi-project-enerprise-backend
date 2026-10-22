@@ -67,6 +67,16 @@ export const processEvent = async (
   if (recipients.length === 0) return [];
 
   const content = rule.render(event);
+  // Rules describe the target from the payload alone; the project's type isn't in any payload,
+  // so it is looked up once here — the frontend needs it to build a customer-portal link. A
+  // missing project leaves it unset rather than failing the event.
+  const target = content.target.projectId
+    ? {
+        ...content.target,
+        projectType:
+          (await deps.repo.findProjectType(content.target.projectId)) ?? undefined,
+      }
+    : content.target;
   // Email is opt-in per event type: only a rule marked `sendEmail: true` produces deliveries and
   // jobs. Everything else stops at the in-app notification, and the email Lambda never wakes.
   const email = rule.sendEmail === true ? content.email : null;
@@ -80,7 +90,7 @@ export const processEvent = async (
       actorMembershipId: event.actor.membershipId,
       title: content.title,
       body: content.body,
-      target: content.target,
+      target,
     })),
     deliveries: email
       ? recipients.map((r) => ({

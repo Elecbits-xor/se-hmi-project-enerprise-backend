@@ -106,6 +106,25 @@ The actor is never notified. The org names and numbers in the payload are frozen
 
 Project copies need no special handling: the payload names the org that owns the project the action happened on, so a vendor action on an Elecbits copy notifies Elecbits, never the original customer.
 
+## 4a. Linking: how the frontend builds a notification's link
+The backend never stores a URL. Each notification carries a **`target`** with enough parameters for the frontend to build the link **on the portal it's viewing**:
+```json
+"target": { "kind": "po_pi_agreement", "id": "<agreementId>", "projectId": "<projectId>", "projectType": "pcb_assembly" }
+```
+- **Where it comes from:** `kind`, `id` and `projectId` come from the rule's `render()`.
+- **`projectType`** is added by the processor from `projects.type` whenever `projectId` is set, because no event payload carries it.
+- **Why not a URL:** front-end route changes never break stored notifications, and the same row works on every portal.
+
+**Frontend mapping** (helpers in `src/constants/Common/navigation/routes.constants.ts`):
+
+| `kind` | customer portal | vendor portal |
+|---|---|---|
+| `po_pi_agreement` | `projectPoPiRoute(projectId, projectType)` → the project's PO & PI tab | `vendorPoProjectRoute(projectId)` → `/vendor/po-review/projects/:id` |
+
+**Fallbacks:** if `projectType` is missing (rows written before it existed, or a deleted project), go to `/purchase-orders` on the customer portal or `/vendor/po-review` on the vendor portal.
+
+**Adding a new `kind`:** the rule's `render()` sets the target, then add one row here and one case in the frontend resolver.
+
 ## 5. Data
 - **`notifications`:** one row per recipient membership per event. Holds the frozen `title`/`body`, a semantic `target` pointer and `read_at`. Unique on `(event_id, membership_id)`.
 - **`email_deliveries`:** one row per (event, recipient). It holds:

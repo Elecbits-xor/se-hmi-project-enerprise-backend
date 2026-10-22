@@ -1,4 +1,4 @@
-import type { PortalType } from '../../shared/constants/constants.js';
+import type { PortalType, ProjectType } from '../../shared/constants/constants.js';
 import type { PermissionKey } from '../../shared/constants/permissions.js';
 import type { EmailMessage } from '../../shared/email.js';
 import type { z } from '../../shared/zod.js';
@@ -96,6 +96,9 @@ export interface NotificationTarget {
   kind: string;
   id: string;
   projectId?: string;
+  /** Filled in by the processor from `projects.type` whenever `projectId` is set — the customer
+   *  portal's project routes are per type, so the frontend can't build the link without it. */
+  projectType?: ProjectType;
 }
 
 /** An email's content without its recipient — one per event, sent to each recipient. */
@@ -149,7 +152,7 @@ export type EmailJob = z.infer<typeof emailJobSchema>;
 export interface ProcessorDeps {
   repo: Pick<
     NotificationsRepository,
-    'saveForEvent' | 'listQueuedDeliveries' | 'findMembershipContacts'
+    'saveForEvent' | 'listQueuedDeliveries' | 'findMembershipContacts' | 'findProjectType'
   >;
   permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;
 }

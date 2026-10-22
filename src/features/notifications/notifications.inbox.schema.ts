@@ -1,3 +1,4 @@
+import { PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -41,9 +42,14 @@ export const notificationItemSchema = z
     body: z.string(),
     // A semantic pointer, not a URL: the client maps `kind` to the route on its own portal.
     target: z.object({
+      // What the notification points at, e.g. `po_pi_agreement`; with the ids below it is enough
+      // for the client to build the link on its own portal (docs/42 "Linking").
       kind: z.string(),
       id: z.string(),
       projectId: z.string().optional(),
+      // The project's kind — the customer portal's project routes differ per type. Absent on
+      // notifications written before it was recorded; the client then falls back to a list.
+      projectType: z.enum(PROJECT_TYPES).optional(),
     }),
     read: z.boolean(),
     readAt: z.string().datetime().nullable(),
