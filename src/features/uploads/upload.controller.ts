@@ -15,6 +15,7 @@ import {
   type DeleteFilesInput,
 } from './upload.schema.js';
 import type { DeleteContext, UploadContext, UploadedFile } from './upload.types.js';
+import { creatorMembershipId } from '../../middleware/authorize.js';
 
 /**
  * The face a god-mode UPLOAD is filed under, read from the request.
@@ -168,7 +169,7 @@ export const uploadController = {
       // The face the membership was resolved on, so a caller files under the side of their
       // company they actually came through — never the other one.
       portalType: req.membership.portalType,
-      membershipId: req.membership.membershipId,
+      membershipId: creatorMembershipId(req),
       userId: req.auth.userId,
     });
   },
@@ -197,7 +198,7 @@ export const uploadController = {
     await runDeleteRequest(req, res, {
       orgId: req.membership.orgId,
       portalType: req.membership.portalType,
-      membershipId: req.membership.membershipId,
+      membershipId: creatorMembershipId(req),
       userId: req.auth.userId,
     });
   },

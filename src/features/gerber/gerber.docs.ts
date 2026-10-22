@@ -1,5 +1,5 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonResponse } from '../../docs/helpers.js';
+import { actForCustomerQuery, errorResponse, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { gerberFileSchema } from './gerber.schema.js';
 
@@ -13,6 +13,7 @@ export const registerGerberDocs = (registry: OpenAPIRegistry): void => {
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+      query: actForCustomerQuery,
     },
     responses: {
       200: jsonResponse('Gerber file', gerberFileSchema),

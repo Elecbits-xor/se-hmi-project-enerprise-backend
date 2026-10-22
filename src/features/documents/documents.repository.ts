@@ -77,6 +77,9 @@ export type SharedDocumentRow = DocumentInsertRow & {
   shareId: string;
   note: string | null;
   sharedAt: Date;
+  // The face the share addresses — which side of the audience org the file reached. The admin
+  // list reads it to say whether a received file is on the org's buying or selling side.
+  audiencePortal: PortalType;
 };
 
 /** One share as the owner sees it when asking "who currently has this file". */
@@ -124,6 +127,7 @@ const sharedDocumentSelection = {
   shareId: documentShares.id,
   note: documentShares.note,
   sharedAt: documentShares.createdAt,
+  audiencePortal: documentShares.sharedWithPortal,
 };
 
 /**
@@ -146,6 +150,17 @@ export type SharePreviewRow = {
  *  (`\` is Postgres's default ILIKE escape char). Same helper the org/vendor lists use. */
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+/**
+ * One face, or several. The portal routes always name one; the admin console reads an org's
+ * two faces as one list, so the lists below accept a set and match any face in it.
+ */
+type Faces = PortalType | readonly PortalType[];
+
+const faceMatch = (
+  column: typeof documents.portalType | typeof documentShares.sharedWithPortal,
+  faces: Faces,
+) => (typeof faces === 'string' ? eq(column, faces) : inArray(column, [...faces]));
 
 export const createDocumentsRepository = (db: DbClient) => ({
   insert: async (values: typeof documents.$inferInsert): Promise<DocumentInsertRow> => {
@@ -189,7 +204,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
    */
   list: async (opts: {
     orgId: string;
-    portalType: PortalType;
+    portalType: Faces;
     kind?: string;
     search?: string;
     sort?: 'asc' | 'desc';
@@ -199,7 +214,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
     const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(documents.orgId, opts.orgId),
-      eq(documents.portalType, opts.portalType),
+      faceMatch(documents.portalType, opts.portalType),
       // The code frozen in the snapshot — what the file was labelled, whatever the kind is now.
       opts.kind ? sql`${documents.kindSnapshot}->>'code' = ${opts.kind}` : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
@@ -605,7 +620,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
    */
   listShares: async (opts: {
     audienceOrgId: string;
-    audiencePortal: PortalType;
+    audiencePortal: Faces;
     projectId?: string;
     source?: 'owned' | 'received';
     kind?: string;
@@ -617,7 +632,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
     const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(documentShares.sharedWithOrgId, opts.audienceOrgId),
-      eq(documentShares.sharedWithPortal, opts.audiencePortal),
+      faceMatch(documentShares.sharedWithPortal, opts.audiencePortal),
       opts.projectId ? eq(documentShares.projectId, opts.projectId) : undefined,
       opts.source === 'owned'
         ? eq(documentShares.sharedByOrgId, opts.audienceOrgId)

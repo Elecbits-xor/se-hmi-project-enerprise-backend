@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import {
+  actForCustomer,
+  checkPermission,
+  loadMembership,
+} from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { receiveFiles } from '../../middleware/fileUpload.js';
 import { validateBody } from '../../middleware/validateBody.js';
@@ -17,7 +21,8 @@ import { deleteFilesSchema } from './upload.schema.js';
  * the type's config + handler and runs the shared pipeline.
  */
 export const uploadRoutes = Router({ mergeParams: true });
-uploadRoutes.use(authenticate, loadMembership);
+// `actForCustomer`: the admin console uploads a new project's files for one of its customers.
+uploadRoutes.use(authenticate, loadMembership, actForCustomer);
 uploadRoutes.post(
   '/:fileType',
   checkPermission(PERMISSIONS.UPLOAD.UPLOAD),

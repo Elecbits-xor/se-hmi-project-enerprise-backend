@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import {
+  actForCustomer,
+  checkPermission,
+  loadMembership,
+} from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { sourcingController } from './sourcing.controller.js';
@@ -34,6 +38,8 @@ sourcingRoutes.use(authenticate, loadMembership);
 
 sourcingRoutes.post(
   '/projects',
+  // The admin console creates the project for one of its customers.
+  actForCustomer,
   checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
   validateBody(createProjectSchema),
   sourcingController.createProject,

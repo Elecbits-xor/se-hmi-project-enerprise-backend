@@ -14,7 +14,10 @@ import { registerBoxBuildReviewsDocs } from "../features/boxbuild/boxbuild.revie
 import { registerChatDocs } from "../features/chat/index.js";
 import { registerSourcingDocs } from "../features/sourcing/sourcing.docs.js";
 import { registerContainersDocs } from "../features/containers/index.js";
-import { registerDocumentsDocs } from "../features/documents/index.js";
+import {
+  registerAdminDocumentsDocs,
+  registerDocumentsDocs,
+} from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
 import {
   registerFacilitiesDocs,
@@ -121,6 +124,7 @@ export const buildOpenApiDocument = () => {
   registerGerberDocs(registry);
   registerPnpDocs(registry);
   registerDocumentsDocs(registry);
+  registerAdminDocumentsDocs(registry);
   registerMpnDocs(registry);
   registerFxDocs(registry);
   registerPaymentDocs(registry);

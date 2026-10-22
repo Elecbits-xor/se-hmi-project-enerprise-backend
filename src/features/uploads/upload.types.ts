@@ -19,7 +19,8 @@ export interface UploadContext {
    * cannot file something under the other face of their own company.
    */
   portalType: PortalType;
-  membershipId: string;
+  // Null when the request acts for a customer (`actForCustomer`): the file records no uploader.
+  membershipId: string | null;
   userId: string;
   /**
    * The project the files belong to, when the caller already knows it. Optional because

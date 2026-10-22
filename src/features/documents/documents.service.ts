@@ -106,7 +106,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
   const recordUpload = async (input: {
     orgId: string;
     portalType: PortalType;
-    membershipId: string;
+    membershipId: string | null;
     projectId?: string;
     kindSnapshot: DocumentKindSnapshot | null;
     filename: string;
