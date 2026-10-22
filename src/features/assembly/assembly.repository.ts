@@ -4,13 +4,14 @@ import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
   bomFiles,
+  documents,
   gerberFiles,
   pnpFiles,
   projects,
 } from '../../db/schema/index.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { addElecbitsRecipient } from '../rfq/rfq.repository.js';
-import type { LinkedFileIds } from './assembly.types.js';
+import type { LinkedFiles } from './assembly.types.js';
 import { createProjectPartiesRepository } from '../projects/project-parties.repository.js';
 
 /** Assembly data access — the only place this feature touches the DB. */
@@ -184,32 +185,48 @@ export const createAssemblyRepository = (db: DbClient) => ({
   },
 
   /**
-   * The file IDs attached to a project, oldest first per kind. Each query is scoped
-   * by org as well as project so a caller only ever sees their own org's files.
+   * The files attached to a project, oldest first per kind, with name and size.
+   *
+   * Each query is scoped by org as well as project so a caller only ever sees their own org's
+   * files. The size lives on the `documents` row each file details, so it is joined rather than
+   * duplicated — the same shape as sourcing's `findBomFiles` and fab's `findGerberFiles`, which
+   * exist for the same reason: the Summary lists a project's own files and should not have to
+   * read the whole document store to learn what they are called.
    */
-  findLinkedFileIds: async (orgId: string, projectId: string): Promise<LinkedFileIds> => {
-    const [boms, gerbers, pnps] = await Promise.all([
+  findLinkedFiles: async (orgId: string, projectId: string): Promise<LinkedFiles> => {
+    const [bomRows, gerberRows, pnpRows] = await Promise.all([
       db.orm
-        .select({ id: bomFiles.id })
+        .select({
+          id: bomFiles.id,
+          filename: bomFiles.filename,
+          filesize: documents.filesize,
+        })
         .from(bomFiles)
+        .innerJoin(documents, eq(documents.id, bomFiles.id))
         .where(and(eq(bomFiles.projectId, projectId), eq(bomFiles.orgId, orgId)))
         .orderBy(asc(bomFiles.createdAt)),
       db.orm
-        .select({ id: gerberFiles.id })
+        .select({
+          id: gerberFiles.id,
+          filename: gerberFiles.filename,
+          filesize: documents.filesize,
+        })
         .from(gerberFiles)
+        .innerJoin(documents, eq(documents.id, gerberFiles.id))
         .where(and(eq(gerberFiles.projectId, projectId), eq(gerberFiles.orgId, orgId)))
         .orderBy(asc(gerberFiles.createdAt)),
       db.orm
-        .select({ id: pnpFiles.id })
+        .select({
+          id: pnpFiles.id,
+          filename: pnpFiles.filename,
+          filesize: documents.filesize,
+        })
         .from(pnpFiles)
+        .innerJoin(documents, eq(documents.id, pnpFiles.id))
         .where(and(eq(pnpFiles.projectId, projectId), eq(pnpFiles.orgId, orgId)))
         .orderBy(asc(pnpFiles.createdAt)),
     ]);
-    return {
-      bomFileIds: boms.map((r) => r.id),
-      gerberFileIds: gerbers.map((r) => r.id),
-      pnpFileIds: pnps.map((r) => r.id),
-    };
+    return { bomFiles: bomRows, gerberFiles: gerberRows, pnpFiles: pnpRows };
   },
 });
 
