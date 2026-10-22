@@ -5,7 +5,7 @@ import { defineEvent, orgRefSchema } from './envelope.js';
 
 /** Display fields are carried, not re-read, so a notification names the parties as they were
  *  when the action happened — the same reason `notifications.title` is frozen. */
-const poPiPayloadSchema = z.object({
+export const poPiPayloadSchema = z.object({
   agreementId: z.string().uuid(),
   projectId: z.string().uuid(),
   customerOrg: orgRefSchema,
@@ -24,5 +24,3 @@ export const poPiEvents = [
   defineEvent('pi.accepted', poPiPayloadSchema),
   defineEvent('pi.rejected', poPiRejectedPayloadSchema),
 ] as const;
-
-export type PoPiEventPayload = z.infer<typeof poPiPayloadSchema>;

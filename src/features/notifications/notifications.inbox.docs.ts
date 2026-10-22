@@ -1,6 +1,7 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
+import { INBOX_PORTALS } from './notifications.constants.js';
 import {
   inboxListQuerySchema,
   markReadResultSchema,
@@ -10,10 +11,6 @@ import {
 } from './notifications.inbox.schema.js';
 
 const orgIdParam = z.object({ orgId: z.string().uuid() });
-
-// The portals whose org tree mounts the inbox. The same router serves each, scoped to the
-// caller's membership on that face. Platform is absent: no rule notifies platform members yet.
-const INBOX_PORTALS = ['customer', 'vendor'] as const;
 
 /** OpenAPI registration for the notification inbox, per portal that mounts it. */
 export const registerNotificationsDocs = (registry: OpenAPIRegistry): void => {

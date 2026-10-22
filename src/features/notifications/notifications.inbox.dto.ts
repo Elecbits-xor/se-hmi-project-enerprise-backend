@@ -1,5 +1,5 @@
 import type { NotificationRow } from '../../db/schema/index.js';
-import type { NotificationItem } from './notifications.inbox.schema.js';
+import type { NotificationItem } from './notifications.types.js';
 
 /** Pure row → response mapper for one inbox notification. */
 export const toNotificationItem = (row: NotificationRow): NotificationItem => ({

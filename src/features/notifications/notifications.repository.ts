@@ -8,22 +8,13 @@ import {
   type NewEmailDeliveryRow,
   type NewNotificationRow,
 } from '../../db/schema/index.js';
-import type { PermissionHolderRow } from '../permissions/permissions.repository.js';
+import type { QueuedDelivery, RecipientContact } from './notifications.types.js';
 
 /**
  * Notification data access for the processor and email Lambdas — the inbox rows, the email
  * delivery rows and the recipient lookups. Every write is keyed by (event_id, membership_id), so
  * an event or job SQS delivers twice changes nothing the second time.
  */
-
-/** A recipient as the processor resolves them — same shape as a permission holder. */
-export type RecipientContact = PermissionHolderRow;
-
-/** An email delivery still waiting to be sent, as the processor queues it. */
-export interface QueuedDelivery {
-  id: string;
-  toEmail: string;
-}
 
 export const createNotificationsRepository = (db: DbClient) => ({
   /**

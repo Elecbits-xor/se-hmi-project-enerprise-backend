@@ -3,9 +3,15 @@ import {
   PERMISSIONS,
   type PermissionKey,
 } from '../../../shared/constants/permissions.js';
-import type { EventOf, PoPiEventPayload } from '../events/index.js';
 import { emailLayout } from '../notifications.email.js';
-import type { NotificationTarget, RecipientSpec, Rule } from './types.js';
+import type {
+  EventOf,
+  NotificationTarget,
+  PoPiEventPayload,
+  PoPiEventType,
+  RecipientSpec,
+  Rule,
+} from '../notifications.types.js';
 
 /**
  * Who hears about each PO/PI transition, and what they're told. Each goes to the OTHER side —
@@ -13,14 +19,6 @@ import type { NotificationTarget, RecipientSpec, Rule } from './types.js';
  * that side's own routes use for it, so a notification never points someone at a page they
  * can't open. The actor is removed by the processor, not here.
  */
-
-type PoPiEventType =
-  | 'po.issued'
-  | 'po.accepted'
-  | 'po.rejected'
-  | 'pi.issued'
-  | 'pi.accepted'
-  | 'pi.rejected';
 
 const holders = (
   orgId: string,

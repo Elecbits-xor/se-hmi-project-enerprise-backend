@@ -20,7 +20,6 @@ export const inboxListQuerySchema = z
     offset: z.coerce.number().int().min(0).default(0),
   })
   .strict();
-export type InboxListQuery = z.infer<typeof inboxListQuerySchema>;
 
 export const markReadSchema = z
   .object({
@@ -30,7 +29,6 @@ export const markReadSchema = z
   })
   .strict()
   .openapi('MarkNotificationsRead');
-export type MarkReadInput = z.infer<typeof markReadSchema>;
 
 // --- Responses --------------------------------------------------------------
 
@@ -52,7 +50,6 @@ export const notificationItemSchema = z
     createdAt: z.string().datetime(),
   })
   .openapi('NotificationItem');
-export type NotificationItem = z.infer<typeof notificationItemSchema>;
 
 export const notificationListSchema = z
   .object({
@@ -64,12 +61,10 @@ export const notificationListSchema = z
     }),
   })
   .openapi('NotificationList');
-export type NotificationList = z.infer<typeof notificationListSchema>;
 
 export const unreadCountSchema = z
   .object({ unreadCount: z.number().int() })
   .openapi('NotificationUnreadCount');
-export type UnreadCount = z.infer<typeof unreadCountSchema>;
 
 export const markReadResultSchema = z
   .object({
@@ -79,4 +74,3 @@ export const markReadResultSchema = z
     unreadCount: z.number().int(),
   })
   .openapi('MarkNotificationsReadResult');
-export type MarkReadResult = z.infer<typeof markReadResultSchema>;

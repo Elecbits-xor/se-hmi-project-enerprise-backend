@@ -10,24 +10,3 @@ import { poPiEvents } from './po-pi.events.js';
  * here. `type` is free text in the DB, so a new event needs no migration.
  */
 export const notificationEventSchema = z.discriminatedUnion('type', [...poPiEvents]);
-
-export type NotificationEvent = z.infer<typeof notificationEventSchema>;
-export type NotificationEventType = NotificationEvent['type'];
-
-/** The event of one type — what a processor rule for that type receives. */
-export type EventOf<T extends NotificationEventType> = Extract<
-  NotificationEvent,
-  { type: T }
->;
-
-// Omit applied per union member, so `type` still narrows `payload` at the call site.
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
-/** What a feature passes to `notify()` — the event minus the fields `notify()` stamps. */
-export type NotifyInput = DistributiveOmit<
-  NotificationEvent,
-  'eventId' | 'occurredAt' | 'version'
->;
-
-export { EVENT_ENVELOPE_VERSION, type EventActor } from './envelope.js';
-export type { PoPiEventPayload } from './po-pi.events.js';

@@ -1,0 +1,180 @@
+import type { PortalType } from '../../shared/constants/constants.js';
+import type { PermissionKey } from '../../shared/constants/permissions.js';
+import type { EmailMessage } from '../../shared/email.js';
+import type { z } from '../../shared/zod.js';
+import type {
+  PermissionHolderRow,
+  PermissionsRepository,
+} from '../permissions/permissions.repository.js';
+import type { actorSchema } from './events/envelope.js';
+import type { notificationEventSchema } from './events/index.js';
+import type { poPiPayloadSchema } from './events/po-pi.events.js';
+import type {
+  inboxListQuerySchema,
+  markReadResultSchema,
+  markReadSchema,
+  notificationItemSchema,
+  notificationListSchema,
+  unreadCountSchema,
+} from './notifications.inbox.schema.js';
+import type { emailJobSchema } from './notifications.processor.service.js';
+import type { NotificationsRepository } from './notifications.repository.js';
+
+/**
+ * Notifications types — every shape the feature names, in one place. Types derived from a Zod
+ * schema are `z.infer` of it, so they can't drift from what is validated; the schemas themselves
+ * (values) stay beside the code that parses with them. Type-only imports throughout, so this
+ * file adds nothing at runtime and creates no import cycle.
+ *
+ * Not here: `Notifier`, `NotificationsRepository`, `InboxRepository`, `InboxService` — each is
+ * `ReturnType` of its factory and is declared under that factory (CLAUDE.md §3).
+ */
+
+// --- Events (the catalogue) ----------------------------------------------------
+
+/** Who acted, and in which face. */
+export type EventActor = z.infer<typeof actorSchema>;
+
+/** The payload every PO/PI event carries (the rejections add `rejectionNote`). */
+export type PoPiEventPayload = z.infer<typeof poPiPayloadSchema>;
+
+export type NotificationEvent = z.infer<typeof notificationEventSchema>;
+export type NotificationEventType = NotificationEvent['type'];
+
+/** The event of one type — what a processor rule for that type receives. */
+export type EventOf<T extends NotificationEventType> = Extract<
+  NotificationEvent,
+  { type: T }
+>;
+
+// Omit applied per union member, so `type` still narrows `payload` at the call site.
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** What a feature passes to `notify()` — the event minus the fields `notify()` stamps. */
+export type NotifyInput = DistributiveOmit<
+  NotificationEvent,
+  'eventId' | 'occurredAt' | 'version'
+>;
+
+// --- Emitting (withNotifications) ----------------------------------------------
+
+/** Turns one method's (arguments, result) into its event(s); `null` when the call emits none. */
+type MethodEvents<F> = F extends (...args: infer A) => Promise<infer R>
+  ? (args: A, result: R) => NotifyInput | readonly NotifyInput[] | null
+  : never;
+
+/** Which of a service's methods emit, and what. Typed against the service, so renaming a method
+ *  or changing what it returns fails to compile in the emitter. */
+export type EventMap<S> = { [K in keyof S]?: MethodEvents<S[K]> };
+
+/** A service method or mapper once `withNotifications` has lost its specific types. */
+export type AnyAsyncMethod = (...args: unknown[]) => Promise<unknown>;
+export type AnyMapper = (
+  args: unknown[],
+  result: unknown,
+) => NotifyInput | readonly NotifyInput[] | null;
+
+// --- Rules -------------------------------------------------------------------------
+
+/**
+ * A rule only DESCRIBES who should hear about an event and what they're told; it never touches
+ * the database. The processor resolves the descriptions into memberships, drops the actor, and
+ * writes the rows — so rules stay small, pure and testable, and the one expensive lookup is
+ * written once.
+ */
+
+/** Who to notify, as a description the processor resolves. */
+export type RecipientSpec =
+  /** Every active member of the org's face holding `key` — the owner always included. */
+  | { kind: 'permission'; orgId: string; portalType: PortalType; key: PermissionKey }
+  /** One named membership, e.g. the person who issued the PO. */
+  | { kind: 'membership'; membershipId: string };
+
+/** Where a notification leads — a semantic pointer the frontend maps to the viewer's own portal
+ *  route, never a URL (the same record lives at different paths per portal). */
+export interface NotificationTarget {
+  kind: string;
+  id: string;
+  projectId?: string;
+}
+
+/** An email's content without its recipient — one per event, sent to each recipient. */
+export interface EmailContent {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export interface RenderedNotification {
+  title: string;
+  body: string;
+  target: NotificationTarget;
+  /** null = in-app only. */
+  email: EmailContent | null;
+}
+
+export interface Rule<E> {
+  recipients: (event: E) => RecipientSpec[];
+  render: (event: E) => RenderedNotification;
+}
+
+/** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
+export type PoPiEventType = Extract<
+  NotificationEventType,
+  | 'po.issued'
+  | 'po.accepted'
+  | 'po.rejected'
+  | 'pi.issued'
+  | 'pi.accepted'
+  | 'pi.rejected'
+>;
+
+// --- Processor Lambda ------------------------------------------------------------
+
+/** A recipient as the processor resolves them — same shape as a permission holder. */
+export type RecipientContact = PermissionHolderRow;
+
+/** An email delivery still waiting to be sent, as the processor queues it. */
+export interface QueuedDelivery {
+  id: string;
+  toEmail: string;
+}
+
+/** One email to send, as the processor queues it and the email Lambda receives it. */
+export type EmailJob = z.infer<typeof emailJobSchema>;
+
+export interface ProcessorDeps {
+  repo: Pick<
+    NotificationsRepository,
+    'saveForEvent' | 'listQueuedDeliveries' | 'findMembershipContacts'
+  >;
+  permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;
+}
+
+// --- Email Lambda -------------------------------------------------------------------
+
+/** What happened to one email job. Only `retry` hands the job back to SQS for redelivery. */
+export type DeliveryOutcome = 'sent' | 'skipped' | 'failed' | 'retry';
+
+export interface EmailDeps {
+  repo: Pick<
+    NotificationsRepository,
+    'claimDelivery' | 'markSent' | 'markFailed' | 'releaseDelivery'
+  >;
+  send: (msg: EmailMessage) => Promise<string | undefined>;
+}
+
+// --- Inbox API ----------------------------------------------------------------------
+
+/** Whose inbox: one membership in one org. */
+export interface InboxOwner {
+  membershipId: string;
+  orgId: string;
+}
+
+export type InboxListQuery = z.infer<typeof inboxListQuerySchema>;
+export type MarkReadInput = z.infer<typeof markReadSchema>;
+export type NotificationItem = z.infer<typeof notificationItemSchema>;
+export type NotificationList = z.infer<typeof notificationListSchema>;
+export type UnreadCount = z.infer<typeof unreadCountSchema>;
+export type MarkReadResult = z.infer<typeof markReadResultSchema>;

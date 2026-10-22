@@ -1,11 +1,12 @@
 import { toNotificationItem } from './notifications.inbox.dto.js';
-import type { InboxOwner, InboxRepository } from './notifications.inbox.repository.js';
+import type { InboxRepository } from './notifications.inbox.repository.js';
 import type {
   InboxListQuery,
+  InboxOwner,
   MarkReadResult,
   NotificationList,
   UnreadCount,
-} from './notifications.inbox.schema.js';
+} from './notifications.types.js';
 
 /**
  * The notification inbox — the caller's own notifications in one org. There are no rules here

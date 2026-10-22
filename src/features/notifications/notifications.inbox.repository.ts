@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { notifications, type NotificationRow } from '../../db/schema/index.js';
+import type { InboxOwner } from './notifications.types.js';
 
 /**
  * Inbox data access for the API — reads and read-marks on `notifications`. Kept apart from the
@@ -10,12 +11,6 @@ import { notifications, type NotificationRow } from '../../db/schema/index.js';
  * org, so the org filter is redundant today, but it keeps the tenant boundary explicit in the
  * SQL rather than resting on that invariant.
  */
-
-/** The caller's inbox: one membership in one org. */
-export interface InboxOwner {
-  membershipId: string;
-  orgId: string;
-}
 
 const ownedBy = (owner: InboxOwner) =>
   and(

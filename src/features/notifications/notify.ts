@@ -2,11 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { sendMessage } from '../../shared/sqs.js';
-import {
-  EVENT_ENVELOPE_VERSION,
-  notificationEventSchema,
-  type NotifyInput,
-} from './events/index.js';
+import { notificationEventSchema } from './events/index.js';
+import { EVENT_ENVELOPE_VERSION } from './notifications.constants.js';
+import type { NotifyInput } from './notifications.types.js';
 
 /**
  * notify — how a feature announces that something happened. It stamps the event with an id and

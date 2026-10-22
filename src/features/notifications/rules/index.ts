@@ -1,6 +1,5 @@
-import type { EventOf, NotificationEventType } from '../events/index.js';
+import type { EventOf, NotificationEventType, Rule } from '../notifications.types.js';
 import { poPiRules } from './po-pi.rules.js';
-import type { Rule } from './types.js';
 
 /**
  * Every event type's rule, one spread per domain. Typed as a total map over the catalogue, so an
@@ -10,10 +9,3 @@ import type { Rule } from './types.js';
 export const rules: { [T in NotificationEventType]: Rule<EventOf<T>> } = {
   ...poPiRules,
 };
-
-export type {
-  NotificationTarget,
-  RecipientSpec,
-  RenderedNotification,
-  Rule,
-} from './types.js';

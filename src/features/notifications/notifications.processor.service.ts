@@ -1,15 +1,15 @@
 import { z } from '../../shared/zod.js';
-import type { PermissionsRepository } from '../permissions/permissions.repository.js';
 import type {
+  EmailJob,
   EventOf,
   NotificationEvent,
   NotificationEventType,
-} from './events/index.js';
-import type {
-  NotificationsRepository,
+  ProcessorDeps,
   RecipientContact,
-} from './notifications.repository.js';
-import { rules, type RecipientSpec, type Rule } from './rules/index.js';
+  RecipientSpec,
+  Rule,
+} from './notifications.types.js';
+import { rules } from './rules/index.js';
 
 /**
  * The notification processor's core — what the processor Lambda runs for each event. Pure
@@ -30,15 +30,6 @@ export const emailJobSchema = z.object({
   html: z.string(),
   text: z.string(),
 });
-export type EmailJob = z.infer<typeof emailJobSchema>;
-
-export interface ProcessorDeps {
-  repo: Pick<
-    NotificationsRepository,
-    'saveForEvent' | 'listQueuedDeliveries' | 'findMembershipContacts'
-  >;
-  permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;
-}
 
 // Indexing the registry with a union key yields a union of rules, which TypeScript can't call
 // with the matching event. The registry's type already pairs each type with its rule.

@@ -1,9 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
-import type { InboxOwner } from './notifications.inbox.repository.js';
 import { createInboxRepository } from './notifications.inbox.repository.js';
-import type { InboxListQuery, MarkReadInput } from './notifications.inbox.schema.js';
 import { createInboxService } from './notifications.inbox.service.js';
+import type { InboxListQuery, InboxOwner, MarkReadInput } from './notifications.types.js';
 
 /** Composition root: the inbox service over the request-scoped DB. */
 const service = (req: Request) =>

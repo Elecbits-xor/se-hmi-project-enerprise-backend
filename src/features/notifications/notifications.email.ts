@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js';
 import { escapeHtml } from '../../shared/email.js';
+import type { EmailContent } from './notifications.types.js';
 
 /**
  * The one layout every notification email uses. Pure — no I/O — so a rule only decides what an
@@ -8,13 +9,6 @@ import { escapeHtml } from '../../shared/email.js';
  * Like the RFQ mails, a notification email links only to the app's front door, never to anything
  * that grants access, so a forwarded copy is harmless.
  */
-
-/** An email's content without its recipient — one per event, sent to each recipient. */
-export interface EmailContent {
-  subject: string;
-  html: string;
-  text: string;
-}
 
 export const emailLayout = (ctx: {
   subject: string;

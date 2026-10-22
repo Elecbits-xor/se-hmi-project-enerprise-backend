@@ -1,7 +1,6 @@
 import type { PoPiAgreement } from '../../po-pi/po-pi.schema.js';
 import type { PoPiService } from '../../po-pi/po-pi.service.js';
-import type { EventActor, PoPiEventPayload } from '../events/index.js';
-import type { EventMap } from '../withNotifications.js';
+import type { EventActor, EventMap, PoPiEventPayload } from '../notifications.types.js';
 
 /**
  * PO/PI events: which `PoPiService` transitions announce what. Wired by wrapping the service in

@@ -1,5 +1,10 @@
 import { logger } from '../../config/logger.js';
-import type { NotifyInput } from './events/index.js';
+import type {
+  AnyAsyncMethod,
+  AnyMapper,
+  EventMap,
+  NotifyInput,
+} from './notifications.types.js';
 import { notifier as defaultNotifier, type Notifier } from './notify.js';
 
 /**
@@ -19,21 +24,6 @@ import { notifier as defaultNotifier, type Notifier } from './notify.js';
  * internally does not emit. Code with no service method to hang an event on (workers, webhooks)
  * calls `notify()` directly.
  */
-
-/** Turns one method's (arguments, result) into its event(s); `null` when the call emits none. */
-type MethodEvents<F> = F extends (...args: infer A) => Promise<infer R>
-  ? (args: A, result: R) => NotifyInput | readonly NotifyInput[] | null
-  : never;
-
-/** Which of a service's methods emit, and what. Typed against the service, so renaming a method
- *  or changing what it returns fails to compile here. */
-export type EventMap<S> = { [K in keyof S]?: MethodEvents<S[K]> };
-
-type AnyAsyncMethod = (...args: unknown[]) => Promise<unknown>;
-type AnyMapper = (
-  args: unknown[],
-  result: unknown,
-) => NotifyInput | readonly NotifyInput[] | null;
 
 export const withNotifications = <S extends object>(
   service: S,
