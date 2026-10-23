@@ -411,6 +411,14 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       '`SHIPMENT_NOT_COVERED` carries `amountPaid`, `dispatchedValue`, `shortfall` and ' +
       '`nextInstallmentId`, so the screen can say what to pay next. Under `on_delivery` nothing ' +
       'gates dispatch at all.\n\n' +
+      '**Dispatch takes stocked parts off your shelf.** Each component line whose MPN matches one ' +
+      'of your inventory items leaves your stock in the same transaction, oldest expiry first and ' +
+      "never from an expired lot, using this project's own reservation before free stock (the " +
+      'reservation drops by what shipped and becomes `consumed` once used up). Stock reserved for ' +
+      'another project is never taken: not enough is `SHIPMENT_STOCK_SHORT`, with `mpn`, ' +
+      '`available` and `shipping` in `details`, and the dispatch does not happen. Lines you do not ' +
+      'stock (boards, assemblies, parts you never listed) move no stock. A `return` puts every ' +
+      'piece back in the bin and lot it left from.\n\n' +
       '**`return` and `cancel` release their quantity** back to `remainingQty`, so it can ship on ' +
       'another consignment. Neither touches the installment schedule — money and goods are ' +
       'separate schedules that meet only through value.\n\n' +
@@ -461,8 +469,9 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       ),
       404: errorResponse('Shipment not found on this order'),
       409: errorResponse(
-        'Not a legal transition from the current status, the order is on hold, or the ' +
-          'dispatched value is not covered by what has been paid',
+        'Not a legal transition from the current status, the order is on hold, the ' +
+          'dispatched value is not covered by what has been paid, or not enough stock to ship ' +
+          '(SHIPMENT_STOCK_SHORT)',
       ),
       default: errorResponse('Unexpected error'),
     },

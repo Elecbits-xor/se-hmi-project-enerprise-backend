@@ -10,8 +10,10 @@ import {
   materials,
   memberships,
   globalUoms,
+  lots,
   stockMovements,
   stockPositions,
+  stockReservations,
   users,
   type MaterialCategoryRow,
 } from '../../db/schema/index.js';
@@ -84,6 +86,8 @@ export type MaterialIdentityRow = Pick<
 
 export type InventoryItemSummaryRow = MaterialIdentityRow & {
   totalStock: number;
+  usableStock: number;
+  reservedStock: number;
   packagingCount: number;
   /** Bin codes that currently hold a quantity, comma-separated. Empty when nothing is on hand. */
   stockLocations: string;
@@ -488,6 +492,7 @@ export const createInventoryRepository = (db: DbClient) => ({
       inStock?: boolean;
       packagingId?: string;
       lowStock?: boolean;
+      reserved?: boolean;
       category?: string;
       sort: 'asc' | 'desc';
       limit: number;
@@ -512,6 +517,30 @@ export const createInventoryRepository = (db: DbClient) => ({
       from ${stockPositions}
       where ${stockPositions.materialId} = ${materials.id}
         and ${stockPositions.orgId} = ${materials.orgId}
+    ), 0)`;
+    /*
+     * USABLE: quality-cleared, in date, unblocked and our own — what could ship today, less what
+     * is already picked against a pile. The same test as the stock check's
+     * `sumShippableByMaterial`, so the list and the Stock check tab agree on a part.
+     */
+    const usableStock = sql<number>`coalesce((
+      select sum(${stockPositions.quantity} - ${stockPositions.reservedQuantity})::int
+      from ${stockPositions}
+      left join ${lots} on ${lots.id} = ${stockPositions.lotId}
+      where ${stockPositions.materialId} = ${materials.id}
+        and ${stockPositions.orgId} = ${materials.orgId}
+        and ${stockPositions.qualityState} = 'available'
+        and coalesce(${lots.status}::text, 'active') not in ('expired', 'blocked')
+        and (${lots.expiryDate} is null or ${lots.expiryDate} >= current_date)
+        and coalesce(${lots.kind}::text, 'purchase') <> 'free_issue'
+    ), 0)`;
+    // Held for projects by stock reservations, summed over the partial index on live rows.
+    const reservedStock = sql<number>`coalesce((
+      select sum(${stockReservations.quantity})::int
+      from ${stockReservations}
+      where ${stockReservations.materialId} = ${materials.id}
+        and ${stockReservations.orgId} = ${materials.orgId}
+        and ${stockReservations.status} = 'active'
     ), 0)`;
     const packagingCount = sql<number>`coalesce((
       select count(*)::int
@@ -591,6 +620,15 @@ export const createInventoryRepository = (db: DbClient) => ({
                 where ${materialPackagings.materialId} = ${materials.id}
                   and ${materialPackagings.moq} is not null) > ${totalStock}`
         : undefined,
+      // Parts some project holds stock of.
+      opts.reserved === true
+        ? sql`exists (
+            select 1 from ${stockReservations}
+            where ${stockReservations.materialId} = ${materials.id}
+              and ${stockReservations.orgId} = ${materials.orgId}
+              and ${stockReservations.status} = 'active'
+          )`
+        : undefined,
       opts.lowStock === false
         ? sql`coalesce((select min(${materialPackagings.moq})
                           from ${materialPackagings}
@@ -619,6 +657,8 @@ export const createInventoryRepository = (db: DbClient) => ({
           createdAt: materials.createdAt,
           updatedAt: materials.updatedAt,
           totalStock,
+          usableStock,
+          reservedStock,
           packagingCount,
           stockLocations,
         })

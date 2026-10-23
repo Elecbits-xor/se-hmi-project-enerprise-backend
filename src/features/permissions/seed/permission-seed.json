@@ -2001,6 +2001,14 @@
       "description": "Move received material from a receiving bin to storage."
     },
     {
+      "id": "perm_vendor_stock_reserve",
+      "key": "stock:reserve",
+      "resource": "stock",
+      "action": "reserve",
+      "portalType": "vendor",
+      "description": "Set aside a quantity of an item for a project, change it, or release it."
+    },
+    {
       "id": "perm_vendor_stock_adjust",
       "key": "stock:adjust",
       "resource": "stock",
@@ -5299,6 +5307,10 @@
       "permissionId": "perm_vendor_stock_putaway"
     },
     {
+      "groupId": "grp_vendor_stock",
+      "permissionId": "perm_vendor_stock_reserve"
+    },
+    {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_stock_putaway"
     },
@@ -6191,6 +6203,10 @@
     {
       "permissionId": "perm_vendor_storage_rule_update",
       "dependsOnPermissionId": "perm_vendor_storage_rule_view"
+    },
+    {
+      "permissionId": "perm_vendor_stock_reserve",
+      "dependsOnPermissionId": "perm_vendor_stock_view"
     }
   ]
 }

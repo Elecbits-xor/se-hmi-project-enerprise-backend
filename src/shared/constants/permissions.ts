@@ -300,6 +300,7 @@ export const PERMISSIONS = {
   STOCK: {
     ADJUST: 'stock:adjust',
     PUTAWAY: 'stock:putaway',
+    RESERVE: 'stock:reserve',
     VIEW: 'stock:view',
   },
   STORAGE_RULE: {

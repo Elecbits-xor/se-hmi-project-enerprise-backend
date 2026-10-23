@@ -289,13 +289,23 @@ export const createInventoryService = (deps: {
     orgId: string,
     query: ListInventoryQuery,
   ): Promise<InventoryList> => {
-    const { search, inStock, packagingId, lowStock, category, sort, limit, offset } =
-      query;
+    const {
+      search,
+      inStock,
+      packagingId,
+      lowStock,
+      reserved,
+      category,
+      sort,
+      limit,
+      offset,
+    } = query;
     const { rows, total } = await repo.list(orgId, {
       search,
       inStock,
       packagingId,
       lowStock,
+      reserved,
       category,
       sort,
       limit,
