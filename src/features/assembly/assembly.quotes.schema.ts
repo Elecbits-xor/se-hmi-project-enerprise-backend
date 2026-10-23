@@ -1,5 +1,6 @@
 import { ASSEMBLY_QUOTE_SOURCES, CURRENCIES } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
+import { taxCodeField } from '../../shared/helpers/tax-code.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -59,7 +60,7 @@ const costLineInputSchema = z
      */
     marginBps: z.number().int().min(0).max(1_000_000).default(0),
     // SAC (services) or HSN (goods) for THIS sub-line — an assembly offer can mix both.
-    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    taxCode: taxCodeField.nullable().default(null),
     // A one-time cost (setup, a stencil) rather than a per-unit one. Informational: the server
     // still multiplies by quantity, so charging once means a quantity of 1.
     amortization: z.boolean().default(false),

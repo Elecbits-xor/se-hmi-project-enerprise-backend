@@ -1,5 +1,6 @@
 import { CURRENCIES, FAB_QUOTE_SOURCES } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
+import { taxCodeField } from '../../shared/helpers/tax-code.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -75,7 +76,7 @@ export const fabCostLineInputSchema = z
     /* Markup on the LANDED cost in bps (1500 = 15%), per line. Floor only: 100% markup is
      * ordinary, a negative markup is a discount this schema does not model. */
     marginBps: z.number().int().min(0).max(1_000_000).default(0),
-    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    taxCode: taxCodeField.nullable().default(null),
     amortization: z.boolean().default(false),
     description: z.string().trim().max(500).optional(),
   })
