@@ -98,13 +98,16 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
       description:
         'Each row carries `totalStock` — ON HAND, summed from the stock positions the ledger ' +
         'projects, so it includes quarantined, rejected and expired material and is not editable ' +
-        'anywhere. `packagingCount` is the number of orderable forms. `search` matches MPN, ' +
+        'anywhere. `usableQty` is what could ship (quality-cleared, in date, unblocked, not ' +
+        'free-issue), `reservedQty` what stock reservations hold for projects, and `freeQty` the ' +
+        'difference. `packagingCount` is the number of orderable forms. `search` matches MPN, ' +
         'internal part number, name or description; `inStock=true` narrows to parts with at ' +
         'least one position actually holding something; `packagingId` to parts offered in that ' +
         'form; `lowStock=true` to parts whose on-hand is below the smallest MOQ any of their ' +
         'forms declares — the reorder list (a form with no MOQ has no threshold, so it never ' +
         'counts as low); `category` to components of one material category, by code (other ' +
-        'item types have none, so they drop out). All filters combine.',
+        'item types have none, so they drop out); `reserved=true` to parts some project holds ' +
+        'stock of. All filters combine.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgParam,
@@ -113,6 +116,7 @@ export const registerInventoryDocs = (registry: OpenAPIRegistry): void => {
           inStock: z.enum(['true', 'false']).optional(),
           packagingId: z.string().uuid().optional(),
           lowStock: z.enum(['true', 'false']).optional(),
+          reserved: z.enum(['true', 'false']).optional(),
           category: z.string().optional(),
           sort: z.enum(['asc', 'desc']).optional(),
           limit: z.number().int().optional(),

@@ -420,6 +420,8 @@ export const listInventoryQuerySchema = z.object({
   inStock: booleanFlag,
   packagingId: z.string().uuid().optional(),
   lowStock: booleanFlag,
+  // Parts some project has stock reserved of.
+  reserved: booleanFlag,
   // Components of one category. Other item types store none, so filtering drops them.
   category: materialCategoryCodeSchema.optional(),
   sort: z.enum(['asc', 'desc']).default('desc'),
@@ -555,6 +557,12 @@ export const inventoryItemSummarySchema = z
   .object({
     ...inventoryItemBase,
     totalStock: z.number().int(),
+    /** Quality-cleared, in date, unblocked and our own: what could ship. */
+    usableQty: z.number().int(),
+    /** Held for projects by stock reservations. */
+    reservedQty: z.number().int(),
+    /** usable − reserved, never below zero: what a new job could still take. */
+    freeQty: z.number().int(),
     packagingCount: z.number().int(),
     /** Bin codes holding a quantity of this part, joined for the list. Empty when none. */
     stockLocations: z.string(),

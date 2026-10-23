@@ -1,0 +1,1 @@
+ALTER TYPE "public"."stock_source_kind" ADD VALUE 'shipment';

@@ -1,0 +1,1 @@
+ALTER TABLE "stock_reservations" ALTER COLUMN "hold_until" SET DATA TYPE timestamp with time zone;

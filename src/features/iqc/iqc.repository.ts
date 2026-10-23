@@ -70,6 +70,15 @@ import type {
   MaterialKind,
 } from './iqc.types.js';
 
+/*
+ * What a task shows as its part: the line's MPN, or for a board — which has none — its name.
+ *
+ * Only a pcb falls back. A component's identity IS its MPN: borrowing its description would put
+ * free text where a part number is searched and matched, so an unknown component reads as blank.
+ */
+const LINE_PART = sql<string | null>`CASE WHEN ${inwardLines.materialKind} = 'pcb'
+  THEN coalesce(${inwardLines.mpn}, ${inwardLines.description}) ELSE ${inwardLines.mpn} END`;
+
 /**
  * Resolve the inventory item an arriving package is, creating it if this org has never held it.
  *
@@ -1229,7 +1238,7 @@ export const createIqcRepository = (db: DbClient) => {
           receivedQty: grnLines.receivedQty,
           acceptedQty: grnLines.acceptedQty,
           rejectedQty: grnLines.rejectedQty,
-          mpn: sql<string>`coalesce(${inwardLines.mpn}, '')`,
+          mpn: sql<string>`coalesce(${LINE_PART}, '')`,
           manufacturer: inwardLines.manufacturer,
           materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
           cpn: inwardLines.cpn,
@@ -1480,14 +1489,14 @@ export const createIqcRepository = (db: DbClient) => {
         conditions.push(eq(grnLines.grnId, opts.grnId));
       }
       if (opts.mpn) {
-        conditions.push(ilike(inwardLines.mpn, `%${opts.mpn}%`));
+        conditions.push(ilike(LINE_PART, `%${opts.mpn}%`));
       }
       if (opts.search) {
         const searchPattern = `%${opts.search}%`;
         conditions.push(
           or(
             ilike(iqcTasks.taskNumber, searchPattern),
-            ilike(inwardLines.mpn, searchPattern),
+            ilike(LINE_PART, searchPattern),
             ilike(grnLines.lotNumber, searchPattern),
             ilike(grns.grnNumber, searchPattern),
           )!,
@@ -1554,7 +1563,7 @@ export const createIqcRepository = (db: DbClient) => {
             receivedQty: grnLines.receivedQty,
             acceptedQty: grnLines.acceptedQty,
             rejectedQty: grnLines.rejectedQty,
-            mpn: sql<string>`coalesce(${inwardLines.mpn}, '')`,
+            mpn: sql<string>`coalesce(${LINE_PART}, '')`,
             manufacturer: inwardLines.manufacturer,
             materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
             vendorName: inwards.vendorName,
@@ -1759,7 +1768,7 @@ export const createIqcRepository = (db: DbClient) => {
           receivedQty: grnLines.receivedQty,
           acceptedQty: grnLines.acceptedQty,
           rejectedQty: grnLines.rejectedQty,
-          mpn: inwardLines.mpn,
+          mpn: LINE_PART,
           materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
           inwardLineId: inwardLines.id,
         })

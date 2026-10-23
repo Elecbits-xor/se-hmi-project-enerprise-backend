@@ -169,6 +169,7 @@ export const createDispatchReceipt = async (
   ]);
 
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
+    const materialKind = materialKindFor(line.serviceType);
     const shippedMpn = shippedMpnOf(line);
     const match = shippedMpn ? catalogue.get(shippedMpn) : undefined;
     return {
@@ -177,12 +178,16 @@ export const createDispatchReceipt = async (
       orderId: input.orderId,
       orderItemId: line.orderItemId,
       componentId: match?.id ?? null,
-      // Falls back to the ordered line's name when the vendor shipped no MPN — a board or a built
-      // product never has one, and a vendor may leave it blank. IQC posts accepted stock to
-      // inventory BY MPN and skips a line without one, so an empty MPN here is a delivery that
-      // passes inspection and never reaches stock. The catalogue match above still uses only a
-      // real shipped MPN, so a name can never be mistaken for a catalogue part.
-      mpn: shippedMpn ?? line.name,
+      /*
+       * A BOARD HAS NO MPN. A pcb line carries none — its identity is the description below, and
+       * the arrival files it in inventory by that name — so a board name copied in here only made
+       * the line contradict the pcb rule and refuse every later edit.
+       *
+       * Anything else falls back to the ordered line's name when the vendor shipped no MPN: a
+       * built product never has one, and a vendor may leave it blank. The catalogue match above
+       * still uses only a real shipped MPN, so a name can never be mistaken for a catalogue part.
+       */
+      mpn: materialKind === 'pcb' ? null : (shippedMpn ?? line.name),
       manufacturer: line.manufacturer,
       // The identity a PCB or a built product arrives under, and the fallback for anything with
       // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
@@ -215,7 +220,7 @@ export const createDispatchReceipt = async (
        * and only improves where the value comes from.
        */
       msl: quotedMsl.get(line.orderItemId) ?? match?.msl ?? null,
-      materialKind: materialKindFor(line.serviceType),
+      materialKind,
       unit: RECEIVING_UNIT,
       expectedQty: line.quantity,
     };

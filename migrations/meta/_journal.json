@@ -1268,6 +1268,27 @@
       "when": 1792562644314,
       "tag": "0176_add-po-pi-generated-document-refs",
       "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1792666735395,
+      "tag": "0180_add-stock-reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1792671454832,
+      "tag": "0181_make-reservation-hold-until-a-timestamp",
+      "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1792735891475,
+      "tag": "0182_add-shipment-stock-source",
+      "breakpoints": true
     }
   ]
 }
