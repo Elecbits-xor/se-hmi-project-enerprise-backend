@@ -1289,6 +1289,13 @@
       "when": 1792735891475,
       "tag": "0182_add-shipment-stock-source",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1792740528286,
+      "tag": "0183_add-shipment-supplier-part-number",
+      "breakpoints": true
     }
   ]
 }
