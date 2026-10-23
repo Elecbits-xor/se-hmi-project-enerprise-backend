@@ -27,6 +27,7 @@ import {
   // INVOICE_TYPES, // PHASE 2
   LINE_TYPES,
   MATERIAL_KINDS,
+  NOTIFICATION_TYPES,
   NUMBER_SEQUENCE_KINDS,
   ORG_CODE_SEQUENCE_KINDS,
   OFFER_FLAGS,
@@ -370,3 +371,6 @@ export const emailDeliveryStatus = pgEnum(
   'email_delivery_status',
   EMAIL_DELIVERY_STATUSES,
 );
+// A notification's display tone (success / warning / info). Closed: the client maps each value
+// to an icon and colour, so an unknown one would render as nothing.
+export const notificationType = pgEnum('notification_type', NOTIFICATION_TYPES);

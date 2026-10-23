@@ -48,6 +48,8 @@ const piLabel = (p: PoPiEventPayload) => p.piNumber ?? 'PI';
 export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
   'po.issued': {
     sendEmail: true,
+    notificationType: 'info',
+    hasHyperlink: true,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.RESPOND),
     render: ({ payload: p }) => ({
       title: `New purchase order ${poLabel(p)} from ${p.customerOrg.name}`,
@@ -63,6 +65,8 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
 
   'po.accepted': {
     sendEmail: true,
+    notificationType: 'success',
+    hasHyperlink: true,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} accepted purchase order ${poLabel(p)}`,
@@ -81,6 +85,8 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
 
   'po.rejected': {
     sendEmail: true,
+    notificationType: 'warning',
+    hasHyperlink: true,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} rejected purchase order ${poLabel(p)}`,
@@ -99,6 +105,8 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
 
   'pi.issued': {
     sendEmail: true,
+    notificationType: 'info',
+    hasHyperlink: true,
     recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PI.RESPOND),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} issued proforma invoice ${piLabel(p)}`,
@@ -117,6 +125,8 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
 
   'pi.accepted': {
     sendEmail: true,
+    notificationType: 'success',
+    hasHyperlink: true,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} accepted proforma invoice ${piLabel(p)}`,
@@ -135,6 +145,8 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
 
   'pi.rejected': {
     sendEmail: true,
+    notificationType: 'warning',
+    hasHyperlink: true,
     recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} rejected proforma invoice ${piLabel(p)}`,

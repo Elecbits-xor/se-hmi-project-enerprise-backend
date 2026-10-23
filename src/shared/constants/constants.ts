@@ -2235,3 +2235,8 @@ export const ORG_TERMS_CONTENT_MAX_LENGTH = 20_000;
 // reached the inbox — delivery/bounce would need SES events, which we don't consume yet.
 export const EMAIL_DELIVERY_STATUSES = ['queued', 'sent', 'failed'] as const;
 export type EmailDeliveryStatus = (typeof EMAIL_DELIVERY_STATUSES)[number];
+
+// How a notification should look in the inbox — the client picks the icon and colour from it.
+// Set per event type by its rule; `info` when the rule says nothing.
+export const NOTIFICATION_TYPES = ['success', 'warning', 'info'] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

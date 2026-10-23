@@ -93,14 +93,18 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 Code that has no service method to hang an event on (webhooks, crons) calls `notifier.notify()` directly.
 
 ## 4. PO/PI events (v1)
-| Event | Emitted by | Notifies | Email |
-|---|---|---|---|
-| `po.issued` | `issuePo` | vendor org, holders of `po:respond` + owner | yes |
-| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner | yes |
-| `pi.issued` | `issuePi` | customer org, holders of `pi:respond` + owner | yes |
-| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner | yes |
+| Event | Emitted by | Notifies | Email | `notificationType` | `hasHyperlink` |
+|---|---|---|---|---|---|
+| `po.issued` | `issuePo` | vendor org, holders of `po:respond` + owner | yes | `info` | true |
+| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner | yes | `success` / `warning` | true |
+| `pi.issued` | `issuePi` | customer org, holders of `pi:respond` + owner | yes | `info` | true |
+| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner | yes | `success` / `warning` | true |
 
 **Email is opt-in per event type.** A rule sends email only when it sets `sendEmail: true`; omitted or `false` means in-app only. In that case no `email_deliveries` rows and no email job are created, and the email Lambda never runs. Changing it needs only a processor redeploy.
+
+**Display fields, also set per rule:**
+- **`notificationType`** (`success` / `warning` / `info`; omitted means `info`): the inbox picks the icon and colour from it.
+- **`hasHyperlink`** (omitted means `false`): the client renders `target` as a link only when it's `true` (see 4a).
 
 The actor is never notified. The org names and numbers in the payload are frozen at the moment of the action.
 
@@ -126,7 +130,7 @@ The backend never stores a URL. Each notification carries a **`target`** with en
 **Adding a new `kind`:** the rule's `render()` sets the target, then add one row here and one case in the frontend resolver.
 
 ## 5. Data
-- **`notifications`:** one row per recipient membership per event. Holds the frozen `title`/`body`, a semantic `target` pointer and `read_at`. Unique on `(event_id, membership_id)`.
+- **`notifications`:** one row per recipient membership per event. Holds the frozen `title`/`body`, a semantic `target` pointer, `notification_type` (enum `success | warning | info`, default `info`), `has_hyperlink` (default false) and `read_at`. The last two came in migration `0174`. Unique on `(event_id, membership_id)`.
 - **`email_deliveries`:** one row per (event, recipient). It holds:
   - `status`: `queued`, then `sent` or `failed`;
   - `attempts`, `ses_message_id`, `error`;

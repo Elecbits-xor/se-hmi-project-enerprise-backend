@@ -9,6 +9,8 @@ export const toNotificationItem = (row: NotificationRow): NotificationItem => ({
   body: row.body,
   // jsonb comes back untyped; the processor only ever writes a NotificationTarget here.
   target: row.target as NotificationItem['target'],
+  notificationType: row.notificationType,
+  hasHyperlink: row.hasHyperlink,
   read: row.readAt !== null,
   readAt: row.readAt?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),

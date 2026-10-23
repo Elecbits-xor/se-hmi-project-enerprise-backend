@@ -1,4 +1,8 @@
-import type { PortalType, ProjectType } from '../../shared/constants/constants.js';
+import type {
+  NotificationType,
+  PortalType,
+  ProjectType,
+} from '../../shared/constants/constants.js';
 import type { PermissionKey } from '../../shared/constants/permissions.js';
 import type { EmailMessage } from '../../shared/email.js';
 import type { z } from '../../shared/zod.js';
@@ -120,6 +124,10 @@ export interface Rule<E> {
   /** Whether this event type also emails its recipients. Opt-in: omitted or false means in-app
    *  only — no delivery rows, no email job, so the email Lambda is never triggered. */
   sendEmail?: boolean;
+  /** How the notification looks in the inbox. Omitted = `info`. */
+  notificationType?: NotificationType;
+  /** Whether the client should render `target` as a link. Opt-in: omitted or false = plain text. */
+  hasHyperlink?: boolean;
   recipients: (event: E) => RecipientSpec[];
   render: (event: E) => RenderedNotification;
 }

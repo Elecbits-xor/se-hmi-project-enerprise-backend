@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -8,7 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { emailDeliveryStatus, portalType } from './enums.js';
+import { emailDeliveryStatus, notificationType, portalType } from './enums.js';
 import { memberships, organizations } from './identity.js';
 
 /**
@@ -50,6 +51,11 @@ export const notifications = pgTable(
     title: text('title').notNull(),
     body: text('body').notNull(),
     target: jsonb('target').notNull(),
+    // Display tone, from the event's rule; the client picks icon and colour from it.
+    notificationType: notificationType('notification_type').notNull().default('info'),
+    // Whether the client should render `target` as a link. From the rule, not inferred from
+    // `target`, so an event can point at something without it being navigable yet.
+    hasHyperlink: boolean('has_hyperlink').notNull().default(false),
     // NULL = unread. Per row rather than a read cursor: notifications are read individually and
     // out of order, which a "read up to X" cursor can't express.
     readAt: timestamp('read_at', { withTimezone: true }),

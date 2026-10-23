@@ -91,6 +91,8 @@ export const processEvent = async (
       title: content.title,
       body: content.body,
       target,
+      notificationType: rule.notificationType ?? 'info',
+      hasHyperlink: rule.hasHyperlink === true,
     })),
     deliveries: email
       ? recipients.map((r) => ({

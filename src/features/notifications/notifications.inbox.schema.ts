@@ -1,4 +1,4 @@
-import { PROJECT_TYPES } from '../../shared/constants/constants.js';
+import { NOTIFICATION_TYPES, PROJECT_TYPES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -51,6 +51,10 @@ export const notificationItemSchema = z
       // notifications written before it was recorded; the client then falls back to a list.
       projectType: z.enum(PROJECT_TYPES).optional(),
     }),
+    // Display tone — the client picks icon and colour from it.
+    notificationType: z.enum(NOTIFICATION_TYPES),
+    // Render `target` as a link only when true; otherwise show the notification as plain text.
+    hasHyperlink: z.boolean(),
     read: z.boolean(),
     readAt: z.string().datetime().nullable(),
     createdAt: z.string().datetime(),
