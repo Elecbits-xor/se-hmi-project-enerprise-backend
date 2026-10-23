@@ -7,6 +7,7 @@ import { validateQuery } from '../../middleware/validateQuery.js';
 import { documentsController } from './documents.controller.js';
 import {
   createDocumentSharesSchema,
+  getDocumentQuerySchema,
   listDocumentsQuerySchema,
 } from './documents.schema.js';
 
@@ -43,6 +44,7 @@ vendorDocumentsRoutes.get(
 vendorDocumentsRoutes.get(
   '/:id',
   checkPermission(PERMISSIONS.DOCUMENT.VIEW),
+  validateQuery(getDocumentQuerySchema),
   documentsController.getDocument,
 );
 // The bytes behind the same read, for renderers that cannot use a presigned link (no CORS on

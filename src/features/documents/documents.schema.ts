@@ -57,6 +57,18 @@ export const listDocumentsQuerySchema = z.object({
 export type ListDocumentsQuery = z.infer<typeof listDocumentsQuerySchema>;
 
 /**
+ * Query for one document's download link. `disposition=attachment` signs the link so the browser
+ * SAVES the file under its original name; without it the link serves the object as stored, which
+ * for a PDF or an image is inline — what the in-app viewers (iframe, img) need, and a page change
+ * for a download button.
+ */
+export const getDocumentQuerySchema = z.object({
+  disposition: z.enum(['attachment']).optional(),
+});
+
+export type GetDocumentQuery = z.infer<typeof getDocumentQuerySchema>;
+
+/**
  * Who this org has put the file in front of, as a row-sized preview: the most recently
  * granted audience orgs, capped, plus `total` so a client can render "+4 more" without
  * having to wonder whether the list was cut short. One org appears once however many
