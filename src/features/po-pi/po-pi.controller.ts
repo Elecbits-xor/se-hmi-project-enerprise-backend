@@ -4,6 +4,8 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.production.repository.js';
 import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
+import { poPiEvents } from '../notifications/emitters/po-pi.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createOrgTermsRepository } from '../org-terms/index.js';
 import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
@@ -28,24 +30,29 @@ import { createPoPiService } from './po-pi.service.js';
 const service = (req: Request) => {
   const repo = createPoPiRepository(req.db);
   const acceptedOffer = buildAcceptedQuoteResolvers(req.db);
-  return createPoPiService({
-    repo,
-    projects: createProjectsRepository(req.db),
-    acceptedOffer,
-    billing: createBillingRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    orgTerms: createOrgTermsRepository(req.db),
-    boxbuildPhases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
-    // Shares the repo and the resolver registry with the service above, so the PDF is rendered
-    // from exactly what the detail endpoint would return — not a second read that could differ.
-    documents: createPoPiDocumentService({
+  return withNotifications(
+    createPoPiService({
       repo,
-      documents: createDocumentsRepository(req.db),
-      documentKinds: createDocumentKindRepository(req.db),
+      projects: createProjectsRepository(req.db),
       acceptedOffer,
-      log: req.log,
+      billing: createBillingRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      orgTerms: createOrgTermsRepository(req.db),
+      boxbuildPhases: createBoxBuildPhaseReader(
+        createBoxBuildProductionRepository(req.db),
+      ),
+      // Shares the repo and the resolver registry with the service above, so the PDF is rendered
+      // from exactly what the detail endpoint would return — not a second read that could differ.
+      documents: createPoPiDocumentService({
+        repo,
+        documents: createDocumentsRepository(req.db),
+        documentKinds: createDocumentKindRepository(req.db),
+        acceptedOffer,
+        log: req.log,
+      }),
     }),
-  });
+    poPiEvents,
+  );
 };
 
 /** The `:kind` path param — `po` or `pi` — validated. */

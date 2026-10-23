@@ -1,0 +1,12 @@
+import { z } from '../../../shared/zod.js';
+import { poPiEvents } from './po-pi.events.js';
+
+/**
+ * The notification event catalogue — every event a feature may announce, as one Zod discriminated
+ * union on `type`. It is the contract between the API (which publishes) and the notification
+ * processor (which consumes), so a payload change fails to compile on both sides.
+ *
+ * Each domain keeps its events in its own `<domain>.events.ts`; adding a domain is one spread
+ * here. `type` is free text in the DB, so a new event needs no migration.
+ */
+export const notificationEventSchema = z.discriminatedUnion('type', [...poPiEvents]);
