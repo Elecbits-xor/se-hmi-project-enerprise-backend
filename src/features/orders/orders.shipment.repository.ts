@@ -20,6 +20,7 @@ import { createNumberingRepository } from '../payments/payment.numbering.reposit
 // file owns the shipment and order tables and does the reading, that one owns the receipt tables
 // and does the writing, and both land in the transaction opened here.
 import { createDispatchReceipt } from '../inward/inward.dispatch.js';
+import { issueStockForShipment, returnStockForShipment } from '../stock/index.js';
 import { LIVE_ALLOCATION_FILTER } from './orders.repository.js';
 import {
   CLOCK_GRACE_MS,
@@ -750,11 +751,28 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             dateCode: shipmentItems.dateCode,
             name: orderItems.name,
             serviceType: orderItems.serviceType,
+            // What the line was bought as, for matching it to the vendor's own stock.
+            metadata: orderItems.metadata,
           })
           .from(shipmentItems)
           .innerJoin(orderItems, eq(orderItems.id, shipmentItems.orderItemId))
           .where(eq(shipmentItems.shipmentId, input.shipmentId))
           .orderBy(asc(shipmentItems.createdAt), asc(shipmentItems.id));
+
+        /*
+         * The vendor's shelf empties as the goods leave: the stocked parts in this consignment
+         * come out of inventory, and the project's reservation is used first. In this same
+         * transaction, and BEFORE the receipt, because it can refuse: a consignment the vendor
+         * does not have the stock for is not dispatched at all (SHIPMENT_STOCK_SHORT).
+         */
+        await issueStockForShipment(tx, {
+          vendorOrgId: shipment.sellerOrgId,
+          projectId: shipment.projectId,
+          shipmentId: input.shipmentId,
+          shipmentNumber: shipment.shipmentNumber,
+          membershipId: input.membershipId,
+          lines: dispatched,
+        });
 
         await createDispatchReceipt(tx, {
           orgId: shipment.orgId,
@@ -773,6 +791,16 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
           expectedCartonCount: cartonCountOf(shipment.packages),
           lines: dispatched,
+        });
+      }
+
+      // A consignment that comes back puts every piece back where its dispatch took it from.
+      if (input.action === 'return') {
+        await returnStockForShipment(tx, {
+          vendorOrgId: shipment.sellerOrgId,
+          shipmentId: input.shipmentId,
+          shipmentNumber: shipment.shipmentNumber,
+          membershipId: input.membershipId,
         });
       }
 

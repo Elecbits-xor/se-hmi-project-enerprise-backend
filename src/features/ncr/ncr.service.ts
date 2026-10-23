@@ -217,6 +217,8 @@ export const createNcrService = ({
       mpn: task.mpn ?? null,
       vendorName: task.vendorName ?? null,
       iqcTaskId: task.id,
+      affectedQty: task.failedQty,
+      projectId: task.projectId,
       severity: input.severity ?? draft.severity,
       description: input.description?.trim() || draft.description,
       dueDate: input.dueDate ?? getDefaultDueDate(),
@@ -224,7 +226,9 @@ export const createNcrService = ({
       issuedByName: userName,
     });
 
-    return toNcrDto({ ...row, iqcTaskNumber: task.taskNumber });
+    // Read back so the response carries the project's name and kind, not just its id.
+    const created = await repo.findNcrById(orgId, row.id);
+    return toNcrDto(created!);
   };
 
   /** The one-click path from the IQC bench: same rules, no body, nothing to override. */
@@ -295,7 +299,7 @@ export const createNcrService = ({
     }
 
     const updated = await repo.updateNcr(orgId, id, patch);
-    return toNcrDto({ ...updated!, iqcTaskNumber: existing.iqcTaskNumber });
+    return toNcrDto({ ...existing, ...updated! });
   };
 
   const approveDisposition = async (
@@ -323,7 +327,7 @@ export const createNcrService = ({
       status: 'disposition_approved',
     });
 
-    return toNcrDto({ ...updated!, iqcTaskNumber: existing.iqcTaskNumber });
+    return toNcrDto({ ...existing, ...updated! });
   };
 
   const closeNcr = async (
@@ -636,8 +640,8 @@ export const createNcrService = ({
     });
 
     return toNcrDto({
+      ...existing,
       ...updated.closed!,
-      iqcTaskNumber: existing.iqcTaskNumber,
       materialOutcome: updated.outcome,
     });
   };

@@ -1,11 +1,16 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import {
+  actForCustomer,
+  checkPermission,
+  loadMembership,
+} from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { sourcingController } from './sourcing.controller.js';
 import {
   createProjectSchema,
+  setLineCategorySchema,
   setSelectionsSchema,
   updateProjectSchema,
 } from './sourcing.schema.js';
@@ -20,6 +25,7 @@ import {
  *   GET   /bom-files/:bomFileId/quotations poll a BOM file's quotations
  *   PATCH /lines/:lineId/selected-offer    manually select / clear a line's offer
  *   GET   /projects/:projectId/timeline    where the project stands, stage by stage
+ *   PUT   /lines/:lineId/category          file a line's part left under Other, for this project
  *
  * Protected: the caller must present a valid Cognito access token and be a member
  * of the org in the path. The chain runs authenticate -> loadMembership ->
@@ -32,6 +38,8 @@ sourcingRoutes.use(authenticate, loadMembership);
 
 sourcingRoutes.post(
   '/projects',
+  // The admin console creates the project for one of its customers.
+  actForCustomer,
   checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
   validateBody(createProjectSchema),
   sourcingController.createProject,
@@ -89,4 +97,15 @@ sourcingRoutes.patch(
   checkPermission(PERMISSIONS.SOURCING_QUOTE.ACCEPT),
   validateBody(setSelectionsSchema),
   sourcingController.setSelections,
+);
+
+// File a line's part the automatic categories left under Other. Guarded by the same CREATE
+// permission as reshaping a project, for the same reason: a new key would leave it unreachable
+// until every role was re-granted, and whoever may build a sourcing project may say what its parts
+// are.
+sourcingRoutes.put(
+  '/lines/:lineId/category',
+  checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
+  validateBody(setLineCategorySchema),
+  sourcingController.setLineCategory,
 );

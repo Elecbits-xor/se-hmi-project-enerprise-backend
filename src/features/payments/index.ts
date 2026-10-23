@@ -5,5 +5,6 @@
  * importing the payment core directly.
  */
 export { paymentRoutes } from './payment.routes.js';
+export { vendorPaymentRoutes } from './payment.vendor.routes.js';
 export { paymentWebhookRoutes } from './payment.webhook.routes.js';
 export { registerPaymentDocs } from './payment.docs.js';

@@ -1,6 +1,6 @@
 import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type { AssemblyProjectRow } from './assembly.repository.js';
-import type { AssemblyProject, LinkedFileIds } from './assembly.types.js';
+import type { AssemblyProject, LinkedFiles } from './assembly.types.js';
 
 /**
  * Row -> response DTO mappers for assembly projects. Pure functions, no I/O — the
@@ -15,8 +15,9 @@ import type { AssemblyProject, LinkedFileIds } from './assembly.types.js';
  */
 export const toAssemblyProject = (
   row: AssemblyProjectRow,
-  files: LinkedFileIds,
+  files: LinkedFiles,
   customer: ProjectCustomer,
+  acceptedSelectionId: string | null,
 ): AssemblyProject => ({
   id: row.id,
   customer,
@@ -24,9 +25,24 @@ export const toAssemblyProject = (
   description: row.description,
   buildType: row.buildType,
   assembledPcbDeliveryLeadTime: row.assembledPcbDeliveryLeadTime,
-  bomFileIds: files.bomFileIds,
-  gerberFileIds: files.gerberFileIds,
-  pnpFileIds: files.pnpFileIds,
+  /*
+   * Which forwarded quote the customer accepted, or null. On the PROJECT rather than only on the
+   * quotes list because it is read on every tab — the Send RFQ button closes on it — and paying
+   * for every vendor's full quote to learn one boolean is what this field replaces.
+   */
+  acceptedSelectionId,
+  /*
+   * Both shapes, from one read — the rule fab's DTO already states. The `*FileIds` arrays are
+   * what create takes and what older callers still read; the hydrated arrays are what a screen
+   * needs to LIST the files, name and size included, without a second trip to the document
+   * store. Derived from the same arrays, so the two cannot disagree.
+   */
+  bomFileIds: files.bomFiles.map((file) => file.id),
+  gerberFileIds: files.gerberFiles.map((file) => file.id),
+  pnpFileIds: files.pnpFiles.map((file) => file.id),
+  bomFiles: files.bomFiles,
+  gerberFiles: files.gerberFiles,
+  pnpFiles: files.pnpFiles,
   componentAndBomDetails:
     row.componentAndBomDetails as AssemblyProject['componentAndBomDetails'],
   assemblyConfiguration:

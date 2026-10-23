@@ -1,4 +1,5 @@
 import { and, asc, eq, lt, notInArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   orderInstallments,
@@ -37,6 +38,17 @@ export type CreateOrderInput = {
   series: string;
   installments: InstallmentDraft[];
   items: OrderItemDraft[];
+};
+
+// The order's two parties come from the same table, so each join needs its own name.
+const sellerOrg = alias(organizations, 'seller_org');
+const buyerOrg = alias(organizations, 'buyer_org');
+
+/** A live order with both its parties — the read the payment summaries are built from. */
+export type OrderWithParties = {
+  order: OrderRow;
+  vendorOrg: { id: string; name: string };
+  customerOrg: { id: string; name: string };
 };
 
 export const createOrderRepository = (db: DbClient) => ({
@@ -164,11 +176,12 @@ export const createOrderRepository = (db: DbClient) => ({
   listActiveByProject: async (
     orgId: string,
     projectId: string,
-  ): Promise<{ order: OrderRow; vendorOrg: { id: string; name: string } }[]> => {
+  ): Promise<OrderWithParties[]> => {
     const rows = await db.orm
-      .select({ order: orders, vendorName: organizations.name })
+      .select({ order: orders, vendorName: sellerOrg.name, customerName: buyerOrg.name })
       .from(orders)
-      .innerJoin(organizations, eq(organizations.id, orders.sellerOrgId))
+      .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
       .where(
         and(
           eq(orders.orgId, orgId),
@@ -180,6 +193,36 @@ export const createOrderRepository = (db: DbClient) => ({
     return rows.map((r) => ({
       order: r.order,
       vendorOrg: { id: r.order.sellerOrgId, name: r.vendorName },
+      customerOrg: { id: r.order.orgId, name: r.customerName },
+    }));
+  },
+
+  /**
+   * The same live orders, seen from the SELLER's side: the ones on this project where the caller
+   * is the vendor. Scoped by `seller_org_id` rather than `org_id` (the buyer), so a vendor on a
+   * component-sourcing project — one order per vendor — reads its own order and never another's.
+   */
+  listActiveByProjectForSeller: async (
+    sellerOrgId: string,
+    projectId: string,
+  ): Promise<OrderWithParties[]> => {
+    const rows = await db.orm
+      .select({ order: orders, vendorName: sellerOrg.name, customerName: buyerOrg.name })
+      .from(orders)
+      .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
+      .where(
+        and(
+          eq(orders.sellerOrgId, sellerOrgId),
+          eq(orders.projectId, projectId),
+          notInArray(orders.status, ['cancelled', 'expired']),
+        ),
+      )
+      .orderBy(asc(orders.createdAt));
+    return rows.map((r) => ({
+      order: r.order,
+      vendorOrg: { id: r.order.sellerOrgId, name: r.vendorName },
+      customerOrg: { id: r.order.orgId, name: r.customerName },
     }));
   },
 

@@ -13,13 +13,24 @@ import { ELECBITS_ORG_SLUG } from '../shared/constants/constants.js';
  * and the author of API-fetched fab quotes. This seed makes elecbits real AND loginnable:
  *
  *   1. a Cognito user (the elecbits admin) — created confirmed, no invite email;
- *   2. the `organizations` row (slug = 'elecbits');
+ *   2. the `organizations` row (slug = 'elecbits'), with `admin_portal_enabled` on — elecbits
+ *      only, since it is the org the platform is operated from;
  *   3. the `users` row linked to that Cognito `sub`;
- *   4. a VENDOR-face `memberships` row (role owner) — the human who operates elecbits;
- *   5. the `vendor_profiles` row, `vendor_verified = true` (KYC gate), owned by that membership.
+ *   4. BOTH owner `memberships` rows — customer and vendor — for the human who operates elecbits;
+ *   5. the `vendor_profiles` row, verified, owned by the VENDOR membership.
  *
- * Only the vendor face is seeded — elecbits' role is a vendor (default vendor + API-quote author).
- * Add a customer/platform face separately if elecbits also needs to buy or run god-mode.
+ * **Both faces, matching the other platform orgs.** This used to seed the vendor face alone, on
+ * the grounds that elecbits' role is to sell. But elecbits also buys — it forwards work to GHP and
+ * to the distributors, which is a customer-face action — and the console's consolidated screens
+ * read the customer tree. A vendor-only elecbits makes those resolve against a membership that
+ * does not exist, which reads as an empty list rather than as a missing face.
+ *
+ * **No `org_relationships` rows here, unlike `seed-dual-face-org.ts`.** That helper links its org
+ * to elecbits in both directions; for elecbits itself both links would be elecbits-to-elecbits,
+ * which the `org_relationships_no_self_link` check rejects outright
+ * (`customer_org_id <> vendor_org_id`). The application makes the same exception —
+ * `connectDefaultVendor` returns early when the customer org IS elecbits. Elecbits' own vendors
+ * arrive from the other side, as each dual-face org seeds its reverse link.
  *
  * Requires `ELECBITS_ADMIN_EMAIL` / `ELECBITS_ADMIN_PASSWORD` in the environment (the admin login),
  * plus the Cognito admin creds the app already uses. Idempotent: the Cognito user and every row
@@ -62,11 +73,23 @@ async function main(): Promise<void> {
 
     // 2. The org, keyed on its unique slug. DO UPDATE (not DO NOTHING) so RETURNING always yields
     //    the id whether the row is new or already present.
+    //
+    //    `admin_portal_enabled` is set here and ONLY here. The column is off by default and turned
+    //    on per org by the platform, because it opens one front door over both of an org's faces —
+    //    and elecbits is the org the platform operates from, the one that works both ends of every
+    //    project. It is asserted on re-run rather than left alone, like `vendor_verified` below:
+    //    for elecbits this is a platform invariant, not an operator preference. The other seeded
+    //    orgs (seed-dual-face-org.ts) deliberately keep the default — they hold both faces too, but
+    //    nobody runs the platform from them.
+    //
+    //    It grants no access by itself: the caller still needs both memberships, which step 4 is
+    //    what finally gives elecbits.
     const { id: orgId } = (
       await client.query<{ id: string }>(
-        `INSERT INTO organizations (name, slug)
-           VALUES ($1, $2)
-         ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, updated_at = now()
+        `INSERT INTO organizations (name, slug, admin_portal_enabled)
+           VALUES ($1, $2, true)
+         ON CONFLICT (slug) DO UPDATE
+           SET name = EXCLUDED.name, admin_portal_enabled = true, updated_at = now()
          RETURNING id`,
         [ELECBITS_NAME, ELECBITS_ORG_SLUG],
       )
@@ -84,34 +107,56 @@ async function main(): Promise<void> {
       )
     ).rows[0];
 
-    // 4. The VENDOR-face membership (owner). Unique on (user_id, org_id, portal_type).
-    const { id: membershipId } = (
-      await client.query<{ id: string }>(
-        `INSERT INTO memberships (user_id, org_id, portal_type, role)
-           VALUES ($1, $2, 'vendor', 'owner')
-         ON CONFLICT (user_id, org_id, portal_type) DO UPDATE SET role = 'owner', updated_at = now()
-         RETURNING id`,
-        [userId, orgId],
-      )
-    ).rows[0];
+    // 4. One owner membership per face. Unique on (user_id, org_id, portal_type), so the two
+    //    rows cannot collide and a re-run re-asserts the role on each.
+    const upsertOwnerMembership = async (
+      portalType: 'customer' | 'vendor',
+    ): Promise<string> =>
+      (
+        await client.query<{ id: string }>(
+          `INSERT INTO memberships (user_id, org_id, portal_type, role)
+             VALUES ($1, $2, $3, 'owner')
+           ON CONFLICT (user_id, org_id, portal_type) DO UPDATE SET role = 'owner', updated_at = now()
+           RETURNING id`,
+          [userId, orgId, portalType],
+        )
+      ).rows[0].id;
 
-    // 5. The vendor profile — verified, owned by the membership above. Unique on org_id.
+    const customerMembershipId = await upsertOwnerMembership('customer');
+    const vendorMembershipId = await upsertOwnerMembership('vendor');
+
+    // 5. The vendor profile — verified, owned by the VENDOR membership. Unique on org_id.
+    //
+    //    `verification_stage` is written alongside the boolean because the boolean is DERIVED from
+    //    it — true exactly when the stage is `verified` (see db/schema/vendor.ts). Setting only the
+    //    flag left elecbits at `not_submitted` while reading as verified, which is the one row in
+    //    the database that contradicted its own schema; every org from seed-dual-face-org.ts
+    //    already writes both.
     await client.query(
-      `INSERT INTO vendor_profiles (org_id, membership_id, vendor_verified, verified_at, verified_by_membership_id)
-         VALUES ($1, $2, true, now(), $2)
+      `INSERT INTO vendor_profiles
+           (org_id, membership_id, vendor_verified, verification_stage, verified_at, verified_by_membership_id)
+         VALUES ($1, $2, true, 'verified', now(), $2)
        ON CONFLICT (org_id) DO UPDATE
          SET membership_id = EXCLUDED.membership_id,
              vendor_verified = true,
+             verification_stage = 'verified',
              verified_at = now(),
              verified_by_membership_id = EXCLUDED.verified_by_membership_id,
              updated_at = now()`,
-      [orgId, membershipId],
+      [orgId, vendorMembershipId],
     );
 
     await client.query('COMMIT');
     logger.info(
-      { orgId, userId, membershipId, slug: ELECBITS_ORG_SLUG, email },
-      'Elecbits seeded (org + verified vendor face + admin login)',
+      {
+        orgId,
+        userId,
+        customerMembershipId,
+        vendorMembershipId,
+        slug: ELECBITS_ORG_SLUG,
+        email,
+      },
+      'Elecbits seeded (org + customer face + verified vendor face + admin login)',
     );
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

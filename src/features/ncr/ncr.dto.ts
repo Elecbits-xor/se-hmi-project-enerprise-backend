@@ -1,5 +1,8 @@
-import type { NcrRow } from '../../db/schema/ncr.js';
-import type { DispositionPostingRow, IqcTaskForNcr } from './ncr.repository.js';
+import type {
+  DispositionPostingRow,
+  IqcTaskForNcr,
+  NcrReadRow,
+} from './ncr.repository.js';
 import type {
   EligibleIqcTaskResponse,
   NcrMaterialOutcome,
@@ -52,11 +55,7 @@ export const toNcrMaterialOutcome = (
 };
 
 export const toNcrDto = (
-  row: NcrRow & {
-    iqcTaskNumber?: string | null;
-    vendorReturnNoteNumber?: string | null;
-    materialOutcome?: NcrMaterialOutcome | null;
-  },
+  row: NcrReadRow & { materialOutcome?: NcrMaterialOutcome | null },
 ): NcrResponse => ({
   id: row.id,
   orgId: row.orgId,
@@ -67,6 +66,16 @@ export const toNcrDto = (
   vendorName: row.vendorName ?? null,
   iqcTaskId: row.iqcTaskId ?? null,
   iqcTaskNumber: row.iqcTaskNumber ?? null,
+  affectedQty: row.affectedQty,
+  project:
+    row.projectId && row.projectType
+      ? {
+          id: row.projectId,
+          name: row.projectName,
+          type: row.projectType,
+          isOwn: row.projectOrgId === row.orgId,
+        }
+      : null,
   severity: row.severity as NcrResponse['severity'],
   description: row.description,
   dueDate: row.dueDate ? String(row.dueDate) : null,

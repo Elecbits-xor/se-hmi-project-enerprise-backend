@@ -67,6 +67,7 @@ export const toInwardLine = (row: InwardLineWithPart): InwardLine => ({
   materialCode: row.materialCode ?? null,
   materialKind: row.materialKind,
   materialType: materialTypeOf(row.materialKind, row.bomType),
+  category: row.category ?? null,
   unit: row.unit,
   expectedQty: row.expectedQty,
   receivedQty: row.receivedQty,

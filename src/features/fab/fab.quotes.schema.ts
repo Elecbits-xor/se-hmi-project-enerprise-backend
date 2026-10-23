@@ -1,5 +1,6 @@
 import { CURRENCIES, FAB_QUOTE_SOURCES } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
+import { taxCodeField } from '../../shared/helpers/tax-code.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -75,7 +76,7 @@ export const fabCostLineInputSchema = z
     /* Markup on the LANDED cost in bps (1500 = 15%), per line. Floor only: 100% markup is
      * ordinary, a negative markup is a discount this schema does not model. */
     marginBps: z.number().int().min(0).max(1_000_000).default(0),
-    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    taxCode: taxCodeField.nullable().default(null),
     amortization: z.boolean().default(false),
     description: z.string().trim().max(500).optional(),
   })
@@ -200,6 +201,10 @@ export const fabQuoteOfferWithMemberSchema = fabQuoteOfferSchema
     quotedByMembership: z
       .object({ id: z.string().uuid(), name: z.string().nullable() })
       .nullable(),
+    /* The supplier a MIRROR was copied from, resolved through `source_quote_offer_id`. Null on
+     * anything this org priced itself. It is the only way to name that supplier: `source`
+     * records how the price was obtained, so every offline one reads `offline_vendor`. */
+    sourcedFromOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   })
   .openapi('FabQuoteOfferWithMember');
 
@@ -212,6 +217,16 @@ export const fabQuoteListSchema = z
   .object({
     offers: z.array(fabQuoteOfferWithMemberSchema),
     forwardedOfferId: z.string().uuid().nullable(),
+    /*
+     * The CUSTOMER accepted the forwarded offer. The same field, and the same meaning, as
+     * component sourcing's vendor grid carries per line — it was missing on these two trees, so
+     * the screens inferred it from the RFQ recipient's status on another endpoint, which held
+     * only because an org forwards exactly one offer.
+     *
+     * Reversible: it goes back to false if the customer clears the acceptance or picks another
+     * vendor, so it is read live rather than stamped.
+     */
+    isAccepted: z.boolean(),
   })
   .openapi('FabQuoteList');
 

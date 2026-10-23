@@ -771,6 +771,12 @@ export const createFabQuoteService = (deps: {
    * List the vendor org's own offers on a project — every team member's quote plus the owner's,
    * scoped to the caller's org — with `forwardedOfferId` marking the one currently sent to the
    * client, so the owner can review and pick which to forward. 404 if the project doesn't exist.
+   *
+   * `isAccepted` says the CUSTOMER took that forward — the same field, and the same meaning, as
+   * component sourcing's vendor grid carries per line. It was missing on this tree, so the
+   * screens inferred it from the RFQ recipient's status on another endpoint, which held only
+   * because an org forwards exactly one offer. Costs one extra read, and only when something is
+   * actually forwarded.
    */
   const listOffersAsVendor = async (ctx: {
     vendorOrgId: string;
@@ -781,9 +787,11 @@ export const createFabQuoteService = (deps: {
       repo.listOffersByOrg(ctx.projectId, ctx.vendorOrgId),
       repo.findOrgSelectionByOrg(ctx.projectId, ctx.vendorOrgId),
     ]);
+    const forwardedOfferId = selection?.selectedOfferId ?? null;
     return {
       offers: offers.map(toFabQuoteOfferWithMember),
-      forwardedOfferId: selection?.selectedOfferId ?? null,
+      forwardedOfferId,
+      isAccepted: forwardedOfferId ? await repo.isOfferAccepted(forwardedOfferId) : false,
     };
   };
 

@@ -5,31 +5,43 @@ import {
 import { z } from '../../shared/zod.js';
 
 /**
- * Project demand: what the projects shared with a vendor NEED, held against what that vendor
- * HAS on its own shelf.
+ * Project demand: what a project NEEDS, held against what is on the shelf — a project shared with
+ * a vendor as an RFQ, against the vendor's own stock. Vendor-only: the customer creates the
+ * project, so it has nothing to check its own stock against.
  *
  * Deliberately not a component-sourcing feature. A project's requirement comes from whatever its
- * type specifies (a sourcing BOM today; an assembly BOM, a fab order's boards or a box build's
- * parts later), and the material it asks for can be a component, a board or an enclosure. Each
+ * type specifies, and the material it asks for can be a component, a board or an enclosure. Each
  * type contributes requirement LINES through its own source (see the repository); everything
- * after that point — matching, stock, shortage — is type-blind.
+ * after that point — matching, stock, shortage — is type-blind, and so is the reader.
  *
  * Read-only and advisory: it tells a supplier where they stand before they price. Nothing is
  * reserved or allocated by reading it.
  */
 
 /**
- * The project types that have a requirement source today, each read its own way:
+ * The project types that have a requirement source, each read its own way:
  *
  *   component_sourcing  the BOM's table rows (`bom_line_items`)
  *   pcb_assembly        the latest uploaded BOM file's parsed rows (`bom_files`)
+ *   boxbuild            the BOM files attached to its Component Sourcing stage, parsed on read
  *
- * A type not listed appears nowhere here: box build's BOMs are unparsed attachments and a fab
- * order is a custom board with no part number, so neither has lines to read yet. Adding one is
- * a repository read, a line mapper, and an entry here.
+ * A type not listed appears nowhere here. PCB fabrication is left out on purpose: a fab order
+ * is a custom board made to order, not something held on a shelf. Adding a type is a repository
+ * read, a line mapper, and an entry here.
  */
-export const PROJECT_DEMAND_TYPES = ['component_sourcing', 'pcb_assembly'] as const;
+export const PROJECT_DEMAND_TYPES = [
+  'component_sourcing',
+  'pcb_assembly',
+  'boxbuild',
+] as const;
 export type ProjectDemandType = (typeof PROJECT_DEMAND_TYPES)[number];
+
+/**
+ * How a line found its item: the same catalog component, or the same MPN ignoring case and
+ * spacing.
+ */
+export const DEMAND_MATCHED_BY = ['catalog', 'mpn'] as const;
+export type DemandMatchedBy = (typeof DEMAND_MATCHED_BY)[number];
 
 /**
  * Where a line stands, from best to worst. Decided from USABLE stock only:
@@ -54,21 +66,21 @@ const matchedMaterialSchema = z
     id: z.string().uuid(),
     materialCode: z.string(),
     name: z.string(),
-    /** How it matched: the same catalog component, or the same MPN ignoring case and spacing. */
-    matchedBy: z.enum(['catalog', 'mpn']),
+    matchedBy: z.enum(DEMAND_MATCHED_BY),
   })
   .nullable();
 
 export const demandLineSchema = z
   .object({
     /**
-     * Stable within a read, not a row id you can act on: a sourcing line's own uuid, or for an
-     * assembly (whose BOM is a parsed file, not rows) the file id and the row's index in it.
+     * Stable within a read, not a row id you can act on: a sourcing line's own uuid; for an
+     * assembly or box build (whose BOM is a file, not rows) the file id and the row's index in it.
      */
     lineId: z.string(),
     position: z.number().int(),
     /** What KIND of material the line asks for. Matching never crosses kinds. */
     materialKind: z.enum(MATERIAL_ITEM_TYPES),
+    /** The part number as the specification gives it. */
     mpn: z.string(),
     manufacturer: z.string().nullable(),
     description: z.string().nullable(),
@@ -77,9 +89,13 @@ export const demandLineSchema = z
     quantityPerBoard: z.number().int(),
     /** What the project needs in total: per board × the project's build quantity. */
     requiredQty: z.number().int(),
-    /** The vendor's item this line matched, or null when nothing in its inventory does. */
+    /** The item this line matched in the stock org's inventory, or null when nothing does. */
     material: matchedMaterialSchema,
-    /** Quality-cleared, in date, not blocked, and not already reserved. The only usable figure. */
+    /**
+     * What THIS project can count on: the stock held for it plus the stock nobody holds, never
+     * more than is usable. Quality-cleared, in date and not blocked. The figure status and
+     * shortage are decided from.
+     */
     availableQty: z.number().int(),
     /** Received but still in quarantine, waiting on IQC. */
     pendingIqcQty: z.number().int(),
@@ -87,8 +103,28 @@ export const demandLineSchema = z
     onHoldQty: z.number().int(),
     /** Cleared once, but its lot is past expiry. */
     expiredQty: z.number().int(),
-    /** Cleared and in date, but already promised elsewhere. */
+    /** Cleared and in date, but held for other projects. */
     reservedQty: z.number().int(),
+    /** Held for this project by its stock reservation. */
+    reservedForProjectQty: z.number().int(),
+    /** Already used by this project: reserved stock that shipped to it. */
+    usedForProjectQty: z.number().int(),
+    /** Usable stock no project holds: what a new reservation could still take. */
+    freeQty: z.number().int(),
+    /** This project's live reservation of the item, or null. One per item, shared by its lines. */
+    reservation: z
+      .object({
+        id: z.string().uuid(),
+        quantity: z.number().int(),
+        /** When the hold ends: the end of the picked day in India. */
+        holdUntil: z.string().datetime().nullable(),
+        /** The hold date is behind today: the nightly expiry will release it. */
+        holdPassed: z.boolean(),
+        /** Days left until the hold date (0 = the last day held); null with no hold date. */
+        expiresInDays: z.number().int().nullable(),
+        note: z.string().nullable(),
+      })
+      .nullable(),
     /** requiredQty − availableQty, never below zero. */
     shortageQty: z.number().int(),
     status: z.enum(DEMAND_STATUSES),
@@ -114,10 +150,27 @@ export const projectDemandSchema = z
   .object({
     projectId: z.string().uuid(),
     projectType: z.enum(PROJECT_DEMAND_TYPES),
+    /**
+     * The customer accepted this vendor's quote and its order is still live: the project's
+     * reservations are fixed, so nothing can be reserved, changed or released on this screen.
+     */
+    reservationsLocked: z.boolean(),
     /** How many boards (or units) the requirement is multiplied by. */
     buildQuantity: z.number().int(),
     summary: demandSummarySchema,
     lines: z.array(demandLineSchema),
+    /**
+     * BOM files the project names that could not be read (a box build attachment that is not a
+     * .csv/.xlsx BOM, or could not be fetched). Their lines are missing from `lines`, so a screen
+     * should say so rather than show the coverage as complete.
+     */
+    unreadFiles: z.array(
+      z.object({
+        documentId: z.string().uuid(),
+        filename: z.string(),
+        reason: z.string(),
+      }),
+    ),
   })
   .openapi('StockDemand');
 
@@ -230,6 +283,7 @@ export const demandOverviewSchema = z
   .openapi('StockDemandOverview');
 
 export type DemandLine = z.infer<typeof demandLineSchema>;
+export type UnreadBomFile = ProjectDemand['unreadFiles'][number];
 export type DemandSummary = z.infer<typeof demandSummarySchema>;
 export type ProjectDemand = z.infer<typeof projectDemandSchema>;
 export type DemandOverviewQuery = z.infer<typeof demandOverviewQuerySchema>;

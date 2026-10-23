@@ -13,26 +13,42 @@ import {
 import type { DbClient } from '../../db/client.js';
 import { bomFiles } from '../../db/schema/bom.js';
 import { components } from '../../db/schema/components.js';
+import { documents } from '../../db/schema/documents.js';
 import { organizations } from '../../db/schema/identity.js';
 import { materials } from '../../db/schema/inventory.js';
 import {
   assemblyProjects,
   boxbuildProjects,
-  fabProjects,
   projects,
   sourcingProjects,
 } from '../../db/schema/projects.js';
 import { bomLineItems } from '../../db/schema/quotes.js';
 import { rfqRecipients } from '../../db/schema/rfq.js';
-import type { RfqRecipientStatus } from '../../shared/constants/constants.js';
-import { PROJECT_DEMAND_TYPES } from './stock.demand.schema.js';
+import type {
+  MaterialItemType,
+  RfqRecipientStatus,
+} from '../../shared/constants/constants.js';
+import { PROJECT_DEMAND_TYPES, type DemandMatchedBy } from './stock.demand.schema.js';
 
-/** One requirement line, with the vendor's matching item. Stock is read separately. */
+/**
+ * Whose project is read, and so whose stock it is held against: a project another org sent this
+ * vendor as an RFQ, held against the vendor's own stock. The only reader — a customer creates the
+ * project, so checking its own stock against it was dropped.
+ *
+ * Every query below takes the scope rather than a bare org id, so the access rule travels with
+ * the read instead of being a check the caller may forget.
+ */
+export type DemandScope = { kind: 'shared'; vendorOrgId: string };
+
+/** The org whose shelf the requirement is held against: the vendor's. */
+export const stockOrgOf = (scope: DemandScope): string => scope.vendorOrgId;
+
+/** One requirement line, with the matching item in the stock org. Stock is read separately. */
 export type DemandLineRow = {
   projectId: string;
   lineId: string;
   position: number;
-  materialKind: 'component' | 'pcb' | 'enclosure';
+  materialKind: MaterialItemType;
   mpn: string;
   manufacturer: string | null;
   description: string | null;
@@ -42,7 +58,7 @@ export type DemandLineRow = {
   materialId: string | null;
   materialCode: string | null;
   materialName: string | null;
-  matchedByCatalog: boolean | null;
+  matchedBy: DemandMatchedBy | null;
 };
 
 export type DemandProjectRow = {
@@ -55,14 +71,32 @@ export type DemandProjectRow = {
   buildQuantity: number;
 };
 
-/** An assembly's latest BOM file, as stored: the edited rows if any, else the raw parse. */
-export type AssemblyBomRow = {
+/**
+ * One BOM file's rows, ready to be read as requirement lines: an assembly's stored parse, or a
+ * box build attachment parsed on read. The rows are keyed by the file's own headers or, for an
+ * assembly BOM the customer edited, by the normalised keys; the line mapper classifies either.
+ */
+export type BomFileRows = {
   projectId: string;
   bomFileId: string;
-  /** `updated_bom` (normalised keys) when the customer edited it, else `extracted_bom`. */
   rows: unknown;
-  isEdited: boolean;
   buildQuantity: number;
+};
+
+/** A box build's BOM pairs as saved on the project, with how many units it builds. */
+export type BoxBuildBomSetsRow = {
+  projectId: string;
+  orgId: string;
+  totalUnits: number;
+  bomSets: unknown;
+};
+
+/** A stored file a box build names, for reading its bytes back. */
+export type BomDocumentRow = {
+  id: string;
+  orgId: string;
+  filename: string;
+  filekey: string;
 };
 
 /** The vendor's best item for one normalised MPN. */
@@ -86,31 +120,33 @@ const ASSEMBLY_BOARDS_COUNT = sql<number | null>`CASE
 /*
  * The one place a project TYPE matters: its name and how many units its requirement is built
  * for live on its own detail table. Every other query here only sees `project_id`. Both fields
- * need the four detail tables LEFT joined onto `projects`.
+ * need the three detail tables LEFT joined onto `projects`.
  */
 const PROJECT_FIELDS = {
   name: sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name},
-    ${fabProjects.name}, ${boxbuildProjects.projectName}, 'Project')`,
+    ${boxbuildProjects.projectName}, 'Project')`,
+  // A box build's `boards_count` is how many DIFFERENT boards the product has; the units it
+  // builds are `total_units`, which is what its BOM quantities are multiplied by.
   buildQuantity: sql<number>`coalesce(${sourcingProjects.boardsCount},
-    ${boxbuildProjects.boardsCount}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
+    ${boxbuildProjects.totalUnits}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
 };
 
 /**
- * The DEMAND side of stock demand: which projects a vendor was shared, and what each requires.
+ * The DEMAND side of stock demand: which projects a caller may read, and what each requires.
  *
  * Deliberately holds no stock query. What an item holds is read through the stock repository's
  * `sumShippableByMaterial`, which keeps that repository the only code touching stock tables.
  */
 export const createStockDemandRepository = (db: DbClient) => {
   /*
-   * THE SHARE, IN EVERY QUERY THAT READS A CUSTOMER'S PROJECT.
+   * THE ACCESS RULE, IN EVERY QUERY THAT READS A PROJECT.
    *
-   * Every read here crosses tenants: the vendor looks at a project another org owns. The service
+   * A shared read crosses tenants: the vendor looks at a project another org owns. The service
    * checks the RFQ share before it asks, but the queries do not rely on that: each one also
    * requires an `rfq_recipients` row naming the vendor, so a caller that forgot the gate would read
    * nothing rather than another customer's BOM.
    */
-  const sharedWithVendor = (projectId: Column | SQL, vendorOrgId: string) =>
+  const readableBy = (projectId: Column | SQL, scope: DemandScope) =>
     exists(
       db.orm
         .select({ one: sql`1` })
@@ -118,7 +154,7 @@ export const createStockDemandRepository = (db: DbClient) => {
         .where(
           and(
             eq(rfqRecipients.projectId, projectId),
-            eq(rfqRecipients.vendorOrgId, vendorOrgId),
+            eq(rfqRecipients.vendorOrgId, scope.vendorOrgId),
           ),
         ),
     );
@@ -127,7 +163,7 @@ export const createStockDemandRepository = (db: DbClient) => {
     /** A project of a type that has a requirement source, or undefined. */
     findProject: async (
       projectId: string,
-      vendorOrgId: string,
+      scope: DemandScope,
     ): Promise<
       | { projectId: string; projectType: string; name: string; buildQuantity: number }
       | undefined
@@ -137,13 +173,12 @@ export const createStockDemandRepository = (db: DbClient) => {
         .from(projects)
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
-        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(
           and(
             eq(projects.id, projectId),
             inArray(projects.type, [...PROJECT_DEMAND_TYPES]),
-            sharedWithVendor(projects.id, vendorOrgId),
+            readableBy(projects.id, scope),
           ),
         );
       return rows[0];
@@ -172,7 +207,6 @@ export const createStockDemandRepository = (db: DbClient) => {
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
-        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(
           and(
@@ -184,7 +218,7 @@ export const createStockDemandRepository = (db: DbClient) => {
         .orderBy(desc(rfqRecipients.createdAt), rfqRecipients.projectId),
 
     /**
-     * COMPONENT SOURCING: every BOM line of the given projects, each with the VENDOR's
+     * COMPONENT SOURCING: every BOM line of the given projects, each with the stock org's
      * best-matching item of the same kind. Only sourcing projects have their lines as table rows
      * (other types are read by their own methods below), so the JOIN on `sourcing_projects` is the
      * type filter.
@@ -199,7 +233,7 @@ export const createStockDemandRepository = (db: DbClient) => {
      */
     listSourcingLines: async (
       projectIds: string[],
-      vendorOrgId: string,
+      scope: DemandScope,
     ): Promise<DemandLineRow[]> => {
       if (projectIds.length === 0) return [];
 
@@ -224,9 +258,10 @@ export const createStockDemandRepository = (db: DbClient) => {
             ),
             perUnit: bomLineItems.quantity,
             designatorHint: bomLineItems.designatorHint,
-            mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn})`.as(
-              'line_mpn',
-            ),
+            // An "Other materials" line is identified by its item name and has no MPN; without
+            // the fallback its null broke every MPN comparison downstream.
+            mpn: sql<string>`coalesce(${components.mpn}, ${bomLineItems.rawMpn},
+              ${bomLineItems.itemName}, '')`.as('line_mpn'),
             manufacturer: sql<
               string | null
             >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`.as(
@@ -247,12 +282,12 @@ export const createStockDemandRepository = (db: DbClient) => {
           .where(
             and(
               inArray(bomLineItems.projectId, projectIds),
-              sharedWithVendor(bomLineItems.projectId, vendorOrgId),
+              readableBy(bomLineItems.projectId, scope),
             ),
           ),
       );
 
-      // The vendor's single best item for one line: the catalog match first, then the oldest.
+      // The stock org's single best item for one line: the catalog match first, then the oldest.
       const byCatalog = sql<boolean>`(${requirement.componentId} IS NOT NULL
         AND ${materials.componentId} = ${requirement.componentId})`;
       const match = db.orm
@@ -265,7 +300,7 @@ export const createStockDemandRepository = (db: DbClient) => {
         .from(materials)
         .where(
           and(
-            eq(materials.orgId, vendorOrgId),
+            eq(materials.orgId, stockOrgOf(scope)),
             sql`${materials.itemType}::text = ${requirement.materialKind}`,
             or(
               byCatalog,
@@ -277,7 +312,7 @@ export const createStockDemandRepository = (db: DbClient) => {
         .limit(1)
         .as('m');
 
-      return db.orm
+      const rows = await db.orm
         .with(requirement)
         .select({
           projectId: requirement.projectId,
@@ -293,11 +328,15 @@ export const createStockDemandRepository = (db: DbClient) => {
           materialId: match.id,
           materialCode: match.materialCode,
           materialName: match.name,
-          matchedByCatalog: match.byCatalog,
+          byCatalog: match.byCatalog,
         })
         .from(requirement)
         .leftJoinLateral(match, sql`true`)
         .orderBy(requirement.projectId, requirement.position, requirement.id);
+      return rows.map(({ byCatalog, ...row }) => ({
+        ...row,
+        matchedBy: row.materialId ? (byCatalog ? 'catalog' : 'mpn') : null,
+      }));
     },
 
     /**
@@ -311,16 +350,16 @@ export const createStockDemandRepository = (db: DbClient) => {
      */
     listAssemblyBoms: async (
       projectIds: string[],
-      vendorOrgId: string,
-    ): Promise<AssemblyBomRow[]> => {
+      scope: DemandScope,
+    ): Promise<BomFileRows[]> => {
       if (projectIds.length === 0) return [];
       return db.orm
         .selectDistinctOn([bomFiles.projectId], {
           // The JOIN on `assembly_projects` guarantees a project, which the column cannot say.
           projectId: assemblyProjects.id,
           bomFileId: bomFiles.id,
+          // The customer's edit (normalised keys) when there is one, else the raw parse.
           rows: sql<unknown>`coalesce(${bomFiles.updatedBom}, ${bomFiles.extractedBom})`,
-          isEdited: sql<boolean>`(${bomFiles.updatedBom} IS NOT NULL)`,
           buildQuantity: sql<number>`coalesce(${ASSEMBLY_BOARDS_COUNT}, 1)`,
         })
         .from(bomFiles)
@@ -328,22 +367,22 @@ export const createStockDemandRepository = (db: DbClient) => {
         .where(
           and(
             inArray(bomFiles.projectId, projectIds),
-            sharedWithVendor(bomFiles.projectId, vendorOrgId),
+            readableBy(bomFiles.projectId, scope),
           ),
         )
         .orderBy(bomFiles.projectId, desc(bomFiles.createdAt), desc(bomFiles.id));
     },
 
     /**
-     * The vendor's best component item for each normalised MPN, for lines that are not table rows
-     * and so cannot be matched in the same query that reads them.
+     * The stock org's best component item for each normalised MPN, for lines that are not table
+     * rows and so cannot be matched in the same query that reads them.
      *
      * Same rule as `listSourcingLines`: the catalog part the MPN resolves to (by
      * `components.mpn_key`) wins over a bare MPN string match. An MPN with no item is simply
      * absent from the result.
      */
     matchComponentsByMpn: async (
-      vendorOrgId: string,
+      stockOrgId: string,
       mpnKeys: string[],
     ): Promise<MpnMatchRow[]> => {
       if (mpnKeys.length === 0) return [];
@@ -366,12 +405,58 @@ export const createStockDemandRepository = (db: DbClient) => {
         .innerJoin(
           materials,
           and(
-            eq(materials.orgId, vendorOrgId),
+            eq(materials.orgId, stockOrgId),
             eq(materials.itemType, 'component'),
             or(sql`lower(trim(${materials.specs}->>'mpn')) = ${mpnKey}`, byCatalog),
           ),
         )
         .orderBy(mpnKey, desc(byCatalog), asc(materials.createdAt));
+    },
+
+    /**
+     * BOX BUILD: each given project's BOM pairs as saved on the project row (the Component
+     * Sourcing stage mirrors them there), with the units it builds.
+     *
+     * The pairs name uploaded files, not parsed rows: a box build BOM is stored as an attachment,
+     * so the service reads the files themselves (see `findDocuments`).
+     */
+    listBoxBuildBomSets: async (
+      projectIds: string[],
+      scope: DemandScope,
+    ): Promise<BoxBuildBomSetsRow[]> => {
+      if (projectIds.length === 0) return [];
+      return db.orm
+        .select({
+          projectId: boxbuildProjects.id,
+          orgId: boxbuildProjects.orgId,
+          totalUnits: boxbuildProjects.totalUnits,
+          bomSets: boxbuildProjects.bomSets,
+        })
+        .from(boxbuildProjects)
+        .where(
+          and(
+            inArray(boxbuildProjects.id, projectIds),
+            readableBy(boxbuildProjects.id, scope),
+          ),
+        );
+    },
+
+    /**
+     * The stored files with these ids, each with the org that owns it. The caller keeps only the
+     * files its project's owner owns: the ids come out of a jsonb payload, so they are checked
+     * against the file's real owner rather than trusted.
+     */
+    findDocuments: async (ids: string[]): Promise<BomDocumentRow[]> => {
+      if (ids.length === 0) return [];
+      return db.orm
+        .select({
+          id: documents.id,
+          orgId: documents.orgId,
+          filename: documents.filename,
+          filekey: documents.filekey,
+        })
+        .from(documents)
+        .where(inArray(documents.id, ids));
     },
   };
 };

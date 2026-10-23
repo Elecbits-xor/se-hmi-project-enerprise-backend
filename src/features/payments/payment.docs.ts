@@ -178,6 +178,50 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/payments/project/{projectId}',
+    tags: ['Payments'],
+    summary:
+      "What the customer has paid towards this vendor's orders on a project (orders, installments, receipts)",
+    description:
+      'Read-only, and scoped by the order seller: only orders where the caller is the vendor come ' +
+      'back. A project with no order from this vendor yet returns an empty summary.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        orgId: z.string().uuid(),
+        projectId: z.string().uuid(),
+      }),
+    },
+    responses: {
+      200: jsonResponse('Project payment summary', projectPaymentSummarySchema),
+      400: errorResponse('Invalid organization or project id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/payments/receipts/{id}',
+    tags: ['Payments'],
+    summary: 'One receipt for an order this vendor sells',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+    },
+    responses: {
+      200: jsonResponse('Receipt', receiptSchema),
+      400: errorResponse('Invalid organization or receipt id'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Receipt not found, or not for an order this vendor sells'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
   // Public, provider-signed webhook. No bearer auth — the HMAC signature (verified against
   // the raw body) is the authentication. The body is the provider's own event envelope.
   registry.registerPath({

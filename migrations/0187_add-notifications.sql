@@ -1,4 +1,5 @@
 CREATE TYPE "public"."email_delivery_status" AS ENUM('queued', 'sent', 'failed');--> statement-breakpoint
+CREATE TYPE "public"."notification_type" AS ENUM('success', 'warning', 'info');--> statement-breakpoint
 CREATE TABLE "email_deliveries" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"event_id" uuid NOT NULL,
@@ -27,6 +28,8 @@ CREATE TABLE "notifications" (
 	"title" text NOT NULL,
 	"body" text NOT NULL,
 	"target" jsonb NOT NULL,
+	"notification_type" "notification_type" DEFAULT 'info' NOT NULL,
+	"has_hyperlink" boolean DEFAULT false NOT NULL,
 	"read_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "uq_notifications_event_membership" UNIQUE("event_id","membership_id")

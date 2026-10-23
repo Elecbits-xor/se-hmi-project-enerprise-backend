@@ -1,4 +1,7 @@
-import { projectDetailSchema } from '../projects/projects.schema.js';
+import { assemblyProjectSchema } from '../assembly/assembly.schema.js';
+import { boxbuildProjectSchema } from '../boxbuild/boxbuild.schema.js';
+import { fabProjectSchema } from '../fab/fab.schema.js';
+import { projectSchema as sourcingProjectSchema } from '../sourcing/sourcing.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   BOM_TYPES,
@@ -93,6 +96,11 @@ export const rfqInboxItemSchema = z
       createdAt: z.string().datetime(),
     }),
     customerOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    // The customer's member who created the project — a membership id and the person's name.
+    // Null when the project has no creator on record or that membership has been removed.
+    createdBy: z
+      .object({ id: z.string().uuid(), name: z.string().nullable() })
+      .nullable(),
     /**
      * The caller's own copy of this project, if it has made one — the same field the project
      * detail carries, so the inbox can show which rows are already copied without a second
@@ -121,27 +129,35 @@ export const rfqInboxSchema = z
 
 export type RfqInbox = z.infer<typeof rfqInboxSchema>;
 
+// One kind's project, tagged with its kind — `type` sits on the project, which is what it describes.
+const typedProject = <T extends z.ZodTypeAny, K extends string>(schema: T, type: K) =>
+  z.intersection(schema, z.object({ type: z.literal(type) }));
+
 /**
- * A shared project as the VENDOR reads it: the same detail everyone else gets, plus whether this
- * vendor has already copied it.
+ * A shared project as the VENDOR reads it, in three parts that are about three different things:
  *
- * An intersection rather than a new shape, so the response stays `{ type, project, ... }` and
- * nothing that already reads it has to change — the extra key is a sibling, not a wrapper.
- *
- * Declared here rather than added to `projectDetailSchema` itself. That schema is the same one
- * the customer and the platform read, and whether the PLATFORM VENDOR has copied a project is
- * not a fact about the project — it is a fact about the caller. Putting it on the shared schema
- * would mean three portals carrying a field that means something in one of them.
+ *   project          what the customer created — the kind's own detail, tagged with its `type`,
+ *                    the same detail the customer and the platform read
+ *   rfq              where THIS vendor stands on it: its RFQ status (pending / submitted /
+ *                    accepted) and when it was shared with them. Off this vendor's recipient row,
+ *                    so outside `project` — it is not something the customer created
+ *   copiedProjectId  the project the CALLER has created from this one, or null. Only the platform
+ *                    vendor can copy, so every other vendor reads null
  */
 export const sharedProjectDetailSchema = z
-  .intersection(
-    projectDetailSchema,
-    z.object({
-      /** The project the caller created from this one, or null. Only the platform vendor can
-       *  copy, so every other vendor reads null — not by a rule, but because it has no links. */
-      copiedProjectId: z.string().uuid().nullable(),
+  .object({
+    project: z.union([
+      typedProject(sourcingProjectSchema, 'component_sourcing'),
+      typedProject(assemblyProjectSchema, 'pcb_assembly'),
+      typedProject(fabProjectSchema, 'pcb_fabrication'),
+      typedProject(boxbuildProjectSchema, 'boxbuild'),
+    ]),
+    rfq: z.object({
+      status: z.enum(RFQ_RECIPIENT_STATUSES),
+      sharedAt: z.string().datetime(),
     }),
-  )
+    copiedProjectId: z.string().uuid().nullable(),
+  })
   .openapi('SharedProjectDetail');
 
 export type SharedProjectDetail = z.infer<typeof sharedProjectDetailSchema>;

@@ -4,6 +4,8 @@ import type { DbClient } from '../../db/client.js';
 import {
   bomFiles,
   bomLineItems,
+  documents,
+  materialCategories,
   sourcingProjects,
   organizations,
   projects,
@@ -16,6 +18,7 @@ import {
   ELECBITS_ORG_SLUG,
 } from '../../shared/constants/constants.js';
 import type { UpdateBomInput } from '../bom/bom.schema.js';
+import { defaultLineCategoryCode } from './sourcing.line-defaults.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import {
   addDistributorRecipients,
@@ -59,6 +62,44 @@ const isQuotableRow = (row: {
 }): boolean => {
   if (!Number.isFinite(row.quantity) || row.quantity <= 0) return false;
   return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
+};
+
+// One BOM file on a project, as the project response lists it.
+export type ProjectBomFile = { id: string; filename: string; filesize: number };
+/**
+ * The lines of a mechanical or other-material BOM, each given the category it starts under
+ * (`defaultLineCategoryCode`): such a line has no catalogue part to be filed by, so without one it
+ * would reach the store as an unplaced component. Shared categories only, the ones every org has.
+ * Electrical lines are returned as they are; their category comes from the part.
+ */
+const withDefaultCategories = async (
+  tx: DbClient,
+  bomType: BomType,
+  lines: (typeof bomLineItems.$inferInsert)[],
+): Promise<(typeof bomLineItems.$inferInsert)[]> => {
+  if (bomType === 'electrical') return lines;
+  const codes = lines.map((line) =>
+    defaultLineCategoryCode(bomType, line.itemName, line.descriptionHint),
+  );
+  const wanted = [...new Set(codes.filter((code): code is string => code !== null))];
+  if (wanted.length === 0) return lines;
+  const rows = await tx.orm
+    .select({ id: materialCategories.id, code: materialCategories.code })
+    .from(materialCategories)
+    .where(
+      and(
+        isNull(materialCategories.orgId),
+        inArray(materialCategories.code, wanted),
+        eq(materialCategories.status, 'active'),
+      ),
+    );
+  const idByCode = new Map(rows.map((row) => [row.code, row.id]));
+  return lines.map((line, index) => {
+    const code = codes[index];
+    return code && idByCode.has(code)
+      ? { ...line, materialCategoryId: idByCode.get(code) }
+      : line;
+  });
 };
 
 export const createSourcingRepository = (db: DbClient) => ({
@@ -211,7 +252,9 @@ export const createSourcingRepository = (db: DbClient) => ({
       }
 
       if (lineRows.length > 0) {
-        await tx.orm.insert(bomLineItems).values(lineRows);
+        await tx.orm
+          .insert(bomLineItems)
+          .values(await withDefaultCategories(tx, initialBomType, lineRows));
       }
 
       // Elecbits (the default vendor) is an RFQ recipient of every project from the start.
@@ -266,17 +309,21 @@ export const createSourcingRepository = (db: DbClient) => ({
   },
 
   /**
-   * The BOM file ids attached to a project (via bom_files.project_id), oldest
-   * first. Scoped by org so a caller only ever sees their own org's BOMs.
+   * The BOM files attached to a project (via bom_files.project_id), oldest first, with the name
+   * and the size — the size lives on the `documents` row every BOM file details. Scoped by org so
+   * a caller only ever sees their own org's BOMs.
    */
-  findBomFileIds: async (orgId: string, projectId: string): Promise<string[]> => {
-    const rows = await db.orm
-      .select({ id: bomFiles.id })
+  findBomFiles: async (orgId: string, projectId: string): Promise<ProjectBomFile[]> =>
+    db.orm
+      .select({
+        id: bomFiles.id,
+        filename: bomFiles.filename,
+        filesize: documents.filesize,
+      })
       .from(bomFiles)
+      .innerJoin(documents, eq(documents.id, bomFiles.id))
       .where(and(eq(bomFiles.projectId, projectId), eq(bomFiles.orgId, orgId)))
-      .orderBy(asc(bomFiles.createdAt));
-    return rows.map((r) => r.id);
-  },
+      .orderBy(asc(bomFiles.createdAt)),
 
   /**
    * The platform vendor's org id, by slug — the same lookup `rfq` and `fab.quote` already make.
@@ -512,7 +559,9 @@ export const createSourcingRepository = (db: DbClient) => ({
         }
 
         if (lineRows.length > 0) {
-          await tx.orm.insert(bomLineItems).values(lineRows);
+          await tx.orm
+            .insert(bomLineItems)
+            .values(await withDefaultCategories(tx, attachedBomType, lineRows));
         }
       }
 

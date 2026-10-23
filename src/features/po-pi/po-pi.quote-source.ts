@@ -6,7 +6,25 @@ import { createBoxBuildQuotesRepository } from '../boxbuild/boxbuild.quotes.repo
 import { createBoxBuildReviewsRepository } from '../boxbuild/boxbuild.reviews.repository.js';
 import { createQuoteRepository as createSourcingQuoteRepository } from '../sourcing/sourcing.quote.repository.js';
 import { createFabQuoteRepository } from '../fab/fab.quote.repository.js';
-import type { AcceptedQuoteView } from './po-pi.schema.js';
+import type { AcceptedQuoteView, PoPiCostLine } from './po-pi.schema.js';
+
+// Money to two places, the way every figure on the documents is rounded.
+const round2 = (n: number): number => Number(n.toFixed(2));
+
+/*
+ * A row with every part-only field empty — the start of an assembly, fabrication or box build
+ * line, none of which is a catalogue part. Spread first, then the kind's own figures, so a kind
+ * that does know one of these overrides it rather than the null winning.
+ */
+const SERVICE_LINE_DEFAULTS = {
+  // No kind but component sourcing records a lead time per line.
+  leadTimeDays: null,
+  make: null,
+  msl: null,
+  lifecycleStatus: null,
+  rohsStatus: null,
+  reachStatus: null,
+} as const;
 
 /**
  * Resolving a project's ACCEPTED offer is the one kind-specific thing the PO/PI flow needs, so it
@@ -127,15 +145,15 @@ const RESOLVER_FACTORIES: {
          * on the then-true grounds that checkout snapshotted a zero rate. Leaving it that way
          * would have had the customer agree to one figure and be invoiced a larger one.
          */
-        const round2 = (n: number): number => Number(n.toFixed(2));
+        // Each line's amount once, so the row printed and the subtotal summed are the same figure.
+        const amounts = lines.map((l) => round2(l.quantity * Number(l.quotedUnitPrice)));
 
         let subtotal = 0;
         let taxAmount = 0;
-        for (const l of lines) {
-          const amount = round2(l.quantity * Number(l.quotedUnitPrice));
-          subtotal += amount;
-          taxAmount += round2((amount * l.taxRateBps) / 10_000);
-        }
+        lines.forEach((l, index) => {
+          subtotal += amounts[index];
+          taxAmount += round2((amounts[index] * l.taxRateBps) / 10_000);
+        });
         subtotal = round2(subtotal);
         taxAmount = round2(taxAmount);
         const total = round2(subtotal + taxAmount);
@@ -148,25 +166,28 @@ const RESOLVER_FACTORIES: {
         // The same five fields box build and assembly return, so those three kinds share one
         // table: `quantity × unitCost` is the line's amount in all of them. (Fabrication still
         // returns its keyed cost object — the client handles both.)
-        const costBreakdown = lines.map((l) => ({
+        const costBreakdown: PoPiCostLine[] = lines.map((l, index) => ({
           unitType: 'component',
           label: l.mpn,
           quantity: l.quantity,
           unitCost: Number(l.quotedUnitPrice),
+          amount: amounts[index],
           amortization: false,
-          // Beyond the five shared fields, what a buyer checks before signing for a part: how it
-          // ships (the offer's packaging) and whether it can legally and sensibly be built into a
-          // product — lifecycle, RoHS and REACH, from the catalogue. Null where the line never
-          // resolved to a catalogue part. Only component sourcing carries these; the table the
-          // other kinds share is unaffected by extra columns a row happens to have.
+          // The unit, how it ships and its tax heading are the OFFER's — the same part ships on a
+          // reel from one source and cut tape from another, and is sold by the kg from a third.
+          uom: l.uom,
           packaging: l.packaging,
+          taxCode: l.taxCode,
+          description: l.description,
+          leadTimeDays: l.leadTimeDays,
+          // What a buyer checks before signing for a part: who makes it, whether it can legally
+          // and sensibly be built into a product, and how it has to be handled once it arrives —
+          // the level decides whether it is baked before the bag is opened.
+          make: l.make,
+          msl: l.msl,
           lifecycleStatus: l.lifecycleStatus,
           rohsStatus: l.rohsStatus,
           reachStatus: l.reachStatus,
-          // And how it has to be HANDLED once it arrives. A buyer signing for a moisture-sensitive
-          // part needs to know before the bag is opened, not after — the floor life starts when it
-          // is, and the level decides whether it has to be baked first.
-          msl: l.msl,
         }));
 
         return {
@@ -201,17 +222,24 @@ const RESOLVER_FACTORIES: {
         currency: offer.currency,
         subtotalAmount: Number(offer.subtotalAmount),
         totalAmount: Number(offer.totalAmount),
-        costBreakdown: offer.costBreakdown.map((l) => ({
-          // The unit the line was priced in, from its frozen snapshot — not the free-text slug
-          // the old shape carried.
-          unitType: l.uom.symbol,
-          label: l.label,
-          quantity: l.quantity,
-          // The QUOTED unit price: a PO is raised on what the customer was charged, never on
-          // the seller's cost.
-          unitCost: Number(l.quotedUnitPrice),
-          amortization: l.amortization,
-        })),
+        costBreakdown: offer.costBreakdown.map(
+          (l): PoPiCostLine => ({
+            ...SERVICE_LINE_DEFAULTS,
+            // The unit's symbol, kept as the row's kind; the full frozen unit is `uom`.
+            unitType: l.uom.symbol,
+            label: l.label,
+            quantity: l.quantity,
+            // The QUOTED unit price: a PO is raised on what the customer was charged, never on
+            // the seller's cost.
+            unitCost: Number(l.quotedUnitPrice),
+            amount: round2(l.quantity * Number(l.quotedUnitPrice)),
+            amortization: l.amortization,
+            uom: l.uom,
+            packaging: l.packaging,
+            taxCode: l.taxCode ?? null,
+            description: l.description ?? null,
+          }),
+        ),
       };
     };
 
@@ -239,16 +267,24 @@ const RESOLVER_FACTORIES: {
         currency: offer.currency,
         subtotalAmount: Number(offer.subtotalAmount),
         totalAmount: Number(offer.totalAmount),
-        costBreakdown: offer.costBreakdown.map((l) => ({
-          // The unit the line was priced in, from its frozen snapshot.
-          unitType: l.uom.symbol,
-          label: l.label,
-          quantity: l.quantity,
-          // The QUOTED unit price: a PO is raised on what the customer was charged, never on
-          // the seller's cost.
-          unitCost: Number(l.quotedUnitPrice),
-          amortization: l.amortization,
-        })),
+        costBreakdown: offer.costBreakdown.map(
+          (l): PoPiCostLine => ({
+            ...SERVICE_LINE_DEFAULTS,
+            // The unit's symbol, kept as the row's kind; the full frozen unit is `uom`.
+            unitType: l.uom.symbol,
+            label: l.label,
+            quantity: l.quantity,
+            // The QUOTED unit price: a PO is raised on what the customer was charged, never on
+            // the seller's cost.
+            unitCost: Number(l.quotedUnitPrice),
+            amount: round2(l.quantity * Number(l.quotedUnitPrice)),
+            amortization: l.amortization,
+            uom: l.uom,
+            packaging: l.packaging,
+            taxCode: l.taxCode ?? null,
+            description: l.description ?? null,
+          }),
+        ),
       };
     };
 
@@ -293,18 +329,28 @@ const RESOLVER_FACTORIES: {
         const offer = await repo.findAcceptedOffer(orgId, projectId);
         if (!offer || offer.quotedByOrgId !== vendorOrgId) return null;
         const lines = await repo.listLinesByOfferIds([offer.id]);
-        const costBreakdown = lines.map((l) => ({
-          unitType: l.lineKind,
-          label: l.lineKind
-            .split('_')
-            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-            .join(' '),
-          quantity: 1,
-          // The QUOTED amount: a PO is raised on what the customer was charged, never on
-          // the seller's cost.
-          unitCost: Number(l.totalQuotedAmount),
-          amortization: false,
-        }));
+        // One row per cost CATEGORY — its sub-lines each have their own unit and packaging, so the
+        // category itself has none to state.
+        const costBreakdown = lines.map(
+          (l): PoPiCostLine => ({
+            ...SERVICE_LINE_DEFAULTS,
+            unitType: l.lineKind,
+            label: l.lineKind
+              .split('_')
+              .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+              .join(' '),
+            quantity: 1,
+            // The QUOTED amount: a PO is raised on what the customer was charged, never on
+            // the seller's cost.
+            unitCost: Number(l.totalQuotedAmount),
+            amount: round2(Number(l.totalQuotedAmount)),
+            amortization: false,
+            uom: null,
+            packaging: null,
+            taxCode: null,
+            description: l.note,
+          }),
+        );
         return {
           offerId: offer.id,
           vendorOrgId: offer.quotedByOrgId,

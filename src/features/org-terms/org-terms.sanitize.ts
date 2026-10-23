@@ -35,6 +35,8 @@ const ALLOWED_TAGS = [
   'h1',
   'h2',
   'h3',
+  // The editor's Quote: a clause set apart, e.g. a statutory extract quoted verbatim.
+  'blockquote',
   'table',
   'thead',
   'tbody',

@@ -36,6 +36,9 @@ const service = (req: Request) => {
       uoms: createUomRepository(req.db),
       packagings: createPackagingRepository(req.db),
     }),
+    // The same repository the quotes service uses, read-only, for the detail's
+    // acceptance field — which is what keeps Send RFQ off the quotes list.
+    quoteSheets: createAssemblyQuotesRepository(req.db),
   });
 };
 

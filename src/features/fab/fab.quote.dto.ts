@@ -114,6 +114,13 @@ export const toFabQuoteOfferWithMember = (
   quotedByMembership: o.quotedByMembershipId
     ? { id: o.quotedByMembershipId, name: o.memberName }
     : null,
+  /* Who the price actually came from on a MIRROR, which `source` cannot say: it records how the
+   * price was obtained, so every offline supplier's mirror reads `offline_vendor`. Null on
+   * anything elecbits priced itself, which is every offer outside its own copies. */
+  sourcedFromOrg:
+    o.sourcedFromOrgId && o.sourcedFromOrgName
+      ? { id: o.sourcedFromOrgId, name: o.sourcedFromOrgName }
+      : null,
   currency: o.currency,
   costBreakdown: o.costBreakdown,
   providerAdjustments: o.providerAdjustments,

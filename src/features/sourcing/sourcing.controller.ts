@@ -6,12 +6,19 @@ import {
 } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
+import { createLineCategoryRepository } from './sourcing.line-category.repository.js';
+import { createLineCategoryService } from './sourcing.line-category.service.js';
 import { createQuotationRepository } from './sourcing.quotation.repository.js';
 import { createQuotationService } from './sourcing.quotation.service.js';
 import { createQuoteRepository } from './sourcing.quote.repository.js';
 import { createSourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
+  SetLineCategoryInput,
   SetSelectionsInput,
   UpdateProjectInput,
 } from './sourcing.schema.js';
@@ -22,6 +29,7 @@ import { createRfqService } from '../rfq/rfq.service.js';
 import { createSourcingService } from './sourcing.service.js';
 import { createSourcingTimelineRepository } from './sourcing.timeline.repository.js';
 import { createSourcingTimelineService } from './sourcing.timeline.service.js';
+import { creatorMembershipId } from '../../middleware/authorize.js';
 
 /** Composition root: wire the service with request-scoped repositories. */
 const service = (req: Request) =>
@@ -40,6 +48,17 @@ const service = (req: Request) =>
 const quotationService = (req: Request) =>
   createQuotationService({
     quotations: createQuotationRepository(req.db),
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(req.db),
+      log: req.log,
+    }),
+  });
+
+/** Composition root for a BOM line's hand-chosen category. */
+const lineCategoryService = (req: Request) =>
+  createLineCategoryService({
+    repo: createLineCategoryRepository(req.db),
+    log: req.log,
   });
 
 /** Composition root for the read-side timeline service. */
@@ -58,7 +77,7 @@ export const sourcingController = {
     const data: CreateProjectInput = req.body;
     const project = await service(req).createProject(data, {
       orgId: req.membership.orgId,
-      membershipId: req.membership.membershipId,
+      membershipId: creatorMembershipId(req),
     });
 
     res.status(201).json(project);
@@ -99,6 +118,24 @@ export const sourcingController = {
     if (!isUuid(bomFileId)) throw createError(400, 'Invalid BOM file id');
 
     res.json(await quotationService(req).getQuotations(req.membership.orgId, bomFileId));
+  },
+
+  /** File a line's part the automatic categories left under Other, for this project. */
+  setLineCategory: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { lineId } = req.params;
+    if (!isUuid(lineId)) throw createError(400, 'Invalid line id');
+
+    const data: SetLineCategoryInput = req.body;
+    res.json(
+      await lineCategoryService(req).setCategory(
+        req.membership.orgId,
+        lineId,
+        data,
+        req.membership.membershipId,
+      ),
+    );
   },
 
   /** What each vendor's accepted lines come to — one row per PO the customer will raise. */

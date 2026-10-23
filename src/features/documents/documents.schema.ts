@@ -1,6 +1,8 @@
 import { z } from '../../shared/zod.js';
-import { PORTAL_TYPES } from '../../shared/constants/constants.js';
-import { MAX_KIND_LENGTH } from '../uploads/upload.controller.js';
+import {
+  DOCUMENT_KIND_CODE_MAX_LENGTH,
+  PORTAL_TYPES,
+} from '../../shared/constants/constants.js';
 
 /**
  * Request + response schemas for the documents routes (Zod) — the general `documents`
@@ -20,7 +22,7 @@ const paginationShape = {
 };
 
 /**
- * Query for the document list. `kind` narrows to one label, `search` is a case-insensitive
+ * Query for the document list. `kind` narrows to one document kind's code, `search` is a case-insensitive
  * substring over the original filename. `limit`/`offset` arrive as strings, so they're
  * coerced and bounded — a caller can't ask for everything at once.
  *
@@ -38,8 +40,16 @@ const paginationShape = {
 export const listDocumentsQuerySchema = z.object({
   projectId: z.string().uuid().optional(),
   source: z.enum(['owned', 'received']).optional(),
-  kind: z.string().trim().min(1).max(MAX_KIND_LENGTH).optional(),
+  kind: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1)
+    .max(DOCUMENT_KIND_CODE_MAX_LENGTH)
+    .optional(),
   search: z.string().trim().optional(),
+  // Upload date (the share date in a project's file room), newest first unless `asc`.
+  sort: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -70,7 +80,12 @@ export type DocumentSharedWith = z.infer<typeof sharedWithSchema>;
 const documentBaseShape = {
   id: z.string().uuid(),
   project: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
-  kind: z.string().nullable(),
+  // The document kind as it read when the file was labelled, frozen: what to show, even once the
+  // kind is withdrawn. `code` is what `?kind=` matches. Null on files no person files under — box
+  // build and chat attachments, inward photos, production media.
+  kindSnapshot: z
+    .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+    .nullable(),
   filename: z.string(),
   filetype: z.string(),
   filekey: z.string(),

@@ -14,15 +14,23 @@ import { registerBoxBuildReviewsDocs } from "../features/boxbuild/boxbuild.revie
 import { registerChatDocs } from "../features/chat/index.js";
 import { registerSourcingDocs } from "../features/sourcing/sourcing.docs.js";
 import { registerContainersDocs } from "../features/containers/index.js";
-import { registerDocumentsDocs } from "../features/documents/index.js";
+import {
+  registerAdminDocumentsDocs,
+  registerDocumentsDocs,
+} from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
 import {
   registerFacilitiesDocs,
   registerStorageDocs,
+  registerStorageRulesDocs,
 } from "../features/facilities/index.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
 import { registerInventoryDocs } from "../features/inventory/index.js";
-import { registerStockDemandDocs, registerStockDocs } from "../features/stock/index.js";
+import {
+  registerStockDemandDocs,
+  registerStockDocs,
+  registerStockReservationDocs,
+} from "../features/stock/index.js";
 import { registerGrnDocs } from "../features/grn/index.js";
 import { registerInwardDocs } from "../features/inward/index.js";
 import { registerIqcDocs } from "../features/iqc/index.js";
@@ -49,8 +57,10 @@ import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
 import { registerCatalogueRequestDocs } from "../features/catalogue-requests/index.js";
 import { registerMslDocs } from "../features/msl/index.js";
+import { registerDocumentKindDocs } from "../features/document-kind/index.js";
 import { registerOrgTermsDocs } from "../features/org-terms/index.js";
 import { registerPackagingDocs } from "../features/packaging/index.js";
+import { registerMaterialCategoriesDocs } from "../features/material-categories/index.js";
 import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
 import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
@@ -97,14 +107,18 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildProductionDocs(registry);
   registerInventoryDocs(registry);
   registerStockDemandDocs(registry);
+  registerStockReservationDocs(registry);
   registerStockDocs(registry);
   registerUomDocs(registry);
   registerPackagingDocs(registry);
   registerMslDocs(registry);
+  registerDocumentKindDocs(registry);
   registerOrgTermsDocs(registry);
   registerCatalogueRequestDocs(registry);
   registerFacilitiesDocs(registry);
   registerStorageDocs(registry);
+  registerStorageRulesDocs(registry);
+  registerMaterialCategoriesDocs(registry);
   registerContainersDocs(registry);
   registerInwardDocs(registry);
   registerGrnDocs(registry);
@@ -117,6 +131,7 @@ export const buildOpenApiDocument = () => {
   registerGerberDocs(registry);
   registerPnpDocs(registry);
   registerDocumentsDocs(registry);
+  registerAdminDocumentsDocs(registry);
   registerMpnDocs(registry);
   registerFxDocs(registry);
   registerPaymentDocs(registry);

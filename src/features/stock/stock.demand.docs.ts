@@ -3,7 +3,17 @@ import { errorResponse, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { demandOverviewSchema, projectDemandSchema } from './stock.demand.schema.js';
 
-/** OpenAPI registration for the vendor-only stock demand routes. */
+/*
+ * What every per-project read says about where lines come from, so the project read and its
+ * export cannot describe the sources differently.
+ */
+const SOURCES_NOTE =
+  'Lines come from the project’s own specification: a component sourcing BOM’s rows, a PCB ' +
+  'assembly’s latest BOM file, or the BOM files attached to a box build’s Component Sourcing stage ' +
+  '(parsed on read; any that cannot be read are listed in `unreadFiles`, and their lines are ' +
+  'missing).';
+
+/** OpenAPI registration for the stock demand routes, on the vendor tree. */
 export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
   const tags = ['Stock'];
 
@@ -17,8 +27,8 @@ export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
       'across all of them: each part’s demand summed over the included projects and held ' +
       'against its usable stock counted once, so two projects cannot claim the same reel. ' +
       'Only usable stock counts (quality-cleared, in date, unblocked, not reserved, not ' +
-      'customer free-issue). Only project types with a requirement source are included ' +
-      '(component sourcing and PCB assembly). Filter by RFQ status with `status` (repeatable). The two lists page independently ' +
+      'customer free-issue). Component sourcing, PCB assembly and box build ' +
+      'projects are included; PCB fabrication is not. Filter by RFQ status with `status` (repeatable). The two lists page independently ' +
       '(`projectsLimit`/`projectsOffset`, `partsLimit`/`partsOffset`, 20 by default, 100 max); ' +
       '`totals` always covers everything the filter includes, not the page. Read-only.',
     security: [{ bearerAuth: [] }],
@@ -72,9 +82,7 @@ export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse(
         'Not a vendor member of the org, or access to the project revoked',
       ),
-      404: errorResponse(
-        'Not shared with this vendor, or a project type with no requirement to check yet',
-      ),
+      404: errorResponse('Project not found, or not shared with this vendor'),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -88,7 +96,9 @@ export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
       'Each requirement line matched to your inventory within its own material kind (same ' +
       'catalog part, or the same MPN ignoring case and spacing), with the required quantity ' +
       '(per board × build quantity) and the matched item’s stock split into usable, pending ' +
-      'IQC, on hold, expired and reserved. Read-only: nothing is reserved by reading it.',
+      'IQC, on hold, expired and reserved. ' +
+      SOURCES_NOTE +
+      ' Read-only: nothing is reserved by reading it.',
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -100,9 +110,7 @@ export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse(
         'Not a vendor member of the org, or access to the project revoked',
       ),
-      404: errorResponse(
-        'Not shared with this vendor, or a project type with no requirement to check yet',
-      ),
+      404: errorResponse('Project not found, or not shared with this vendor'),
       default: errorResponse('Unexpected error'),
     },
   });

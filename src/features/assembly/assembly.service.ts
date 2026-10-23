@@ -2,6 +2,7 @@ import createError from 'http-errors';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toAssemblyProject } from './assembly.dto.js';
 import type { AssemblyQuotesService } from './assembly.quotes.service.js';
+import type { AssemblyQuotesRepository } from './assembly.quotes.repository.js';
 import type { AssemblyRepository } from './assembly.repository.js';
 import type { CreateAssemblyProjectInput } from './assembly.schema.js';
 import type { AssemblyProject, OwnAssemblyProject } from './assembly.types.js';
@@ -14,8 +15,22 @@ export const createAssemblyService = (deps: {
   repo: AssemblyRepository;
   sourcing: Pick<ProjectCopyService, 'autoSourceAssembly'>;
   quotes: Pick<AssemblyQuotesService, 'quoteProjectByGhp'>;
+  /*
+   * Read-only, for one field: whether a quote has been accepted. The project detail carries it
+   * so the header's Send RFQ knows the RFQ is closed WITHOUT fetching every vendor's full quote
+   * on every tab — the same reason fab's service takes this dep.
+   */
+  quoteSheets: Pick<AssemblyQuotesRepository, 'findQuoteByProject'>;
 }) => {
-  const { repo, sourcing, quotes } = deps;
+  const { repo, sourcing, quotes, quoteSheets } = deps;
+
+  /** The accepted selection on a project, or null when nothing is accepted (or never quoted). */
+  const acceptedSelectionOf = async (
+    orgId: string,
+    projectId: string,
+  ): Promise<string | null> =>
+    (await quoteSheets.findQuoteByProject(orgId, projectId))?.acceptedOrgSelectionId ??
+    null;
 
   // The customer block every project response carries. A project row that exists always has
   // one, so a miss means the row was deleted between the two reads.
@@ -69,16 +84,20 @@ export const createAssemblyService = (deps: {
       });
     }
 
-    // The linked files are exactly the (deduped) ids we just claimed — the create
-    // rolls back unless every one was claimed, so there's no need to re-query.
+    /*
+     * Re-read rather than rebuild from the input ids.
+     *
+     * The ids alone were enough while the response carried only ids — the create rolls back
+     * unless every one was claimed, so they were known to be right. The response now carries
+     * each file's NAME and SIZE too, and those live on the rows, not in the request. One query
+     * on a create is the cheap half of saving the Summary a document-store read on every open.
+     */
     return toAssemblyProject(
       row,
-      {
-        bomFileIds: [...new Set(bomFileIds)],
-        gerberFileIds: [...new Set(gerberFileIds)],
-        pnpFileIds: [...new Set(pnpFileIds)],
-      },
+      await repo.findLinkedFiles(ctx.orgId, row.id),
       await customerOf(row.id),
+      // A project that was just created has no quote sheet yet, so this is null by construction.
+      null,
     );
   };
 
@@ -89,9 +108,14 @@ export const createAssemblyService = (deps: {
     // it won't return exists.
     if (!row) throw createError(404, 'Project not found');
 
-    const linkedFileIds = await repo.findLinkedFileIds(orgId, id);
+    const linkedFiles = await repo.findLinkedFiles(orgId, id);
 
-    return toAssemblyProject(row, linkedFileIds, await customerOf(row.id));
+    return toAssemblyProject(
+      row,
+      linkedFiles,
+      await customerOf(row.id),
+      await acceptedSelectionOf(orgId, id),
+    );
   };
 
   /**

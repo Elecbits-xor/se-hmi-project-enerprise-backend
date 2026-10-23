@@ -7,37 +7,71 @@ import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.servi
 import { poPiEvents } from '../notifications/emitters/po-pi.emitter.js';
 import { withNotifications } from '../notifications/withNotifications.js';
 import { createOrgTermsRepository } from '../org-terms/index.js';
+import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
+import { createPoPiDocumentService } from './po-pi.document.service.js';
 import { buildAcceptedQuoteResolvers } from './po-pi.quote-source.js';
 import { createPoPiRepository } from './po-pi.repository.js';
-import type {
-  IssuePiInput,
-  IssuePoInput,
-  PiResponseInput,
-  PoPiListQuery,
-  PoResponseInput,
+import {
+  poPiDocumentKindSchema,
+  type IssuePiInput,
+  type IssuePoInput,
+  type PiResponseInput,
+  type PoPiListQuery,
+  type PoResponseInput,
 } from './po-pi.schema.js';
 import { createPoPiService } from './po-pi.service.js';
 
 /** Composition root: wire the PO/PI service with its request-scoped repositories, the per-kind
  *  accepted-offer resolvers, the billing repo (buyer snapshot), and the RFQ gate (vendor side). */
-const service = (req: Request) =>
-  withNotifications(
+const service = (req: Request) => {
+  const repo = createPoPiRepository(req.db);
+  const acceptedOffer = buildAcceptedQuoteResolvers(req.db);
+  return withNotifications(
     createPoPiService({
-      repo: createPoPiRepository(req.db),
+      repo,
       projects: createProjectsRepository(req.db),
-      acceptedOffer: buildAcceptedQuoteResolvers(req.db),
+      acceptedOffer,
       billing: createBillingRepository(req.db),
       rfq: createRfqService({ repo: createRfqRepository(req.db) }),
       orgTerms: createOrgTermsRepository(req.db),
       boxbuildPhases: createBoxBuildPhaseReader(
         createBoxBuildProductionRepository(req.db),
       ),
+      // Shares the repo and the resolver registry with the service above, so the PDF is rendered
+      // from exactly what the detail endpoint would return — not a second read that could differ.
+      documents: createPoPiDocumentService({
+        repo,
+        documents: createDocumentsRepository(req.db),
+        documentKinds: createDocumentKindRepository(req.db),
+        acceptedOffer,
+        log: req.log,
+      }),
     }),
     poPiEvents,
   );
+};
+
+/** The `:kind` path param — `po` or `pi` — validated. */
+const documentKindOf = (req: Request) => {
+  const parsed = poPiDocumentKindSchema.safeParse(req.params.kind);
+  if (!parsed.success) {
+    throw createError(400, 'Document kind must be po or pi', {
+      code: 'PO_PI_INVALID_KIND',
+    });
+  }
+  return parsed.data;
+};
+
+/** The vendor id from the path, validated — the customer names which agreement it wants. */
+const vendorOrgIdOf = (req: Request): string => {
+  const { vendorOrgId } = req.params;
+  if (!isUuid(vendorOrgId)) throw createError(400, 'Invalid vendor org id');
+  return vendorOrgId;
+};
 
 /** The project id from the path, validated. */
 const projectIdOf = (req: Request): string => {
@@ -93,6 +127,19 @@ export const poPiController = {
   },
 
   // --- Vendor ---
+  /** Ensure-then-presign, customer side. The vendor is named in the path. */
+  getDocumentForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    res.json(
+      await service(req).getDocumentForCustomer(
+        { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
+        projectIdOf(req),
+        vendorOrgIdOf(req),
+        documentKindOf(req),
+      ),
+    );
+  },
+
   getForVendor: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
     res.json(await service(req).getForVendor(req.membership.orgId, projectIdOf(req)));
@@ -124,6 +171,18 @@ export const poPiController = {
       'pi issued',
     );
     res.status(201).json(result);
+  },
+
+  /** The same ensure-then-presign on the vendor mount; the caller IS the vendor. */
+  getDocumentForVendor: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    res.json(
+      await service(req).getDocumentForVendor(
+        { vendorOrgId: req.membership.orgId, membershipId: req.membership.membershipId },
+        projectIdOf(req),
+        documentKindOf(req),
+      ),
+    );
   },
 
   listForVendor: async (req: Request, res: Response): Promise<void> => {

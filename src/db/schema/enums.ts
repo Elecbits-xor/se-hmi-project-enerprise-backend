@@ -34,6 +34,7 @@ import {
   ORG_INVITE_ROLES,
   ORG_INVITE_STATUSES,
   OFFER_REASONS,
+  OFFER_PROVIDER_SOURCES,
   OFFER_SOURCES,
   ORDER_CLOSED_REASONS,
   ORDER_FULFILMENT_STATUSES,
@@ -68,14 +69,19 @@ import {
   ITEM_STATUSES,
   ITEM_TRACKING_METHODS,
   LOT_KINDS,
+  MATERIAL_CATEGORY_STATUSES,
   MATERIAL_ITEM_TYPES,
+  STORAGE_RULE_MODES,
   LOT_STATUSES,
   QUALITY_STATES,
+  STOCK_RESERVATION_ACTIONS,
+  STOCK_RESERVATION_STATUSES,
   ROHS_STATUSES,
   STOCK_SOURCE_KINDS,
   STOCK_TRANSACTION_KINDS,
   CATALOGUE_KINDS,
   CATALOGUE_REQUEST_STATUSES,
+  DOCUMENT_KIND_STATUSES,
   MSL_LEVEL_STATUSES,
   ORG_TERMS_KINDS,
   ORG_TERMS_STATUSES,
@@ -104,6 +110,12 @@ export const orgInviteStatus = pgEnum('org_invite_status', ORG_INVITE_STATUSES);
 export const enrichmentStatus = pgEnum('enrichment_status', ENRICHMENT_STATUSES);
 export const offerReason = pgEnum('offer_reason', OFFER_REASONS);
 export const offerSource = pgEnum('offer_source', OFFER_SOURCES);
+// Which distributor a category belongs to. Only the two whose APIs report categories, so a value
+// here always has a catalogue to come from.
+export const distributorCategorySource = pgEnum(
+  'distributor_category_source',
+  OFFER_PROVIDER_SOURCES,
+);
 export const fabQuoteSource = pgEnum('fab_quote_source', FAB_QUOTE_SOURCES);
 export const assemblyQuoteSource = pgEnum(
   'assembly_quote_source',
@@ -307,6 +319,11 @@ export const catalogueRequestStatus = pgEnum(
 // reading. A level is withdrawn by disabling it, which only stops NEW references.
 export const mslLevelStatus = pgEnum('msl_level_status', MSL_LEVEL_STATUSES);
 
+// --- Document kinds (the platform-wide list a file is labelled from) ---
+// Retirement, not deletion, as with the lists above: every file labelled with a kind keeps its
+// label after the kind is withdrawn.
+export const documentKindStatus = pgEnum('document_kind_status', DOCUMENT_KIND_STATUSES);
+
 // --- Packaging (the platform-wide packaging list) ---
 // Retirement, not deletion — the same rule as a unit.
 export const packagingStatus = pgEnum('packaging_status', PACKAGING_STATUSES);
@@ -334,6 +351,14 @@ export const lotStatus = pgEnum('lot_status', LOT_STATUSES);
 export const lotKind = pgEnum('lot_kind', LOT_KINDS);
 // What kind of thing a material is. Replaced the per-org `item_types` table.
 export const materialItemType = pgEnum('material_item_type', MATERIAL_ITEM_TYPES);
+// Retirement, not deletion: a category is printed in IPNs and named by stored materials, so
+// `disabled` only stops NEW references.
+export const materialCategoryStatus = pgEnum(
+  'material_category_status',
+  MATERIAL_CATEGORY_STATUSES,
+);
+// What a storage category rule says. No `inherit` value: inheriting is having no rule at all.
+export const storageRuleMode = pgEnum('storage_rule_mode', STORAGE_RULE_MODES);
 // Why a posting happened. On the TRANSACTION, never on a leg: a putaway is one reason and two
 // legs, so a reason per leg would store it twice.
 export const stockTransactionKind = pgEnum(
@@ -344,6 +369,16 @@ export const stockTransactionKind = pgEnum(
 // per cause, because a transaction has exactly one cause and a column cannot reference five
 // tables. `manual` is what makes an unsourced posting auditable rather than merely null.
 export const stockSourceKind = pgEnum('stock_source_kind', STOCK_SOURCE_KINDS);
+// Whether a soft reservation still holds stock. See STOCK_RESERVATION_STATUSES.
+export const stockReservationStatus = pgEnum(
+  'stock_reservation_status',
+  STOCK_RESERVATION_STATUSES,
+);
+// What a change to a reservation did, for its history rows.
+export const stockReservationAction = pgEnum(
+  'stock_reservation_action',
+  STOCK_RESERVATION_ACTIONS,
+);
 
 // --- Storage: what a bin is for ---
 // A PUT-AWAY ROUTING HINT and never an eligibility input. A `quality_hold` bin does not make

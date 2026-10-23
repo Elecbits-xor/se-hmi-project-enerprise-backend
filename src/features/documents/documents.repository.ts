@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import {
@@ -52,7 +52,7 @@ const documentSelection = {
   filelocation: documents.filelocation,
   filekey: documents.filekey,
   filesize: documents.filesize,
-  kind: documents.kind,
+  kindSnapshot: documents.kindSnapshot,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   ownerOrgName: organizations.name,
@@ -77,6 +77,9 @@ export type SharedDocumentRow = DocumentInsertRow & {
   shareId: string;
   note: string | null;
   sharedAt: Date;
+  // The face the share addresses — which side of the audience org the file reached. The admin
+  // list reads it to say whether a received file is on the org's buying or selling side.
+  audiencePortal: PortalType;
 };
 
 /** One share as the owner sees it when asking "who currently has this file". */
@@ -109,7 +112,7 @@ const sharedDocumentSelection = {
   filelocation: documents.filelocation,
   filekey: documents.filekey,
   filesize: documents.filesize,
-  kind: documents.kind,
+  kindSnapshot: documents.kindSnapshot,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   projectId: documentShares.projectId,
@@ -124,6 +127,7 @@ const sharedDocumentSelection = {
   shareId: documentShares.id,
   note: documentShares.note,
   sharedAt: documentShares.createdAt,
+  audiencePortal: documentShares.sharedWithPortal,
 };
 
 /**
@@ -147,10 +151,44 @@ export type SharePreviewRow = {
 const likePattern = (term: string): string =>
   `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
+/**
+ * One face, or several. The portal routes always name one; the admin console reads an org's
+ * two faces as one list, so the lists below accept a set and match any face in it.
+ */
+type Faces = PortalType | readonly PortalType[];
+
+const faceMatch = (
+  column: typeof documents.portalType | typeof documentShares.sharedWithPortal,
+  faces: Faces,
+) => (typeof faces === 'string' ? eq(column, faces) : inArray(column, [...faces]));
+
 export const createDocumentsRepository = (db: DbClient) => ({
   insert: async (values: typeof documents.$inferInsert): Promise<DocumentInsertRow> => {
     const rows = await db.orm.insert(documents).values(values).returning();
     return rows[0];
+  },
+
+  /**
+   * Re-point an existing row at freshly written bytes under the SAME `filekey`.
+   *
+   * For the generated documents — a PO or PI re-rendered after its agreement moved — where the
+   * object is overwritten in place rather than written beside the old one. `filekey` is UNIQUE,
+   * which is the schema saying one row per object; a second insert for the same key is a
+   * constraint violation, and orphaning the old bytes to dodge it would leave a dead PDF in the
+   * bucket for every revision anyone ever made.
+   *
+   * Deliberately narrow: the size and the name, nothing else. The owner, the face and the kind
+   * of a document do not change because it was re-rendered, and letting this touch them would
+   * make it a general-purpose update on a table that otherwise has none (see documents.routes).
+   */
+  updateGeneratedFile: async (
+    documentId: string,
+    values: { filename: string; filesize: number },
+  ): Promise<void> => {
+    await db.orm
+      .update(documents)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(documents.id, documentId));
   },
 
   /**
@@ -166,16 +204,19 @@ export const createDocumentsRepository = (db: DbClient) => ({
    */
   list: async (opts: {
     orgId: string;
-    portalType: PortalType;
+    portalType: Faces;
     kind?: string;
     search?: string;
+    sort?: 'asc' | 'desc';
     limit: number;
     offset: number;
   }): Promise<{ rows: DocumentRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(documents.orgId, opts.orgId),
-      eq(documents.portalType, opts.portalType),
-      opts.kind ? eq(documents.kind, opts.kind) : undefined,
+      faceMatch(documents.portalType, opts.portalType),
+      // The code frozen in the snapshot — what the file was labelled, whatever the kind is now.
+      opts.kind ? sql`${documents.kindSnapshot}->>'code' = ${opts.kind}` : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
@@ -186,7 +227,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
-        .orderBy(desc(documents.createdAt), desc(documents.id))
+        .orderBy(dir(documents.createdAt), dir(documents.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm
@@ -579,24 +620,27 @@ export const createDocumentsRepository = (db: DbClient) => ({
    */
   listShares: async (opts: {
     audienceOrgId: string;
-    audiencePortal: PortalType;
+    audiencePortal: Faces;
     projectId?: string;
     source?: 'owned' | 'received';
     kind?: string;
     search?: string;
+    sort?: 'asc' | 'desc';
     limit: number;
     offset: number;
   }): Promise<{ rows: SharedDocumentRow[]; total: number }> => {
+    const dir = opts.sort === 'asc' ? asc : desc;
     const scope = and(
       eq(documentShares.sharedWithOrgId, opts.audienceOrgId),
-      eq(documentShares.sharedWithPortal, opts.audiencePortal),
+      faceMatch(documentShares.sharedWithPortal, opts.audiencePortal),
       opts.projectId ? eq(documentShares.projectId, opts.projectId) : undefined,
       opts.source === 'owned'
         ? eq(documentShares.sharedByOrgId, opts.audienceOrgId)
         : opts.source === 'received'
           ? ne(documentShares.sharedByOrgId, opts.audienceOrgId)
           : undefined,
-      opts.kind ? eq(documents.kind, opts.kind) : undefined,
+      // The code frozen in the snapshot — what the file was labelled, whatever the kind is now.
+      opts.kind ? sql`${documents.kindSnapshot}->>'code' = ${opts.kind}` : undefined,
       opts.search ? ilike(documents.filename, likePattern(opts.search)) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
@@ -611,7 +655,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(scope)
-        .orderBy(desc(documentShares.createdAt), desc(documentShares.id))
+        .orderBy(dir(documentShares.createdAt), dir(documentShares.id))
         .limit(opts.limit)
         .offset(opts.offset),
       db.orm

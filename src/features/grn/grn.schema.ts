@@ -37,6 +37,28 @@ const SHELF_LIFE_ORDER_MESSAGE = 'Expiry date must be after the manufacturing da
  * The package carries no MPN, manufacturer or unit: those are read upstream through
  * `inwardLineId`, so they cannot drift from what the gate recorded.
  */
+/** The message a split that does not account for its carton is refused with, on every path. */
+export const splitMismatchMessage = (
+  accepted: number,
+  rejected: number,
+  received: number,
+) =>
+  `Accepted (${accepted}) plus rejected (${rejected}) must equal the ${received} received in this carton`;
+
+/** Accepted plus rejected must be exactly what the carton held: every piece is one or the other. */
+const checkSplitAccountsForAll = (
+  line: { receivedQty: number; acceptedQty: number; rejectedQty: number },
+  ctx: z.RefinementCtx,
+): void => {
+  if (line.acceptedQty + line.rejectedQty !== line.receivedQty) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['acceptedQty'],
+      message: splitMismatchMessage(line.acceptedQty, line.rejectedQty, line.receivedQty),
+    });
+  }
+};
+
 const createGrnLineSchema = z
   .object({
     inwardLineId: z.string().uuid(),
@@ -73,23 +95,19 @@ const createGrnLineSchema = z
     // package.
     receivedQty: z.number().int().positive(),
     /*
-     * The store's first split of the package, optional and usually absent.
+     * The store's split of the package: how much of what arrived is usable and how much was
+     * turned away at the dock. REQUIRED, and the two must add up to `receivedQty` exactly.
      *
-     * This used to be refused here on the grounds that a verdict is not known at labelling time,
-     * which is true of the IQC verdict and NOT true of the obvious cases: a carton opened at the
-     * dock with six visibly crushed reels in it has a rejected quantity before any inspector sees
-     * it, and making the store cut the document and then immediately patch each line was three
-     * requests to say one thing.
+     * Required because a GRN has to account for every piece it records. When the split was
+     * optional, a carton of 100 saved as 95 accepted and nothing rejected left five pieces that
+     * were neither good nor bad nor anywhere — and a carton with no split at all sent its whole
+     * count to IQC however much the dock had already turned away.
      *
      * It does not shortcut inspection. Issuing still generates IQC tasks and IQC still writes the
      * final numbers over these — what is recorded here is the receiving clerk's count, not a pass.
-     *
-     * `nullish` rather than merely optional so the same shape can express "nobody has looked"
-     * (null) as `updateGrnLineSchema` does, keeping the two writers of these columns in one
-     * vocabulary.
      */
-    acceptedQty: z.number().int().min(0).nullish(),
-    rejectedQty: z.number().int().min(0).nullish(),
+    acceptedQty: z.number().int().min(0),
+    rejectedQty: z.number().int().min(0),
     // Shelf life fields
     shelfLifeApplicable: z.boolean().optional(),
     shelfLifeDuration: z.number().int().positive().nullish(),
@@ -99,16 +117,9 @@ const createGrnLineSchema = z
   })
   .strict()
   .superRefine((line, ctx) => {
-    // Checked here as well as by the DB CHECK, because a constraint name is not something a
-    // caller can act on — and unlike the patch path there is no stored row to merge first, so
-    // the whole verdict is in front of us.
-    if ((line.acceptedQty ?? 0) + (line.rejectedQty ?? 0) > line.receivedQty) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['acceptedQty'],
-        message: `Accepted plus rejected exceeds the ${line.receivedQty} in this carton`,
-      });
-    }
+    // Unlike the patch path there is no stored row to merge first, so the whole split is in
+    // front of us and is checked here, in terms a caller can act on.
+    checkSplitAccountsForAll(line, ctx);
     if (!isShelfLifeInOrder(line.manufacturingDate, line.expiryDate)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -208,9 +219,9 @@ export const issueGrnSchema = z.object({}).strict();
  * the carton is what establishes the truth — which may be more or less. Changing it recomputes the
  * receipt line's total, so the two can never disagree.
  *
- * `acceptedQty`/`rejectedQty` are `nullish` so a verdict can be UNDONE by sending null, which is
- * different from a judged zero: `acceptedQty: 0` condemns the whole carton, `null` means nobody has
- * looked yet. Their sum may not exceed what the carton holds.
+ * `acceptedQty`/`rejectedQty` cannot be cleared: every carton accounts for all it holds, so the
+ * split can be corrected but not withdrawn. When any of the three quantities is sent, the stored
+ * row and the patch together must still add up exactly — see `updateLine` in the service.
  *
  * Draft only. Once issued the labels are out and the stock has moved, so a correction is a
  * cancellation and a new document, never an edit.
@@ -226,8 +237,8 @@ export const updateGrnLineSchema = z
     physicalConditionVerified: z.boolean().optional(),
     lotInformationVerified: z.boolean().optional(),
     receivedQty: z.number().int().positive().optional(),
-    acceptedQty: z.number().int().min(0).nullish(),
-    rejectedQty: z.number().int().min(0).nullish(),
+    acceptedQty: z.number().int().min(0).optional(),
+    rejectedQty: z.number().int().min(0).optional(),
     shelfLifeApplicable: z.boolean().nullish(),
     shelfLifeDuration: z.number().int().positive().nullish(),
     shelfLifeUnit: z.string().trim().max(50).nullish(),
@@ -261,8 +272,8 @@ export const addGrnLineSchema = z
      * payload to both routes, so a field on one and not the other is a 400 on the second carton
      * only.
      */
-    acceptedQty: z.number().int().min(0).nullish(),
-    rejectedQty: z.number().int().min(0).nullish(),
+    acceptedQty: z.number().int().min(0),
+    rejectedQty: z.number().int().min(0),
     shelfLifeApplicable: z.boolean().optional(),
     shelfLifeDuration: z.number().int().positive().nullish(),
     shelfLifeUnit: z.string().trim().max(50).nullish(),
@@ -271,14 +282,8 @@ export const addGrnLineSchema = z
   })
   .strict()
   .superRefine((line, ctx) => {
-    // Mirrors the create path, and the `grn_lines_split_within_received` CHECK behind it.
-    if ((line.acceptedQty ?? 0) + (line.rejectedQty ?? 0) > line.receivedQty) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['acceptedQty'],
-        message: `Accepted plus rejected exceeds the ${line.receivedQty} in this carton`,
-      });
-    }
+    // Mirrors the create path.
+    checkSplitAccountsForAll(line, ctx);
     if (!isShelfLifeInOrder(line.manufacturingDate, line.expiryDate)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -362,6 +367,8 @@ export const grnLineSchema = z
     msl: z.string().nullable().optional(),
     rohsStatus: z.string().nullable().optional(),
     materialCode: z.string().nullable().optional(),
+    // The category the part is, or will be, filed under at IQC (same rule as the inward line).
+    category: z.object({ code: z.string(), name: z.string() }).nullable(),
     lotNumber: z.string().nullable(),
     manufacturerLotCode: z.string().nullable(),
     /** The maker's YYWW marking. The package's own, or the gate's reading where it has none. */

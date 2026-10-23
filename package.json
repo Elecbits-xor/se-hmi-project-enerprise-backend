@@ -17,6 +17,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:generate": "drizzle-kit generate",
+    "db:bootstrap": "tsx src/scripts/bootstrap.ts",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:status": "tsx src/scripts/db-status.ts",
     "db:seed-hsn": "tsx src/scripts/seed-hsn.ts",
@@ -24,6 +25,7 @@
     "db:seed-packagings": "tsx src/scripts/seed-packagings.ts",
     "db:seed-msl-levels": "tsx src/scripts/seed-msl-levels.ts",
     "db:backfill-component-msl": "tsx src/scripts/backfill-component-msl.ts",
+    "db:backfill-origin-line-components": "tsx src/scripts/backfill-origin-line-components.ts",
     "db:backfill-component-category": "tsx src/scripts/backfill-component-category.ts",
     "db:renumber-material-codes": "tsx src/scripts/renumber-material-codes.ts",
     "db:seed-permissions": "tsx src/scripts/seed-permissions.ts",
@@ -43,6 +45,9 @@
     "db:studio": "drizzle-kit studio --config=drizzle.config.ts",
     "prepare": "husky",
     "db:backfill-system-bins": "tsx src/scripts/backfill-system-bins.ts",
+    "db:seed-material-categories": "tsx src/scripts/seed-material-categories.ts",
+    "db:seed-distributor-categories": "tsx src/scripts/seed-distributor-categories.ts",
+    "db:backfill-material-catalogue": "tsx src/scripts/backfill-material-catalogue.ts",
     "db:export-legacy-stock": "tsx src/scripts/export-legacy-stock.ts",
     "db:repair-org-code-sequences": "tsx src/scripts/repair-org-code-sequences.ts",
     "db:seed-hsn-rates": "tsx src/scripts/seed-hsn-rates.ts"
@@ -75,6 +80,7 @@
     "pg": "^8.13.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
+    "puppeteer-core": "^24.10.2",
     "sanitize-html": "^2.17.7",
     "swagger-ui-express": "^5.0.1",
     "zod": "^4.4.3"

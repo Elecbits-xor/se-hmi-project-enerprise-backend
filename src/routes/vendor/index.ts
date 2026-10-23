@@ -8,9 +8,14 @@ import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorSourcingRoutes } from '../../features/sourcing/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
+import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { stockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
+import {
+  stockDemandRoutes,
+  stockReservationRoutes,
+  stockRoutes,
+} from '../../features/stock/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -37,6 +42,7 @@ import { vendorDocumentsRoutes } from '../../features/documents/index.js';
 import { vendorOrdersRoutes } from '../../features/orders/index.js';
 import { vendorUploadRoutes } from '../../features/uploads/index.js';
 import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
+import { vendorPaymentRoutes } from '../../features/payments/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
 import {
@@ -109,6 +115,8 @@ orgScoped.use('/rfq', vendorRfqRoutes);
 
 // The PO→PI handshake (vendor side): PO inbox, respond to PO, issue PI. Gated by the RFQ share.
 orgScoped.use('/po', vendorPoPiRoutes);
+// What the customer has paid towards this vendor's orders. Read-only.
+orgScoped.use('/payments', vendorPaymentRoutes);
 // The orders this vendor must fulfil — the same rows the customer tree reads as its purchases,
 // from the selling end. Safe on this tree WITHOUT a portal_type column, unlike the project tables
 // docs/14 D6 warns about: every read is bounded by a PARTY of the order, so this tree matches on
@@ -173,6 +181,8 @@ orgScoped.use('/inventory', inventoryRoutes);
 // scoped by the RFQ share, which only this side has), so it is a router of its own under /stock
 // rather than paths on the shared one — and mounted BEFORE it, so the more specific prefix wins.
 orgScoped.use('/stock/demand', stockDemandRoutes);
+// Stock the vendor sets aside by hand for projects shared with it. Before `/stock`, like demand.
+orgScoped.use('/stock/reservations', stockReservationRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.
@@ -185,6 +195,9 @@ orgScoped.use('/facilities', facilitiesRoutes);
 // router the customer tree mounts. A vendor picks and packs out of the same bins the customer
 // face counts, and none of the five tables carries a portal_type.
 orgScoped.use('/storage', storageRoutes);
+// What the org files its materials under. Shared with the other tree: a category belongs to the
+// org, and both faces store the same materials.
+orgScoped.use('/material-categories', materialCategoriesRoutes);
 // The carriers moving through that grid — the SAME router again, and shared for a sharper version of
 // the same reason: a reel is one physical object with one code on it, and it is the vendor face that
 // ships it out and the customer face that later counts it, so two lists of it would be two answers

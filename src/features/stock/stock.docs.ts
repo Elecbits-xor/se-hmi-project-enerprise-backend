@@ -83,7 +83,9 @@ export const registerStockDocs = (registry: OpenAPIRegistry): void => {
         ),
         404: errorResponse('Item, lot or bin not found'),
         409: errorResponse(
-          'Refused: not enough on hand, the bin is not a mixed bin, or the zone does not suit the item',
+          'Refused: not enough on hand, the bin is not a mixed bin, the zone does not suit the ' +
+            "item, or a destination's category rule does not take it (BIN_CATEGORY_MISMATCH; send " +
+            'allowCategoryMismatch: true to put it there anyway)',
         ),
         422: errorResponse(
           'A lot is required for this item, or the quantity is not a whole base unit',

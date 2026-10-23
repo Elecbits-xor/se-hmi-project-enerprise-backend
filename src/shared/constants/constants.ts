@@ -1753,6 +1753,30 @@ export const MSL_DESCRIPTION_MAX_LENGTH = 500;
 export const MSL_RAW_MAX_LENGTH = 100;
 
 /**
+ * --- Document kinds (the `global_document_kinds` table) ---
+ *
+ * What a file IS to a person — a BOM, a KYC paper, a certification — as one platform-wide list
+ * every organization labels its files from, so the Documents screens can filter on it. A
+ * `documents` row keeps the code in `kind` (what the filter matches) and a frozen
+ * `{ id, code, name }` in `kind_snapshot` (what it reads as, even once the kind is withdrawn).
+ *
+ * Retirement, not deletion, as with the other lists: a withdrawn kind leaves the picker, and every
+ * file labelled with it keeps its label.
+ */
+export const DOCUMENT_KIND_STATUSES = ['active', 'disabled'] as const;
+export type DocumentKindStatus = (typeof DOCUMENT_KIND_STATUSES)[number];
+
+/** Derived from the name in snake_case: 'Test report' becomes `test_report`. */
+export const DOCUMENT_KIND_CODE_MAX_LENGTH = 40;
+
+/** Bounds shared by the request schemas and the table's CHECK constraints. */
+export const DOCUMENT_KIND_NAME_MAX_LENGTH = 60;
+export const DOCUMENT_KIND_DESCRIPTION_MAX_LENGTH = 300;
+
+/** What a general document is labelled when its uploader picks nothing. */
+export const DEFAULT_DOCUMENT_KIND = 'other';
+
+/**
  * --- Packaging (the `packagings` table) ---
  *
  * What a quantity ARRIVES in, kept apart from the units it is counted in. A unit is a fixed
@@ -2058,13 +2082,30 @@ export type LotStatus = (typeof LOT_STATUSES)[number];
  * material inherited and let an org name its own kinds, where this cannot. What it buys is that
  * two orgs' materials are comparable, and that `specs` can be validated against a closed set.
  *
- * THREE VALUES FOR NOW, deliberately fewer than the doc's eight: `assembly`, `mechanical`,
- * `consumable`, `tool` and `service` arrive when something actually reads them, since an enum
- * value that ships before its consumer becomes a path nobody agreed on.
+ * A new value earns its place only when the thing needs DIFFERENT FIELDS or behaviour: its own
+ * specs shape, IPN family or default tracking. Everything finer-grained is an org's material
+ * category (`material_categories`), which needs no code. So the list stays short:
+ *
+ *   assembly          things built from a BOM: a PCBA, a sub-assembly, a finished product
+ *   mechanical        screws, standoffs, brackets, heat sinks
+ *   consumable        solder paste, flux, cleaning fluid, tape — they expire and may be hazardous
+ *   packing_material  cartons, ESD bags, foam, labels. Not `packaging`: that word already means
+ *                     the form a part is bought in (a reel, a tray)
+ *
+ * `tool` and `service` still wait for something that reads them, since an enum value that ships
+ * before its consumer becomes a path nobody agreed on. A value is cheap to add and hard to remove.
  *
  * Note the granularity it does NOT have: a resistor, a capacitor and an IC are all `component`.
  */
-export const MATERIAL_ITEM_TYPES = ['component', 'pcb', 'enclosure'] as const;
+export const MATERIAL_ITEM_TYPES = [
+  'component',
+  'pcb',
+  'enclosure',
+  'assembly',
+  'mechanical',
+  'consumable',
+  'packing_material',
+] as const;
 export type MaterialItemType = (typeof MATERIAL_ITEM_TYPES)[number];
 
 /**
@@ -2100,8 +2141,9 @@ export const COMPONENT_CATEGORY_LABELS: Record<ComponentCategory, string> = {
 };
 
 /**
- * The family a board or an enclosure prints in its code. A component prints its own
- * `specs.category` instead (see COMPONENT_CATEGORIES), so it has no entry here.
+ * The family every non-component prints in its code (`EL-ASM-0000001`). A component prints its own
+ * `specs.category` instead (see COMPONENT_CATEGORIES), so it has no entry here. Printed on labels,
+ * so a family never changes once a material carries it.
  */
 export const MATERIAL_CODE_FAMILIES: Record<
   Exclude<MaterialItemType, 'component'>,
@@ -2109,10 +2151,66 @@ export const MATERIAL_CODE_FAMILIES: Record<
 > = {
   pcb: 'PCB',
   enclosure: 'ENC',
+  assembly: 'ASM',
+  mechanical: 'MEC',
+  consumable: 'CSM',
+  packing_material: 'PKG',
 };
 
 /** Digits in a material code's number — `EL-Res-0000001`. */
 export const MATERIAL_CODE_PAD = 7;
+
+/**
+ * An org's material categories (`material_categories`). Retirement, not deletion: a category is
+ * printed in IPNs and named by stored materials, so `disabled` only stops NEW references.
+ */
+export const MATERIAL_CATEGORY_STATUSES = ['active', 'disabled'] as const;
+export type MaterialCategoryStatus = (typeof MATERIAL_CATEGORY_STATUSES)[number];
+
+/**
+ * A category's code is the segment an IPN prints (`Res` in `EL-Res-0000001`), so it is kept to
+ * the short letters-and-digits shape today's codes already have.
+ */
+export const MATERIAL_CATEGORY_CODE_PATTERN = '^[A-Za-z0-9]{2,4}$';
+export const MATERIAL_CATEGORY_NAME_MAX_LENGTH = 60;
+export const MATERIAL_CATEGORY_DESCRIPTION_MAX_LENGTH = 300;
+
+/**
+ * The category a part falls back to when nothing places it. It must stay usable, so it is the
+ * one category an org cannot retire.
+ */
+export const MATERIAL_CATEGORY_FALLBACK_CODE = 'Oth';
+
+/** The storage levels a category rule can sit on, widest first. */
+export const STORAGE_RULE_LEVELS = ['zone', 'aisle', 'rack', 'shelf', 'bin'] as const;
+export type StorageRuleLevel = (typeof STORAGE_RULE_LEVELS)[number];
+
+/**
+ * What a stored rule says. `only`: just the listed categories may be stored there. `any`: open,
+ * even inside a mapped rack (an overflow row). "Same as the level above" is not a mode: it is the
+ * absence of a rule, so the request uses `inherit` to delete one.
+ */
+export const STORAGE_RULE_MODES = ['only', 'any'] as const;
+export type StorageRuleMode = (typeof STORAGE_RULE_MODES)[number];
+/** Most categories one rule may list, and most locations one request may set. */
+export const STORAGE_RULE_MAX_CATEGORIES = 50;
+export const STORAGE_RULE_MAX_TARGETS = 500;
+
+/**
+ * Where a line's category came from, so a screen can tell a person's choice from the automatic
+ * one: `manual` chosen by hand on the line, `default` set from the BOM's kind when the project was
+ * created (a mechanical or other-material line has no catalogue part to file it by), `mapped` its
+ * distributor category maps to it, `keyword` the catalogue's own words placed it, `none` nothing
+ * did and it is `Oth`.
+ */
+export const COMPONENT_CATEGORY_SOURCES = [
+  'manual',
+  'default',
+  'mapped',
+  'keyword',
+  'none',
+] as const;
+export type ComponentCategorySource = (typeof COMPONENT_CATEGORY_SOURCES)[number];
 
 /** Stock-transaction numbers. One series per org, not one per posting kind. */
 export const STOCK_TRANSACTION_CODE_HEAD = 'STX';
@@ -2188,8 +2286,39 @@ export const STOCK_SOURCE_KINDS = [
   // An NCR's disposition, posted on close. The NCR is the document that authorised the move.
   'ncr',
   'manual',
+  // A vendor's consignment: stock leaving on dispatch, and coming back if it is returned. The
+  // shipment is the document, so one consignment's postings can be found and undone exactly.
+  'shipment',
 ] as const;
 export type StockSourceKind = (typeof STOCK_SOURCE_KINDS)[number];
+
+/**
+ * Where a stock reservation stands. A reservation is a SOFT hold: a quantity of an item set aside
+ * for one project, not particular reels or bins.
+ *
+ *   active    holding stock now; counts against what every other project can use
+ *   released  given back, by hand or because the project no longer needs it
+ *   consumed  used up by the project: shipped to it
+ *
+ * A row leaves `active` and never returns: reserving the same item for the same project again
+ * starts a new row, so a reservation's history is one unbroken story.
+ */
+export const STOCK_RESERVATION_STATUSES = ['active', 'released', 'consumed'] as const;
+export type StockReservationStatus = (typeof STOCK_RESERVATION_STATUSES)[number];
+
+/**
+ * What one change to a reservation did, as its history row records it. `auto_released` is a
+ * release the system made rather than a person, kept apart so the history says who decided.
+ */
+export const STOCK_RESERVATION_ACTIONS = [
+  'reserved',
+  'increased',
+  'decreased',
+  'released',
+  'auto_released',
+  'consumed',
+] as const;
+export type StockReservationAction = (typeof STOCK_RESERVATION_ACTIONS)[number];
 
 /**
  * What a bin is FOR, as a put-away routing hint and nothing more.

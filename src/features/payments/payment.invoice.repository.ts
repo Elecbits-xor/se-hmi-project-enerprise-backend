@@ -1,20 +1,38 @@
 import { and, desc, eq } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   orderInstallments,
   orders,
+  organizations,
   receipts,
   type OrderInstallmentRow,
   type OrderRow,
   type ReceiptRow,
 } from '../../db/schema/index.js';
 
-/** A receipt joined to its order + settled installment — the read shape both receipt
- *  endpoints assemble their response from. */
+/** A receipt joined to its order + settled installment and the order's two parties — the read
+ *  shape every receipt endpoint assembles its response from. */
 export type ReceiptDetailRow = {
   receipt: ReceiptRow;
   order: OrderRow;
   installment: OrderInstallmentRow;
+  vendorOrg: { id: string; name: string };
+  customerOrg: { id: string; name: string };
+};
+
+// `organizations` joined twice — once as the order's seller, once as its buyer — so each needs
+// its own name in the query.
+const sellerOrg = alias(organizations, 'seller_org');
+const buyerOrg = alias(organizations, 'buyer_org');
+
+// The columns every receipt read selects, so the four of them cannot drift apart.
+const receiptDetailColumns = {
+  receipt: receipts,
+  order: orders,
+  installment: orderInstallments,
+  vendorOrg: { id: sellerOrg.id, name: sellerOrg.name },
+  customerOrg: { id: buyerOrg.id, name: buyerOrg.name },
 };
 
 /**
@@ -48,10 +66,12 @@ export const createInvoiceRepository = (db: DbClient) => ({
     id: string,
   ): Promise<ReceiptDetailRow | undefined> => {
     const rows = await db.orm
-      .select({ receipt: receipts, order: orders, installment: orderInstallments })
+      .select(receiptDetailColumns)
       .from(receipts)
       .innerJoin(orders, eq(orders.id, receipts.orderId))
       .innerJoin(orderInstallments, eq(orderInstallments.id, receipts.installmentId))
+      .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
       .where(and(eq(receipts.id, id), eq(receipts.orgId, orgId)))
       .limit(1);
     return rows[0];
@@ -63,11 +83,46 @@ export const createInvoiceRepository = (db: DbClient) => ({
     projectId: string,
   ): Promise<ReceiptDetailRow[]> =>
     db.orm
-      .select({ receipt: receipts, order: orders, installment: orderInstallments })
+      .select(receiptDetailColumns)
       .from(receipts)
       .innerJoin(orders, eq(orders.id, receipts.orderId))
       .innerJoin(orderInstallments, eq(orderInstallments.id, receipts.installmentId))
+      .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
       .where(and(eq(receipts.orgId, orgId), eq(orders.projectId, projectId)))
+      .orderBy(desc(receipts.receivedAt)),
+
+  /** One receipt, seen by the vendor it pays: found through its order's seller, not the buyer
+   *  the receipt is issued to — so a vendor reads only receipts for its own orders. */
+  findReceiptDetailForSeller: async (
+    sellerOrgId: string,
+    id: string,
+  ): Promise<ReceiptDetailRow | undefined> => {
+    const rows = await db.orm
+      .select(receiptDetailColumns)
+      .from(receipts)
+      .innerJoin(orders, eq(orders.id, receipts.orderId))
+      .innerJoin(orderInstallments, eq(orderInstallments.id, receipts.installmentId))
+      .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
+      .where(and(eq(receipts.id, id), eq(orders.sellerOrgId, sellerOrgId)))
+      .limit(1);
+    return rows[0];
+  },
+
+  /** Every receipt on a project for orders this vendor sells, newest first. */
+  listReceiptsByProjectForSeller: async (
+    sellerOrgId: string,
+    projectId: string,
+  ): Promise<ReceiptDetailRow[]> =>
+    db.orm
+      .select(receiptDetailColumns)
+      .from(receipts)
+      .innerJoin(orders, eq(orders.id, receipts.orderId))
+      .innerJoin(orderInstallments, eq(orderInstallments.id, receipts.installmentId))
+      .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
+      .where(and(eq(orders.sellerOrgId, sellerOrgId), eq(orders.projectId, projectId)))
       .orderBy(desc(receipts.receivedAt)),
 
   /* --- PAYMENTS PHASE 2 (invoices / invoice_items / credit notes) — re-enable with the

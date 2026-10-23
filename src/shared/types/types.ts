@@ -31,6 +31,13 @@ export interface MembershipContext {
    * set one — the only case where a caller may fall back to something derived from the email.
    */
   userName: string | null;
+  /*
+   * Set only when an admin console request acts FOR a customer (`actForCustomer`): the caller's
+   * own org. `orgId` is then the customer's, so everything downstream reads and writes there,
+   * while `membershipId` stays the caller's own for permissions. Anything it creates records no
+   * creator — see `creatorMembershipId`.
+   */
+  actingFromOrgId?: string;
 }
 
 /**
@@ -44,6 +51,9 @@ export interface MembershipContext {
  *  - `permissions`: the caller's resolved permission keys, memoised for the request by
  *    `checkPermission` so several gates (or a controller re-reading them) cost one query.
  *    A Set, because every consumer asks "does it contain this key".
+ *  - `faceMemberships`: on the admin tree only, the caller's memberships in `:orgId` on each
+ *    org face that holds the route's permission (loadFaceMemberships). The admin console acts
+ *    for both faces at once, so it carries a set where the portal trees carry one membership.
  */
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -54,6 +64,7 @@ declare global {
       portalType?: PortalType;
       membership?: MembershipContext;
       permissions?: ReadonlySet<string>;
+      faceMemberships?: readonly MembershipContext[];
     }
   }
 }

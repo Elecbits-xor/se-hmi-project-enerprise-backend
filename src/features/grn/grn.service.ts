@@ -1,5 +1,7 @@
 import createError from 'http-errors';
+import type { InwardLineCategoriesService } from '../inward/inward.line-categories.service.js';
 import { toGrn, toGrnLine, toGrnList } from './grn.dto.js';
+import type { GrnLineWithPart } from './grn.repository.js';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
 import { createGrnRepository, grnConflictOf } from './grn.repository.js';
@@ -7,7 +9,7 @@ import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
 import { createIqcRepository } from '../iqc/iqc.repository.js';
 import type { GrnRefusal, GrnRepository } from './grn.repository.js';
-import { isShelfLifeInOrder } from './grn.schema.js';
+import { isShelfLifeInOrder, splitMismatchMessage } from './grn.schema.js';
 import type {
   AddGrnLineInput,
   CancelGrnInput,
@@ -78,10 +80,28 @@ export type GrnServiceDeps = {
     ) => Promise<{ notStockedGrnLineIds: string[] }>;
   };
   log?: Logger;
+  // The category each line is, or will be, filed under, read through its inward line.
+  lineCategories?: Pick<InwardLineCategoriesService, 'forLineIds'>;
 };
 
 export const createGrnService = (deps: GrnServiceDeps) => {
-  const { repo, inwardRepo, iqcService, db, log } = deps;
+  const { repo, inwardRepo, iqcService, db, log, lineCategories } = deps;
+
+  /** Each line with its category, from the receipt line it documents. */
+  const withCategories = async (
+    orgId: string,
+    lines: GrnLineWithPart[],
+  ): Promise<GrnLineWithPart[]> => {
+    if (!lineCategories || lines.length === 0) return lines;
+    const categories = await lineCategories.forLineIds(
+      orgId,
+      lines.map((line) => line.inwardLineId),
+    );
+    return lines.map((line) => ({
+      ...line,
+      category: categories.get(line.inwardLineId) ?? null,
+    }));
+  };
 
   /**
    * Create a document against a receipt line, and issue it.
@@ -201,7 +221,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
   const get = async (orgId: string, id: string): Promise<Grn> => {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
-    return toGrn(row, await repo.findLines(orgId, id));
+    return toGrn(row, await withCategories(orgId, await repo.findLines(orgId, id)));
   };
 
   const list = async (orgId: string, query: ListGrnsQuery): Promise<GrnList> => {
@@ -266,7 +286,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     const row = await repo.findById(orgId, id);
     if (!row) throw createError(404, 'GRN not found', { code: 'GRN_NOT_FOUND' });
     // Carried across from this call: only this moment knows which packages were skipped.
-    return toGrn(row, lines, notStockedLineNos);
+    return toGrn(row, await withCategories(orgId, lines), notStockedLineNos);
   };
 
   /**
@@ -378,20 +398,33 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     if (!current)
       throw createError(404, 'GRN line not found', { code: 'GRN_LINE_NOT_FOUND' });
 
-    // Validated against the merged row: sending one field leaves the others stored, so whether the
-    // pair fits inside what arrived depends on all three.
-    const received = data.receivedQty ?? current.receivedQty;
-    const accepted =
-      data.acceptedQty === undefined ? current.acceptedQty : data.acceptedQty;
-    const rejected =
-      data.rejectedQty === undefined ? current.rejectedQty : data.rejectedQty;
+    /*
+     * Validated against the merged row: sending one field leaves the others stored, so whether the
+     * split accounts for what arrived depends on all three.
+     *
+     * Only when a quantity is in the patch. A carton written before the split became required can
+     * still have its lot or packaging corrected; touching any quantity on it means giving the full
+     * split, because accepted plus rejected must then equal what was received.
+     */
+    const touchesQuantities =
+      data.receivedQty !== undefined ||
+      data.acceptedQty !== undefined ||
+      data.rejectedQty !== undefined;
+    if (touchesQuantities) {
+      const received = data.receivedQty ?? current.receivedQty;
+      const accepted = data.acceptedQty ?? current.acceptedQty;
+      const rejected = data.rejectedQty ?? current.rejectedQty;
 
-    if ((accepted ?? 0) + (rejected ?? 0) > received) {
-      throw createError(
-        400,
-        `Accepted plus rejected (${accepted ?? 0} + ${rejected ?? 0}) exceeds the ${received} in this carton`,
-        { code: 'GRN_VERDICT_EXCEEDS_RECEIVED' },
-      );
+      if (accepted === null || rejected === null) {
+        throw createError(400, 'Enter both the accepted and the rejected quantity', {
+          code: 'GRN_SPLIT_REQUIRED',
+        });
+      }
+      if (accepted + rejected !== received) {
+        throw createError(400, splitMismatchMessage(accepted, rejected, received), {
+          code: 'GRN_SPLIT_MISMATCH',
+        });
+      }
     }
 
     // The shelf-life pair is merged the same way: changing one date is judged against the other.
@@ -422,7 +455,9 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       ...(data.lotInformationVerified === undefined
         ? {}
         : { lotInformationVerified: data.lotInformationVerified }),
-      ...(data.packagingId === undefined ? {} : { packaging: data.packagingId }),
+      // `packagingId`, the column's name. A key Drizzle does not know is dropped without an
+      // error, so the old `packaging` key answered 200 and changed nothing.
+      ...(data.packagingId === undefined ? {} : { packagingId: data.packagingId }),
       ...(data.receivedQty === undefined ? {} : { receivedQty: data.receivedQty }),
       ...(data.acceptedQty === undefined ? {} : { acceptedQty: data.acceptedQty }),
       ...(data.rejectedQty === undefined ? {} : { rejectedQty: data.rejectedQty }),
@@ -472,8 +507,8 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       lotInformationVerified: data.lotInformationVerified,
       packagingId: data.packagingId ?? null,
       receivedQty: data.receivedQty,
-      acceptedQty: data.acceptedQty ?? null,
-      rejectedQty: data.rejectedQty ?? null,
+      acceptedQty: data.acceptedQty,
+      rejectedQty: data.rejectedQty,
       shelfLifeApplicable: data.shelfLifeApplicable ?? false,
       shelfLifeDuration: data.shelfLifeDuration ?? null,
       shelfLifeUnit: data.shelfLifeUnit ?? null,

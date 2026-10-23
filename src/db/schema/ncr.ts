@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { organizations } from './identity.js';
 import { iqcTasks } from './iqc.js';
+import { projects } from './projects.js';
 import { vendorReturnNotes } from './vendor-returns.js';
 
 export const ncrs = pgTable(
@@ -27,6 +28,20 @@ export const ncrs = pgTable(
     iqcTaskId: uuid('iqc_task_id').references(() => iqcTasks.id, {
       onDelete: 'set null',
     }),
+    /**
+     * How many units the report covers: the inspection's failed count, copied when the report is
+     * raised and never edited. A copy rather than a read of the inspection, because a
+     * re-inspection resets that count and the report must still say what it was raised for.
+     */
+    affectedQty: integer('affected_qty').notNull(),
+    /**
+     * The project the failed material was received for, read off its receipt (or the receipt's
+     * order) when the report is raised and never edited. Null for stock bought for no project.
+     *
+     * A PLAIN FK, as on `inwards.project_id`: on free issue the project belongs to the org that
+     * SENT the material, so a composite `(project_id, org_id)` would reject the case.
+     */
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
     severity: text('severity').notNull(), // 'major' | 'minor'
     description: text('description').notNull(),
     dueDate: date('due_date'),
@@ -60,6 +75,7 @@ export const ncrs = pgTable(
     index('idx_ncrs_org_material').on(t.orgId, t.materialKind),
     index('idx_ncrs_iqc_task').on(t.iqcTaskId),
     index('idx_ncrs_vendor_return_note').on(t.vendorReturnNoteId),
+    index('idx_ncrs_project').on(t.projectId),
   ],
 );
 

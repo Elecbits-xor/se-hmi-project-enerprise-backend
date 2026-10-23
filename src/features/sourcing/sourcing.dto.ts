@@ -4,8 +4,9 @@ import type {
   QuoteOfferRow,
 } from './sourcing.quotation.repository.js';
 import type { ProjectCustomer } from '../projects/project-parties.schema.js';
-import type { ProjectRow } from './sourcing.repository.js';
-import type { Project, Quotations } from './sourcing.types.js';
+import type { ProjectBomFile, ProjectRow } from './sourcing.repository.js';
+import type { MaterialCategoryRow } from '../../db/schema/index.js';
+import type { Project, Quotations, SetLineCategoryResult } from './sourcing.types.js';
 import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/packaging.js';
@@ -74,7 +75,7 @@ export const requestedPackagingOf = (row: {
 
 export const toProject = (
   row: ProjectRow,
-  bomFileIds: string[],
+  bomFiles: ProjectBomFile[],
   customer: ProjectCustomer,
 ): Project => ({
   id: row.id,
@@ -87,7 +88,7 @@ export const toProject = (
   certification: row.certification as Project['certification'],
   production: row.production as Project['production'],
   alternate: row.alternate as Project['alternate'],
-  bomFileIds,
+  bomFiles,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -114,7 +115,12 @@ const toProgress = (lines: QuoteLineRow[]): Quotations['progress'] => {
   return progress;
 };
 
-const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
+// Shared with the vendor's quoting lines, so the part reads the same on both sides — which is
+// why it stays exported where main had made it local.
+export const toComponent = (
+  row: QuoteComponentRow,
+  materialCategory: QuotationComponent['materialCategory'],
+): QuotationComponent => ({
   id: row.id,
   mpn: row.mpn,
   manufacturer: row.manufacturer,
@@ -122,6 +128,7 @@ const toComponent = (row: QuoteComponentRow): QuotationComponent => ({
   description: row.description,
   detailedDescription: row.detailedDescription,
   category: row.category,
+  materialCategory,
   datasheetUrl: row.datasheetUrl,
   imageUrl: row.imageUrl,
   productUrl: row.productUrl,
@@ -167,6 +174,8 @@ export const toQuotations = (
   lines: QuoteLineRow[],
   offers: QuoteOfferRow[],
   componentRows: QuoteComponentRow[],
+  // What each component files under, by component id (see the service).
+  materialCategories: Map<string, QuotationComponent['materialCategory']>,
 ): Quotations => {
   const offersByLine = new Map<string, QuoteOfferRow[]>();
   for (const offer of offers) {
@@ -184,6 +193,22 @@ export const toQuotations = (
       // null component_id on the line, but its frozen offers still carry the id.
       const componentId = line.componentId ?? lineOffers[0]?.componentId ?? null;
       const componentRow = componentId ? componentsById.get(componentId) : undefined;
+      // The line's own category (chosen by hand, or its BOM's default) wins over the automatic
+      // answer for its part; a line with neither a category nor a part has none yet.
+      const materialCategory: QuotationComponent['materialCategory'] | null =
+        line.chosenCategoryCode && line.chosenCategoryName
+          ? {
+              code: line.chosenCategoryCode,
+              name: line.chosenCategoryName,
+              source: line.chosenCategorySetBy ? 'manual' : 'default',
+            }
+          : componentRow
+            ? (materialCategories.get(componentRow.id) ?? {
+                code: 'Oth',
+                name: 'Other',
+                source: 'none',
+              })
+            : null;
       return {
         id: line.id,
         position: line.position,
@@ -198,9 +223,22 @@ export const toQuotations = (
         status: line.status,
         error: line.error,
         materialCode: line.materialCode,
-        component: componentRow ? toComponent(componentRow) : null,
+        materialCategory,
+        component:
+          componentRow && materialCategory
+            ? toComponent(componentRow, materialCategory)
+            : null,
         offers: lineOffers.map(toOffer),
       };
     }),
   };
 };
+
+/** A line's hand-chosen category, as PUT /lines/:lineId/category returns it. */
+export const toSetLineCategory = (
+  lineId: string,
+  category: Pick<MaterialCategoryRow, 'code' | 'name'>,
+): SetLineCategoryResult => ({
+  lineId,
+  materialCategory: { code: category.code, name: category.name, source: 'manual' },
+});

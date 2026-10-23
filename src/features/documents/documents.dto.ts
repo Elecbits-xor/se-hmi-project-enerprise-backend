@@ -17,7 +17,7 @@ const toDocumentBase = (r: DocumentRow): Omit<Document, 'sharedWith'> => ({
   // row, so a file's project only exists relative to a viewer, and this mapper has no
   // viewer. The project-scoped list uses `toSharedDocument` instead.
   project: null,
-  kind: r.kind,
+  kindSnapshot: r.kindSnapshot,
   filename: r.filename,
   filetype: r.filetype,
   filekey: r.filekey,

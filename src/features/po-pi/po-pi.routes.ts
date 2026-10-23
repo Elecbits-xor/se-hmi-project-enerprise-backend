@@ -39,6 +39,19 @@ customerPoPiRoutes.get(
   checkPermission(PERMISSIONS.PO.VIEW),
   poPiController.getForCustomer,
 );
+/*
+ * The generated PDF. A read, so PO.VIEW rather than a commitment permission — and deliberately
+ * one route for both papers: the PO and the PI are the same document with a different title,
+ * and two routes would be two places to keep the gate in step.
+ *
+ * `:vendorOrgId` because a project carries one agreement per vendor and the customer has to say
+ * whose paper it wants.
+ */
+customerPoPiRoutes.get(
+  '/projects/:projectId/vendors/:vendorOrgId/documents/:kind',
+  checkPermission(PERMISSIONS.PO.VIEW),
+  poPiController.getDocumentForCustomer,
+);
 customerPoPiRoutes.post(
   '/projects/:projectId/pi-response',
   checkPermission(PERMISSIONS.PI.RESPOND, { legacyOwnerOnly: true }),

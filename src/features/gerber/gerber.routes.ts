@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import {
+  actForCustomer,
+  checkPermission,
+  loadMembership,
+} from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { gerberController } from './gerber.controller.js';
 
@@ -12,7 +16,8 @@ import { gerberController } from './gerber.controller.js';
  *   GET /:id  -> 200 GerberFile  (metadata + presigned URL)
  */
 export const gerberRoutes = Router({ mergeParams: true });
-gerberRoutes.use(authenticate, loadMembership);
+// `actForCustomer`: the admin console reads the parse of a Gerber it uploaded for a customer.
+gerberRoutes.use(authenticate, loadMembership, actForCustomer);
 gerberRoutes.get(
   '/:id',
   checkPermission(PERMISSIONS.GERBER_FILE.VIEW),

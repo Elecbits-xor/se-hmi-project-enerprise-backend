@@ -9,6 +9,7 @@ import {
   createInventoryItemSchema,
   createPackagingSchema,
   listInventoryQuerySchema,
+  mpnLookupQuerySchema,
   updateInventoryItemSchema,
   updatePackagingSchema,
 } from './inventory.schema.js';
@@ -16,6 +17,7 @@ import {
 /**
  * Inventory routes (mounted at /{portal}/orgs/:orgId/inventory).
  *   POST   /items                                 add a part, optionally with opening stock
+ *   GET    /mpn-lookup?mpn=                       what adding a part with this MPN would do
  *   GET    /items                                 list, with search / in-stock filter
  *   GET    /items/:id                             one part with its packaging forms
  *   PATCH  /items/:id                             edit the descriptive fields only
@@ -56,6 +58,18 @@ inventoryRoutes.post(
   validateBody(createInventoryItemSchema),
   checkOpeningStockPermission,
   inventoryController.createItem,
+);
+
+/**
+ * Gated by create, not view: it exists to fill in the add-part form, and it can call the
+ * distributors (a rate-limited quota) for an MPN the catalogue lacks. Outside `/items` so the
+ * path cannot be read as an item id.
+ */
+inventoryRoutes.get(
+  '/mpn-lookup',
+  checkPermission(PERMISSIONS.INVENTORY_ITEM.CREATE),
+  validateQuery(mpnLookupQuerySchema),
+  inventoryController.lookupMpn,
 );
 
 inventoryRoutes.get(

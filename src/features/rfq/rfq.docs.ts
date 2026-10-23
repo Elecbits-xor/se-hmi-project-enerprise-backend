@@ -93,10 +93,11 @@ export const registerRfqDocs = (registry: OpenAPIRegistry): void => {
     tags: ['RFQ'],
     summary: 'View a shared project (vendor) so it can be quoted',
     description:
-      'The full, kind-tagged project detail — but only if the project was shared with this ' +
-      'vendor AND the customer relationship is still active. A project not shared with the ' +
-      'caller is a 404 (its existence is not confirmed). Carries copiedProjectId: the ' +
-      'project the CALLER has already created from this one, or null. Only the platform ' +
+      'The full project detail, with its `type` on the project — but only if the project was ' +
+      'shared with this vendor AND the customer relationship is still active. A project not ' +
+      'shared with the caller is a 404 (its existence is not confirmed). Beside it, `rfq` is ' +
+      'where this vendor stands — its RFQ status and when it was shared — and copiedProjectId ' +
+      'the project the CALLER has already created from this one, or null. Only the platform ' +
       'vendor can copy, so every other vendor reads null.',
     security: [{ bearerAuth: [] }],
     request: {

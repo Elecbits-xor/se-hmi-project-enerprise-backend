@@ -13,6 +13,7 @@ import { createRfqService } from '../rfq/rfq.service.js';
 import { createFabRepository } from './fab.repository.js';
 import type { CreateFabProjectInput } from './fab.schema.js';
 import { createFabService } from './fab.service.js';
+import { creatorMembershipId } from '../../middleware/authorize.js';
 
 /**
  * Composition root: build the fab service with request-scoped repositories. The quote and
@@ -23,6 +24,7 @@ const service = (req: Request) => {
   const rfq = createRfqService({ repo: createRfqRepository(req.db) });
   return createFabService({
     repo: createFabRepository(req.db),
+    quoteSheets: createFabQuoteRepository(req.db),
     quotes: createFabQuoteService({
       repo: createFabQuoteRepository(req.db),
       log: req.log,
@@ -52,7 +54,7 @@ export const fabController = {
     const data: CreateFabProjectInput = req.body;
     const project = await service(req).createProject(data, {
       orgId: req.membership.orgId,
-      membershipId: req.membership.membershipId,
+      membershipId: creatorMembershipId(req),
     });
 
     req.log.info(

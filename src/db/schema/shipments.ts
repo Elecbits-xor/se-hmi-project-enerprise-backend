@@ -293,6 +293,29 @@ export const shipmentItems = pgTable(
     // will be null if the order item is not a part (e.g. fab, assembly, box build etc.)
     shippedMpn: text('shipped_mpn'),
     manufacturer: text('manufacturer'),
+
+    /**
+     * The SELLER's own code for this part, in their catalogue — their SKU, not ours and not the
+     * manufacturer's.
+     *
+     * Three codes can name one line and only two existed. `shipped_mpn` is the manufacturer's,
+     * and the buyer's internal code (`materials.material_code`) is the buyer's. Neither is what
+     * the vendor prints on the box: a distributor picks by their own number, so that is what the
+     * label and the packing list carry, and a receiver holding the box has nothing to match it
+     * against.
+     *
+     * Captured at dispatch for the reason `manufacturer_lot_number` is — the vendor is the one
+     * who knows it, and recording their claim before the goods move is what makes a mismatch at
+     * the gate detectable rather than a silent correction.
+     *
+     * Free text, deliberately: it is the seller's scheme, we do not control its shape, and
+     * the same vendor legitimately ships one part under two SKUs. No uniqueness, no master
+     * table, nothing generated — this records what they called it, nothing more.
+     *
+     * Optional like its neighbours: a board, a built product or a service line has no SKU, and
+     * a vendor may simply not supply one.
+     */
+    supplierPartNumber: text('supplier_part_number'),
     /**
      * The manufacturer's "when was this made" marking, printed on the part and on the reel
      * label — usually YYWW (`2531` = 2025, week 31).

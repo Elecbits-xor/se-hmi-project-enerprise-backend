@@ -1,3 +1,4 @@
+import type { DistributorCategoriesService } from '../distributor-categories/index.js';
 import { logger } from '../../config/logger.js';
 import type {
   bomQuoteOffers,
@@ -81,13 +82,14 @@ const fromCache = (row: SupplierOfferRow): ProviderResult => ({
   raw: row.raw,
 });
 
-const toComponentInsert = (
+export const toComponentInsert = (
   mpnKey: string,
   owner: NormalizedComponent,
   primarySource: OfferSource,
   hsnCode: string | null,
   hsnCodeReason: HsnCodeReason | null,
   mslLevelId: string | null,
+  distributorCategoryId: string | null = null,
 ): typeof components.$inferInsert => ({
   mpnKey,
   mpn: owner.mpn,
@@ -109,6 +111,7 @@ const toComponentInsert = (
   htsusCode: owner.htsusCode,
   hsnCode,
   hsnCodeReason,
+  distributorCategoryId,
   lastEnrichedAt: new Date(),
 });
 
@@ -206,8 +209,26 @@ export const createEnrichmentService = (deps: {
   catalog: CatalogRepository;
   providers: Provider[];
   hsn: HsnService;
+  // Records the part's distributor category so its material category can be worked out.
+  distributorCategories?: DistributorCategoriesService;
 }) => {
-  const { catalog, providers, hsn } = deps;
+  const { catalog, providers, hsn, distributorCategories } = deps;
+
+  /**
+   * The distributor category row for a part, recorded if new. Never fails enrichment: a part with
+   * no recorded category still sources and prices; it only files under `Oth` until it has one.
+   */
+  const recordDistributorCategory = async (
+    component: NormalizedComponent,
+  ): Promise<string | null> => {
+    if (!distributorCategories || !component.distributorCategory) return null;
+    try {
+      return await distributorCategories.record(component.distributorCategory);
+    } catch (err) {
+      logger.warn({ err, mpn: component.mpn }, 'distributor category not recorded');
+      return null;
+    }
+  };
 
   /**
    * The supplier's moisture wording turned into a `global_msl_levels` id.
@@ -321,6 +342,7 @@ export const createEnrichmentService = (deps: {
           hsnCode,
           hsnCodeReason,
           await resolveMslLevelId(owner.result.component.mslRaw),
+          await recordDistributorCategory(owner.result.component),
         ),
       );
     }

@@ -2001,6 +2001,14 @@
       "description": "Move received material from a receiving bin to storage."
     },
     {
+      "id": "perm_vendor_stock_reserve",
+      "key": "stock:reserve",
+      "resource": "stock",
+      "action": "reserve",
+      "portalType": "vendor",
+      "description": "Set aside a quantity of an item for a project, change it, or release it."
+    },
+    {
       "id": "perm_vendor_stock_adjust",
       "key": "stock:adjust",
       "resource": "stock",
@@ -2127,6 +2135,86 @@
       "action": "update",
       "portalType": "vendor",
       "description": "Record production on a box-build project: stages, units, rework and media."
+    },
+    {
+      "id": "perm_customer_material_category_view",
+      "key": "material-category:view",
+      "resource": "material-category",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View material categories."
+    },
+    {
+      "id": "perm_vendor_material_category_view",
+      "key": "material-category:view",
+      "resource": "material-category",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View material categories."
+    },
+    {
+      "id": "perm_customer_material_category_create",
+      "key": "material-category:create",
+      "resource": "material-category",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create material categories."
+    },
+    {
+      "id": "perm_vendor_material_category_create",
+      "key": "material-category:create",
+      "resource": "material-category",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create material categories."
+    },
+    {
+      "id": "perm_customer_material_category_update",
+      "key": "material-category:update",
+      "resource": "material-category",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Edit material categories."
+    },
+    {
+      "id": "perm_vendor_material_category_update",
+      "key": "material-category:update",
+      "resource": "material-category",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit material categories."
+    },
+    {
+      "id": "perm_customer_storage_rule_view",
+      "key": "storage-rule:view",
+      "resource": "storage-rule",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View what each storage location may hold."
+    },
+    {
+      "id": "perm_vendor_storage_rule_view",
+      "key": "storage-rule:view",
+      "resource": "storage-rule",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View what each storage location may hold."
+    },
+    {
+      "id": "perm_customer_storage_rule_update",
+      "key": "storage-rule:update",
+      "resource": "storage-rule",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Set what each storage location may hold."
+    },
+    {
+      "id": "perm_vendor_storage_rule_update",
+      "key": "storage-rule:update",
+      "resource": "storage-rule",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Set what each storage location may hold."
     }
   ],
   "permissionGroups": [
@@ -3057,6 +3145,38 @@
       "portalType": "vendor",
       "orgId": null,
       "description": "Run production on a box-build project."
+    },
+    {
+      "id": "grp_customer_material_category",
+      "key": "customer-material-category",
+      "name": "Material Categories",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create and edit material categories."
+    },
+    {
+      "id": "grp_vendor_material_category",
+      "key": "vendor-material-category",
+      "name": "Material Categories",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "View, create and edit material categories."
+    },
+    {
+      "id": "grp_customer_storage_rule",
+      "key": "customer-storage-rule",
+      "name": "Storage Rules",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View and set what racks, shelves and bins may hold."
+    },
+    {
+      "id": "grp_vendor_storage_rule",
+      "key": "vendor-storage-rule",
+      "name": "Storage Rules",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "View and set what racks, shelves and bins may hold."
     }
   ],
   "permissionGroupChildren": [
@@ -3343,6 +3463,14 @@
     {
       "parentGroupId": "grp_vendor_box_build",
       "childGroupId": "grp_vendor_boxbuild_production"
+    },
+    {
+      "parentGroupId": "grp_customer_facilities",
+      "childGroupId": "grp_customer_storage_rule"
+    },
+    {
+      "parentGroupId": "grp_vendor_facilities",
+      "childGroupId": "grp_vendor_storage_rule"
     }
   ],
   "permissionGroupPermissions": [
@@ -5179,6 +5307,10 @@
       "permissionId": "perm_vendor_stock_putaway"
     },
     {
+      "groupId": "grp_vendor_stock",
+      "permissionId": "perm_vendor_stock_reserve"
+    },
+    {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_stock_putaway"
     },
@@ -5305,6 +5437,86 @@
     {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_boxbuild_production_update"
+    },
+    {
+      "groupId": "grp_customer_material_category",
+      "permissionId": "perm_customer_material_category_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_material_category_view"
+    },
+    {
+      "groupId": "grp_vendor_material_category",
+      "permissionId": "perm_vendor_material_category_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_material_category_view"
+    },
+    {
+      "groupId": "grp_customer_material_category",
+      "permissionId": "perm_customer_material_category_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_material_category_create"
+    },
+    {
+      "groupId": "grp_vendor_material_category",
+      "permissionId": "perm_vendor_material_category_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_material_category_create"
+    },
+    {
+      "groupId": "grp_customer_material_category",
+      "permissionId": "perm_customer_material_category_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_material_category_update"
+    },
+    {
+      "groupId": "grp_vendor_material_category",
+      "permissionId": "perm_vendor_material_category_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_material_category_update"
+    },
+    {
+      "groupId": "grp_customer_storage_rule",
+      "permissionId": "perm_customer_storage_rule_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_storage_rule_view"
+    },
+    {
+      "groupId": "grp_vendor_storage_rule",
+      "permissionId": "perm_vendor_storage_rule_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_storage_rule_view"
+    },
+    {
+      "groupId": "grp_customer_storage_rule",
+      "permissionId": "perm_customer_storage_rule_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_storage_rule_update"
+    },
+    {
+      "groupId": "grp_vendor_storage_rule",
+      "permissionId": "perm_vendor_storage_rule_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_storage_rule_update"
     }
   ],
   "permissionDependencies": [
@@ -5967,6 +6179,34 @@
     {
       "permissionId": "perm_vendor_boxbuild_production_update",
       "dependsOnPermissionId": "perm_vendor_boxbuild_production_view"
+    },
+    {
+      "permissionId": "perm_customer_material_category_create",
+      "dependsOnPermissionId": "perm_customer_material_category_view"
+    },
+    {
+      "permissionId": "perm_vendor_material_category_create",
+      "dependsOnPermissionId": "perm_vendor_material_category_view"
+    },
+    {
+      "permissionId": "perm_customer_material_category_update",
+      "dependsOnPermissionId": "perm_customer_material_category_view"
+    },
+    {
+      "permissionId": "perm_vendor_material_category_update",
+      "dependsOnPermissionId": "perm_vendor_material_category_view"
+    },
+    {
+      "permissionId": "perm_customer_storage_rule_update",
+      "dependsOnPermissionId": "perm_customer_storage_rule_view"
+    },
+    {
+      "permissionId": "perm_vendor_storage_rule_update",
+      "dependsOnPermissionId": "perm_vendor_storage_rule_view"
+    },
+    {
+      "permissionId": "perm_vendor_stock_reserve",
+      "dependsOnPermissionId": "perm_vendor_stock_view"
     }
   ]
 }

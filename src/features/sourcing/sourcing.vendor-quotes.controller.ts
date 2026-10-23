@@ -2,6 +2,10 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
+import {
+  createDistributorCategoriesRepository,
+  createDistributorCategoriesService,
+} from '../distributor-categories/index.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createMirrorRepository } from './sourcing.mirror.repository.js';
 import { createSourcingVendorQuotesRepository } from './sourcing.vendor-quotes.repository.js';
@@ -19,6 +23,12 @@ const service = (req: Request) =>
     repo: createSourcingVendorQuotesRepository(req.db),
     mirror: createMirrorRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    // What a catalogued part files under, for the component block on each quotable line — the
+    // same service the customer's quotations read it through, so the two grids agree.
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(req.db),
+      log: req.log,
+    }),
     log: req.log,
   });
 

@@ -1,4 +1,6 @@
+import { absoluteUrl } from '../../shared/helpers/helpers.js';
 import type {
+  CatalogueEntry,
   InventoryItemDetailRow,
   InventoryItemSummaryRow,
   MaterialIdentityRow,
@@ -8,6 +10,7 @@ import type {
   InventoryItem,
   InventoryItemSummary,
   InventoryPackaging,
+  MpnLookup,
 } from './inventory.types.js';
 
 /**
@@ -119,6 +122,37 @@ export const toInventoryItemSummary = (
 ): InventoryItemSummary => ({
   ...baseFields(row),
   totalStock: row.totalStock,
+  usableQty: row.usableStock,
+  reservedQty: row.reservedStock,
+  freeQty: Math.max(0, row.usableStock - row.reservedStock),
   packagingCount: row.packagingCount,
   stockLocations: row.stockLocations,
+});
+
+/** What the service gathered about an MPN -> the preview the add-part form shows. */
+export const toMpnLookup = (found: {
+  mpn: string;
+  existingItem: { id: string; materialCode: string; name: string } | undefined;
+  entry: CatalogueEntry | undefined;
+  distributorCategory: MpnLookup['distributorCategory'] | undefined;
+  category: { code: string; name: string };
+  timedOut: boolean;
+}): MpnLookup => ({
+  mpn: found.mpn,
+  existingItem: found.existingItem ?? null,
+  part: found.entry
+    ? {
+        componentId: found.entry.id,
+        mpn: found.entry.mpn,
+        manufacturer: found.entry.manufacturer,
+        description: found.entry.description,
+        // Absolute even for a link stored before the providers made it so: the form prefills it
+        // and refuses a protocol-relative one.
+        datasheetUrl: absoluteUrl(found.entry.datasheetUrl),
+        lifecycleStatus: found.entry.lifecycleStatus,
+      }
+    : null,
+  distributorCategory: found.distributorCategory ?? null,
+  category: found.category,
+  timedOut: found.timedOut,
 });
