@@ -1,5 +1,5 @@
 {
-  "id": "a5cb9ce1-6880-463f-8afa-197abf64782f",
+  "id": "6e10f6ec-1bce-4020-a6d9-0256722deb01",
   "prevId": "031cf3b9-150a-441f-bb08-5d3c3e7279b0",
   "version": "7",
   "dialect": "postgresql",
@@ -11516,18 +11516,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "affected_qty": {
-          "name": "affected_qty",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "severity": {
           "name": "severity",
           "type": "text",
@@ -11688,21 +11676,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "idx_ncrs_project": {
-          "name": "idx_ncrs_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -11725,19 +11698,6 @@
           "tableTo": "iqc_tasks",
           "columnsFrom": [
             "iqc_task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "ncrs_project_id_projects_id_fk": {
-          "name": "ncrs_project_id_projects_id_fk",
-          "tableFrom": "ncrs",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
           ],
           "columnsTo": [
             "id"
@@ -18553,6 +18513,12 @@
         },
         "manufacturer": {
           "name": "manufacturer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "supplier_part_number": {
+          "name": "supplier_part_number",
           "type": "text",
           "primaryKey": false,
           "notNull": false
