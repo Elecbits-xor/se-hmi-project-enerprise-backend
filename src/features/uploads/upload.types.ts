@@ -1,4 +1,5 @@
 import type { DbClient } from '../../db/client.js';
+import type { DocumentKindSnapshot } from '../../db/schema/index.js';
 import type { BomType, PortalType } from '../../shared/constants/constants.js';
 
 /** A received file (multer memory storage), normalised for handlers. */
@@ -18,7 +19,8 @@ export interface UploadContext {
    * cannot file something under the other face of their own company.
    */
   portalType: PortalType;
-  membershipId: string;
+  // Null when the request acts for a customer (`actForCustomer`): the file records no uploader.
+  membershipId: string | null;
   userId: string;
   /**
    * The project the files belong to, when the caller already knows it. Optional because
@@ -27,11 +29,11 @@ export interface UploadContext {
    */
   projectId?: string;
   /**
-   * What the file IS to a human ('inward_invoice', 'gst_certificate', …), recorded on the
-   * `documents` row. Only the general `document` type has anything to say here — every
-   * other type is labelled with its own name, which the pipeline fills in.
+   * The document kind the caller picked, resolved and frozen by the controller. Only the general
+   * `document` type carries one from the caller; the pipeline labels a BOM, Gerber or Pick &
+   * Place with its own type's kind, and every other type with none.
    */
-  kind?: string;
+  kindSnapshot?: DocumentKindSnapshot;
   /**
    * The kind of BOM a `bom` upload holds. Always set for `bom` — the controller rejects one
    * without it — and absent on every other upload.
@@ -47,7 +49,7 @@ export interface UploadContext {
  */
 export type DeleteContext = Omit<
   UploadContext,
-  'portalType' | 'projectId' | 'kind' | 'bomType'
+  'portalType' | 'projectId' | 'kindSnapshot' | 'bomType'
 > & {
   portalType?: PortalType;
 };

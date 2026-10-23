@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import {
+  actForCustomer,
+  checkPermission,
+  loadMembership,
+} from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { sourcingController } from '../sourcing/sourcing.controller.js';
@@ -28,6 +32,8 @@ fabRoutes.use(authenticate, loadMembership);
 
 fabRoutes.post(
   '/projects',
+  // The admin console creates the project for one of its customers.
+  actForCustomer,
   checkPermission(PERMISSIONS.FAB_PROJECT.CREATE),
   validateBody(createFabProjectSchema),
   fabController.createProject,

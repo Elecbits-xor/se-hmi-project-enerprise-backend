@@ -55,6 +55,9 @@ const KEY_OVERRIDES: Record<string, string> = {
   'facilities/storage.routes.ts GET /category-rules': 'storage-rule:view',
   'facilities/storage.routes.ts PUT /category-rules': 'storage-rule:update',
   'facilities/storage.routes.ts POST /category-rules/preview': 'storage-rule:update',
+  // The vendor's reads of the buyer's two payment keys — same names on both faces.
+  'payments/payment.vendor.routes.ts GET /project/:projectId': 'payment:view',
+  'payments/payment.vendor.routes.ts GET /receipts/:id': 'receipt:view',
 };
 
 // Verb segments that are really edits or reads, not a capability of their own.

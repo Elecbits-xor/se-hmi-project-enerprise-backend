@@ -1,6 +1,10 @@
 import createError from 'http-errors';
 import { DEFAULT_OFFER_CURRENCY } from '../../shared/constants/constants.js';
 import type { Logger } from 'pino';
+import type {
+  DistributorCategoriesService,
+  FiledCategory,
+} from '../distributor-categories/distributor-categories.service.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
   orderQuantityOf,
@@ -37,6 +41,12 @@ interface Deps {
    *  for every project that is not a copy, which is almost all of them. */
   mirror: MirrorRepository;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'markSubmitted' | 'markPending'>;
+  /**
+   * The distributor-category mapping, for a catalogued part's category. Optional on the same
+   * terms as inward's: absent, a line keeps its price and loses only the component block, which
+   * is better than a grid that will not load because a lookup is unwired.
+   */
+  distributorCategories?: Pick<DistributorCategoriesService, 'fileUnderMany'>;
   log: Logger;
 }
 
@@ -45,7 +55,7 @@ interface Deps {
 type Skipped = AddSourcingQuotesResult['skipped'][number];
 
 export const createSourcingVendorQuotesService = (deps: Deps) => {
-  const { repo, rfq, log, mirror } = deps;
+  const { repo, rfq, log, mirror, distributorCategories } = deps;
 
   /**
    * The gate every entry point runs first: prove this vendor org was invited to this project, and
@@ -151,11 +161,23 @@ export const createSourcingVendorQuotesService = (deps: Deps) => {
   }): Promise<SourcingQuoteList> => {
     await resolveProject(ctx.projectId, ctx.vendorOrgId);
     const { lines, offersByLine } = await loadGrid(ctx.projectId, ctx.vendorOrgId);
+
+    // One lookup for the whole grid rather than one per line: the parts repeat across a BOM.
+    const parts = lines.flatMap((line) => (line.component ? [line.component] : []));
+    const categories =
+      parts.length > 0 && distributorCategories
+        ? await distributorCategories.fileUnderMany(parts)
+        : new Map<string, FiledCategory>();
+
     return {
       projectId: ctx.projectId,
       lineCount: lines.length,
       lines: lines.map((line) =>
-        toSourcingQuotableLine(line, offersByLine.get(line.lineId) ?? []),
+        toSourcingQuotableLine(
+          line,
+          offersByLine.get(line.lineId) ?? [],
+          (line.component && categories.get(line.component.id)) ?? null,
+        ),
       ),
     };
   };

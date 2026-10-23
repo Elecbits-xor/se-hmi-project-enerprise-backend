@@ -1753,6 +1753,30 @@ export const MSL_DESCRIPTION_MAX_LENGTH = 500;
 export const MSL_RAW_MAX_LENGTH = 100;
 
 /**
+ * --- Document kinds (the `global_document_kinds` table) ---
+ *
+ * What a file IS to a person — a BOM, a KYC paper, a certification — as one platform-wide list
+ * every organization labels its files from, so the Documents screens can filter on it. A
+ * `documents` row keeps the code in `kind` (what the filter matches) and a frozen
+ * `{ id, code, name }` in `kind_snapshot` (what it reads as, even once the kind is withdrawn).
+ *
+ * Retirement, not deletion, as with the other lists: a withdrawn kind leaves the picker, and every
+ * file labelled with it keeps its label.
+ */
+export const DOCUMENT_KIND_STATUSES = ['active', 'disabled'] as const;
+export type DocumentKindStatus = (typeof DOCUMENT_KIND_STATUSES)[number];
+
+/** Derived from the name in snake_case: 'Test report' becomes `test_report`. */
+export const DOCUMENT_KIND_CODE_MAX_LENGTH = 40;
+
+/** Bounds shared by the request schemas and the table's CHECK constraints. */
+export const DOCUMENT_KIND_NAME_MAX_LENGTH = 60;
+export const DOCUMENT_KIND_DESCRIPTION_MAX_LENGTH = 300;
+
+/** What a general document is labelled when its uploader picks nothing. */
+export const DEFAULT_DOCUMENT_KIND = 'other';
+
+/**
  * --- Packaging (the `packagings` table) ---
  *
  * What a quantity ARRIVES in, kept apart from the units it is counted in. A unit is a fixed

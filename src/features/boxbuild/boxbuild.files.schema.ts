@@ -13,7 +13,6 @@ export const boxbuildProjectFileSchema = z
     id: z.string().uuid(),
     projectId: z.string().uuid(),
     // What the file is to a human ('boxbuild-attachment', 'bom', …); nullable as on documents.
-    kind: z.string().nullable(),
     filename: z.string(),
     filetype: z.string(),
     filesize: z.number().int(),

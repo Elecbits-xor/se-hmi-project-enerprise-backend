@@ -120,6 +120,13 @@ export const paymentStatusSchema = z
 
 export type PaymentStatusDto = z.infer<typeof paymentStatusSchema>;
 
+/**
+ * A party to an order. BOTH sides come down on every payment read — the vendor it is paid to and
+ * the customer who pays — so the customer's view and the vendor's view are one shape, the way the
+ * PO/PI agreement already carries both orgs. Which one to show is the reader's choice.
+ */
+const orgRefSchema = z.object({ id: z.string().uuid(), name: z.string() });
+
 /** One receipt as a list row — the receipts raised on a project (each carries its order ref
  *  since a project may have more than one order over its life). Embedded in the project
  *  payment summary so the payments page needs a single call. */
@@ -133,6 +140,9 @@ export const receiptListItemSchema = z
     receivedAt: z.string().datetime(),
     orderId: z.string().uuid(),
     orderNumber: z.string(),
+    // Who the receipt's order is between — on a project bought from several vendors, which one.
+    vendorOrg: orgRefSchema,
+    customerOrg: orgRefSchema,
     installment: z.object({
       id: z.string().uuid(),
       sequence: z.number().int(),
@@ -154,7 +164,8 @@ export type ReceiptListItemDto = z.infer<typeof receiptListItemSchema>;
  *  sourced from several vendors has one of these each — they are separate commercial documents
  *  with separate totals and separate payment schedules (docs/23 §17). */
 const vendorOrderSummarySchema = z.object({
-  vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+  vendorOrg: orgRefSchema,
+  customerOrg: orgRefSchema,
   order: z.object({
     id: z.string().uuid(),
     orderNumber: z.string(),
@@ -233,6 +244,9 @@ export const receiptSchema = z
     order: z.object({
       id: z.string().uuid(),
       orderNumber: z.string(),
+      // Who paid whom — a receipt read or printed on its own has to say.
+      vendorOrg: orgRefSchema,
+      customerOrg: orgRefSchema,
       currency: z.string(),
       totalAmount: z.number().int(),
       amountPaid: z.number().int(),

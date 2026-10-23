@@ -4,6 +4,7 @@ import type { DbClient } from '../../db/client.js';
 import {
   bomFiles,
   bomLineItems,
+  documents,
   materialCategories,
   sourcingProjects,
   organizations,
@@ -63,6 +64,8 @@ const isQuotableRow = (row: {
   return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
 };
 
+// One BOM file on a project, as the project response lists it.
+export type ProjectBomFile = { id: string; filename: string; filesize: number };
 /**
  * The lines of a mechanical or other-material BOM, each given the category it starts under
  * (`defaultLineCategoryCode`): such a line has no catalogue part to be filed by, so without one it
@@ -306,17 +309,21 @@ export const createSourcingRepository = (db: DbClient) => ({
   },
 
   /**
-   * The BOM file ids attached to a project (via bom_files.project_id), oldest
-   * first. Scoped by org so a caller only ever sees their own org's BOMs.
+   * The BOM files attached to a project (via bom_files.project_id), oldest first, with the name
+   * and the size — the size lives on the `documents` row every BOM file details. Scoped by org so
+   * a caller only ever sees their own org's BOMs.
    */
-  findBomFileIds: async (orgId: string, projectId: string): Promise<string[]> => {
-    const rows = await db.orm
-      .select({ id: bomFiles.id })
+  findBomFiles: async (orgId: string, projectId: string): Promise<ProjectBomFile[]> =>
+    db.orm
+      .select({
+        id: bomFiles.id,
+        filename: bomFiles.filename,
+        filesize: documents.filesize,
+      })
       .from(bomFiles)
+      .innerJoin(documents, eq(documents.id, bomFiles.id))
       .where(and(eq(bomFiles.projectId, projectId), eq(bomFiles.orgId, orgId)))
-      .orderBy(asc(bomFiles.createdAt));
-    return rows.map((r) => r.id);
-  },
+      .orderBy(asc(bomFiles.createdAt)),
 
   /**
    * The platform vendor's org id, by slug — the same lookup `rfq` and `fab.quote` already make.

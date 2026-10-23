@@ -1,5 +1,10 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import {
+  actForCustomerQuery,
+  errorResponse,
+  jsonBody,
+  jsonResponse,
+} from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { bomFileSchema, updateBomSchema } from './bom.schema.js';
 
@@ -13,6 +18,7 @@ export const registerBomDocs = (registry: OpenAPIRegistry): void => {
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+      query: actForCustomerQuery,
     },
     responses: {
       200: jsonResponse('BOM file', bomFileSchema),
@@ -32,6 +38,7 @@ export const registerBomDocs = (registry: OpenAPIRegistry): void => {
     security: [{ bearerAuth: [] }],
     request: {
       params: z.object({ orgId: z.string().uuid(), id: z.string().uuid() }),
+      query: actForCustomerQuery,
       body: jsonBody(updateBomSchema),
     },
     responses: {

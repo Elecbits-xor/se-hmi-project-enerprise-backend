@@ -174,26 +174,6 @@ export const createOrganizationsRepository = (db: DbClient) => ({
   },
 
   /**
-   * Whether this user administers any org: one with the admin portal switched on in which they
-   * hold a customer or vendor membership. Gates the admin console's platform-wide org list.
-   */
-  administersAnyOrg: async (userId: string): Promise<boolean> => {
-    const rows = await db.orm
-      .select({ id: organizations.id })
-      .from(memberships)
-      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-      .where(
-        and(
-          eq(memberships.userId, userId),
-          eq(organizations.adminPortalEnabled, true),
-          inArray(memberships.portalType, [...ORG_FACES]),
-        ),
-      )
-      .limit(1);
-    return rows.length > 0;
-  },
-
-  /**
    * A page of organizations, newest first by default, with the total matching the filter
    * so the caller can build the page envelope without a second round of its own. A
    * non-empty `search` matches name OR slug (case-insensitive); applied to both the page

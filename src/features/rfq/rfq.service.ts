@@ -1,6 +1,9 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
-import type { ProjectType } from '../../shared/constants/constants.js';
+import type {
+  ProjectType,
+  RfqRecipientStatus,
+} from '../../shared/constants/constants.js';
 import { sendEmail } from '../../shared/email.js';
 import type { RfqRecipientWithOrgRow, RfqRepository } from './rfq.repository.js';
 import { toRfqInboxItem, toRfqRecipient } from './rfq.dto.js';
@@ -206,10 +209,8 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
    * Returns the customer org id on success; a missing share is a 404 (don't confirm the
    * project exists to a vendor it wasn't shared with), a dead relationship a 403.
    */
-  const resolveInvitedVendor = async (
-    projectId: string,
-    vendorOrgId: string,
-  ): Promise<string> => {
+  // The gate itself, returning the recipient row it read — this vendor's share of the project.
+  const gateRecipient = async (projectId: string, vendorOrgId: string) => {
     const recipient = await repo.findRecipient(projectId, vendorOrgId);
     if (!recipient) throw createError(404, 'Project not found');
     if (!(await repo.isActiveVendor(recipient.orgId, vendorOrgId))) {
@@ -217,8 +218,13 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
         code: 'RFQ_ACCESS_REVOKED',
       });
     }
-    return recipient.orgId;
+    return recipient;
   };
+
+  const resolveInvitedVendor = async (
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<string> => (await gateRecipient(projectId, vendorOrgId)).orgId;
 
   /**
    * The same two checks as `resolveInvitedVendor`, but REPORTED rather than enforced: a vendor
@@ -244,19 +250,29 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
   };
 
   /**
-   * The view gate for a vendor opening a shared project: run `resolveInvitedVendor`, then
-   * resolve the project's owning customer + kind so the caller can dispatch to the right
-   * detail fetcher. Returns `{ customerOrgId, type }`; the same 404/403 as the gate.
+   * The view gate for a vendor opening a shared project: run the invited-vendor gate, then
+   * resolve the project's owning customer + kind so the caller can dispatch to the right detail
+   * fetcher. Also returns where this vendor stands on it — its RFQ status and when it was shared —
+   * read off the same recipient row the gate checked. The same 404/403 as the gate.
    */
   const resolveSharedProject = async (
     projectId: string,
     vendorOrgId: string,
-  ): Promise<{ customerOrgId: string; type: ProjectType }> => {
-    const customerOrgId = await resolveInvitedVendor(projectId, vendorOrgId);
+  ): Promise<{
+    customerOrgId: string;
+    type: ProjectType;
+    rfq: { status: RfqRecipientStatus; sharedAt: Date };
+  }> => {
+    const recipient = await gateRecipient(projectId, vendorOrgId);
+    const customerOrgId = recipient.orgId;
     // The recipient row FK-guarantees the project exists under this customer.
     const project = await repo.findProject(customerOrgId, projectId);
     if (!project) throw createError(404, 'Project not found');
-    return { customerOrgId, type: project.type };
+    return {
+      customerOrgId,
+      type: project.type,
+      rfq: { status: recipient.status, sharedAt: recipient.createdAt },
+    };
   };
 
   /**

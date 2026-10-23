@@ -1,6 +1,6 @@
 {
-  "id": "c7427304-4113-4202-b782-6cebac5367a2",
-  "prevId": "cdc26335-27b3-49b0-ba5c-f1a1746c5cf7",
+  "id": "031cf3b9-150a-441f-bb08-5d3c3e7279b0",
+  "prevId": "0d66ae99-dd2f-4e6b-b161-91f220ec74c0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5144,9 +5144,9 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
+        "kind_snapshot": {
+          "name": "kind_snapshot",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -5179,6 +5179,21 @@
               "expression": "portal_type",
               "isExpression": false,
               "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_documents_kind_code": {
+          "name": "idx_documents_kind_code",
+          "columns": [
+            {
+              "expression": "(\"kind_snapshot\"->>'code')",
+              "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
@@ -12434,6 +12449,138 @@
       },
       "isRLSEnabled": false
     },
+    "public.global_document_kinds": {
+      "name": "global_document_kinds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "document_kind_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_by_membership_id": {
+          "name": "created_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uq_global_document_kinds_name_lower": {
+          "name": "uq_global_document_kinds_name_lower",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_global_document_kinds_status": {
+          "name": "idx_global_document_kinds_status",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "global_document_kinds_created_by_membership_id_memberships_id_fk": {
+          "name": "global_document_kinds_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "global_document_kinds",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "created_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_global_document_kinds_code": {
+          "name": "uq_global_document_kinds_code",
+          "nullsNotDistinct": false,
+          "columns": [
+            "code"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "global_document_kinds_code_chk": {
+          "name": "global_document_kinds_code_chk",
+          "value": "\"global_document_kinds\".\"code\" ~ '^[a-z0-9]+(_[a-z0-9]+)*$' AND char_length(\"global_document_kinds\".\"code\") <= 40"
+        },
+        "global_document_kinds_name_chk": {
+          "name": "global_document_kinds_name_chk",
+          "value": "char_length(\"global_document_kinds\".\"name\") BETWEEN 1 AND 60 AND \"global_document_kinds\".\"name\" = btrim(\"global_document_kinds\".\"name\")"
+        },
+        "global_document_kinds_description_chk": {
+          "name": "global_document_kinds_description_chk",
+          "value": "\"global_document_kinds\".\"description\" IS NULL OR char_length(\"global_document_kinds\".\"description\") <= 300"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.order_installments": {
       "name": "order_installments",
       "schema": "",
@@ -14744,6 +14891,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "po_document_id": {
+          "name": "po_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pi_document_id": {
+          "name": "pi_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "po_document_hash": {
+          "name": "po_document_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pi_document_hash": {
+          "name": "pi_document_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "billing_snapshot": {
           "name": "billing_snapshot",
           "type": "jsonb",
@@ -14984,6 +15155,32 @@
             "org_id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "po_pi_agreements_po_document_fk": {
+          "name": "po_pi_agreements_po_document_fk",
+          "tableFrom": "po_pi_agreements",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "po_document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "po_pi_agreements_pi_document_fk": {
+          "name": "po_pi_agreements_pi_document_fk",
+          "tableFrom": "po_pi_agreements",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "pi_document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -23281,6 +23478,14 @@
         "mouser"
       ]
     },
+    "public.document_kind_status": {
+      "name": "document_kind_status",
+      "schema": "public",
+      "values": [
+        "active",
+        "disabled"
+      ]
+    },
     "public.enrichment_status": {
       "name": "enrichment_status",
       "schema": "public",
@@ -23894,7 +24099,8 @@
         "project",
         "cycle_count",
         "ncr",
-        "manual"
+        "manual",
+        "shipment"
       ]
     },
     "public.stock_transaction_kind": {

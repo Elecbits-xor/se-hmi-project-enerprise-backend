@@ -2,6 +2,7 @@ import {
   CopyObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -96,11 +97,64 @@ const DOWNLOAD_URL_TTL_SECONDS = 300;
 export const presignGetUrl = async (
   key: string,
   expiresIn: number = DOWNLOAD_URL_TTL_SECONDS,
+  /**
+   * Overrides the response's `Content-Disposition`, signed into the URL.
+   *
+   * Without it S3 serves what the object was stored with, and a `application/pdf` stored with
+   * none is served INLINE — the browser navigates to it instead of saving, which turns a
+   * download button into a page change. Signing the header here rather than setting it at
+   * upload means the same object can still be previewed inline later, and the filename can
+   * change without rewriting the bytes.
+   */
+  contentDisposition?: string,
 ): Promise<string> => {
   const bucket = requireBucket();
-  return getSignedUrl(client!, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-    expiresIn,
-  });
+  return getSignedUrl(
+    client!,
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ResponseContentDisposition: contentDisposition,
+    }),
+    { expiresIn },
+  );
+};
+
+/**
+ * `Content-Disposition` for a download, with the filename quoted and RFC 5987-encoded.
+ *
+ * Both forms are emitted because neither alone is enough: the bare `filename=` is what older
+ * clients read and cannot carry a non-ASCII character, and `filename*=` is what everything
+ * modern prefers. A PO number is ASCII today, but the name is built from org data and this is
+ * the kind of thing that breaks years later on one customer's umlaut.
+ */
+export const attachmentDisposition = (filename: string): string => {
+  const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+};
+
+/**
+ * Whether an object is actually there.
+ *
+ * For the callers that cache a derived file and need to know whether the cached copy still
+ * exists — a generated PO/PI PDF is the first — because a row saying "generated" and an empty
+ * bucket presign happily and fail only in the reader's browser, where nothing can recover.
+ * A HEAD is one cheap round trip against a render that costs seconds.
+ *
+ * A missing object is `false`, not a throw; anything else (denied, unreachable) still throws,
+ * because "I could not tell" must not be mistaken for "it is gone" and silently re-render.
+ */
+export const objectExists = async (key: string): Promise<boolean> => {
+  const bucket = requireBucket();
+  try {
+    await client!.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    return true;
+  } catch (err) {
+    const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata
+      ?.httpStatusCode;
+    if (status === 404 || (err as { name?: string }).name === 'NotFound') return false;
+    throw err;
+  }
 };
 
 /**

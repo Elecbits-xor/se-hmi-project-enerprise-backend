@@ -4,6 +4,7 @@ import {
   OFFER_REASONS,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { quoteComponentSchema } from './sourcing.schema.js';
 // Shared rather than redeclared: a unit is a unit whichever service froze it.
 import {
   quotePackagingSnapshotSchema,
@@ -265,9 +266,13 @@ export const sourcingQuotableLineSchema = z
      */
     msl: quoteMslSnapshotSchema.nullable(),
     manufacturer: z.string().nullable(),
+    // The catalogue part — image, datasheet, RoHS, lifecycle — the same object the customer's
+    // quotations carry. Null until the line resolves to a catalogue part.
+    component: quoteComponentSchema.nullable(),
     description: z.string().nullable(),
     designatorHint: z.string().nullable(),
     quantity: z.number().int(), // per board, as the BOM states it
+    boardsCount: z.number().int(), // the project's board count; 1 where the BOM is not per board
     orderQuantity: z.number().int(), // quantity × the project's board count — what to price
     enrichmentStatus: z.enum(ENRICHMENT_STATUSES),
     forwardedOfferId: z.string().uuid().nullable(),

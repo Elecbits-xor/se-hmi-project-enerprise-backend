@@ -7,6 +7,7 @@ import {
   piResponseSchema,
   poPiAgreementListSchema,
   poPiAgreementSchema,
+  poPiGeneratedDocumentSchema,
   poPiListQuerySchema,
   poPiListSchema,
   poResponseSchema,
@@ -17,6 +18,46 @@ const projectParam = z.object({
   orgId: z.string().uuid(),
   projectId: z.string().uuid(),
 });
+
+/** The `:kind` path param, documented once for both mounts. */
+const documentKindParam = z.enum(['po', 'pi']).openapi({
+  description: 'Which paper to download: `po` or `pi`.',
+});
+
+const customerDocumentParams = z.object({
+  orgId: z.string().uuid(),
+  projectId: z.string().uuid(),
+  vendorOrgId: z
+    .string()
+    .uuid()
+    .openapi({
+      description:
+        'The vendor whose agreement to download. A project carries one agreement per vendor, ' +
+        'so this names which.',
+    }),
+  kind: documentKindParam,
+});
+
+const vendorDocumentParams = z.object({
+  orgId: z.string().uuid(),
+  projectId: z.string().uuid(),
+  kind: documentKindParam,
+});
+
+/** The shared prose, so the two mounts cannot describe the same behaviour differently. */
+const DOCUMENT_DESCRIPTION =
+  'Returns a **short-lived presigned S3 URL** for the generated PDF, rendering it first if ' +
+  'there is nothing stored or if what is stored is out of date.\n\n' +
+  'Staleness is decided by a hash of the document model the template renders — not by ' +
+  '`updatedAt` — so the file can never drift from what the agreement says, and no mutation ' +
+  'site has to remember to invalidate anything. `regenerated` reports which path was taken.\n\n' +
+  '**The PDF freezes once the agreement is answered.** Past `po_accepted` the stored file is ' +
+  'the record and is served unchanged even if the underlying quote later moves: regenerating ' +
+  'the PDF of a purchase order somebody accepted would change the document they agreed to. An ' +
+  'agreement that has nothing stored still generates once, whatever its status.\n\n' +
+  'The PO is owned by the customer and the PI by the vendor; each is cross-shared to the other ' +
+  'side and self-shared onto the project, so **both parties can download both papers** and both ' +
+  "find them in the project's file room.";
 
 /** OpenAPI registration for the PO→PI approval routes (customer + vendor). */
 export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
@@ -132,6 +173,29 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       409: errorResponse(
         'Stale (not awaiting your response), the accepted offer changed, or, on a box build, production has started (BOXBUILD_IN_PRODUCTION)',
       ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/po/projects/{projectId}/vendors/{vendorOrgId}/documents/{kind}',
+    tags: ['PO/PI'],
+    summary: 'Download the generated PO or PI (customer)',
+    description: DOCUMENT_DESCRIPTION,
+    security: [{ bearerAuth: [] }],
+    request: { params: customerDocumentParams },
+    responses: {
+      200: jsonResponse(
+        'The stored or freshly generated document',
+        poPiGeneratedDocumentSchema,
+      ),
+      400: errorResponse('Invalid project id, vendor id or document kind'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('No project, or no agreement with that vendor'),
+      409: errorResponse('The proforma invoice has not been issued yet (PI_NOT_ISSUED)'),
+      503: errorResponse('PDF rendering is not configured (PDF_RENDERER_UNAVAILABLE)'),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -254,6 +318,33 @@ export const registerPoPiDocs = (registry: OpenAPIRegistry): void => {
       422: errorResponse(
         'PO_PI_BILLING_PROFILE_INCOMPLETE or PO_PI_SHIP_FROM_ADDRESS_INCOMPLETE — details.missing names each field',
       ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/po/projects/{projectId}/documents/{kind}',
+    tags: ['PO/PI'],
+    summary: 'Download the generated PO or PI (vendor)',
+    description:
+      DOCUMENT_DESCRIPTION +
+      '\n\nGated on the vendor still holding the RFQ, not on its readiness to commit: reading ' +
+      'the purchase order is not accepting it, so a box build vendor with sections still to ' +
+      'approve can read the PO it is being asked to accept.',
+    security: [{ bearerAuth: [] }],
+    request: { params: vendorDocumentParams },
+    responses: {
+      200: jsonResponse(
+        'The stored or freshly generated document',
+        poPiGeneratedDocumentSchema,
+      ),
+      400: errorResponse('Invalid project id or document kind'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Not a member of the organization'),
+      404: errorResponse('No agreement, or this vendor was never invited to the project'),
+      409: errorResponse('The proforma invoice has not been issued yet (PI_NOT_ISSUED)'),
+      503: errorResponse('PDF rendering is not configured (PDF_RENDERER_UNAVAILABLE)'),
       default: errorResponse('Unexpected error'),
     },
   });

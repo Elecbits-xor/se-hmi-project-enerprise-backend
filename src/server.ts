@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { closeComponentsDb } from './db/componentsClient.js';
+import { closePdfRenderer } from './shared/pdf/render.js';
 import { db } from './db/index.js';
 import { createEnrichmentWorker } from './features/sourcing/sourcing.enrichment.worker.js';
 import { getConfiguredProviders } from './features/sourcing/providers/index.js';
@@ -142,6 +143,13 @@ function registerShutdown(server: Server): void {
         logger.info('Component database pool closed successfully');
       } catch (closeErr) {
         logger.error({ err: closeErr }, 'Error closing components DB pool');
+      }
+      // The PDF renderer holds a Chromium process of its own, outside the event loop, so a
+      // redeploy that skipped this would leave one behind per restart.
+      try {
+        await closePdfRenderer();
+      } catch (closeErr) {
+        logger.error({ err: closeErr }, 'Error closing the pdf renderer');
       }
       clearTimeout(force);
       logger.info('Graceful shutdown completed – HTTP server closed, DB pool released');

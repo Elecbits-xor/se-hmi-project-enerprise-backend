@@ -236,10 +236,27 @@ export type CreateAssemblyProjectInput = z.infer<typeof createAssemblyProjectSch
 
 // --- Response ---------------------------------------------------------------
 
+/*
+ * One attached file, as a screen lists it — the same three fields for all three kinds, since a
+ * BOM, a gerber archive and a centroid differ in which table they came from and nothing else.
+ *
+ * Fab and sourcing each declare their own near-identical version (`ProjectGerberFile`,
+ * `ProjectBomFile`). Three copies of one shape is one too many; consolidating them into a
+ * shared schema is worth doing, and is deliberately not bundled into this change.
+ */
+export const projectLinkedFileSchema = z
+  .object({
+    id: z.string().uuid(),
+    filename: z.string(),
+    filesize: z.number().int(), // bytes
+  })
+  .openapi('ProjectLinkedFile');
+
 /**
- * A persisted assembly project. The config groups reuse the request sub-schemas, so
- * the documented response matches exactly what was stored. File lists are IDs only —
- * fetch metadata (and a presigned URL) from each file type's own GET endpoint.
+ * A persisted assembly project. The config groups reuse the request sub-schemas, so the
+ * documented response matches exactly what was stored. Each file list comes twice: the ids,
+ * and the files themselves with name and size — so a Summary can list them without reading
+ * the document store.
  */
 export const assemblyProjectSchema = z
   .object({
@@ -252,9 +269,22 @@ export const assemblyProjectSchema = z
     buildType: z.string().nullable(),
     assembledPcbDeliveryLeadTime: z.string().nullable(),
 
+    /*
+     * Ids and the files themselves. The ids are what create takes and what older callers read;
+     * the hydrated arrays carry the name and size a Summary needs to list them, so the screen
+     * does not have to read the document store to find out what a project's own files are
+     * called. Fab (`gerberFiles`) and sourcing (`bomFiles`) already return both this way.
+     */
     bomFileIds: z.array(z.string().uuid()),
     gerberFileIds: z.array(z.string().uuid()),
     pnpFileIds: z.array(z.string().uuid()),
+    bomFiles: z.array(projectLinkedFileSchema),
+    gerberFiles: z.array(projectLinkedFileSchema),
+    pnpFiles: z.array(projectLinkedFileSchema),
+
+    // The forwarded quote the customer accepted, or null. On the project so every tab knows
+    // whether the RFQ is closed without reading the whole quotes list — see the DTO.
+    acceptedSelectionId: z.string().uuid().nullable(),
 
     componentAndBomDetails: componentAndBomDetailsSchema,
     assemblyConfiguration: assemblyConfigurationSchema,

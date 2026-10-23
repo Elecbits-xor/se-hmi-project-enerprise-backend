@@ -2,6 +2,7 @@ import createError from 'http-errors';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toFabProject } from './fab.dto.js';
 import type { FabQuoteService } from './fab.quote.service.js';
+import type { FabQuoteRepository } from './fab.quote.repository.js';
 import type { FabRepository } from './fab.repository.js';
 import type { FabProject, OwnFabProject } from './fab.types.js';
 import type { CreateFabProjectInput } from './fab-schemas/index.js';
@@ -13,9 +14,24 @@ import type { CreateFabProjectInput } from './fab-schemas/index.js';
 export const createFabService = (deps: {
   repo: FabRepository;
   quotes: FabQuoteService;
+  /*
+   * The quote SHEET, for the one field the project response carries: which selection the
+   * customer accepted. The repository rather than the quote service, because the service's only
+   * route to it lists every vendor's offers — and reading the whole sheet to learn one id is the
+   * cost this field exists to remove.
+   */
+  quoteSheets: Pick<FabQuoteRepository, 'findQuoteByProject'>;
   sourcing: Pick<ProjectCopyService, 'autoSourceFabrication'>;
 }) => {
-  const { repo, quotes, sourcing } = deps;
+  const { repo, quotes, quoteSheets, sourcing } = deps;
+
+  /** The accepted selection on a project, or null when nothing is accepted (or never quoted). */
+  const acceptedSelectionOf = async (
+    orgId: string,
+    projectId: string,
+  ): Promise<string | null> =>
+    (await quoteSheets.findQuoteByProject(orgId, projectId))?.acceptedOrgSelectionId ??
+    null;
 
   // The customer block every project response carries. A project row that exists always has
   // one, so a miss means the row was deleted between the two reads.
@@ -41,7 +57,8 @@ export const createFabService = (deps: {
    */
   const createProject = async (
     input: CreateFabProjectInput,
-    ctx: { orgId: string; membershipId: string },
+    // Null for a project the admin console creates for a customer: it records no creator.
+    ctx: { orgId: string; membershipId: string | null },
   ): Promise<FabProject> => {
     const { gerberFileIds, name, description, buildType, pcbQuantity } = input;
 
@@ -85,9 +102,21 @@ export const createFabService = (deps: {
       });
     }
 
-    // The linked files are exactly the (deduped) ids we just claimed — the create rolls
-    // back unless every one was claimed, so there's no need to re-query.
-    return toFabProject(row, [...new Set(gerberFileIds)], await customerOf(row.id));
+    /*
+     * Re-read rather than reusing the ids we just claimed.
+     *
+     * The response now carries each archive's NAME and SIZE, and neither is in the request —
+     * only ids are. The create rolls back unless every id was claimed, so this reads back
+     * exactly what was linked; it is one query for a field the Summary would otherwise have to
+     * fetch from the document store itself.
+     */
+    return toFabProject(
+      row,
+      await repo.findGerberFiles(ctx.orgId, row.id),
+      await customerOf(row.id),
+      // A project that was just created has no quote sheet yet, so this is null by construction.
+      null,
+    );
   };
 
   /** Fetch a project the caller's org owns, with its files. The quote is fetched separately
@@ -98,8 +127,13 @@ export const createFabService = (deps: {
     // won't return exists.
     if (!row) throw createError(404, 'Project not found');
 
-    const gerberFileIds = await repo.findLinkedGerberFileIds(orgId, id);
-    return toFabProject(row, gerberFileIds, await customerOf(row.id));
+    const gerberFiles = await repo.findGerberFiles(orgId, id);
+    return toFabProject(
+      row,
+      gerberFiles,
+      await customerOf(row.id),
+      await acceptedSelectionOf(orgId, id),
+    );
   };
 
   /**

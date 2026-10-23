@@ -123,8 +123,18 @@ export const projectSchema = z
     certification: certificationSchema,
     production: productionSchema,
     alternate: alternateSchema,
-    // The BOM files attached to this project (bom_files.project_id), oldest first.
-    bomFileIds: z.array(z.string().uuid()),
+    /*
+     * The BOM files attached to this project (bom_files.project_id), oldest first — each with its
+     * name and size, so a screen can list them without a read of its own. A BOM file's `id` is
+     * also its document id, so it downloads through the documents route of whichever tree reads.
+     */
+    bomFiles: z.array(
+      z.object({
+        id: z.string().uuid(),
+        filename: z.string(),
+        filesize: z.number().int(), // bytes
+      }),
+    ),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -224,7 +234,12 @@ export const setLineCategoryResponseSchema = z
   })
   .openapi('SetLineCategoryResponse');
 
-const quoteComponentSchema = z
+/*
+ * Exported because the VENDOR quoting lines reuse it: a part has to read the same on both sides
+ * of one quote. Only the shape is shared — the buyer's own line-level category and material code
+ * are separate fields, and the vendor row selects neither.
+ */
+export const quoteComponentSchema = z
   .object({
     id: z.string().uuid(),
     mpn: z.string(),

@@ -75,6 +75,9 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
         uoms: createUomRepository(db),
         packagings: createPackagingRepository(db),
       }),
+      // The same repository the quotes service uses, read-only, for the detail's
+      // acceptance field — which is what keeps Send RFQ off the quotes list.
+      quoteSheets: createAssemblyQuotesRepository(db),
     });
     return async (orgId, id) => ({
       type: 'pcb_assembly',
@@ -89,6 +92,7 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     const rfq = createRfqService({ repo: createRfqRepository(db) });
     const service = createFabService({
       repo: createFabRepository(db),
+      quoteSheets: createFabQuoteRepository(db),
       quotes: createFabQuoteService({
         repo: createFabQuoteRepository(db),
         log: logger,

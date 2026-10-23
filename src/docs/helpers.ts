@@ -7,6 +7,23 @@ import { z } from '../shared/zod.js';
  * schemas used at runtime — nothing is hand-written twice.
  */
 
+/**
+ * `?forOrgId=` on the customer routes the admin console creates projects through (uploads, BOM
+ * files, the sourcing and fabrication creates). See `actForCustomer`.
+ */
+export const actForCustomerQuery = z.object({
+  forOrgId: z
+    .string()
+    .uuid()
+    .optional()
+    .openapi({
+      description:
+        'Admin console only: act for this customer org instead of the org in the path. The ' +
+        'path org must have the admin console on and an active link to the customer, or 403. ' +
+        'The work lands under the customer org with no creator recorded.',
+    }),
+});
+
 /** The standard error envelope returned by the central error handler. */
 export const apiErrorSchema = z
   .object({

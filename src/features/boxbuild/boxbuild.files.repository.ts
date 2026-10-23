@@ -10,7 +10,7 @@ import {
 /** The stored facts about a requirement file the vendor download needs. */
 export type BoxBuildRequirementFileRow = Pick<
   typeof documents.$inferSelect,
-  'id' | 'kind' | 'filename' | 'filetype' | 'filesize' | 'filekey' | 'createdAt'
+  'id' | 'filename' | 'filetype' | 'filesize' | 'filekey' | 'createdAt'
 >;
 
 /**
@@ -42,7 +42,6 @@ export const createBoxBuildFilesRepository = (db: DbClient) => ({
     const rows = await db.orm
       .select({
         id: documents.id,
-        kind: documents.kind,
         filename: documents.filename,
         filetype: documents.filetype,
         filesize: documents.filesize,

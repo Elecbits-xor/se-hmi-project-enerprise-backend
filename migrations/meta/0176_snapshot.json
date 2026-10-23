@@ -1,6 +1,6 @@
 {
-  "id": "cdc26335-27b3-49b0-ba5c-f1a1746c5cf7",
-  "prevId": "4e2638d7-956a-44ec-90d3-4fbb3c7b08bc",
+  "id": "19e88508-a0c3-4028-8224-a39e93abd569",
+  "prevId": "b165bd99-1f69-4a06-97cd-405217109075",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5144,9 +5144,9 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
+        "kind_snapshot": {
+          "name": "kind_snapshot",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -5179,6 +5179,21 @@
               "expression": "portal_type",
               "isExpression": false,
               "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_documents_kind_code": {
+          "name": "idx_documents_kind_code",
+          "columns": [
+            {
+              "expression": "(\"kind_snapshot\"->>'code')",
+              "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
@@ -12434,6 +12449,138 @@
       },
       "isRLSEnabled": false
     },
+    "public.global_document_kinds": {
+      "name": "global_document_kinds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "document_kind_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_by_membership_id": {
+          "name": "created_by_membership_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uq_global_document_kinds_name_lower": {
+          "name": "uq_global_document_kinds_name_lower",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_global_document_kinds_status": {
+          "name": "idx_global_document_kinds_status",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "global_document_kinds_created_by_membership_id_memberships_id_fk": {
+          "name": "global_document_kinds_created_by_membership_id_memberships_id_fk",
+          "tableFrom": "global_document_kinds",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "created_by_membership_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_global_document_kinds_code": {
+          "name": "uq_global_document_kinds_code",
+          "nullsNotDistinct": false,
+          "columns": [
+            "code"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "global_document_kinds_code_chk": {
+          "name": "global_document_kinds_code_chk",
+          "value": "\"global_document_kinds\".\"code\" ~ '^[a-z0-9]+(_[a-z0-9]+)*$' AND char_length(\"global_document_kinds\".\"code\") <= 40"
+        },
+        "global_document_kinds_name_chk": {
+          "name": "global_document_kinds_name_chk",
+          "value": "char_length(\"global_document_kinds\".\"name\") BETWEEN 1 AND 60 AND \"global_document_kinds\".\"name\" = btrim(\"global_document_kinds\".\"name\")"
+        },
+        "global_document_kinds_description_chk": {
+          "name": "global_document_kinds_description_chk",
+          "value": "\"global_document_kinds\".\"description\" IS NULL OR char_length(\"global_document_kinds\".\"description\") <= 300"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.order_installments": {
       "name": "order_installments",
       "schema": "",
@@ -14744,6 +14891,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "po_document_id": {
+          "name": "po_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pi_document_id": {
+          "name": "pi_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "po_document_hash": {
+          "name": "po_document_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pi_document_hash": {
+          "name": "pi_document_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "billing_snapshot": {
           "name": "billing_snapshot",
           "type": "jsonb",
@@ -14984,6 +15155,32 @@
             "org_id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "po_pi_agreements_po_document_fk": {
+          "name": "po_pi_agreements_po_document_fk",
+          "tableFrom": "po_pi_agreements",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "po_document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "po_pi_agreements_pi_document_fk": {
+          "name": "po_pi_agreements_pi_document_fk",
+          "tableFrom": "po_pi_agreements",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "pi_document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -20044,420 +20241,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.stock_reservation_events": {
-      "name": "stock_reservation_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reservation_id": {
-          "name": "reservation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action": {
-          "name": "action",
-          "type": "stock_reservation_action",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity_before": {
-          "name": "quantity_before",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity_after": {
-          "name": "quantity_after",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "membership_id": {
-          "name": "membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_stock_reservation_events_reservation": {
-          "name": "idx_stock_reservation_events_reservation",
-          "columns": [
-            {
-              "expression": "reservation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "stock_reservation_events_org_id_organizations_id_fk": {
-          "name": "stock_reservation_events_org_id_organizations_id_fk",
-          "tableFrom": "stock_reservation_events",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "stock_reservation_events_membership_id_memberships_id_fk": {
-          "name": "stock_reservation_events_membership_id_memberships_id_fk",
-          "tableFrom": "stock_reservation_events",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "stock_reservation_events_reservation_fk": {
-          "name": "stock_reservation_events_reservation_fk",
-          "tableFrom": "stock_reservation_events",
-          "tableTo": "stock_reservations",
-          "columnsFrom": [
-            "reservation_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "stock_reservation_events_quantity_chk": {
-          "name": "stock_reservation_events_quantity_chk",
-          "value": "\"stock_reservation_events\".\"quantity_before\" >= 0 AND \"stock_reservation_events\".\"quantity_after\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.stock_reservations": {
-      "name": "stock_reservations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "material_id": {
-          "name": "material_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity": {
-          "name": "quantity",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "stock_reservation_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "hold_until": {
-          "name": "hold_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_membership_id": {
-          "name": "created_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by_membership_id": {
-          "name": "updated_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "released_at": {
-          "name": "released_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "uq_stock_reservations_active": {
-          "name": "uq_stock_reservations_active",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "material_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"stock_reservations\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_stock_reservations_active_item": {
-          "name": "idx_stock_reservations_active_item",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "material_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"stock_reservations\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_stock_reservations_active_project": {
-          "name": "idx_stock_reservations_active_project",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"stock_reservations\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_stock_reservations_active_hold": {
-          "name": "idx_stock_reservations_active_hold",
-          "columns": [
-            {
-              "expression": "hold_until",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"stock_reservations\".\"status\" = 'active' AND \"stock_reservations\".\"hold_until\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "stock_reservations_org_id_organizations_id_fk": {
-          "name": "stock_reservations_org_id_organizations_id_fk",
-          "tableFrom": "stock_reservations",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "stock_reservations_project_id_projects_id_fk": {
-          "name": "stock_reservations_project_id_projects_id_fk",
-          "tableFrom": "stock_reservations",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "stock_reservations_created_by_membership_id_memberships_id_fk": {
-          "name": "stock_reservations_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "stock_reservations",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "stock_reservations_updated_by_membership_id_memberships_id_fk": {
-          "name": "stock_reservations_updated_by_membership_id_memberships_id_fk",
-          "tableFrom": "stock_reservations",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "updated_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "stock_reservations_item_fk": {
-          "name": "stock_reservations_item_fk",
-          "tableFrom": "stock_reservations",
-          "tableTo": "materials",
-          "columnsFrom": [
-            "material_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "uq_stock_reservations_id_org": {
-          "name": "uq_stock_reservations_id_org",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "stock_reservations_quantity_chk": {
-          "name": "stock_reservations_quantity_chk",
-          "value": "\"stock_reservations\".\"quantity\" >= 0"
-        },
-        "stock_reservations_active_quantity_chk": {
-          "name": "stock_reservations_active_quantity_chk",
-          "value": "\"stock_reservations\".\"status\" <> 'active' OR \"stock_reservations\".\"quantity\" > 0"
-        },
-        "stock_reservations_released_at_chk": {
-          "name": "stock_reservations_released_at_chk",
-          "value": "(\"stock_reservations\".\"status\" = 'active') = (\"stock_reservations\".\"released_at\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.stock_transactions": {
       "name": "stock_transactions",
       "schema": "",
@@ -23281,6 +23064,14 @@
         "mouser"
       ]
     },
+    "public.document_kind_status": {
+      "name": "document_kind_status",
+      "schema": "public",
+      "values": [
+        "active",
+        "disabled"
+      ]
+    },
     "public.enrichment_status": {
       "name": "enrichment_status",
       "schema": "public",
@@ -23862,27 +23653,6 @@
         "exception",
         "delivered",
         "returned_to_origin"
-      ]
-    },
-    "public.stock_reservation_action": {
-      "name": "stock_reservation_action",
-      "schema": "public",
-      "values": [
-        "reserved",
-        "increased",
-        "decreased",
-        "released",
-        "auto_released",
-        "consumed"
-      ]
-    },
-    "public.stock_reservation_status": {
-      "name": "stock_reservation_status",
-      "schema": "public",
-      "values": [
-        "active",
-        "released",
-        "consumed"
       ]
     },
     "public.stock_source_kind": {

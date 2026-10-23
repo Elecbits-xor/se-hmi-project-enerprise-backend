@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   fabProjects,
@@ -21,10 +22,18 @@ export type FabQuoteAttemptRow = typeof fabQuoteAttempts.$inferSelect;
 
 /** An offer row enriched with the quoting org's name and the author's name (via membership ->
  *  user), for the list. `memberName` is null when the author's membership is gone or their name
- *  is unset; `orgName` is always present (quoted_by_org_id is not null). */
+ *  is unset; `orgName` is always present (quoted_by_org_id is not null).
+ *
+ *  `sourcedFrom*` names the supplier a MIRRORED offer came from, and is null on every offer
+ *  elecbits wrote itself. It cannot be derived from `source`: that column records HOW the price
+ *  was obtained, so two offline suppliers' mirrors both say `offline_vendor`. The supplier is
+ *  reached through `source_quote_offer_id` -> the origin offer's `quoted_by_org_id`, which is
+ *  the same resolution the sourcing vendor read does. */
 export type FabQuoteOfferWithMemberRow = FabQuoteOfferRow & {
   orgName: string;
   memberName: string | null;
+  sourcedFromOrgId: string | null;
+  sourcedFromOrgName: string | null;
 };
 
 /** A forwarded offer as the customer list needs it: the offer columns plus the tier-2 selection
@@ -34,6 +43,12 @@ export type CustomerFabForwardedOfferRow = FabQuoteOfferRow & {
   quotingOrgId: string;
   quotingOrgName: string;
 };
+
+/** The offer a mirror was copied FROM, and the org that wrote it. Self-join on the offers table
+ *  plus the organisations row behind it — aliased because both sides of the join are tables the
+ *  query already selects from. */
+const originOffer = alias(fabQuoteOffers, 'origin_offer');
+const supplierOrg = alias(organizations, 'supplier_org');
 
 export const createFabQuoteRepository = (db: DbClient) => ({
   // --- Vendor-submitted offers (assembly-quote pattern) ---------------------
@@ -265,11 +280,17 @@ export const createFabQuoteRepository = (db: DbClient) => ({
         ...getTableColumns(fabQuoteOffers),
         orgName: organizations.name,
         memberName: users.fullName,
+        sourcedFromOrgId: supplierOrg.id,
+        sourcedFromOrgName: supplierOrg.name,
       })
       .from(fabQuoteOffers)
       .innerJoin(organizations, eq(organizations.id, fabQuoteOffers.quotedByOrgId))
       .leftJoin(memberships, eq(memberships.id, fabQuoteOffers.quotedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
+      // Both null on anything this org priced itself, which is every offer outside elecbits'
+      // own copies of customer projects — mirrors exist nowhere else.
+      .leftJoin(originOffer, eq(originOffer.id, fabQuoteOffers.sourceQuoteOfferId))
+      .leftJoin(supplierOrg, eq(supplierOrg.id, originOffer.quotedByOrgId))
       .where(
         and(
           eq(fabQuoteOffers.projectId, projectId),

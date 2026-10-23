@@ -1,5 +1,10 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import {
+  actForCustomerQuery,
+  errorResponse,
+  jsonBody,
+  jsonResponse,
+} from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
   addSourcingQuotesResultSchema,
@@ -50,6 +55,7 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       security: [{ bearerAuth: [] }],
       request: {
         params: z.object({ orgId: z.string().uuid() }),
+        query: actForCustomerQuery,
         body: jsonBody(createProjectSchema),
       },
       responses: {

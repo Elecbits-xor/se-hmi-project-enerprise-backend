@@ -4,6 +4,7 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { buildProjectDetailFetchers } from '../projects/projects.detail.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import { createRfqRepository } from './rfq.repository.js';
+import { toSharedProjectDetail } from './rfq.dto.js';
 import { createRfqService } from './rfq.service.js';
 import type { RfqInboxQuery, SendRfqInput } from './rfq.schema.js';
 
@@ -79,7 +80,7 @@ export const rfqController = {
     if (!req.membership) throw createError(403, 'No organization membership');
     const projectId = projectIdOf(req);
 
-    const { customerOrgId, type } = await service(req).resolveSharedProject(
+    const { customerOrgId, type, rfq } = await service(req).resolveSharedProject(
       projectId,
       req.membership.orgId,
     );
@@ -92,6 +93,6 @@ export const rfqController = {
       projectId,
       req.membership.orgId,
     );
-    res.json({ ...detail, copiedProjectId: copy?.copyProjectId ?? null });
+    res.json(toSharedProjectDetail(detail, rfq, copy?.copyProjectId ?? null));
   },
 };

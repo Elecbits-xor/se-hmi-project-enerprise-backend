@@ -14,7 +14,10 @@ import { registerBoxBuildReviewsDocs } from "../features/boxbuild/boxbuild.revie
 import { registerChatDocs } from "../features/chat/index.js";
 import { registerSourcingDocs } from "../features/sourcing/sourcing.docs.js";
 import { registerContainersDocs } from "../features/containers/index.js";
-import { registerDocumentsDocs } from "../features/documents/index.js";
+import {
+  registerAdminDocumentsDocs,
+  registerDocumentsDocs,
+} from "../features/documents/index.js";
 import { registerFabDocs } from "../features/fab/fab.docs.js";
 import {
   registerFacilitiesDocs,
@@ -53,6 +56,7 @@ import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
 import { registerCatalogueRequestDocs } from "../features/catalogue-requests/index.js";
 import { registerMslDocs } from "../features/msl/index.js";
+import { registerDocumentKindDocs } from "../features/document-kind/index.js";
 import { registerOrgTermsDocs } from "../features/org-terms/index.js";
 import { registerPackagingDocs } from "../features/packaging/index.js";
 import { registerMaterialCategoriesDocs } from "../features/material-categories/index.js";
@@ -106,6 +110,7 @@ export const buildOpenApiDocument = () => {
   registerUomDocs(registry);
   registerPackagingDocs(registry);
   registerMslDocs(registry);
+  registerDocumentKindDocs(registry);
   registerOrgTermsDocs(registry);
   registerCatalogueRequestDocs(registry);
   registerFacilitiesDocs(registry);
@@ -124,6 +129,7 @@ export const buildOpenApiDocument = () => {
   registerGerberDocs(registry);
   registerPnpDocs(registry);
   registerDocumentsDocs(registry);
+  registerAdminDocumentsDocs(registry);
   registerMpnDocs(registry);
   registerFxDocs(registry);
   registerPaymentDocs(registry);

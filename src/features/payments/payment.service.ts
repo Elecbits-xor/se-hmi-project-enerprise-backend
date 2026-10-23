@@ -27,7 +27,13 @@ export const createPaymentService = (deps: {
   repo: PaymentRepository;
   settlement: SettlementRepository;
   orderRepo: OrderRepository;
-  invoices: Pick<InvoiceRepository, 'findReceiptDetail' | 'listReceiptsByProject'>;
+  invoices: Pick<
+    InvoiceRepository,
+    | 'findReceiptDetail'
+    | 'listReceiptsByProject'
+    | 'findReceiptDetailForSeller'
+    | 'listReceiptsByProjectForSeller'
+  >;
   projects: ProjectsRepository;
 }) => {
   const { provider, repo, settlement, orderRepo, invoices, projects } = deps;
@@ -112,12 +118,12 @@ export const createPaymentService = (deps: {
     // One installment + payment read per order: they belong to different vendors, so they cannot
     // share a query. Concurrent, and bounded by the number of vendors on the project.
     const orders = await Promise.all(
-      live.map(async ({ order, vendorOrg }) => {
+      live.map(async (row) => {
         const [installments, payments] = await Promise.all([
-          orderRepo.listInstallments(order.id),
-          repo.findByOrder(order.id),
+          orderRepo.listInstallments(row.order.id),
+          repo.findByOrder(row.order.id),
         ]);
-        return { order, vendorOrg, installments, payments };
+        return { ...row, installments, payments };
       }),
     );
     return toProjectPaymentSummary(projectId, orders, receipts);
@@ -130,7 +136,51 @@ export const createPaymentService = (deps: {
     return toReceipt(detail);
   };
 
-  return { verifyCallback, getPayment, getProjectPaymentSummary, getReceipt };
+  /*
+   * The vendor's side of the same two reads: what its customer has paid towards this project,
+   * and one receipt. Read-only — paying is the buyer's. The project is not looked up first, the
+   * way the buyer's read does: a vendor does not own the project, and scoping every row by the
+   * order's seller already means another org's payments cannot come back. A project with no
+   * order from this vendor yet is a normal state, answered with an empty summary.
+   */
+  const getProjectPaymentSummaryForVendor = async (
+    vendorOrgId: string,
+    projectId: string,
+  ): Promise<ProjectPaymentSummaryDto> => {
+    const receipts = await invoices.listReceiptsByProjectForSeller(
+      vendorOrgId,
+      projectId,
+    );
+    const live = await orderRepo.listActiveByProjectForSeller(vendorOrgId, projectId);
+    const orders = await Promise.all(
+      live.map(async (row) => {
+        const [installments, payments] = await Promise.all([
+          orderRepo.listInstallments(row.order.id),
+          repo.findByOrder(row.order.id),
+        ]);
+        return { ...row, installments, payments };
+      }),
+    );
+    return toProjectPaymentSummary(projectId, orders, receipts);
+  };
+
+  const getReceiptForVendor = async (
+    vendorOrgId: string,
+    id: string,
+  ): Promise<ReceiptDto> => {
+    const detail = await invoices.findReceiptDetailForSeller(vendorOrgId, id);
+    if (!detail) throw createError(404, 'Receipt not found');
+    return toReceipt(detail);
+  };
+
+  return {
+    verifyCallback,
+    getPayment,
+    getProjectPaymentSummary,
+    getReceipt,
+    getProjectPaymentSummaryForVendor,
+    getReceiptForVendor,
+  };
 };
 
 export type PaymentService = ReturnType<typeof createPaymentService>;

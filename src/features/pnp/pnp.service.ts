@@ -25,7 +25,7 @@ export const createPnpService = (deps: { repo: PnpRepository }) => {
     // identity. Minted by the pipeline, never here.
     id: string;
     orgId: string;
-    membershipId: string;
+    membershipId: string | null;
     filename: string;
     filetype: string;
     location: string;

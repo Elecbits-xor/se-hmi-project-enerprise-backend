@@ -4,7 +4,7 @@ import type {
   QuoteOfferRow,
 } from './sourcing.quotation.repository.js';
 import type { ProjectCustomer } from '../projects/project-parties.schema.js';
-import type { ProjectRow } from './sourcing.repository.js';
+import type { ProjectBomFile, ProjectRow } from './sourcing.repository.js';
 import type { MaterialCategoryRow } from '../../db/schema/index.js';
 import type { Project, Quotations, SetLineCategoryResult } from './sourcing.types.js';
 import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
@@ -75,7 +75,7 @@ export const requestedPackagingOf = (row: {
 
 export const toProject = (
   row: ProjectRow,
-  bomFileIds: string[],
+  bomFiles: ProjectBomFile[],
   customer: ProjectCustomer,
 ): Project => ({
   id: row.id,
@@ -88,7 +88,7 @@ export const toProject = (
   certification: row.certification as Project['certification'],
   production: row.production as Project['production'],
   alternate: row.alternate as Project['alternate'],
-  bomFileIds,
+  bomFiles,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -115,7 +115,9 @@ const toProgress = (lines: QuoteLineRow[]): Quotations['progress'] => {
   return progress;
 };
 
-const toComponent = (
+// Shared with the vendor's quoting lines, so the part reads the same on both sides — which is
+// why it stays exported where main had made it local.
+export const toComponent = (
   row: QuoteComponentRow,
   materialCategory: QuotationComponent['materialCategory'],
 ): QuotationComponent => ({

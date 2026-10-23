@@ -28,11 +28,6 @@ export const toPoPiAgreement = (
   sellerShipFromSnapshot: row.sellerShipFromSnapshot ?? null,
   buyerTermsSnapshot: row.buyerTermsSnapshot ?? null,
   sellerTermsSnapshot: row.sellerTermsSnapshot ?? null,
-  placeOfSupply: row.placeOfSupply,
-  buyerTaxId: row.buyerTaxId,
-  buyerTaxIdType: row.buyerTaxIdType,
-  sellerTaxId: row.sellerTaxId,
-  sellerTaxIdType: row.sellerTaxIdType,
   issuedByMembership: memberRef(row.issuedByMembershipId, row.issuedByName),
   poRespondedByMembership: memberRef(
     row.poRespondedByMembershipId,
@@ -58,7 +53,13 @@ export const toPoPiListItem = (row: PoPiListRow): PoPiListItem => ({
   poNumber: row.poNumber,
   piNumber: row.piNumber,
   status: row.status,
-  project: { id: row.projectId, type: row.projectType, name: row.projectName },
+  project: {
+    id: row.projectId,
+    type: row.projectType,
+    // Only where it means something: a sourcing project. Left out, not null, on the rest.
+    ...(row.bomType ? { bomType: row.bomType } : {}),
+    name: row.projectName,
+  },
   customerOrg: { id: row.customerOrgId, name: row.customerOrgName },
   vendorOrg: { id: row.vendorOrgId, name: row.vendorOrgName },
   side: row.side,
