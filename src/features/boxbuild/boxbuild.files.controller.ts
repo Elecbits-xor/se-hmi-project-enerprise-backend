@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { presignGetUrl } from '../../shared/s3.js';
+import { attachmentDisposition, presignGetUrl } from '../../shared/s3.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildFilesRepository } from './boxbuild.files.repository.js';
@@ -9,13 +9,15 @@ import { createBoxBuildFilesService } from './boxbuild.files.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 
 /** Composition root: the files repository, the box build project lookup the quotes feature
- *  already has, the RFQ gate, the S3 presigner, and the request logger. */
+ *  already has, the RFQ gate, the S3 presigner, and the request logger. The link is only ever a
+ *  download button's, so it is signed as an attachment: unsigned, a PDF opens in the tab. */
 const service = (req: Request) =>
   createBoxBuildFilesService({
     repo: createBoxBuildFilesRepository(req.db),
     projects: createBoxBuildQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    presign: presignGetUrl,
+    presign: (key, filename) =>
+      presignGetUrl(key, undefined, attachmentDisposition(filename)),
     log: req.log,
   });
 
