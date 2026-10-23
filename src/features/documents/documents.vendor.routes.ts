@@ -16,6 +16,7 @@ import {
  *
  *   GET    /                      the org's vendor-side library, or a project's file room
  *   GET    /:id                   one document + a short-lived presigned download URL
+ *   GET    /:id/content           the same document's bytes, served inline for in-page viewers
  *   POST   /:id/shares            put it on a project the vendor holds the RFQ for
  *   GET    /:id/shares            who currently has it
  *   DELETE /:id/shares/:shareId   withdraw one grant
@@ -43,6 +44,13 @@ vendorDocumentsRoutes.get(
   '/:id',
   checkPermission(PERMISSIONS.DOCUMENT.VIEW),
   documentsController.getDocument,
+);
+// The bytes behind the same read, for renderers that cannot use a presigned link (no CORS on
+// the bucket). Same permission: a file you may download is a file you may view.
+vendorDocumentsRoutes.get(
+  '/:id/content',
+  checkPermission(PERMISSIONS.DOCUMENT.VIEW),
+  documentsController.getDocumentContent,
 );
 
 // The audience of a file, not the file itself. Open to any member, like the reads and the

@@ -128,9 +128,19 @@ export const presignGetUrl = async (
  * modern prefers. A PO number is ASCII today, but the name is built from org data and this is
  * the kind of thing that breaks years later on one customer's umlaut.
  */
-export const attachmentDisposition = (filename: string): string => {
+export const attachmentDisposition = (filename: string): string =>
+  disposition('attachment', filename);
+
+/**
+ * `Content-Disposition` for bytes the browser should render in place — a PDF in a viewer, a
+ * Gerber or STEP file handed to a renderer — with the same filename encoding as a download.
+ */
+export const inlineDisposition = (filename: string): string =>
+  disposition('inline', filename);
+
+const disposition = (type: 'attachment' | 'inline', filename: string): string => {
   const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 };
 
 /**
