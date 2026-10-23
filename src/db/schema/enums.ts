@@ -6,6 +6,7 @@ import {
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
   CONTAINER_STATUSES,
+  EMAIL_DELIVERY_STATUSES,
   ENRICHMENT_STATUSES,
   FAB_QUOTE_SOURCES,
   GRN_STATUSES,
@@ -26,6 +27,7 @@ import {
   // INVOICE_TYPES, // PHASE 2
   LINE_TYPES,
   MATERIAL_KINDS,
+  NOTIFICATION_TYPES,
   NUMBER_SEQUENCE_KINDS,
   ORG_CODE_SEQUENCE_KINDS,
   OFFER_FLAGS,
@@ -396,3 +398,14 @@ export const vendorReturnNoteType = pgEnum(
   'vendor_return_note_type',
   VENDOR_RETURN_NOTE_TYPES,
 );
+
+// --- Notifications ---
+// A queued email's outcome. Closed: the email Lambda branches on it (skips a row already
+// `sent`, so a redelivered job never mails twice).
+export const emailDeliveryStatus = pgEnum(
+  'email_delivery_status',
+  EMAIL_DELIVERY_STATUSES,
+);
+// A notification's display tone (success / warning / info). Closed: the client maps each value
+// to an icon and colour, so an unknown one would render as nothing.
+export const notificationType = pgEnum('notification_type', NOTIFICATION_TYPES);

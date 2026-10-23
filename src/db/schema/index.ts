@@ -31,6 +31,7 @@ export * from './capa.js';
 export * from './invitations.js';
 export * from './invoices.js';
 export * from './msl.js';
+export * from './notifications.js';
 export * from './document-kinds.js';
 export * from './orders.js';
 export * from './org-invites.js';

@@ -40,6 +40,7 @@ import { registerInvitationsDocs } from "../features/invitations/invitations.doc
 import { registerMeDocs } from "../features/me/me.docs.js";
 import { registerMembersDocs } from "../features/members/index.js";
 import { registerMfaDocs } from "../features/mfa/index.js";
+import { registerNotificationsDocs } from "../features/notifications/index.js";
 import { registerFxDocs } from "../features/fx/fx.docs.js";
 import { registerMpnDocs } from "../features/mpn/mpn.docs.js";
 import { registerOrdersDocs } from "../features/orders/index.js";
@@ -91,6 +92,7 @@ export const buildOpenApiDocument = () => {
   registerAuthDocs(registry);
   registerMeDocs(registry);
   registerMembersDocs(registry);
+  registerNotificationsDocs(registry);
   registerPermissionsDocs(registry);
   registerMfaDocs(registry);
   registerBillingDocs(registry);

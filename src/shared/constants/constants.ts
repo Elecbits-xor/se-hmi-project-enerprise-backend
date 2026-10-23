@@ -2357,3 +2357,15 @@ export const ORG_TERMS_TITLE_MAX_LENGTH = 200;
  * terms — beyond that it is an attachment, not a clause list.
  */
 export const ORG_TERMS_CONTENT_MAX_LENGTH = 20_000;
+
+// --- Notifications (docs/42) ------------
+
+// What became of one queued notification email. `sent` means SES ACCEPTED it, not that it
+// reached the inbox — delivery/bounce would need SES events, which we don't consume yet.
+export const EMAIL_DELIVERY_STATUSES = ['queued', 'sent', 'failed'] as const;
+export type EmailDeliveryStatus = (typeof EMAIL_DELIVERY_STATUSES)[number];
+
+// How a notification should look in the inbox — the client picks the icon and colour from it.
+// Set per event type by its rule; `info` when the rule says nothing.
+export const NOTIFICATION_TYPES = ['success', 'warning', 'info'] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

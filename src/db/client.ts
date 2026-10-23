@@ -81,14 +81,16 @@ class DrizzlePgClient implements DbClient {
   }
 }
 
-/** Build the application's DbClient. The one place the engine is chosen. */
-export function createDbClient(): DbClient {
+/** Build the application's DbClient. The one place the engine is chosen.
+ *  `max` overrides the pool size — a Lambda handles one batch at a time and runs many copies in
+ *  parallel, so it takes a single connection rather than the API's pool. */
+export function createDbClient(opts: { max?: number } = {}): DbClient {
   const pool = new pg.Pool({
     connectionString: env.databaseUrl,
     ssl: env.ssl,
     // Sized for the enrichment worker's concurrency (batch 20 + freeze txns) on
     // top of request traffic;
-    max: 20,
+    max: opts.max ?? 20,
     // Fail fast instead of hanging forever when RDS is unreachable
     // (e.g. security group / public-accessibility misconfig).
     connectionTimeoutMillis: 10_000,

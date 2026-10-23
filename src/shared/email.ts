@@ -31,17 +31,19 @@ export interface EmailMessage {
   text: string;
 }
 
-export const sendEmail = async (msg: EmailMessage): Promise<void> => {
+/** Send one email. Returns SES's message id — undefined when SES is disabled and the message
+ *  was only logged. */
+export const sendEmail = async (msg: EmailMessage): Promise<string | undefined> => {
   if (!client || !env.email.fromAddress) {
     // Dev fallback: don't send, just record it. Keep the body out of logs.
     logger.info(
       { to: msg.to, subject: msg.subject, html: msg.html, text: msg.text },
       'Email not sent (SES disabled)',
     );
-    return;
+    return undefined;
   }
 
-  await client.send(
+  const res = await client.send(
     new SendEmailCommand({
       FromEmailAddress: env.email.fromAddress,
       Destination: { ToAddresses: [msg.to] },
@@ -57,4 +59,5 @@ export const sendEmail = async (msg: EmailMessage): Promise<void> => {
     }),
   );
   logger.info({ to: msg.to, subject: msg.subject }, 'Email sent');
+  return res.MessageId;
 };
