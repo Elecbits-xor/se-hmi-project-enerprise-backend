@@ -4,13 +4,36 @@ import { grnLines, grns } from '../../db/schema/grn.js';
 import { inwardLines, inwards } from '../../db/schema/inward.js';
 import { iqcNumberSequences, iqcTasks } from '../../db/schema/iqc.js';
 import { ncrs, type NcrRow, type NewNcrRow } from '../../db/schema/ncr.js';
+import { orders } from '../../db/schema/orders.js';
+import { projects } from '../../db/schema/projects.js';
 import { lots, stockMovements, stockTransactions } from '../../db/schema/stock.js';
 import { bins } from '../../db/schema/storage.js';
 import { vendorReturnNotes } from '../../db/schema/vendor-returns.js';
-import type { QualityState } from '../../shared/constants/constants.js';
+import type { ProjectType, QualityState } from '../../shared/constants/constants.js';
+import { projectNameOf } from './ncr.return-note.repository.js';
 import type { ListEligibleIqcTasksQuery, ListNcrsQuery } from './ncr.schema.js';
 
 export type NcrRowWithIqc = NcrRow & { iqcTaskNumber?: string | null };
+
+/** An NCR as the screens read it: its row, plus the numbers and project it points at. */
+export type NcrReadRow = NcrRow & {
+  iqcTaskNumber: string | null;
+  vendorReturnNoteNumber: string | null;
+  projectName: string | null;
+  projectType: ProjectType | null;
+  projectOrgId: string | null;
+};
+
+// Shared by the single read and the list, which both join `iqcTasks`, `vendorReturnNotes` and
+// `projects` onto the report.
+const ncrReadColumns = {
+  ...getTableColumns(ncrs),
+  iqcTaskNumber: iqcTasks.taskNumber,
+  vendorReturnNoteNumber: vendorReturnNotes.noteNumber,
+  projectName: projectNameOf(ncrs.projectId),
+  projectType: projects.type,
+  projectOrgId: projects.orgId,
+};
 
 /** One leg of the posting a disposition made, joined to the names a screen prints. */
 export type DispositionPostingRow = {
@@ -47,6 +70,12 @@ const iqcTaskForNcrColumns = {
   materialKind: sql<string>`coalesce(${inwardLines.materialKind}, 'component')`,
   defectSummary: iqcTasks.defectSummary,
   parameterResults: iqcTasks.parameterResults,
+  // The receipt's own project, else the project of the order it was received against: a
+  // receipt off a vendor's consignment carries the order, a manual one may carry only the
+  // project, and stock bought for no project has neither.
+  projectId: sql<
+    string | null
+  >`coalesce(${inwards.projectId}, (select ${orders.projectId} from ${orders} where ${orders.id} = ${inwards.orderId}))`,
 };
 
 export type IqcTaskForNcr = {
@@ -63,6 +92,7 @@ export type IqcTaskForNcr = {
   materialKind: string;
   defectSummary: unknown;
   parameterResults: unknown;
+  projectId: string | null;
 };
 
 /*
@@ -216,22 +246,13 @@ export const createNcrRepository = (db: DbClient) => {
       return row!;
     },
 
-    findNcrById: async (
-      orgId: string,
-      id: string,
-    ): Promise<
-      | (NcrRow & { iqcTaskNumber: string | null; vendorReturnNoteNumber: string | null })
-      | null
-    > => {
+    findNcrById: async (orgId: string, id: string): Promise<NcrReadRow | null> => {
       const rows = await db.orm
-        .select({
-          ...getTableColumns(ncrs),
-          iqcTaskNumber: iqcTasks.taskNumber,
-          vendorReturnNoteNumber: vendorReturnNotes.noteNumber,
-        })
+        .select(ncrReadColumns)
         .from(ncrs)
         .leftJoin(iqcTasks, eq(ncrs.iqcTaskId, iqcTasks.id))
         .leftJoin(vendorReturnNotes, eq(ncrs.vendorReturnNoteId, vendorReturnNotes.id))
+        .leftJoin(projects, eq(ncrs.projectId, projects.id))
         .where(and(eq(ncrs.orgId, orgId), eq(ncrs.id, id)))
         .limit(1);
       return rows[0] ?? null;
@@ -240,13 +261,7 @@ export const createNcrRepository = (db: DbClient) => {
     listNcrs: async (
       orgId: string,
       query: ListNcrsQuery,
-    ): Promise<{
-      items: (NcrRow & {
-        iqcTaskNumber: string | null;
-        vendorReturnNoteNumber: string | null;
-      })[];
-      total: number;
-    }> => {
+    ): Promise<{ items: NcrReadRow[]; total: number }> => {
       const conditions = [eq(ncrs.orgId, orgId)];
 
       if (query.status) {
@@ -283,14 +298,11 @@ export const createNcrRepository = (db: DbClient) => {
         .where(whereClause);
 
       const items = await db.orm
-        .select({
-          ...getTableColumns(ncrs),
-          iqcTaskNumber: iqcTasks.taskNumber,
-          vendorReturnNoteNumber: vendorReturnNotes.noteNumber,
-        })
+        .select(ncrReadColumns)
         .from(ncrs)
         .leftJoin(iqcTasks, eq(ncrs.iqcTaskId, iqcTasks.id))
         .leftJoin(vendorReturnNotes, eq(ncrs.vendorReturnNoteId, vendorReturnNotes.id))
+        .leftJoin(projects, eq(ncrs.projectId, projects.id))
         .where(whereClause)
         .orderBy(query.sort === 'asc' ? asc(ncrs.createdAt) : desc(ncrs.createdAt))
         .limit(query.limit)
