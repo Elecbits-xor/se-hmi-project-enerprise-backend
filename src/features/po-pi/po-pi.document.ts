@@ -60,6 +60,19 @@ export type PoPiDocumentLine = {
   material: string;
   /** The MPN for a component; the humanised cost type for an assembly or box build row. */
   partNumber: string | null;
+  /**
+   * The BUYER's own code for the part, printed under the MPN — their `RO-Res-0000009`.
+   *
+   * Null unless they already recognise the part, and null on every service line, so a buyer who
+   * keeps no part codes never sees it: that is what makes it optional without a setting to
+   * maintain. Under the MPN rather than in a column of its own because a column would be blank
+   * on most documents and the summary row's colspans would have to be recomputed to hide it.
+   *
+   * Frozen with the rest of the line. Re-filing a part rewrites the family segment of its code,
+   * and a signed document that quietly restated itself afterwards would be the worse outcome;
+   * `materialId` on the cost line is what anything resolving the part follows instead.
+   */
+  materialCode: string | null;
   quantity: number;
   uom: string;
   packaging: string | null;
@@ -119,6 +132,7 @@ type CostLine = {
   packaging?: { name?: unknown } | null;
   msl?: unknown;
   rohsStatus?: unknown;
+  materialCode?: unknown;
 };
 
 // --- The words on the paper -------------------------------------------------
@@ -392,6 +406,7 @@ const documentLines = (
           ...shared,
           material: PO_PI_DOCUMENT_COPY.componentMaterial,
           partNumber: asText(row.label),
+          materialCode: asText(row.materialCode),
           uom: PO_PI_DOCUMENT_COPY.componentUom,
           packaging: asText(row.packaging?.name),
           handling: componentHandling(row),
@@ -403,6 +418,7 @@ const documentLines = (
         ...shared,
         material: asText(row.label) ?? EMPTY_VALUE,
         partNumber: unitType ? humaniseUnitType(unitType) : null,
+        materialCode: null,
         uom: PO_PI_DOCUMENT_COPY.serviceUom,
         packaging: null,
         handling: [],

@@ -24,6 +24,14 @@ const SERVICE_LINE_DEFAULTS = {
   lifecycleStatus: null,
   rohsStatus: null,
   reachStatus: null,
+  /*
+   * And no buyer's part code either. A fabrication, assembly or box build line is a service the
+   * vendor performs, not a part the buyer carries, so there is nothing in their part master for
+   * it to name — the board that comes out the far end is a different thing from the line that
+   * bought it, and gets its own code when it is received.
+   */
+  materialCode: null,
+  materialId: null,
 } as const;
 
 /**
@@ -188,6 +196,12 @@ const RESOLVER_FACTORIES: {
           lifecycleStatus: l.lifecycleStatus,
           rohsStatus: l.rohsStatus,
           reachStatus: l.reachStatus,
+          // The buyer's own code for the part, frozen here with everything else so the paper
+          // keeps saying what it said; and the part's id beside it, because re-filing rewrites a
+          // code's family and anything resolving the part has to follow something that does not
+          // move. Null where the buyer has no part for this line yet.
+          materialCode: l.materialCode,
+          materialId: l.materialId,
         }));
 
         return {
