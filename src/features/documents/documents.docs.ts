@@ -7,6 +7,7 @@ import {
   documentDetailSchema,
   documentListSchema,
   documentShareListSchema,
+  getDocumentQuerySchema,
   listDocumentsQuerySchema,
 } from './documents.schema.js';
 
@@ -115,15 +116,18 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
         'There is deliberately **no `sharedWith`** here — the list carries that preview, and ' +
         'this route exists to mint a download link. Who currently has the file is ' +
         '`GET /documents/{id}/shares`.\n\n' +
+        '`?disposition=attachment` signs the link to be **saved** under the original filename. ' +
+        'Without it the object is served as stored, so a PDF or image opens inline — what an ' +
+        'in-page viewer wants, and a page change for a download button.\n\n' +
         'Revoking a share stops the NEXT request, not a link already handed out: a ' +
         'presigned URL lives until it expires and cannot be recalled.\n\n' +
         `A document belonging to the org's other face reads as **404**, not 403: from this ` +
         'tree it does not exist, and saying otherwise would confirm it does.',
       security: [{ bearerAuth: [] }],
-      request: { params: idParam },
+      request: { params: idParam, query: getDocumentQuerySchema },
       responses: {
         200: jsonResponse('The document and its download link', documentDetailSchema),
-        400: errorResponse('Invalid document id'),
+        400: errorResponse('Invalid document id, or an unknown disposition'),
         401: errorResponse('Missing, invalid, or expired token'),
         403: errorResponse('Not a member of this organization'),
         404: errorResponse('Document not found on this face'),

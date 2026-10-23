@@ -25,7 +25,8 @@ export const createBoxBuildFilesService = (deps: {
   repo: BoxBuildFilesRepository;
   projects: Pick<BoxBuildQuotesRepository, 'findProject'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
-  presign: (key: string) => Promise<string>;
+  // Signs a link to the object, to be saved under `filename` rather than opened.
+  presign: (key: string, filename: string) => Promise<string>;
   log: Logger;
 }) => {
   const { repo, projects, rfq, presign, log } = deps;
@@ -68,7 +69,7 @@ export const createBoxBuildFilesService = (deps: {
       });
     }
 
-    const downloadUrl = await presign(file.filekey);
+    const downloadUrl = await presign(file.filekey, file.filename);
 
     // A counterparty opening the customer's design files is worth a line of its own.
     log.info(

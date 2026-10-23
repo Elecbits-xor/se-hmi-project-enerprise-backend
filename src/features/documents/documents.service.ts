@@ -1,7 +1,11 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import type { DocumentKindSnapshot } from '../../db/schema/index.js';
-import { getObjectBuffer, presignGetUrl } from '../../shared/s3.js';
+import {
+  attachmentDisposition,
+  getObjectBuffer,
+  presignGetUrl,
+} from '../../shared/s3.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { createDocumentAccess } from './documents.access.js';
 import {
@@ -18,6 +22,7 @@ import type {
   DocumentList,
   DocumentShareList,
   DocumentSharedWith,
+  GetDocumentQuery,
   ListDocumentsQuery,
 } from './documents.schema.js';
 
@@ -259,13 +264,22 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     orgId: string,
     portalType: PortalType,
     id: string,
+    disposition?: GetDocumentQuery['disposition'],
   ): Promise<DocumentDetail> => {
+    // Signed into the link, so a download button saves the file instead of opening it.
+    const sign = (row: { filekey: string; filename: string }) =>
+      presignGetUrl(
+        row.filekey,
+        undefined,
+        disposition === 'attachment' ? attachmentDisposition(row.filename) : undefined,
+      );
+
     const owned = await repo.findById(orgId, portalType, id);
-    if (owned) return toDocumentDetail(owned, await presignGetUrl(owned.filekey));
+    if (owned) return toDocumentDetail(owned, await sign(owned));
 
     const shared = await repo.findSharedById(orgId, portalType, id);
     if (!shared) throw createError(404, 'Document not found');
-    return toSharedDocumentDetail(shared, await presignGetUrl(shared.filekey));
+    return toSharedDocumentDetail(shared, await sign(shared));
   };
 
   /**

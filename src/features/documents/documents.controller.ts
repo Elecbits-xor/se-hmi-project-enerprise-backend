@@ -6,6 +6,7 @@ import { inlineDisposition } from '../../shared/s3.js';
 import { createDocumentsRepository } from './documents.repository.js';
 import type {
   CreateDocumentSharesInput,
+  GetDocumentQuery,
   ListDocumentsQuery,
 } from './documents.schema.js';
 import { createDocumentsService } from './documents.service.js';
@@ -69,8 +70,16 @@ export const documentsController = {
   },
 
   getDocument: async (req: Request, res: Response): Promise<void> => {
+    const query: GetDocumentQuery = res.locals.query;
     const { orgId, portalType } = callerScope(req);
-    res.json(await service(req).getDocument(orgId, portalType, documentId(req)));
+    res.json(
+      await service(req).getDocument(
+        orgId,
+        portalType,
+        documentId(req),
+        query.disposition,
+      ),
+    );
   },
 
   // Rendered in place, so served inline; `private` because the bytes are behind auth and must

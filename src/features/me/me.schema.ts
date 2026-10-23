@@ -12,6 +12,9 @@ export const membershipSummarySchema = z
   .object({
     orgId: z.string().uuid(),
     orgName: z.string(),
+    // Stable where the name is not: the client recognises the platform org (Elecbits) by it to
+    // offer its operator-only screens. An affordance only; every such route checks it again.
+    orgSlug: z.string(),
     portalType: z.enum(PORTAL_TYPES),
     // The membership's role LABEL, free text. It is not a capability — the client asks
     // `/permissions/me` what this member may actually do.
