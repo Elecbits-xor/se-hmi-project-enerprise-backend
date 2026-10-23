@@ -1289,6 +1289,27 @@
       "when": 1792735891475,
       "tag": "0182_add-shipment-stock-source",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1792748370822,
+      "tag": "0183_add-ncr-affected-qty-and-project",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1792748381000,
+      "tag": "0184_backfill-ncr-affected-qty-and-project",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1792748404040,
+      "tag": "0185_make-ncr-affected-qty-required",
+      "breakpoints": true
     }
   ]
 }

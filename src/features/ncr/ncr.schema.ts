@@ -1,4 +1,4 @@
-import { QUALITY_STATES } from '../../shared/constants/constants.js';
+import { PROJECT_TYPES, QUALITY_STATES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 export const NCR_SEVERITIES = ['major', 'minor'] as const;
@@ -141,6 +141,21 @@ export const ncrResponseSchema = z
     vendorName: z.string().nullable(),
     iqcTaskId: z.string().uuid().nullable(),
     iqcTaskNumber: z.string().nullable().optional(),
+    /** The inspection's failed count when the report was raised. Fixed from then on. */
+    affectedQty: z.number().int(),
+    /**
+     * The project the material was received for, fixed when the report was raised. Null for
+     * stock bought for no project. `isOwn` is false on free issue, where the project belongs to
+     * the org that sent the material and cannot be opened from here.
+     */
+    project: z
+      .object({
+        id: z.string().uuid(),
+        name: z.string().nullable(),
+        type: z.enum(PROJECT_TYPES),
+        isOwn: z.boolean(),
+      })
+      .nullable(),
     severity: z.enum(NCR_SEVERITIES),
     description: z.string(),
     dueDate: z.string().nullable(),

@@ -83,7 +83,8 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
     summary: 'Raise an NCR against a failed IQC inspection',
     description:
       'Requires `iqcTaskId`. Part, vendor and material kind are read off the inspection, not the ' +
-      'request body. 422 `IQC_TASK_NOT_FAILED` if nothing failed on it, 409 `NCR_ALREADY_EXISTS` ' +
+      "request body; so are `affectedQty` (its failed count) and `project` (its receipt's, or the " +
+      "receipt's order's), which are fixed from then on. 422 `IQC_TASK_NOT_FAILED` if nothing failed on it, 409 `NCR_ALREADY_EXISTS` " +
       'if a report is already running against it.',
     security: [{ bearerAuth: [] }],
     request: {
