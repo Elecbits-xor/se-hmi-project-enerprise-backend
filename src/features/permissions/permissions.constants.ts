@@ -395,8 +395,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'stock:putaway': ['POST /api/v1/customer/orgs/:orgId/stock/putaway'],
     'stock:view': [
-      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId',
-      'GET /api/v1/customer/orgs/:orgId/stock/demand/projects/:projectId/to-buy.xlsx',
       'GET /api/v1/customer/orgs/:orgId/stock/movements',
       'GET /api/v1/customer/orgs/:orgId/stock/positions',
       'GET /api/v1/customer/orgs/:orgId/stock/putaway/pending',
@@ -673,10 +671,17 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/vendor/orgs/:orgId/stock/adjust',
     ],
     'stock:putaway': ['POST /api/v1/vendor/orgs/:orgId/stock/putaway'],
+    'stock:reserve': [
+      'POST /api/v1/vendor/orgs/:orgId/stock/reservations/:id/release',
+      'PUT /api/v1/vendor/orgs/:orgId/stock/reservations/projects/:projectId/materials/:materialId',
+    ],
     'stock:view': [
       'GET /api/v1/vendor/orgs/:orgId/stock/movements',
       'GET /api/v1/vendor/orgs/:orgId/stock/positions',
       'GET /api/v1/vendor/orgs/:orgId/stock/putaway/pending',
+      'GET /api/v1/vendor/orgs/:orgId/stock/reservations',
+      'GET /api/v1/vendor/orgs/:orgId/stock/reservations/events',
+      'GET /api/v1/vendor/orgs/:orgId/stock/reservations/:id/events',
     ],
     'storage-rule:update': [
       'POST /api/v1/vendor/orgs/:orgId/storage/category-rules/preview',

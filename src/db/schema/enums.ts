@@ -72,6 +72,8 @@ import {
   STORAGE_RULE_MODES,
   LOT_STATUSES,
   QUALITY_STATES,
+  STOCK_RESERVATION_ACTIONS,
+  STOCK_RESERVATION_STATUSES,
   ROHS_STATUSES,
   STOCK_SOURCE_KINDS,
   STOCK_TRANSACTION_KINDS,
@@ -359,6 +361,16 @@ export const stockTransactionKind = pgEnum(
 // per cause, because a transaction has exactly one cause and a column cannot reference five
 // tables. `manual` is what makes an unsourced posting auditable rather than merely null.
 export const stockSourceKind = pgEnum('stock_source_kind', STOCK_SOURCE_KINDS);
+// Whether a soft reservation still holds stock. See STOCK_RESERVATION_STATUSES.
+export const stockReservationStatus = pgEnum(
+  'stock_reservation_status',
+  STOCK_RESERVATION_STATUSES,
+);
+// What a change to a reservation did, for its history rows.
+export const stockReservationAction = pgEnum(
+  'stock_reservation_action',
+  STOCK_RESERVATION_ACTIONS,
+);
 
 // --- Storage: what a bin is for ---
 // A PUT-AWAY ROUTING HINT and never an eligibility input. A `quality_hold` bin does not make

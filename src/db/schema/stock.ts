@@ -16,6 +16,8 @@ import {
   lotKind,
   lotStatus,
   qualityState,
+  stockReservationAction,
+  stockReservationStatus,
   stockSourceKind,
   stockTransactionKind,
   rohsStatus,
@@ -737,7 +739,140 @@ export const stockMovements = pgTable(
   ],
 );
 
+/**
+ * stock_reservations — a quantity of one item set aside for one project, by hand.
+ *
+ * SOFT, ON PURPOSE. A reservation holds "400 of this resistor for that project", not particular
+ * reels: it is made while quoting and planning, before anyone picks. That is why it is its own
+ * table and not `stock_positions.reserved_quantity`, which sits on one bin + lot + packaging pile
+ * and so would force a choice of reel nobody has made yet. That column stays for the hard
+ * reservation a pick will need, which hangs off a row here when it is built.
+ *
+ * ONE ACTIVE ROW PER (org, item, project). Editing changes `quantity` on that row; it never adds a
+ * second one, so "what is held for this project" is a single read. A row that leaves `active`
+ * stays as history and a later reservation starts a new row.
+ *
+ * NOT A STOCK MOVEMENT. Nothing physical moves, so it does not go through `stock_transactions`.
+ * Its own trail is `stock_reservation_events`, written in the same transaction as every change.
+ *
+ * `org_id` is the org HOLDING the stock — a vendor reserving for a project shared with it, or an
+ * org for its own project. The project usually belongs to another org, so its foreign key cannot
+ * carry `org_id` the way the item's does.
+ */
+export const stockReservations = pgTable(
+  'stock_reservations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    materialId: uuid('material_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    // In the item's base unit, like every other quantity in the stock tables. Zero only once the
+    // row has left `active`; see the check below.
+    quantity: bigint('quantity', { mode: 'number' }).notNull(),
+    status: stockReservationStatus('status').notNull().default('active'),
+    /**
+     * The moment the hold ends: the END of the day the person picked, in India (23:59:59.999 IST).
+     * People only ever choose a day; the time is the server's, so "hold until 30 Nov" means held
+     * through the whole of the 30th wherever the server runs. The nightly expiry (see
+     * src/cron/reservationExpiry.cron.ts) releases it once this has passed. Null holds it until
+     * somebody releases it by hand.
+     */
+    holdUntil: timestamp('hold_until', { withTimezone: true }),
+    note: text('note'),
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+  },
+  (t) => [
+    // You can only reserve your own item.
+    foreignKey({
+      columns: [t.materialId, t.orgId],
+      foreignColumns: [materials.id, materials.orgId],
+      name: 'stock_reservations_item_fk',
+    }),
+    // The events' composite foreign key points here, so an event cannot name another org's row.
+    unique('uq_stock_reservations_id_org').on(t.id, t.orgId),
+    // One live reservation per item per project: editing is an update, never a second row.
+    uniqueIndex('uq_stock_reservations_active')
+      .on(t.orgId, t.materialId, t.projectId)
+      .where(sql`${t.status} = 'active'`),
+    // "How much of this item is held, across every project" — summed on every stock read.
+    index('idx_stock_reservations_active_item')
+      .on(t.orgId, t.materialId)
+      .where(sql`${t.status} = 'active'`),
+    // "Everything held for this project" — the Stock check tab and the reservations list.
+    index('idx_stock_reservations_active_project')
+      .on(t.orgId, t.projectId)
+      .where(sql`${t.status} = 'active'`),
+    // The nightly expiry's scan: live rows with a hold date, oldest date first.
+    index('idx_stock_reservations_active_hold')
+      .on(t.holdUntil)
+      .where(sql`${t.status} = 'active' AND ${t.holdUntil} IS NOT NULL`),
+    check('stock_reservations_quantity_chk', sql`${t.quantity} >= 0`),
+    check(
+      'stock_reservations_active_quantity_chk',
+      sql`${t.status} <> 'active' OR ${t.quantity} > 0`,
+    ),
+    check(
+      'stock_reservations_released_at_chk',
+      sql`(${t.status} = 'active') = (${t.releasedAt} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * stock_reservation_events — every change to a reservation, from what to what, by whom.
+ *
+ * NEVER UPDATED, NEVER DELETED, like `stock_movements`. The reservation row says what is held
+ * now; only this says who took 100 off a project and when.
+ */
+export const stockReservationEvents = pgTable(
+  'stock_reservation_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    reservationId: uuid('reservation_id').notNull(),
+    action: stockReservationAction('action').notNull(),
+    quantityBefore: bigint('quantity_before', { mode: 'number' }).notNull(),
+    quantityAfter: bigint('quantity_after', { mode: 'number' }).notNull(),
+    note: text('note'),
+    // Null for a change the system made (`auto_released`), and once the member is removed.
+    membershipId: uuid('membership_id').references(() => memberships.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.reservationId, t.orgId],
+      foreignColumns: [stockReservations.id, stockReservations.orgId],
+      name: 'stock_reservation_events_reservation_fk',
+    }).onDelete('cascade'),
+    index('idx_stock_reservation_events_reservation').on(t.reservationId, t.createdAt),
+    check(
+      'stock_reservation_events_quantity_chk',
+      sql`${t.quantityBefore} >= 0 AND ${t.quantityAfter} >= 0`,
+    ),
+  ],
+);
+
 export type LotRow = typeof lots.$inferSelect;
 export type StockTransactionRow = typeof stockTransactions.$inferSelect;
 export type StockPositionRow = typeof stockPositions.$inferSelect;
 export type StockMovementRow = typeof stockMovements.$inferSelect;
+export type StockReservationRow = typeof stockReservations.$inferSelect;
+export type StockReservationEventRow = typeof stockReservationEvents.$inferSelect;

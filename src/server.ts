@@ -7,6 +7,7 @@ import { db } from './db/index.js';
 import { createEnrichmentWorker } from './features/sourcing/sourcing.enrichment.worker.js';
 import { getConfiguredProviders } from './features/sourcing/providers/index.js';
 import { createFxRateCron } from './cron/fxRate.cron.js';
+import { createReservationExpiryCron } from './cron/reservationExpiry.cron.js';
 import { registerCron, startCrons, stopCrons } from './cron/index.js';
 import { createReconciliationWorker } from './features/payments/payment.reconciliation.worker.js';
 import { registerWorker, startWorkers, stopWorkers } from './workers/index.js';
@@ -85,9 +86,10 @@ async function start(): Promise<void> {
 
   startWorkers();
 
-  // Scheduled jobs — work that runs at a TIME rather than on a poll loop. The nightly USD -> INR
-  // refresh (23:45 IST) is the only one today.
+  // Scheduled jobs — work that runs at a TIME rather than on a poll loop: the nightly USD -> INR
+  // refresh (23:45 IST), and the release of stock reservations past their hold date (00:05 IST).
   registerCron(createFxRateCron(db));
+  registerCron(createReservationExpiryCron(db));
   startCrons();
 
   registerShutdown(server);

@@ -5,18 +5,17 @@ import {
 import { z } from '../../shared/zod.js';
 
 /**
- * Project demand: what a project NEEDS, held against what is on the shelf. Two readers:
- *
- *   vendor    a project shared with it as an RFQ, against the vendor's own stock
- *   customer  the org's own project, against the org's own stock
+ * Project demand: what a project NEEDS, held against what is on the shelf — a project shared with
+ * a vendor as an RFQ, against the vendor's own stock. Vendor-only: the customer creates the
+ * project, so it has nothing to check its own stock against.
  *
  * Deliberately not a component-sourcing feature. A project's requirement comes from whatever its
  * type specifies, and the material it asks for can be a component, a board or an enclosure. Each
  * type contributes requirement LINES through its own source (see the repository); everything
  * after that point — matching, stock, shortage — is type-blind, and so is the reader.
  *
- * Read-only and advisory: it tells a supplier where they stand before they price, and an owner
- * what it already holds before it buys. Nothing is reserved or allocated by reading it.
+ * Read-only and advisory: it tells a supplier where they stand before they price. Nothing is
+ * reserved or allocated by reading it.
  */
 
 /**
@@ -92,7 +91,11 @@ export const demandLineSchema = z
     requiredQty: z.number().int(),
     /** The item this line matched in the stock org's inventory, or null when nothing does. */
     material: matchedMaterialSchema,
-    /** Quality-cleared, in date, not blocked, and not already reserved. The only usable figure. */
+    /**
+     * What THIS project can count on: the stock held for it plus the stock nobody holds, never
+     * more than is usable. Quality-cleared, in date and not blocked. The figure status and
+     * shortage are decided from.
+     */
     availableQty: z.number().int(),
     /** Received but still in quarantine, waiting on IQC. */
     pendingIqcQty: z.number().int(),
@@ -100,8 +103,28 @@ export const demandLineSchema = z
     onHoldQty: z.number().int(),
     /** Cleared once, but its lot is past expiry. */
     expiredQty: z.number().int(),
-    /** Cleared and in date, but already promised elsewhere. */
+    /** Cleared and in date, but held for other projects. */
     reservedQty: z.number().int(),
+    /** Held for this project by its stock reservation. */
+    reservedForProjectQty: z.number().int(),
+    /** Already used by this project: reserved stock that shipped to it. */
+    usedForProjectQty: z.number().int(),
+    /** Usable stock no project holds: what a new reservation could still take. */
+    freeQty: z.number().int(),
+    /** This project's live reservation of the item, or null. One per item, shared by its lines. */
+    reservation: z
+      .object({
+        id: z.string().uuid(),
+        quantity: z.number().int(),
+        /** When the hold ends: the end of the picked day in India. */
+        holdUntil: z.string().datetime().nullable(),
+        /** The hold date is behind today: the nightly expiry will release it. */
+        holdPassed: z.boolean(),
+        /** Days left until the hold date (0 = the last day held); null with no hold date. */
+        expiresInDays: z.number().int().nullable(),
+        note: z.string().nullable(),
+      })
+      .nullable(),
     /** requiredQty − availableQty, never below zero. */
     shortageQty: z.number().int(),
     status: z.enum(DEMAND_STATUSES),
@@ -127,6 +150,11 @@ export const projectDemandSchema = z
   .object({
     projectId: z.string().uuid(),
     projectType: z.enum(PROJECT_DEMAND_TYPES),
+    /**
+     * The customer accepted this vendor's quote and its order is still live: the project's
+     * reservations are fixed, so nothing can be reserved, changed or released on this screen.
+     */
+    reservationsLocked: z.boolean(),
     /** How many boards (or units) the requirement is multiplied by. */
     buildQuantity: z.number().int(),
     summary: demandSummarySchema,

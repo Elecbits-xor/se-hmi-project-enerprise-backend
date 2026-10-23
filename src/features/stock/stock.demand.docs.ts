@@ -4,8 +4,8 @@ import { z } from '../../shared/zod.js';
 import { demandOverviewSchema, projectDemandSchema } from './stock.demand.schema.js';
 
 /*
- * What every per-project read says about where lines come from, so the vendor and customer
- * entries cannot describe the sources differently.
+ * What every per-project read says about where lines come from, so the project read and its
+ * export cannot describe the sources differently.
  */
 const SOURCES_NOTE =
   'Lines come from the project’s own specification: a component sourcing BOM’s rows, a PCB ' +
@@ -13,7 +13,7 @@ const SOURCES_NOTE =
   '(parsed on read; any that cannot be read are listed in `unreadFiles`, and their lines are ' +
   'missing).';
 
-/** OpenAPI registration for the stock demand routes, on both trees. */
+/** OpenAPI registration for the stock demand routes, on the vendor tree. */
 export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
   const tags = ['Stock'];
 
@@ -111,62 +111,6 @@ export const registerStockDemandDocs = (registry: OpenAPIRegistry): void => {
         'Not a vendor member of the org, or access to the project revoked',
       ),
       404: errorResponse('Project not found, or not shared with this vendor'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
-
-  registry.registerPath({
-    method: 'get',
-    path: '/customer/orgs/{orgId}/stock/demand/projects/{projectId}',
-    tags,
-    summary: 'One of your own projects, line by line, against your own stock',
-    description:
-      'The vendor check’s twin for a project the org owns: each requirement line matched to the ' +
-      'org’s own inventory within its material kind, with the required quantity (per board × ' +
-      'build quantity) and the matched item’s stock split into usable, pending IQC, on hold, ' +
-      'expired and reserved. A box build’s HYBRID customer BOM (what the org supplies itself) ' +
-      'is included here, unlike in a vendor’s check. ' +
-      SOURCES_NOTE +
-      ' Read-only.',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
-    },
-    responses: {
-      200: jsonResponse('Per-line coverage and a project summary', projectDemandSchema),
-      400: errorResponse('Invalid organization or project id'),
-      401: errorResponse('Missing, invalid, or expired token'),
-      403: errorResponse('Not a customer member of the org, or no stock view permission'),
-      404: errorResponse('Project not found in this org'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
-
-  registry.registerPath({
-    method: 'get',
-    path: '/customer/orgs/{orgId}/stock/demand/projects/{projectId}/to-buy.xlsx',
-    tags,
-    summary: 'Download one of your projects’ "to buy" list as an Excel file',
-    description:
-      'Every line of the project that the org’s usable stock does not cover, biggest gap first. ' +
-      'The same numbers as the per-project read, in the same workbook the vendor export uses.',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
-    },
-    responses: {
-      200: {
-        description: 'The workbook, as an attachment',
-        content: {
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
-            schema: z.string().openapi({ type: 'string', format: 'binary' }),
-          },
-        },
-      },
-      400: errorResponse('Invalid organization or project id'),
-      401: errorResponse('Missing, invalid, or expired token'),
-      403: errorResponse('Not a customer member of the org, or no stock view permission'),
-      404: errorResponse('Project not found in this org'),
       default: errorResponse('Unexpected error'),
     },
   });

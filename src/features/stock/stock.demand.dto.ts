@@ -18,6 +18,7 @@ import type {
   UnreadBomFile,
 } from './stock.demand.schema.js';
 import type { ShippableStockRow } from './stock.repository.js';
+import { holdStateOf } from './stock.reservation.dto.js';
 
 /**
  * Row -> response mappers for stock demand. Pure: status, shortage and every roll-up are
@@ -189,13 +190,10 @@ const documentIdsIn = (value: unknown): string[] =>
  *
  * Electronics BOMs are what the build procures; the electro-mechanical one is read too, since its
  * connectors and switches carry part numbers and are stocked like any component (a row without
- * one is skipped, as in any BOM). The HYBRID customer half lists what the CUSTOMER supplies, so it
- * belongs only in the owner's own check, never in a vendor's.
+ * one is skipped, as in any BOM). The HYBRID customer half is left out: it lists what the
+ * CUSTOMER supplies, which the vendor does not have to hold.
  */
-export const boxBuildBomRefsFrom = (
-  bomSets: unknown,
-  includeCustomerHalf: boolean,
-): BoxBuildBomRef[] => {
+export const boxBuildBomRefsFrom = (bomSets: unknown): BoxBuildBomRef[] => {
   if (!Array.isArray(bomSets)) return [];
   const refs = new Map<string, BoxBuildBomRef>();
   const add = (ids: string[], bomType: BomType) => {
@@ -207,8 +205,6 @@ export const boxBuildBomRefsFrom = (
     if (!set || typeof set !== 'object') continue;
     const pair = set as Record<string, unknown>;
     add(documentIdsIn(pair.electronicBomFiles), 'electrical');
-    if (includeCustomerHalf)
-      add(documentIdsIn(pair.customerElectronicBomFiles), 'electrical');
     add(documentIdsIn(pair.electroMechanicalBomFile), 'mechanical');
   }
   return [...refs.values()];
@@ -216,13 +212,30 @@ export const boxBuildBomRefsFrom = (
 
 // --- Stock and roll-ups -----------------------------------------------------------------------
 
-/** A requirement line with its matched item's stock attached. */
+/** A project's live reservation of one item, as a line carries it. */
+type LineReservation = {
+  id: string;
+  quantity: number;
+  holdUntil: Date | null;
+  note: string | null;
+};
+
+/**
+ * A requirement line with its matched item's stock attached. `availableQty` here is the item's
+ * whole usable stock; how much of it THIS project can count on is decided in `toDemandLine`,
+ * once the reservations are known.
+ */
 type LineWithStock = DemandLineRow & {
   availableQty: number;
   reservedQty: number;
   pendingIqcQty: number;
   onHoldQty: number;
   expiredQty: number;
+  // Soft reservations: held for every project together, and this line's project's own row.
+  heldTotalQty: number;
+  reservation: LineReservation | null;
+  // What this project's reservations have already used: shipped against them.
+  usedQty: number;
 };
 
 const NO_STOCK = { usable: 0, reserved: 0, quarantine: 0, onHold: 0, expired: 0 };
@@ -245,8 +258,61 @@ export const withStock = (
       pendingIqcQty: held.quarantine,
       onHoldQty: held.onHold,
       expiredQty: held.expired,
+      heldTotalQty: 0,
+      reservation: null,
+      usedQty: 0,
     };
   });
+};
+
+/**
+ * Attach the stock reservations: how much of each item is held in all, and the line's own
+ * project's reservation of it.
+ *
+ * Keyed by item, not by line, because a reservation is of an item for a project: two lines of one
+ * project that name the same part share the one reservation.
+ */
+export const withReservations = (
+  lines: LineWithStock[],
+  heldByMaterial: { materialId: string; reserved: number }[],
+  live: (LineReservation & { projectId: string; materialId: string })[],
+  used: { projectId: string; materialId: string; used: number }[] = [],
+): LineWithStock[] => {
+  const totals = new Map(heldByMaterial.map((row) => [row.materialId, row.reserved]));
+  const byKey = new Map(live.map((row) => [`${row.projectId}:${row.materialId}`, row]));
+  const usedByKey = new Map(
+    used.map((row) => [`${row.projectId}:${row.materialId}`, row.used]),
+  );
+  return lines.map((line) => {
+    if (!line.materialId) return line;
+    const own = byKey.get(`${line.projectId}:${line.materialId}`);
+    return {
+      ...line,
+      heldTotalQty: totals.get(line.materialId) ?? 0,
+      usedQty: usedByKey.get(`${line.projectId}:${line.materialId}`) ?? 0,
+      reservation: own
+        ? { id: own.id, quantity: own.quantity, holdUntil: own.holdUntil, note: own.note }
+        : null,
+    };
+  });
+};
+
+/**
+ * What one project can count on of an item, given what is usable and who holds what.
+ *
+ * Its own reservation, plus whatever nobody holds — never more than is usable, because a
+ * reservation made before a scrap or an expiry can promise stock that has since gone.
+ */
+const countsForProject = (row: LineWithStock) => {
+  const usable = row.availableQty;
+  const own = row.reservation?.quantity ?? 0;
+  const free = Math.max(0, usable - row.heldTotalQty);
+  return {
+    free,
+    own,
+    others: row.heldTotalQty - own,
+    available: Math.min(usable, free + own),
+  };
 };
 
 /** Where a need stands against one item's usable and in-inspection stock. */
@@ -278,6 +344,7 @@ const requiredOf = (row: DemandLineRow): number => row.perUnitQty * row.buildQua
 
 export const toDemandLine = (row: LineWithStock): DemandLine => {
   const requiredQty = requiredOf(row);
+  const counts = countsForProject(row);
   return {
     lineId: row.lineId,
     position: row.position,
@@ -289,15 +356,26 @@ export const toDemandLine = (row: LineWithStock): DemandLine => {
     quantityPerBoard: row.perUnitQty,
     requiredQty,
     material: materialOf(row),
-    availableQty: row.availableQty,
+    availableQty: counts.available,
     pendingIqcQty: row.pendingIqcQty,
     onHoldQty: row.onHoldQty,
     expiredQty: row.expiredQty,
-    reservedQty: row.reservedQty,
-    shortageQty: Math.max(0, requiredQty - row.availableQty),
+    // Held elsewhere: soft reservations of other projects, plus any picked against a pile.
+    reservedQty: row.reservedQty + counts.others,
+    reservedForProjectQty: counts.own,
+    usedForProjectQty: row.usedQty,
+    freeQty: counts.free,
+    reservation: row.reservation
+      ? {
+          ...row.reservation,
+          holdUntil: row.reservation.holdUntil?.toISOString() ?? null,
+          ...holdStateOf(row.reservation.holdUntil, new Date()),
+        }
+      : null,
+    shortageQty: Math.max(0, requiredQty - counts.available),
     status: statusOf(
       Boolean(row.materialId),
-      row.availableQty,
+      counts.available,
       row.pendingIqcQty,
       requiredQty,
     ),
@@ -336,8 +414,10 @@ export const toProjectDemand = (
   project: { projectId: string; projectType: string; buildQuantity: number },
   lines: DemandLine[],
   unreadFiles: UnreadBomFile[],
+  reservationsLocked: boolean,
 ): ProjectDemand => ({
   projectId: project.projectId,
+  reservationsLocked,
   projectType: project.projectType as ProjectDemandType,
   buildQuantity: project.buildQuantity,
   summary: summarize(lines),
@@ -361,23 +441,41 @@ const toParts = (
 ): DemandPart[] => {
   const byKey = new Map<
     string,
-    { first: LineWithStock; perProject: Map<string, number> }
+    {
+      first: LineWithStock;
+      perProject: Map<string, number>;
+      // Each included project's own reservation of the item, once per project.
+      heldInside: Map<string, number>;
+    }
   >();
   for (const row of rows) {
     const key = partKeyOf(row);
-    const entry = byKey.get(key) ?? { first: row, perProject: new Map<string, number>() };
+    const entry = byKey.get(key) ?? {
+      first: row,
+      perProject: new Map<string, number>(),
+      heldInside: new Map<string, number>(),
+    };
     entry.perProject.set(
       row.projectId,
       (entry.perProject.get(row.projectId) ?? 0) + requiredOf(row),
     );
+    entry.heldInside.set(row.projectId, row.reservation?.quantity ?? 0);
     byKey.set(key, entry);
   }
 
   return (
     [...byKey.entries()]
-      .map(([key, { first, perProject }]): DemandPart => {
+      .map(([key, { first, perProject, heldInside }]): DemandPart => {
         const requiredQty = [...perProject.values()].reduce((sum, qty) => sum + qty, 0);
-        // Stock is a property of the ITEM, identical on every row that matched it: read once.
+        /*
+         * Stock is a property of the ITEM, identical on every row that matched it: read once.
+         * Reservations between the projects listed here only move stock among them, so they do
+         * not shrink it; what other projects hold does.
+         */
+        const heldOutside =
+          first.heldTotalQty -
+          [...heldInside.values()].reduce((sum, qty) => sum + qty, 0);
+        const availableQty = Math.max(0, first.availableQty - heldOutside);
         return {
           key,
           materialKind: first.materialKind,
@@ -385,14 +483,14 @@ const toParts = (
           manufacturer: first.manufacturer,
           material: materialOf(first),
           requiredQty,
-          availableQty: first.availableQty,
+          availableQty,
           pendingIqcQty: first.pendingIqcQty,
           onHoldQty: first.onHoldQty,
           expiredQty: first.expiredQty,
-          shortageQty: Math.max(0, requiredQty - first.availableQty),
+          shortageQty: Math.max(0, requiredQty - availableQty),
           status: statusOf(
             Boolean(first.materialId),
-            first.availableQty,
+            availableQty,
             first.pendingIqcQty,
             requiredQty,
           ),

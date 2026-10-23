@@ -23,6 +23,10 @@ export type DispositionPostingRow = {
   quantity: number;
 };
 
+// The part an inspection names: its MPN, or for a board (which has none) the board's name.
+const LINE_PART = sql<string | null>`CASE WHEN ${inwardLines.materialKind} = 'pcb'
+  THEN coalesce(${inwardLines.mpn}, ${inwardLines.description}) ELSE ${inwardLines.mpn} END`;
+
 /*
  * The inspection, flattened across the chain that gives it an identity: task -> GRN line -> GRN
  * -> inward line -> inward. Selected in one shape by both the picker and the single-task lookup
@@ -36,7 +40,7 @@ const iqcTaskForNcrColumns = {
   inspectedQty: iqcTasks.inspectedQty,
   failedQty: iqcTasks.failedQty,
   inspectedAt: iqcTasks.inspectedAt,
-  mpn: inwardLines.mpn,
+  mpn: LINE_PART,
   vendorName: inwards.vendorName,
   lotNumber: grnLines.lotNumber,
   grnNumber: grns.grnNumber,
@@ -156,7 +160,7 @@ export const createNcrRepository = (db: DbClient) => {
         conditions.push(
           or(
             ilike(iqcTasks.taskNumber, pattern),
-            ilike(inwardLines.mpn, pattern),
+            ilike(LINE_PART, pattern),
             ilike(inwards.vendorName, pattern),
             ilike(grnLines.lotNumber, pattern),
             ilike(grns.grnNumber, pattern),

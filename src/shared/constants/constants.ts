@@ -2262,8 +2262,39 @@ export const STOCK_SOURCE_KINDS = [
   // An NCR's disposition, posted on close. The NCR is the document that authorised the move.
   'ncr',
   'manual',
+  // A vendor's consignment: stock leaving on dispatch, and coming back if it is returned. The
+  // shipment is the document, so one consignment's postings can be found and undone exactly.
+  'shipment',
 ] as const;
 export type StockSourceKind = (typeof STOCK_SOURCE_KINDS)[number];
+
+/**
+ * Where a stock reservation stands. A reservation is a SOFT hold: a quantity of an item set aside
+ * for one project, not particular reels or bins.
+ *
+ *   active    holding stock now; counts against what every other project can use
+ *   released  given back, by hand or because the project no longer needs it
+ *   consumed  used up by the project: shipped to it
+ *
+ * A row leaves `active` and never returns: reserving the same item for the same project again
+ * starts a new row, so a reservation's history is one unbroken story.
+ */
+export const STOCK_RESERVATION_STATUSES = ['active', 'released', 'consumed'] as const;
+export type StockReservationStatus = (typeof STOCK_RESERVATION_STATUSES)[number];
+
+/**
+ * What one change to a reservation did, as its history row records it. `auto_released` is a
+ * release the system made rather than a person, kept apart so the history says who decided.
+ */
+export const STOCK_RESERVATION_ACTIONS = [
+  'reserved',
+  'increased',
+  'decreased',
+  'released',
+  'auto_released',
+  'consumed',
+] as const;
+export type StockReservationAction = (typeof STOCK_RESERVATION_ACTIONS)[number];
 
 /**
  * What a bin is FOR, as a put-away routing hint and nothing more.

@@ -938,6 +938,79 @@ export const createStockRepository = (db: DbClient) => ({
   },
 
   /**
+   * The piles of one item that can SHIP, in the order they should leave: quality-cleared, in a lot
+   * that is neither expired nor blocked, our own (never a customer's free issue), oldest expiry
+   * first and then the longest on the shelf, so stock goes out before it can expire.
+   *
+   * Locked, because the caller is about to take quantity out of them: a concurrent dispatch of the
+   * same item waits here instead of picking the same reel. The usable test is the one
+   * `sumShippableByMaterial` applies, so what can be picked is exactly what the screens call
+   * available.
+   */
+  lockShippablePositions: async (orgId: string, materialId: string) =>
+    db.orm
+      .select({
+        id: stockPositions.id,
+        binId: stockPositions.binId,
+        lotId: stockPositions.lotId,
+        materialPackagingId: stockPositions.materialPackagingId,
+        containerId: stockPositions.containerId,
+        quantity: stockPositions.quantity,
+        reservedQuantity: stockPositions.reservedQuantity,
+      })
+      .from(stockPositions)
+      .leftJoin(lots, eq(lots.id, stockPositions.lotId))
+      .where(
+        and(
+          eq(stockPositions.orgId, orgId),
+          eq(stockPositions.materialId, materialId),
+          eq(stockPositions.qualityState, 'available'),
+          gt(stockPositions.quantity, 0),
+          sql`coalesce(${lots.status}::text, 'active') NOT IN ('expired', 'blocked')`,
+          sql`(${lots.expiryDate} IS NULL OR ${lots.expiryDate} >= current_date)`,
+          sql`coalesce(${lots.kind}::text, 'purchase') <> 'free_issue'`,
+        ),
+      )
+      .orderBy(
+        sql`${lots.expiryDate} ASC NULLS LAST`,
+        sql`${stockPositions.firstReceivedAt} ASC NULLS LAST`,
+        asc(stockPositions.id),
+      )
+      .for('update', { of: stockPositions }),
+
+  /**
+   * The legs a consignment's dispatch took out, with the full position grain, so a return can put
+   * every piece back exactly where it came from.
+   */
+  listShipmentIssueLegs: async (orgId: string, shipmentId: string) =>
+    db.orm
+      .select({
+        materialId: stockMovements.materialId,
+        materialPackagingId: stockMovements.materialPackagingId,
+        containerId: stockMovements.containerId,
+        binId: stockMovements.binId,
+        lotId: stockMovements.lotId,
+        qualityState: stockMovements.qualityState,
+        quantity: stockMovements.quantity,
+      })
+      .from(stockMovements)
+      .innerJoin(
+        stockTransactions,
+        and(
+          eq(stockTransactions.id, stockMovements.transactionId),
+          eq(stockTransactions.orgId, stockMovements.orgId),
+        ),
+      )
+      .where(
+        and(
+          eq(stockMovements.orgId, orgId),
+          eq(stockTransactions.sourceType, 'shipment'),
+          eq(stockTransactions.sourceId, shipmentId),
+          eq(stockTransactions.kind, 'issue_to_project'),
+        ),
+      ),
+
+  /**
    * What each item holds, split by whether it can SHIP. The one read that answers "how much of
    * this could leave the building today", for demand and shortage.
    *

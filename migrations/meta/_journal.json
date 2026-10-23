@@ -1240,6 +1240,27 @@
       "when": 1792135900527,
       "tag": "0175_add-bom-line-material-category",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1792666735395,
+      "tag": "0176_add-stock-reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1792671454832,
+      "tag": "0177_make-reservation-hold-until-a-timestamp",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1792735891475,
+      "tag": "0178_add-shipment-stock-source",
+      "breakpoints": true
     }
   ]
 }

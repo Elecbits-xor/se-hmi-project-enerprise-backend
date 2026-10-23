@@ -10,7 +10,6 @@ import {
   type Column,
   type SQL,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { bomFiles } from '../../db/schema/bom.js';
 import { components } from '../../db/schema/components.js';
@@ -32,21 +31,17 @@ import type {
 import { PROJECT_DEMAND_TYPES, type DemandMatchedBy } from './stock.demand.schema.js';
 
 /**
- * Whose project is read, and so whose stock it is held against.
- *
- *   shared  a project another org sent this vendor as an RFQ; held against the vendor's stock
- *   owned   the org's own project; held against its own stock
+ * Whose project is read, and so whose stock it is held against: a project another org sent this
+ * vendor as an RFQ, held against the vendor's own stock. The only reader — a customer creates the
+ * project, so checking its own stock against it was dropped.
  *
  * Every query below takes the scope rather than a bare org id, so the access rule travels with
  * the read instead of being a check the caller may forget.
  */
-export type DemandScope =
-  | { kind: 'shared'; vendorOrgId: string }
-  | { kind: 'owned'; orgId: string };
+export type DemandScope = { kind: 'shared'; vendorOrgId: string };
 
-/** The org whose shelf the requirement is held against: the vendor's, or the owner's own. */
-export const stockOrgOf = (scope: DemandScope): string =>
-  scope.kind === 'shared' ? scope.vendorOrgId : scope.orgId;
+/** The org whose shelf the requirement is held against: the vendor's. */
+export const stockOrgOf = (scope: DemandScope): string => scope.vendorOrgId;
 
 /** One requirement line, with the matching item in the stock org. Stock is read separately. */
 export type DemandLineRow = {
@@ -136,10 +131,6 @@ const PROJECT_FIELDS = {
     ${boxbuildProjects.totalUnits}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
 };
 
-// The owner check reads `projects` inside queries that may already have it in FROM; an alias
-// keeps the inner reference from resolving against the outer row.
-const ownerProject = alias(projects, 'owner_project');
-
 /**
  * The DEMAND side of stock demand: which projects a caller may read, and what each requires.
  *
@@ -153,30 +144,20 @@ export const createStockDemandRepository = (db: DbClient) => {
    * A shared read crosses tenants: the vendor looks at a project another org owns. The service
    * checks the RFQ share before it asks, but the queries do not rely on that: each one also
    * requires an `rfq_recipients` row naming the vendor, so a caller that forgot the gate would read
-   * nothing rather than another customer's BOM. An owned read requires the project to be the
-   * caller's own, for the same reason.
+   * nothing rather than another customer's BOM.
    */
   const readableBy = (projectId: Column | SQL, scope: DemandScope) =>
-    scope.kind === 'shared'
-      ? exists(
-          db.orm
-            .select({ one: sql`1` })
-            .from(rfqRecipients)
-            .where(
-              and(
-                eq(rfqRecipients.projectId, projectId),
-                eq(rfqRecipients.vendorOrgId, scope.vendorOrgId),
-              ),
-            ),
-        )
-      : exists(
-          db.orm
-            .select({ one: sql`1` })
-            .from(ownerProject)
-            .where(
-              and(eq(ownerProject.id, projectId), eq(ownerProject.orgId, scope.orgId)),
-            ),
-        );
+    exists(
+      db.orm
+        .select({ one: sql`1` })
+        .from(rfqRecipients)
+        .where(
+          and(
+            eq(rfqRecipients.projectId, projectId),
+            eq(rfqRecipients.vendorOrgId, scope.vendorOrgId),
+          ),
+        ),
+    );
 
   return {
     /** A project of a type that has a requirement source, or undefined. */

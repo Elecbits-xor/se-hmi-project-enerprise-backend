@@ -11,7 +11,11 @@ import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index
 import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { stockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
+import {
+  stockDemandRoutes,
+  stockReservationRoutes,
+  stockRoutes,
+} from '../../features/stock/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -171,6 +175,8 @@ orgScoped.use('/inventory', inventoryRoutes);
 // scoped by the RFQ share, which only this side has), so it is a router of its own under /stock
 // rather than paths on the shared one — and mounted BEFORE it, so the more specific prefix wins.
 orgScoped.use('/stock/demand', stockDemandRoutes);
+// Stock the vendor sets aside by hand for projects shared with it. Before `/stock`, like demand.
+orgScoped.use('/stock/reservations', stockReservationRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.

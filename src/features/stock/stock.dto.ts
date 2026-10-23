@@ -10,6 +10,20 @@ import type { PendingPutaway, StockMovement, StockPosition } from './stock.types
  * where a quantity changed meaning.
  */
 
+/**
+ * Whether a lot is past its expiry, by the same date rule the usable-stock sum applies
+ * (`expiry_date < current_date`, the database running in UTC), so a bin marked expired here is
+ * exactly the stock that sum leaves out.
+ */
+const isPastExpiry = (expiresAt: Date | null): boolean => {
+  if (!expiresAt) return false;
+  const now = new Date();
+  return (
+    expiresAt.getTime() <
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  );
+};
+
 type PositionRow = {
   id: string;
   materialId: string;
@@ -41,6 +55,7 @@ export const toStockPosition = (row: PositionRow): StockPosition => ({
   lotId: row.lotId,
   lotCode: row.lotCode,
   expiresAt: row.expiresAt?.toISOString() ?? null,
+  isExpired: isPastExpiry(row.expiresAt),
   qualityState: row.qualityState,
   lotKind: row.lotKind,
   ownerOrgId: row.ownerOrgId,
