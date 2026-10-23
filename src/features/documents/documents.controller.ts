@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { inlineDisposition } from '../../shared/s3.js';
 import { createDocumentsRepository } from './documents.repository.js';
 import type {
   CreateDocumentSharesInput,
@@ -70,6 +71,26 @@ export const documentsController = {
   getDocument: async (req: Request, res: Response): Promise<void> => {
     const { orgId, portalType } = callerScope(req);
     res.json(await service(req).getDocument(orgId, portalType, documentId(req)));
+  },
+
+  // Rendered in place, so served inline; `private` because the bytes are behind auth and must
+  // not land in a shared cache.
+  getDocumentContent: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, portalType } = callerScope(req);
+    const id = documentId(req);
+    const file = await service(req).getDocumentContent(orgId, portalType, id);
+    req.log.debug(
+      { documentId: id, bytes: file.bytes.length },
+      'document content served',
+    );
+    res
+      .status(200)
+      .set({
+        'Content-Type': file.filetype || 'application/octet-stream',
+        'Content-Disposition': inlineDisposition(file.filename),
+        'Cache-Control': 'private, max-age=300',
+      })
+      .send(file.bytes);
   },
 
   shareDocument: async (req: Request, res: Response): Promise<void> => {

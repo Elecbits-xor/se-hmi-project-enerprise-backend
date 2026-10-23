@@ -132,6 +132,37 @@ export const registerDocumentsDocs = (registry: OpenAPIRegistry): void => {
     });
 
     registry.registerPath({
+      method: 'get',
+      path: `${base}/{id}/content`,
+      tags: ['Documents'],
+      summary: "Stream one document's bytes inline",
+      description:
+        'The file itself, served `inline` with its stored content type, for screens that ' +
+        'render a document in place (a PDF viewer, the Gerber and STEP renderers). Those ' +
+        'fetch from the browser, and a presigned S3 link is unreadable there because the ' +
+        'bucket sends no CORS headers; this route is reachable from the portal like any other.\n\n' +
+        'Same access as `GET {id}`: a file this org owns, or one shared with it. A document ' +
+        "belonging to the org's other face reads as **404**.",
+      security: [{ bearerAuth: [] }],
+      request: { params: idParam },
+      responses: {
+        200: {
+          description: 'The file, inline',
+          content: {
+            'application/octet-stream': {
+              schema: z.string().openapi({ type: 'string', format: 'binary' }),
+            },
+          },
+        },
+        400: errorResponse('Invalid document id'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse('Not a member of this organization'),
+        404: errorResponse('Document not found on this face'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
       method: 'post',
       path: `${base}/{id}/shares`,
       tags: ['Documents'],

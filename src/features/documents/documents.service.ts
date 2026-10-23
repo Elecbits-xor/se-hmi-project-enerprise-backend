@@ -1,7 +1,7 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import type { DocumentKindSnapshot } from '../../db/schema/index.js';
-import { presignGetUrl } from '../../shared/s3.js';
+import { getObjectBuffer, presignGetUrl } from '../../shared/s3.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { createDocumentAccess } from './documents.access.js';
 import {
@@ -269,6 +269,31 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
   };
 
   /**
+   * The bytes of one document the caller can see, for the screens that render a file in place
+   * — a PDF viewer, the Gerber and STEP renderers — rather than download it.
+   *
+   * Those renderers fetch from the browser, and the bucket answers no CORS, so a presigned URL
+   * is unreadable to them: the bytes come through the API, which the portal's origin can
+   * already reach. Same access rule as `getDocument`, owned first and then shared, so this can
+   * never show a file that the download link would refuse.
+   */
+  const getDocumentContent = async (
+    orgId: string,
+    portalType: PortalType,
+    id: string,
+  ): Promise<{ filename: string; filetype: string; bytes: Buffer }> => {
+    const row =
+      (await repo.findById(orgId, portalType, id)) ??
+      (await repo.findSharedById(orgId, portalType, id));
+    if (!row) throw createError(404, 'Document not found');
+    return {
+      filename: row.filename,
+      filetype: row.filetype,
+      bytes: await getObjectBuffer(row.filekey),
+    };
+  };
+
+  /**
    * The caller's own document, or a 404. Every share path starts here: only the org that
    * owns a file may put it in front of anyone, or see and withdraw who already has it.
    *
@@ -402,6 +427,7 @@ export const createDocumentsService = (deps: { repo: DocumentsRepository }) => {
     removeByKeys,
     listDocuments,
     getDocument,
+    getDocumentContent,
     shareDocument,
     shareFromChat,
     revokeShare,
