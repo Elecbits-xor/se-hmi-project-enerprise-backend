@@ -15,9 +15,12 @@ import multer, { MulterError } from 'multer';
 const MAX_FILES = 5;
 const MAX_BYTES = 100 * 1024 * 1024; // 100MB
 
+// Browsers send the filename as raw UTF-8 in Content-Disposition, but busboy decodes it as
+// latin1 unless told otherwise — so "操作指导书.pdf" was stored and shown as "æä½æå¯¼ä¹¦.pdf".
 const multerUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_BYTES, files: MAX_FILES },
+  defParamCharset: 'utf8',
 });
 
 export const receiveFiles: RequestHandler = (req, res, next) => {
