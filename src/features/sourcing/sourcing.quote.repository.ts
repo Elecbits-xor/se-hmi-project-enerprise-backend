@@ -190,11 +190,12 @@ export const createQuoteRepository = (db: DbClient) => ({
         lifecycleStatus: components.lifecycleStatus,
         rohsStatus: components.rohsStatus,
         reachStatus: components.reachStatus,
-        // Who makes the part: the catalogue's manufacturer where the line resolved to one, else
-        // the maker the customer wrote on the BOM. Null when neither says.
+        // Who makes the part: the maker the customer wrote on the BOM, else the catalogue's
+        // manufacturer where the line resolved to one. The BOM wins because a match is by MPN
+        // alone and can land on another maker's part. Null when neither says.
         make: sql<
           string | null
-        >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
+        >`coalesce(${bomLineItems.manufacturerHint}, ${components.manufacturer})`,
         /*
          * The moisture level's display NAME ('MSL 3') — the SELLER's, falling back to the
          * catalogue's.
