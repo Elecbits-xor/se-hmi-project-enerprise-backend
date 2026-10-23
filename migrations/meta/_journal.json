@@ -1317,6 +1317,13 @@
       "when": 1792748404040,
       "tag": "0186_make-ncr-affected-qty-required",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1792752125097,
+      "tag": "0187_widen-material-mpn-uniqueness",
+      "breakpoints": true
     }
   ]
 }

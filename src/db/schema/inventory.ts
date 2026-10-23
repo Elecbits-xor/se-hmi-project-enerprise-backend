@@ -260,11 +260,23 @@ export const materials = pgTable(
      * part in two, splitting the stock total and breaking BOM matching. Manufacturer is identity
      * and never changes; supplier changes every purchase, so it belongs on the lot.
      */
-    // One component per manufacturer part number per org. The number lives in specs because a
-    // board and an enclosure do not have one; the index is partial so those rows are not in it.
+    /*
+     * One part per manufacturer part number per org — for EVERY kind, not only components.
+     *
+     * It used to carry `item_type = 'component'` as well, on the reasoning that a board or an
+     * enclosure has no MPN. True, and already handled: the `IS NOT NULL` half excludes them, so
+     * the item_type half was adding nothing except an exception.
+     *
+     * The exception was load-bearing in the wrong direction. A mechanical BOM line DOES carry a
+     * manufacturer part number — all 36 of the mechanical lines in this database do — and the
+     * material minted for one is `item_type = 'mechanical'`, which the old predicate put outside
+     * the index. So the same screw could be filed twice and nothing would notice. Widening it
+     * says the thing that is actually true: a part is identified by its MPN within an org,
+     * whichever shelf it is filed on.
+     */
     uniqueIndex('uq_materials_org_spec_mpn')
       .on(t.orgId, sql`(lower(${t.specs}->>'mpn'))`)
-      .where(sql`${t.itemType} = 'component' AND (${t.specs}->>'mpn') IS NOT NULL`),
+      .where(sql`(${t.specs}->>'mpn') IS NOT NULL`),
     // A component's family lives in specs for the same reason its MPN does: only components have
     // one. Indexed so "all capacitors" is a lookup, not a scan of every part's JSON.
     index('idx_materials_org_spec_category')

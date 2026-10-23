@@ -234,6 +234,30 @@ export const setLineCategoryResponseSchema = z
   })
   .openapi('SetLineCategoryResponse');
 
+/** One line in a generate-codes result, named by where it sits on the BOM. */
+const materialCodeLineSchema = z
+  .object({ lineId: z.string().uuid(), position: z.number().int() })
+  .openapi('MaterialCodeLine');
+
+/**
+ * What a generate-codes run did, line by line rather than as one total.
+ *
+ * The three ways a line can be left alone are separate arrays rather than one `skipped` count,
+ * because each asks something different of whoever reads it: a line that already had a code
+ * needs nothing, a line with no MPN cannot be minted at all until name-only identity exists,
+ * and a line awaiting a category is waiting on them.
+ */
+export const generateMaterialCodesResponseSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    total: z.number().int(),
+    minted: z.array(materialCodeLineSchema.extend({ materialCode: z.string() })),
+    alreadyHadCode: z.number().int(),
+    skippedNoMpn: z.array(materialCodeLineSchema),
+    needsCategory: z.array(materialCodeLineSchema),
+  })
+  .openapi('GenerateMaterialCodesResponse');
+
 /*
  * Exported because the VENDOR quoting lines reuse it: a part has to read the same on both sides
  * of one quote. Only the shape is shared — the buyer's own line-level category and material code

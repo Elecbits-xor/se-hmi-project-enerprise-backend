@@ -21,6 +21,7 @@ import {
   projectSchema,
   quotationsResponseSchema,
   selectionsResultSchema,
+  generateMaterialCodesResponseSchema,
   setLineCategoryResponseSchema,
   setLineCategorySchema,
   setSelectionsSchema,
@@ -162,6 +163,41 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
         422: errorResponse(
           'Category unknown to the org (COMPONENT_CATEGORY_UNKNOWN) or not an active component category (COMPONENT_CATEGORY_NOT_FILABLE)',
         ),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
+      method: 'post',
+      path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}/material-codes`,
+      deprecated,
+      tags: ['Component Sourcing'],
+      summary: "Mint the org's own part codes for this project's BOM lines",
+      description:
+        'Allocates a material code (IPN) for every line of the project that carries an MPN and ' +
+        "has no part in this org's master yet — the same code a part receives when it is added " +
+        'by hand or arrives at IQC, from the same per-org counter. Idempotent: a line whose MPN ' +
+        'already resolves to a part is counted under `alreadyHadCode` and nothing is written, so ' +
+        'pressing it twice mints nothing twice. A component is filed under the category chosen ' +
+        'on its line, else the one its distributor category maps to, else its catalogue text, ' +
+        'else `Oth`; a mechanical, consumable, packing or enclosure line is filed under its item ' +
+        'type. Lines with no MPN are returned in `skippedNoMpn` and are never minted — identity ' +
+        'here is the manufacturer part number, and without one a second press would mint a ' +
+        'second code for the same part.',
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+      },
+      responses: {
+        200: jsonResponse(
+          'What the run did, line by line',
+          generateMaterialCodesResponseSchema,
+        ),
+        400: errorResponse('Invalid organization or project id'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse('Not a member of the org, or missing sourcing-project:create'),
+        404: errorResponse('Project not found in the org (PROJECT_NOT_FOUND)'),
+        500: errorResponse('The unit master is missing "Pieces" (UOM_PIECES_MISSING)'),
         default: errorResponse('Unexpected error'),
       },
     });
