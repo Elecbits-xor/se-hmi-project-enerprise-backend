@@ -5,6 +5,13 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import { boxbuildProductionController } from './boxbuild.production.controller.js';
+import { boxbuildQueriesController } from './boxbuild.queries.controller.js';
+import {
+  answerRequirementQuerySchema,
+  sectionFileRemoveSchema,
+  sectionFilesAttachSchema,
+  slotNoteSchema,
+} from './boxbuild.queries.schema.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
@@ -51,6 +58,27 @@ import {
  * it, because the form posts the whole section on "Mark as Complete" — but no single
  * request ever carries a complete representation of what sits at the project, so PUT
  * would promise a wholesale replace this endpoint does not do.
+ *
+ * A saved section's file slots can also be filled from the requirement checklist, without the
+ * form: the body names one whitelisted slot (`files.drillFiles`, `bomSets.0.electronicBomFiles`)
+ * and the files, and the server merges them into the stored payload and saves it through the
+ * form's own path. Never a whole payload from the client. Draft only, like the saves above:
+ *
+ *   POST   /projects/:projectId/sections/:section/files                       { path, files }
+ *   POST   /projects/:projectId/sections/:section/files/remove                { path, documentId }
+ *   POST   /projects/:projectId/boards/:boardIndex/sections/:section/files    (per-board twins)
+ *   POST   /projects/:projectId/boards/:boardIndex/sections/:section/files/remove
+ *
+ * And the requirement QUERIES — Elecbits' gap questions about the files, and the notes a customer
+ * leaves on a slot instead of a file (Elecbits raises and settles them on its intake tree):
+ *
+ *   GET    /projects/:projectId/queries                     every question and note
+ *   POST   /projects/:projectId/queries/:queryId/answer     { text?, files? }
+ *   PUT    /projects/:projectId/slot-notes                  upsert the note on one slot
+ *   DELETE /projects/:projectId/slot-notes/:queryId
+ *
+ * POST for the remove rather than DELETE with a body: a DELETE body is ignored by enough proxies
+ * and clients that the document id has to travel somewhere they cannot drop it.
  *
  * Component Sourcing is project-scoped: one form covers every board, and the BOM files
  * travel in that payload as `bomSets` (one electronics + electro-mechanical pair, with a
@@ -129,6 +157,21 @@ boxbuildRoutes.patch(
   boxbuildController.saveSection,
 );
 
+// A checklist card filling one file slot of a saved section. `path` is checked against the
+// section's whitelist in the service, which knows the section from the path parameter.
+boxbuildRoutes.post(
+  '/projects/:projectId/sections/:section/files',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(sectionFilesAttachSchema),
+  boxbuildController.attachSectionFiles,
+);
+boxbuildRoutes.post(
+  '/projects/:projectId/sections/:section/files/remove',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(sectionFileRemoveSchema),
+  boxbuildController.removeSectionFile,
+);
+
 // The customer's answer to ONE vendor's change request, saved as that vendor's own copy — the only
 // way a section changes after submission, when the plain saves above refuse. `vendorOrgId` is
 // validated here; `data` is resolved per `:section` in the service, as the plain saves do.
@@ -150,11 +193,49 @@ boxbuildRoutes.patch(
   boxbuildController.saveBoardSection,
 );
 
+boxbuildRoutes.post(
+  '/projects/:projectId/boards/:boardIndex/sections/:section/files',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(sectionFilesAttachSchema),
+  boxbuildController.attachBoardSectionFiles,
+);
+boxbuildRoutes.post(
+  '/projects/:projectId/boards/:boardIndex/sections/:section/files/remove',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(sectionFileRemoveSchema),
+  boxbuildController.removeBoardSectionFile,
+);
+
 boxbuildRoutes.patch(
   '/projects/:projectId/boards/:boardIndex/sections/:section/vendor-specs',
   checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VENDOR_SPECS),
   validateBody(vendorSpecSaveSchema),
   boxbuildController.saveBoardVendorSpec,
+);
+
+// Elecbits' gap questions and the customer's slot notes. Reading them is part of reading the
+// requirements; answering one, or leaving a note in place of a file, is editing them.
+boxbuildRoutes.get(
+  '/projects/:projectId/queries',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
+  boxbuildQueriesController.listForCustomer,
+);
+boxbuildRoutes.post(
+  '/projects/:projectId/queries/:queryId/answer',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(answerRequirementQuerySchema),
+  boxbuildQueriesController.answer,
+);
+boxbuildRoutes.put(
+  '/projects/:projectId/slot-notes',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  validateBody(slotNoteSchema),
+  boxbuildQueriesController.putSlotNote,
+);
+boxbuildRoutes.delete(
+  '/projects/:projectId/slot-notes/:queryId',
+  checkPermission(PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+  boxbuildQueriesController.deleteSlotNote,
 );
 
 // Sourcing or manufacturing, then the stages a sourcing project buys. Both change what the

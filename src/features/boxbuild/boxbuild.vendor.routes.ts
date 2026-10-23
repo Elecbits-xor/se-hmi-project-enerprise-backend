@@ -65,6 +65,10 @@ import {
  *   POST   /projects/:projectId/production/media                    attach an uploaded file
  *   DELETE /projects/:projectId/production/media/:mediaId
  *
+ * Elecbits' requirement INTAKE — reviewing a customer's draft and raising gap questions on it —
+ * is not here: it is gated to the Elecbits org rather than by the RFQ share these routes use, so
+ * it has its own router (boxbuild.intake.routes.ts, mounted at /boxbuild/intake).
+ *
  * Sections are addressed by `:sectionId` here, not by `(section, boardIndex)` as on the
  * customer's own form: the reviewer is acting on rows it just listed, and using the id keeps one
  * path per action instead of a project-scoped and a per-board copy of each.

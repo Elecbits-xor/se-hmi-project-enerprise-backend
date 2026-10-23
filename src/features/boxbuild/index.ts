@@ -1,5 +1,6 @@
 export { boxbuildRoutes } from './boxbuild.routes.js';
 export { vendorBoxbuildRoutes } from './boxbuild.vendor.routes.js';
+export { vendorBoxbuildIntakeRoutes } from './boxbuild.intake.routes.js';
 export {
   BOXBUILD_BOARD_SECTIONS,
   BOXBUILD_PROJECT_SECTIONS,
@@ -16,6 +17,7 @@ export type {
   BoxBuildSection,
   BoxBuildSectionList,
 } from './boxbuild.schema.js';
+export type { RequirementQuery } from './boxbuild.queries.schema.js';
 export type {
   BoxBuildChangeRequest,
   BoxBuildProjectReviews,

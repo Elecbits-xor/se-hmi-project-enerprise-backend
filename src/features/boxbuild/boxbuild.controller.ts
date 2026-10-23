@@ -5,6 +5,7 @@ import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
 import { createBoxBuildPhaseReader } from './boxbuild.production.service.js';
+import { createBoxBuildQueriesRepository } from './boxbuild.queries.repository.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import type {
   CreateBoxBuildProjectInput,
@@ -14,16 +15,23 @@ import type {
   AddSourcingSectionInput,
   VendorSpecSaveInput,
 } from './boxbuild.schema.js';
+import type {
+  SectionFileRemoveInput,
+  SectionFilesAttachInput,
+} from './boxbuild.queries.schema.js';
 import { createBoxBuildService } from './boxbuild.service.js';
 
 /** Composition root. Everything a save has to decide beyond the section itself — a vendor's
  *  verdict, an accepted quote, a live PO/PI — is read by the repository inside its own
- *  transaction, so the service needs only the box build repository. */
+ *  transaction, so the service needs only the box build repository. `db` is passed as well
+ *  because a checklist file edit opens its own transaction and builds its repository on it. */
 const service = (req: Request) =>
   createBoxBuildService({
+    db: req.db,
     repo: createBoxBuildRepository(req.db),
     poPi: createPoPiRepository(req.db),
     phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
+    queries: createBoxBuildQueriesRepository(req.db),
   });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
@@ -124,6 +132,22 @@ export const boxbuildController = {
 
   saveBoardSection: async (req: Request, res: Response): Promise<void> => {
     await saveSectionRequest(req, res, boardIndexOf(req));
+  },
+
+  attachSectionFiles: async (req: Request, res: Response): Promise<void> => {
+    await attachFilesRequest(req, res, null);
+  },
+
+  attachBoardSectionFiles: async (req: Request, res: Response): Promise<void> => {
+    await attachFilesRequest(req, res, boardIndexOf(req));
+  },
+
+  removeSectionFile: async (req: Request, res: Response): Promise<void> => {
+    await removeFileRequest(req, res, null);
+  },
+
+  removeBoardSectionFile: async (req: Request, res: Response): Promise<void> => {
+    await removeFileRequest(req, res, boardIndexOf(req));
   },
 
   saveVendorSpec: async (req: Request, res: Response): Promise<void> => {
@@ -263,6 +287,79 @@ const saveSectionRequest = async (
       version: section.version,
     },
     'boxbuild section saved',
+  );
+
+  res.json(section);
+};
+
+/**
+ * Shared bodies for the checklist's file attach and remove, split by board scope exactly as the
+ * plain saves are. The body names a slot and the files, never a payload: the service merges
+ * them into the stored section and saves it through the form's own path.
+ */
+const attachFilesRequest = async (
+  req: Request,
+  res: Response,
+  boardIndex: number | null,
+): Promise<void> => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+
+  const { path, files }: SectionFilesAttachInput = req.body;
+  const section = await service(req).attachSectionFiles({
+    orgId: req.membership.orgId,
+    projectId: projectIdOf(req),
+    section: sectionOf(req),
+    boardIndex,
+    membershipId: req.membership.membershipId,
+    path,
+    files,
+  });
+
+  req.log.info(
+    {
+      orgId: req.membership.orgId,
+      projectId: section.projectId,
+      section: section.section,
+      boardIndex: section.boardIndex,
+      path,
+      documentIds: files.map((file) => file.documentId),
+      version: section.version,
+    },
+    'boxbuild section files attached',
+  );
+
+  res.json(section);
+};
+
+const removeFileRequest = async (
+  req: Request,
+  res: Response,
+  boardIndex: number | null,
+): Promise<void> => {
+  if (!req.membership) throw createError(403, 'No organization membership');
+
+  const { path, documentId }: SectionFileRemoveInput = req.body;
+  const section = await service(req).removeSectionFile({
+    orgId: req.membership.orgId,
+    projectId: projectIdOf(req),
+    section: sectionOf(req),
+    boardIndex,
+    membershipId: req.membership.membershipId,
+    path,
+    documentId,
+  });
+
+  req.log.info(
+    {
+      orgId: req.membership.orgId,
+      projectId: section.projectId,
+      section: section.section,
+      boardIndex: section.boardIndex,
+      path,
+      documentId,
+      version: section.version,
+    },
+    'boxbuild section file removed',
   );
 
   res.json(section);

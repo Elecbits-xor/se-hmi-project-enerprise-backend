@@ -460,6 +460,38 @@ export const createBoxBuildRepository = (db: DbClient) => ({
   },
 
   /**
+   * One section, row-locked until the surrounding transaction ends — the read half of an edit
+   * that changes part of the stored payload (a file attached from the checklist, an answer's
+   * files copied into a slot). A section save replaces the payload whole and needs no lock, but
+   * a partial edit reads the payload, changes it and writes it back, and without the lock two
+   * such edits landing together would each write back a payload missing the other's file.
+   * Must be called on a transaction's repository.
+   */
+  lockSection: async (
+    orgId: string,
+    projectId: string,
+    section: BoxBuildSectionKey,
+    boardIndex: number | null,
+  ): Promise<BoxBuildSectionRow | undefined> => {
+    const rows = await db.orm
+      .select()
+      .from(boxbuildSections)
+      .where(
+        and(
+          eq(boxbuildSections.projectId, projectId),
+          eq(boxbuildSections.orgId, orgId),
+          eq(boxbuildSections.section, section),
+          boardIndex === null
+            ? isNull(boxbuildSections.boardIndex)
+            : eq(boxbuildSections.boardIndex, boardIndex),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    return rows[0];
+  },
+
+  /**
    * One section as ONE vendor reads it — its own copy where it has one, otherwise the original.
    *
    * The single-section twin of `listEffectiveSections`, for the customer's detail read once a

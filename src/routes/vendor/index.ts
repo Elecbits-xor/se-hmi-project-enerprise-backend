@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
-import { vendorBoxbuildRoutes } from '../../features/boxbuild/index.js';
+import {
+  vendorBoxbuildIntakeRoutes,
+  vendorBoxbuildRoutes,
+} from '../../features/boxbuild/index.js';
 import { authRoutes } from '../../features/auth/index.js';
 import { billingRoutes } from '../../features/billing/index.js';
 import { orgTermsRoutes } from '../../features/org-terms/index.js';
@@ -87,6 +90,11 @@ orgScoped.use('/assembly', vendorAssemblyRoutes);
 // Fab quoting is vendor-specific, same as assembly: the vendor prices a customer's fab project
 // it was given the id for.
 orgScoped.use('/fab', vendorFabRoutes);
+// Elecbits' requirement intake: reviewing linked customers' box build DRAFTS and raising gap
+// questions on them, gated to the Elecbits org itself rather than by an RFQ share (see the
+// router). Mounted BEFORE `/boxbuild` so its paths are not first walked through that router's
+// own authenticate + loadMembership, which would run them twice.
+orgScoped.use('/boxbuild/intake', vendorBoxbuildIntakeRoutes);
 // Box build quoting, the same gate as assembly and fab: the vendor prices a customer's box
 // build it was shared. Each category is saved separately; the offer is forwarded whole.
 orgScoped.use('/boxbuild', vendorBoxbuildRoutes);
