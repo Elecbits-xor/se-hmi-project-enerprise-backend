@@ -640,6 +640,84 @@ export const DEFAULT_BOX_BUILD_CHANGE_REQUEST_STATUS: BoxBuildChangeRequestStatu
 export const MAX_BOX_BUILD_CHANGE_REQUESTS_PER_SECTION = 50;
 
 /**
+ * What one row of `boxbuild_requirement_queries` is.
+ *
+ * `question` is a gap Elecbits found reviewing the customer's requirement files ("TG value?",
+ * "MPNs missing for J14") that the customer answers in text, files or both. `slot_note` is the
+ * customer's own text left against a checklist file slot in place of the file ("drill data is
+ * in films A41/A42"). One table because both are "something said about the requirements,
+ * reviewed by Elecbits", read on one screen; the kind is what decides who may write which field.
+ */
+export const BOX_BUILD_REQUIREMENT_QUERY_KINDS = ['question', 'slot_note'] as const;
+export type BoxBuildRequirementQueryKind =
+  (typeof BOX_BUILD_REQUIREMENT_QUERY_KINDS)[number];
+
+/**
+ * Where a requirement query stands. `open` waits on the customer, `answered` on Elecbits, and
+ * `resolved` is Elecbits accepting the answer. `withdrawn` is Elecbits taking a question back
+ * rather than deleting it, so the customer's answer to it is not lost. A slot note starts life
+ * `answered`: the note IS the answer. Text + Zod, not a pgEnum, as the review statuses are.
+ */
+export const BOX_BUILD_REQUIREMENT_QUERY_STATUSES = [
+  'open',
+  'answered',
+  'resolved',
+  'withdrawn',
+] as const;
+export type BoxBuildRequirementQueryStatus =
+  (typeof BOX_BUILD_REQUIREMENT_QUERY_STATUSES)[number];
+
+/**
+ * What kind of answer a question asks for. It only steers the UI (which input to put first):
+ * the server accepts text OR files whatever this says, because "here is why there is no file"
+ * must always be a possible answer.
+ */
+export const BOX_BUILD_REQUIREMENT_RESPONSE_KINDS = [
+  'text',
+  'file',
+  'text_or_file',
+] as const;
+export type BoxBuildRequirementResponseKind =
+  (typeof BOX_BUILD_REQUIREMENT_RESPONSE_KINDS)[number];
+
+export const DEFAULT_BOX_BUILD_REQUIREMENT_RESPONSE_KIND: BoxBuildRequirementResponseKind =
+  'text_or_file';
+
+/** The moves Elecbits makes on a query. The transitions each allows are in
+ *  boxbuild.queries.flow.ts, next to the rule that applies them. */
+export const BOX_BUILD_REQUIREMENT_QUERY_ACTIONS = [
+  'resolve',
+  'reopen',
+  'withdraw',
+] as const;
+export type BoxBuildRequirementQueryAction =
+  (typeof BOX_BUILD_REQUIREMENT_QUERY_ACTIONS)[number];
+
+/**
+ * One line of `boxbuild_requirement_query_events`, the append-only history of a query. Written
+ * in the same transaction as the change it records, because there is no `audit_log` table here
+ * (dropped in migration 0002) and a question's back-and-forth is exactly what someone will ask
+ * about later. `deleted` and `note_removed` outlive the row they describe.
+ */
+export const BOX_BUILD_REQUIREMENT_QUERY_EVENT_TYPES = [
+  'raised',
+  'edited',
+  'answered',
+  'resolved',
+  'reopened',
+  'withdrawn',
+  'noted',
+  'note_removed',
+  'deleted',
+] as const;
+export type BoxBuildRequirementQueryEventType =
+  (typeof BOX_BUILD_REQUIREMENT_QUERY_EVENT_TYPES)[number];
+
+/** How many queries (questions and slot notes together) one project may hold — a bound on the
+ *  table, not a rule about review, so a script raising questions in a loop cannot fill it. */
+export const MAX_BOX_BUILD_REQUIREMENT_QUERIES_PER_PROJECT = 500;
+
+/**
  * Who executes a stage — the "By Elecbits / By Customer" toggle on every stage form.
  * 'hybrid' is a third real state, not a rounding of the other two: Component Sourcing
  * splits one BOM into an Elecbits-procured half and a customer-supplied half, and each

@@ -253,6 +253,26 @@ export const createRelationshipsRepository = (db: DbClient) => ({
     return rows.length > 0;
   },
 
+  /**
+   * Whether `customerOrgId` holds an ACTIVE link with `vendorOrgId` as its vendor. A removed link
+   * answers false. Unlike `canActForCustomer` it says nothing about the vendor's admin console:
+   * it is the plain "is this one of their customers right now" a vendor-side read gates on.
+   */
+  isActiveLink: async (customerOrgId: string, vendorOrgId: string): Promise<boolean> => {
+    const rows = await db.orm
+      .select({ id: orgRelationships.id })
+      .from(orgRelationships)
+      .where(
+        and(
+          eq(orgRelationships.customerOrgId, customerOrgId),
+          eq(orgRelationships.vendorOrgId, vendorOrgId),
+          eq(orgRelationships.status, 'active'),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  },
+
   removeVendor: async (customerOrgId: string, id: string): Promise<RemoveVendorOutcome> =>
     db.transaction(async (tx) => {
       const [rel] = await tx.orm

@@ -7,6 +7,7 @@ import { createAssemblyRepository } from '../assembly/assembly.repository.js';
 import { createAssemblyService } from '../assembly/assembly.service.js';
 import { createBoxBuildProductionRepository } from '../boxbuild/boxbuild.production.repository.js';
 import { createBoxBuildPhaseReader } from '../boxbuild/boxbuild.production.service.js';
+import { createBoxBuildQueriesRepository } from '../boxbuild/boxbuild.queries.repository.js';
 import { createBoxBuildRepository } from '../boxbuild/boxbuild.repository.js';
 import { createBoxBuildService } from '../boxbuild/boxbuild.service.js';
 import { createSourcingRepository } from '../sourcing/sourcing.repository.js';
@@ -117,10 +118,14 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
     });
   },
   boxbuild: (db) => {
+    // `db` and `queries` serve writes only (checklist file edits, the submit gate) — unused on
+    // this read path but required, like the create-only deps above.
     const service = createBoxBuildService({
+      db,
       repo: createBoxBuildRepository(db),
       poPi: createPoPiRepository(db),
       phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(db)),
+      queries: createBoxBuildQueriesRepository(db),
     });
     // No row -> response mapping here any more: the service returns the DTO, built in
     // boxbuild.dto.ts. This used to narrow the jsonb columns and stringify the dates

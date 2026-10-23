@@ -1,4 +1,5 @@
 import createError from 'http-errors';
+import type { DbClient } from '../../db/client.js';
 import {
   isBoxBuildRequirementsSubmitted,
   type BoxBuildEngagementMode,
@@ -6,14 +7,16 @@ import {
 import {
   gerberFilesFrom,
   handledByFrom,
-  sectionSchemaFor,
-  sectionScope,
   type BoxBuildSectionKey,
-  type BoxBuildSectionPayload,
-  type BoxBuildSectionScope,
-  type ComponentProcurementInput,
+  type FileRef,
 } from './boxbuild-sections/index.js';
-import { referencedDocumentIds } from './boxbuild-sections/common.schema.js';
+import {
+  attachFilesAtPath,
+  isSectionFilePath,
+  removeFileAtPath,
+  sectionFilePaths,
+  type SectionFileEdit,
+} from './boxbuild-sections/section-file-paths.js';
 import {
   toBoxBuildProject,
   toBoxBuildSection,
@@ -22,12 +25,20 @@ import {
 } from './boxbuild.dto.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { BoxBuildPhaseReader } from './boxbuild.production.service.js';
-import type { BoxBuildProjectRow, BoxBuildRepository } from './boxbuild.repository.js';
+import type { BoxBuildQueriesRepository } from './boxbuild.queries.repository.js';
 import {
-  isSectionInScope,
-  isSourcingProject,
-  sectionsInScope,
-} from './boxbuild.scope.js';
+  createBoxBuildRepository,
+  type BoxBuildProjectRow,
+  type BoxBuildRepository,
+} from './boxbuild.repository.js';
+import { isSourcingProject, sectionProgress, sectionsInScope } from './boxbuild.scope.js';
+import {
+  assertSectionInScope,
+  assertSectionNotFrozen,
+  createSectionWriter,
+  parseSectionData,
+  resolveBoardIndex,
+} from './boxbuild.section-write.js';
 import type {
   BoxBuildFirmwareBoardChoices,
   BoxBuildFirmwareBoards,
@@ -40,55 +51,19 @@ import type {
   CreateBoxBuildProjectInput,
 } from './boxbuild.schema.js';
 
-/** One entry of the required-section list, and of `progress.missing`. */
-interface SectionAddress {
+/** Which section, which board, and who is writing — the address of an edit to one section. */
+interface SectionWriteTarget {
+  orgId: string;
+  projectId: string;
   section: BoxBuildSectionKey;
   boardIndex: number | null;
+  membershipId: string;
 }
 
-/** The path a section of this scope is actually saved at, quoted back in the 400. */
-const pathFor = (scope: BoxBuildSectionScope, section: string): string =>
-  scope === 'board'
-    ? `PATCH /projects/:projectId/boards/:boardIndex/sections/${section}`
-    : `PATCH /projects/:projectId/sections/${section}`;
-
-/** Where a vendor's copy of a section of this scope is saved, quoted back in the 409 a frozen
- *  section returns so the caller is told where the change now goes. */
-const vendorSpecPathFor = (scope: BoxBuildSectionScope, section: string): string =>
-  `${pathFor(scope, section)}/vendor-specs`;
-
-const addressKey = (address: SectionAddress): string =>
-  `${address.section}#${address.boardIndex ?? 'project'}`;
-
-/**
- * Every section this project owes before it can be submitted, in the form's own order.
- *
- * For a MANUFACTURING project the arithmetic is `2 × boardsCount + firmwareBoardIndexes.length
- * + 5`, and it is derived here rather than written down anywhere: two of the three board
- * sections are owed for EVERY board, firmware only for the boards the customer opted in, and the
- * remaining five (component sourcing included) once each. A SOURCING project owes the same rows
- * for the sections it opened and nothing for the rest. Every input is server state, which is why
- * the count is computed here and not by the client.
- */
-const requiredSections = (project: BoxBuildProjectRow): SectionAddress[] => {
-  const required: SectionAddress[] = [];
-  for (const section of sectionsInScope(project)) {
-    if (sectionScope(section) === 'project') {
-      required.push({ section, boardIndex: null });
-      continue;
-    }
-    // The one section the customer can narrow. Creation selects every board; firmware
-    // is owed only for the boards still in that selection.
-    const boards =
-      section === 'firmware'
-        ? project.firmwareBoardIndexes
-        : Array.from({ length: project.boardsCount }, (_, i) => i + 1);
-    for (const boardIndex of boards) required.push({ section, boardIndex });
-  }
-  return required;
-};
-
 export const createBoxBuildService = (deps: {
+  /** For the partial section edits (a checklist file attach or remove), which read the stored
+   *  payload under a row lock and write it back on the same transaction. */
+  db: DbClient;
   repo: BoxBuildRepository;
   /** Narrowed to the one read the section detail needs: has a vendor committed to this project,
    *  and which one. Everything else about PO/PI stays out of this service. */
@@ -96,8 +71,11 @@ export const createBoxBuildService = (deps: {
   /** The dashboard phase and production lock the project response carries beside the stored
    *  phase, and the lock every customer edit checks first. */
   phases: Pick<BoxBuildPhaseReader, 'stateOf' | 'assertNotInProduction'>;
+  /** Elecbits' blocking questions still waiting on the customer, which hold the submit back. */
+  queries: Pick<BoxBuildQueriesRepository, 'listOpenBlocking'>;
 }) => {
-  const { repo, poPi, phases } = deps;
+  const { db, repo, poPi, phases, queries } = deps;
+  const writer = createSectionWriter({ repo });
 
   // The customer block every project response carries. A project row that exists always has
   // one, so a miss means the row was deleted between the two reads.
@@ -134,95 +112,6 @@ export const createBoxBuildService = (deps: {
         'Requirements have already been submitted for this project and can no longer be changed',
       );
     }
-  };
-
-  /**
-   * Resolve the board this save is about, and refuse a scope mismatch.
-   *
-   * The scope comes from `sectionScope(section)` — never from which of the two routes was
-   * hit. That is the whole point of splitting the paths: a per-board section arriving at
-   * the project path is caught here with the right path named, rather than being written
-   * as a project-level row that no board would ever read back.
-   */
-  const resolveBoardIndex = (
-    project: BoxBuildProjectRow,
-    section: BoxBuildSectionKey,
-    requested: number | null,
-    /**
-     * Whether an unselected firmware board is refused. Writes enforce it; reads do not —
-     * a board deselected after its firmware was saved has no row left to fetch anyway, so
-     * the lookup's own 404 is a better answer than a 409 about a selection the caller was
-     * not trying to change.
-     */
-    enforceFirmwareSelection = true,
-  ): number | null => {
-    const scope = sectionScope(section);
-
-    if (scope === 'project') {
-      if (requested !== null) {
-        throw createError(
-          400,
-          `Section "${section}" describes the whole product, not a board. Save it at ${pathFor('project', section)}`,
-        );
-      }
-      return null;
-    }
-
-    if (requested === null) {
-      throw createError(
-        400,
-        `Section "${section}" is filled once per board. Save it at ${pathFor('board', section)}`,
-      );
-    }
-
-    if (
-      !Number.isInteger(requested) ||
-      requested < 1 ||
-      requested > project.boardsCount
-    ) {
-      throw createError(
-        400,
-        `boardIndex must be an integer between 1 and ${project.boardsCount} — this project has boardsCount ${project.boardsCount}`,
-      );
-    }
-
-    // Firmware is the exception among the board sections: the board must have been opted
-    // in first, because a board with no MCU has no firmware form to fill.
-    if (
-      enforceFirmwareSelection &&
-      section === 'firmware' &&
-      !project.firmwareBoardIndexes.includes(requested)
-    ) {
-      throw createError(
-        409,
-        `Board ${requested} is not selected for firmware. Update the selection at PUT /projects/${project.id}/firmware-boards first`,
-      );
-    }
-
-    return requested;
-  };
-
-  /**
-   * Validate a section payload against its own schema.
-   *
-   * Done here rather than by `validateBody` on the route, which every other endpoint in
-   * this repo uses: the schema is chosen by the `:section` path parameter, and middleware
-   * is built before the request exists. `upload.controller.ts` resolves `:fileType` by
-   * hand for the same reason. The message is shaped exactly as validateBody's so a client
-   * cannot tell the two apart.
-   */
-  const parseSectionData = (
-    section: BoxBuildSectionKey,
-    body: unknown,
-  ): BoxBuildSectionPayload => {
-    const result = sectionSchemaFor(section).safeParse(body);
-    if (!result.success) {
-      const message = result.error.issues
-        .map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`)
-        .join('; ');
-      throw createError(400, message || `Invalid payload for section "${section}"`);
-    }
-    return result.data;
   };
 
   const createProject = async (
@@ -291,25 +180,12 @@ export const createBoxBuildService = (deps: {
     const project = await loadProject(orgId, projectId);
     const rows = await repo.listSections(orgId, projectId);
 
-    const present = new Set(
-      rows.map((row) =>
-        addressKey({
-          section: row.section as BoxBuildSectionKey,
-          boardIndex: row.boardIndex,
-        }),
-      ),
-    );
-    const required = requiredSections(project);
-    const missing = required.filter((address) => !present.has(addressKey(address)));
-
     return {
       sections: rows.map(toBoxBuildSection),
       progress: {
         boardsCount: project.boardsCount,
         firmwareBoardIndexes: project.firmwareBoardIndexes,
-        required: required.length,
-        completed: required.length - missing.length,
-        missing,
+        ...sectionProgress(project, rows),
       },
     };
   };
@@ -363,88 +239,119 @@ export const createBoxBuildService = (deps: {
   };
 
   /**
-   * Every file the payload names must be this org's own document, filed under its customer
-   * face. The save places each one on the project with a self-share, and that share is what lets
-   * the vendors quoting the project open it — so a reference to a file the customer does not own
-   * is refused here rather than shared onward. Returns the ids, for the share.
+   * Load the project and run, in order, every check a direct write to a section's ORIGINAL
+   * payload must pass: not in production, the board scope, the sourcing scope, not frozen by
+   * submission. The form's save and the checklist's file attach/remove share it, so a file
+   * added from a card is refused in exactly the cases the form itself would be.
    */
-  const assertOwnedDocuments = async (
-    orgId: string,
-    data: BoxBuildSectionPayload,
-  ): Promise<string[]> => {
-    const documentIds = referencedDocumentIds(data);
-    const owned = await repo.findOwnedDocumentIds(orgId, documentIds);
-    const missing = documentIds.filter((id) => !owned.has(id));
-    if (missing.length > 0) {
-      throw createError(
-        400,
-        `${missing.length} attached file(s) are not among this organization's documents`,
-        { code: 'BOXBUILD_FILE_NOT_FOUND', details: { missing } },
-      );
-    }
-    return documentIds;
+  const loadWritableSection = async (
+    target: Omit<SectionWriteTarget, 'membershipId'>,
+  ): Promise<{ project: BoxBuildProjectRow; boardIndex: number | null }> => {
+    const project = await loadProject(target.orgId, target.projectId);
+    await phases.assertNotInProduction(target.orgId, target.projectId);
+
+    const boardIndex = resolveBoardIndex(project, target.section, target.boardIndex);
+    assertSectionInScope(project, target.section);
+    assertSectionNotFrozen(project, target.section);
+    return { project, boardIndex };
   };
 
-  const saveSection = async (input: {
-    orgId: string;
-    projectId: string;
-    section: BoxBuildSectionKey;
-    boardIndex: number | null;
-    body: unknown;
-    membershipId: string;
-  }): Promise<BoxBuildSection> => {
-    const project = await loadProject(input.orgId, input.projectId);
-    await phases.assertNotInProduction(input.orgId, input.projectId);
+  const saveSection = async (
+    input: SectionWriteTarget & { body: unknown },
+  ): Promise<BoxBuildSection> => {
+    const { project, boardIndex } = await loadWritableSection(input);
 
-    const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
-
-    // A sourcing project buys only the stages it opened; a row for any other would be owed by
-    // nobody yet still submitted, reviewed and gated on. Open the stage first.
-    if (!isSectionInScope(project, input.section)) {
-      throw createError(
-        409,
-        `"${input.section}" is not one of this sourcing project's stages. Add it at POST /projects/:projectId/sourcing-sections before saving it`,
-        { code: 'BOXBUILD_SECTION_NOT_SOURCED' },
-      );
-    }
-
-    // Submitting freezes the ORIGINAL spec. Every vendor was handed the same one and quoted
-    // against it, so it must not move under any of them; what a vendor asks for after that is
-    // answered with a copy for that vendor alone, saved at the path named below.
-    if (isBoxBuildRequirementsSubmitted(project.phase)) {
-      throw createError(
-        409,
-        `Requirements have been submitted and this section can no longer be edited directly. To answer a vendor's change request, save that vendor's copy at ${vendorSpecPathFor(sectionScope(input.section), input.section)}`,
-        { code: 'BOXBUILD_SECTION_FROZEN' },
-      );
-    }
-
-    const data = parseSectionData(input.section, input.body);
-
-    const documentIds = await assertOwnedDocuments(input.orgId, data);
-
-    const row = await repo.upsertSection({
+    const row = await writer.write({
       projectId: project.id,
       orgId: input.orgId,
       section: input.section,
       boardIndex,
-      // Lifted out of the payload into its own column so "which stages is this customer
-      // handling themselves" is a query rather than a scan of jsonb. Every section carries
-      // `stageHandledBy`; the mapping to the stored value is in common.schema.ts.
-      handledBy: handledByFrom(data.stageHandledBy),
-      data,
+      body: input.body,
       membershipId: input.membershipId,
-      // Component Sourcing owns the BOM pairs. Mirroring them onto the project row in
-      // the same write is what lets GET project return them without joining the section.
-      bomSets:
-        input.section === 'componentProcurement'
-          ? ((data as ComponentProcurementInput).bomSets ?? [])
-          : undefined,
-      documentIds,
     });
 
     return toBoxBuildSection(row);
   };
+
+  /**
+   * Change one file slot of a SAVED section without the form: read the stored payload under a
+   * row lock, apply `edit` to a copy, and write the result back through the form's own save
+   * path — schema, ownership check, version bump, document shares — on the same transaction.
+   * The client never sends a payload here, so it cannot overwrite fields it did not mean to
+   * touch; and the lock means two cards attaching files at once cannot drop each other's.
+   *
+   * 404 `BOXBUILD_SECTION_NOT_SAVED` when the section has no row yet: a slot cannot be filled on
+   * a form that does not exist, and inventing the rest of it here would let one file stand in
+   * for a stage the customer never described. The client sends them to the form instead.
+   */
+  const editSectionFiles = async (
+    target: SectionWriteTarget & { path: string },
+    edit: (data: unknown) => SectionFileEdit,
+  ): Promise<BoxBuildSection> => {
+    const { project, boardIndex } = await loadWritableSection(target);
+
+    if (!isSectionFilePath(target.section, target.path)) {
+      throw createError(
+        400,
+        `"${target.path}" is not a file slot of ${target.section}. Use one of: ${sectionFilePaths(target.section).join(', ')}`,
+        {
+          code: 'BOXBUILD_FILE_PATH_INVALID',
+          details: { allowed: sectionFilePaths(target.section) },
+        },
+      );
+    }
+
+    const row = await db.transaction(async (tx) => {
+      const sections = createBoxBuildRepository(tx);
+      const current = await sections.lockSection(
+        target.orgId,
+        project.id,
+        target.section,
+        boardIndex,
+      );
+      if (!current) {
+        throw createError(
+          404,
+          'Section not saved yet. Fill in the form for this stage before attaching files to it',
+          { code: 'BOXBUILD_SECTION_NOT_SAVED' },
+        );
+      }
+
+      const result = edit(current.data);
+      if (!result.ok) {
+        throw createError(400, result.reason, { code: 'BOXBUILD_FILE_PATH_INVALID' });
+      }
+      // Already the way the caller wants it: no write, so no version bump for nothing.
+      if (!result.changed) return current;
+
+      return createSectionWriter({ repo: sections }).write({
+        projectId: project.id,
+        orgId: target.orgId,
+        section: target.section,
+        boardIndex,
+        body: result.data,
+        membershipId: target.membershipId,
+      });
+    });
+
+    return toBoxBuildSection(row);
+  };
+
+  /** Append files to one slot of a saved section (a single-file slot is replaced). */
+  const attachSectionFiles = async (
+    input: SectionWriteTarget & { path: string; files: FileRef[] },
+  ): Promise<BoxBuildSection> =>
+    editSectionFiles(input, (data) =>
+      attachFilesAtPath(input.section, data, input.path, input.files),
+    );
+
+  /** Take one document out of one slot of a saved section, and out of that slot's mirror. */
+  const removeSectionFile = async (
+    input: SectionWriteTarget & { path: string; documentId: string },
+  ): Promise<BoxBuildSection> =>
+    editSectionFiles(input, (data) =>
+      removeFileAtPath(input.section, data, input.path, input.documentId),
+    );
 
   /**
    * Answer ONE vendor's change request: save the customer's edit as that vendor's own copy of the
@@ -484,7 +391,7 @@ export const createBoxBuildService = (deps: {
 
     const boardIndex = resolveBoardIndex(project, input.section, input.boardIndex);
     const data = parseSectionData(input.section, input.body);
-    const documentIds = await assertOwnedDocuments(input.orgId, data);
+    const documentIds = await writer.assertOwnedDocuments(input.orgId, data);
 
     const original = await repo.findSection(
       input.orgId,
@@ -720,17 +627,7 @@ export const createBoxBuildService = (deps: {
     }
 
     const rows = await repo.listSections(orgId, projectId);
-    const present = new Set(
-      rows.map((row) =>
-        addressKey({
-          section: row.section as BoxBuildSectionKey,
-          boardIndex: row.boardIndex,
-        }),
-      ),
-    );
-    const missing = requiredSections(project).filter(
-      (address) => !present.has(addressKey(address)),
-    );
+    const { missing } = sectionProgress(project, rows);
 
     if (missing.length > 0) {
       const summary = missing
@@ -747,6 +644,21 @@ export const createBoxBuildService = (deps: {
         {
           details: { missing },
         },
+      );
+    }
+
+    // Elecbits' blocking gap questions hold the submit back until the customer has answered
+    // them: a requirement set with a known hole in it is not one vendors should quote. Only
+    // `open` blocks — an answered question is Elecbits' to review, not the customer's to wait
+    // on. Checked before the submit transaction rather than inside it, so a question raised in
+    // the instant between the two can slip past; it then simply stays open, answerable on the
+    // submitted project, which is no worse than having been raised a moment later.
+    const open = await queries.listOpenBlocking(orgId, projectId);
+    if (open.length > 0) {
+      throw createError(
+        409,
+        `Cannot submit — ${open.length} question(s) from Elecbits still need an answer`,
+        { code: 'BOXBUILD_QUERIES_OPEN', details: { open } },
       );
     }
 
@@ -780,6 +692,8 @@ export const createBoxBuildService = (deps: {
     listSections,
     getSection,
     saveSection,
+    attachSectionFiles,
+    removeSectionFile,
     saveVendorSpec,
     listFirmwareBoards,
     replaceFirmwareBoards,

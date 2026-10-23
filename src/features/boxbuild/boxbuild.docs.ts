@@ -24,6 +24,11 @@ import {
   submitRequirementsSchema,
   vendorSpecSaveDocsSchema,
 } from './boxbuild.schema.js';
+import {
+  sectionFileRemoveSchema,
+  sectionFilesAttachSchema,
+} from './boxbuild.queries.schema.js';
+import { sectionFilePaths } from './boxbuild-sections/section-file-paths.js';
 
 const BASE = '/customer/orgs/{orgId}/boxbuild';
 
@@ -113,6 +118,39 @@ const SECTION_SCOPE_NOTE =
   'sections but `firmware` are owed for EVERY board; firmware only for the boards opted ' +
   'in. The scope is resolved from the section key, so a section sent to the wrong path ' +
   'is refused rather than stored where nothing would read it back.';
+
+const SECTION_FILE_PATHS_NOTE =
+  'The slots each section accepts, by `path`: ' +
+  BOXBUILD_SECTIONS.map(
+    (section) => `${section}: ${sectionFilePaths(section).join(', ')}`,
+  ).join('; ') +
+  '. `files.gerberFiles` and `files.bootVerificationScript` hold ONE file: an attach replaces ' +
+  'what is there and must send exactly one, and the Gerber is mirrored to `fileData`. ' +
+  '`files.pcbStackUpDocument` is mirrored to `pcbConfig.stackUpFiles` when `pcbConfig` exists. ' +
+  '`bomSets.0.*` creates the first BOM set (three empty lists) if the form has none; the ' +
+  'single-BOM alternates list exists only on a non-HYBRID component sourcing form and the ' +
+  '`*ForElecbitsBom` / `*ForCustomerBom` lists only on a HYBRID one; `labeling.brandingArtwork` ' +
+  'needs the enclosure saved with `labeling`. Anything else is 400 BOXBUILD_FILE_PATH_INVALID.';
+
+const SECTION_FILES_NOTE =
+  "Fills one file slot of a SAVED section from outside the form (the requirement checklist's " +
+  'upload button). The body names the slot and the files; the server reads the stored payload ' +
+  'under a row lock, appends the files (skipping documents already there), runs the merged ' +
+  "payload through the section's own schema and the same ownership check as a form save, and " +
+  'upserts it — `version` bumps and the files are self-shared onto the project, exactly as if ' +
+  'the form had saved them. The client never sends a payload here. Files already in the slot ' +
+  'change nothing and do not bump the version. Draft only, with every check a form save runs: ' +
+  '409 BOXBUILD_SECTION_FROZEN once submitted, BOXBUILD_IN_PRODUCTION, BOXBUILD_SECTION_NOT_SOURCED, ' +
+  'and the board scope. 404 BOXBUILD_SECTION_NOT_SAVED when the section has no row yet — send ' +
+  `the customer to the form. ${SECTION_FILE_PATHS_NOTE}`;
+
+const SECTION_FILE_REMOVE_NOTE =
+  'Takes one document out of one file slot of a saved section — and out of its mirror ' +
+  '(`fileData` for the Gerber, `pcbConfig.stackUpFiles` for the stack-up) — then saves the ' +
+  'section through the same path and checks as an attach. A document that is not in the slot ' +
+  'changes nothing. The file itself stays in the library and on the project; delete it through ' +
+  'the uploads route if it should go. POST rather than DELETE because the body carries the ' +
+  `document id. ${SECTION_FILE_PATHS_NOTE}`;
 
 export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
@@ -321,6 +359,101 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
     },
   });
 
+  const sectionFileResponses = {
+    200: jsonResponse('The saved section, after the edit', boxbuildSectionSchema),
+    400: errorResponse(
+      "Body failed validation, a path that is not one of the section's file slots or that " +
+        'this payload cannot take (BOXBUILD_FILE_PATH_INVALID, with details.allowed for an ' +
+        'unknown path), the merged payload failed the section schema, or a file is not this ' +
+        "organization's (BOXBUILD_FILE_NOT_FOUND, with details.missing)",
+    ),
+    401: errorResponse('Not authenticated'),
+    403: errorResponse('Not a member of the organization'),
+    404: errorResponse(
+      'Unknown section, project not found, or the section is not saved yet (BOXBUILD_SECTION_NOT_SAVED)',
+    ),
+    409: errorResponse(
+      'Requirements are submitted (BOXBUILD_SECTION_FROZEN), production has started ' +
+        '(BOXBUILD_IN_PRODUCTION), the stage is not one a sourcing project opened ' +
+        '(BOXBUILD_SECTION_NOT_SOURCED), or the board is not selected for firmware',
+    ),
+    default: errorResponse('Unexpected error'),
+  };
+
+  registry.registerPath({
+    method: 'post',
+    path: `${BASE}/projects/{projectId}/sections/{section}/files`,
+    tags: ['Box Build'],
+    summary: 'Attach files to one file slot of a saved project-level section',
+    description: SECTION_FILES_NOTE,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        ...orgParam,
+        projectId: z.string().uuid(),
+        section: projectSectionParam,
+      }),
+      body: jsonBody(sectionFilesAttachSchema),
+    },
+    responses: sectionFileResponses,
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: `${BASE}/projects/{projectId}/sections/{section}/files/remove`,
+    tags: ['Box Build'],
+    summary: 'Remove a file from one file slot of a saved project-level section',
+    description: SECTION_FILE_REMOVE_NOTE,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        ...orgParam,
+        projectId: z.string().uuid(),
+        section: projectSectionParam,
+      }),
+      body: jsonBody(sectionFileRemoveSchema),
+    },
+    responses: sectionFileResponses,
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: `${BASE}/projects/{projectId}/boards/{boardIndex}/sections/{section}/files`,
+    tags: ['Box Build'],
+    summary: "Attach files to one file slot of a board's saved section",
+    description: SECTION_FILES_NOTE,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        ...orgParam,
+        projectId: z.string().uuid(),
+        boardIndex: boardIndexParam,
+        section: boardSectionParam,
+      }),
+      body: jsonBody(sectionFilesAttachSchema),
+    },
+    responses: sectionFileResponses,
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: `${BASE}/projects/{projectId}/boards/{boardIndex}/sections/{section}/files/remove`,
+    tags: ['Box Build'],
+    summary: "Remove a file from one file slot of a board's saved section",
+    description: SECTION_FILE_REMOVE_NOTE,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        ...orgParam,
+        projectId: z.string().uuid(),
+        boardIndex: boardIndexParam,
+        section: boardSectionParam,
+      }),
+      body: jsonBody(sectionFileRemoveSchema),
+    },
+    responses: sectionFileResponses,
+  });
+
   registry.registerPath({
     method: 'patch',
     path: `${BASE}/projects/{projectId}/sections/{section}/vendor-specs`,
@@ -482,6 +615,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       'call — later than the other services, which seed it at project creation, because a ' +
       'box build project is a shell until its sections are filled. Sharing with additional ' +
       "vendors is the customer's own POST /customer/orgs/{orgId}/rfq/projects/{projectId}/recipients.\n\n" +
+      'Also refused (409 BOXBUILD_QUERIES_OPEN) while any BLOCKING question Elecbits raised is ' +
+      `still \`open\` — answer it at POST ${BASE}/projects/{projectId}/queries/{queryId}/answer. ` +
+      '`error.details.open` lists them as `[{ id, title }]`. An answered question does not block.\n\n' +
       'Submitting also FREEZES the sections as the original spec: from here they can no longer be ' +
       "saved directly, and a change a vendor asks for is saved as that vendor's own copy instead.",
     security: [{ bearerAuth: [] }],
@@ -496,7 +632,9 @@ export const registerBoxBuildDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not a member of the organization'),
       404: errorResponse('Box Build project not found'),
       409: errorResponse(
-        'Requirements have already been submitted, or production has started (BOXBUILD_IN_PRODUCTION)',
+        'Requirements have already been submitted, production has started ' +
+          '(BOXBUILD_IN_PRODUCTION), or a blocking question from Elecbits is still open ' +
+          '(BOXBUILD_QUERIES_OPEN, with details.open = [{ id, title }])',
       ),
       default: errorResponse('Unexpected error'),
     },

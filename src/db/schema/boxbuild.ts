@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -14,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   DEFAULT_BOX_BUILD_CHANGE_REQUEST_STATUS,
+  DEFAULT_BOX_BUILD_REQUIREMENT_RESPONSE_KIND,
   DEFAULT_BOX_BUILD_SECTION_REVIEW_STATUS,
   MAX_BOX_BUILD_BOARDS,
 } from '../../shared/constants/constants.js';
@@ -307,5 +309,171 @@ export const boxbuildSectionChangeRequests = pgTable(
     // Always read as "this review's requests, oldest first" — the order they were asked in
     // is the order the customer works through them.
     index('idx_boxbuild_section_change_requests_review').on(t.reviewId, t.createdAt),
+  ],
+);
+
+/**
+ * boxbuild_requirement_queries — one question Elecbits raised about a customer's requirements,
+ * or one note the customer left against a checklist file slot instead of the file.
+ *
+ * Its own table rather than more of `boxbuild_section_change_requests`, which it resembles: a
+ * change request hangs off ONE vendor's review of ONE saved section, so it needs an RFQ recipient
+ * row and a saved section before it can exist — neither of which a draft has. These are raised
+ * while the customer is still filling the form in (Elecbits does not hold the RFQ until submit,
+ * deliberately), may be about a section nobody has saved yet, and carry the customer's answer —
+ * text and files — which a change request has no column for.
+ *
+ * Both kinds share the table because both are "something said about the requirements that
+ * Elecbits reviews", read on one screen in one order; `kind` decides who may write which field.
+ */
+export const boxbuildRequirementQueries = pgTable(
+  'boxbuild_requirement_queries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id').notNull(),
+    // The CUSTOMER org (the project's owner), denormalised so the customer's reads are scoped
+    // without a join, and kept honest by the composite FK below.
+    orgId: uuid('org_id').notNull(),
+    // BOX_BUILD_REQUIREMENT_QUERY_KINDS. Text + Zod, as every status-like column here.
+    kind: text('kind').notNull(),
+    // The question itself, or — for a slot note — the label of the slot it is about.
+    title: text('title').notNull(),
+    detail: text('detail'),
+    // A display group ("PCB", "e-BOM", "Mechanical"). Free text: the groups are Elecbits'
+    // working vocabulary, not a set the server has any rule about.
+    category: text('category'),
+    // Which stage (and board) the query is about. No FK to `boxbuild_sections`: a question is
+    // routinely about a section the customer has not saved yet.
+    section: text('section'),
+    boardIndex: integer('board_index'),
+    // Slot notes only: the checklist slot key the note stands in for.
+    slotKey: text('slot_key'),
+    // Questions only: the whitelisted section file path an answer's files are copied into
+    // (boxbuild-sections/section-file-paths.ts), so a missing file answered here lands where
+    // the form would have put it.
+    targetPath: text('target_path'),
+    responseKind: text('response_kind')
+      .notNull()
+      .default(DEFAULT_BOX_BUILD_REQUIREMENT_RESPONSE_KIND),
+    // A blocking question that is still open refuses the requirement submit.
+    isBlocking: boolean('is_blocking').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    // Reference files Elecbits points the customer at — the customer's OWN documents, as file
+    // references. jsonb rather than a join table for the reason section payloads are: they are
+    // read and written whole, with the row.
+    attachments: jsonb('attachments')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    status: text('status').notNull().default('open'),
+    // The customer's latest answer. Replaced, not appended to, on a re-answer; the event table
+    // below keeps what was said before.
+    answerText: text('answer_text'),
+    answerFiles: jsonb('answer_files')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    answeredByMembershipId: uuid('answered_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    // Elecbits' note when it resolves or reopens — "TG 170 confirmed", "the drill file is
+    // missing the NPTH layer".
+    reviewNote: text('review_note'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedByMembershipId: uuid('resolved_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdByMembershipId: uuid('created_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    // The org that raised it — Elecbits for a question, the customer for a slot note. Kept
+    // beside the membership because a removed member must not erase which company asked.
+    createdByOrgId: uuid('created_by_org_id').references(() => organizations.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The composite FK every box build child table uses: matching the project TOGETHER with
+    // its org is what makes the denormalised `org_id` unfalsifiable.
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [boxbuildProjects.id, boxbuildProjects.orgId],
+      name: 'boxbuild_requirement_queries_project_fk',
+    }).onDelete('cascade'),
+    // One note per slot. `coalesce(board_index, 0)` folds the project-level slots (NULL board)
+    // into the key: two NULLs never collide in a unique index, so without it a project-level
+    // slot could collect any number of notes. Partial, because questions repeat freely.
+    uniqueIndex('uq_boxbuild_requirement_queries_slot_note')
+      .on(t.projectId, t.section, sql`coalesce(${t.boardIndex}, 0)`, t.slotKey)
+      .where(sql`${t.kind} = 'slot_note'`),
+    // The index above can only cap what it can see: a slot note with no section or slot key
+    // would slip past it as NULLs, so the shape is required here.
+    check(
+      'boxbuild_requirement_queries_slot_note_address',
+      sql`${t.kind} <> 'slot_note' OR (${t.section} IS NOT NULL AND ${t.slotKey} IS NOT NULL)`,
+    ),
+    // The same backstop `boxbuild_sections` carries; the real bound is the project's own
+    // `boards_count`, which the service checks.
+    check(
+      'boxbuild_requirement_queries_board_index_range',
+      sql`${t.boardIndex} IS NULL OR ${t.boardIndex} BETWEEN 1 AND ${sql.raw(String(MAX_BOX_BUILD_BOARDS))}`,
+    ),
+    // Every read is "this project's queries, in display order"; the submit gate's "open
+    // blocking questions of this project" is served by the same leading column.
+    index('idx_boxbuild_requirement_queries_project').on(
+      t.projectId,
+      t.kind,
+      t.sortOrder,
+    ),
+    index('idx_boxbuild_requirement_queries_org').on(t.orgId),
+  ],
+);
+
+/**
+ * boxbuild_requirement_query_events — the append-only history of the queries above.
+ *
+ * There is no `audit_log` table in this repo (dropped in migration 0002); the house pattern is a
+ * per-domain events table written in the same transaction as the change, as `shipment_events`
+ * and `iqc_audit_logs` are. A query's row only holds its latest answer and status, and "what did
+ * the customer say before Elecbits reopened it" is exactly what someone will ask.
+ *
+ * `query_id` is deliberately NOT a foreign key: `deleted` and `note_removed` describe a row that
+ * no longer exists, and a cascade would erase the very history recording that it went. The
+ * project FK does cascade — a deleted project takes its whole conversation with it.
+ */
+export const boxbuildRequirementQueryEvents = pgTable(
+  'boxbuild_requirement_query_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    queryId: uuid('query_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    // The CUSTOMER org, as on the query row.
+    orgId: uuid('org_id').notNull(),
+    // BOX_BUILD_REQUIREMENT_QUERY_EVENT_TYPES.
+    eventType: text('event_type').notNull(),
+    actorMembershipId: uuid('actor_membership_id').references(() => memberships.id, {
+      onDelete: 'set null',
+    }),
+    // Which company acted — the customer or Elecbits — surviving the member's removal.
+    actorOrgId: uuid('actor_org_id').references(() => organizations.id, {
+      onDelete: 'set null',
+    }),
+    // What changed: the fields an edit touched, the answer's text and files, a review note.
+    details: jsonb('details'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.projectId, t.orgId],
+      foreignColumns: [boxbuildProjects.id, boxbuildProjects.orgId],
+      name: 'boxbuild_requirement_query_events_project_fk',
+    }).onDelete('cascade'),
+    // One query's timeline, oldest first.
+    index('idx_boxbuild_requirement_query_events_query').on(t.queryId, t.createdAt),
+    index('idx_boxbuild_requirement_query_events_project').on(t.projectId, t.createdAt),
   ],
 );
