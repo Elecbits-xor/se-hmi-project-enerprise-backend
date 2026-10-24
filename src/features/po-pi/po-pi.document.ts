@@ -187,15 +187,23 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
 // --- Formatting -------------------------------------------------------------
 
 /**
- * Rupee amounts are quoted to the whole rupee; USD keeps cents (distributor quotes need them).
+ * Every currency keeps two decimals, including rupees.
+ *
+ * They did not. Rupees printed to the whole rupee, and twice over — `maximumFractionDigits: 0`
+ * AND a `Math.round` — so a purchase order read ₹963 against ₹962.50 taken at checkout. On a
+ * document both parties sign, a figure that disagrees with the money is worse than an ugly one:
+ * the paise are the difference between the paper and the invoice.
+ *
+ * The amounts arriving here are already rounded to two places per line by the server, in the
+ * same order checkout rounds in, so printing them faithfully is the whole job. Nothing here
+ * should round again.
+ *
  * Both locales are pinned: a document rendered on a server must not read differently because of
  * where that server happens to think it is.
  */
-const INR_FORMAT = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-const USD_FORMAT = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+const TWO_PLACES = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const;
+const INR_FORMAT = new Intl.NumberFormat('en-IN', TWO_PLACES);
+const USD_FORMAT = new Intl.NumberFormat('en-US', TWO_PLACES);
 
 /** What a missing or unusable value prints as. */
 export const EMPTY_VALUE = '-';
@@ -211,9 +219,14 @@ export const poPiMoney = (
 ): string => {
   if (amount == null || !Number.isFinite(amount)) return EMPTY_VALUE;
   const symbol = currency ? (CURRENCY_SYMBOLS[currency] ?? `${currency} `) : '₹';
+  /*
+   * The branch picks a LOCALE, not a precision — en-IN groups in lakhs, en-US in thousands.
+   * It used to decide rounding as well, which is how euros and pounds ended up rounded to the
+   * whole unit alongside rupees: anything that was not a dollar took the rupee path.
+   */
   return symbol === '$'
     ? `${symbol}${USD_FORMAT.format(amount)}`
-    : `${symbol}${INR_FORMAT.format(Math.round(amount))}`;
+    : `${symbol}${INR_FORMAT.format(amount)}`;
 };
 
 /** ISO → `24 Jul 2026`. The locale is pinned for the reason the money formats are. */
