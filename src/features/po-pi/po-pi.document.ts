@@ -486,9 +486,19 @@ export const buildPoPiDocument = (
   const isPi = kind === 'pi';
   const built = documentLines(quote?.costBreakdown ?? null);
   const { isComponents } = built;
-  // The handling section is the buyer's instruction on the PO; the PI does not repeat it.
+  /*
+   * Two things the PO carries and the PI does not, for the same reason: whose paper it is.
+   *
+   * `handling` is the buyer's instruction to the seller, so the seller's own invoice does not
+   * repeat it back. `materialCode` is the buyer's internal code for the part — ordinary on a
+   * purchase order, which the buyer issues and by which the seller references the line, but not
+   * the seller's to state on an invoice they raise.
+   *
+   * Both still reach BOTH parties on screen: the agreement view is shared, and a vendor asked
+   * to print the buyer's code on the box has to be able to see it.
+   */
   const lines = isPi
-    ? built.lines.map((line) => ({ ...line, handling: [] }))
+    ? built.lines.map((line) => ({ ...line, handling: [], materialCode: null }))
     : built.lines;
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
 
