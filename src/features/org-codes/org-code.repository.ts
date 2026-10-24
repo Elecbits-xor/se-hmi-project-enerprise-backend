@@ -244,6 +244,51 @@ export const allocateDeliveryChallanNumber = async (
  *
  * Takes the transaction, like every allocator here, so a rolled-back insert releases its number.
  */
+/**
+ * Allocate `count` material numbers at once — one statement, one row lock, one block.
+ *
+ * For minting a whole BOM's worth of parts. Allocating them one at a time means one upsert and
+ * one lock acquisition per part: on a 105-line BOM that was 105 round trips, and the counter
+ * serialises them anyway, so nothing was gained by paying for each separately.
+ *
+ * Returns the org's letters and the FIRST number of the block; the caller formats each code with
+ * its own family, because a BOM mints resistors and capacitors from the same run and the number
+ * is the only part they share.
+ *
+ * `next_value` stores the last number ISSUED, so adding `count` and reading the result gives the
+ * end of the block and `end - count + 1` its start. On first use the insert lands `count`
+ * directly, which is the same arithmetic — a block of one starting at 1.
+ *
+ * Takes the transaction, like every allocator here: a rolled-back insert releases the whole
+ * block rather than leaving a hole the size of the BOM.
+ */
+export const allocateMaterialCodeBlock = async (
+  tx: DbClient,
+  orgId: string,
+  count: number,
+): Promise<{ shortCode: string; firstValue: number }> => {
+  const shortCode = await ensureOrgShortCode(tx, orgId);
+  const [row] = await tx.orm
+    .insert(orgCodeSequences)
+    .values({
+      orgId,
+      kind: 'material',
+      series: NO_SERIES,
+      nextValue: count,
+      prefix: `${shortCode}-`,
+    })
+    .onConflictDoUpdate({
+      target: [orgCodeSequences.orgId, orgCodeSequences.kind, orgCodeSequences.series],
+      set: {
+        nextValue: sql`${orgCodeSequences.nextValue} + ${count}`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({ value: orgCodeSequences.nextValue });
+
+  return { shortCode, firstValue: row!.value - count + 1 };
+};
+
 export const allocateMaterialCode = async (
   tx: DbClient,
   orgId: string,

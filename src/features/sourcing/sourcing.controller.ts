@@ -66,8 +66,12 @@ const lineCategoryService = (req: Request) =>
 /** Composition root for minting the org's own part codes from a project's BOM. */
 const materialCodeService = (req: Request) =>
   createMaterialCodeService({
-    db: req.db,
     repo: createMaterialCodeRepository(req.db),
+    // The same service the quotations read files a part with, so a code minted here and the
+    // category shown there cannot be reached by two different ladders.
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(req.db),
+    }),
     log: req.log,
   });
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   bomLineItems,
@@ -8,8 +8,13 @@ import {
   materials,
   sourcingProjects,
 } from '../../db/schema/index.js';
-import type { BomType, MaterialItemType } from '../../shared/constants/constants.js';
-import { allocateInternalPartNumber } from '../inventory/inventory.repository.js';
+import {
+  MATERIAL_CODE_FAMILIES,
+  type BomType,
+  type MaterialItemType,
+} from '../../shared/constants/constants.js';
+import { allocateMaterialCodeBlock } from '../org-codes/org-code.repository.js';
+import { formatMaterialCode } from '../org-codes/material-code.js';
 
 /** A project line as the minting decision needs to see it. */
 export interface MintableLine {
@@ -25,9 +30,23 @@ export interface MintableLine {
   /** The category chosen on this line, if any — code and the shelf it files under. */
   chosenCategoryCode: string | null;
   chosenCategoryItemType: MaterialItemType | null;
-  /** The org's existing part for this line, matched the way the quotations screen matches. */
+  /** The org's existing part for this line, matched on its MPN or its catalogue part. */
   existingMaterialCode: string | null;
+  /**
+   * What that part is filed as, carried so the minting decision can defer to it rather than
+   * re-deriving a shelf the org has already chosen. Raw, for `materialCategoryCodeOf`.
+   */
+  existingMaterialSpecs: unknown;
+  existingMaterialItemType: MaterialItemType | null;
 }
+
+/**
+ * The family segment a code prints: a component's material category, every other kind its own
+ * type. The same rule `allocateInternalPartNumber` applies one part at a time, stated here
+ * because the block allocator hands back numbers and leaves the formatting to the caller.
+ */
+const familyFor = (itemType: MaterialItemType, family: string | undefined): string =>
+  itemType === 'component' ? (family ?? 'Oth') : MATERIAL_CODE_FAMILIES[itemType];
 
 export const createMaterialCodeRepository = (db: DbClient) => ({
   /** The project, so the caller can read its BOM type and prove it is this org's. */
@@ -69,6 +88,8 @@ export const createMaterialCodeRepository = (db: DbClient) => ({
         chosenCategoryCode: materialCategories.code,
         chosenCategoryItemType: materialCategories.itemType,
         existingMaterialCode: materials.materialCode,
+        existingMaterialSpecs: materials.specs,
+        existingMaterialItemType: materials.itemType,
       })
       .from(bomLineItems)
       .leftJoin(components, eq(components.id, bomLineItems.componentId))
@@ -76,12 +97,31 @@ export const createMaterialCodeRepository = (db: DbClient) => ({
         materialCategories,
         eq(materialCategories.id, bomLineItems.materialCategoryId),
       )
+      /*
+       * Matched on the MPN **or** the catalogue part, the same pair `findOrgMaterial` uses on
+       * the category write path. MPN alone is not enough: a part the org already carries under
+       * a differently-spelled MPN would miss, and the line would be minted a second code for
+       * the same thing. The catalogue link catches exactly that case, since both rows point at
+       * the same component.
+       *
+       * The MPN half still hits `uq_materials_org_spec_mpn` and so cannot multiply rows; the
+       * `component_id` half is not unique in principle, which is why the caller takes the code
+       * it finds rather than counting the rows.
+       */
       .leftJoin(
         materials,
         and(
           eq(materials.orgId, bomLineItems.orgId),
-          isNotNull(bomLineItems.rawMpn),
-          sql`lower(${materials.specs} ->> 'mpn') = lower(trim(${bomLineItems.rawMpn}))`,
+          or(
+            and(
+              isNotNull(bomLineItems.rawMpn),
+              sql`lower(${materials.specs} ->> 'mpn') = lower(trim(${bomLineItems.rawMpn}))`,
+            ),
+            and(
+              isNotNull(bomLineItems.componentId),
+              eq(materials.componentId, bomLineItems.componentId),
+            ),
+          ),
         ),
       )
       .where(and(eq(bomLineItems.projectId, projectId), eq(bomLineItems.orgId, orgId)))
@@ -100,54 +140,80 @@ export const createMaterialCodeRepository = (db: DbClient) => ({
   },
 
   /**
-   * Mint one part and its code, in ONE transaction with the number it is given.
+   * Mint every part of one run, in ONE transaction: one number block, one insert.
    *
-   * `allocateInternalPartNumber` takes the transaction for exactly this reason: a rolled-back
-   * insert releases its number instead of leaving a hole in the org's series.
+   * It used to be a part at a time, each in its own transaction — 105 round trips on a 105-line
+   * BOM, about nineteen seconds, almost all of it latency. Allocating in parallel was never the
+   * answer: the counter is a single row and concurrent allocations serialise on its lock anyway,
+   * so they would queue AND hold connections. Doing the serial thing once is what was missing.
    *
-   * `ON CONFLICT DO NOTHING` against `uq_materials_org_spec_mpn` makes a second click a no-op
-   * rather than a second code for one part — the guarantee the index widening is what buys, and
-   * the reason this returns the code or null rather than throwing.
+   * Atomic as a consequence, which the per-part version was not: it could leave sixty parts
+   * minted and no record that the run had been cut short.
+   *
+   * `ON CONFLICT DO NOTHING` keeps a second press a no-op rather than a second code for one
+   * part. It is why the result maps BACK by MPN rather than by position — a skipped row is
+   * simply absent from `returning`, so the arrays would no longer line up.
+   *
+   * Numbers from the block that land on a skipped row are not reused. The series has always
+   * been gap-tolerant — a rolled-back mint spent its number too — and reusing one would mean
+   * holding the lock while deciding which were free.
    */
-  mint: async (input: {
+  mintMany: async (input: {
     orgId: string;
-    itemType: MaterialItemType;
-    family: string | undefined;
-    mpn: string;
-    name: string;
-    manufacturer: string | null;
-    componentId: string | null;
     baseUomId: string;
     membershipId: string;
-  }): Promise<string | null> =>
-    db.transaction(async (tx) => {
-      const materialCode = await allocateInternalPartNumber(
+    parts: ReadonlyArray<{
+      itemType: MaterialItemType;
+      family: string | undefined;
+      mpn: string;
+      name: string;
+      manufacturer: string | null;
+      componentId: string | null;
+    }>;
+  }): Promise<Map<string, string>> => {
+    if (input.parts.length === 0) return new Map();
+    return db.transaction(async (tx) => {
+      const { shortCode, firstValue } = await allocateMaterialCodeBlock(
         tx,
         input.orgId,
-        input.itemType,
-        input.family,
+        input.parts.length,
       );
       const rows = await tx.orm
         .insert(materials)
-        .values({
-          orgId: input.orgId,
-          componentId: input.componentId,
-          itemType: input.itemType,
-          baseUomId: input.baseUomId,
-          name: input.name,
-          manufacturer: input.manufacturer,
-          specs:
-            input.itemType === 'component'
-              ? { mpn: input.mpn, category: input.family }
-              : { mpn: input.mpn },
-          materialCode,
-          materialCodeKey: materialCode.trim().toLowerCase(),
-          createdByMembershipId: input.membershipId,
-        })
+        .values(
+          input.parts.map((part, index) => {
+            const materialCode = formatMaterialCode(
+              shortCode,
+              familyFor(part.itemType, part.family),
+              firstValue + index,
+            );
+            return {
+              orgId: input.orgId,
+              componentId: part.componentId,
+              itemType: part.itemType,
+              baseUomId: input.baseUomId,
+              name: part.name,
+              manufacturer: part.manufacturer,
+              specs:
+                part.itemType === 'component'
+                  ? { mpn: part.mpn, category: part.family }
+                  : { mpn: part.mpn },
+              materialCode,
+              materialCodeKey: materialCode.trim().toLowerCase(),
+              createdByMembershipId: input.membershipId,
+            };
+          }),
+        )
         .onConflictDoNothing()
-        .returning({ materialCode: materials.materialCode });
-      return rows[0]?.materialCode ?? null;
-    }),
+        .returning({
+          materialCode: materials.materialCode,
+          mpn: sql<string>`${materials.specs} ->> 'mpn'`,
+        });
+      // Keyed on the MPN the caller passed, lowercased, because that is the identity the
+      // conflict was decided on and the only thing both sides can agree about.
+      return new Map(rows.map((row) => [row.mpn.trim().toLowerCase(), row.materialCode]));
+    });
+  },
 });
 
 export type MaterialCodeRepository = ReturnType<typeof createMaterialCodeRepository>;

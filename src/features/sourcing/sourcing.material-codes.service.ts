@@ -1,12 +1,11 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
-import type { DbClient } from '../../db/client.js';
 import type { BomType, MaterialItemType } from '../../shared/constants/constants.js';
-import {
-  createDistributorCategoriesRepository,
-  mappedMaterialCategory,
-} from '../distributor-categories/distributor-categories.repository.js';
-import { fileComponentUnder } from '../inventory/component-category.js';
+import type {
+  DistributorCategoriesService,
+  FiledCategory,
+} from '../distributor-categories/distributor-categories.service.js';
+import { materialCategoryCodeOf } from '../material-categories/material-category-of.js';
 import type {
   MaterialCodeRepository,
   MintableLine,
@@ -55,11 +54,12 @@ import type { GenerateMaterialCodesResult } from './sourcing.types.js';
  * and the same part received later land in the same place.
  */
 export const createMaterialCodeService = (deps: {
-  db: DbClient;
   repo: MaterialCodeRepository;
+  // The whole BOM's automatic categories in one pass — see `resolveFiling`.
+  distributorCategories: Pick<DistributorCategoriesService, 'fileUnderMany'>;
   log?: Logger;
 }) => {
-  const { db, repo, log } = deps;
+  const { repo, distributorCategories, log } = deps;
 
   /** The item type a BOM of this kind holds when the line itself does not say. */
   const defaultItemTypeFor = (bomType: BomType): MaterialItemType | null => {
@@ -69,15 +69,44 @@ export const createMaterialCodeService = (deps: {
     return null;
   };
 
-  /** What a line will be filed as, or why it cannot be. */
-  const resolveFiling = async (
+  /**
+   * What a line will be filed as, or why it cannot be.
+   *
+   * Pure, and `filedByComponent` is why: the automatic answer used to be fetched here, one
+   * distributor-category walk per line, which on a 105-line BOM was 105 round trips before a
+   * single part was written. The whole BOM's worth is resolved once by the caller and handed in.
+   */
+  const resolveFiling = (
     line: MintableLine,
     bomType: BomType,
-  ): Promise<
+    filedByComponent: Map<string, FiledCategory>,
+  ):
     | { ok: true; itemType: MaterialItemType; family: string | undefined }
-    | { ok: false; reason: 'needs_category' }
-  > => {
-    // The line's own category wins; the BOM's kind is what answers when it has none.
+    | { ok: false; reason: 'needs_category' } => {
+    /*
+     * The org's OWN part first, when the line already resolves to one.
+     *
+     * Unreachable on the normal path — a line with a part is skipped before it gets here — and
+     * deliberately not left out for that reason. The lookup matches on the MPN *or* the
+     * catalogue link, so a part found by one of those can perfectly well be filed under a shelf
+     * neither the line nor the catalogue would have chosen; deriving a fresh answer there would
+     * mint a code disagreeing with the part it belongs to. The precedence is the same one the
+     * quotations read and `setLineCategory` both enforce: once a part is in the master, the
+     * master decides.
+     */
+    if (line.existingMaterialItemType !== null) {
+      const itemType = line.existingMaterialItemType;
+      return {
+        ok: true,
+        itemType,
+        family:
+          itemType === 'component'
+            ? materialCategoryCodeOf(itemType, line.existingMaterialSpecs)
+            : undefined,
+      };
+    }
+
+    // The line's own category wins next; the BOM's kind is what answers when it has none.
     const itemType = line.chosenCategoryItemType ?? defaultItemTypeFor(bomType);
     if (!itemType) return { ok: false, reason: 'needs_category' };
 
@@ -92,20 +121,14 @@ export const createMaterialCodeService = (deps: {
 
     /*
      * Nobody chose one, so file it the way goods-in would: the distributor category's mapping
-     * first, then the catalogue's category text, then `Oth`. Never fails — a component always
-     * has a shelf, even if it is the one marked "correct me".
+     * first, then the catalogue's category text, then `Oth`. `fileUnderMany` walked both rungs
+     * for every component in one pass, so this is a lookup.
+     *
+     * A line with no catalogue part has no entry and falls to `Oth` — the same answer
+     * `fileComponentUnder(undefined, null)` gives, reached without asking.
      */
-    const mapped = line.distributorCategoryId
-      ? await mappedMaterialCategory(
-          createDistributorCategoriesRepository(db),
-          line.distributorCategoryId,
-        )
-      : undefined;
-    return {
-      ok: true,
-      itemType,
-      family: fileComponentUnder(mapped, line.catalogueCategory),
-    };
+    const filed = line.componentId ? filedByComponent.get(line.componentId) : undefined;
+    return { ok: true, itemType, family: filed?.code ?? 'Oth' };
   };
 
   /**
@@ -142,6 +165,39 @@ export const createMaterialCodeService = (deps: {
       needsCategory: [],
     };
 
+    /*
+     * Every component's automatic category, in ONE pass, before any decision is made.
+     *
+     * `fileUnderMany` walks the distributor tree for the whole set and resolves the names with
+     * it. Asking per line was the difference between three round trips and a hundred and five.
+     * Distinct by component id, since a BOM repeats parts.
+     */
+    const componentsToFile = [
+      ...new Map(
+        lines
+          .filter((line) => line.componentId !== null)
+          .map((line) => [
+            line.componentId as string,
+            {
+              id: line.componentId as string,
+              distributorCategoryId: line.distributorCategoryId,
+              category: line.catalogueCategory,
+            },
+          ]),
+      ).values(),
+    ];
+    const filedByComponent = await distributorCategories.fileUnderMany(componentsToFile);
+
+    /*
+     * Decide every line first, write once. Nothing here touches the database, so a line that
+     * cannot be minted costs nothing, and the parts that can are handed over as one batch.
+     */
+    const pending: {
+      line: MintableLine;
+      mpn: string;
+      part: Parameters<MaterialCodeRepository['mintMany']>[0]['parts'][number];
+    }[] = [];
+
     for (const line of lines) {
       if (line.existingMaterialCode) {
         result.alreadyHadCode += 1;
@@ -154,26 +210,42 @@ export const createMaterialCodeService = (deps: {
         continue;
       }
 
-      const filing = await resolveFiling(line, project.bomType);
+      const filing = resolveFiling(line, project.bomType, filedByComponent);
       if (!filing.ok) {
         result.needsCategory.push({ lineId: line.lineId, position: line.position });
         continue;
       }
 
-      const materialCode = await repo.mint({
-        orgId,
-        itemType: filing.itemType,
-        family: filing.family,
+      pending.push({
+        line,
         mpn,
-        // Identity is the code plus a nameable row — the MPN is the best name we have before
-        // anyone edits the part, and it is what the IQC auto-create falls back to as well.
-        name: line.itemName?.trim() || mpn,
-        manufacturer: line.manufacturerHint,
-        componentId: line.componentId,
-        baseUomId,
-        membershipId,
+        part: {
+          itemType: filing.itemType,
+          family: filing.family,
+          mpn,
+          // Identity is the code plus a nameable row — the MPN is the best name we have before
+          // anyone edits the part, and it is what the IQC auto-create falls back to as well.
+          name: line.itemName?.trim() || mpn,
+          manufacturer: line.manufacturerHint,
+          componentId: line.componentId,
+        },
       });
+    }
 
+    /*
+     * One transaction for the lot. Two lines of a BOM can name the same MPN, and only the first
+     * can be inserted — the second is a conflict, gets no code back, and is counted as already
+     * held, which is what it is.
+     */
+    const mintedByMpn = await repo.mintMany({
+      orgId,
+      baseUomId,
+      membershipId,
+      parts: pending.map((entry) => entry.part),
+    });
+
+    for (const { line, mpn } of pending) {
+      const materialCode = mintedByMpn.get(mpn.toLowerCase());
       if (materialCode) {
         result.minted.push({
           lineId: line.lineId,
