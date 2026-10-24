@@ -255,7 +255,12 @@ export const registerVendorProfileDocs = (registry: OpenAPIRegistry): void => {
       '(`submitted` + `accepted`) over RFQs whose status changed this month, ' +
       '`avgPoResponseHours` over POs answered this month, `paymentsReceived` = installments ' +
       "paid this month on this vendor's orders. A rate is `null` when there was nothing to " +
-      'measure. Money is integer minor units (paise) beside `currency`.',
+      'measure.\n\n' +
+      '**Money** (`orders.activeValue`, `performance.paymentsReceived`) is a LIST, one entry ' +
+      "per currency, each in that currency's integer minor units (paise, cents), largest " +
+      'first. An order is billed in the currency it was quoted in, so a vendor selling in both ' +
+      'rupees and dollars has two totals and no rate that may be used to merge them. The list ' +
+      'is empty when there is nothing to report — not a zero in an assumed currency.',
     security: [{ bearerAuth: [] }],
     request: { params: orgParam },
     responses: {
