@@ -277,6 +277,22 @@ export const materials = pgTable(
     uniqueIndex('uq_materials_org_spec_mpn')
       .on(t.orgId, sql`(lower(${t.specs}->>'mpn'))`)
       .where(sql`(${t.specs}->>'mpn') IS NOT NULL`),
+    /*
+     * One part per CATALOGUE part per org — the other half of the same identity.
+     *
+     * The MPN index above is the identity a buyer types; this is the identity a distributor
+     * resolved. Both have to hold, because everything that looks a part up matches on either —
+     * `findOrgMaterial`, the quotations read, the minting read. Without this the catalogue half
+     * can return two rows for one org, which multiplies the lines of a list query built on it
+     * and makes "does this org already have this part" ambiguous.
+     *
+     * Partial, for the same reason as the MPN one: `component_id` is nullable, a part added by
+     * hand need never resolve to the catalogue, and under a plain unique every NULL would be
+     * distinct — a constraint that appears to hold while permitting nothing useful.
+     */
+    uniqueIndex('uq_materials_org_component')
+      .on(t.orgId, t.componentId)
+      .where(sql`${t.componentId} IS NOT NULL`),
     // A component's family lives in specs for the same reason its MPN does: only components have
     // one. Indexed so "all capacitors" is a lookup, not a scan of every part's JSON.
     index('idx_materials_org_spec_category')

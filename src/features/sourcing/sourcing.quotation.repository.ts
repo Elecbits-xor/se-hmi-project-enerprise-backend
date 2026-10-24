@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { alias } from 'drizzle-orm/pg-core';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../../db/schema/packaging.js';
 import type {
   EnrichmentStatus,
+  MaterialItemType,
   OfferFlag,
   OfferReason,
   OfferSource,
@@ -76,6 +77,13 @@ export interface QuoteLineRow {
    * quoting shape is a different schema entirely and does not carry this.
    */
   materialCode: string | null;
+  /**
+   * The org's own part's filing, carried raw so `materialCategoryCodeOf` can resolve it: a
+   * component's family lives in `specs.category`, every other kind files under its item type.
+   * Both null when the org has no part for this line.
+   */
+  materialSpecs: unknown;
+  materialItemType: MaterialItemType | null;
   error: string | null;
 }
 
@@ -152,6 +160,18 @@ export const createQuotationRepository = (db: DbClient) => ({
         chosenCategorySetBy: bomLineItems.materialCategorySetByMembershipId,
         error: bomLineItems.error,
         materialCode: materials.materialCode,
+        /*
+         * What the org's OWN part is filed as — the top of the category ladder, above even a
+         * choice made on the line, because `setLineCategory` already refuses to let a project
+         * override a part that is in the master.
+         *
+         * Both columns, because the answer lives in different places by kind: a component
+         * carries its family in `specs.category`, everything else files under its item type.
+         * `materialCategoryCodeOf` is the one function that knows which to read, so the raw
+         * pair is carried up and resolved there rather than half-decided in SQL.
+         */
+        materialSpecs: materials.specs,
+        materialItemType: materials.itemType,
       })
       .from(bomLineItems)
       // Left: both are optional on a line, and a retired entry must still read back.
@@ -162,11 +182,19 @@ export const createQuotationRepository = (db: DbClient) => ({
         eq(materialCategories.id, bomLineItems.materialCategoryId),
       )
       /*
-       * The org's own material master, matched on MPN. Shaped to hit
-       * `uq_materials_org_spec_mpn` — UNIQUE on (org_id, lower(specs->>'mpn')) WHERE
-       * item_type = 'component' AND specs->>'mpn' IS NOT NULL — so all three of those conditions
-       * are spelled here rather than left to the planner. Unique is what makes the LEFT JOIN safe
-       * to add to a list query: it cannot multiply rows.
+       * The org's own material master, matched on the MPN **or** the catalogue part — the same
+       * pair `findOrgMaterial` uses on the write side and the minting read. All three have to
+       * agree or they contradict each other on screen: a part found by one and not the other
+       * shows no code while minting reports it already has one.
+       *
+       * It carried `item_type = 'component'` until the predicate was dropped from
+       * `uq_materials_org_spec_mpn` (migration 0187). Keeping it here made every MECHANICAL part
+       * invisible to this read — no code on the line, and the `inventory` rung of the category
+       * ladder silent — while minting, which never had the filter, skipped the line as already
+       * coded. Two halves of one feature disagreeing about whether a part exists.
+       *
+       * Row multiplication is held off by uniqueness on both halves: `uq_materials_org_spec_mpn`
+       * on the MPN, and `uq_materials_org_component` on the catalogue link.
        *
        * `lower(trim(...))` on the LINE side only. The index stores `lower(...)` with no trim, and
        * trimming the stored side too would not match the index expression and would turn this
@@ -177,8 +205,16 @@ export const createQuotationRepository = (db: DbClient) => ({
         materials,
         and(
           eq(materials.orgId, bomLineItems.orgId),
-          eq(materials.itemType, 'component'),
-          sql`lower(${materials.specs} ->> 'mpn') = lower(trim(${bomLineItems.rawMpn}))`,
+          or(
+            and(
+              isNotNull(bomLineItems.rawMpn),
+              sql`lower(${materials.specs} ->> 'mpn') = lower(trim(${bomLineItems.rawMpn}))`,
+            ),
+            and(
+              isNotNull(bomLineItems.componentId),
+              eq(materials.componentId, bomLineItems.componentId),
+            ),
+          ),
         ),
       )
       .where(and(eq(bomLineItems.orgId, orgId), eq(bomLineItems.bomFileId, bomFileId)))
@@ -269,6 +305,43 @@ export const createQuotationRepository = (db: DbClient) => ({
       })
       .from(components)
       .where(inArray(components.id, ids));
+  },
+
+  /**
+   * The words for a set of category CODES — what a line filed by the org's own part shows.
+   *
+   * The material master stores the code and not the name, so the name has to come from the
+   * category list. Org-scoped OR shared, the same visibility `findVisibleCategory` enforces on
+   * the write side, so one tenant's private category can never name another's part.
+   *
+   * A code with no row simply has no entry, and the caller falls back to the code itself: a
+   * category that has since been retired should still read as what it is rather than as a blank.
+   *
+   * Ordered so the ORG's own row is read last and therefore wins the map. One code should never
+   * be held by two rows — `create` refuses a code a shared category already uses, and the seed
+   * removes org copies of shared codes from the other side — but the two unique indexes are
+   * separate (`uq_material_categories_shared_code_lower`, `…_org_code_lower`), so the database
+   * does not forbid it. Picking deterministically costs an ORDER BY; relying on row order costs
+   * a name that changes between reads.
+   */
+  findCategoryNamesByCode: async (
+    orgId: string,
+    codes: string[],
+  ): Promise<Map<string, string>> => {
+    const wanted = [...new Set(codes)];
+    if (wanted.length === 0) return new Map();
+    const rows = await db.orm
+      .select({ code: materialCategories.code, name: materialCategories.name })
+      .from(materialCategories)
+      .where(
+        and(
+          inArray(materialCategories.code, wanted),
+          or(isNull(materialCategories.orgId), eq(materialCategories.orgId, orgId)),
+        ),
+      )
+      // NULLS FIRST: the shared row is read first, so an org's own overwrites it.
+      .orderBy(sql`${materialCategories.orgId} NULLS FIRST`);
+    return new Map(rows.map((row) => [row.code, row.name]));
   },
 });
 

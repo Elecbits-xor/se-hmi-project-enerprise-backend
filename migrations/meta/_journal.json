@@ -1324,6 +1324,13 @@
       "when": 1792752431471,
       "tag": "0187_add-notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1792762441381,
+      "tag": "0188_widen-material-identity-indexes",
+      "breakpoints": true
     }
   ]
 }
