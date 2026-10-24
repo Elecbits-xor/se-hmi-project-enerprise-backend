@@ -14,9 +14,18 @@ export const formatMaterialCode = (
 ): string => `${shortCode}-${family}-${String(value).padStart(MATERIAL_CODE_PAD, '0')}`;
 
 /**
- * The same code under another family — `EL-Oth-0000012` -> `EL-Dio-0000012` — for a component
- * whose category is corrected. The org letters and the number never move. Null for a code not in
- * this shape (one issued before it), which the caller leaves alone.
+ * The same code under another family — `EL-Oth-0000012` -> `EL-Dio-0000012`. The org letters and
+ * the number never move. Null for a code not in this shape (one issued before it), which the
+ * caller leaves alone.
+ *
+ * **No runtime path calls this any more, and re-wiring one would be a regression.** Correcting a
+ * part's category used to move its code; it does not, because the code is printed on purchase
+ * orders, labels and bin cards, and an identifier that rewrites itself invalidates all three
+ * without saying so (see `inventory.service.ts`). `specs.category` is what a part is filed as
+ * now; the family segment is what it was filed as when the code was issued.
+ *
+ * It survives for `db:backfill-material-catalogue` — a deliberate bulk correction somebody runs
+ * and watches, which is a different act from an edit on the part page.
  */
 export const withMaterialFamily = (code: string, family: string): string | null => {
   // The family may hold digits: category codes are 2 to 4 letters OR digits.

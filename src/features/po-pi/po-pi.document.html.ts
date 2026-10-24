@@ -77,7 +77,11 @@ const lineRow = (
   `<tr>
       <td>${index + 1}</td>
       <td>${escapeHtml(line.material)}</td>
-      <td class="mpn">${text(line.partNumber)}</td>
+      <td class="mpn">${text(line.partNumber)}${
+        line.materialCode
+          ? `<span class="ipn">${escapeHtml(line.materialCode)}</span>`
+          : ''
+      }</td>
       <td class="num">${line.quantity}</td>
       <td>${escapeHtml(line.uom)}</td>
       <td>${text(line.packaging)}</td>
@@ -283,6 +287,10 @@ const STYLES = `
   table.lines .num { text-align: right; }
   table.lines .nowrap { white-space: nowrap; }
   table.lines .mpn { word-break: break-all; }
+  /* The buyer's own part code, under the MPN it belongs to. Its own line and quieter than the
+     MPN, so a reader who does not use part codes reads past it. Absent entirely when there is
+     none, which is most documents. */
+  table.lines .ipn { display: block; margin-top: 2pt; font-size: 7pt; color: #475569; }
   table.lines .rule-top { border-top: ${RULE}; }
   table.lines .pad { padding-top: 6pt; padding-bottom: 6pt; }
   /* Repeat the header on every page a long BOM spills onto, and never split a row. */

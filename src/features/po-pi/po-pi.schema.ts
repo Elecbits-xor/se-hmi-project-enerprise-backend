@@ -177,6 +177,25 @@ export const poPiCostLineSchema = z
     lifecycleStatus: z.string().nullable(),
     rohsStatus: z.string().nullable(),
     reachStatus: z.string().nullable(),
+    /*
+     * The BUYER's own code for this part, and the part it names. Only component sourcing fills
+     * them, and only where the buyer already recognises the part — null for everything else.
+     *
+     * Two fields rather than one, because they answer to different readers.
+     *
+     * `materialCode` is for the PAPER. It is frozen here with the rest of the line, so the
+     * document keeps saying what it said when it was signed — and the middle of a code moves:
+     * re-filing a part rewrites `RO-Oth-0000008` to `RO-Cap-0000008`. A PO that silently restated
+     * itself afterwards would be a worse document, not a better one.
+     *
+     * `materialId` is for the MACHINE, and exists because of that same re-filing. Anything
+     * resolving this line back to a part — receiving matching a label, stock finding what
+     * arrived — must not match on the printed string, which is cosmetic at its family segment.
+     * The id never moves. (Nor does the NUMBER, which is why there is one counter per org across
+     * every family; the id is simply the direct answer.)
+     */
+    materialCode: z.string().nullable(),
+    materialId: z.string().uuid().nullable(),
   })
   .openapi('PoPiCostLine');
 export type PoPiCostLine = z.infer<typeof poPiCostLineSchema>;

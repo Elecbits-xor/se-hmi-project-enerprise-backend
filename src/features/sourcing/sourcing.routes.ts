@@ -109,3 +109,13 @@ sourcingRoutes.put(
   validateBody(setLineCategorySchema),
   sourcingController.setLineCategory,
 );
+
+// Mint the org's own part codes for this project's lines. Guarded by the same CREATE permission
+// as the category above, and for the same reason: both say what this org's parts ARE, and a new
+// key would be unreachable until every role was re-granted. No body — the project names the
+// lines, and minting for only some of them is a distinction nobody has asked for.
+sourcingRoutes.post(
+  '/projects/:projectId/material-codes',
+  checkPermission(PERMISSIONS.SOURCING_PROJECT.CREATE),
+  sourcingController.generateMaterialCodes,
+);

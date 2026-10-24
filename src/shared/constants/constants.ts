@@ -2198,12 +2198,19 @@ export const STORAGE_RULE_MAX_TARGETS = 500;
 
 /**
  * Where a line's category came from, so a screen can tell a person's choice from the automatic
- * one: `manual` chosen by hand on the line, `default` set from the BOM's kind when the project was
- * created (a mechanical or other-material line has no catalogue part to file it by), `mapped` its
- * distributor category maps to it, `keyword` the catalogue's own words placed it, `none` nothing
- * did and it is `Oth`.
+ * one: `inventory` the org's own part says so, `manual` chosen by hand on the line, `default` set
+ * from the BOM's kind when the project was created (a mechanical or other-material line has no
+ * catalogue part to file it by), `mapped` its distributor category maps to it, `keyword` the
+ * catalogue's own words placed it, `none` nothing did and it is `Oth`.
+ *
+ * `inventory` outranks even `manual`, which looks backwards and is not: once a part is in the
+ * org's material master its category belongs to the PART, and `setLineCategory` already refuses
+ * to let a project override it (409 COMPONENT_CATEGORY_IN_INVENTORY). The read simply says what
+ * the write has enforced all along — without it a screen shows a category it will not let you
+ * change, and refuses with a message naming a different one.
  */
 export const COMPONENT_CATEGORY_SOURCES = [
+  'inventory',
   'manual',
   'default',
   'mapped',

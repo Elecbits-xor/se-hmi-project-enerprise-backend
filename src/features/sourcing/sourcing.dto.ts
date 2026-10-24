@@ -3,6 +3,7 @@ import type {
   QuoteLineRow,
   QuoteOfferRow,
 } from './sourcing.quotation.repository.js';
+import { materialCategoryCodeOf } from '../material-categories/material-category-of.js';
 import type { ProjectCustomer } from '../projects/project-parties.schema.js';
 import type { ProjectBomFile, ProjectRow } from './sourcing.repository.js';
 import type { MaterialCategoryRow } from '../../db/schema/index.js';
@@ -176,6 +177,9 @@ export const toQuotations = (
   componentRows: QuoteComponentRow[],
   // What each component files under, by component id (see the service).
   materialCategories: Map<string, QuotationComponent['materialCategory']>,
+  // The words for the codes the org's OWN parts are filed under, by code. The master stores a
+  // code and not a name, so a line filed by it needs this to read as anything but the code.
+  categoryNamesByCode: Map<string, string>,
 ): Quotations => {
   const offersByLine = new Map<string, QuoteOfferRow[]>();
   for (const offer of offers) {
@@ -193,10 +197,31 @@ export const toQuotations = (
       // null component_id on the line, but its frozen offers still carry the id.
       const componentId = line.componentId ?? lineOffers[0]?.componentId ?? null;
       const componentRow = componentId ? componentsById.get(componentId) : undefined;
-      // The line's own category (chosen by hand, or its BOM's default) wins over the automatic
-      // answer for its part; a line with neither a category nor a part has none yet.
-      const materialCategory: QuotationComponent['materialCategory'] | null =
-        line.chosenCategoryCode && line.chosenCategoryName
+      /*
+       * What this line files under, best answer first.
+       *
+       * 1. THE ORG'S OWN PART, when the line resolves to one. Above even a choice made on the
+       *    line, which reads backwards and is not: `setLineCategory` already refuses to let a
+       *    project override a part that is in the master (409 COMPONENT_CATEGORY_IN_INVENTORY).
+       *    Reading it lower down produced the contradiction this fixes — a screen showing one
+       *    category, refusing to change it, and naming a different one in the refusal.
+       * 2. The line's own category, chosen by hand or defaulted from the BOM's kind.
+       * 3. The automatic answer for its catalogue part — mapped, then keyword, then `Oth`.
+       * 4. Nothing: no part, no choice, so no honest answer.
+       */
+      const ownPartCode =
+        line.materialItemType !== null
+          ? materialCategoryCodeOf(line.materialItemType, line.materialSpecs)
+          : null;
+      const materialCategory: QuotationComponent['materialCategory'] | null = ownPartCode
+        ? {
+            code: ownPartCode,
+            // The master stores the CODE; the shared list is what turns it into words. A code
+            // the list no longer carries still reads as itself rather than as a blank.
+            name: categoryNamesByCode.get(ownPartCode) ?? ownPartCode,
+            source: 'inventory',
+          }
+        : line.chosenCategoryCode && line.chosenCategoryName
           ? {
               code: line.chosenCategoryCode,
               name: line.chosenCategoryName,
