@@ -6,6 +6,7 @@ import {
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
   RECEIPT_TYPES,
+  MAX_INSTALLMENTS,
   SERVICE_TYPES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
@@ -40,7 +41,7 @@ export const checkoutSchema = z
         }),
       )
       .min(1)
-      .max(12)
+      .max(MAX_INSTALLMENTS)
       .optional(),
     segments: z
       .array(
@@ -71,6 +72,49 @@ export const checkoutResponseSchema = z
   .openapi('CheckoutResponse');
 
 export type CheckoutResponse = z.infer<typeof checkoutResponseSchema>;
+
+/**
+ * Body of the checkout PREVIEW: the same basket as a checkout, minus everything that commits.
+ *
+ * `installments` and `idempotencyKey` are deliberately absent — there is nothing to split yet
+ * and nothing to make idempotent, because the preview writes nothing.
+ */
+export const checkoutPreviewSchema = checkoutSchema
+  .pick({ projectId: true, vendorOrgId: true, segments: true })
+  .strict()
+  .openapi('CheckoutPreview');
+
+export type CheckoutPreviewInput = z.infer<typeof checkoutPreviewSchema>;
+
+/**
+ * What checking out would cost, so a buyer can compose a split against the figure that will
+ * actually be charged rather than the one their quote happens to show.
+ *
+ * Minor units, in `currency` — which is the ORDER's currency, not the quote's. A quote priced in
+ * dollars is converted before it reaches here, so `$2,934.00` arrives as `₹2,78,201.88`; a client
+ * splitting the dollars was dividing a total that does not exist, which is why the split used to
+ * be offered on rupee quotes alone.
+ *
+ * `minInstallmentAmount` and `maxInstallments` ride along so the client keeps no copy of the
+ * provider's floor or of this endpoint's own limit. Both are facts about THIS basket: the most
+ * parts possible is the total over the floor, capped by MAX_INSTALLMENTS, so a small order
+ * honestly reports that it cannot be divided and a large one is never offered a split the
+ * checkout would refuse.
+ */
+export const checkoutPreviewResponseSchema = z
+  .object({
+    subtotal: z.number().int(),
+    discount: z.number().int(),
+    tax: z.number().int(),
+    total: z.number().int(),
+    currency: z.string(),
+    lineCount: z.number().int(),
+    minInstallmentAmount: z.number().int(),
+    maxInstallments: z.number().int(),
+  })
+  .openapi('CheckoutPreviewResponse');
+
+export type CheckoutPreview = z.infer<typeof checkoutPreviewResponseSchema>;
 
 /**
  * Pay a specific pending installment of an EXISTING order (installments 2..N of a split, the

@@ -3,9 +3,13 @@ import type { DbClient } from '../../db/client.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
+  CheckoutItems,
   OrderItemDraft,
 } from '../payments/checkout.types.js';
-import { createCheckoutMoney } from '../payments/checkout.money.js';
+import {
+  assertBillableCurrency,
+  createCheckoutMoney,
+} from '../payments/checkout.money.js';
 import { createAssemblyRepository } from './assembly.repository.js';
 import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js';
 
@@ -17,17 +21,16 @@ import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js'
  * The PO→PI `pi_accepted` gate (and the party/tax snapshot it carries) is enforced ONCE in the
  * core checkout service, not per contributor — so this file only builds the assembly line.
  *
- * The amount is the ACCEPTED offer's total, converted from the vendor's own currency into the
- * settlement currency on the stored rate of the day, and frozen onto the line together with the
- * rate that produced it.
+ * The amount is the ACCEPTED offer's total, billed in the currency the vendor quoted it in
+ * and frozen onto the line together with the rate that produced it — an identity rate while the
+ * order settles where it was quoted, and a real one the day it does not.
  */
 
 export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const quoteRepo = createAssemblyQuotesRepository(db);
-  const money = createCheckoutMoney(db);
   const repo = createAssemblyRepository(db);
 
-  const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
+  const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
     // The order's project must be an assembly project in the caller's org — findById
     // returns nothing for a wrong-kind (e.g. component-sourcing) id, so this also rejects
     // a `pcb_assembly` segment pointed at a non-assembly project.
@@ -56,9 +59,13 @@ export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContrib
       });
     }
 
-    // Converted from the vendor's own currency on the stored rate of the day, rounded once, and
-    // refused outright when the rate is missing, unsupported or too old to bill on.
-    const rate = await money.rateFor(acceptedOffer.currency);
+    // The quote settles in its OWN currency: a dollar quote is charged in dollars, so the rate
+    // below is an identity. Rounded once, and refused outright when the currency is unsupported
+    // or the rate too old to bill on. The converter is built here rather than at contributor
+    // construction because what it settles in is not known until the accepted offer is read.
+    const currency = assertBillableCurrency(acceptedOffer.currency);
+    const money = createCheckoutMoney(db, currency);
+    const rate = await money.rateFor(currency);
 
     // Converted once each, and the TOTAL derived from them rather than converted separately: a
     // third independent rounding could leave `lineTotal` a paisa off `taxable + tax`, which is a
@@ -84,7 +91,7 @@ export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContrib
     // What the vendor priced. A zero would make the derived unit amount a division by zero.
     const quantity = acceptedOffer.boardsCount > 0 ? acceptedOffer.boardsCount : 1;
 
-    return [
+    const items = [
       {
         lineType: 'service',
         serviceType: 'pcb_assembly',
@@ -115,11 +122,14 @@ export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContrib
           acceptedOfferId: acceptedOffer.id,
           boardsCount: acceptedOffer.boardsCount,
           // The quote's own currency and total, the rate applied, the day it belongs to and who
-          // published it — so a rupee charge against a foreign-currency quote can be explained.
+          // published it — so the charge can be reconciled to the quote it came from, including
+          // the day a settlement currency differs from the quoted one.
           ...money.provenance(acceptedOffer.totalAmount, rate),
         },
       } satisfies OrderItemDraft,
     ];
+
+    return { items, currency };
   };
 
   return { buildItems };

@@ -3,9 +3,13 @@ import type { DbClient } from '../../db/client.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
+  CheckoutItems,
   OrderItemDraft,
 } from '../payments/checkout.types.js';
-import { createCheckoutMoney } from '../payments/checkout.money.js';
+import {
+  assertBillableCurrency,
+  createCheckoutMoney,
+} from '../payments/checkout.money.js';
 import { createFabRepository } from './fab.repository.js';
 import { createFabQuoteRepository } from './fab.quote.repository.js';
 
@@ -17,17 +21,16 @@ import { createFabQuoteRepository } from './fab.quote.repository.js';
  * The PO→PI `pi_accepted` gate (and the party/tax snapshot it carries) is enforced ONCE in the
  * core checkout service, not per contributor — so this file only builds the fabrication line.
  *
- * The amount is the ACCEPTED offer's total, converted from the vendor's own currency into the
- * settlement currency on the stored rate of the day, and frozen onto the line together with the
- * rate that produced it.
+ * The amount is the ACCEPTED offer's total, billed in the currency the vendor quoted it in
+ * and frozen onto the line together with the rate that produced it — an identity rate while the
+ * order settles where it was quoted, and a real one the day it does not.
  */
 
 export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const quoteRepo = createFabQuoteRepository(db);
-  const money = createCheckoutMoney(db);
   const repo = createFabRepository(db);
 
-  const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
+  const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
     // The order's project must be a fabrication project in the caller's org — findById returns
     // nothing for a wrong-kind id, so this also rejects a `pcb_fabrication` segment pointed at a
     // non-fab project.
@@ -56,9 +59,13 @@ export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor 
       });
     }
 
-    // Converted from the vendor's own currency on the stored rate of the day, rounded once, and
-    // refused outright when the rate is missing, unsupported or too old to bill on.
-    const rate = await money.rateFor(acceptedOffer.currency);
+    // The quote settles in its OWN currency: a dollar quote is charged in dollars, so the rate
+    // below is an identity. Rounded once, and refused outright when the currency is unsupported
+    // or the rate too old to bill on. The converter is built here rather than at contributor
+    // construction because what it settles in is not known until the accepted offer is read.
+    const currency = assertBillableCurrency(acceptedOffer.currency);
+    const money = createCheckoutMoney(db, currency);
+    const rate = await money.rateFor(currency);
 
     /*
      * Converted once each, and the TOTAL derived from them rather than converted separately: a
@@ -92,7 +99,7 @@ export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor 
     // fabrication project with no boards is not a thing anyone can bill.
     const quantity = project.pcbQuantity > 0 ? project.pcbQuantity : 1;
 
-    return [
+    const items = [
       {
         lineType: 'service',
         serviceType: 'pcb_fabrication',
@@ -122,11 +129,14 @@ export const createFabCheckoutContributor = (db: DbClient): CheckoutContributor 
           source: acceptedOffer.source,
           pcbQuantity: project.pcbQuantity,
           // The quote's own currency and total, the rate applied, the day it belongs to and who
-          // published it — so a rupee charge against a foreign-currency quote can be explained.
+          // published it — so the charge can be reconciled to the quote it came from, including
+          // the day a settlement currency differs from the quoted one.
           ...money.provenance(acceptedOffer.totalAmount, rate),
         },
       } satisfies OrderItemDraft,
     ];
+
+    return { items, currency };
   };
 
   return { buildItems };

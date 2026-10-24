@@ -3,10 +3,10 @@ import createError from 'http-errors';
 import { env } from '../../config/env.js';
 import type { PaymentRow } from '../../db/schema/index.js';
 import {
-  DEFAULT_PAYMENT_CURRENCY,
+  MAX_INSTALLMENTS,
   MIN_CHARGE_AMOUNT_MINOR,
 } from '../../shared/constants/constants.js';
-import type { ServiceType } from '../../shared/constants/constants.js';
+import type { Currency, ServiceType } from '../../shared/constants/constants.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import { poPiCheckoutBlockedReason } from '../po-pi/po-pi.util.js';
 import type { ProjectsRepository } from '../projects/projects.repository.js';
@@ -18,6 +18,7 @@ import {
 import type { PaymentRepository } from './payment.repository.js';
 import type {
   CheckoutInput,
+  CheckoutPreview,
   CheckoutResponse,
   PayInstallmentInput,
 } from './payment.schema.js';
@@ -98,6 +99,149 @@ export const createCheckoutService = (deps: {
 }) => {
   const { provider, getContributor, poPi, projects, orderRepo, paymentRepo } = deps;
 
+  /**
+   * The billable lines for a checkout, and what they come to — in MINOR units of the order's
+   * own currency, which is the currency the provider will be charged in.
+   *
+   * Extracted so the preview and the charge cannot disagree. They used not to: the browser
+   * composed an installment schedule from the QUOTED total while this derived its own from the
+   * stored offers and converted it to rupees, so `$2,934.00` was charged as `₹2,78,201.88` and a
+   * schedule adding up to the dollars was parts of a total that did not exist. That mismatch is
+   * why the split used to be offered on rupee quotes alone.
+   *
+   * Both halves of it are gone now: an order is billed in the currency it was quoted in, so the
+   * figures agree again, and the preview still exists because agreeing by construction beats
+   * agreeing by arithmetic that two codebases have to keep in step.
+   *
+   * Running the SAME contributors over the SAME input is the only way to be sure, so this is a
+   * function rather than a second implementation: a preview that recomputed the total would just
+   * move the guess one layer down.
+   *
+   * Reads only. It creates no order, reserves nothing and has no side effects — the preview
+   * depends on that.
+   */
+  const deriveTotals = async (
+    orgId: string,
+    input: Pick<CheckoutInput, 'projectId' | 'vendorOrgId' | 'segments'>,
+  ): Promise<{
+    items: OrderItemDraft[];
+    currency: Currency;
+    subtotal: number;
+    discount: number;
+    tax: number;
+    total: number;
+  }> => {
+    const items: OrderItemDraft[] = [];
+    // What the order will be denominated in, learned from the contributors rather than fixed:
+    // each one reports the currency its lines are priced in, and an order records exactly one.
+    const currencies = new Set<Currency>();
+    for (const seg of input.segments) {
+      const contributor = getContributor(seg.serviceType);
+      const built = await contributor.buildItems({
+        orgId,
+        projectId: input.projectId,
+        vendorOrgId: input.vendorOrgId,
+        payload: seg.payload,
+      });
+      items.push(...built.items);
+      currencies.add(built.currency);
+    }
+    if (items.length === 0) {
+      throw createError(400, 'Checkout has no billable items', {
+        code: 'CHECKOUT_EMPTY',
+      });
+    }
+    /*
+     * A basket spanning two currencies is refused here, the way a single service already refuses
+     * one internally (`CHECKOUT_CURRENCY_MIXED` in sourcing). The order header holds one currency
+     * and one total; summing dollars into rupees to fill them would bill a number no quote states.
+     *
+     * Converting instead is deliberately NOT the fallback. Every stored rate runs to INR, so the
+     * only mixture we could settle is one that happens to include rupees — a rule that would hold
+     * until the day a second foreign currency arrived, and then fail on a live checkout.
+     */
+    if (currencies.size > 1) {
+      throw createError(
+        409,
+        `This checkout mixes currencies (${[...currencies].sort().join(', ')}); one order is billed in one currency`,
+        {
+          code: 'CHECKOUT_CURRENCY_MIXED',
+          details: { currencies: [...currencies].sort() },
+        },
+      );
+    }
+    // Safe: `items.length > 0` above means at least one contributor ran and added its currency.
+    const currency = [...currencies][0] as Currency;
+
+    // Minor units. Tax is 0 for now — added in a later pass.
+    const subtotal = sum(items, (i) => i.taxableAmount);
+    const discount = sum(items, (i) => i.discountAmount ?? 0);
+    const tax = sum(items, (i) => i.taxAmount ?? 0);
+    const total = subtotal + tax;
+    // Guard a non-finite / non-integer total (e.g. a bad line amount) — `NaN <= 0` is false,
+    // so it would otherwise slip through and fail deep at the bigint insert.
+    if (!Number.isSafeInteger(total) || total <= 0) {
+      throw createError(400, 'Checkout total must be a positive integer', {
+        code: 'CHECKOUT_BAD_TOTAL',
+      });
+    }
+    return { items, currency, subtotal, discount, tax, total };
+  };
+
+  /**
+   * What checking out would cost, without checking out.
+   *
+   * The number a split is composed against. It deliberately does NOT run the PO/PI gate or the
+   * duplicate-order guard: this answers "how much", and a buyer reading a schedule has not asked
+   * to be told their handshake is incomplete — `createCheckout` refuses that on its own, with a
+   * message naming the pending step. The one thing it does reject is a basket with nothing in
+   * it, because there is no honest total for that.
+   */
+  const previewCheckout = async (
+    ctx: { orgId: string },
+    input: Pick<CheckoutInput, 'projectId' | 'vendorOrgId' | 'segments'>,
+  ): Promise<CheckoutPreview> => {
+    if (!(await projects.findById(ctx.orgId, input.projectId))) {
+      throw createError(404, 'Project not found');
+    }
+    const { items, currency, subtotal, discount, tax, total } = await deriveTotals(
+      ctx.orgId,
+      input,
+    );
+    const minInstallmentAmount = MIN_CHARGE_AMOUNT_MINOR[currency];
+    return {
+      subtotal,
+      discount,
+      tax,
+      total,
+      /*
+       * The currency the ORDER will carry — the basket's own, not a fixed settlement currency.
+       * It is still returned rather than assumed by the client: the client knows what the quote
+       * says, and this endpoint exists to state what will actually be CHARGED. The two agree
+       * again now that nothing is converted, and the day a basket settles somewhere other than
+       * where it was quoted, this is the field that says so.
+       */
+      currency,
+      lineCount: items.length,
+      /*
+       * What a schedule must respect, sent with the total so the client has no constant of its
+       * own to keep in step. The most parts possible is the total divided by the provider's
+       * minimum — a ₹3 order cannot be three ₹1 parts and a fourth of nothing.
+       */
+      minInstallmentAmount,
+      /*
+       * Capped by the schema's own limit, not only by what the money allows. The division
+       * alone said 846 for an $846.84 order - true of the provider's floor and false of
+       * the endpoint, which refuses more than MAX_INSTALLMENTS. A preview must not offer a
+       * split the checkout would then 400.
+       */
+      maxInstallments: Math.max(
+        1,
+        Math.min(MAX_INSTALLMENTS, Math.floor(total / minInstallmentAmount)),
+      ),
+    };
+  };
+
   const createCheckout = async (
     ctx: { orgId: string; membershipId: string },
     input: CheckoutInput,
@@ -144,45 +288,24 @@ export const createCheckoutService = (deps: {
       );
     }
 
-    // 1. Build billing lines from every segment via its service's contributor.
-    const items: OrderItemDraft[] = [];
-    for (const seg of input.segments) {
-      const contributor = getContributor(seg.serviceType);
-      const built = await contributor.buildItems({
-        orgId: ctx.orgId,
-        projectId: input.projectId,
-        vendorOrgId: input.vendorOrgId,
-        payload: seg.payload,
-      });
-      items.push(...built);
-    }
-    if (items.length === 0) {
-      throw createError(400, 'Checkout has no billable items', {
-        code: 'CHECKOUT_EMPTY',
-      });
-    }
-
-    // 2. Totals (minor units). Tax is 0 for now — added in a later pass.
-    const subtotal = sum(items, (i) => i.taxableAmount);
-    const discount = sum(items, (i) => i.discountAmount ?? 0);
-    const tax = sum(items, (i) => i.taxAmount ?? 0);
-    const total = subtotal + tax;
-    // Guard a non-finite / non-integer total (e.g. a bad line amount) — `NaN <= 0` is false,
-    // so it would otherwise slip through and fail deep at the bigint insert.
-    if (!Number.isSafeInteger(total) || total <= 0) {
-      throw createError(400, 'Checkout total must be a positive integer', {
-        code: 'CHECKOUT_BAD_TOTAL',
-      });
-    }
+    // 1–2. The billable lines and what they come to. Shared with the preview below, so the
+    //      figure a buyer splits against is the figure this charges — see `deriveTotals`.
+    const { items, currency, subtotal, discount, tax, total } = await deriveTotals(
+      ctx.orgId,
+      input,
+    );
 
     // 3. Installments — user-chosen split or a single full payment. Every installment is
     //    eventually charged, so each must clear the provider's minimum (else it 502s later).
+    //    The floor is per-currency: 100 minor units is ₹1 but also $1, and the provider applies
+    //    its own in each.
     // TODO: need to confirm the installments with the vendor customer can't put installments of their choice.
+    const minInstallmentAmount = MIN_CHARGE_AMOUNT_MINOR[currency];
     const installmentDrafts = resolveInstallments(input.installments, total);
-    if (installmentDrafts.some((i) => i.amount < MIN_CHARGE_AMOUNT_MINOR)) {
+    if (installmentDrafts.some((i) => i.amount < minInstallmentAmount)) {
       throw createError(
         400,
-        `Each payment must be at least ${MIN_CHARGE_AMOUNT_MINOR} minor units`,
+        `Each payment must be at least ${minInstallmentAmount} minor units (${currency})`,
         { code: 'CHECKOUT_AMOUNT_TOO_SMALL' },
       );
     }
@@ -227,7 +350,10 @@ export const createCheckoutService = (deps: {
         // was fully paid but half shipped had nothing to say.
         status: 'open',
         paymentStatus: 'unpaid',
-        currency: DEFAULT_PAYMENT_CURRENCY,
+        // The basket's own currency, carried from the contributors. An order used to be placed
+        // in rupees whatever it was quoted in; it is now billed in the currency the customer was
+        // quoted, so the order, its installments and the provider order all agree with the PI.
+        currency,
         subtotalAmount: subtotal,
         discountAmount: discount,
         taxAmount: tax,
@@ -361,7 +487,7 @@ export const createCheckoutService = (deps: {
     return toCheckoutResponse(payment);
   };
 
-  return { createCheckout, payInstallment };
+  return { createCheckout, previewCheckout, payInstallment };
 };
 
 export type CheckoutService = ReturnType<typeof createCheckoutService>;
