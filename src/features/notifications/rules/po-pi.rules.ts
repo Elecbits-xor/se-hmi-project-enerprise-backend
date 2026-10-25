@@ -10,8 +10,9 @@ import type {
   PoPiEventPayload,
   PoPiEventType,
   RecipientSpec,
-  Rule,
+  RuleEntry,
 } from '../notifications.types.js';
+import { plainRule } from './define.js';
 
 /**
  * Who hears about each PO/PI transition, and what they're told. Each goes to the OTHER side —
@@ -45,8 +46,8 @@ const target = (p: PoPiEventPayload): NotificationTarget => ({
 const poLabel = (p: PoPiEventPayload) => p.poNumber ?? 'PO';
 const piLabel = (p: PoPiEventPayload) => p.piNumber ?? 'PI';
 
-export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
-  'po.issued': {
+export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
+  'po.issued': plainRule({
     sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
@@ -61,9 +62,9 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to accept or reject it',
       }),
     }),
-  },
+  }),
 
-  'po.accepted': {
+  'po.accepted': plainRule({
     sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
@@ -81,9 +82,9 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to follow it',
       }),
     }),
-  },
+  }),
 
-  'po.rejected': {
+  'po.rejected': plainRule({
     sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
@@ -101,9 +102,9 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to revise and raise it again',
       }),
     }),
-  },
+  }),
 
-  'pi.issued': {
+  'pi.issued': plainRule({
     sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
@@ -121,9 +122,9 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to accept or reject it',
       }),
     }),
-  },
+  }),
 
-  'pi.accepted': {
+  'pi.accepted': plainRule({
     sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
@@ -141,9 +142,9 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to follow it',
       }),
     }),
-  },
+  }),
 
-  'pi.rejected': {
+  'pi.rejected': plainRule({
     sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
@@ -161,5 +162,5 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to revise and issue it again',
       }),
     }),
-  },
+  }),
 };

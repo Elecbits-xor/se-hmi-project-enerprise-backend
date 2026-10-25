@@ -7,7 +7,7 @@ import type {
   ProcessorDeps,
   RecipientContact,
   RecipientSpec,
-  Rule,
+  RuleEntry,
 } from './notifications.types.js';
 import { rules } from './rules/index.js';
 
@@ -33,14 +33,36 @@ export const emailJobSchema = z.object({
 
 // Indexing the registry with a union key yields a union of rules, which TypeScript can't call
 // with the matching event. The registry's type already pairs each type with its rule.
-const ruleFor = <T extends NotificationEventType>(event: EventOf<T>): Rule<EventOf<T>> =>
-  rules[event.type] as unknown as Rule<EventOf<T>>;
+const ruleFor = <T extends NotificationEventType>(
+  event: EventOf<T>,
+): RuleEntry<EventOf<T>> => rules[event.type] as unknown as RuleEntry<EventOf<T>>;
+
+/** An RFQ-recipients spec becomes one permission spec per vendor the RFQ still reaches. */
+const expandRfqRecipients = async (
+  specs: RecipientSpec[],
+  deps: ProcessorDeps,
+): Promise<RecipientSpec[]> =>
+  (
+    await Promise.all(
+      specs.map(async (s): Promise<RecipientSpec[]> => {
+        if (s.kind !== 'rfqRecipients') return [s];
+        const vendorOrgIds = await deps.repo.listRfqVendorOrgIds(s.projectId);
+        return vendorOrgIds.map((orgId) => ({
+          kind: 'permission',
+          orgId,
+          portalType: 'vendor',
+          key: s.key,
+        }));
+      }),
+    )
+  ).flat();
 
 /** Turn the rule's descriptions into members: resolve each, merge, dedupe by membership. */
 const resolveRecipients = async (
-  specs: RecipientSpec[],
+  rawSpecs: RecipientSpec[],
   deps: ProcessorDeps,
 ): Promise<RecipientContact[]> => {
+  const specs = await expandRfqRecipients(rawSpecs, deps);
   const named = specs.flatMap((s) => (s.kind === 'membership' ? [s.membershipId] : []));
   const lists = await Promise.all([
     deps.repo.findMembershipContacts(named),
@@ -60,13 +82,17 @@ export const processEvent = async (
   deps: ProcessorDeps,
 ): Promise<EmailJob[]> => {
   const rule = ruleFor(event);
+  // Null only when the rule's context names a record that no longer exists — nothing left to
+  // point anyone at, and no retry will bring it back, so the event is acknowledged as done.
+  const prepared = await rule.prepare(event, deps.repo);
+  if (!prepared) return [];
   // The actor is never notified of their own action.
-  const recipients = (await resolveRecipients(rule.recipients(event), deps)).filter(
+  const recipients = (await resolveRecipients(prepared.recipients, deps)).filter(
     (r) => r.membershipId !== event.actor.membershipId,
   );
   if (recipients.length === 0) return [];
 
-  const content = rule.render(event);
+  const content = prepared.render();
   // Rules describe the target from the payload alone; the project's type isn't in any payload,
   // so it is looked up once here — the frontend needs it to build a customer-portal link. A
   // missing project leaves it unset rather than failing the event.

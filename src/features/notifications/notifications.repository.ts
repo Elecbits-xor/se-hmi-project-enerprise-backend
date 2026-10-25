@@ -1,16 +1,25 @@
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
+  boxbuildProjects,
+  boxbuildSections,
   emailDeliveries,
   memberships,
   notifications,
+  orgRelationships,
+  organizations,
   projects,
+  rfqRecipients,
   users,
   type NewEmailDeliveryRow,
   type NewNotificationRow,
 } from '../../db/schema/index.js';
 import type { ProjectType } from '../../shared/constants/constants.js';
-import type { QueuedDelivery, RecipientContact } from './notifications.types.js';
+import type {
+  BoxBuildContext,
+  QueuedDelivery,
+  RecipientContact,
+} from './notifications.types.js';
 
 /**
  * Notification data access for the processor and email Lambdas — the inbox rows, the email
@@ -66,6 +75,78 @@ export const createNotificationsRepository = (db: DbClient) => ({
       .where(eq(projects.id, projectId))
       .limit(1);
     return rows[0]?.type ?? null;
+  },
+
+  /**
+   * The parties and names a box build event's rule needs. Three small reads rather than one
+   * join, because the vendor and the section are each optional. The section is matched within
+   * the project, so an id from another project resolves to nothing. Null when the project is gone.
+   */
+  findBoxBuildContext: async (ref: {
+    projectId: string;
+    vendorOrgId: string | null;
+    sectionId: string | null;
+  }): Promise<BoxBuildContext | null> => {
+    const [projectRows, vendorRows, sectionRows] = await Promise.all([
+      db.orm
+        .select({
+          projectName: boxbuildProjects.projectName,
+          customerOrgId: organizations.id,
+          customerOrgName: organizations.name,
+        })
+        .from(boxbuildProjects)
+        .innerJoin(organizations, eq(organizations.id, boxbuildProjects.orgId))
+        .where(eq(boxbuildProjects.id, ref.projectId))
+        .limit(1),
+      ref.vendorOrgId
+        ? db.orm
+            .select({ id: organizations.id, name: organizations.name })
+            .from(organizations)
+            .where(eq(organizations.id, ref.vendorOrgId))
+            .limit(1)
+        : [],
+      ref.sectionId
+        ? db.orm
+            .select({
+              key: boxbuildSections.section,
+              boardIndex: boxbuildSections.boardIndex,
+            })
+            .from(boxbuildSections)
+            .where(
+              and(
+                eq(boxbuildSections.id, ref.sectionId),
+                eq(boxbuildSections.projectId, ref.projectId),
+              ),
+            )
+            .limit(1)
+        : [],
+    ]);
+    const project = projectRows[0];
+    if (!project) return null;
+    return {
+      customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
+      vendorOrg: vendorRows[0] ?? null,
+      projectName: project.projectName,
+      section: sectionRows[0] ?? null,
+    };
+  },
+
+  /** The vendors a project's RFQ reached whose relationship with the customer is still active —
+   *  the same two facts `rfq.resolveInvitedVendor` gates on, so a revoked vendor hears nothing. */
+  listRfqVendorOrgIds: async (projectId: string): Promise<string[]> => {
+    const rows = await db.orm
+      .select({ vendorOrgId: rfqRecipients.vendorOrgId })
+      .from(rfqRecipients)
+      .innerJoin(
+        orgRelationships,
+        and(
+          eq(orgRelationships.customerOrgId, rfqRecipients.orgId),
+          eq(orgRelationships.vendorOrgId, rfqRecipients.vendorOrgId),
+          eq(orgRelationships.status, 'active'),
+        ),
+      )
+      .where(eq(rfqRecipients.projectId, projectId));
+    return rows.map((r) => r.vendorOrgId);
   },
 
   /** Named memberships with their contact details — active users only. */

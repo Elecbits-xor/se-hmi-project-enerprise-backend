@@ -92,7 +92,10 @@ export type RecipientSpec =
   /** Every active member of the org's face holding `key` — the owner always included. */
   | { kind: 'permission'; orgId: string; portalType: PortalType; key: PermissionKey }
   /** One named membership, e.g. the person who issued the PO. */
-  | { kind: 'membership'; membershipId: string };
+  | { kind: 'membership'; membershipId: string }
+  /** Every vendor the project's RFQ reached over a still-active relationship — holders of `key`
+   *  on each one's vendor face. */
+  | { kind: 'rfqRecipients'; projectId: string; key: PermissionKey };
 
 /** Where a notification leads — a semantic pointer the frontend maps to the viewer's own portal
  *  route, never a URL (the same record lives at different paths per portal). */
@@ -120,7 +123,8 @@ export interface RenderedNotification {
   email: EmailContent | null;
 }
 
-export interface Rule<E> {
+/** How an event type is delivered and shown — the same for every event of that type. */
+export interface RuleFlags {
   /** Whether this event type also emails its recipients. Opt-in: omitted or false means in-app
    *  only — no delivery rows, no email job, so the email Lambda is never triggered. */
   sendEmail?: boolean;
@@ -128,9 +132,41 @@ export interface Rule<E> {
   notificationType?: NotificationType;
   /** Whether the client should render `target` as a link. Opt-in: omitted or false = plain text. */
   hasHyperlink?: boolean;
-  recipients: (event: E) => RecipientSpec[];
-  render: (event: E) => RenderedNotification;
 }
+
+/** A rule as a domain writes it. `C` is what its `load` fetches; payload-only rules leave it
+ *  `undefined` and ignore the second argument. */
+export interface Rule<E, C = undefined> extends RuleFlags {
+  recipients: (event: E, ctx: C) => RecipientSpec[];
+  render: (event: E, ctx: C) => RenderedNotification;
+}
+
+/**
+ * A rule whose recipients or text need facts the payload doesn't carry. `load` reads them through
+ * the injected reader — so the rule stays testable with a stub — and returns null when the record
+ * the event is about is gone, which drops the event.
+ */
+export interface ContextRule<E, C> extends Rule<E, C> {
+  load: (event: E, reader: ContextReader) => Promise<C | null>;
+}
+
+/** A rule once its context is loaded: who to notify, and the render to run if anyone is left. */
+export interface PreparedNotification {
+  recipients: RecipientSpec[];
+  render: () => RenderedNotification;
+}
+
+/**
+ * What the registry holds — every rule with its context type sealed inside `prepare`, so rules
+ * that load different contexts (or none) sit in one total map. Built by `plainRule` /
+ * `contextRule` in `rules/define.ts`.
+ */
+export interface RuleEntry<E> extends RuleFlags {
+  prepare: (event: E, reader: ContextReader) => Promise<PreparedNotification | null>;
+}
+
+/** The lookups a `ContextRule` may make. */
+export type ContextReader = Pick<NotificationsRepository, 'findBoxBuildContext'>;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
 export type PoPiEventType = Extract<
@@ -142,6 +178,25 @@ export type PoPiEventType = Extract<
   | 'pi.accepted'
   | 'pi.rejected'
 >;
+
+/** The box build event types — the keys `boxbuild.rules.ts` must cover. */
+export type BoxBuildEventType = Extract<NotificationEventType, `boxbuild.${string}`>;
+
+/** An org as a notification names it. */
+export interface OrgRef {
+  id: string;
+  name: string;
+}
+
+/** What the processor loads for a box build event — the parties and names no payload carries. */
+export interface BoxBuildContext {
+  customerOrg: OrgRef;
+  /** null when the event names no vendor, or that org is gone. */
+  vendorOrg: OrgRef | null;
+  projectName: string;
+  /** The section the event is about; null when it names none, or it is no longer there. */
+  section: { key: string; boardIndex: number | null } | null;
+}
 
 // --- Processor Lambda ------------------------------------------------------------
 
@@ -160,7 +215,12 @@ export type EmailJob = z.infer<typeof emailJobSchema>;
 export interface ProcessorDeps {
   repo: Pick<
     NotificationsRepository,
-    'saveForEvent' | 'listQueuedDeliveries' | 'findMembershipContacts' | 'findProjectType'
+    | 'saveForEvent'
+    | 'listQueuedDeliveries'
+    | 'findMembershipContacts'
+    | 'findProjectType'
+    | 'findBoxBuildContext'
+    | 'listRfqVendorOrgIds'
   >;
   permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;
 }
