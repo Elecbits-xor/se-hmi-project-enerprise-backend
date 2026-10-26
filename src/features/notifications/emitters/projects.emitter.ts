@@ -2,7 +2,6 @@ import type { AssemblyQuotesService } from '../../assembly/assembly.quotes.servi
 import type { AssemblyService } from '../../assembly/assembly.service.js';
 import type { FabQuoteService } from '../../fab/fab.quote.service.js';
 import type { FabService } from '../../fab/fab.service.js';
-import type { RfqService } from '../../rfq/rfq.service.js';
 import type { SourcingService } from '../../sourcing/sourcing.service.js';
 import type { SourcingVendorQuotesService } from '../../sourcing/sourcing.vendor-quotes.service.js';
 import type { EventActor, EventMap, NotifyInput } from '../notifications.types.js';
@@ -14,7 +13,8 @@ import type { EventActor, EventMap, NotifyInput } from '../notifications.types.j
  * Only the customer and vendor entry points are mapped. The platform (god-mode) create and quote
  * methods are left out on purpose, and so is everything a service calls internally — the
  * automatic share with the sourcing vendor, the copy's RFQ, the mirrored and API-priced quotes —
- * because those calls never pass through the wrapped object.
+ * because those calls never pass through the wrapped object. A person's RFQ share is announced by
+ * `rfq.emitter.ts`.
  */
 
 type CustomerCtx = { orgId: string; membershipId: string };
@@ -72,21 +72,6 @@ const accepted = (
     actor: customerActor(ctx),
     payload: { projectId, selectionIds: ids },
   };
-};
-
-export const rfqEvents: EventMap<RfqService> = {
-  // A null sender is the automatic share on create, which `project.received` already announces.
-  sendRfq: ([ctx, projectId, input]) => {
-    const { membershipId } = ctx;
-    if (membershipId === null) return null;
-    return [...new Set(input.vendorOrgIds)].map(
-      (vendorOrgId): NotifyInput => ({
-        type: 'rfq.sent',
-        actor: customerActor({ orgId: ctx.orgId, membershipId }),
-        payload: { projectId, vendorOrgId },
-      }),
-    );
-  },
 };
 
 export const fabEvents: EventMap<FabService> = {

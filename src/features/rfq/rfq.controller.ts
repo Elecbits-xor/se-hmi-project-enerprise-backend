@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { rfqEvents } from '../notifications/emitters/projects.emitter.js';
+import { rfqEvents } from '../notifications/emitters/rfq.emitter.js';
 import { withNotifications } from '../notifications/withNotifications.js';
 import { buildProjectDetailFetchers } from '../projects/projects.detail.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';

@@ -2,13 +2,11 @@ import { z } from '../../../shared/zod.js';
 import { defineEvent } from './envelope.js';
 
 /**
- * Component sourcing, PCB assembly and PCB fabrication events — the RFQ, the project landing
- * with the sourcing vendor, and each step of a quote (docs/43).
+ * Component sourcing, PCB assembly and PCB fabrication events — the project landing with the
+ * sourcing vendor, and each step of a quote (docs/43). The RFQ share is in `rfq.events.ts`.
  *
  * Like box build, the services return no customer org or names and the emitter may not read, so
  * these payloads carry ids plus counts, and the processor loads the rest (`ProjectContext`).
- * The project's type is loaded too: the RFQ endpoint serves every type, and its emitter can't
- * tell which one it was given.
  */
 
 const projectPayloadSchema = z.object({ projectId: z.string().uuid() });
@@ -29,7 +27,6 @@ const acceptedPayloadSchema = projectPayloadSchema.extend({
 });
 
 export const projectEvents = [
-  defineEvent('rfq.sent', vendorPayloadSchema),
   defineEvent('project.received', projectPayloadSchema),
   defineEvent('quote.drafted', quotePayloadSchema),
   defineEvent('quote.submitted', quotePayloadSchema),

@@ -19,8 +19,7 @@ import { contextRule } from './define.js';
  * picked by project type, so a notification never points at a page the reader can't open.
  *
  * Email is opt-in: only a quote arriving and a quote being accepted email — the two steps the
- * other side has to act on. An RFQ is already emailed by `notifyRfqSent`, so `rfq.sent` stays
- * in-app rather than mailing the same vendor twice.
+ * other side has to act on. The RFQ itself is announced by `rfq.rules.ts`.
  */
 
 // The permission set each type's quote routes check, so the key follows the project.
@@ -78,26 +77,6 @@ const customerQuoteViewers = (ctx: ProjectContext) => [
 ];
 
 export const projectRules: { [T in ProjectEventType]: RuleEntry<EventOf<T>> } = {
-  'rfq.sent': contextRule({
-    notificationType: 'info',
-    hasHyperlink: true,
-    load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: ({ payload }) => [
-      {
-        kind: 'permission',
-        orgId: payload.vendorOrgId,
-        portalType: 'vendor',
-        key: PERMISSIONS.RFQ.VIEW,
-      },
-    ],
-    render: ({ payload: p }, ctx) => ({
-      title: `${ctx.customerOrg.name} sent you an RFQ for ${ctx.projectName}`,
-      body: 'Review the project and send your quote.',
-      target: projectTarget(p.projectId),
-      email: null,
-    }),
-  }),
-
   // Every new project is shared with the sourcing vendor in the creating transaction, so at this
   // point its RFQ recipients are exactly that vendor.
   'project.received': contextRule({

@@ -186,10 +186,12 @@ export type PoPiEventType = Extract<
 /** The box build event types — the keys `boxbuild.rules.ts` must cover. */
 export type BoxBuildEventType = Extract<NotificationEventType, `boxbuild.${string}`>;
 
+/** The RFQ event types — the keys `rfq.rules.ts` must cover. */
+export type RfqEventType = Extract<NotificationEventType, 'rfq.sent'>;
+
 /** The sourcing / assembly / fabrication event types — the keys `projects.rules.ts` must cover. */
 export type ProjectEventType = Extract<
   NotificationEventType,
-  | 'rfq.sent'
   | 'project.received'
   | 'quote.drafted'
   | 'quote.submitted'

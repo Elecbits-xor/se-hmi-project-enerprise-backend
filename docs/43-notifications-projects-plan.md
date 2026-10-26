@@ -6,9 +6,10 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 
 | File | What it holds |
 |---|---|
-| `notifications/events/projects.events.ts` | the 6 events |
-| `notifications/rules/projects.rules.ts` | recipients, display flags and copy for each event |
-| `notifications/emitters/projects.emitter.ts` | one `EventMap` per service: `rfqEvents`, `fabEvents`, `fabQuoteEvents`, `assemblyEvents`, `assemblyQuoteEvents`, `sourcingEvents`, `sourcingQuoteEvents` |
+| `notifications/events/rfq.events.ts`, `rules/rfq.rules.ts`, `emitters/rfq.emitter.ts` | `rfq.sent`: its event, rule and `rfqEvents` map |
+| `notifications/events/projects.events.ts` | the other 5 events |
+| `notifications/rules/projects.rules.ts` | recipients, display flags and copy for those 5 events |
+| `notifications/emitters/projects.emitter.ts` | one `EventMap` per service: `fabEvents`, `fabQuoteEvents`, `assemblyEvents`, `assemblyQuoteEvents`, `sourcingEvents`, `sourcingQuoteEvents` |
 | `notifications/notifications.repository.ts` | `findProjectContext` (the context every rule loads) |
 
 **Where the services are wrapped:**
