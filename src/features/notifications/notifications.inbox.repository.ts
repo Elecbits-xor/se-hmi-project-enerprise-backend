@@ -1,7 +1,30 @@
-import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { notifications, type NotificationRow } from '../../db/schema/index.js';
+import type { InboxSort } from './notifications.inbox.schema.js';
 import type { InboxOwner } from './notifications.types.js';
+
+/** What one read of the inbox is narrowed to. Every field is optional except `unreadOnly`. */
+export type InboxFilters = {
+  unreadOnly: boolean;
+  search?: string;
+  // Instants, already resolved from the picked days by the service.
+  from?: Date;
+  to?: Date;
+};
 
 /**
  * Inbox data access for the API — reads and read-marks on `notifications`. Kept apart from the
@@ -18,29 +41,46 @@ const ownedBy = (owner: InboxOwner) =>
     eq(notifications.orgId, owner.orgId),
   );
 
-const unreadFilter = (owner: InboxOwner, unreadOnly: boolean) =>
-  unreadOnly ? and(ownedBy(owner), isNull(notifications.readAt)) : ownedBy(owner);
+/** Escape LIKE/ILIKE metacharacters so a user's `%`/`_` match literally. */
+const likePattern = (term: string): string =>
+  `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+const matching = (owner: InboxOwner, filters: InboxFilters) =>
+  and(
+    ownedBy(owner),
+    filters.unreadOnly ? isNull(notifications.readAt) : undefined,
+    filters.search
+      ? or(
+          ilike(notifications.title, likePattern(filters.search)),
+          ilike(notifications.body, likePattern(filters.search)),
+        )
+      : undefined,
+    filters.from ? gte(notifications.createdAt, filters.from) : undefined,
+    filters.to ? lte(notifications.createdAt, filters.to) : undefined,
+  );
 
 export const createInboxRepository = (db: DbClient) => ({
-  /** One page of the inbox, newest first. */
+  /** One page of the inbox, newest first unless asked for oldest. `id` keeps ties stable. */
   list: async (
     owner: InboxOwner,
-    opts: { unreadOnly: boolean; limit: number; offset: number },
-  ): Promise<NotificationRow[]> =>
-    db.orm
+    opts: InboxFilters & { sort: InboxSort; limit: number; offset: number },
+  ): Promise<NotificationRow[]> => {
+    const order = opts.sort === 'oldest' ? asc : desc;
+    return db.orm
       .select()
       .from(notifications)
-      .where(unreadFilter(owner, opts.unreadOnly))
-      .orderBy(desc(notifications.createdAt), desc(notifications.id))
+      .where(matching(owner, opts))
+      .orderBy(order(notifications.createdAt), order(notifications.id))
       .limit(opts.limit)
-      .offset(opts.offset),
+      .offset(opts.offset);
+  },
 
-  /** How many rows the same filter matches, for paging. */
-  count: async (owner: InboxOwner, unreadOnly: boolean): Promise<number> => {
+  /** How many rows the same filters match, for paging and the unread badge. */
+  count: async (owner: InboxOwner, filters: InboxFilters): Promise<number> => {
     const [row] = await db.orm
       .select({ total: count() })
       .from(notifications)
-      .where(unreadFilter(owner, unreadOnly));
+      .where(matching(owner, filters));
     return row?.total ?? 0;
   },
 
