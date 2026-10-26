@@ -2,6 +2,7 @@ import type {
   NotificationType,
   PortalType,
   ProjectType,
+  TimelineProjectType,
 } from '../../shared/constants/constants.js';
 import type { PermissionKey } from '../../shared/constants/permissions.js';
 import type { EmailMessage } from '../../shared/email.js';
@@ -166,7 +167,10 @@ export interface RuleEntry<E> extends RuleFlags {
 }
 
 /** The lookups a `ContextRule` may make. */
-export type ContextReader = Pick<NotificationsRepository, 'findBoxBuildContext'>;
+export type ContextReader = Pick<
+  NotificationsRepository,
+  'findBoxBuildContext' | 'findProjectContext'
+>;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
 export type PoPiEventType = Extract<
@@ -182,6 +186,17 @@ export type PoPiEventType = Extract<
 /** The box build event types — the keys `boxbuild.rules.ts` must cover. */
 export type BoxBuildEventType = Extract<NotificationEventType, `boxbuild.${string}`>;
 
+/** The sourcing / assembly / fabrication event types — the keys `projects.rules.ts` must cover. */
+export type ProjectEventType = Extract<
+  NotificationEventType,
+  | 'rfq.sent'
+  | 'project.received'
+  | 'quote.drafted'
+  | 'quote.submitted'
+  | 'quote.withdrawn'
+  | 'quote.accepted'
+>;
+
 /** An org as a notification names it. */
 export interface OrgRef {
   id: string;
@@ -196,6 +211,17 @@ export interface BoxBuildContext {
   projectName: string;
   /** The section the event is about; null when it names none, or it is no longer there. */
   section: { key: string; boardIndex: number | null } | null;
+}
+
+/** What the processor loads for a sourcing / assembly / fabrication event. */
+export interface ProjectContext {
+  projectType: TimelineProjectType;
+  projectName: string;
+  customerOrg: OrgRef;
+  /** null when the event names no vendor, or that org is gone. */
+  vendorOrg: OrgRef | null;
+  /** The orgs behind the event's accepted selections; empty when it names none. */
+  acceptedVendorOrgs: OrgRef[];
 }
 
 // --- Processor Lambda ------------------------------------------------------------
@@ -220,6 +246,7 @@ export interface ProcessorDeps {
     | 'findMembershipContacts'
     | 'findProjectType'
     | 'findBoxBuildContext'
+    | 'findProjectContext'
     | 'listRfqVendorOrgIds'
   >;
   permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;

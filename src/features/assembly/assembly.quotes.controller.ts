@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { assemblyQuoteEvents } from '../notifications/emitters/projects.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
@@ -17,15 +19,20 @@ import { createAssemblyQuotesService } from './assembly.quotes.service.js';
 /** Composition root: build the assembly-quotes service with a request-scoped repository, the
  *  RFQ service that gates vendor access + tracks submission status, and the two global
  *  catalogues a priced cost line freezes its unit and packaging from. */
+// The platform entry points (`addOffer`, `setForwardedOffer`) are not in the event map, so the
+// god-mode routes this controller also serves stay silent.
 const service = (req: Request) =>
-  createAssemblyQuotesService({
-    repo: createAssemblyQuotesRepository(req.db),
-    log: req.log,
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    poPi: createPoPiRepository(req.db),
-    uoms: createUomRepository(req.db),
-    packagings: createPackagingRepository(req.db),
-  });
+  withNotifications(
+    createAssemblyQuotesService({
+      repo: createAssemblyQuotesRepository(req.db),
+      log: req.log,
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      poPi: createPoPiRepository(req.db),
+      uoms: createUomRepository(req.db),
+      packagings: createPackagingRepository(req.db),
+    }),
+    assemblyQuoteEvents,
+  );
 
 /**
  * HTTP layer for assembly quotes. Platform (god-mode) today: the route chain has confirmed
@@ -178,6 +185,6 @@ export const assemblyQuotesController = {
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
     const data: SetAcceptedQuoteInput = req.body;
-    res.json(await service(req).setAcceptedQuote(req.membership.orgId, projectId, data));
+    res.json(await service(req).setAcceptedQuote(req.membership, projectId, data));
   },
 };

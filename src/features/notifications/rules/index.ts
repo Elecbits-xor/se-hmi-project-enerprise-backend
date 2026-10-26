@@ -5,6 +5,7 @@ import type {
 } from '../notifications.types.js';
 import { boxbuildRules } from './boxbuild.rules.js';
 import { poPiRules } from './po-pi.rules.js';
+import { projectRules } from './projects.rules.js';
 
 /**
  * Every event type's rule, one spread per domain. Typed as a total map over the catalogue, so an
@@ -14,4 +15,5 @@ import { poPiRules } from './po-pi.rules.js';
 export const rules: { [T in NotificationEventType]: RuleEntry<EventOf<T>> } = {
   ...poPiRules,
   ...boxbuildRules,
+  ...projectRules,
 };

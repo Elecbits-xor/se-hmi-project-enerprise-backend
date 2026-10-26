@@ -5,6 +5,8 @@ import {
   type TimelineProjectType,
 } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { sourcingEvents } from '../notifications/emitters/projects.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import {
   createDistributorCategoriesRepository,
@@ -44,6 +46,10 @@ const service = (req: Request) =>
     }),
   });
 
+/** The service for the customer's own routes. The platform create shares `createProject`, so
+ *  only the customer handlers take the wrapped service — god-mode creates stay silent. */
+const customerService = (req: Request) => withNotifications(service(req), sourcingEvents);
+
 /** Composition root for the read-side quotations service. */
 const quotationService = (req: Request) =>
   createQuotationService({
@@ -75,7 +81,7 @@ export const sourcingController = {
     if (!req.membership) throw createError(403, 'No organization membership');
 
     const data: CreateProjectInput = req.body;
-    const project = await service(req).createProject(data, {
+    const project = await customerService(req).createProject(data, {
       orgId: req.membership.orgId,
       membershipId: creatorMembershipId(req),
     });
@@ -229,7 +235,7 @@ export const sourcingController = {
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
     const data: SetSelectionsInput = req.body;
-    res.json(await service(req).setSelections(req.membership.orgId, projectId, data));
+    res.json(await customerService(req).setSelections(req.membership, projectId, data));
   },
   /** Reshape a project before it goes out: rename, restrike quantities, drop lines, attach
    *  more uploaded BOMs — one body, one transaction. */

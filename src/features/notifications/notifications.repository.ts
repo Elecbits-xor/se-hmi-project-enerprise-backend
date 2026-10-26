@@ -1,22 +1,32 @@
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
+  assemblyProjects,
+  assemblyQuoteOrgSelections,
+  bomQuoteOrgSelections,
   boxbuildProjects,
   boxbuildSections,
   emailDeliveries,
+  fabProjects,
+  fabQuoteOrgSelections,
   memberships,
   notifications,
   orgRelationships,
   organizations,
   projects,
   rfqRecipients,
+  sourcingProjects,
   users,
   type NewEmailDeliveryRow,
   type NewNotificationRow,
 } from '../../db/schema/index.js';
-import type { ProjectType } from '../../shared/constants/constants.js';
+import {
+  isTimelineProjectType,
+  type ProjectType,
+} from '../../shared/constants/constants.js';
 import type {
   BoxBuildContext,
+  ProjectContext,
   QueuedDelivery,
   RecipientContact,
 } from './notifications.types.js';
@@ -128,6 +138,77 @@ export const createNotificationsRepository = (db: DbClient) => ({
       vendorOrg: vendorRows[0] ?? null,
       projectName: project.projectName,
       section: sectionRows[0] ?? null,
+    };
+  },
+
+  /**
+   * The parties and names a sourcing / assembly / fabrication event's rule needs. The project row
+   * comes first, because its type decides which detail table holds the name and which selection
+   * table holds the accepted vendors. Accepted selections are matched within the project, so an
+   * id from another project resolves to nothing. Null when the project is gone, or is a type
+   * these rules don't cover.
+   */
+  findProjectContext: async (ref: {
+    projectId: string;
+    vendorOrgId: string | null;
+    selectionIds: string[];
+  }): Promise<ProjectContext | null> => {
+    const projectRows = await db.orm
+      .select({
+        type: projects.type,
+        customerOrgId: organizations.id,
+        customerOrgName: organizations.name,
+      })
+      .from(projects)
+      .innerJoin(organizations, eq(organizations.id, projects.orgId))
+      .where(eq(projects.id, ref.projectId))
+      .limit(1);
+    const project = projectRows[0];
+    if (!project || !isTimelineProjectType(project.type)) return null;
+
+    const detail = {
+      component_sourcing: { names: sourcingProjects, selections: bomQuoteOrgSelections },
+      pcb_assembly: { names: assemblyProjects, selections: assemblyQuoteOrgSelections },
+      pcb_fabrication: { names: fabProjects, selections: fabQuoteOrgSelections },
+    }[project.type];
+
+    const [nameRows, vendorRows, acceptedRows] = await Promise.all([
+      db.orm
+        .select({ name: detail.names.name })
+        .from(detail.names)
+        .where(eq(detail.names.id, ref.projectId))
+        .limit(1),
+      ref.vendorOrgId
+        ? db.orm
+            .select({ id: organizations.id, name: organizations.name })
+            .from(organizations)
+            .where(eq(organizations.id, ref.vendorOrgId))
+            .limit(1)
+        : [],
+      ref.selectionIds.length > 0
+        ? db.orm
+            .selectDistinct({ id: organizations.id, name: organizations.name })
+            .from(detail.selections)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, detail.selections.quotedByOrgId),
+            )
+            .where(
+              and(
+                inArray(detail.selections.id, ref.selectionIds),
+                eq(detail.selections.projectId, ref.projectId),
+              ),
+            )
+        : [],
+    ]);
+    const name = nameRows[0]?.name;
+    if (name === undefined) return null;
+    return {
+      projectType: project.type,
+      projectName: name,
+      customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
+      vendorOrg: vendorRows[0] ?? null,
+      acceptedVendorOrgs: acceptedRows,
     };
   },
 

@@ -1,6 +1,7 @@
 import { z } from '../../../shared/zod.js';
 import { boxbuildEvents } from './boxbuild.events.js';
 import { poPiEvents } from './po-pi.events.js';
+import { projectEvents } from './projects.events.js';
 
 /**
  * The notification event catalogue — every event a feature may announce, as one Zod discriminated
@@ -13,4 +14,5 @@ import { poPiEvents } from './po-pi.events.js';
 export const notificationEventSchema = z.discriminatedUnion('type', [
   ...poPiEvents,
   ...boxbuildEvents,
+  ...projectEvents,
 ]);

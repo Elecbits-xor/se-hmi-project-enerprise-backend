@@ -920,7 +920,8 @@ export const createFabQuoteService = (deps: {
    * a forwarded offer); null un-selects. Sets `fab_quotes.accepted_org_selection_id`.
    */
   const setAcceptedQuote = async (
-    customerOrgId: string,
+    // `membershipId` is unused here; it is the acting customer the accept notification names.
+    { orgId: customerOrgId }: { orgId: string; membershipId: string },
     projectId: string,
     input: SetFabAcceptedQuoteInput,
   ): Promise<AcceptedFabQuoteResult> => {

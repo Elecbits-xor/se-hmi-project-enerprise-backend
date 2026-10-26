@@ -5,6 +5,8 @@ import { createFabQuoteRepository } from './fab.quote.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
+import { fabEvents } from '../notifications/emitters/projects.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import { createProjectCopyService } from '../project-copy/project-copy.service.js';
@@ -22,7 +24,7 @@ import { creatorMembershipId } from '../../middleware/authorize.js';
  */
 const service = (req: Request) => {
   const rfq = createRfqService({ repo: createRfqRepository(req.db) });
-  return createFabService({
+  const fab = createFabService({
     repo: createFabRepository(req.db),
     quoteSheets: createFabQuoteRepository(req.db),
     quotes: createFabQuoteService({
@@ -40,6 +42,7 @@ const service = (req: Request) => {
       log: req.log,
     }),
   });
+  return withNotifications(fab, fabEvents);
 };
 
 /**

@@ -151,7 +151,8 @@ export const createSourcingService = (deps: {
    * state to represent the half-way point.
    */
   const setSelections = async (
-    orgId: string,
+    // `membershipId` is unused here; it is the acting customer the accept notification names.
+    { orgId }: { orgId: string; membershipId: string },
     projectId: string,
     input: SetSelectionsInput,
   ): Promise<SelectionsResult> => {
