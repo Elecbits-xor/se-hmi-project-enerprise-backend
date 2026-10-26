@@ -224,16 +224,19 @@ export const createCheckoutService = (deps: {
       currency,
       lineCount: items.length,
       /*
-       * What a schedule must respect, sent with the total so the client has no constant of its
-       * own to keep in step. The most parts possible is the total divided by the provider's
-       * minimum — a ₹3 order cannot be three ₹1 parts and a fourth of nothing.
+       * The smallest a single part may be, sent with the total so the client holds no constant
+       * of its own to keep in step. Per-currency: 100 minor units is ₹1 and equally $1, and a
+       * third currency has to state its own floor rather than inherit the rupee one.
        */
       minInstallmentAmount,
       /*
-       * Capped by the schema's own limit, not only by what the money allows. The division
-       * alone said 846 for an $846.84 order - true of the provider's floor and false of
-       * the endpoint, which refuses more than MAX_INSTALLMENTS. A preview must not offer a
-       * split the checkout would then 400.
+       * The most parts this basket can carry — the total over that floor, since a ₹3 order
+       * cannot be three ₹1 parts and a fourth of nothing — and then capped by the schema's own
+       * limit, which the division alone ignores.
+       *
+       * Both bounds, or the number is a half-truth: the division said 846 for an $846.84 order,
+       * which is true of the provider's floor and false of the endpoint, and a preview must
+       * never offer a split the checkout would answer with a 400.
        */
       maxInstallments: Math.max(
         1,
