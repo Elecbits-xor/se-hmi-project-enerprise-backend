@@ -34,6 +34,12 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
       'billed silently:\n\n' +
       '- `422 OFFER_CURRENCY_MISSING` — an offer carries no currency, so there is nothing to ' +
       'convert from. Previously assumed USD, which billed an unmarked rupee price at ~95x.\n' +
+      '- `422 CHECKOUT_CURRENCY_MISSING` — the basket has billable lines and nothing saying ' +
+      'what they are priced in. Distinct from `CHECKOUT_EMPTY`, which is a basket with nothing ' +
+      'in it: this one has lines nobody can put a price on, and answering it with the other ' +
+      'would send a caller hunting for a missing item that is sitting right there. There is no ' +
+      'fallback currency by design — defaulting would bill real lines in a currency no quote ' +
+      'states.\n' +
       '- `409 CHECKOUT_CURRENCY_MIXED` — the basket mixes currencies, within one service or ' +
       'across segments. An order records one currency and one total; summing a mixture into ' +
       'them would bill a number no quote states. Converting instead is not the fallback: every ' +
@@ -69,8 +75,8 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
         'A referenced offer is no longer purchasable, or the basket mixes currencies',
       ),
       422: errorResponse(
-        'An offer has no currency or an unsupported one, the FX rate is missing or too old to ' +
-          'bill on, or the quote does not add up',
+        'An offer or the basket has no currency, or an unsupported one, the FX rate is missing ' +
+          'or too old to bill on, or the quote does not add up',
       ),
       503: errorResponse('Payments are not configured'),
       default: errorResponse('Unexpected error'),
@@ -122,8 +128,8 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
         'A referenced offer is no longer purchasable, or the basket mixes currencies',
       ),
       422: errorResponse(
-        'An offer has no currency or an unsupported one, the FX rate is missing or too old to ' +
-          'bill on, or the quote does not add up',
+        'An offer or the basket has no currency, or an unsupported one, the FX rate is missing ' +
+          'or too old to bill on, or the quote does not add up',
       ),
       503: errorResponse('Payments are not configured'),
       default: errorResponse('Unexpected error'),

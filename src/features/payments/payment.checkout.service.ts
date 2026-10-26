@@ -144,7 +144,14 @@ export const createCheckoutService = (deps: {
         payload: seg.payload,
       });
       items.push(...built.items);
-      currencies.add(built.currency);
+      /*
+       * Only a contributor that actually billed something gets a say in the currency.
+       *
+       * Recorded unconditionally, a segment that produced no lines could outvote the basket it
+       * sits beside: an empty USD contributor next to a real INR one reads as a mixed basket
+       * and is refused, naming a currency that bills nothing.
+       */
+      if (built.items.length > 0) currencies.add(built.currency);
     }
     if (items.length === 0) {
       throw createError(400, 'Checkout has no billable items', {
@@ -170,8 +177,29 @@ export const createCheckoutService = (deps: {
         },
       );
     }
-    // Safe: `items.length > 0` above means at least one contributor ran and added its currency.
-    const currency = [...currencies][0] as Currency;
+
+    const [currency] = [...currencies];
+    /*
+     * Billable lines, and nothing saying what they are priced in.
+     *
+     * Its own refusal rather than a fall-through to CHECKOUT_EMPTY above, which describes a
+     * different fault — that basket has nothing in it; this one has lines nobody can put a
+     * price on. Answering the second with the first sends a caller looking for a missing item
+     * that is sitting right there.
+     *
+     * And emphatically not a default. Falling back to a settlement currency here would bill
+     * real lines in a currency no quote states, which is the ninety-fivefold error the money
+     * module refuses one layer down — a guess is only cheaper than a refusal until it is wrong.
+     *
+     * Unreachable while every contributor reports the currency of the lines it just built, so
+     * this is the compiler's proof of that rather than a branch expected to fire: it is what
+     * lets `currency` be a `Currency` below instead of a cast resting on a comment.
+     */
+    if (!currency) {
+      throw createError(422, 'This checkout has no currency, so it cannot be billed', {
+        code: 'CHECKOUT_CURRENCY_MISSING',
+      });
+    }
 
     // Minor units. Tax is 0 for now — added in a later pass.
     const subtotal = sum(items, (i) => i.taxableAmount);
