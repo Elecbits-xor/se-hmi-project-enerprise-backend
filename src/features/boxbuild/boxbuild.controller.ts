@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { boxbuildProjectEvents } from '../notifications/emitters/boxbuild.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
@@ -20,11 +22,14 @@ import { createBoxBuildService } from './boxbuild.service.js';
  *  verdict, an accepted quote, a live PO/PI — is read by the repository inside its own
  *  transaction, so the service needs only the box build repository. */
 const service = (req: Request) =>
-  createBoxBuildService({
-    repo: createBoxBuildRepository(req.db),
-    poPi: createPoPiRepository(req.db),
-    phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
-  });
+  withNotifications(
+    createBoxBuildService({
+      repo: createBoxBuildRepository(req.db),
+      poPi: createPoPiRepository(req.db),
+      phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
+    }),
+    boxbuildProjectEvents,
+  );
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
 const orgIdOf = (req: Request): string => {

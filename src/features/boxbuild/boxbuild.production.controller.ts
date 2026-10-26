@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { presignGetUrl } from '../../shared/s3.js';
+import { boxbuildProductionEvents } from '../notifications/emitters/boxbuild.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createOrderRepository } from '../payments/payment.order.repository.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
@@ -27,18 +29,21 @@ import { createBoxBuildReviewsRepository } from './boxbuild.reviews.repository.j
 /** Composition root: the production service over request-scoped repositories. `db` is passed
  *  as well because every write opens its own transaction and builds its repository on it. */
 const service = (req: Request) =>
-  createBoxBuildProductionService({
-    db: req.db,
-    repo: createBoxBuildProductionRepository(req.db),
-    boxbuild: createBoxBuildRepository(req.db),
-    quotes: createBoxBuildQuotesRepository(req.db),
-    reviews: createBoxBuildReviewsRepository(req.db),
-    poPi: createPoPiRepository(req.db),
-    orders: createOrderRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    presign: (key) => presignGetUrl(key),
-    log: req.log,
-  });
+  withNotifications(
+    createBoxBuildProductionService({
+      db: req.db,
+      repo: createBoxBuildProductionRepository(req.db),
+      boxbuild: createBoxBuildRepository(req.db),
+      quotes: createBoxBuildQuotesRepository(req.db),
+      reviews: createBoxBuildReviewsRepository(req.db),
+      poPi: createPoPiRepository(req.db),
+      orders: createOrderRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      presign: (key) => presignGetUrl(key),
+      log: req.log,
+    }),
+    boxbuildProductionEvents,
+  );
 
 const uuidParam = (req: Request, name: string, label: string): string => {
   const value = req.params[name];

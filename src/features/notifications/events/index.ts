@@ -1,4 +1,5 @@
 import { z } from '../../../shared/zod.js';
+import { boxbuildEvents } from './boxbuild.events.js';
 import { poPiEvents } from './po-pi.events.js';
 
 /**
@@ -9,4 +10,7 @@ import { poPiEvents } from './po-pi.events.js';
  * Each domain keeps its events in its own `<domain>.events.ts`; adding a domain is one spread
  * here. `type` is free text in the DB, so a new event needs no migration.
  */
-export const notificationEventSchema = z.discriminatedUnion('type', [...poPiEvents]);
+export const notificationEventSchema = z.discriminatedUnion('type', [
+  ...poPiEvents,
+  ...boxbuildEvents,
+]);

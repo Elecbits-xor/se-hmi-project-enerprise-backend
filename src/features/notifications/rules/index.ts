@@ -1,4 +1,9 @@
-import type { EventOf, NotificationEventType, Rule } from '../notifications.types.js';
+import type {
+  EventOf,
+  NotificationEventType,
+  RuleEntry,
+} from '../notifications.types.js';
+import { boxbuildRules } from './boxbuild.rules.js';
 import { poPiRules } from './po-pi.rules.js';
 
 /**
@@ -6,6 +11,7 @@ import { poPiRules } from './po-pi.rules.js';
  * event added to `events/` without a rule here fails to compile — nothing can be emitted that the
  * processor doesn't know how to handle.
  */
-export const rules: { [T in NotificationEventType]: Rule<EventOf<T>> } = {
+export const rules: { [T in NotificationEventType]: RuleEntry<EventOf<T>> } = {
   ...poPiRules,
+  ...boxbuildRules,
 };
