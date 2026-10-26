@@ -1844,10 +1844,21 @@ export const DEFAULT_PAYMENT_CURRENCY = 'INR';
 // our distributors (DigiKey/Mouser) quote in USD by default.
 export const DEFAULT_OFFER_CURRENCY = 'USD';
 
-// Smallest chargeable order/installment amount, in minor units. Below this the provider
-// rejects the charge (Razorpay's INR floor is 100 paise = ₹1). Currency-specific — revisit
-// with the deferred multi-currency/FX work; INR-only for now. See docs/12.
-export const MIN_CHARGE_AMOUNT_MINOR = 100;
+// Smallest chargeable order/installment amount, in minor units of the ORDER's currency. Below
+// this the provider rejects the charge (Razorpay's INR floor is 100 paise = ₹1).
+//
+// Total over `Currency` on purpose: orders are billed in the currency they were quoted in, so a
+// new currency must state its own floor rather than inherit the rupee one — the map fails to
+// compile until it does. See docs/12.
+export const MIN_CHARGE_AMOUNT_MINOR: Record<Currency, number> = {
+  INR: 100, // ₹1
+  USD: 100, // $1 — above Razorpay's international floor, and a sane smallest instalment.
+};
+
+// Most parts a single order may be split into. Bounds the installment rows one checkout can
+// create, and is the SAME number the preview reports as `maxInstallments` — a preview that
+// advertised more than the request schema accepts would be offering a split that 400s.
+export const MAX_INSTALLMENTS = 12;
 
 // Upper bound on billable lines in a single checkout — a DoS guard on request size, not a
 // domain limit. Generous for real electronics BOMs; bump if a legitimate BOM exceeds it.

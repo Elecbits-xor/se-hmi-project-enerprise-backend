@@ -1,4 +1,5 @@
 import type { orderItems } from '../../db/schema/index.js';
+import type { Currency } from '../../shared/constants/constants.js';
 
 /**
  * The checkout extension seam (see docs/12 §2–§2.5). Each service implements a
@@ -32,9 +33,25 @@ export interface CheckoutContext {
   payload: unknown;
 }
 
+/**
+ * What a contributor produces: the frozen lines, and the currency they are denominated in.
+ *
+ * The currency rides along because the core has to record it on the order and cannot infer it
+ * from the lines — an `OrderItemDraft` carries integer minor units, and 278201 is a number, not
+ * a price. It used to be unnecessary: every order was placed in `DEFAULT_PAYMENT_CURRENCY` and a
+ * foreign quote was converted on the way in. Orders are now billed in the currency they were
+ * quoted in, so the contributor — the only code that has read the offer — is what knows it.
+ */
+export interface CheckoutItems {
+  items: OrderItemDraft[];
+  /** The ISO code every line here is priced in. One per contributor: a service that cannot
+   *  settle its basket on a single currency must refuse it rather than pick one. */
+  currency: Currency;
+}
+
 export interface CheckoutContributor {
   /** Validate the segment payload and build this service's frozen order_items. */
-  buildItems(ctx: CheckoutContext): Promise<OrderItemDraft[]>;
+  buildItems(ctx: CheckoutContext): Promise<CheckoutItems>;
 }
 
 // --- PAYMENTS PHASE 2 (fulfilment) — re-enable later ---

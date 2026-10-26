@@ -6,6 +6,7 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { paymentController } from './payment.controller.js';
 import { requirePaymentsConfigured } from './payment.middleware.js';
 import {
+  checkoutPreviewSchema,
   checkoutSchema,
   payInstallmentSchema,
   verifyPaymentSchema,
@@ -15,6 +16,7 @@ import {
  * Payment routes (mounted at /api/v1/customer/orgs/:orgId/payments).
  *
  *   POST /checkout                    create an order + the provider order for the first part
+ *   POST /checkout/preview            what that would cost, creating nothing
  *   POST /installments/:id/pay        open the provider order for a later installment (2..N)
  *   POST /verify                      verify the browser success callback (signature)
  *   GET  /project/:projectId          a project's whole payment summary + its receipts
@@ -36,6 +38,21 @@ paymentRoutes.post(
   checkPermission(PERMISSIONS.PAYMENT.CREATE),
   validateBody(checkoutSchema),
   paymentController.checkout,
+);
+/*
+ * Priced before the checkout below it, and guarded by the same permission: it reads back what
+ * this basket would be charged, which is the buyer's own commercial figure and not something to
+ * widen access to. Creates nothing — see the service.
+ *
+ * Declared AFTER `/checkout` deliberately. Express matches in order and these are distinct
+ * paths, so the order is cosmetic today; it stops being cosmetic the moment someone adds a
+ * `/checkout/:something` parameterised route between them.
+ */
+paymentRoutes.post(
+  '/checkout/preview',
+  checkPermission(PERMISSIONS.PAYMENT.CREATE),
+  validateBody(checkoutPreviewSchema),
+  paymentController.checkoutPreview,
 );
 paymentRoutes.post(
   '/installments/:installmentId/pay',

@@ -3,9 +3,13 @@ import type { DbClient } from '../../db/client.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
+  CheckoutItems,
   OrderItemDraft,
 } from '../payments/checkout.types.js';
-import { createCheckoutMoney } from '../payments/checkout.money.js';
+import {
+  assertBillableCurrency,
+  createCheckoutMoney,
+} from '../payments/checkout.money.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 
@@ -15,15 +19,15 @@ import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js'
  * The PO→PI `pi_accepted` gate is enforced once in the core checkout service, so this contributor
  * builds the box build line from the accepted offer and the project.
  *
- * The offer is quoted in the vendor's own currency and CONVERTED here into the settlement currency,
- * on the stored rate of the day, which is frozen onto the line with the amount it came from.
+ * The offer is quoted in the vendor's own currency and BILLED in it, with the rate that produced
+ * the figure frozen onto the line beside the amount it came from — an identity while the order
+ * settles where it was quoted, and a real rate the day it does not.
  */
 export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const projectRepo = createBoxBuildRepository(db);
   const quotesRepo = createBoxBuildQuotesRepository(db);
-  const money = createCheckoutMoney(db);
 
-  const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
+  const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
     const project = await projectRepo.findById(ctx.orgId, ctx.projectId);
     if (!project) {
       throw createError(404, 'Project not found', {
@@ -42,7 +46,12 @@ export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContrib
     // pins it to one, and `INR | USD` are both legitimate here. This used to multiply by 100 and
     // never read `currency`, which billed a $1,200 quote as ₹1,200: a ninety-fifth of the price,
     // with nothing in the response to show it. A missing, unsupported or stale rate refuses here.
-    const rate = await money.rateFor(acceptedOffer.currency);
+    // The quote settles in its OWN currency: a dollar quote is charged in dollars, so the rate
+    // below is an identity. The converter is built here rather than at contributor construction
+    // because what it settles in is not known until the accepted offer has been read.
+    const currency = assertBillableCurrency(acceptedOffer.currency);
+    const money = createCheckoutMoney(db, currency);
+    const rate = await money.rateFor(currency);
 
     // Converted once each, and the TOTAL derived from them rather than converted separately: a
     // third independent rounding could leave `lineTotal` a paisa off `taxable + tax`, which is a
@@ -67,7 +76,7 @@ export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContrib
     }
     const units = project.totalUnits || 1;
 
-    return [
+    const items = [
       {
         lineType: 'service',
         serviceType: 'boxbuild',
@@ -97,6 +106,8 @@ export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContrib
         },
       } satisfies OrderItemDraft,
     ];
+
+    return { items, currency };
   };
 
   return { buildItems };

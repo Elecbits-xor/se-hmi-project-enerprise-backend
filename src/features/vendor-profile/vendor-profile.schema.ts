@@ -1,4 +1,5 @@
 import {
+  CURRENCIES,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
   VENDOR_PLATFORM_REMARK_MAX_LENGTH,
@@ -415,8 +416,33 @@ export const vendorOverviewShipmentSchema = z
   .openapi('VendorOverviewShipment');
 
 /**
+ * A total that spans currencies: one entry per currency, in that currency's integer minor units.
+ *
+ * A single `amount` + `currency` pair cannot state this honestly. Orders are billed in the
+ * currency they were quoted in, so a vendor selling to one customer in rupees and another in
+ * dollars has two totals and no rate that may be used to merge them — summing them would add a
+ * dollar to a rupee as though they were the same unit, and picking one currency to report in
+ * would silently drop the other vendor's orders off the tile.
+ *
+ * Ordered by amount, largest first, so a reader gets the vendor's principal currency first
+ * without the client sorting. Empty when there is nothing to report — NOT `[{ INR, 0 }]`, which
+ * would assert a rupee figure the vendor may have no rupee business behind.
+ */
+const moneyByCurrencySchema = z
+  .array(
+    z.object({
+      currency: z.enum(CURRENCIES),
+      amount: z.number().int(), // minor units OF THIS ROW's currency (paise, cents)
+    }),
+  )
+  .openapi('MoneyByCurrency');
+
+export type MoneyByCurrency = z.infer<typeof moneyByCurrencySchema>;
+
+/**
  * The vendor home page in one read. Counters and lists are scoped to the caller's org; money is
- * integer minor units (paise) beside its `currency`, the same convention OMS uses.
+ * integer minor units, carried per currency (see `moneyByCurrencySchema`) because an order is
+ * billed in the currency it was quoted in.
  *
  * `performance` covers the current calendar month (UTC). A rate is `null` when nothing happened
  * to measure (0 of 0), which is not the same claim as 0%.
@@ -434,8 +460,10 @@ export const vendorOverviewSchema = z
       pos: z.object({ pending: z.number().int(), piToIssue: z.number().int() }),
       orders: z.object({
         active: z.number().int(),
-        activeValue: z.number().int(),
-        currency: z.string(),
+        // Σ open-order value, split by currency — see `moneyByCurrencySchema`. `active` counts
+        // every open order whatever it is billed in, so the count and the value answer
+        // different questions and are deliberately not expected to line up one-to-one.
+        activeValue: moneyByCurrencySchema,
       }),
       shipments: z.object({
         readyToDispatch: z.number().int(),
@@ -460,8 +488,7 @@ export const vendorOverviewSchema = z
       period: z.string().regex(/^\d{4}-\d{2}$/), // YYYY-MM
       quoteWinRate: z.number().nullable(), // percent, one decimal
       avgPoResponseHours: z.number().nullable(), // one decimal
-      paymentsReceived: z.number().int(),
-      currency: z.string(),
+      paymentsReceived: moneyByCurrencySchema,
     }),
   })
   .openapi('VendorOverview');

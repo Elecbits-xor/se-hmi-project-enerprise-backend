@@ -1,5 +1,4 @@
 import type { Logger } from 'pino';
-import { DEFAULT_PAYMENT_CURRENCY } from '../../shared/constants/constants.js';
 import type { FacilitiesRepository } from '../facilities/facilities.repository.js';
 import type { InventoryRepository } from '../inventory/inventory.repository.js';
 import type { OrdersRepository } from '../orders/orders.repository.js';
@@ -162,7 +161,7 @@ export const createVendorOverviewService = (deps: {
         limit: RECENT_LIMIT,
         offset: 0,
       }),
-      overviewRepo.sumOpenOrderValue(orgId),
+      overviewRepo.sumOpenOrderValueByCurrency(orgId),
       overviewRepo.countShipments(orgId),
       overviewRepo.listRecentShipments(orgId, RECENT_LIMIT),
       relationshipsRepo.listPartners({ orgId, partnerSide: 'customer', ...COUNT_ONLY }),
@@ -200,7 +199,7 @@ export const createVendorOverviewService = (deps: {
       }),
       overviewRepo.quoteStats(orgId, period),
       overviewRepo.poResponseStats(orgId, period),
-      overviewRepo.sumPaidInstallments(orgId, period),
+      overviewRepo.sumPaidInstallmentsByCurrency(orgId, period),
     ]);
 
     log.debug({ orgId, durationMs: Date.now() - startedAt }, 'vendor overview assembled');
@@ -216,7 +215,6 @@ export const createVendorOverviewService = (deps: {
         orders: {
           active: ordersRecent.total,
           activeValue: openOrderValue,
-          currency: DEFAULT_PAYMENT_CURRENCY,
         },
         shipments: shipmentCounts,
         customers: {
@@ -244,7 +242,6 @@ export const createVendorOverviewService = (deps: {
         avgPoResponseHours:
           poStats.avgResponseHours === null ? null : oneDecimal(poStats.avgResponseHours),
         paymentsReceived,
-        currency: DEFAULT_PAYMENT_CURRENCY,
       },
     };
   };
