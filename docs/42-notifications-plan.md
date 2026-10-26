@@ -1,6 +1,9 @@
 # 42 — Notifications (in-app + email)
 
-Status: **in progress**. PO/PI events, the processor Lambda and the email Lambda are built. The inbox API and the frontend are next.
+Status: **in progress**. PO/PI events, the processor Lambda, the email Lambda, the inbox API and the frontend bell and inbox are built. More domains are next (§7).
+
+Last change: **inbox search, date range, sort and a 100-row page** (branch
+`feat/notification-ui-improvements`). See §5a.
 
 Scope: backend (this repo), frontend (`xor-enterprise-frontend-demo`), and AWS resources (created by hand for now).
 
@@ -121,21 +124,59 @@ The backend never stores a URL. Each notification carries a **`target`** with en
 
 **Frontend mapping** (helpers in `src/constants/Common/navigation/routes.constants.ts`):
 
-| `kind` | customer portal | vendor portal |
-|---|---|---|
-| `po_pi_agreement` | `projectPoPiRoute(projectId, projectType)` → the project's PO & PI tab | `vendorPoProjectRoute(projectId)` → `/vendor/po-review/projects/:id` |
+| `kind` | customer portal | vendor portal | admin console |
+|---|---|---|---|
+| `po_pi_agreement` | `projectPoPiRoute(projectId, projectType)` → the project's PO & PI tab | `vendorPoProjectRoute(projectId)` → `/vendor/po-review/projects/:id` | `adminProjectRoute(projectId, { source: 'owned' \| 'shared', type }, { tab: 'po-pi' })` → the project's PO & PI tab (customer side as Purchases, vendor side as Sales) |
 
-**Fallbacks:** if `projectType` is missing (rows written before it existed, or a deleted project), go to `/purchase-orders` on the customer portal or `/vendor/po-review` on the vendor portal.
+**Fallbacks:** if `projectType` is missing (rows written before it existed, or a deleted project), go to `/purchase-orders` on the customer portal, `/vendor/po-review` on the vendor portal, or the console's PO & PI list on its Purchases or Sales side.
+
+The frontend opens every link **in a new tab**, so the list being read stays where it was.
 
 **Adding a new `kind`:** the rule's `render()` sets the target, then add one row here and one case in the frontend resolver.
 
 ## 5. Data
-- **`notifications`:** one row per recipient membership per event. Holds the frozen `title`/`body`, a semantic `target` pointer, `notification_type` (enum `success | warning | info`, default `info`), `has_hyperlink` (default false) and `read_at`. The last two came in migration `0174`. Unique on `(event_id, membership_id)`.
+- **`notifications`:** one row per recipient membership per event. Holds the frozen `title`/`body`, a semantic `target` pointer, `notification_type` (enum `success | warning | info`, default `info`), `has_hyperlink` (default false) and `read_at`. The last two came in migration `0187`. Unique on `(event_id, membership_id)`.
 - **`email_deliveries`:** one row per (event, recipient). It holds:
   - `status`: `queued`, then `sent` or `failed`;
   - `attempts`, `ses_message_id`, `error`;
   - `locked_until`, the email Lambda's lease;
   - a unique key on `(event_id, membership_id)`.
+
+## 5a. Inbox API
+
+Mounted at `/api/v1/{customer|vendor}/orgs/:orgId/notifications`. Every route reads the caller's
+own inbox (their membership in that org, on that face), so no request names a membership. Code:
+`src/features/notifications/notifications.inbox.*`. Swagger: tags `Notifications (customer)` and
+`Notifications (vendor)`.
+
+| Route | Does |
+|---|---|
+| `GET /` | One page of the inbox, with `pagination: { total, limit, offset }` |
+| `GET /unread-count` | `{ unreadCount }`. Cheap enough to poll; it drives the bell badge |
+| `POST /read` | `{ ids: uuid[1..100] }` → `{ updated, unreadCount }`. Ids that aren't the caller's, or are already read, are ignored |
+| `POST /read-all` | Marks every unread one read → `{ updated, unreadCount }` |
+
+**`GET /` query parameters.** Unknown parameters are refused (400).
+
+| Param | Default | Meaning |
+|---|---|---|
+| `unread` | absent | `true` keeps only unread notifications |
+| `limit` | 20 | 1–100. Raised from 50 so the bell can load a full list in one request |
+| `offset` | 0 | How many to skip: `offset = (page − 1) × limit` |
+| `search` | absent | 1–100 characters, matched case-insensitively against the title **or** the body. `%` and `_` are matched literally, not as wildcards |
+| `from` | absent | `YYYY-MM-DD`. Only notifications from the **start** of that day |
+| `to` | absent | `YYYY-MM-DD`. Only notifications up to the **end** of that day |
+| `sort` | `newest` | `newest` or `oldest`, by `created_at`, with `id` breaking ties so the order is stable |
+
+- **Days are India time (IST).** `from=2026-10-26` starts at `2026-10-26T00:00:00+05:30`, and
+  `to=2026-10-26` ends at `2026-10-26T23:59:59.999+05:30`, the same rule reservation hold dates
+  use. Either end may be left out. `from` after `to` is a 400.
+- **Filters combine**, and `pagination.total` counts what they match.
+- **Paging is offset-based.** A notification that arrives while someone is on page 2 shifts the
+  rows by one; the bell removes duplicate ids, and a cursor (`before=<id>`) is the fix if it ever
+  matters.
+- All filtering is in `notifications.inbox.repository.ts` (`matching()`), used by both the page
+  and the count so the two can't disagree. The service turns the picked days into instants.
 
 ## 6. AWS resources (dev, created by hand)
 
@@ -170,12 +211,8 @@ aws lambda update-function-code --function-name notification-email-dev     --zip
 - A CI deploy job.
 
 ## 7. Next
-1. **Inbox API** at `/{customer|vendor|platform}/orgs/:orgId/notifications`:
-   - `GET /` (cursor pagination, `?unread`)
-   - `GET /unread-count`
-   - `POST /read`, `POST /read-all`
-   - Swagger docs for each route.
-2. **Frontend:** rewire the bell and the `/notifications` page. Poll the unread count every 30 s, paused while the tab is hidden.
+1. ~~**Inbox API**~~: built (§5a). Offset paging rather than the cursor first planned; customer and vendor only, no platform inbox yet.
+2. ~~**Frontend**~~: built. The bell polls the unread count every 60 s. See the frontend's `docs/neutral/notifications.md`.
 3. **More domains:** RFQ, quotes, box build, shipments, payments, invites, IQC/NCR/GRN. Move `notifyRfqSent` and the org-invite email onto events.
 4. **Housekeeping:**
    - Split `env.ts` so the Lambdas stop needing the Cognito vars.
