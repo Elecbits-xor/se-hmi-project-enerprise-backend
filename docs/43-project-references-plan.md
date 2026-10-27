@@ -542,15 +542,27 @@ lost, not re-derive it.
       deep link cannot silently fall back to Summary.
 - [x] API types, endpoint map, service functions, a query hook and the two mutations.
 - [x] The **Linked projects** tab, shaped like the Documents tab: a card with a titled bar,
-      the app's standard list table full-bleed inside it, and a pager along the bottom.
+      the app's standard list table full-bleed inside it.
       Columns are the project (name over its id), type, which end made the link, the note
       and when; the row opens the project it names.
 - [x] The bar counts — "5 linked projects" — rather than repeating the tab's own name, and
       holds `Link a project` on the right where the Documents card keeps its controls. No
       blurb: what a link *is* belongs in the picker, where someone is about to make one.
-- [x] Paging is local. The endpoint returns every link in one response, and the page is
-      clamped rather than reset in an effect, so unlinking the last row of the last page
-      cannot strand the pager.
+- [x] **Not paged.** A local pager was built and then removed: `GET .../references` takes no
+      `limit` or `offset` and returns every link in one response, so a pager could only slice
+      what was already in memory — a control implying there is more to fetch when there is not.
+      It comes back only if the endpoint learns to page.
+- [x] The picker's search is debounced at 300ms, the delay the other searched lists use. It
+      hits `GET /projects` on the server, so without it a six-letter project name is six round
+      trips, five of them for a prefix nobody wanted the results of.
+- [x] Unlink is confirmed. A link carries nothing, so the gate is against the **misclick** —
+      the button sits at the end of a row that is itself clickable — and the copy says how
+      small the undo is rather than implying something is at stake. From the incoming end the
+      dialog adds that removing it here removes it on the other project too.
+- [x] A linked project opens in a **new tab**. The reader is standing on one end of a link and
+      following it to the other; taking this tab with them would lose the list they are working
+      through, and the two are usually wanted side by side. The name is a real `<a>` as well as
+      the row being clickable, so it reaches the keyboard and obeys ctrl/middle-click.
 - [x] Its own empty state inside the card — an empty tab is the ordinary state for most
       projects, not a problem, so it is a quiet panel rather than a Callout. The button
       stays in the bar there, since an empty tab is exactly where the first link is made.
