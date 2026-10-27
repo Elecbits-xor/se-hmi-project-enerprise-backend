@@ -1,7 +1,11 @@
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
-import type { PortalType } from '../../shared/constants/constants.js';
+import type { DocumentKindSnapshot } from '../../db/schema/index.js';
+import {
+  DEFAULT_DOCUMENT_KIND,
+  type PortalType,
+} from '../../shared/constants/constants.js';
 import { hashDocumentModel } from '../../shared/pdf/document-hash.js';
 import { renderHtmlToPdf } from '../../shared/pdf/render.js';
 import {
@@ -43,6 +47,41 @@ import { createDocumentsRepository } from './documents.repository.js';
 /** Postgres's name for the `filekey` UNIQUE: the one collision two first renders can have. */
 const FILEKEY_CONSTRAINT = 'documents_filekey_unique';
 
+/**
+ * The kind a generated PDF is filed under: its own when the platform has it active, Other when
+ * the platform has not seeded it or has disabled it, so a generated file is never left
+ * unlabelled for a reason its owner did nothing about. A disabled kind is skipped, not used: it
+ * has left the picker, and new files should not keep arriving under it.
+ *
+ * Null only when Other itself is unusable — the last resort a file can still be stored without.
+ * Either fallback is logged, because a kind the code names going missing is a platform
+ * misconfiguration someone should fix rather than a state to live in.
+ */
+export const generatedKindSnapshot = async (
+  documentKinds: Pick<DocumentKindRepository, 'findByCode'>,
+  code: string,
+  log?: Logger,
+  logContext?: Record<string, unknown>,
+): Promise<DocumentKindSnapshot | null> => {
+  const findActive = async (candidate: string) => {
+    const row = await documentKinds.findByCode(candidate);
+    return row?.status === 'active' ? row : undefined;
+  };
+
+  const kind =
+    (await findActive(code)) ??
+    (code === DEFAULT_DOCUMENT_KIND
+      ? undefined
+      : await findActive(DEFAULT_DOCUMENT_KIND));
+  if (kind?.code !== code) {
+    log?.warn(
+      { ...logContext, kindCode: code, filedAs: kind?.code ?? null },
+      'generated pdf kind is missing or disabled; filed under a fallback',
+    );
+  }
+  return kind ? { id: kind.id, code: kind.code, name: kind.name } : null;
+};
+
 export type FiledPdf = {
   documentId: string;
   downloadUrl: string;
@@ -67,8 +106,8 @@ export const ensureFiledPdf = async (
     renderHtml: () => string;
     // `membershipId` null for a render no member asked for directly.
     owner: { orgId: string; portalType: PortalType; membershipId: string | null };
-    // A `global_document_kinds` code. One the platform has not seeded files the row with no
-    // kind rather than refusing, as for the PO and PI.
+    // A `global_document_kinds` code. One the platform has not seeded, or has disabled, files
+    // the row as Other rather than refusing, as for the PO and PI.
     kindCode: string;
     /*
      * The org's own project to put the file in the file room of, and what the share row says it
@@ -155,7 +194,12 @@ const fileNew = async (
   const { owner, share } = input;
   // Resolved per generate rather than cached: the platform can rename a kind, and the snapshot
   // keeps the name the file was filed under at the time.
-  const kind = await documentKinds.findByCode(input.kindCode);
+  const kindSnapshot = await generatedKindSnapshot(
+    documentKinds,
+    input.kindCode,
+    input.log,
+    { ...input.logContext, key: input.key },
+  );
   try {
     return await db.transaction(async (tx) => {
       const txDocuments = createDocumentsRepository(tx);
@@ -163,7 +207,7 @@ const fileNew = async (
         orgId: owner.orgId,
         portalType: owner.portalType,
         uploadedByMembershipId: owner.membershipId,
-        kindSnapshot: kind ? { id: kind.id, code: kind.code, name: kind.name } : null,
+        kindSnapshot,
         filename: input.filename,
         filetype: 'application/pdf',
         filelocation: file.location,
