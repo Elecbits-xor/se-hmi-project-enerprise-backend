@@ -1345,6 +1345,13 @@
       "when": 1793081892820,
       "tag": "0190_drop-po-pi-document-hashes",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1793093300047,
+      "tag": "0191_add-project-references",
+      "breakpoints": true
     }
   ]
 }

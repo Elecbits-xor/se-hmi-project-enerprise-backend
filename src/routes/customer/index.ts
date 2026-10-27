@@ -46,6 +46,7 @@ import { ordersRoutes } from '../../features/orders/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { customerPoPiRoutes } from '../../features/po-pi/index.js';
+import { projectReferenceRoutes } from '../../features/project-references/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
@@ -98,18 +99,20 @@ const orgScoped = Router({ mergeParams: true });
 // both again here — two membership lookups per message. Matching the specific path first avoids
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
 orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
+// Ahead of `/projects` for the same reason as the chat router above — a prefix match would
+// otherwise run authenticate + loadMembership twice on every call.
+orgScoped.use('/projects/:projectId/references', projectReferenceRoutes);
 orgScoped.use('/projects', projectsRoutes);
 /*
- * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
- * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
- * its own release instead of ours.
+ * `/sourcing` — the name since the feature began sourcing mechanical and other materials,
+ * not components alone.
  *
- * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
- * which live on the routes and therefore apply to both paths. Remove the old mount once the
- * frontend confirms it has switched (note 77).
+ * It was mounted a second time at `/component-sourcing` so the frontend could migrate on its
+ * own release rather than ours. That alias is gone: the frontend builds every sourcing URL
+ * from `/sourcing` and calls the old path nowhere, which is the condition the alias was
+ * kept for.
  */
 orgScoped.use('/sourcing', sourcingRoutes);
-orgScoped.use('/component-sourcing', sourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);
 orgScoped.use('/boxbuild', boxbuildRoutes);

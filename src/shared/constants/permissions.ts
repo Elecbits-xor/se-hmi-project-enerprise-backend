@@ -235,6 +235,18 @@ export const PERMISSIONS = {
   NCR_SUMMARY: {
     VIEW: 'ncr-summary:view',
   },
+  NOTIFICATION: {
+    VIEW: 'notification:view',
+  },
+  NOTIFICATION_READ: {
+    CREATE: 'notification-read:create',
+  },
+  NOTIFICATION_READ_ALL: {
+    CREATE: 'notification-read-all:create',
+  },
+  NOTIFICATION_UNREAD_COUNT: {
+    VIEW: 'notification-unread-count:view',
+  },
   ORDER: {
     VIEW: 'order:view',
   },
@@ -272,6 +284,11 @@ export const PERMISSIONS = {
   },
   PROJECT: {
     VIEW: 'project:view',
+  },
+  PROJECT_REFERENCE: {
+    CREATE: 'project-reference:create',
+    DELETE: 'project-reference:delete',
+    VIEW: 'project-reference:view',
   },
   RECEIPT: {
     VIEW: 'receipt:view',

@@ -34,23 +34,25 @@ import {
 /**
  * OpenAPI registration for the sourcing routes.
  *
- * Every path is registered TWICE, once per mounted segment, from ONE definition — so the
- * deprecated family cannot drift from the current one. `/component-sourcing` is marked
- * deprecated and is removed once the frontend confirms it has migrated (note 77).
+ * Every path is registered once per mounted segment, from ONE definition. There is one
+ * segment now: `/component-sourcing` was kept alongside `/sourcing` so the frontend could
+ * migrate on its own release, and that alias has been removed from the routers — the frontend
+ * builds every sourcing URL from `/sourcing` and calls the old path nowhere.
+ *
+ * The loop stays because the shape is the point: one definition, so a second mount can never
+ * drift from the first if one is ever needed again.
  *
  * The `tags` deliberately still read "Component Sourcing": a tag is what most client generators
  * turn into a class or namespace name, so changing it would rename the frontend's generated API
  * object for no benefit.
  */
-const SOURCING_SEGMENTS = ['sourcing', 'component-sourcing'] as const;
+const SOURCING_SEGMENTS = ['sourcing'] as const;
 
 export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
   for (const segment of SOURCING_SEGMENTS) {
-    const deprecated = segment === 'component-sourcing';
     registry.registerPath({
       method: 'post',
       path: `/customer/orgs/{orgId}/${segment}/projects`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: 'Create a project from an uploaded BOM',
       security: [{ bearerAuth: [] }],
@@ -73,7 +75,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'post',
       path: `/platform/organizations/{orgId}/${segment}/projects`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: 'Create a component-sourcing project for a customer org — god-mode',
       security: [{ bearerAuth: [] }],
@@ -95,7 +96,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'get',
       path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: 'Get a project',
       security: [{ bearerAuth: [] }],
@@ -115,7 +115,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'get',
       path: `/customer/orgs/{orgId}/${segment}/bom-files/{bomFileId}/quotations`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: "Poll a BOM file's quotations (progress + per-provider offers per line)",
       security: [{ bearerAuth: [] }],
@@ -134,7 +133,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'put',
       path: `/customer/orgs/{orgId}/${segment}/lines/{lineId}/category`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary:
         "Set the category of a line's part that the automatic filing left under Other",
@@ -170,7 +168,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'post',
       path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}/material-codes`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: "Mint the org's own part codes for this project's BOM lines",
       description:
@@ -205,7 +202,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'patch',
       path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}/selections`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: "Accept (or clear) vendors' forwarded quotes across a project's lines",
       security: [{ bearerAuth: [] }],
@@ -228,7 +224,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'get',
       path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}/vendor-totals`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: "What each vendor's accepted lines come to — one row per PO to raise",
       security: [{ bearerAuth: [] }],
@@ -254,7 +249,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
           portal === 'customer'
             ? `/customer/orgs/{orgId}/${segment}/projects/{projectId}/timeline`
             : `/platform/organizations/{orgId}/${segment}/projects/{projectId}/timeline`,
-        deprecated,
         tags: ['Component Sourcing'],
         summary:
           portal === 'customer'
@@ -292,7 +286,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'get',
       path: `/vendor/orgs/{orgId}/${segment}/projects/{projectId}/quotes`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: "The vendor's quoting grid for a project — its own offers only",
       security: [{ bearerAuth: [] }],
@@ -313,7 +306,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'post',
       path: `/vendor/orgs/{orgId}/${segment}/projects/{projectId}/quotes`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: "Bulk add or revise the caller's prices across BOM lines",
       security: [{ bearerAuth: [] }],
@@ -339,7 +331,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'put',
       path: `/vendor/orgs/{orgId}/${segment}/projects/{projectId}/quotes/selection`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: 'Bulk forward or withdraw offers to the customer — org owner only',
       security: [{ bearerAuth: [] }],
@@ -357,7 +348,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'put',
       path: `/vendor/orgs/{orgId}/${segment}/projects/{projectId}/quotes/{offerId}`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: 'Modify one offer — its author, or an org owner',
       security: [{ bearerAuth: [] }],
@@ -381,7 +371,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     registry.registerPath({
       method: 'patch',
       path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}`,
-      deprecated,
       tags: ['Component Sourcing'],
       summary: 'Reshape a project before it is sent out',
       description:

@@ -330,6 +330,14 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/ncrs/:id',
       'GET /api/v1/customer/orgs/:orgId/ncrs/:id/report',
     ],
+    'notification-read-all:create': [
+      'POST /api/v1/customer/orgs/:orgId/notifications/read-all',
+    ],
+    'notification-read:create': ['POST /api/v1/customer/orgs/:orgId/notifications/read'],
+    'notification-unread-count:view': [
+      'GET /api/v1/customer/orgs/:orgId/notifications/unread-count',
+    ],
+    'notification:view': ['GET /api/v1/customer/orgs/:orgId/notifications'],
     'order:view': [
       'GET /api/v1/customer/orgs/:orgId/orders',
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId',
@@ -350,6 +358,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'partner-invite:view': ['GET /api/v1/customer/orgs/:orgId/vendor-invites'],
     'payment:create': [
       'POST /api/v1/customer/orgs/:orgId/payments/checkout',
+      'POST /api/v1/customer/orgs/:orgId/payments/checkout/preview',
       'POST /api/v1/customer/orgs/:orgId/payments/installments/:installmentId/pay',
       'POST /api/v1/customer/orgs/:orgId/payments/verify',
     ],
@@ -368,6 +377,15 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/po/projects/:projectId',
       'GET /api/v1/customer/orgs/:orgId/po/projects/:projectId/vendors/:vendorOrgId/documents/:kind',
     ],
+    'project-reference:create': [
+      'POST /api/v1/customer/orgs/:orgId/projects/:projectId/references',
+    ],
+    'project-reference:delete': [
+      'DELETE /api/v1/customer/orgs/:orgId/projects/:projectId/references/:referenceId',
+    ],
+    'project-reference:view': [
+      'GET /api/v1/customer/orgs/:orgId/projects/:projectId/references',
+    ],
     'project:view': ['GET /api/v1/customer/orgs/:orgId/projects'],
     'receipt:view': ['GET /api/v1/customer/orgs/:orgId/payments/receipts/:id'],
     'rfq:send': ['POST /api/v1/customer/orgs/:orgId/rfq/projects/:projectId/recipients'],
@@ -376,30 +394,22 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId/shipments/:shipmentId',
     ],
     'sourcing-project:create': [
-      'PATCH /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId',
       'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId',
-      'POST /api/v1/customer/orgs/:orgId/component-sourcing/projects',
       'POST /api/v1/customer/orgs/:orgId/sourcing/projects',
-      'PUT /api/v1/customer/orgs/:orgId/component-sourcing/lines/:lineId/category',
+      'POST /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/material-codes',
       'PUT /api/v1/customer/orgs/:orgId/sourcing/lines/:lineId/category',
     ],
     'sourcing-project:view': [
-      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:id',
-      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId',
-      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/timeline',
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:id',
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId',
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/timeline',
     ],
     'sourcing-quote:accept': [
       'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/selections',
-      'PATCH /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/selections',
     ],
     'sourcing-quote:view': [
       'GET /api/v1/customer/orgs/:orgId/sourcing/bom-files/:bomFileId/quotations',
-      'GET /api/v1/customer/orgs/:orgId/component-sourcing/bom-files/:bomFileId/quotations',
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/vendor-totals',
-      'GET /api/v1/customer/orgs/:orgId/component-sourcing/projects/:projectId/vendor-totals',
     ],
     'stock:adjust': [
       'POST /api/v1/customer/orgs/:orgId/stock/add',
@@ -632,6 +642,14 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'member:update': ['PATCH /api/v1/vendor/orgs/:orgId/members/:membershipId'],
     'member:view': ['GET /api/v1/vendor/orgs/:orgId/members'],
     'mpn:lookup': ['POST /api/v1/mpn/lookup'],
+    'notification-read-all:create': [
+      'POST /api/v1/vendor/orgs/:orgId/notifications/read-all',
+    ],
+    'notification-read:create': ['POST /api/v1/vendor/orgs/:orgId/notifications/read'],
+    'notification-unread-count:view': [
+      'GET /api/v1/vendor/orgs/:orgId/notifications/unread-count',
+    ],
+    'notification:view': ['GET /api/v1/vendor/orgs/:orgId/notifications'],
     'order:view': [
       'GET /api/v1/vendor/orgs/:orgId/orders',
       'GET /api/v1/vendor/orgs/:orgId/orders/:orderId',
@@ -687,19 +705,15 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'sourcing-quote:create': [
       'POST /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes',
-      'POST /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
     ],
     'sourcing-quote:forward': [
       'PUT /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes/selection',
-      'PUT /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes/selection',
     ],
     'sourcing-quote:update': [
       'PUT /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes/:offerId',
-      'PUT /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes/:offerId',
     ],
     'sourcing-quote:view': [
       'GET /api/v1/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes',
-      'GET /api/v1/vendor/orgs/:orgId/component-sourcing/projects/:projectId/quotes',
     ],
     'stock:adjust': [
       'POST /api/v1/vendor/orgs/:orgId/stock/add',
