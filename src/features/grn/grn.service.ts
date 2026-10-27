@@ -754,7 +754,7 @@ export const createGrnService = (deps: GrnServiceDeps) => {
       {
         // Receiving is mounted on the customer tree only.
         owner: { orgId, portalType: 'customer', membershipId },
-        kindCode: GENERATED_DOCUMENT_KIND_CODES.receivingLabel,
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.grnLabels,
         share: null,
         key: `grn-labels/${orgId}/${grn.id}/${which}-${size}.pdf`,
         model: { labels, layout, size },

@@ -681,7 +681,7 @@ export const createNcrService = ({
       { db, documentKinds },
       {
         owner: { orgId, portalType: 'customer', membershipId },
-        kindCode: GENERATED_DOCUMENT_KIND_CODES.qualityReport,
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.ncrReport,
         share: ncr.project?.isOwn
           ? { projectId: ncr.project.id, note: 'Generated from the NCR' }
           : null,

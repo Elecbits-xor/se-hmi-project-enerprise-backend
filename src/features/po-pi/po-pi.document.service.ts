@@ -9,6 +9,7 @@ import {
 } from '../../shared/s3.js';
 import { renderHtmlToPdf } from '../../shared/pdf/render.js';
 import { hashDocumentModel } from '../../shared/pdf/document-hash.js';
+import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
 import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import type { DocumentsRepository } from '../documents/documents.repository.js';
 import { buildPoPiDocument, type PoPiDocumentKind } from './po-pi.document.js';
@@ -39,28 +40,15 @@ import type { PoPiGeneratedDocument } from './po-pi.schema.js';
  */
 
 /**
- * The `global_document_kinds` code these two label themselves with.
+ * The kind the PO and the PI are each filed under, from the list every generated PDF shares.
  *
- * `documents.kind` was free text when this was written, and held `purchase_order` /
- * `proforma_invoice` — strings nothing validated. The column is a frozen snapshot of a
- * platform-managed kind now, so the code has to name one the platform actually seeds.
- *
- * `commercial` is that kind, and not a compromise: the seed describes it as "Purchase orders,
- * invoices, delivery challans and quotations", so a generated PO and PI are exactly what it was
- * written for. Adding two kinds of our own would carve out of a list the platform deliberately
- * keeps coarse, and leave that description claiming files that no longer arrive under it.
- *
- * Both map to the same code on purpose. The document still says which it is — the filename, the
+ * Both are `commercial` on purpose. The document still says which it is — the filename, the
  * share note and the agreement it hangs off all do — and `documents` is filtered by kind, not
  * by which half of a handshake produced a file.
- *
- * A code the platform has not seeded resolves to null rather than refusing to generate: the
- * file is still reachable, because a generated document reaches its project through its share
- * rows and not through its kind.
  */
 const DOCUMENT_KIND_CODES: Record<PoPiDocumentKind, string> = {
-  po: 'commercial',
-  pi: 'commercial',
+  po: GENERATED_DOCUMENT_KIND_CODES.purchaseOrder,
+  pi: GENERATED_DOCUMENT_KIND_CODES.proformaInvoice,
 };
 
 /** What the share row says it is, for anyone reading the project's file room. */

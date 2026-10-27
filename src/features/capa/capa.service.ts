@@ -189,7 +189,7 @@ export const createCapaService = ({
       { db, documentKinds },
       {
         owner: { orgId, portalType: 'customer', membershipId },
-        kindCode: GENERATED_DOCUMENT_KIND_CODES.qualityReport,
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.capaReport,
         share:
           ncr?.projectId && ncr.projectOrgId === orgId
             ? { projectId: ncr.projectId, note: 'Generated from the CAPA' }
