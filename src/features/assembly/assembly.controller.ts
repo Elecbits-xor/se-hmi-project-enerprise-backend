@@ -1,7 +1,3 @@
-import {
-  createProjectReferenceRepository,
-  createProjectReferenceService,
-} from '../project-references/index.js';
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
@@ -43,9 +39,6 @@ const service = (req: Request) => {
     // The same repository the quotes service uses, read-only, for the detail's
     // acceptance field — which is what keeps Send RFQ off the quotes list.
     quoteSheets: createAssemblyQuotesRepository(req.db),
-    references: createProjectReferenceService({
-      repo: createProjectReferenceRepository(req.db),
-    }),
   });
 };
 

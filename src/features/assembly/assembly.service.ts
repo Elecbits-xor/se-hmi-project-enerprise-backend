@@ -1,4 +1,3 @@
-import type { ProjectReferenceService } from '../project-references/index.js';
 import createError from 'http-errors';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toAssemblyProject } from './assembly.dto.js';
@@ -22,11 +21,8 @@ export const createAssemblyService = (deps: {
    * on every tab — the same reason fab's service takes this dep.
    */
   quoteSheets: Pick<AssemblyQuotesRepository, 'findQuoteByProject'>;
-  /** The optional "link this to one of my projects" field on create (docs/43 §8). Only the
-   *  two calls the create path needs — it neither lists nor removes. */
-  references: Pick<ProjectReferenceService, 'assertTargetOwned' | 'addReference'>;
 }) => {
-  const { repo, sourcing, quotes, quoteSheets, references } = deps;
+  const { repo, sourcing, quotes, quoteSheets } = deps;
 
   /** The accepted selection on a project, or null when nothing is accepted (or never quoted). */
   const acceptedSelectionOf = async (
@@ -57,14 +53,6 @@ export const createAssemblyService = (deps: {
   ): Promise<AssemblyProject> => {
     const { bomFileIds, gerberFileIds, pnpFileIds, ...project } = input;
 
-    /*
-     * Checked BEFORE anything is written. Naming a project you do not own is the only
-     * realistic way this part fails, and catching it here means the caller gets a 404
-     * rather than a project they did not ask for carrying no link (docs/43 §8).
-     */
-    if (input.referencedProjectId) {
-      await references.assertTargetOwned({ orgId: ctx.orgId }, input.referencedProjectId);
-    }
     const row = await repo.createWithFiles(
       {
         orgId: ctx.orgId,
@@ -82,22 +70,6 @@ export const createAssemblyService = (deps: {
       ctx.membershipId,
     );
 
-    /*
-     * The optional link, now that the project it hangs off exists.
-     *
-     * Not inside the creating transaction — the repository opens and closes its own, and
-     * there is no service-level one to join without reshaping this service. Having
-     * validated the target above, the only thing left that can fail here is the database.
-     *
-     * Deliberately not swallowed: this is something the caller asked for in their payload,
-     * so failing quietly would hand them a project and silently drop half the request.
-     */
-    if (input.referencedProjectId) {
-      await references.addReference(
-        { orgId: ctx.orgId, membershipId: ctx.membershipId ?? undefined },
-        { projectId: row.id, referencedProjectId: input.referencedProjectId },
-      );
-    }
     // Elecbits' own copy, sent on to GHP, then GHP's rate-card price stored on it as GHP's quote
     // and mirrored onto this project. Neither step throws.
     const sourced = await sourcing.autoSourceAssembly({

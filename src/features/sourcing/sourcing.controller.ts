@@ -28,10 +28,6 @@ import { createProjectCopyRepository } from '../project-copy/project-copy.reposi
 import { createProjectCopyService } from '../project-copy/project-copy.service.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import {
-  createProjectReferenceRepository,
-  createProjectReferenceService,
-} from '../project-references/index.js';
 import { createSourcingService } from './sourcing.service.js';
 import { createSourcingTimelineRepository } from './sourcing.timeline.repository.js';
 import { createSourcingTimelineService } from './sourcing.timeline.service.js';
@@ -47,9 +43,6 @@ const service = (req: Request) =>
       repo: createProjectCopyRepository(req.db),
       rfq: createRfqService({ repo: createRfqRepository(req.db) }),
       log: req.log,
-    }),
-    references: createProjectReferenceService({
-      repo: createProjectReferenceRepository(req.db),
     }),
   });
 

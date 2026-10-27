@@ -1,4 +1,3 @@
-import { referencedProjectIdField } from '../project-references/project-references.schema.js';
 import {
   BOX_BUILD_DASHBOARD_PHASES,
   BOX_BUILD_ENGAGEMENT_MODES,
@@ -74,15 +73,6 @@ export const createBoxBuildProjectSchema = z.object({
       message: 'Invalid phone number',
     })
     .optional(),
-  /*
-   * Optionally link the new project to one the caller already owns (docs/43 §8). A
-   * convenience on top of `POST /projects/:projectId/references`, not a second way of
-   * doing it — both call the same service.
-   *
-   * Validated BEFORE the project is created, so naming a project you do not own is a 404
-   * and not a project you did not ask for.
-   */
-  referencedProjectId: referencedProjectIdField,
   email: z.string().email('Invalid email address').optional(),
 });
 

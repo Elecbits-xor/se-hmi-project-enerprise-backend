@@ -8,21 +8,6 @@ import { z } from '../../shared/zod.js';
  * no data across, and both ends always belong to the caller.
  */
 
-/**
- * The optional "link this to one of my existing projects" field on a project CREATE payload.
- *
- * Defined once and imported by all four create schemas — sourcing, assembly, fab, box build —
- * so the field cannot drift into four slightly different shapes. Each of those endpoints is its
- * own schema and its own service; this is the only thing they share.
- */
-export const referencedProjectIdField = z
-  .string()
-  .uuid()
-  .optional()
-  .describe(
-    'Optional. Another project the caller owns, linked to the new one on creation.',
-  );
-
 /** Body of `POST .../references`. */
 export const createProjectReferenceSchema = z
   .object({

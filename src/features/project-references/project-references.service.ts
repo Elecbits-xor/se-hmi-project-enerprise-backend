@@ -59,15 +59,9 @@ export const createProjectReferenceService = (deps: {
   /**
    * Point one project at another.
    *
-   * One function, five callers: this feature's own `POST`, and the four project-create paths
-   * that offer linking at creation (docs/43 §8). Shared deliberately — the create path
-   * validating ownership one way and this endpoint another is exactly the split that leaves a
-   * hole on one side only.
-   *
-   * It takes no transaction, and could not usefully use one: every create service delegates to
-   * a repository that opens and closes its own, so there is none to join. The create paths call
-   * `assertTargetOwned` first instead, which turns the only realistic failure — naming a project
-   * you do not own — into a 404 before anything is written.
+   * The only way a link gets made. Linking at project-create time was built and then dropped
+   * (docs/43 §8): at create time there is no "this project" yet, so which end is referencing
+   * which has nothing to anchor it, and the tab answers the same need without the ambiguity.
    */
   const addReference = async (
     ctx: Ctx,
@@ -129,38 +123,13 @@ export const createProjectReferenceService = (deps: {
     return { id: row.id };
   };
 
-  /**
-   * Is this a project the caller can be linked to? Throws if not.
-   *
-   * For the project-CREATE path, which offers "link this new project to an existing one"
-   * (docs/43 §8). It runs **before** the project is created, which is the whole point: the
-   * realistic failure is naming a project you do not own, and catching it first means the
-   * caller gets a 404 instead of a project they did not ask for with no link on it.
-   *
-   * What it deliberately does NOT do is make the two writes atomic. The create services each
-   * delegate to a repository that opens its own transaction, so there is no service-level
-   * transaction to join without reshaping four of them. After this check the only way the
-   * second write fails is an infrastructure error — which leaves a project with no link, not a
-   * wrong one, and is fixed by linking it by hand.
-   */
-  const assertTargetOwned = async (
-    ctx: Ctx,
-    referencedProjectId: string,
-  ): Promise<void> => {
-    if (!(await repo.ownsProject(ctx.orgId, referencedProjectId))) {
-      throw createError(404, 'The project you are linking to was not found', {
-        code: 'PROJECT_REFERENCE_TARGET_NOT_FOUND',
-      });
-    }
-  };
-
   const removeReference = async (ctx: Ctx, referenceId: string): Promise<void> => {
     if (!(await repo.remove(ctx.orgId, referenceId))) {
       throw createError(404, 'Link not found', { code: 'PROJECT_REFERENCE_NOT_FOUND' });
     }
   };
 
-  return { listForProject, addReference, assertTargetOwned, removeReference };
+  return { listForProject, addReference, removeReference };
 };
 
 export type ProjectReferenceService = ReturnType<typeof createProjectReferenceService>;

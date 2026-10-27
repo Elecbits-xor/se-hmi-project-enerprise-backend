@@ -21,7 +21,6 @@ import type {
  * Component-sourcing business logic. Factory function + DI (no classes). Row ->
  * response mapping lives in the DTO module; this file is only rules + orchestration.
  */
-import type { ProjectReferenceService } from '../project-references/index.js';
 export const createSourcingService = (deps: {
   repo: SourcingRepository;
   quotes: QuoteRepository;
@@ -29,11 +28,8 @@ export const createSourcingService = (deps: {
   /** Only the auto-copy is used here: a project the platform vendor receives is copied as it
    *  is created, so it can be bought out without introducing the customer (note 38). */
   projectCopy: Pick<ProjectCopyService, 'autoCopyForPlatformVendor'>;
-  /** The optional "link this to one of my projects" field on create (docs/43 §8). Only the
-   *  two calls the create path needs — it neither lists nor removes. */
-  references: Pick<ProjectReferenceService, 'assertTargetOwned' | 'addReference'>;
 }) => {
-  const { repo, quotes, poPi, projectCopy, references } = deps;
+  const { repo, quotes, poPi, projectCopy } = deps;
 
   // The customer block every project response carries. A project row that exists always has
   // one, so a miss means the row was deleted between the two reads.
@@ -49,16 +45,7 @@ export const createSourcingService = (deps: {
     // Null for a project the admin console creates for a customer: it records no creator.
     ctx: { orgId: string; membershipId: string | null },
   ): Promise<Project> => {
-    const { bomFileIds, referencedProjectId, ...project } = input;
-
-    /*
-     * Checked BEFORE anything is written. Naming a project you do not own is the only realistic
-     * way this part fails, and catching it here means the caller gets a 404 rather than a
-     * project they did not ask for carrying no link (docs/43 §8).
-     */
-    if (referencedProjectId) {
-      await references.assertTargetOwned({ orgId: ctx.orgId }, referencedProjectId);
-    }
+    const { bomFileIds, ...project } = input;
 
     const row = await repo.createWithBoms(
       {
@@ -93,26 +80,6 @@ export const createSourcingService = (deps: {
       await repo.findBomFiles(ctx.orgId, row.id),
       await customerOf(row.id),
     );
-
-    /*
-     * The optional link, now that the project it hangs off exists.
-     *
-     * Not inside the creating transaction — `createWithBoms` opens and closes its own, and there
-     * is no service-level one to join without reshaping this service's dependencies. Having
-     * validated the target above, the only thing left that can fail here is the database itself.
-     *
-     * Deliberately NOT swallowed, unlike the auto-copy below. That is a convenience the system
-     * decided to attempt; this is something the caller explicitly asked for in their payload, so
-     * failing quietly would hand them a project and silently drop half of their request. The
-     * project is committed either way, so a retry shows it already exists and the link can be
-     * made by hand.
-     */
-    if (referencedProjectId) {
-      await references.addReference(
-        { orgId: ctx.orgId, membershipId: ctx.membershipId ?? undefined },
-        { projectId: created.id, referencedProjectId },
-      );
-    }
 
     /*
      * The platform vendor is a recipient of every project from the moment it is created, and a

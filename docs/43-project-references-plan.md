@@ -216,28 +216,26 @@ One tree. Paths under `/api/v1/customer/orgs/:orgId`.
 | 🆕 **NEW** | `GET /projects/:projectId/references` | the tab's list, both ends | `project-reference:view` | ✅ **built** |
 | 🆕 **NEW** | `POST /projects/:projectId/references` | point this project at another I own | `project-reference:create` | ✅ **built** |
 | 🆕 **NEW** | `DELETE /projects/:projectId/references/:referenceId` | remove it | `project-reference:delete` | ✅ **built** |
-| ✏️ **CHANGED** | `POST /sourcing/projects` | optional `referencedProjectId` on create | unchanged | ✅ **done** |
-| ✏️ **CHANGED** | `POST /assembly/projects` | optional `referencedProjectId` on create | unchanged | ✅ **done** |
-| ✏️ **CHANGED** | `POST /fab/projects` | optional `referencedProjectId` on create | unchanged | ✅ **done** |
-| ✏️ **CHANGED** | `POST /boxbuild/projects` | optional `referencedProjectId` on create | unchanged | ✅ **done** |
+| ➖ unchanged | `POST /sourcing/projects` | `referencedProjectId` was built, then dropped — §8 | — | **not touched** |
+| ➖ unchanged | `POST /assembly/projects` | same | — | **not touched** |
+| ➖ unchanged | `POST /fab/projects` | same | — | **not touched** |
+| ➖ unchanged | `POST /boxbuild/projects` | same | — | **not touched** |
 | ➖ unchanged | `GET /projects` | the picker reads it as-is | — | **not touched** |
 | ➖ unchanged | `PATCH /{service}/projects/:projectId` | deliberately not touched — §10 | — | **not touched** |
 | ➖ unchanged | the project detail read | not widened — reused by a vendor-facing route | — | **not touched** |
 | ➖ unchanged | everything on `project_links` and the copy endpoint | §9 | — | **not touched** |
 
-Status is **backend only**. Every row above is built, mounted, gated and documented; the
-frontend that calls them is Phase 4 and in progress.
+Status is **backend only**. The three new routes are built, mounted, gated and documented.
+Nothing else in the tree changed: the four create endpoints are back to exactly what they were
+before this branch.
 
 The guards are the keys `sync:permissions` derived (§7, below) — not the `PROJECT.VIEW` an
 earlier draft guessed at, which does not cover writes and would have let any reader link.
 
-The four create rows needed **no `*.docs.ts` change**: Swagger is generated from the Zod
-schemas, so adding the field to each create schema published it automatically. Verified by
-building the OpenAPI document — all four request bodies carry `referencedProjectId`.
-
-Four create endpoints because each service has its own (`sourcing`, also mounted at
-`component-sourcing`; `assembly`; `fab`; `boxbuild`). The field is identical on all four and hands
-to the same service, so each change is a schema line and nothing else.
+Because Swagger is generated from the Zod schemas (CLAUDE.md §14), removing the field from the
+four create schemas also removed it from `/docs.json` — nothing to un-document by hand. Verified
+by building the OpenAPI document: `referencedProjectId` appears exactly **once**, in the
+`CreateProjectReference` body of `POST .../references`, where it belongs.
 
 The three new routes live in `src/features/project-references/`, with the usual file set
 (CLAUDE.md §3) and their own `*.docs.ts` (CLAUDE.md §14).
@@ -295,48 +293,46 @@ part of this change, and validation went from 28 findings to 21 because of them.
 
 ## 8. Creating a reference
 
-### At project-create time
+### At project-create time — built, then dropped
 
-A single user action with no id yet to manage, so an optional field on each service's existing
-create payload, handed to the same service the `POST` uses:
+An optional `referencedProjectId` on all four create payloads was built and then **removed
+before merge**. It is not in the schemas, the services, the composition roots or `/docs.json`;
+`POST /projects/:projectId/references` is the only way a link is made.
 
-```ts
-referencedProjectId?: string   // optional; must be a project the caller owns
-```
+**Why it went.** The confusion is in the shape, not just the form. A reference has two ends, and
+the tab names them relative to the project you are standing on — `references` on the one that
+made the link, `referenced_by` on the one it names. At create time there is no project to stand
+on yet, so neither word has an anchor, and a field offering to link a project that does not exist
+to one that does invites exactly the wrong mental model: that something is being copied in.
 
-Inside the transaction that already wraps project creation:
+The flow it was meant to shorten is already short — open the project, Linked projects, Link a
+project — and that flow puts the reader on one of the two ends, which is what makes the two words
+mean something.
 
-1. Zod validates it as a uuid if present. Absent → the create proceeds exactly as today, with no
-   extra query.
-2. Resolve the target: does a project with that id exist **and** belong to this org? Not found, or
-   owned by someone else → **404**, the same answer for both. A 403 would confirm that another
-   org's project exists, which the caller has no business learning.
-3. Create the project.
-4. Insert the reference, with the new project as `project_id`.
-5. Commit.
+**Why it was removed rather than left dormant.** It was published API: documented on four create
+endpoints in `/docs.json`, accepted by the server, and sent by nobody. That is how a field becomes
+a mystery. Nothing had shipped, so removing it cost one rebase; removing it after a release would
+have cost a deprecation. The branch had already turned up the cautionary version of this —
+`MECHANICAL_QUOTE_FORWARD` gating `mechanical_sourcing`, two dead things propping each other up
+that only a regeneration exposed (§12, Phase 4).
 
-Any failure rolls the whole thing back — no project, no reference. They asked for both, so half of
-it is not success.
+**What came out with it:** the field on all four create schemas, the `references` dependency on
+four create services, the seven composition roots that supplied it (four controllers, three in
+`projects.detail.ts`), `referencedProjectIdField`, and `assertTargetOwned` — whose only callers
+were those create paths. `addReference` checks ownership of both ends itself, so nothing was lost
+with it.
 
-**No 409 is possible here**: the new project's id has never existed, so `uq_project_references`
-cannot collide. The standalone `POST` can, and answers 409 with the existing row.
+**If it comes back**, it will be for bulk import or project templating, where one call really does
+create a project and link it. Worth re-adding then, shaped by a caller that exists.
 
-**No self-reference check is needed here** either — the new id cannot equal an existing one. The
-standalone `POST` does need it, and the CHECK constraint backs it up.
-
-### One operation, two callers
+### One operation, one caller
 
 ```ts
 addReference(ctx: { orgId, membershipId }, input: { projectId, referencedProjectId })
 ```
 
-Five callers: this feature’s own `POST`, and the four project-create paths. Shared because the
-create path validating ownership one way and the endpoint another is exactly the split that
-leaves a hole on one side only.
-
-**It takes no transaction**, and could not usefully use one: every create service delegates to a
-repository that opens and closes its own, so there is none to join. The create paths call
-`assertTargetOwned` first instead — see above.
+`POST .../references` and nothing else. It takes no transaction and does not need one: it is a
+single insert, after two ownership reads and a duplicate check.
 
 ### Naming the two ends in the response
 
@@ -458,6 +454,9 @@ follow:
    dropped.
 8. **The `/component-sourcing` route alias is removed** (§8a). Unrelated to this feature,
    agreed separately, and in this branch because it was done in the same sitting.
+9. **No linking at project-create time** (§8). Built on both sides, then removed from both
+   before merge: at create time there is no project to stand on, so `references` /
+   `referenced_by` have nothing to anchor them. The tab is the only way a link is made.
 
 ### Still open
 
@@ -473,7 +472,7 @@ groups. Decided on the screen rather than on paper, which is the right way round
 Backend first, then frontend. Every step is additive — there is no reader to migrate and no live
 behaviour to regress.
 
-### Phase 1 — the table ✅ done (uncommitted)
+### Phase 1 — the table ✅ done
 
 - [x] `npm run db:status` before generating. It reports **212 applied rows against 190
       journal entries**, nine migrations committed without a meta snapshot, and an explicit
@@ -485,7 +484,7 @@ behaviour to regress.
 - [x] Read the generated SQL. Both composite FKs target `projects (id, org_id)`, which
       already carries `uq_projects_id_org`, so there is no ordering problem: the table, its
       CHECK, both FKs and both indexes are one self-contained migration.
-- [x] Commit `*.sql`, `meta/0189_snapshot.json` and `meta/_journal.json` together.
+- [x] Commit `*.sql`, `meta/0189_snapshot.json` and `meta/_journal.json` together.  
 - [x] Not applied while the branch was in flight. Applied at merge time, per §11.7 — and
       the wait is exactly what made the timestamp go stale. See Phase 5.
 
@@ -494,7 +493,7 @@ behaviour to regress.
 > emitted that index *after* the key depending on it, which Postgres rejects. Dropping the
 > RFQ end removed the index, the ordering problem and the second migration together.
 
-### Phase 2 — the feature module ✅ done (uncommitted)
+### Phase 2 — the feature module ✅ done
 
 - [x] Built bottom-up: `.schema.ts` → `.repository.ts` → `.dto.ts` → `.service.ts` →
       `.controller.ts` → `.routes.ts` → `.docs.ts` → `index.ts`. No separate `.types.ts`:
@@ -513,33 +512,29 @@ as its own read rather than joining four detail tables twice — a project's nam
 its per-kind table, and the list has two ends to name, so eight aliased joins would have
 bought one round trip at the cost of a query nobody can read.
 
-### Phase 3 — linking at create time ✅ done (uncommitted)
+### Phase 3 — linking at create time ❌ built, then removed
 
-- [x] Optional `referencedProjectId` on all four create schemas. Fab needed **one** line,
-      not six: its request is a discriminated union of six substrate arms, but they all
-      spread `commonProjectFields`, which is where a field unrelated to board material
-      belongs. The field itself is declared once in `project-references.schema.ts` and
-      imported by all four, so they cannot drift.
-- [x] ~~inside its existing transaction~~ — **there is no such transaction.** Each create
-      service delegates to a repository that opens its own, so the service holds no
-      transaction to join. Rather than reshape four service factories to thread one
-      through, the target is validated **before** anything is written: naming a project
-      you do not own is the only realistic failure, and catching it first turns it into a
-      404 instead of a project you did not ask for. What remains is a dropped connection
-      between two statements, which leaves a project with no link — recoverable by linking
-      it by hand, and nothing wrong in the data.
-- [x] ~~All four `*.docs.ts` updated~~ — **not needed.** Swagger is generated from the Zod
-      schemas (CLAUDE.md §14), so adding the field published it automatically. Verified by
-      building the OpenAPI document: all four request bodies carry `referencedProjectId`.
-- [x] Rollback confirmed by construction: the check runs before the create, so an invalid
-      id leaves no project behind.
+Built in full, then taken out before merge — see §8 for the reasoning. Recorded rather than
+deleted because the next person to have the idea should find out that it was tried and why it
+lost, not re-derive it.
 
-Adding the dependency surfaced **six** composition roots, not four — the three controllers
-plus three more in `projects.detail.ts`, where each service is rebuilt for detail reads.
-Those paths never create projects, so the dep is unused there; the existing comment about
-`projectCopy` ("a stub would be a lie waiting for someone to call it") now covers both.
+- [x] Optional `referencedProjectId` on all four create schemas. Fab needed **one** line, not
+      six: its request is a discriminated union of six substrate arms that all spread
+      `commonProjectFields`, which is where a field unrelated to board material belongs.
+- [x] ~~inside its existing transaction~~ — **there was no such transaction.** Each create
+      service delegates to a repository that opens its own, so the service held none to join.
+      The target was validated **before** anything was written instead, which turned the only
+      realistic failure into a 404 rather than a project you did not ask for.
+- [x] Adding the dependency surfaced **seven** composition roots, not four — the four
+      controllers plus three in `projects.detail.ts`, where each service is rebuilt for detail
+      reads. Those paths never create projects, so the dep was unused there.
+- [x] **Removed.** The field, the `references` dependency on four services, all seven
+      composition roots, `referencedProjectIdField`, and `assertTargetOwned` — whose only
+      callers were those create paths. `addReference` checks both ends itself, so the guard
+      went with them and nothing was lost. Typecheck clean; `/docs.json` rebuilt and the field
+      appears once, in `CreateProjectReference`.
 
-### Phase 4 — frontend (uncommitted)
+### Phase 4 — frontend ✅ done
 
 - [x] `PROJECT_TABS.references` added — value `linked-projects` — before the tab bar, so a
       deep link cannot silently fall back to Summary.
@@ -569,7 +564,8 @@ Those paths never create projects, so the dep is unused there; the existing comm
 - [ ] **Box build is deliberately excluded.** Its dashboard runs its own vocabulary —
       Overview, Vendor Review, Vendor Quotes, PO & PI — rather than the project tab row, so a
       fifth tab there is a product decision, not wiring. Revisit if it is wanted.
-- [ ] **Still to do:** the optional `referencedProjectId` field on the create forms.
+- [x] ~~the optional `referencedProjectId` field on the create forms~~ — **dropped**, and
+      dropped from the backend with it (§8). The tab is the only way a link is made.
 
 Found while regenerating the permission constants: the frontend gated mechanical quote
 forwarding on `MECHANICAL_QUOTE_FORWARD`, a key the backend has never defined — for
