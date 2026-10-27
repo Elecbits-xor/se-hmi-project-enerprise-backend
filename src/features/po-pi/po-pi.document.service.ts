@@ -11,6 +11,7 @@ import { renderHtmlToPdf } from '../../shared/pdf/render.js';
 import { hashDocumentModel } from '../../shared/pdf/document-hash.js';
 import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
 import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { generatedKindSnapshot } from '../documents/documents.generated.js';
 import type { DocumentsRepository } from '../documents/documents.repository.js';
 import { buildPoPiDocument, type PoPiDocumentKind } from './po-pi.document.js';
 import {
@@ -244,7 +245,12 @@ export const createPoPiDocumentService = (deps: {
      * Resolved per generate rather than cached: the platform can rename a kind, and the point
      * of the snapshot is that the file keeps the name it was filed under at the time.
      */
-    const kind = await documentKinds.findByCode(DOCUMENT_KIND_CODES[ctx.kind]);
+    const kindSnapshot = await generatedKindSnapshot(
+      documentKinds,
+      DOCUMENT_KIND_CODES[ctx.kind],
+      log,
+      { agreementId: row.id, kind: ctx.kind },
+    );
 
     const document = existing
       ? { id: existing.id }
@@ -252,7 +258,7 @@ export const createPoPiDocumentService = (deps: {
           orgId: ownerOrgId,
           portalType: ownerPortal,
           uploadedByMembershipId: ctx.membershipId,
-          kindSnapshot: kind ? { id: kind.id, code: kind.code, name: kind.name } : null,
+          kindSnapshot,
           filename,
           filetype: 'application/pdf',
           filelocation: location,
