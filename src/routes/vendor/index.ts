@@ -99,16 +99,15 @@ orgScoped.use('/boxbuild', vendorBoxbuildRoutes);
 // customer's BOM it was given the id for. Per LINE rather than per project, so the writes are
 // bulk — see the router header.
 /*
- * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
- * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
- * its own release instead of ours.
+ * `/sourcing` — the name since the feature began sourcing mechanical and other materials,
+ * not components alone.
  *
- * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
- * which live on the routes and therefore apply to both paths. Remove the old mount once the
- * frontend confirms it has switched (note 77).
+ * It was mounted a second time at `/component-sourcing` so the frontend could migrate on its
+ * own release rather than ours. That alias is gone: the frontend builds every sourcing URL
+ * from `/sourcing` and calls the old path nowhere, which is the condition the alias was
+ * kept for.
  */
 orgScoped.use('/sourcing', vendorSourcingRoutes);
-orgScoped.use('/component-sourcing', vendorSourcingRoutes);
 // The vendor's RFQ inbox — projects customers have shared with this vendor org. Portal-specific
 // (scoped by the vendor's own rfq_recipients rows), so no customer-face leak.
 orgScoped.use('/rfq', vendorRfqRoutes);
