@@ -46,7 +46,6 @@ export const createSourcingService = (deps: {
     ctx: { orgId: string; membershipId: string | null },
   ): Promise<Project> => {
     const { bomFileIds, ...project } = input;
-
     const row = await repo.createWithBoms(
       {
         orgId: ctx.orgId,

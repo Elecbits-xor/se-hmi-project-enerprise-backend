@@ -44,8 +44,8 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       repo: createSourcingRepository(db),
       quotes: createQuoteRepository(db),
       poPi: createPoPiRepository(db),
-      // Neither of these is exercised on this path — detail reads do not create projects — but
-      // the service takes them, and a stub would be a lie waiting for someone to call it.
+      // Never exercised on this path — detail reads do not create projects — but the service
+      // takes it, and a stub would be a lie waiting for someone to call it.
       projectCopy: createProjectCopyService({
         repo: createProjectCopyRepository(db),
         rfq: createRfqService({ repo: createRfqRepository(db) }),
