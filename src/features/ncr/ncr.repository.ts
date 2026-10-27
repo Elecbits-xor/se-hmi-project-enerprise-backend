@@ -2,6 +2,7 @@ import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm
 import type { DbClient } from '../../db/client.js';
 import { grnLines, grns } from '../../db/schema/grn.js';
 import { inwardLines, inwards } from '../../db/schema/inward.js';
+import { organizations } from '../../db/schema/identity.js';
 import { iqcNumberSequences, iqcTasks } from '../../db/schema/iqc.js';
 import { ncrs, type NcrRow, type NewNcrRow } from '../../db/schema/ncr.js';
 import { orders } from '../../db/schema/orders.js';
@@ -128,6 +129,16 @@ const hasNoActiveNcr = (orgId: string) => sql`not exists (
  */
 export const createNcrRepository = (db: DbClient) => {
   return {
+    /** The org's display name, for the masthead of its printed reports. */
+    findOrgName: async (orgId: string): Promise<string | undefined> => {
+      const [row] = await db.orm
+        .select({ name: organizations.name })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1);
+      return row?.name;
+    },
+
     allocateNcrNumber: async (orgId: string): Promise<string> => {
       const year = new Date().getFullYear();
       const prefix = `NCR-${year}-`;

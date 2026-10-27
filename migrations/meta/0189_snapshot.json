@@ -1,5 +1,5 @@
 {
-  "id": "c441e3cf-1b5b-4f00-9200-333b1e57621b",
+  "id": "b6769e68-1baf-49c6-8e27-5f3dc8610128",
   "prevId": "c73cf620-4d5f-45de-b3ad-7e32d0fe72eb",
   "version": "7",
   "dialect": "postgresql",
@@ -5147,6 +5147,12 @@
         "kind_snapshot": {
           "name": "kind_snapshot",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -16695,171 +16701,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.project_references": {
-      "name": "project_references",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "referenced_project_id": {
-          "name": "referenced_project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_membership_id": {
-          "name": "created_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "uq_project_references_pair": {
-          "name": "uq_project_references_pair",
-          "columns": [
-            {
-              "expression": "least(\"project_id\", \"referenced_project_id\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "greatest(\"project_id\", \"referenced_project_id\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_project_references_project": {
-          "name": "idx_project_references_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_project_references_referenced": {
-          "name": "idx_project_references_referenced",
-          "columns": [
-            {
-              "expression": "referenced_project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "project_references_created_by_membership_id_memberships_id_fk": {
-          "name": "project_references_created_by_membership_id_memberships_id_fk",
-          "tableFrom": "project_references",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "created_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "project_references_project_fk": {
-          "name": "project_references_project_fk",
-          "tableFrom": "project_references",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "project_references_referenced_fk": {
-          "name": "project_references_referenced_fk",
-          "tableFrom": "project_references",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "referenced_project_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "project_references_not_self": {
-          "name": "project_references_not_self",
-          "value": "\"project_references\".\"project_id\" <> \"project_references\".\"referenced_project_id\""
-        }
-      },
       "isRLSEnabled": false
     },
     "public.bom_line_items": {

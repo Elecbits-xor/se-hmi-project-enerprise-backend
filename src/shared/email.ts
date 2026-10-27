@@ -16,13 +16,7 @@ const client = env.email.fromAddress
 
 /** Escape text for an email's HTML body. Names in a message (orgs, projects) are typed by
  *  users, and unescaped they could inject markup or links into a mail sent under our address. */
-export const escapeHtml = (text: string): string =>
-  text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+export { escapeHtml } from './html.js';
 
 export interface EmailMessage {
   to: string;

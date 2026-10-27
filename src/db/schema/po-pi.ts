@@ -108,20 +108,8 @@ export const poPiAgreements = pgTable(
      */
     poDocumentId: uuid('po_document_id'),
     piDocumentId: uuid('pi_document_id'),
-
-    /**
-     * A hash of the exact document model the template rendered, so a stored PDF can be told
-     * apart from a stale one.
-     *
-     * Comparing `updated_at` was the alternative and it is fragile both ways: every unrelated
-     * bump regenerates, and any mutation site that forgets to bump serves a stale file for ever.
-     * A hash of the render INPUT cannot drift, because it is derived from the same thing the
-     * template consumes — no mutation site has to remember anything.
-     *
-     * Null until the document is first generated.
-     */
-    poDocumentHash: text('po_document_hash'),
-    piDocumentHash: text('pi_document_hash'),
+    // The fingerprint of what each was rendered from lives on its `documents` row
+    // (`content_hash`), as for every other generated PDF.
 
     // --- Party snapshots, frozen when the PO is raised (the buyer side) and the PI is issued
     //     (the seller side). A PO is a formal document, so the parties are captured at issue time

@@ -48,6 +48,12 @@ capaRoutes.post(
   capaController.createCapa,
 );
 capaRoutes.get('/:id', checkPermission(PERMISSIONS.CAPA.VIEW), capaController.getCapa);
+// The report is a reading of the CAPA, so it needs no more than seeing the CAPA.
+capaRoutes.get(
+  '/:id/report',
+  checkPermission(PERMISSIONS.CAPA.VIEW),
+  capaController.getCapaReport,
+);
 capaRoutes.patch(
   '/:id',
   checkPermission(PERMISSIONS.CAPA.UPDATE),
