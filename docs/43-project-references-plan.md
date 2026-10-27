@@ -149,8 +149,18 @@ Storage is one-way. A row means *"this project points at that one"*.
 | What does A point at? | `project_id = A` |
 | What points at A? | `referenced_project_id = A` |
 
-The tab runs both in one read with an `OR`, and the DTO marks each row with which end the reader
-is on — see §8 for the naming.
+The read runs both in one query with an `OR`, and the DTO marks each row with which end the
+reader is on — see §8 for the naming.
+
+**The API returns both ends; the tab renders one.** The table lists only the links the open
+project made. A row the reader did not create, cannot find on the other project's terms, and can
+nonetheless unlink from here was the confusing half of this tab, and no pair of words for the two
+ends made it less so — `incoming`/`outgoing`, then "added here"/"added there", then "added
+here"/"added elsewhere", each rejected in turn for the same reason: the second one has to explain
+itself before it means anything.
+
+So the second end stops being a row — but it is not dropped from the response, because it still
+answers a question the picker has to ask. See §6.
 
 **Many-to-many, but a pair may be linked only once.** A project may reference many and be
 referenced by many — what it may not do is be linked to the same project twice. `A → B` and
@@ -205,6 +215,28 @@ there rather than typed into the tab list.
 
 **No tab on the RFQ screen**, and nothing on the vendor side at all (§1).
 
+### The picker locks what it cannot offer
+
+The tab shows one direction, but `uq_project_references_pair` does not care about direction: a
+project that linked to this one cannot be linked to again from here, and the server answers 409.
+That project is therefore unpickable while appearing nowhere in the tab behind the dialog.
+
+So the picker shows an unpickable project **locked rather than hidden**, the way the Send RFQ
+picker shows a vendor already on the RFQ, and names the reason at the end of the row:
+
+| Case | Label |
+|---|---|
+| this project linked to it | `Already linked` |
+| it linked to this project | `Linked from that project` |
+| it is this project | `This project` |
+
+The second label is the one that earns its place. Hiding these was answering the wrong question —
+someone who knows a project exists and cannot find it in the list learns nothing from its absence,
+and a greyed row with no explanation reads as a bug.
+
+This is also why the response keeps returning both ends after the tab stopped rendering them: the
+picker is the reader of the second end. Nothing on the server changed for any of this.
+
 ---
 
 ## 7. The API surface
@@ -213,7 +245,7 @@ One tree. Paths under `/api/v1/customer/orgs/:orgId`.
 
 | | Method & path | What it does | Guard | Status |
 |---|---|---|---|---|
-| 🆕 **NEW** | `GET /projects/:projectId/references` | the tab's list, both ends | `project-reference:view` | ✅ **built** |
+| 🆕 **NEW** | `GET /projects/:projectId/references` | both ends; the tab renders one, the picker reads the other | `project-reference:view` | ✅ **built** |
 | 🆕 **NEW** | `POST /projects/:projectId/references` | point this project at another I own | `project-reference:create` | ✅ **built** |
 | 🆕 **NEW** | `DELETE /projects/:projectId/references/:referenceId` | remove it | `project-reference:delete` | ✅ **built** |
 | ➖ unchanged | `POST /sourcing/projects` | `referencedProjectId` was built, then dropped — §8 | — | **not touched** |
@@ -347,6 +379,13 @@ statement, and the only question is who made it. `incoming`/`outgoing` borrowed 
 that has to be translated before it means anything, and `source`/`target` is worse still, because
 both ends are a source and a target depending on where you stand.
 
+**No user-facing name was ever found for the second end**, and in the end none was needed. The UI
+tried `incoming`/`outgoing`, then two titled groups, then a column reading "Added here" / "Added
+there", then "Added elsewhere" — each one needing a sentence of explanation before it meant
+anything, which is the tell that the distinction did not belong on screen. The field stays in the
+API because the picker uses it (§6); the table filters on it and shows one end. A name that keeps
+needing a gloss is usually a sign the thing it names is not what the reader came for.
+
 ---
 
 ## 8a. Done alongside: the `/component-sourcing` alias is removed
@@ -448,7 +487,8 @@ follow:
 3. **`note` is kept.** Cheap now; a second migration later is not.
 4. **Many-to-many, but one link per pair.** The reverse is a repeat, not a second fact, and
    is refused by a unique index over the normalised pair (§4).
-5. **Both ends are rendered** in one tab (§4, §6).
+5. **Both ends are returned; one end is rendered** (§4, §6). The API is unchanged — the tab
+   filters. What the other end is for is the picker's locked rows.
 6. **The write permission is derived** by `sync:permissions`, not hand-written (§7).
 7. **Migrations are applied before merge**, per CLAUDE.md §4 — not from a branch that may be
    dropped.
@@ -557,8 +597,10 @@ lost, not re-derive it.
       trips, five of them for a prefix nobody wanted the results of.
 - [x] Unlink is confirmed. A link carries nothing, so the gate is against the **misclick** —
       the button sits at the end of a row that is itself clickable — and the copy says how
-      small the undo is rather than implying something is at stake. From the incoming end the
-      dialog adds that removing it here removes it on the other project too.
+      small the undo is rather than implying something is at stake.
+- [x] **One direction on screen** (§4). The table renders only the links the open project made;
+      the other end is filtered out in the component. Frontend only — the response is unchanged,
+      because the picker still reads what the table drops.
 - [x] A linked project opens in a **new tab**. The reader is standing on one end of a link and
       following it to the other; taking this tab with them would lose the list they are working
       through, and the two are usually wanted side by side. The name is a real `<a>` as well as
@@ -567,9 +609,11 @@ lost, not re-derive it.
       projects, not a problem, so it is a quiet panel rather than a Callout. The button
       stays in the bar there, since an empty tab is exactly where the first link is made.
 - [x] Inserted third in `QUOTATION_TABS`, and rendered by the sourcing detail page.
-- [x] Picker reuses `GET /projects` — **no new read**. Already-linked projects and the
-      project itself are filtered out rather than shown disabled, because the server
-      refuses both and offering a choice that will be refused is worse than not offering it.
+- [x] Picker reuses `GET /projects` — **no new read**.
+- [x] ~~Already-linked projects are filtered out~~ — they are shown **locked** instead, with the
+      reason on the row (§6). Hiding them answered the wrong question: someone who knows a
+      project exists and cannot find it learns nothing from its absence. "Linked from that
+      project" is the label that matters, naming a link that appears nowhere else in the tab.
 - [x] `tsc --noEmit` and eslint clean.
 - [x] Mounted on **sourcing, assembly and fabrication**. Each page derives its allowed
       `?tab=` values from its own tab array, so adding the tab to the array authorises the
@@ -608,8 +652,9 @@ Removing the dead kind is its own cleanup, not this branch.
       references` is still in `drizzle.__drizzle_migrations`, naming a tag the journal no
       longer has. Left alone — it is one more of the 23 applied rows this database already
       carries beyond the journal, and removing it is DB surgery with nothing to gain.
-- [ ] Click through: create a reference, see it from both ends, remove it, create a project with
-      the optional field, and try referencing a project you do not own
+- [ ] Click through: create a reference, confirm it appears on the project that made it and
+      NOT as a row on the other one, confirm the other one shows it locked in the picker as
+      "Linked from that project", unlink it, and try referencing a project you do not own
 
 #### Twice regenerated: once for the timestamp, once for the number
 
