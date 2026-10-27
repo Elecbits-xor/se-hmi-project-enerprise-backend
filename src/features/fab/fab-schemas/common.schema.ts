@@ -1,3 +1,4 @@
+import { referencedProjectIdField } from '../../project-references/project-references.schema.js';
 import {
   BOX_TYPES,
   BUILD_TYPES,
@@ -132,6 +133,19 @@ export const commonProjectFields = {
   // Already-uploaded archives, by id. The upload pipeline (POST /uploads, fileType
   // gerber) returns these; the request never carries bytes or S3 keys.
   gerberFileIds: z.array(z.string().uuid()).min(1).max(5),
+  /*
+   * Optionally link the new project to one the caller already owns (docs/43 §8). A convenience
+   * on top of `POST /projects/:projectId/references`, not a second way of doing it — both call
+   * the same service.
+   *
+   * Here in the shared field bag rather than in each substrate arm: the create request is a
+   * discriminated union of six, and a field that has nothing to do with the board material
+   * belongs where the other six-way-identical fields already live.
+   *
+   * Validated BEFORE the project is created, so naming a project you do not own is a 404 and
+   * not a project you did not ask for.
+   */
+  referencedProjectId: referencedProjectIdField,
   orderPreferences: orderPreferencesSchema,
 };
 

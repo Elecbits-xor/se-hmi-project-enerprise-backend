@@ -1,3 +1,7 @@
+import {
+  createProjectReferenceRepository,
+  createProjectReferenceService,
+} from '../project-references/index.js';
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
@@ -38,6 +42,9 @@ const service = (req: Request) => {
       repo: createProjectCopyRepository(req.db),
       rfq,
       log: req.log,
+    }),
+    references: createProjectReferenceService({
+      repo: createProjectReferenceRepository(req.db),
     }),
   });
 };

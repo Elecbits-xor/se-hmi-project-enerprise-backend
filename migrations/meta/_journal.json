@@ -1331,6 +1331,13 @@
       "when": 1792762441381,
       "tag": "0188_widen-material-identity-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1793089135667,
+      "tag": "0189_add-project-references",
+      "breakpoints": true
     }
   ]
 }

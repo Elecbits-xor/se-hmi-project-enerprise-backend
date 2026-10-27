@@ -1,3 +1,7 @@
+import {
+  createProjectReferenceRepository,
+  createProjectReferenceService,
+} from '../project-references/index.js';
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
@@ -24,6 +28,9 @@ const service = (req: Request) =>
     repo: createBoxBuildRepository(req.db),
     poPi: createPoPiRepository(req.db),
     phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
+    references: createProjectReferenceService({
+      repo: createProjectReferenceRepository(req.db),
+    }),
   });
 
 /** The org every handler here works in. Resolved from the membership, never the body. */

@@ -1,3 +1,4 @@
+import type { ProjectReferenceService } from '../project-references/index.js';
 import createError from 'http-errors';
 import {
   isBoxBuildRequirementsSubmitted,
@@ -96,8 +97,11 @@ export const createBoxBuildService = (deps: {
   /** The dashboard phase and production lock the project response carries beside the stored
    *  phase, and the lock every customer edit checks first. */
   phases: Pick<BoxBuildPhaseReader, 'stateOf' | 'assertNotInProduction'>;
+  /** The optional "link this to one of my projects" field on create (docs/43 §8). Only the
+   *  two calls the create path needs — it neither lists nor removes. */
+  references: Pick<ProjectReferenceService, 'assertTargetOwned' | 'addReference'>;
 }) => {
-  const { repo, poPi, phases } = deps;
+  const { repo, poPi, phases, references } = deps;
 
   // The customer block every project response carries. A project row that exists always has
   // one, so a miss means the row was deleted between the two reads.
@@ -229,6 +233,15 @@ export const createBoxBuildService = (deps: {
     input: CreateBoxBuildProjectInput,
     ctx: { orgId: string; membershipId: string },
   ) => {
+    /*
+     * Checked BEFORE anything is written. Naming a project you do not own is the only realistic
+     * way this part fails, and catching it here means the caller gets a 404 rather than a
+     * project they did not ask for carrying no link (docs/43 §8).
+     */
+    if (input.referencedProjectId) {
+      await references.assertTargetOwned({ orgId: ctx.orgId }, input.referencedProjectId);
+    }
+
     const row = await repo.create({
       orgId: ctx.orgId,
       createdByMembershipId: ctx.membershipId,
@@ -249,6 +262,23 @@ export const createBoxBuildService = (deps: {
       phone: input.phone,
       email: input.email,
     });
+
+    /*
+     * The optional link, now that the project it hangs off exists.
+     *
+     * Not inside the creating transaction — the repository opens and closes its own, and there
+     * is no service-level one to join without reshaping this service. Having validated the
+     * target above, the only thing left that can fail here is the database.
+     *
+     * Deliberately not swallowed: this is something the caller asked for in their payload, so
+     * failing quietly would hand them a project and silently drop half the request.
+     */
+    if (input.referencedProjectId) {
+      await references.addReference(
+        { orgId: ctx.orgId, membershipId: ctx.membershipId },
+        { projectId: row.id, referencedProjectId: input.referencedProjectId },
+      );
+    }
 
     // A project just created has no quote, production or hold to derive anything else from.
     return toBoxBuildProject(row, 'PROJECT_CREATED', false, await customerOf(row.id));

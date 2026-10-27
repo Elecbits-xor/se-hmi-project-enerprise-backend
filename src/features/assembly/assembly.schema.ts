@@ -1,3 +1,4 @@
+import { referencedProjectIdField } from '../project-references/project-references.schema.js';
 import {
   AOI_LEVELS,
   ASSEMBLY_COMPONENT_COUNT_BUCKETS,
@@ -209,6 +210,15 @@ export const createAssemblyProjectSchema = z
     componentAndBomDetails: componentAndBomDetailsSchema,
     assemblyConfiguration: assemblyConfigurationSchema,
     testingQualityAndInspection: testingQualityAndInspectionSchema,
+    /*
+     * Optionally link the new project to one the caller already owns (docs/43 §8). A
+     * convenience on top of `POST /projects/:projectId/references`, not a second way of
+     * doing it — both call the same service.
+     *
+     * Validated BEFORE the project is created, so naming a project you do not own is a 404
+     * and not a project you did not ask for.
+     */
+    referencedProjectId: referencedProjectIdField,
     packagingAndLogistics: packagingAndLogisticsSchema,
   })
   .superRefine((input, ctx) => {

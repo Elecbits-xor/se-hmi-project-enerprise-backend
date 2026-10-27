@@ -12,6 +12,10 @@ import { createBoxBuildService } from '../boxbuild/boxbuild.service.js';
 import { createSourcingRepository } from '../sourcing/sourcing.repository.js';
 import { createQuoteRepository } from '../sourcing/sourcing.quote.repository.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
+import {
+  createProjectReferenceRepository,
+  createProjectReferenceService,
+} from '../project-references/index.js';
 import { createProjectCopyService } from '../project-copy/project-copy.service.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
@@ -44,12 +48,15 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       repo: createSourcingRepository(db),
       quotes: createQuoteRepository(db),
       poPi: createPoPiRepository(db),
-      // Never exercised on this path — detail reads do not create projects — but the service
-      // takes it, and a stub would be a lie waiting for someone to call it.
+      // Neither of these is exercised on this path — detail reads do not create projects — but
+      // the service takes them, and a stub would be a lie waiting for someone to call it.
       projectCopy: createProjectCopyService({
         repo: createProjectCopyRepository(db),
         rfq: createRfqService({ repo: createRfqRepository(db) }),
         log: logger,
+      }),
+      references: createProjectReferenceService({
+        repo: createProjectReferenceRepository(db),
       }),
     });
     return async (orgId, id) => ({
@@ -78,6 +85,9 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       // The same repository the quotes service uses, read-only, for the detail's
       // acceptance field — which is what keeps Send RFQ off the quotes list.
       quoteSheets: createAssemblyQuotesRepository(db),
+      references: createProjectReferenceService({
+        repo: createProjectReferenceRepository(db),
+      }),
     });
     return async (orgId, id) => ({
       type: 'pcb_assembly',
@@ -110,6 +120,9 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
         rfq,
         log: logger,
       }),
+      references: createProjectReferenceService({
+        repo: createProjectReferenceRepository(db),
+      }),
     });
     return async (orgId, id) => ({
       type: 'pcb_fabrication',
@@ -121,6 +134,9 @@ const DETAIL_FETCHERS: { [T in ProjectType]: (db: DbClient) => DetailFetcher } =
       repo: createBoxBuildRepository(db),
       poPi: createPoPiRepository(db),
       phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(db)),
+      references: createProjectReferenceService({
+        repo: createProjectReferenceRepository(db),
+      }),
     });
     // No row -> response mapping here any more: the service returns the DTO, built in
     // boxbuild.dto.ts. This used to narrow the jsonb columns and stringify the dates

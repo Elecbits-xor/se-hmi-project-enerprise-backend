@@ -19,6 +19,7 @@ import {
   SOURCING_SELLER_VIEW_STAGES,
   SOURCING_TIMELINE_STAGES,
 } from '../../shared/constants/constants.js';
+import { referencedProjectIdField } from '../project-references/project-references.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   projectCustomerSchema,
@@ -91,6 +92,15 @@ export const createProjectSchema = z
     production: productionSchema,
     preferredPaymentTerms: paymentTermsSchema.default(DEFAULT_PAYMENT_TERM),
     alternate: alternateSchema.default({ acceptable: true, suggestion: 'by_elecbits' }),
+    /*
+     * Optionally link the new project to one the caller already owns (docs/43 §8). A convenience
+     * on top of `POST /projects/:projectId/references`, not a second way of doing it — both call
+     * the same service.
+     *
+     * Validated BEFORE the project is created, so naming a project you do not own is a 404 and
+     * not a project you did not ask for.
+     */
+    referencedProjectId: referencedProjectIdField,
   })
   /*
    * Only an electrical BOM must state its board count. Refused rather than defaulted, because a
