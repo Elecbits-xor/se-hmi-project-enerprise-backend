@@ -480,11 +480,13 @@ behaviour to regress.
       word. `0189` was stamped 2026-10-26, clear of that at the time — see Phase 5 for what
       happened to that clearance two days later.
 - [x] `projectReferences` added, in its own file `src/db/schema/project-references.ts`.
-- [x] `npm run db:generate -- --name add-project-references` → `0189`.
+- [x] `npm run db:generate -- --name add-project-references` → `0189`, later regenerated
+      twice and now **`0191`**. See Phase 5: the number and the timestamp both moved
+      under it, and each time the fix was to regenerate rather than rename.
 - [x] Read the generated SQL. Both composite FKs target `projects (id, org_id)`, which
       already carries `uq_projects_id_org`, so there is no ordering problem: the table, its
       CHECK, both FKs and both indexes are one self-contained migration.
-- [x] Commit `*.sql`, `meta/0189_snapshot.json` and `meta/_journal.json` together.  
+- [x] Commit `*.sql`, `meta/0191_snapshot.json` and `meta/_journal.json` together.
 - [x] Not applied while the branch was in flight. Applied at merge time, per §11.7 — and
       the wait is exactly what made the timestamp go stale. See Phase 5.
 
@@ -576,16 +578,25 @@ Removing the dead kind is its own cleanup, not this branch.
 
 ### Phase 5 — at merge
 
-- [x] **No renumbering needed.** `origin/main` is at `0188`; this branch is based directly
-      on it, so `0189` is ours. PR #95 also adds a `0189` (and a `0190`) — whichever of the
-      two merges second renumbers, and this one is first.
-- [x] `npm run db:migrate`, then verify **against the database** — table, both composite
-      FKs, the `project_references_not_self` CHECK, `uq_project_references_pair` and both
-      lookup indexes all present.
+- [x] ~~No renumbering needed~~ — **PR #95 merged first.** It took `0189`
+      (`add-content-hash-to-documents`) and `0190` (`drop-po-pi-document-hashes`), so `main`
+      was merged in and ours was regenerated on top as **`0191`**. Regenerated, not renamed:
+      a rename leaves the journal `when` untouched, and the `when` is what Drizzle compares.
+      The regenerate diffed against `0190`'s snapshot and emitted only our table, so the
+      snapshot chain is intact.
+- [x] `npm run db:migrate` (as `0189`), then verify **against the database** — table, both
+      composite FKs, the `project_references_not_self` CHECK, `uq_project_references_pair`
+      and both lookup indexes all present.
+- [ ] **Re-apply as `0191`.** Blocked on a deliberate choice, not a bug: `project_references`
+      already exists on the shared dev database from the `0189` apply, and holds 18 test
+      links. `0191` is stamped past the high-water mark, so `db:migrate` *will* run it and
+      `CREATE TABLE` will fail on the table that is already there. Dropping it first is the
+      clean fix and costs those 18 rows. Doing nothing is not an option — the next person to
+      boot the app runs migrations on startup and hits the same error.
 - [ ] Click through: create a reference, see it from both ends, remove it, create a project with
       the optional field, and try referencing a project you do not own
 
-#### The first apply did nothing, and said it had
+#### Twice regenerated: once for the timestamp, once for the number
 
 Held back for two days per §11.7, `0189` was stamped **2026-10-26T13:46Z**. Overnight two
 teammates applied migrations against the shared database, moving the newest applied row to
@@ -606,6 +617,10 @@ renaming the file would have left the journal's timestamp untouched anyway — t
 what Drizzle compares, not the filename. So the `.sql` and its snapshot were deleted, the
 journal restored, and `db:generate` re-run against the unchanged schema: byte-identical SQL,
 stamped `2026-10-27T08:18:55Z`. Then `applied: 1`, and the table verified present.
+
+Then **PR #95 merged first** and took `0189` and `0190` outright, so `main` was merged in,
+ours was deleted again and regenerated as `0191`. Same procedure, second cause: the first
+regenerate moved the timestamp, the second moved the number. Neither was a rename.
 
 The lesson is narrower than "apply early": §11.7 is still right, because applying from a
 branch that gets dropped is the worse failure. What this adds is that **a migration held back
