@@ -587,12 +587,15 @@ Removing the dead kind is its own cleanup, not this branch.
 - [x] `npm run db:migrate` (as `0189`), then verify **against the database** — table, both
       composite FKs, the `project_references_not_self` CHECK, `uq_project_references_pair`
       and both lookup indexes all present.
-- [ ] **Re-apply as `0191`.** Blocked on a deliberate choice, not a bug: `project_references`
-      already exists on the shared dev database from the `0189` apply, and holds 18 test
-      links. `0191` is stamped past the high-water mark, so `db:migrate` *will* run it and
-      `CREATE TABLE` will fail on the table that is already there. Dropping it first is the
-      clean fix and costs those 18 rows. Doing nothing is not an option — the next person to
-      boot the app runs migrations on startup and hits the same error.
+- [x] **Re-applied as `0191`.** The `0189` apply had already created `project_references`,
+      so `0191` would have failed on `CREATE TABLE` — and migrations run on boot, so it
+      would have failed for whoever started the app next, not just here. The table was
+      dropped (21 test links discarded, deliberately) and `0191` applied clean:
+      `applied: 1`, total 216, and the table re-verified against the database.
+- [ ] One piece of harmless residue: the applied row for the old `0189_add-project-
+      references` is still in `drizzle.__drizzle_migrations`, naming a tag the journal no
+      longer has. Left alone — it is one more of the 23 applied rows this database already
+      carries beyond the journal, and removing it is DB surgery with nothing to gain.
 - [ ] Click through: create a reference, see it from both ends, remove it, create a project with
       the optional field, and try referencing a project you do not own
 
