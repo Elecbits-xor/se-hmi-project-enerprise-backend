@@ -600,24 +600,21 @@ export const createPoPiRepository = (db: DbClient) => ({
   },
 
   /**
-   * Record the PDF just generated for one side of an agreement, and the hash of the model it was
-   * rendered from.
-   *
-   * The hash is written with the id, never separately: a row carrying a hash that does not belong
-   * to the document beside it would make every later download trust a stale file. Writing both in
-   * one statement is what makes that pair impossible to split.
+   * Record the PDF just generated for one side of an agreement. The hash of the model it was
+   * rendered from is on the document row itself (`documents.content_hash`), written with the file
+   * it describes, so the two cannot be split.
    */
   saveGeneratedDocument: async (
     agreementId: string,
     kind: 'po' | 'pi',
-    input: { documentId: string; hash: string },
+    input: { documentId: string },
   ): Promise<void> => {
     await db.orm
       .update(poPiAgreements)
       .set(
         kind === 'po'
-          ? { poDocumentId: input.documentId, poDocumentHash: input.hash }
-          : { piDocumentId: input.documentId, piDocumentHash: input.hash },
+          ? { poDocumentId: input.documentId }
+          : { piDocumentId: input.documentId },
       )
       .where(eq(poPiAgreements.id, agreementId));
   },

@@ -1331,6 +1331,20 @@
       "when": 1792762441381,
       "tag": "0188_widen-material-identity-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1793078667896,
+      "tag": "0189_add-content-hash-to-documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1793081892820,
+      "tag": "0190_drop-po-pi-document-hashes",
+      "breakpoints": true
     }
   ]
 }

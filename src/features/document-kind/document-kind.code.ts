@@ -27,3 +27,18 @@ export const documentKindCodeOf = (name: string): string =>
  */
 export const normalizeDocumentKindCode = (code: string): string =>
   code.trim().toLowerCase();
+
+/**
+ * The seeded kinds a server-generated PDF is filed under, by what it is. In one place so every
+ * generated document answers "what kind is this?" from the same list the platform seeds
+ * (migration 0174), and a kind the platform renames is changed here once.
+ */
+export const GENERATED_DOCUMENT_KIND_CODES = {
+  // "Inspection, test and sample reports": the NCR and CAPA reports. IQC lot photos too.
+  qualityReport: 'test_report',
+  // "Purchase orders, invoices, delivery challans and quotations".
+  deliveryChallan: 'commercial',
+  // No seeded kind is a carton sticker, so the receiving labels are filed as Other rather than
+  // under a kind that would mislabel them.
+  receivingLabel: 'other',
+} as const;

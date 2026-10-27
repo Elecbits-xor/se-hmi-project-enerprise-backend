@@ -14,11 +14,22 @@ import type {
   AddGrnLineInput,
   CancelGrnInput,
   CreateGrnInput,
+  GrnLabelsQuery,
   ListGrnsQuery,
   UpdateGrnLineInput,
 } from './grn.schema.js';
 import type { InwardRepository } from '../inward/inward.repository.js';
 import type { Grn, GrnLine, GrnList } from './grn.types.js';
+import type { FiledReportDownload } from '../../shared/pdf/report.schema.js';
+import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
+import { ensureFiledPdf } from '../documents/documents.generated.js';
+import {
+  GRN_LABEL_TEMPLATE_VERSION,
+  grnLabelFieldsOf,
+  grnLabelLayoutFor,
+} from './grn.labels.js';
+import { renderGrnLabelsHtml } from './grn.labels.html.js';
 
 /** A date-only bound means the whole day; which instant depends on which end of the range it is. */
 const boundary = (value: string, end: 'from' | 'to'): Date =>
@@ -80,12 +91,14 @@ export type GrnServiceDeps = {
     ) => Promise<{ notStockedGrnLineIds: string[] }>;
   };
   log?: Logger;
+  // Resolves the kind generated label PDFs are filed under, beside the org's other documents.
+  documentKinds: DocumentKindRepository;
   // The category each line is, or will be, filed under, read through its inward line.
   lineCategories?: Pick<InwardLineCategoriesService, 'forLineIds'>;
 };
 
 export const createGrnService = (deps: GrnServiceDeps) => {
-  const { repo, inwardRepo, iqcService, db, log, lineCategories } = deps;
+  const { repo, inwardRepo, iqcService, db, log, lineCategories, documentKinds } = deps;
 
   /** Each line with its category, from the receipt line it documents. */
   const withCategories = async (
@@ -678,9 +691,94 @@ export const createGrnService = (deps: GrnServiceDeps) => {
     );
   };
 
+  /**
+   * Receiving labels as a PDF, rendered on the server and kept in S3: one sticker-sized page per
+   * carton, for one carton or every carton of its part. Rendered again only when what the labels
+   * say (or the sticker size) changes.
+   *
+   * NOT frozen once issued, unlike a report: a part filed at IQC after the GRN was issued gains
+   * its IPN, which the next print should carry. A cancelled GRN's labels are refused, as on
+   * screen: they would identify goods that were never received.
+   *
+   * Every label PDF is also filed in `documents`, like the PO and PI: one row per stored file
+   * (each scope and sticker size is its own file), updated in place on a re-render. Not shared
+   * to a project, because a GRN and its receipt carry none.
+   */
+  const getLabels = async (
+    orgId: string,
+    id: string,
+    query: GrnLabelsQuery,
+    membershipId: string,
+  ): Promise<FiledReportDownload> => {
+    const grn = await get(orgId, id);
+    if (grn.status === 'cancelled') {
+      throw createError(
+        409,
+        'This GRN was cancelled, so its labels are no longer valid',
+        {
+          code: 'GRN_CANCELLED',
+        },
+      );
+    }
+    const line = grn.lines.find((item) => item.id === query.lineId);
+    if (!line)
+      throw createError(404, 'GRN line not found', { code: 'GRN_LINE_NOT_FOUND' });
+
+    const lines =
+      query.scope === 'part'
+        ? grn.lines.filter((item) => item.inwardLineId === line.inwardLineId)
+        : [line];
+    const [inwardRow, inwardLines] = await Promise.all([
+      inwardRepo.findById(orgId, grn.inwardId),
+      inwardRepo.findLines(orgId, grn.inwardId),
+    ]);
+    const inward = { arrivedAt: inwardRow?.arrivedAt ?? null, lines: inwardLines };
+
+    const labels = lines.map((item) => grnLabelFieldsOf(grn, item, inward));
+    // To the hundredth of an inch, finer than any label printer feeds: each size is its own
+    // stored file and documents row, and 3 and 3.0001 are the same sticker.
+    const widthIn = Math.round(query.widthIn * 100) / 100;
+    const heightIn = Math.round(query.heightIn * 100) / 100;
+    const layout = grnLabelLayoutFor(widthIn, heightIn);
+    const size = `${widthIn}x${heightIn}in`;
+    const part = (line.mpn || `line-${line.lineNo}`).replace(/[^\w.-]+/g, '-');
+    const filename =
+      query.scope === 'part'
+        ? `${grn.grnNumber}-${part}-labels.pdf`
+        : `${grn.grnNumber}-carton-${line.lineNo}-label.pdf`;
+    const which =
+      query.scope === 'part' ? `part-${line.inwardLineId}` : `line-${line.id}`;
+
+    return ensureFiledPdf(
+      { db, documentKinds },
+      {
+        // Receiving is mounted on the customer tree only.
+        owner: { orgId, portalType: 'customer', membershipId },
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.receivingLabel,
+        share: null,
+        key: `grn-labels/${orgId}/${grn.id}/${which}-${size}.pdf`,
+        model: { labels, layout, size },
+        templateVersion: GRN_LABEL_TEMPLATE_VERSION,
+        frozen: false,
+        filename,
+        renderHtml: () =>
+          renderGrnLabelsHtml({
+            labels,
+            layout,
+            widthIn,
+            heightIn,
+            documentTitle: filename.replace(/\.pdf$/, ''),
+          }),
+        log,
+        logContext: { orgId, grnId: id, scope: query.scope, labels: labels.length, size },
+      },
+    );
+  };
+
   return {
     create,
     get,
+    getLabels,
     list,
     issue,
     issueHeldDrafts,

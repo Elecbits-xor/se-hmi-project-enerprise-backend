@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../shared/html.js';
+import { PDF_MONO, pdfFontFaces } from '../../shared/pdf/fonts.js';
 import {
   PO_PI_DOCUMENT_COPY,
   poPiMoney,
@@ -31,21 +33,6 @@ import {
 const RULE = '1px solid #0f172a';
 /** Heavier than RULE: it closes the priced table and opens the parties, a change of section. */
 const HEAVY_RULE = '2px solid #0f172a';
-
-/**
- * The five characters that can break out of either an element body or an attribute value.
- *
- * `'` and `"` are escaped as well as the three structural ones: this helper is used inside
- * attributes too, and a helper that is safe in one context and not the other is a trap for
- * whoever adds the next field.
- */
-const escapeHtml = (value: string): string =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 
 /** An em dash where the React sheet printed one — a field that is genuinely absent. */
 const DASH = '—';
@@ -249,8 +236,12 @@ const STYLES = `
   @page { size: A4; margin: 12mm 10mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
+  /* 1px clear of the right margin. A4's printable width is not a whole number of CSS pixels, so
+     Chrome rounds a full-width box out past it and the page clip shaves most of the box's right
+     border off: it printed at a third of the left's weight. */
   body {
-    font-family: 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace;
+    font-family: ${PDF_MONO};
+    padding-right: 1px;
     color: #0f172a;
     font-size: 8pt;
     line-height: 1.35;
@@ -342,6 +333,13 @@ const STYLES = `
  * `lang` and the charset meta are not decoration: without them a renderer guesses, and the first
  * thing it gets wrong is the rupee sign.
  */
+/**
+ * Bumped when the sheet's layout or styling changes. It is part of the stored file's hash, so an
+ * agreement still in flight picks the new sheet up on its next download; an accepted one keeps
+ * the paper that was agreed.
+ */
+export const PO_PI_DOCUMENT_TEMPLATE_VERSION = 2;
+
 export const renderPoPiDocumentHtml = (document: PoPiDocument): string => {
   const money = (amount: number): string =>
     document.currency ? poPiMoney(amount, document.currency) : DASH;
@@ -359,7 +357,7 @@ export const renderPoPiDocumentHtml = (document: PoPiDocument): string => {
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(`${document.title} ${document.reference}`)}</title>
-<style>${STYLES}</style>
+<style>${pdfFontFaces({ mono: true })}${STYLES}</style>
 </head>
 <body>
 <section class="sheet">

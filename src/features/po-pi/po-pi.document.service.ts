@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { PortalType, ProjectType } from '../../shared/constants/constants.js';
@@ -9,10 +8,15 @@ import {
   putObject,
 } from '../../shared/s3.js';
 import { renderHtmlToPdf } from '../../shared/pdf/render.js';
+import { hashDocumentModel } from '../../shared/pdf/document-hash.js';
 import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import type { DocumentsRepository } from '../documents/documents.repository.js';
 import { buildPoPiDocument, type PoPiDocumentKind } from './po-pi.document.js';
-import { poPiDocumentFilename, renderPoPiDocumentHtml } from './po-pi.document.html.js';
+import {
+  PO_PI_DOCUMENT_TEMPLATE_VERSION,
+  poPiDocumentFilename,
+  renderPoPiDocumentHtml,
+} from './po-pi.document.html.js';
 import { toPoPiAgreement } from './po-pi.dto.js';
 import type { AcceptedQuoteResolver } from './po-pi.quote-source.js';
 import type { PoPiRepository } from './po-pi.repository.js';
@@ -30,7 +34,8 @@ import type { PoPiGeneratedDocument } from './po-pi.schema.js';
  *
  * Deriving the staleness signal from the render INPUT is what makes this safe to leave alone:
  * no mutation site anywhere has to remember to invalidate anything, because the hash moves if
- * and only if what the document SAYS moves.
+ * and only if what the document SAYS moves — or the sheet it is drawn on does, which is what
+ * `PO_PI_DOCUMENT_TEMPLATE_VERSION` is bumped for.
  */
 
 /**
@@ -117,29 +122,6 @@ export const createPoPiDocumentService = (deps: {
   const { repo, documents, documentKinds, acceptedOffer, log } = deps;
 
   /**
-   * A stable fingerprint of the document model.
-   *
-   * `JSON.stringify` with the keys SORTED, because V8's key order follows insertion order and a
-   * harmless refactor that builds the model's fields in a different sequence would otherwise
-   * regenerate every stored PDF on the platform at once.
-   */
-  const hashDocument = (value: unknown): string => {
-    const stable = JSON.stringify(value, (_key, val: unknown) => {
-      if (val && typeof val === 'object' && !Array.isArray(val)) {
-        const row = val as Record<string, unknown>;
-        return Object.keys(row)
-          .sort()
-          .reduce<Record<string, unknown>>((acc, key) => {
-            acc[key] = row[key];
-            return acc;
-          }, {});
-      }
-      return val;
-    });
-    return createHash('sha256').update(stable).digest('hex');
-  };
-
-  /**
    * Where the object lives. Keyed by AGREEMENT and kind, not by document id, so regenerating
    * overwrites in place rather than leaving the previous PDF orphaned in the bucket on every
    * revision — and so the key still reads as what it is when someone is looking at the bucket.
@@ -149,6 +131,24 @@ export const createPoPiDocumentService = (deps: {
     agreementId: string,
     kind: PoPiDocumentKind,
   ): string => `po-pi/${ownerOrgId}/${agreementId}/${kind}.pdf`;
+
+  /*
+   * Two signatures over the same object: one that saves the file and one that shows it in the
+   * page. The disposition is signed into the URL, so neither needs a second copy in the bucket.
+   * The preview is the download's header with `inline` for `attachment`, so both name the file
+   * the same way and the viewer's own save button offers the real filename.
+   */
+  const signedUrls = async (key: string, filename: string) => {
+    const attachment = attachmentDisposition(filename);
+    return {
+      downloadUrl: await presignGetUrl(key, undefined, attachment),
+      previewUrl: await presignGetUrl(
+        key,
+        undefined,
+        attachment.replace(/^attachment/, 'inline'),
+      ),
+    };
+  };
 
   /**
    * One agreement's PDF: generated if it has to be, presigned either way.
@@ -185,8 +185,14 @@ export const createPoPiDocumentService = (deps: {
     const agreement = toPoPiAgreement(row, quote);
     const model = buildPoPiDocument(agreement, quote, { kind: ctx.kind, projectName });
 
-    const hash = hashDocument(model);
-    const storedHash = ctx.kind === 'po' ? row.poDocumentHash : row.piDocumentHash;
+    // The template version rides along so a change to the sheet itself, not only to what it says,
+    // also re-renders stored files.
+    // Keys sorted (see `hashDocumentModel`): a refactor that builds the model's fields in a
+    // different order must not regenerate every stored PDF on the platform at once.
+    const hash = hashDocumentModel({
+      model,
+      templateVersion: PO_PI_DOCUMENT_TEMPLATE_VERSION,
+    });
     const storedId = ctx.kind === 'po' ? row.poDocumentId : row.piDocumentId;
 
     const { owner, ownerPortal, audiencePortal } = OWNERSHIP[ctx.kind];
@@ -194,18 +200,31 @@ export const createPoPiDocumentService = (deps: {
     const audienceOrgId = owner === 'customer' ? row.vendorOrgId : row.customerOrgId;
     const key = objectKey(ownerOrgId, row.id, ctx.kind);
 
+    /*
+     * The documents row for this object, and with it the hash of what it was rendered from.
+     *
+     * Looked up by KEY, not by the id the agreement stores, because the key is what the row is
+     * identified BY. If the two ever disagree — the agreement's pointer cleared while the row
+     * survived — an id lookup would miss, fall through to the insert, and collide on the unique
+     * key with no way out. Asking by key cannot get into that state, and it re-adopts the row
+     * instead.
+     */
+    const existing = await documents.findByKey(ownerOrgId, ownerPortal, key);
+
     // Reuse when the stored file is both CURRENT and actually present. A frozen agreement skips
     // the hash half of that — what was agreed stands — but still checks the object is there, so
     // a file deleted out from under us regenerates instead of presigning into a 404.
     const frozen = FROZEN_STATUSES.has(row.status);
-    const current = frozen ? Boolean(storedId) : Boolean(storedId) && storedHash === hash;
+    const current = frozen
+      ? Boolean(storedId)
+      : Boolean(storedId) && existing?.contentHash === hash;
     if (current && storedId && (await objectExists(key))) {
       const filename = poPiDocumentFilename(model);
       return {
         documentId: storedId,
-        // Signed as an attachment so the browser SAVES it. Served as stored, a PDF goes inline
-        // and the download button becomes a page change.
-        downloadUrl: await presignGetUrl(key, undefined, attachmentDisposition(filename)),
+        // The download is signed as an attachment so the browser SAVES it. Served as stored, a
+        // PDF goes inline and the download button becomes a page change.
+        ...(await signedUrls(key, filename)),
         filename,
         regenerated: false,
       };
@@ -223,20 +242,13 @@ export const createPoPiDocumentService = (deps: {
      * object key here is stable (see `objectKey`), so a second insert for a regenerated PO is a
      * constraint violation rather than a new version. Giving each generation its own key would
      * satisfy the constraint and leave a dead PDF in the bucket for every revision anyone ever
-     * made, so the row moves with the bytes instead.
-     *
-     * Looked up by KEY, not by the id the agreement stores, because the key is what the row is
-     * identified BY. If the two ever disagree — the agreement's pointer cleared while the row
-     * survived — an id lookup would miss, fall through to the insert, and collide on the unique
-     * key with no way out. Asking by key cannot get into that state, and it re-adopts the row
-     * instead.
+     * made, so the row moves with the bytes instead — and the hash with them.
      */
-    const existing = await documents.findByKey(ownerOrgId, ownerPortal, key);
-
     if (existing) {
       await documents.updateGeneratedFile(existing.id, {
         filename,
         filesize: pdf.length,
+        contentHash: hash,
       });
     }
 
@@ -258,6 +270,7 @@ export const createPoPiDocumentService = (deps: {
           filelocation: location,
           filekey: key,
           filesize: pdf.length,
+          contentHash: hash,
         });
 
     /*
@@ -286,7 +299,7 @@ export const createPoPiDocumentService = (deps: {
       });
     }
 
-    await repo.saveGeneratedDocument(row.id, ctx.kind, { documentId: document.id, hash });
+    await repo.saveGeneratedDocument(row.id, ctx.kind, { documentId: document.id });
 
     log.info(
       {
@@ -303,7 +316,7 @@ export const createPoPiDocumentService = (deps: {
 
     return {
       documentId: document.id,
-      downloadUrl: await presignGetUrl(key, undefined, attachmentDisposition(filename)),
+      ...(await signedUrls(key, filename)),
       filename,
       regenerated: true,
     };
