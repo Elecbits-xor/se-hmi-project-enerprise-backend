@@ -67,6 +67,12 @@ ncrRoutes.post(
   ncrController.createNcrFromIqc,
 );
 ncrRoutes.get('/:id', checkPermission(PERMISSIONS.NCR.VIEW), ncrController.getNcr);
+// The report is a reading of the NCR, so it needs no more than seeing the NCR.
+ncrRoutes.get(
+  '/:id/report',
+  checkPermission(PERMISSIONS.NCR.VIEW),
+  ncrController.getNcrReport,
+);
 ncrRoutes.patch(
   '/:id',
   checkPermission(PERMISSIONS.NCR.UPDATE),

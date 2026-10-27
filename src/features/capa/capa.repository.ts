@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { capas, type CapaRow, type NewCapaRow } from '../../db/schema/capa.js';
+import { organizations } from '../../db/schema/identity.js';
 import { ncrs } from '../../db/schema/ncr.js';
 import { iqcNumberSequences } from '../../db/schema/iqc.js';
 import type { ListCapasQuery, ListEligibleNcrsQuery } from './capa.schema.js';
@@ -27,6 +28,16 @@ export type NcrForCapa = {
  */
 export const createCapaRepository = (db: DbClient) => {
   return {
+    /** The org's display name, for the masthead of its printed reports. */
+    findOrgName: async (orgId: string): Promise<string | undefined> => {
+      const [row] = await db.orm
+        .select({ name: organizations.name })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1);
+      return row?.name;
+    },
+
     allocateCapaNumber: async (orgId: string): Promise<string> => {
       const year = new Date().getFullYear();
       const prefix = `CAPA-${year}-`;

@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { filedReportDownloadSchema } from '../../shared/pdf/report.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   addGrnLineSchema,
@@ -7,6 +8,7 @@ import {
   createGrnSchema,
   grnLineSchema,
   grnListSchema,
+  grnLabelsQuerySchema,
   grnSchema,
   issueGrnSchema,
   listGrnsQuerySchema,
@@ -129,6 +131,30 @@ export const registerGrnDocs = (registry: OpenAPIRegistry): void => {
       200: jsonResponse('The GRN', grnSchema),
       400: errorResponse('Invalid id'),
       404: errorResponse('GRN not found'),
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/grns/{id}/labels',
+    tags: ['GRN'],
+    summary: 'Receiving labels as a PDF',
+    description:
+      'Renders the goods-receiving labels on the server and returns a short-lived download link. ' +
+      'One page per carton, each the size of the sticker (`widthIn` × `heightIn`, inches). ' +
+      '`scope=line` prints the carton `lineId`; `scope=part` prints every carton of that part on ' +
+      'this GRN (one per lot). Each label carries a Code 128 of the GRN number and a PDF417 of the ' +
+      'GS1 tracking string. The PDF is stored and only rendered again when the labels change. ' +
+      '409 `GRN_CANCELLED` for a cancelled GRN; 404 `GRN_LINE_NOT_FOUND` for a line not on it; ' +
+      '503 `PDF_RENDERER_UNAVAILABLE` where PDF rendering is not configured.',
+    security: [{ bearerAuth: [] }],
+    request: { params: grnParam, query: grnLabelsQuerySchema },
+    responses: {
+      200: jsonResponse('A link to the labels PDF', filedReportDownloadSchema),
+      400: errorResponse('Invalid id or query'),
+      404: errorResponse('GRN or GRN line not found'),
+      409: errorResponse('GRN_CANCELLED'),
       ...commonErrors,
     },
   });

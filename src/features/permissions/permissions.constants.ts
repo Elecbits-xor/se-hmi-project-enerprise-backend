@@ -105,6 +105,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'capa:view': [
       'GET /api/v1/customer/orgs/:orgId/capas',
       'GET /api/v1/customer/orgs/:orgId/capas/:id',
+      'GET /api/v1/customer/orgs/:orgId/capas/:id/report',
     ],
     'chat:send': ['POST /api/v1/customer/orgs/:orgId/projects/:projectId/chat/messages'],
     'chat:view': [
@@ -198,6 +199,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'grn:view': [
       'GET /api/v1/customer/orgs/:orgId/grns',
       'GET /api/v1/customer/orgs/:orgId/grns/:id',
+      'GET /api/v1/customer/orgs/:orgId/grns/:id/labels',
     ],
     'incoming-invite:accept': [
       'POST /api/v1/customer/orgs/:orgId/incoming-invites/:id/finalize',
@@ -326,6 +328,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'ncr:view': [
       'GET /api/v1/customer/orgs/:orgId/ncrs',
       'GET /api/v1/customer/orgs/:orgId/ncrs/:id',
+      'GET /api/v1/customer/orgs/:orgId/ncrs/:id/report',
     ],
     'order:view': [
       'GET /api/v1/customer/orgs/:orgId/orders',
@@ -675,7 +678,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PATCH /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/tracking',
       'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan',
       'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan/cancel',
-      'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan/document',
+      'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/challan/render',
       'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/documents',
       'POST /api/v1/vendor/orgs/:orgId/orders/:orderId/shipments/:shipmentId/events',
     ],

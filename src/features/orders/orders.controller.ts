@@ -4,7 +4,6 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createOrdersRepository, type OrderScope } from './orders.repository.js';
 import type {
   AddShipmentEventInput,
-  AttachChallanDocumentInput,
   AttachShipmentDocumentInput,
   CancelChallanInput,
   CreateShipmentInput,
@@ -14,6 +13,7 @@ import type {
   UpdateShipmentInput,
   UpdateShipmentTrackingInput,
 } from './orders.schema.js';
+import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import { toChallanDto } from './orders.dto.js';
 import { createShipmentDocumentRepository } from './orders.documents.repository.js';
 import { createShipmentDocumentService } from './orders.documents.service.js';
@@ -53,6 +53,9 @@ const ordersService = (req: Request) =>
 const documentsService = (req: Request) =>
   createShipmentDocumentService({
     repo: createShipmentDocumentRepository(req.db),
+    shipments: createOrdersRepository(req.db),
+    db: req.db,
+    documentKinds: createDocumentKindRepository(req.db),
     log: req.log,
   });
 
@@ -63,6 +66,12 @@ const sellerOrgOf = (req: Request): { orgId: string; membershipId: string } => {
     throw createError(403, 'Consignment paperwork is issued from the vendor portal');
   }
   return { orgId: req.membership.orgId, membershipId: req.membership.membershipId };
+};
+
+const orderIdOf = (req: Request): string => {
+  const { orderId } = req.params;
+  if (!isUuid(orderId)) throw createError(400, 'Invalid order id');
+  return orderId;
 };
 
 const shipmentIdOf = (req: Request): string => {
@@ -208,14 +217,19 @@ export const ordersController = {
     res.json({ documents });
   },
 
-  /** Issue the delivery challan: the server allocates the number and freezes the date. */
+  /**
+   * Issue the delivery challan: the server allocates the number, freezes the date and renders the
+   * PDF.
+   */
   issueChallan: async (req: Request, res: Response): Promise<void> => {
     const { orgId, membershipId } = sellerOrgOf(req);
+    const orderId = orderIdOf(req);
     const shipmentId = shipmentIdOf(req);
     const data: IssueChallanInput = req.body;
 
     const challan = await documentsService(req).issueChallan(
       orgId,
+      orderId,
       shipmentId,
       data,
       membershipId,
@@ -223,16 +237,17 @@ export const ordersController = {
     res.status(201).json({ challan: toChallanDto(challan) });
   },
 
-  /** Hand back the rendered PDF, so the numbered challan gains its file. */
-  attachChallanDocument: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = sellerOrgOf(req);
+  /** Draw a numbered challan that was left without its PDF. */
+  renderChallanDocument: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = sellerOrgOf(req);
+    const orderId = orderIdOf(req);
     const shipmentId = shipmentIdOf(req);
-    const data: AttachChallanDocumentInput = req.body;
 
-    const challan = await documentsService(req).attachChallanDocument(
+    const challan = await documentsService(req).renderChallanDocument(
       orgId,
+      orderId,
       shipmentId,
-      data,
+      membershipId,
     );
     res.json({ challan: toChallanDto(challan) });
   },

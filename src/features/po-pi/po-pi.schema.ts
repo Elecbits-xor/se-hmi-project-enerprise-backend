@@ -295,6 +295,9 @@ export const poPiGeneratedDocumentSchema = z
   .object({
     documentId: z.string().uuid(),
     downloadUrl: z.string().url(),
+    // The same file signed to open in the page rather than download, for showing the stored PO
+    // or PI in a viewer. Expires as quickly as `downloadUrl`.
+    previewUrl: z.string().url(),
     filename: z.string(),
     regenerated: z.boolean(),
   })

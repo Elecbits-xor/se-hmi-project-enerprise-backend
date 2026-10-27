@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   deliveryChallans,
@@ -164,26 +164,6 @@ export const createShipmentDocumentRepository = (db: DbClient) => ({
           isNull(deliveryChallans.cancelledAt),
         ),
       )
-      .limit(1);
-    return row;
-  },
-
-  /** The challan on a consignment whatever its state — what a cancel or a render looks up. */
-  findChallanByShipment: async (orgId: string, shipmentId: string) => {
-    const [row] = await db.orm
-      .select()
-      .from(deliveryChallans)
-      .where(
-        and(
-          eq(deliveryChallans.shipmentId, shipmentId),
-          eq(deliveryChallans.orgId, orgId),
-          // Not optional. Voided challans pile up beside the live one now that uniqueness is
-          // partial, so without this the render could land on a cancelled document and the live
-          // one would stay file-less for ever.
-          isNull(deliveryChallans.cancelledAt),
-        ),
-      )
-      .orderBy(desc(deliveryChallans.issuedAt))
       .limit(1);
     return row;
   },

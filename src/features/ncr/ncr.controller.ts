@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import { createNcrRepository } from './ncr.repository.js';
 import { createNcrService } from './ncr.service.js';
 import type {
@@ -13,7 +14,12 @@ import type {
  * Composition root: instantiates request-scoped NCR service with injected repository.
  */
 const service = (req: Request) =>
-  createNcrService({ repo: createNcrRepository(req.db), db: req.db, log: req.log });
+  createNcrService({
+    repo: createNcrRepository(req.db),
+    db: req.db,
+    documentKinds: createDocumentKindRepository(req.db),
+    log: req.log,
+  });
 
 const context = (
   req: Request,
@@ -91,6 +97,17 @@ export const ncrController = {
   getNcr: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
     const result = await service(req).getNcr(orgId, uuidParam(req, 'id'));
+    res.json(result);
+  },
+
+  getNcrReport: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const id = uuidParam(req, 'id');
+    const result = await service(req).getNcrReport(orgId, id, membershipId);
+    req.log.info(
+      { orgId, ncrId: id, regenerated: result.regenerated },
+      'ncr report served',
+    );
     res.json(result);
   },
 

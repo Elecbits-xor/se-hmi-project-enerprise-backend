@@ -1,10 +1,21 @@
 import createError from 'http-errors';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import type { Logger } from 'pino';
+import type { DeliveryChallanRow } from '../../db/schema/shipments.js';
 import { presignGetUrl } from '../../shared/s3.js';
+import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
+import { ensureFiledPdf } from '../documents/documents.generated.js';
+import type { DbClient } from '../../db/client.js';
+import {
+  buildDeliveryChallan,
+  DELIVERY_CHALLAN_TEMPLATE_VERSION,
+  deliveryChallanFilename,
+} from './orders.challan.js';
+import { renderDeliveryChallanHtml } from './orders.challan.html.js';
+import type { OrdersRepository } from './orders.repository.js';
 import { isShipmentEditable } from './orders.schema.js';
 import type {
-  AttachChallanDocumentInput,
   AttachShipmentDocumentInput,
   CancelChallanInput,
   IssueChallanInput,
@@ -28,9 +39,16 @@ const LIVE_CHALLAN_CONSTRAINT = 'uq_delivery_challans_live_shipment';
 
 export const createShipmentDocumentService = (deps: {
   repo: ShipmentDocumentRepository;
+  // What the challan prints, read from the consignment at render time. Repository reads rather
+  // than the orders service, which itself depends on this one.
+  shipments: Pick<OrdersRepository, 'findShipmentDetail' | 'listShipmentItems'>;
+  // Where the rendered challan is filed, beside the org's other documents: the client its rows
+  // are written through, and the kind they are filed under.
+  db: DbClient;
+  documentKinds: DocumentKindRepository;
   log?: Logger;
 }) => {
-  const { repo, log } = deps;
+  const { repo, shipments, db, documentKinds, log } = deps;
 
   /**
    * A stored key becomes a link only at the moment someone asks, never in the database: the
@@ -71,6 +89,25 @@ export const createShipmentDocumentService = (deps: {
   const requireSellerShipment = async (orgId: string, shipmentId: string) => {
     const shipment = await repo.findSellerShipment(orgId, shipmentId);
     if (!shipment) {
+      throw createError(404, 'Consignment not found', { code: 'SHIPMENT_NOT_FOUND' });
+    }
+    return shipment;
+  };
+
+  /**
+   * The consignment, proved to be this org's to sell AND on the order the URL names.
+   *
+   * For the challan, which spends a number before it reads the consignment back to draw it: a
+   * shipment id paired with the wrong order would otherwise be numbered, then fail to render
+   * against that order, leaving a numbered challan nobody can draw from that URL.
+   */
+  const requireOrderShipment = async (
+    orgId: string,
+    orderId: string,
+    shipmentId: string,
+  ) => {
+    const shipment = await requireSellerShipment(orgId, shipmentId);
+    if (shipment.orderId !== orderId) {
       throw createError(404, 'Consignment not found', { code: 'SHIPMENT_NOT_FOUND' });
     }
     return shipment;
@@ -153,7 +190,120 @@ export const createShipmentDocumentService = (deps: {
   };
 
   /**
-   * Issue the challan: allocate the number, freeze the date, record it.
+   * Draw the challan on the server, store it in S3, file it in `documents` and pin it to the
+   * challan and its consignment's paperwork slot.
+   *
+   * Rendered ONCE. An issued challan freezes its consignment and the PDF is the record, so a
+   * challan that already has its file is never drawn again (`frozen`), not even after a template
+   * change. Kept in the vendor's own documents and shared to no project: the paperwork is not
+   * shown to the customer yet.
+   */
+  const renderChallan = async (
+    orgId: string,
+    orderId: string,
+    challan: DeliveryChallanRow,
+    membershipId: string | null,
+  ): Promise<DeliveryChallanRow> => {
+    const shipment = await shipments.findShipmentDetail(
+      { side: 'seller', orgId },
+      orderId,
+      challan.shipmentId,
+    );
+    if (!shipment) {
+      throw createError(404, 'Consignment not found', { code: 'SHIPMENT_NOT_FOUND' });
+    }
+    const items = await shipments.listShipmentItems(challan.shipmentId);
+    const model = buildDeliveryChallan(challan, shipment, items);
+    const key = `delivery-challans/${orgId}/${challan.id}.pdf`;
+
+    const filed = await ensureFiledPdf(
+      { db, documentKinds },
+      {
+        owner: { orgId, portalType: 'vendor', membershipId },
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.deliveryChallan,
+        share: null,
+        key,
+        model,
+        templateVersion: DELIVERY_CHALLAN_TEMPLATE_VERSION,
+        frozen: true,
+        filename: deliveryChallanFilename(challan),
+        renderHtml: () => renderDeliveryChallanHtml(model),
+        log,
+        logContext: { orgId, shipmentId: challan.shipmentId, challanId: challan.id },
+      },
+    );
+
+    const stored = await repo.attachChallanDocument({
+      orgId,
+      challanId: challan.id,
+      documentId: filed.documentId,
+      // The S3 KEY, not the url: a url is presigned per request and expires, a key does not.
+      fileKey: key,
+    });
+    log?.info(
+      { shipmentId: challan.shipmentId, challanNumber: challan.challanNumber },
+      'challan document stored',
+    );
+    return stored ?? challan;
+  };
+
+  /**
+   * Issue the challan, then draw it.
+   *
+   * The number is allocated first and stands whatever the render does: a number is never reused,
+   * so failing the issue after drawing one would leave a gap in the series. A render that fails
+   * leaves the challan numbered without its file, which `renderChallanDocument` recovers.
+   */
+  const issueChallan = async (
+    orgId: string,
+    orderId: string,
+    shipmentId: string,
+    input: IssueChallanInput,
+    membershipId: string | null,
+  ) => {
+    const challan = await allocateChallan(
+      orgId,
+      orderId,
+      shipmentId,
+      input,
+      membershipId,
+    );
+    if (challan.documentKey) return challan;
+    try {
+      return await renderChallan(orgId, orderId, challan, membershipId);
+    } catch (error) {
+      log?.error(
+        { err: error, shipmentId, challanNumber: challan.challanNumber },
+        'delivery challan issued but not rendered',
+      );
+      return challan;
+    }
+  };
+
+  /**
+   * Draw a live challan that was numbered but never rendered: a render that failed when it was
+   * issued, or one issued before challans were drawn on the server and never filed. A challan
+   * that already has its file is returned as it is.
+   */
+  const renderChallanDocument = async (
+    orgId: string,
+    orderId: string,
+    shipmentId: string,
+    membershipId: string | null,
+  ) => {
+    await requireOrderShipment(orgId, orderId, shipmentId);
+    const challan = await repo.findLiveChallan(shipmentId);
+    if (!challan) {
+      throw createError(404, 'No live challan on this consignment', {
+        code: 'CHALLAN_NOT_FOUND',
+      });
+    }
+    if (challan.documentKey) return challan;
+    return renderChallan(orgId, orderId, challan, membershipId);
+  };
+
+  /**
+   * Allocate the challan: the number, the frozen date, the record.
    *
    * ONLY BEFORE DISPATCH. The challan is the paper the goods move on, so issuing one for a
    * consignment that has already left is describing a journey that happened without it.
@@ -163,13 +313,14 @@ export const createShipmentDocumentService = (deps: {
    * copied, so a consignment still free to change would move the ground under a document already
    * in someone's hand.
    */
-  const issueChallan = async (
+  const allocateChallan = async (
     orgId: string,
+    orderId: string,
     shipmentId: string,
     input: IssueChallanInput,
     membershipId: string | null,
   ) => {
-    const shipment = await requireSellerShipment(orgId, shipmentId);
+    const shipment = await requireOrderShipment(orgId, orderId, shipmentId);
 
     if (!isShipmentEditable(shipment.status)) {
       throw createError(
@@ -223,46 +374,6 @@ export const createShipmentDocumentService = (deps: {
       'delivery challan issued',
     );
     return challan;
-  };
-
-  /** Hand back the rendered PDF, so the numbered challan gains its file. */
-  const attachChallanDocument = async (
-    orgId: string,
-    shipmentId: string,
-    input: AttachChallanDocumentInput,
-  ) => {
-    await requireSellerShipment(orgId, shipmentId);
-
-    const challan = await repo.findChallanByShipment(orgId, shipmentId);
-    if (!challan) {
-      throw createError(404, 'This consignment has no challan', {
-        code: 'CHALLAN_NOT_FOUND',
-      });
-    }
-
-    const file = await repo.findOwnDocument(orgId, input.documentId);
-    if (!file) {
-      throw createError(404, 'File not found', { code: 'DOCUMENT_NOT_FOUND' });
-    }
-
-    if (challan.cancelledAt) {
-      throw createError(409, `Challan ${challan.challanNumber} has been cancelled`, {
-        code: 'CHALLAN_CANCELLED',
-      });
-    }
-
-    const stored = await repo.attachChallanDocument({
-      orgId,
-      challanId: challan.id,
-      documentId: input.documentId,
-      // The S3 KEY, not the url: a url is presigned per request and expires, a key does not.
-      fileKey: file.fileKey,
-    });
-    log?.info(
-      { shipmentId, challanNumber: challan.challanNumber },
-      'challan document stored',
-    );
-    return stored!;
   };
 
   /**
@@ -335,7 +446,7 @@ export const createShipmentDocumentService = (deps: {
     attachDocument,
     removeDocument,
     issueChallan,
-    attachChallanDocument,
+    renderChallanDocument,
     cancelChallan,
     isChallanIssued,
   };

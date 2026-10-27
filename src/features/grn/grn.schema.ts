@@ -346,6 +346,24 @@ export const listGrnsQuerySchema = z
 
 export type ListGrnsQuery = z.infer<typeof listGrnsQuerySchema>;
 
+/**
+ * Which labels to print, and on what sticker.
+ *
+ * `scope=line` is one carton's label; `scope=part` is every carton of that line's part on this GRN
+ * (a part that arrived as several lots is one carton per lot), the screen's "Download all".
+ * Inches, because label stock is sold and loaded in inches; bounded to sizes a label printer takes.
+ */
+export const grnLabelsQuerySchema = z
+  .object({
+    lineId: z.string().uuid(),
+    scope: z.enum(['line', 'part']).default('line'),
+    widthIn: z.coerce.number().min(0.5).max(12).default(3),
+    heightIn: z.coerce.number().min(0.5).max(12).default(2),
+  })
+  .strict();
+
+export type GrnLabelsQuery = z.infer<typeof grnLabelsQuerySchema>;
+
 // --- Responses --------------------------------------------------------------
 
 export const grnLineSchema = z

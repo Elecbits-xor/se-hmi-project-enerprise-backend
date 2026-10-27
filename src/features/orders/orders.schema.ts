@@ -476,11 +476,6 @@ export const issueChallanSchema = z
   })
   .strict();
 
-/** Hand back the rendered PDF, so the numbered challan gains its file. */
-export const attachChallanDocumentSchema = z
-  .object({ documentId: z.string().uuid() })
-  .strict();
-
 /** Void a numbered challan. The number is never reused — the series stays gapless. */
 export const cancelChallanSchema = z
   .object({ reason: z.string().trim().min(1).max(500) })
@@ -488,7 +483,6 @@ export const cancelChallanSchema = z
 
 export type AttachShipmentDocumentInput = z.infer<typeof attachShipmentDocumentSchema>;
 export type IssueChallanInput = z.infer<typeof issueChallanSchema>;
-export type AttachChallanDocumentInput = z.infer<typeof attachChallanDocumentSchema>;
 export type CancelChallanInput = z.infer<typeof cancelChallanSchema>;
 export type ShipmentDocument = z.infer<typeof shipmentDocumentSchema>;
 

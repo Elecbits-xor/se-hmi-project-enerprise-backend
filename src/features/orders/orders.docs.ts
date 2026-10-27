@@ -3,7 +3,6 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
   addShipmentEventSchema,
-  attachChallanDocumentSchema,
   attachShipmentDocumentSchema,
   cancelChallanSchema,
   createShipmentSchema,
@@ -668,8 +667,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'because the challan prints them by reading them back. Cancelling releases it.\n\n' +
       '`purpose` is printed as "Challan Type" and cannot be derived — five samples for testing ' +
       'and five thousand against a purchase order are identical in the data.\n\n' +
-      'The response carries the number and the date; the PDF is rendered by the client and ' +
-      'handed back to `…/challan/document`.',
+      'The PDF is **rendered by the server** in the same request, stored, and filed in your ' +
+      "organization's documents (Commercial). It is not shared with the customer. If the " +
+      'render fails the challan is still issued, with `documentGeneratedAt` null, and ' +
+      '`…/challan/render` completes it: the number stands either way, since it is never reused.',
     security: [{ bearerAuth: [] }],
     request: { params: shipmentParam, body: jsonBody(issueChallanSchema) },
     responses: {
@@ -685,24 +686,23 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/document',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/render',
     tags: ['Orders'],
-    summary: 'Store the rendered challan PDF',
+    summary: 'Render a challan left without its PDF',
     description:
-      'Hands the rendered file back, so a numbered challan gains its document.\n\n' +
-      'Two calls rather than one because the number and the drawing are produced in different ' +
-      'places: the server owns the series, the client renders the page. Upload the PDF first ' +
-      '(`POST /uploads/document`) and send its `documentId`.\n\n' +
-      'A challan numbered but never rendered is a visible state, not a broken one — it is what ' +
-      'a failed render leaves behind, and posting here afterwards completes it.',
+      "Draws the live challan's PDF on the server, for a challan that was numbered but never " +
+      'rendered: what a failed render at issue leaves behind.\n\n' +
+      '**Idempotent.** A challan that already has its file is returned as it is; an issued ' +
+      'challan is never drawn twice, because the PDF is the record.',
     security: [{ bearerAuth: [] }],
-    request: { params: shipmentParam, body: jsonBody(attachChallanDocumentSchema) },
+    request: { params: shipmentParam },
     responses: {
-      200: jsonResponse('The challan, now with its file', challanResponse),
-      400: errorResponse('Invalid shipment id or body'),
+      200: jsonResponse('The challan, with its file', challanResponse),
+      400: errorResponse('Invalid order or shipment id'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not the vendor on this order'),
-      404: errorResponse('No challan on this consignment, or file not found'),
+      404: errorResponse('Consignment not found on this order, or no live challan on it'),
+      503: errorResponse('PDF rendering is not configured (PDF_RENDERER_UNAVAILABLE)'),
       default: errorResponse('Unexpected error'),
     },
   });
