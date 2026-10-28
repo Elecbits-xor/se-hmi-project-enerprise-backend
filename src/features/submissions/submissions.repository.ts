@@ -8,17 +8,18 @@ import {
   type SubmissionRow,
 } from '../../db/schema/index.js';
 import type {
-  SubmissionKind,
+  OrgFace,
+  PortalType,
   SubmissionStatus,
 } from '../../shared/constants/constants.js';
 
-/** A submission joined with its customer org and submitting member — the platform inbox row. */
+/** A submission joined with its org and submitting member — the platform inbox row. */
 export interface PlatformSubmissionRow {
   id: string;
   orgId: string;
   orgName: string;
-  kind: SubmissionKind;
-  category: string | null;
+  // The column's own type; the DTO narrows it to the two faces that write submissions.
+  portalType: PortalType;
   message: string;
   metadata: unknown;
   status: SubmissionStatus;
@@ -41,16 +42,16 @@ export const createSubmissionsRepository = (db: DbClient) => ({
 
   /**
    * A page of submissions across ALL orgs (the platform inbox), newest first, with the total
-   * matching the filter. Joins the customer org for its name; `kind`/`status` narrow the list.
+   * matching the filter. Joins the org for its name; `portalType` and `status` narrow the list.
    */
   list: async (opts: {
-    kind?: SubmissionKind;
+    portalType?: OrgFace;
     status?: SubmissionStatus;
     limit: number;
     offset: number;
   }): Promise<{ rows: PlatformSubmissionRow[]; total: number }> => {
     const scope = and(
-      opts.kind ? eq(submissions.kind, opts.kind) : undefined,
+      opts.portalType ? eq(submissions.portalType, opts.portalType) : undefined,
       opts.status ? eq(submissions.status, opts.status) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
@@ -59,8 +60,7 @@ export const createSubmissionsRepository = (db: DbClient) => ({
           id: submissions.id,
           orgId: submissions.orgId,
           orgName: organizations.name,
-          kind: submissions.kind,
-          category: submissions.category,
+          portalType: submissions.portalType,
           message: submissions.message,
           metadata: submissions.metadata,
           status: submissions.status,

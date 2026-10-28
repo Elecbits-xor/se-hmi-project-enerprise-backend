@@ -705,14 +705,6 @@
       "description": "Search the manufacturer part-number catalogue."
     },
     {
-      "id": "perm_customer_submission_create",
-      "key": "submission:create",
-      "resource": "submission",
-      "action": "create",
-      "portalType": "customer",
-      "description": "Send an enquiry to the platform team."
-    },
-    {
       "id": "perm_vendor_sourcing_quote_view",
       "key": "sourcing-quote:view",
       "resource": "sourcing-quote",
@@ -2667,14 +2659,6 @@
       "description": "Read-only catalogue lookups."
     },
     {
-      "id": "grp_customer_support",
-      "key": "customer-support",
-      "name": "Support",
-      "portalType": "customer",
-      "orgId": null,
-      "description": "Raise an enquiry with the platform team."
-    },
-    {
       "id": "grp_vendor_component_sourcing",
       "key": "vendor-component-sourcing",
       "name": "Component Sourcing",
@@ -4027,10 +4011,6 @@
       "permissionId": "perm_customer_mpn_lookup"
     },
     {
-      "groupId": "grp_customer_support",
-      "permissionId": "perm_customer_submission_create"
-    },
-    {
       "groupId": "grp_vendor_sourcing_quotes",
       "permissionId": "perm_vendor_sourcing_quote_view"
     },
@@ -4601,10 +4581,6 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_mpn_lookup"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_submission_create"
     },
     {
       "groupId": "grp_vendor_standard_access",

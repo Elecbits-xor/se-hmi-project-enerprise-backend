@@ -6,6 +6,7 @@ import { billingRoutes } from '../../features/billing/index.js';
 import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorSourcingRoutes } from '../../features/sourcing/index.js';
+import { submissionsRoutes } from '../../features/submissions/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
@@ -212,6 +213,9 @@ orgScoped.use(billingRoutes);
 // The terms this org prints on the PIs it ISSUES (`sales`) — the kind is derived from the
 // caller's portal inside the feature, not passed in here.
 orgScoped.use('/terms', orgTermsRoutes);
+// Feedback to the Elecbits team. The same router the customer tree mounts; the face a row
+// records is the tree it arrives through, so a vendor member's reads `vendor`.
+orgScoped.use('/submissions', submissionsRoutes);
 // The org profile (Company tab) IS the org resource, answering at the org root
 // (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
 // it doesn't shadow the feature subpaths above.
