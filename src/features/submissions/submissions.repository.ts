@@ -7,14 +7,19 @@ import {
   users,
   type SubmissionRow,
 } from '../../db/schema/index.js';
-import type { OrgFace, SubmissionStatus } from '../../shared/constants/constants.js';
+import type {
+  OrgFace,
+  PortalType,
+  SubmissionStatus,
+} from '../../shared/constants/constants.js';
 
-/** A submission joined with its customer org and submitting member — the platform inbox row. */
+/** A submission joined with its org and submitting member — the platform inbox row. */
 export interface PlatformSubmissionRow {
   id: string;
   orgId: string;
   orgName: string;
-  portalType: string;
+  // The column's own type; the DTO narrows it to the two faces that write submissions.
+  portalType: PortalType;
   message: string;
   metadata: unknown;
   status: SubmissionStatus;
@@ -37,7 +42,7 @@ export const createSubmissionsRepository = (db: DbClient) => ({
 
   /**
    * A page of submissions across ALL orgs (the platform inbox), newest first, with the total
-   * matching the filter. Joins the customer org for its name; `kind`/`status` narrow the list.
+   * matching the filter. Joins the org for its name; `portalType` and `status` narrow the list.
    */
   list: async (opts: {
     portalType?: OrgFace;

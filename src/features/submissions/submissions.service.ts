@@ -1,5 +1,5 @@
 import createError from 'http-errors';
-import type { PortalType, SubmissionStatus } from '../../shared/constants/constants.js';
+import type { OrgFace, SubmissionStatus } from '../../shared/constants/constants.js';
 import { toPlatformSubmission, toSubmission } from './submissions.dto.js';
 import type { SubmissionsRepository } from './submissions.repository.js';
 import type {
@@ -18,7 +18,7 @@ export const createSubmissionsService = (deps: { repo: SubmissionsRepository }) 
   const { repo } = deps;
 
   const create = async (
-    ctx: { orgId: string; membershipId: string; portalType: PortalType },
+    ctx: { orgId: string; membershipId: string; portalType: OrgFace },
     input: CreateSubmissionInput,
   ): Promise<Submission> => {
     // The rating is optional and rides in `metadata`; a message alone stores none.
@@ -35,7 +35,7 @@ export const createSubmissionsService = (deps: { repo: SubmissionsRepository }) 
     return toSubmission(row);
   };
 
-  /** Platform inbox: a page of submissions across all orgs, filtered by kind/status. */
+  /** Platform inbox: a page of submissions across all orgs, filtered by portal and status. */
   const listForPlatform = async (
     query: ListSubmissionsQuery,
   ): Promise<SubmissionList> => {

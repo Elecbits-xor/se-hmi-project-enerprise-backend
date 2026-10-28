@@ -39,9 +39,9 @@ export const submissionSchema = z
 export type Submission = z.infer<typeof submissionSchema>;
 
 /**
- * Platform (god-mode) list: submissions across ALL orgs, for the staff inbox. Filter by kind
- * and status; paged newest-first. Each row carries the customer org (id + name) since the
- * inbox spans tenants.
+ * Platform (god-mode) list: submissions across ALL orgs, for the staff inbox. Filter by portal
+ * and status; paged newest-first. Each row carries its org (id + name) since the inbox spans
+ * tenants.
  */
 export const listSubmissionsQuerySchema = z.object({
   // Narrow to one face's feedback.
@@ -53,7 +53,7 @@ export const listSubmissionsQuerySchema = z.object({
 
 export type ListSubmissionsQuery = z.infer<typeof listSubmissionsQuerySchema>;
 
-/** A submission in the platform inbox — the base fields plus the customer org it came from and
+/** A submission in the platform inbox — the base fields plus the org it came from and
  *  the member who submitted it, each as a nested { id, name }. `createdBy` is null once the
  *  submitting membership has been removed. */
 export const platformSubmissionSchema = z

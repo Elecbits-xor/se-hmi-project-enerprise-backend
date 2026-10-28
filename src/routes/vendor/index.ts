@@ -213,8 +213,8 @@ orgScoped.use(billingRoutes);
 // The terms this org prints on the PIs it ISSUES (`sales`) — the kind is derived from the
 // caller's portal inside the feature, not passed in here.
 orgScoped.use('/terms', orgTermsRoutes);
-// Feedback to the Elecbits team — the customer tree's router, so a vendor member's row records
-// `vendor` as the face it came from.
+// Feedback to the Elecbits team. The same router the customer tree mounts; the face a row
+// records is the tree it arrives through, so a vendor member's reads `vendor`.
 orgScoped.use('/submissions', submissionsRoutes);
 // The org profile (Company tab) IS the org resource, answering at the org root
 // (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
