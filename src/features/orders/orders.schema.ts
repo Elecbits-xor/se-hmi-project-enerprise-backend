@@ -63,6 +63,29 @@ export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 const orgRefSchema = z.object({ id: z.string().uuid(), name: z.string() });
 
 /**
+ * The unit a line is counted in, and the form it is supplied in: SNAPSHOTS frozen at checkout,
+ * not live catalogue lookups. An order already billed has to keep reading as it was billed even
+ * after the catalogue row is renamed or retired — the same rule the quote schemas state.
+ *
+ * `uom` replaced a free-text `unit` that every checkout filled with the literal 'NoS'. Clients
+ * that printed that string now print `uom.symbol`, which says the same thing for a counted line
+ * and the truth for one measured in metres.
+ */
+const uomSnapshotSchema = z
+  .object({
+    id: z.string().uuid(),
+    code: z.string(),
+    name: z.string(),
+    symbol: z.string(),
+    category: z.string(),
+  })
+  .openapi('OrderUomSnapshot');
+
+const packagingSnapshotSchema = z
+  .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+  .openapi('OrderPackagingSnapshot');
+
+/**
  * One order as a list row — the same item shape the vendor's V1 will return, because it is the
  * same commercial document seen from the other side.
  *
@@ -183,7 +206,10 @@ export const orderLineFulfilmentSchema = z
     orderItemId: z.string().uuid(),
     name: z.string(),
     description: z.string().nullable(),
-    unit: z.string().nullable(),
+    uom: uomSnapshotSchema.nullable(),
+    // What the line was ORDERED in. Sourcing knows it from the offer; the other three services
+    // quote a job rather than a packaged part, so it is null and the dispatcher states the form.
+    packaging: packagingSnapshotSchema.nullable(),
     unitAmount: z.number().int(), // minor units (paise), frozen at checkout
     orderedQty: z.number().int(),
     cancelledQty: z.number().int(), // short-closed: agreed never to ship
@@ -319,7 +345,7 @@ export const shipmentItemSchema = z
     id: z.string().uuid(),
     orderItemId: z.string().uuid(),
     name: z.string(), // from the order line it draws down
-    unit: z.string().nullable(),
+    uom: uomSnapshotSchema.nullable(), // from the order line too: what shipped is counted in
     quantity: z.number().int(),
     unitAmount: z.number().int(),
     value: z.number().int(), // quantity × unitAmount
@@ -330,7 +356,9 @@ export const shipmentItemSchema = z
     lotNumber: z.string().nullable(),
     manufacturerLotCode: z.string().nullable(),
     countryOfOrigin: z.string().nullable(),
-    packaging: z.string().nullable(),
+    // What this consignment is actually packed in — the order line's form where it prefilled,
+    // the dispatcher's where they changed it.
+    packaging: packagingSnapshotSchema.nullable(),
     receivedQty: z.number().int().nullable(),
     acceptedQty: z.number().int().nullable(),
     rejectedQty: z.number().int().nullable(),
@@ -641,7 +669,16 @@ export const createShipmentItemSchema = z
     lotNumber: z.string().trim().min(1).max(64).nullish(),
     manufacturerLotCode: z.string().trim().min(1).max(64).nullish(),
     countryOfOrigin: z.string().trim().min(1).max(64).nullish(),
-    packaging: z.string().trim().min(1).max(64).nullish(),
+    /*
+     * The form this line is packed in, as an id from `global_packagings` — the server resolves
+     * it and freezes the snapshot, exactly as the quote write paths do with `packagingId`.
+     *
+     * It was free text with no field on the dispatch form, which is why it was null on 177 of
+     * 186 rows and the nine that were filled held 'cut_tape' and 'Reel': two spellings of two
+     * forms the catalogue already names. An id cannot be spelled two ways, and it is what lets
+     * a receiver compare the form claimed at dispatch with the one read at the gate.
+     */
+    packagingId: z.string().uuid().nullish(),
   })
   .openapi('CreateShipmentItem');
 

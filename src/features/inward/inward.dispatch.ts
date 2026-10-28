@@ -91,9 +91,10 @@ export type DispatchReceiptInput = {
 /**
  * The unit a received line is counted in.
  *
- * Checkout writes the literal `'NoS'` into `order_items.unit` on every path, and the receiving
- * enum accepts only `pcs` and `panel` — so this cannot be a copy, and copying would fail the
- * insert and roll the whole dispatch back.
+ * `order_items.uom` is a snapshot of the platform's UOM catalogue, while the receiving enum
+ * accepts only `pcs` and `panel` — so this cannot be a copy, and copying would fail the insert
+ * and roll the whole dispatch back. (It could not be one before either, when the order line held
+ * the literal `'NoS'`.)
  *
  * Everything maps to `pcs`, including fabrication. The quantity being carried across is
  * `shipment_items.quantity`, which counts the same things the order line counts — boards, not

@@ -10,6 +10,7 @@ import {
   shipmentItems,
   shipments,
 } from '../../db/schema/index.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/index.js';
 // The ONE allocator for `number_sequences`. Imported across the plane boundary that
 // `orders.util.ts` deliberately refuses to cross for `financialYear`, and for the opposite
 // reason: a five-line date helper is cheaper to duplicate than to couple, but a second writer to
@@ -73,7 +74,8 @@ export type NewShipmentItem = {
   lotNumber: string | null;
   manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
-  packaging: string | null;
+  /** The catalogue form, already resolved and frozen by the service — the boundary takes an id. */
+  packaging: QuotePackagingSnapshot | null;
 };
 
 /**

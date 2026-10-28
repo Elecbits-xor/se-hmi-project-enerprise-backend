@@ -32,9 +32,10 @@ import { memberships } from './identity.js';
  * not see asks for it — see `catalogue_requests`, which carries requests for a unit or a packaging
  * alike.
  *
- * It supersedes the `unit_of_measure` pgEnum (`pcs`, `panel`) and the loose `text` that
- * `order_items.unit` and `invoice_items.unit` carry. Those columns are NOT repointed here yet —
- * that is a data migration per table, planned in steps (quotes, then checkout, then receiving).
+ * It supersedes the `unit_of_measure` pgEnum (`pcs`, `panel`) and the loose `text` that the
+ * billing tables carry. Repointing them is a data migration per table, planned in steps: quotes
+ * and then checkout are done (`order_items.uom` is a snapshot of this catalogue), while
+ * `invoice_items.unit` and the receiving enum are not.
  *
  * Nothing is ever deleted. The unit printed on last March's invoice has to keep resolving, so
  * retirement is `status = 'disabled'`, which stops NEW references only.

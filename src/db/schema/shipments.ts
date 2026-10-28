@@ -26,6 +26,7 @@ import {
 import { documents } from './documents.js';
 import { memberships, organizations } from './identity.js';
 import { orderItems, orders } from './orders.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
 import { projects } from './projects.js';
 
 /**
@@ -383,7 +384,22 @@ export const shipmentItems = pgTable(
     manufacturerLotCode: text('manufacturer_lot_number'),
 
     countryOfOrigin: text('country_of_origin'),
-    packaging: text('packaging'),
+
+    /**
+     * The form this consignment is actually packed in, frozen from `global_packagings`.
+     *
+     * On the CONSIGNMENT rather than only on the order line because the two legitimately
+     * differ: a reel was ordered and the vendor ships the balance as cut tape, or splits one
+     * line across a reel and a partial reel. The order says what was bought; this says what
+     * turned up, which is what incoming QC inspects and what the receiver books into stock.
+     *
+     * It was free text with no field on the dispatch form, so it was null on 177 of 186 rows
+     * and the nine that were filled held 'cut_tape' and 'Reel' — two spellings of two forms
+     * that the catalogue already names. A snapshot of a catalogue row instead: the dispatcher
+     * picks, the value prefills from `order_items.packaging` where the order knew one, and a
+     * receiver can match it against the form on the GRN line rather than against prose.
+     */
+    packaging: jsonb('packaging').$type<QuotePackagingSnapshot>(),
 
     /**
      * Filled by the customer at inspection, together or not at all.

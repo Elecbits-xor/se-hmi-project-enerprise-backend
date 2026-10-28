@@ -251,7 +251,7 @@ export const inwardDiscrepancyStatus = pgEnum(
 export const materialKind = pgEnum('material_kind', MATERIAL_KINDS);
 // What a quantity counts. Unprefixed for the same reason and more strongly: every table in the
 // material chain measures in these, so a second vocabulary would make quantities unaddable. An
-// enum, unlike the loose `order_items.unit` text beside it, because a billing label can be odd
+// enum, unlike the loose `invoice_items.unit` text beside it, because a billing label can be odd
 // while a receiving unit is arithmetic — see UNITS_OF_MEASURE.
 export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
 

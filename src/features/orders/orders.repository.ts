@@ -21,6 +21,7 @@ import {
   type OrderInstallmentRow,
   type ShipmentRow,
 } from '../../db/schema/index.js';
+import type { QuotePackagingSnapshot, QuoteUomSnapshot } from '../../db/schema/index.js';
 import type {
   OrderFulfilmentStatus,
   OrderPaymentStatus,
@@ -181,7 +182,8 @@ export type OrderLineFulfilmentRow = {
   orderItemId: string;
   name: string;
   description: string | null;
-  unit: string | null;
+  uom: QuoteUomSnapshot | null;
+  packaging: QuotePackagingSnapshot | null;
   unitAmount: number;
   orderedQty: number;
   cancelledQty: number;
@@ -265,7 +267,8 @@ export type ShipmentItemDetailRow = {
   id: string;
   orderItemId: string;
   name: string;
-  unit: string | null;
+  /** From the ORDER line, not the consignment: what shipped is counted in what was ordered. */
+  uom: QuoteUomSnapshot | null;
   quantity: number;
   unitAmount: number;
   shippedMpnOrName: string | null;
@@ -275,7 +278,7 @@ export type ShipmentItemDetailRow = {
   lotNumber: string | null;
   manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
-  packaging: string | null;
+  packaging: QuotePackagingSnapshot | null;
   receivedQty: number | null;
   acceptedQty: number | null;
   rejectedQty: number | null;
@@ -660,7 +663,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         orderItemId: orderItems.id,
         name: orderItems.name,
         description: orderItems.description,
-        unit: orderItems.unit,
+        uom: orderItems.uom,
+        packaging: orderItems.packaging,
         unitAmount: orderItems.unitAmount,
         orderedQty: orderItems.quantity,
         cancelledQty: orderItems.cancelledQuantity,
@@ -861,7 +865,7 @@ export const createOrdersRepository = (db: DbClient) => ({
         id: shipmentItems.id,
         orderItemId: shipmentItems.orderItemId,
         name: orderItems.name,
-        unit: orderItems.unit,
+        uom: orderItems.uom,
         quantity: shipmentItems.quantity,
         unitAmount: orderItems.unitAmount,
         shippedMpnOrName: shipmentItems.shippedMpnOrName,
