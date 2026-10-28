@@ -7,18 +7,14 @@ import {
   users,
   type SubmissionRow,
 } from '../../db/schema/index.js';
-import type {
-  SubmissionKind,
-  SubmissionStatus,
-} from '../../shared/constants/constants.js';
+import type { OrgFace, SubmissionStatus } from '../../shared/constants/constants.js';
 
 /** A submission joined with its customer org and submitting member — the platform inbox row. */
 export interface PlatformSubmissionRow {
   id: string;
   orgId: string;
   orgName: string;
-  kind: SubmissionKind;
-  category: string | null;
+  portalType: string;
   message: string;
   metadata: unknown;
   status: SubmissionStatus;
@@ -44,13 +40,13 @@ export const createSubmissionsRepository = (db: DbClient) => ({
    * matching the filter. Joins the customer org for its name; `kind`/`status` narrow the list.
    */
   list: async (opts: {
-    kind?: SubmissionKind;
+    portalType?: OrgFace;
     status?: SubmissionStatus;
     limit: number;
     offset: number;
   }): Promise<{ rows: PlatformSubmissionRow[]; total: number }> => {
     const scope = and(
-      opts.kind ? eq(submissions.kind, opts.kind) : undefined,
+      opts.portalType ? eq(submissions.portalType, opts.portalType) : undefined,
       opts.status ? eq(submissions.status, opts.status) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
@@ -59,8 +55,7 @@ export const createSubmissionsRepository = (db: DbClient) => ({
           id: submissions.id,
           orgId: submissions.orgId,
           orgName: organizations.name,
-          kind: submissions.kind,
-          category: submissions.category,
+          portalType: submissions.portalType,
           message: submissions.message,
           metadata: submissions.metadata,
           status: submissions.status,

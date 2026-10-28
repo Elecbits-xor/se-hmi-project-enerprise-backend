@@ -6,8 +6,7 @@ import type { PlatformSubmission, Submission } from './submissions.schema.js';
  *  the schema; `metadata` is stored jsonb (typed `unknown`) and echoed as-is. */
 export const toSubmission = (s: SubmissionRow): Submission => ({
   id: s.id,
-  kind: s.kind,
-  category: s.category,
+  portalType: s.portalType as Submission['portalType'],
   message: s.message,
   metadata: s.metadata ?? null,
   status: s.status,
@@ -19,8 +18,7 @@ export const toSubmission = (s: SubmissionRow): Submission => ({
 export const toPlatformSubmission = (s: PlatformSubmissionRow): PlatformSubmission => ({
   id: s.id,
   org: { id: s.orgId, name: s.orgName },
-  kind: s.kind,
-  category: s.category,
+  portalType: s.portalType as Submission['portalType'],
   message: s.message,
   metadata: s.metadata ?? null,
   status: s.status,

@@ -60,7 +60,6 @@ import {
   SHIPMENT_ITEM_RESOLUTIONS,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
-  SUBMISSION_KINDS,
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
@@ -261,8 +260,7 @@ export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
 // the point printed labels exist in the world, after which the row stops being editable.
 export const grnStatus = pgEnum('grn_status', GRN_STATUSES);
 
-// --- Submissions (consult / feedback) ---
-export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
+// --- Submissions (feedback) ---
 export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);
 
 // --- Facilities (plants, warehouses) ---

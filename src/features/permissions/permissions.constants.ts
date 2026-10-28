@@ -427,7 +427,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PUT /api/v1/customer/orgs/:orgId/storage/category-rules',
     ],
     'storage-rule:view': ['GET /api/v1/customer/orgs/:orgId/storage/category-rules'],
-    'submission:create': ['POST /api/v1/customer/orgs/:orgId/submissions'],
     'upload:delete': ['DELETE /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'upload:upload': ['POST /api/v1/customer/orgs/:orgId/uploads/:fileType'],
     'vendor-link:remove': ['POST /api/v1/customer/orgs/:orgId/vendors/:id/remove'],

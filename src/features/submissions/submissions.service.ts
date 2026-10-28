@@ -1,5 +1,5 @@
 import createError from 'http-errors';
-import type { SubmissionStatus } from '../../shared/constants/constants.js';
+import type { PortalType, SubmissionStatus } from '../../shared/constants/constants.js';
 import { toPlatformSubmission, toSubmission } from './submissions.dto.js';
 import type { SubmissionsRepository } from './submissions.repository.js';
 import type {
@@ -10,30 +10,25 @@ import type {
 } from './submissions.schema.js';
 
 /**
- * Submissions business logic. A customer submits a consult query (feedback later). The kind's
- * own fields come pre-validated by the discriminated-union schema; here we shape the row —
- * category only applies to kinds that categorize (consult), and any kind-specific extras go
- * into `metadata`.
+ * Submissions business logic: a member's feedback, and the platform's triage of it. The body comes
+ * pre-validated; here the row is shaped — the rating goes into `metadata`, and the face is the one
+ * the caller's membership was resolved on.
  */
 export const createSubmissionsService = (deps: { repo: SubmissionsRepository }) => {
   const { repo } = deps;
 
   const create = async (
-    ctx: { orgId: string; membershipId: string },
+    ctx: { orgId: string; membershipId: string; portalType: PortalType },
     input: CreateSubmissionInput,
   ): Promise<Submission> => {
-    // Only consult categorizes; feedback's kind-specific `rating` rides in `metadata`.
-    const category = input.kind === 'consult' ? input.category : null;
-    const metadata =
-      input.kind === 'feedback' && input.rating !== undefined
-        ? { rating: input.rating }
-        : null;
+    // The rating is optional and rides in `metadata`; a message alone stores none.
+    const metadata = input.rating !== undefined ? { rating: input.rating } : null;
 
     const row = await repo.insert({
       orgId: ctx.orgId,
       createdByMembershipId: ctx.membershipId,
-      kind: input.kind,
-      category,
+      // The face the membership was resolved on — the tree the request came through.
+      portalType: ctx.portalType,
       message: input.message,
       metadata,
     });
@@ -44,8 +39,8 @@ export const createSubmissionsService = (deps: { repo: SubmissionsRepository }) 
   const listForPlatform = async (
     query: ListSubmissionsQuery,
   ): Promise<SubmissionList> => {
-    const { kind, status, limit, offset } = query;
-    const { rows, total } = await repo.list({ kind, status, limit, offset });
+    const { portalType, status, limit, offset } = query;
+    const { rows, total } = await repo.list({ portalType, status, limit, offset });
     return {
       submissions: rows.map(toPlatformSubmission),
       pagination: { total, limit, offset },

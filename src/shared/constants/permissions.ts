@@ -324,9 +324,6 @@ export const PERMISSIONS = {
     UPDATE: 'storage-rule:update',
     VIEW: 'storage-rule:view',
   },
-  SUBMISSION: {
-    CREATE: 'submission:create',
-  },
   UPLOAD: {
     DELETE: 'upload:delete',
     UPLOAD: 'upload:upload',

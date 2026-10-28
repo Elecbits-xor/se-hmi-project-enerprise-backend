@@ -23,7 +23,12 @@ export const submissionsController = {
 
     const data: CreateSubmissionInput = req.body;
     const submission = await service(req).create(
-      { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
+      {
+        orgId: req.membership.orgId,
+        membershipId: req.membership.membershipId,
+        // From the membership, never the body: the tree decides which face is writing.
+        portalType: req.membership.portalType,
+      },
       data,
     );
 

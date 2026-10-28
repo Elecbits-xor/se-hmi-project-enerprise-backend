@@ -42,7 +42,11 @@ export const UNGATED_ROUTERS = [
 ];
 
 // Individual account-level routes that share a file with org-scoped ones.
-export const UNGATED_ROUTES = new Set(['organizations/organizations.routes.ts POST /']);
+export const UNGATED_ROUTES = new Set([
+  'organizations/organizations.routes.ts POST /',
+  // Feedback: any member of the org may send it, on either face — see the route file.
+  'submissions/submissions.routes.ts POST /',
+]);
 
 export const ROUTE_CALL = /(\w+)\.(get|post|put|patch|delete)\(\s*'([^']*)'/g;
 // Routes name keys through the PERMISSIONS constant, so the match captures the member path
