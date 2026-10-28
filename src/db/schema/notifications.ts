@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -104,6 +105,98 @@ export const emailDeliveries = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('uq_email_deliveries_event_membership').on(t.eventId, t.membershipId)],
+);
+
+/**
+ * notification_event_types — the notification catalogue, one row per event type: its category and
+ * scope, whether settings can switch it off, who acts and who hears, its display flags, where it
+ * links and which endpoints emit it.
+ *
+ * A MIRROR, never edited by hand: `notifications.catalogue.ts` and the rules are the source, and
+ * `db:seed-notification-events` upserts every row and deletes the ones code no longer has. The API
+ * and the processor read the code, so this table is for reference, reporting and joins.
+ */
+export const notificationEventTypes = pgTable('notification_event_types', {
+  eventType: text('event_type').primaryKey(),
+  // Text, not an enum: a new category or scope kind is a code change, never a migration.
+  category: text('category').notNull(),
+  label: text('label').notNull(),
+  description: text('description').notNull(),
+  scopeKind: text('scope_kind'),
+  scopes: text('scopes').array().notNull(),
+  mandatory: boolean('mandatory').notNull(),
+  actorPortal: portalType('actor_portal').notNull(),
+  recipientPortals: portalType('recipient_portals').array().notNull(),
+  defaultSendEmail: boolean('default_send_email').notNull(),
+  notificationType: notificationType('notification_type').notNull(),
+  hasHyperlink: boolean('has_hyperlink').notNull(),
+  targetKind: text('target_kind').notNull(),
+  // [{ method, path }] as the OpenAPI document names them.
+  emittedBy: jsonb('emitted_by').notNull(),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/*
+ * Notification settings — which notifications are switched off, at three levels: a whole
+ * category, one event type (`event_type`), or one event type in one scope (`scope`, e.g. a
+ * project type). '*' means "every" at that level, rather than NULL, so the levels can sit in a
+ * plain primary key.
+ *
+ * Rows only ever switch OFF: a missing row is on, and a notification goes out on a channel only
+ * if every row that applies to it — platform and org, at every level — allows that channel.
+ * Mandatory events ignore them.
+ *
+ * No FK to `notification_event_types`: a row's `event_type` may be '*', and the catalogue is a
+ * mirror the seed rewrites. The seed deletes the rows of an event type code no longer has.
+ */
+
+/** platform_notification_settings — the Elecbits-wide switches; no org can turn one back on. */
+export const platformNotificationSettings = pgTable(
+  'platform_notification_settings',
+  {
+    category: text('category').notNull(),
+    eventType: text('event_type').notNull().default('*'),
+    scope: text('scope').notNull().default('*'),
+    inAppEnabled: boolean('in_app_enabled').notNull(),
+    emailEnabled: boolean('email_enabled').notNull(),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.category, t.eventType, t.scope] })],
+);
+
+/**
+ * org_notification_settings — what an org chooses to receive, per face: an org that is both a
+ * customer and a vendor sets each side on its own, as each side has its own inbox.
+ */
+export const orgNotificationSettings = pgTable(
+  'org_notification_settings',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    portalType: portalType('portal_type').notNull(),
+    category: text('category').notNull(),
+    eventType: text('event_type').notNull().default('*'),
+    scope: text('scope').notNull().default('*'),
+    inAppEnabled: boolean('in_app_enabled').notNull(),
+    emailEnabled: boolean('email_enabled').notNull(),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.portalType, t.category, t.eventType, t.scope] }),
+  ],
 );
 
 export type NotificationRow = typeof notifications.$inferSelect;

@@ -14,6 +14,31 @@
  */
 export const EVENT_ENVELOPE_VERSION = 1;
 
+// --- Catalogue & settings ------------------------------------------------------
+
+/**
+ * The areas notifications are grouped into — what a settings screen lists, and the widest level
+ * a setting can switch off. Text in the DB rather than a pg enum, so a new area is a line here
+ * and never a migration. Every event names exactly one (`notifications.catalogue.ts`).
+ */
+export const NOTIFICATION_CATEGORIES = [
+  'purchasing',
+  'rfq',
+  'projects',
+  'quotes',
+  'boxbuild',
+] as const;
+
+/**
+ * The finer split an event may be switched by, below its event type — e.g. `quote.submitted`
+ * happens in three services and an org may want only fabrication's off. An event names at most
+ * one; the processor resolves its value per event.
+ */
+export const NOTIFICATION_SCOPE_KINDS = ['project_type'] as const;
+
+/** A setting's `event_type` or `scope` when it applies to all of them. */
+export const SETTING_ANY = '*';
+
 // --- Email delivery (email Lambda) ---------------------------------------------
 
 // Outlives the Lambda's timeout, so a row is never claimed twice while one invocation is still

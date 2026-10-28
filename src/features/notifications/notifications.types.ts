@@ -12,6 +12,10 @@ import type {
   PermissionsRepository,
 } from '../permissions/permissions.repository.js';
 import type { actorSchema } from './events/envelope.js';
+import type {
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_SCOPE_KINDS,
+} from './notifications.constants.js';
 import type { notificationEventSchema } from './events/index.js';
 import type { poPiPayloadSchema } from './events/po-pi.events.js';
 import type {
@@ -224,6 +228,39 @@ export interface ProjectContext {
   vendorOrg: OrgRef | null;
   /** The orgs behind the event's accepted selections; empty when it names none. */
   acceptedVendorOrgs: OrgRef[];
+}
+
+// --- Catalogue ---------------------------------------------------------------------
+
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+export type NotificationScopeKind = (typeof NOTIFICATION_SCOPE_KINDS)[number];
+
+/** An endpoint that emits an event, as the OpenAPI document names it. */
+export interface EmittingEndpoint {
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  path: string;
+}
+
+/**
+ * What the catalogue says about one event type — the facts a rule can't state statically
+ * (its recipients and copy are functions). The display flags are not repeated here: they are
+ * read from the event's rule, so each is stated once.
+ */
+export interface CatalogueEntry {
+  category: NotificationCategory;
+  label: string;
+  description: string;
+  /** null when the event is only ever switched as a whole. */
+  scopeKind: NotificationScopeKind | null;
+  /** The values `scopeKind` can take for this event; empty when `scopeKind` is null. */
+  scopes: readonly string[];
+  /** Always delivered: no setting can switch it off. */
+  mandatory: boolean;
+  actorPortal: PortalType;
+  recipientPortals: readonly PortalType[];
+  /** The `target.kind` its notifications link with — the frontend must map it. */
+  targetKind: string;
+  emittedBy: readonly EmittingEndpoint[];
 }
 
 // --- Processor Lambda ------------------------------------------------------------
