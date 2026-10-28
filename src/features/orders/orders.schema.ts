@@ -5,6 +5,7 @@ import {
   ORDER_PAYMENT_STATUSES,
   ORDER_RELEASE_RULES,
   ORDER_STATUSES,
+  PROJECT_TYPES,
   SHIPMENT_DOCUMENT_KINDS,
   SHIPMENT_DOCUMENT_SOURCES,
   SHIPMENT_EVENT_SOURCES,
@@ -64,9 +65,10 @@ const orgRefSchema = z.object({ id: z.string().uuid(), name: z.string() });
  * One order as a list row — the same item shape the vendor's V1 will return, because it is the
  * same commercial document seen from the other side.
  *
- * `projectName` is nullable even though every project kind stores a NOT NULL name: the `projects`
- * supertype has no name of its own, so this is coalesced across the four detail tables, and a row
- * whose detail is somehow missing must read as "unnamed" rather than fail the whole page.
+ * `project.name` is nullable even though every project kind stores a NOT NULL name: the
+ * `projects` supertype has no name of its own, so this is coalesced across the four detail
+ * tables, and a row whose detail is somehow missing must read as "unnamed" rather than fail the
+ * whole page. `project.type` comes from the supertype, which does hold it, so it is not.
  *
  * `shipments` are counts rather than rows. A list needs "3 shipments, 1 in transit" to render;
  * the rows themselves belong to C2 and C4, and inlining them here would make one page of orders
@@ -79,8 +81,19 @@ export const orderSummarySchema = z
     // The buyer's PO for this order, frozen at checkout. Null only on an order whose agreement
     // has no number — every existing one was backfilled and checkout stamps each new one.
     poNumber: z.string().nullable(),
-    projectId: z.string().uuid(),
-    projectName: z.string().nullable(),
+    /*
+     * One object rather than a flat `projectId` + `projectName` pair, and it carries `type`.
+     *
+     * The type is what makes the project reachable: every per-service screen is a different
+     * route, so a link needs the kind as well as the id (`projectDetailRoute(id, type)` on the
+     * frontend). Returning the three together also stops a caller pairing an id with a name
+     * from somewhere else.
+     */
+    project: z.object({
+      id: z.string().uuid(),
+      name: z.string().nullable(),
+      type: z.enum(PROJECT_TYPES),
+    }),
     buyerOrg: orgRefSchema,
     sellerOrg: orgRefSchema,
     // Which of those two the READING org is: the customer tree is always the buyer, the vendor

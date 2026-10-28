@@ -12,6 +12,7 @@ import {
   orderItems,
   orders,
   organizations,
+  projects,
   shipmentEvents,
   shipmentItems,
   shipments,
@@ -25,6 +26,7 @@ import type {
   OrderPaymentStatus,
   OrderReleaseRule,
   OrderStatus,
+  ProjectType,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -113,6 +115,8 @@ export type OrderSummaryRow = {
   poNumber: string | null;
   projectId: string;
   projectName: string | null;
+  /** From the `projects` supertype, which is the only place the kind lives. */
+  projectType: ProjectType;
   buyerOrgId: string;
   buyerOrgName: string;
   sellerOrgId: string;
@@ -451,6 +455,8 @@ export const createOrdersRepository = (db: DbClient) => ({
             ${fabProjects.name},
             ${boxbuildProjects.projectName}
           )`,
+          // The kind, from the supertype. Unlike the name it is stored there, so no coalesce.
+          projectType: projects.type,
           buyerOrgId: orders.orgId,
           buyerOrgName: buyerOrg.name,
           sellerOrgId: orders.sellerOrgId,
@@ -474,6 +480,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         .from(orders)
         .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
         .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+        // `orders.project_id` is NOT NULL with an FK, so this can never drop a row.
+        .innerJoin(projects, eq(projects.id, orders.projectId))
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, orders.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
         .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
@@ -517,6 +525,8 @@ export const createOrdersRepository = (db: DbClient) => ({
           ${fabProjects.name},
           ${boxbuildProjects.projectName}
         )`,
+        // The kind, from the supertype. Unlike the name it is stored there, so no coalesce.
+        projectType: projects.type,
         buyerOrgId: orders.orgId,
         buyerOrgName: buyerOrg.name,
         sellerOrgId: orders.sellerOrgId,
@@ -535,6 +545,8 @@ export const createOrdersRepository = (db: DbClient) => ({
       .from(orders)
       .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
       .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      // `orders.project_id` is NOT NULL with an FK, so this can never drop a row.
+      .innerJoin(projects, eq(projects.id, orders.projectId))
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, orders.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
