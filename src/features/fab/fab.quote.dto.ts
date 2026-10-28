@@ -62,7 +62,7 @@ const toCustomerFabCostLine = (l: FabCostLine): CustomerFabCostLine => ({
 });
 
 /**
- * A forwarded quote as the customer sees it — the quoting org + `source` + the offer's price,
+ * A forwarded quote as the customer sees it — the quoting org and the offer's price,
  * keyed by the tier-2 `selectionId` (the accept target).
  *
  * Every line is mapped through its own customer type rather than echoed from the row. Echoing it
@@ -75,7 +75,7 @@ export const toCustomerFabForwardedQuote = (
   quotedByOrg: { id: r.quotingOrgId, name: r.quotingOrgName },
   id: r.id,
   projectId: r.projectId,
-  source: r.source,
+  // No `source`: see customerFabForwardedQuoteSchema for why it is off the customer's wire.
   currency: r.currency,
   costBreakdown: r.costBreakdown.map(toCustomerFabCostLine),
   subtotalAmount: Number(r.subtotalAmount),
