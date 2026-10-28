@@ -25,6 +25,7 @@ import type {
   OrderFulfilmentStatus,
   OrderPaymentStatus,
   OrderReleaseRule,
+  BomType,
   OrderStatus,
   ProjectType,
 } from '../../shared/constants/constants.js';
@@ -117,6 +118,8 @@ export type OrderSummaryRow = {
   projectName: string | null;
   /** From the `projects` supertype, which is the only place the kind lives. */
   projectType: ProjectType;
+  /** Sourcing only — null for the other three, which have no BOM. */
+  projectBomType: BomType | null;
   buyerOrgId: string;
   buyerOrgName: string;
   sellerOrgId: string;
@@ -458,6 +461,8 @@ export const createOrdersRepository = (db: DbClient) => ({
           )`,
           // The kind, from the supertype. Unlike the name it is stored there, so no coalesce.
           projectType: projects.type,
+          // Sourcing only; the left join leaves it null for the other three.
+          projectBomType: sourcingProjects.bomType,
           buyerOrgId: orders.orgId,
           buyerOrgName: buyerOrg.name,
           sellerOrgId: orders.sellerOrgId,
@@ -528,6 +533,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         )`,
         // The kind, from the supertype. Unlike the name it is stored there, so no coalesce.
         projectType: projects.type,
+        // Sourcing only; the left join leaves it null for the other three.
+        projectBomType: sourcingProjects.bomType,
         buyerOrgId: orders.orgId,
         buyerOrgName: buyerOrg.name,
         sellerOrgId: orders.sellerOrgId,

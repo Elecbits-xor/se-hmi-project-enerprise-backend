@@ -4,6 +4,7 @@ import {
   ORDER_FULFILMENT_STATUSES,
   ORDER_PAYMENT_STATUSES,
   ORDER_RELEASE_RULES,
+  BOM_TYPES,
   ORDER_STATUSES,
   PROJECT_TYPES,
   SHIPMENT_DOCUMENT_KINDS,
@@ -93,6 +94,15 @@ export const orderSummarySchema = z
       id: z.string().uuid(),
       name: z.string().nullable(),
       type: z.enum(PROJECT_TYPES),
+      /*
+       * Sourcing only — null on the other three, which have no BOM.
+       *
+       * It says whether a line is a PART or a MATERIAL: electrical and mechanical BOMs are
+       * bought by part number, `other` is bought by name ("Isopropyl alcohol 99%, 5 L"). The
+       * dispatch form asks for the right thing with it, and it is the signal the receipt needs
+       * to stop writing a material's name into a column that means MPN.
+       */
+      bomType: z.enum(BOM_TYPES).nullable(),
     }),
     buyerOrg: orgRefSchema,
     sellerOrg: orgRefSchema,

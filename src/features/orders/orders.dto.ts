@@ -60,7 +60,12 @@ export const toOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
   id: row.id,
   orderNumber: row.orderNumber,
   poNumber: row.poNumber,
-  project: { id: row.projectId, name: row.projectName, type: row.projectType },
+  project: {
+    id: row.projectId,
+    name: row.projectName,
+    type: row.projectType,
+    bomType: row.projectBomType,
+  },
   buyerOrg: { id: row.buyerOrgId, name: row.buyerOrgName },
   sellerOrg: { id: row.sellerOrgId, name: row.sellerOrgName },
   side: row.side,
