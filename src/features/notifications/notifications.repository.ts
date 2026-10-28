@@ -11,8 +11,10 @@ import {
   fabQuoteOrgSelections,
   memberships,
   notifications,
+  orgNotificationSettings,
   orgRelationships,
   organizations,
+  platformNotificationSettings,
   projects,
   rfqRecipients,
   sourcingProjects,
@@ -24,11 +26,14 @@ import {
   isTimelineProjectType,
   type ProjectType,
 } from '../../shared/constants/constants.js';
+import { SETTING_ANY } from './notifications.constants.js';
 import type {
   BoxBuildContext,
+  OrgSettingSwitch,
   ProjectContext,
   QueuedDelivery,
   RecipientContact,
+  SettingSwitch,
 } from './notifications.types.js';
 
 /**
@@ -210,6 +215,60 @@ export const createNotificationsRepository = (db: DbClient) => ({
       vendorOrg: vendorRows[0] ?? null,
       acceptedVendorOrgs: acceptedRows,
     };
+  },
+
+  /**
+   * The platform settings rows that could apply to one event type: its category's rows naming
+   * that event or '*'. Every scope is returned — the settings policy matches scopes.
+   */
+  listPlatformSettings: async (key: {
+    category: string;
+    eventType: string;
+  }): Promise<SettingSwitch[]> =>
+    db.orm
+      .select({
+        category: platformNotificationSettings.category,
+        eventType: platformNotificationSettings.eventType,
+        scope: platformNotificationSettings.scope,
+        inAppEnabled: platformNotificationSettings.inAppEnabled,
+        emailEnabled: platformNotificationSettings.emailEnabled,
+      })
+      .from(platformNotificationSettings)
+      .where(
+        and(
+          eq(platformNotificationSettings.category, key.category),
+          inArray(platformNotificationSettings.eventType, [key.eventType, SETTING_ANY]),
+        ),
+      ),
+
+  /**
+   * The same, for the orgs an event's recipients belong to — one read for every recipient org.
+   * Matched by org only; the processor pairs each row with the recipient's own face.
+   */
+  listOrgSettings: async (key: {
+    category: string;
+    eventType: string;
+    orgIds: string[];
+  }): Promise<OrgSettingSwitch[]> => {
+    if (key.orgIds.length === 0) return [];
+    return db.orm
+      .select({
+        orgId: orgNotificationSettings.orgId,
+        portalType: orgNotificationSettings.portalType,
+        category: orgNotificationSettings.category,
+        eventType: orgNotificationSettings.eventType,
+        scope: orgNotificationSettings.scope,
+        inAppEnabled: orgNotificationSettings.inAppEnabled,
+        emailEnabled: orgNotificationSettings.emailEnabled,
+      })
+      .from(orgNotificationSettings)
+      .where(
+        and(
+          inArray(orgNotificationSettings.orgId, key.orgIds),
+          eq(orgNotificationSettings.category, key.category),
+          inArray(orgNotificationSettings.eventType, [key.eventType, SETTING_ANY]),
+        ),
+      );
   },
 
   /** The vendors a project's RFQ reached whose relationship with the customer is still active —

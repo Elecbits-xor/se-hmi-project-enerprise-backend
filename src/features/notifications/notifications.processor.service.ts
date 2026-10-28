@@ -1,9 +1,14 @@
 import { z } from '../../shared/zod.js';
+import { catalogue } from './notifications.catalogue.js';
+import { SETTING_ANY } from './notifications.constants.js';
+import { effectiveChannels } from './notifications.settings.policy.js';
 import type {
   EmailJob,
   EventOf,
   NotificationEvent,
   NotificationEventType,
+  NotificationScopeKind,
+  NotificationTarget,
   ProcessorDeps,
   RecipientContact,
   RecipientSpec,
@@ -16,7 +21,12 @@ import { rules } from './rules/index.js';
  * orchestration over injected repositories, with no AWS calls: the handler sends the email jobs
  * this returns, so this can be exercised with stubs.
  *
- *   rule → who (specs) → resolve to members, minus the actor → render → save → email jobs
+ *   rule → who (specs) → resolve to members, minus the actor → render
+ *     → settings (platform ∧ org, per channel) → save → email jobs
+ *
+ * This is where settings are authoritative: `notify()` drops only what the platform has switched
+ * off entirely, while org settings — which depend on who the recipients turned out to be — and
+ * any change made since the event was published are applied here.
  *
  * Safe to run twice for the same event (SQS delivers at least once): the save is keyed by
  * (event_id, membership_id), and the jobs are read back from what is still unsent.
@@ -77,6 +87,61 @@ const resolveRecipients = async (
   return [...byMembership.values()];
 };
 
+/**
+ * How each scope kind is read off an event. A total map over the kinds, so a kind added to the
+ * constants fails to compile until it says where its value comes from. Undefined when it can't
+ * be resolved — the policy then treats the event as unscoped.
+ */
+const SCOPE_OF: {
+  [K in NotificationScopeKind]: (target: NotificationTarget) => string | undefined;
+} = {
+  project_type: (target) => target.projectType,
+};
+
+/**
+ * Split the recipients by the channels their settings leave on: the platform's rows, then each
+ * recipient's own org rows on its own face — all intersected by the settings policy. Two reads
+ * per event whatever the recipient count, and none for a mandatory event.
+ */
+const applySettings = async (
+  event: NotificationEvent,
+  target: NotificationTarget,
+  recipients: RecipientContact[],
+  deps: ProcessorDeps,
+): Promise<{ inApp: RecipientContact[]; email: RecipientContact[] }> => {
+  const entry = catalogue[event.type];
+  const sendEmail = ruleFor(event).sendEmail === true;
+  if (entry.mandatory) return { inApp: recipients, email: sendEmail ? recipients : [] };
+
+  const key = {
+    category: entry.category,
+    eventType: event.type,
+    scope: (entry.scopeKind && SCOPE_OF[entry.scopeKind](target)) || SETTING_ANY,
+  };
+  const [platformRows, orgRows] = await Promise.all([
+    deps.repo.listPlatformSettings(key),
+    deps.repo.listOrgSettings({
+      ...key,
+      orgIds: [...new Set(recipients.map((r) => r.orgId))],
+    }),
+  ]);
+
+  const inApp: RecipientContact[] = [];
+  const email: RecipientContact[] = [];
+  for (const r of recipients) {
+    const own = orgRows.filter(
+      (row) => row.orgId === r.orgId && row.portalType === r.portalType,
+    );
+    const channels = effectiveChannels([...platformRows, ...own], key, {
+      mandatory: false,
+      sendEmail,
+    });
+    if (channels.inApp) inApp.push(r);
+    if (channels.email) email.push(r);
+  }
+  return { inApp, email };
+};
+
 export const processEvent = async (
   event: NotificationEvent,
   deps: ProcessorDeps,
@@ -103,11 +168,14 @@ export const processEvent = async (
           (await deps.repo.findProjectType(content.target.projectId)) ?? undefined,
       }
     : content.target;
+  const { inApp, email: emailTo } = await applySettings(event, target, recipients, deps);
+  if (inApp.length === 0 && emailTo.length === 0) return [];
+
   // Email is opt-in per event type: only a rule marked `sendEmail: true` produces deliveries and
   // jobs. Everything else stops at the in-app notification, and the email Lambda never wakes.
-  const email = rule.sendEmail === true ? content.email : null;
+  const email = rule.sendEmail === true && emailTo.length > 0 ? content.email : null;
   await deps.repo.saveForEvent({
-    notifications: recipients.map((r) => ({
+    notifications: inApp.map((r) => ({
       eventId: event.eventId,
       membershipId: r.membershipId,
       orgId: r.orgId,
@@ -121,7 +189,7 @@ export const processEvent = async (
       hasHyperlink: rule.hasHyperlink === true,
     })),
     deliveries: email
-      ? recipients.map((r) => ({
+      ? emailTo.map((r) => ({
           eventId: event.eventId,
           membershipId: r.membershipId,
           eventType: event.type,

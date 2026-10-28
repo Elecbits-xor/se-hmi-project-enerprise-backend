@@ -263,6 +263,37 @@ export interface CatalogueEntry {
   emittedBy: readonly EmittingEndpoint[];
 }
 
+// --- Settings ----------------------------------------------------------------------
+
+/** What a setting is matched against: one notification's category, event type and scope. */
+export interface SettingKey {
+  category: string;
+  eventType: string;
+  /** '*' when the event is unscoped or its scope couldn't be resolved. */
+  scope: string;
+}
+
+/** One settings row as the policy reads it — platform and org rows alike. */
+export interface SettingSwitch {
+  category: string;
+  eventType: string;
+  scope: string;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+}
+
+/** An org's settings row, carrying the face it belongs to so the processor can match a
+ *  recipient to its own org's rows. */
+export interface OrgSettingSwitch extends SettingSwitch {
+  orgId: string;
+  portalType: PortalType;
+}
+
+export interface Channels {
+  inApp: boolean;
+  email: boolean;
+}
+
 // --- Processor Lambda ------------------------------------------------------------
 
 /** A recipient as the processor resolves them — same shape as a permission holder. */
@@ -287,6 +318,8 @@ export interface ProcessorDeps {
     | 'findBoxBuildContext'
     | 'findProjectContext'
     | 'listRfqVendorOrgIds'
+    | 'listPlatformSettings'
+    | 'listOrgSettings'
   >;
   permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;
 }
