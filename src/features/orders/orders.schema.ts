@@ -316,6 +316,7 @@ export const shipmentItemSchema = z
     shippedMpn: z.string().nullable(),
     manufacturer: z.string().nullable(),
     dateCode: z.string().nullable(),
+    supplierPartNumber: z.string().nullable(),
     lotNumber: z.string().nullable(),
     manufacturerLotCode: z.string().nullable(),
     countryOfOrigin: z.string().nullable(),
@@ -612,6 +613,16 @@ export const createShipmentItemSchema = z
     shippedMpn: z.string().trim().min(1).max(120).nullish(),
     manufacturer: z.string().trim().min(1).max(120).nullish(),
     dateCode: z.string().trim().min(1).max(16).nullish(),
+    /*
+     * The SELLER's own code for this part, in their catalogue — their SKU, not ours and not the
+     * manufacturer's. Entered beside the date code because it is read off the same paperwork.
+     *
+     * Free text, deliberately: it is the seller's scheme, we do not control its shape, and the
+     * same vendor legitimately ships one part under two SKUs. Optional like its neighbours — a
+     * board, a built product or a service line has no SKU, and a vendor may simply not supply
+     * one.
+     */
+    supplierPartNumber: z.string().trim().min(1).max(100).nullish(),
     // Two lots, not one. `lotNumber` is the VENDOR's own reference for what they picked;
     // `manufacturerLotCode` is what is printed on the reel by whoever made the part, and it is
     // the one a recall names. Both are read off the same label at the same moment, which is why

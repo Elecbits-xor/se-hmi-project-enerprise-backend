@@ -67,6 +67,8 @@ export type NewShipmentItem = {
   shippedMpn: string | null;
   manufacturer: string | null;
   dateCode: string | null;
+  /** The SELLER's own catalogue code for the part — their SKU, free text. */
+  supplierPartNumber: string | null;
   lotNumber: string | null;
   manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
@@ -236,6 +238,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shippedMpn: item.shippedMpn,
           manufacturer: item.manufacturer,
           dateCode: item.dateCode,
+          supplierPartNumber: item.supplierPartNumber,
           manufacturerLotCode: item.manufacturerLotCode,
           lotNumber: item.lotNumber,
           countryOfOrigin: item.countryOfOrigin,
@@ -396,6 +399,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             shippedMpn: item.shippedMpn,
             manufacturer: item.manufacturer,
             dateCode: item.dateCode,
+            supplierPartNumber: item.supplierPartNumber,
             manufacturerLotCode: item.manufacturerLotCode,
             lotNumber: item.lotNumber,
             countryOfOrigin: item.countryOfOrigin,

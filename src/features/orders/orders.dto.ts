@@ -285,6 +285,7 @@ export const toShipmentItem = (row: ShipmentItemDetailRow): ShipmentItem => ({
   manufacturer: row.manufacturer,
   dateCode: row.dateCode,
   lotNumber: row.lotNumber,
+  supplierPartNumber: row.supplierPartNumber,
   manufacturerLotCode: row.manufacturerLotCode,
   countryOfOrigin: row.countryOfOrigin,
   packaging: row.packaging,
