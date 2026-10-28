@@ -1,6 +1,7 @@
 import type { DbClient } from '../../db/client.js';
 import { logger } from '../../config/logger.js';
 import type {
+  BomType,
   MaterialKind,
   ServiceType,
   UnitOfMeasure,
@@ -47,6 +48,14 @@ export type DispatchReceiptInput = {
   orgId: string;
   /** The SELLER — `shipments.seller_org_id`. Its name is read and stamped onto the receipt. */
   vendorOrgId: string;
+  /**
+   * The BOM kind, for a sourcing project — null for the other three, which have no BOM.
+   *
+   * On the input rather than on each line because a shipment ships one project, so every line
+   * shares it. It decides whether a line was bought BY PART NUMBER: electrical and mechanical
+   * BOMs were, `other` was not (a material is bought by name).
+   */
+  bomType: BomType | null;
   shipmentId: string;
   /** The consignment's readable number — `SHP/2026-27/0035` — stamped onto the receipt so it can
    *  name its own consignment without a join. */
@@ -169,6 +178,16 @@ export const createDispatchReceipt = async (
     repo.findQuotedMslByOrderItem(input.lines.map((line) => line.orderItemId)),
   ]);
 
+  /*
+   * Was this shipment's project bought by part number? Per shipment, not per line: one project
+   * ships per consignment, so the BOM kind is the same for every line in it.
+   *
+   * Per-project rather than per-line is a known imprecision — an electrical BOM may hold a
+   * consumable. The signal that would catch it is the offer's own MPN, which the order line
+   * does not carry today (`metadata.mpn` is read by `stock.shipment.ts` and written by nobody).
+   */
+  const isPartLine = input.bomType === 'electrical' || input.bomType === 'mechanical';
+
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
     const materialKind = materialKindFor(line.serviceType);
     const shippedMpnOrName = shippedMpnOrNameOf(line);
@@ -180,15 +199,23 @@ export const createDispatchReceipt = async (
       orderItemId: line.orderItemId,
       componentId: match?.id ?? null,
       /*
-       * A BOARD HAS NO MPN. A pcb line carries none — its identity is the description below, and
-       * the arrival files it in inventory by that name — so a board name copied in here only made
-       * the line contradict the pcb rule and refuse every later edit.
+       * ONLY A PART GETS AN MPN. The column means manufacturer part number, so nothing that is
+       * not bought by one may be written into it — and three of the four services are not.
        *
-       * Anything else falls back to the ordered line's name when the vendor shipped no MPN: a
-       * built product never has one, and a vendor may leave it blank. The catalogue match above
-       * still uses only a real shipped MPN, so a name can never be mistaken for a catalogue part.
+       * A board has no MPN: its identity is the description below, and the arrival files it in
+       * inventory by that name. An assembly or a box build ships one product named after the
+       * project, which is a name and not a part number. A sourcing project on an `other` BOM
+       * ships materials bought by name too — "Isopropyl alcohol 99%, 5 L" has none.
+       *
+       * What is left is a sourcing line on an electrical or mechanical BOM, and only then is
+       * `shipped_mpn_or_name` an MPN. Everything else carries its identity in `description`,
+       * and `inward_lines_has_identity` is satisfied by `order_item_id` regardless, so nulling
+       * this loses nothing: `iqc.repository.ts` already coalesces to the description.
+       *
+       * `componentId` above is unaffected — it matches on the shipped value directly, before
+       * this decision, so a part in an `other` BOM still links to the catalogue.
        */
-      mpn: materialKind === 'pcb' ? null : (shippedMpnOrName ?? line.name),
+      mpn: isPartLine ? (shippedMpnOrName ?? line.name) : null,
       manufacturer: line.manufacturer,
       // The identity a PCB or a built product arrives under, and the fallback for anything with
       // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.

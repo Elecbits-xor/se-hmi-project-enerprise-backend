@@ -5,6 +5,7 @@ import {
   orderInstallments,
   orderItems,
   orders,
+  sourcingProjects,
   shipmentEvents,
   shipmentItems,
   shipments,
@@ -778,9 +779,23 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           lines: dispatched,
         });
 
+        /*
+         * The project's BOM kind, for the receipt's MPN rule. One row, not a join on the line
+         * select above: a consignment ships one project, so every line shares it.
+         *
+         * Null for fab, assembly and box build — they have no `sourcing_projects` row at all,
+         * which is exactly the answer the rule wants from them.
+         */
+        const [sourcing] = await tx.orm
+          .select({ bomType: sourcingProjects.bomType })
+          .from(sourcingProjects)
+          .where(eq(sourcingProjects.id, shipment.projectId))
+          .limit(1);
+
         await createDispatchReceipt(tx, {
           orgId: shipment.orgId,
           vendorOrgId: shipment.sellerOrgId,
+          bomType: sourcing?.bomType ?? null,
           shipmentId: input.shipmentId,
           shipmentNumber: shipment.shipmentNumber,
           orderId: input.orderId,
