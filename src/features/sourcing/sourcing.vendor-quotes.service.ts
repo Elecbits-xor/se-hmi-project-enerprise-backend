@@ -258,35 +258,17 @@ export const createSourcingVendorQuotesService = (deps: Deps) => {
     );
 
     /*
-     * If this project is a copy, carry the new prices back to the one it was copied from.
+     * NOTHING IS MIRRORED HERE, and that is the fix for the asymmetry this endpoint used to
+     * carry. Submitting a price is not offering it to anyone: it used to mirror on save, so a
+     * price a vendor had typed but never forwarded became elecbits' marked-up offer on the
+     * customer's project — and `mirrorSettledLine` ends by selecting it, so it was forwarded
+     * to the customer too. The vendor's own forward gate was bypassed entirely.
      *
-     * A vendor quoting a copy is quoting the platform vendor, who is buying on a customer's
-     * behalf — so the quote has to become the platform vendor's own offer on the customer's
-     * project, marked up (note 40). Identical to what the enrichment worker does for a
-     * distributor; the mirror does not care which kind of supplier it came from.
-     *
-     * Only on THIS endpoint, not on `updateQuoteAsVendor`. Submitting a quote adds an option
-     * and moves nothing under anyone; revising one changes a price the customer may already
-     * be looking at, and that stays a deliberate act (the re-copy endpoint).
-     *
-     * ⚠️ Never allowed to fail the submission. The vendor's quote is stored and correct; a
-     * mirror that throws must not turn their successful submission into an error.
+     * Fabrication and assembly both mirror on the FORWARD, and component sourcing now does the
+     * same: see `setForwardedOffersAsVendor` below. The enrichment worker keeps its own
+     * trigger, because a distributor has no one to press the button — that is this service's
+     * equivalent of fab's `quoteProjectByApi` auto-forward.
      */
-    for (const lineId of new Set(entries.map((e) => e.lineId))) {
-      try {
-        const outcome = await mirror.mirrorSettledLine(lineId);
-        if (outcome.skipped === 'NOT_A_COPY') continue;
-        log.info(
-          { lineId, projectId: ctx.projectId, ...outcome },
-          'mirrored a vendor quote back to the project this one was copied from',
-        );
-      } catch (err) {
-        log.error(
-          { lineId, projectId: ctx.projectId, err },
-          'mirror failed after a vendor quote; a re-copy can carry it across',
-        );
-      }
-    }
     // Re-read so the response carries the stored rows, not the request echoed back — MOQ can
     // change `adjustedQty`, and `lineTotal` follows from it.
     const written = new Set(offerIds);
@@ -421,6 +403,38 @@ export const createSourcingVendorQuotesService = (deps: Deps) => {
       membershipId: ctx.membershipId,
       forwards: applicable,
     });
+
+    /*
+     * Forwarding = offering the price to the buyer, so this is where the mirror belongs.
+     *
+     * On a copy, the buyer is the platform vendor and the price it has just been offered has
+     * to become its OWN offer on the customer's project, marked up (note 40) — the same thing
+     * fabrication and assembly do in `setForwardedOffer`. It used to happen when the vendor
+     * SAVED the quote, which published a price they had never forwarded.
+     *
+     * Driven by `selections`, which is what `applyForwards` just returned: one entry per line
+     * the vendor acted on. Both directions matter — a forward adds the price on the origin,
+     * and a withdrawal (`offerId: null`) has to take it away again, which `mirrorSettledLine`
+     * does by pruning mirrors that no longer answer to a forwarded offer.
+     *
+     * ⚠️ Never allowed to fail the forward. The selection is written and correct; a mirror
+     * that throws must not turn a successful forward into an error.
+     */
+    for (const selection of selections) {
+      try {
+        const outcome = await mirror.mirrorSettledLine(selection.lineId);
+        if (outcome.skipped === 'NOT_A_COPY') continue;
+        log.info(
+          { lineId: selection.lineId, projectId: ctx.projectId, ...outcome },
+          'mirrored a forwarded component-sourcing quote onto the origin project',
+        );
+      } catch (err) {
+        log.error(
+          { lineId: selection.lineId, projectId: ctx.projectId, err },
+          'mirror failed after a forward; a re-copy can carry it across',
+        );
+      }
+    }
 
     // Derived from what survives the write, never from the request: withdrawing 10 of 60 lines is
     // an all-null body from a vendor who is still very much submitted.
