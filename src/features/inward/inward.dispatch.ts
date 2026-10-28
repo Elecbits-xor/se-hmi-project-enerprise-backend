@@ -28,7 +28,7 @@ export type DispatchedLine = {
   shipmentItemId: string;
   orderItemId: string;
   quantity: number;
-  shippedMpn: string | null;
+  shippedMpnOrName: string | null;
   manufacturer: string | null;
   /**
    * What the reel's label said at dispatch — the vendor's own lot, the MANUFACTURER's lot, and
@@ -107,9 +107,10 @@ const materialKindFor = (serviceType: ServiceType | null): MaterialKind | null =
   return null;
 };
 
-/** The vendor's shipped MPN, with a blank or whitespace-only entry treated as none at all. */
-const shippedMpnOf = (line: DispatchedLine): string | null =>
-  line.shippedMpn?.trim() || null;
+/** What the vendor declared shipped — an MPN or a product name — with a blank or
+ *  whitespace-only entry treated as none at all. */
+const shippedMpnOrNameOf = (line: DispatchedLine): string | null =>
+  line.shippedMpnOrName?.trim() || null;
 
 /**
  * Write the expected receipt for a dispatch. Returns the receipt's id, or undefined when none
@@ -161,7 +162,7 @@ export const createDispatchReceipt = async (
     repo.findOrgName(input.vendorOrgId),
     repo.findComponentsByMpn(
       input.lines.flatMap((line) => {
-        const mpn = shippedMpnOf(line);
+        const mpn = shippedMpnOrNameOf(line);
         return mpn ? [mpn] : [];
       }),
     ),
@@ -170,8 +171,8 @@ export const createDispatchReceipt = async (
 
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
     const materialKind = materialKindFor(line.serviceType);
-    const shippedMpn = shippedMpnOf(line);
-    const match = shippedMpn ? catalogue.get(shippedMpn) : undefined;
+    const shippedMpnOrName = shippedMpnOrNameOf(line);
+    const match = shippedMpnOrName ? catalogue.get(shippedMpnOrName) : undefined;
     return {
       shipmentId: input.shipmentId,
       shipmentItemId: line.shipmentItemId,
@@ -187,7 +188,7 @@ export const createDispatchReceipt = async (
        * built product never has one, and a vendor may leave it blank. The catalogue match above
        * still uses only a real shipped MPN, so a name can never be mistaken for a catalogue part.
        */
-      mpn: materialKind === 'pcb' ? null : (shippedMpn ?? line.name),
+      mpn: materialKind === 'pcb' ? null : (shippedMpnOrName ?? line.name),
       manufacturer: line.manufacturer,
       // The identity a PCB or a built product arrives under, and the fallback for anything with
       // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.

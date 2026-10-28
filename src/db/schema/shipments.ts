@@ -268,7 +268,7 @@ export const shipments = pgTable(
  * re-shipping a quantity that was already allocated and then rejected, so counting it again
  * would make re-shipment impossible (docs/28 D9).
  *
- * `shipped_mpn` and the traceability columns record what ACTUALLY arrived. An approved
+ * `shipped_mpn_or_name` and the traceability columns record what ACTUALLY arrived. An approved
  * alternate can differ from the part that was ordered, and for electronics the date code, lot
  * and packaging are what an incoming-quality check is done against — they belong to the
  * consignment, not to the order line.
@@ -289,16 +289,30 @@ export const shipmentItems = pgTable(
 
     quantity: integer('quantity').notNull(),
 
-    // What actually shipped, as opposed to what was ordered.
-    // will be null if the order item is not a part (e.g. fab, assembly, box build etc.)
-    shippedMpn: text('shipped_mpn'),
+    /*
+     * What actually shipped, as opposed to what was ordered — an MPN where the thing has one,
+     * its name where it does not.
+     *
+     * Named for both because both are real answers. A sourcing line ships a part and the answer
+     * is a manufacturer part number; an assembly or a box build ships a product and the answer
+     * is its name or model. Either way the question is the same one: the vendor may have
+     * shipped something other than what the line was ordered as, and this is where they say so.
+     *
+     * It was `shipped_mpn`, with a comment claiming it would be null for anything but a part.
+     * It never was — the field was offered on every line, so people filled it — and the name
+     * made every non-sourcing value look like a mistake rather than the product name it was.
+     *
+     * Still nullable, and still not what identifies a BOARD: `inward.dispatch.ts` forces a pcb
+     * line's `mpn` to null regardless, because a board's identity is its description.
+     */
+    shippedMpnOrName: text('shipped_mpn_or_name'),
     manufacturer: text('manufacturer'),
 
     /**
      * The SELLER's own code for this part, in their catalogue — their SKU, not ours and not the
      * manufacturer's.
      *
-     * Three codes can name one line and only two existed. `shipped_mpn` is the manufacturer's,
+     * Three codes can name one line and only two existed. `shipped_mpn_or_name` is the manufacturer's,
      * and the buyer's internal code (`materials.material_code`) is the buyer's. Neither is what
      * the vendor prints on the box: a distributor picks by their own number, so that is what the
      * label and the packing list carry, and a receiver holding the box has nothing to match it

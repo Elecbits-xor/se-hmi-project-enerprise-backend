@@ -64,7 +64,7 @@ import { financialYear } from '../../shared/helpers/document-series.js';
 export type NewShipmentItem = {
   orderItemId: string;
   quantity: number;
-  shippedMpn: string | null;
+  shippedMpnOrName: string | null;
   manufacturer: string | null;
   dateCode: string | null;
   /** The SELLER's own catalogue code for the part — their SKU, free text. */
@@ -235,7 +235,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           orderId: input.orderId,
           orderItemId: item.orderItemId,
           quantity: item.quantity,
-          shippedMpn: item.shippedMpn,
+          shippedMpnOrName: item.shippedMpnOrName,
           manufacturer: item.manufacturer,
           dateCode: item.dateCode,
           supplierPartNumber: item.supplierPartNumber,
@@ -396,7 +396,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             orderId: input.orderId,
             orderItemId: item.orderItemId,
             quantity: item.quantity,
-            shippedMpn: item.shippedMpn,
+            shippedMpnOrName: item.shippedMpnOrName,
             manufacturer: item.manufacturer,
             dateCode: item.dateCode,
             supplierPartNumber: item.supplierPartNumber,
@@ -746,7 +746,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             shipmentItemId: shipmentItems.id,
             orderItemId: shipmentItems.orderItemId,
             quantity: shipmentItems.quantity,
-            shippedMpn: shipmentItems.shippedMpn,
+            shippedMpnOrName: shipmentItems.shippedMpnOrName,
             manufacturer: shipmentItems.manufacturer,
             // The label, carried across to the receipt so the gate sees what the vendor declared
             // rather than an empty column with a join available.

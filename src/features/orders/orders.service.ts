@@ -269,7 +269,7 @@ export const createOrdersService = (deps: {
       items: input.items.map((item) => ({
         orderItemId: item.orderItemId,
         quantity: item.quantity,
-        shippedMpn: item.shippedMpn ?? null,
+        shippedMpnOrName: item.shippedMpnOrName ?? null,
         manufacturer: item.manufacturer ?? null,
         dateCode: item.dateCode ?? null,
         supplierPartNumber: item.supplierPartNumber ?? null,
@@ -362,7 +362,7 @@ export const createOrdersService = (deps: {
       items: input.items?.map((item) => ({
         orderItemId: item.orderItemId,
         quantity: item.quantity,
-        shippedMpn: item.shippedMpn ?? null,
+        shippedMpnOrName: item.shippedMpnOrName ?? null,
         manufacturer: item.manufacturer ?? null,
         dateCode: item.dateCode ?? null,
         supplierPartNumber: item.supplierPartNumber ?? null,

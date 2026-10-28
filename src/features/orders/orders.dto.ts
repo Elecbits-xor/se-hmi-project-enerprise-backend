@@ -281,7 +281,7 @@ export const toShipmentItem = (row: ShipmentItemDetailRow): ShipmentItem => ({
   quantity: row.quantity,
   unitAmount: row.unitAmount,
   value: row.quantity * row.unitAmount,
-  shippedMpn: row.shippedMpn,
+  shippedMpnOrName: row.shippedMpnOrName,
   manufacturer: row.manufacturer,
   dateCode: row.dateCode,
   lotNumber: row.lotNumber,

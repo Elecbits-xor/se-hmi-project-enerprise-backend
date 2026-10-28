@@ -313,7 +313,7 @@ export const shipmentItemSchema = z
     quantity: z.number().int(),
     unitAmount: z.number().int(),
     value: z.number().int(), // quantity × unitAmount
-    shippedMpn: z.string().nullable(),
+    shippedMpnOrName: z.string().nullable(),
     manufacturer: z.string().nullable(),
     dateCode: z.string().nullable(),
     supplierPartNumber: z.string().nullable(),
@@ -610,7 +610,8 @@ export const createShipmentItemSchema = z
   .object({
     orderItemId: z.string().uuid(),
     quantity: z.number().int().positive(),
-    shippedMpn: z.string().trim().min(1).max(120).nullish(),
+    // The MPN where the thing shipped has one, its name where it does not (see the column).
+    shippedMpnOrName: z.string().trim().min(1).max(120).nullish(),
     manufacturer: z.string().trim().min(1).max(120).nullish(),
     dateCode: z.string().trim().min(1).max(16).nullish(),
     /*
