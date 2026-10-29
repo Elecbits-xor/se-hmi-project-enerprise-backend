@@ -52,6 +52,13 @@ export function createApp(): Express {
   // own raw parser BEFORE the global JSON parser consumes (and re-serializes) the stream.
   app.use('/api/v1/webhooks', paymentWebhookRoutes);
 
+  // A costing sheet is saved whole — a costed BOM of hundreds of lines with their sourcing notes
+  // runs to ~200 KB — so its routes get their own, larger parser. Mounted before the global one,
+  // which then skips a body that is already parsed; every other route keeps the global limit.
+  app.use(
+    '/api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets',
+    express.json({ limit: env.costingBodyLimit }),
+  );
   app.use(express.json({ limit: env.bodyLimit }));
 
   // --- Feature routers ------------------------------------------------------

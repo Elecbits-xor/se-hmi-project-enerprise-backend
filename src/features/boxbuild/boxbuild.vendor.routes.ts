@@ -3,6 +3,16 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { validateQuery } from '../../middleware/validateQuery.js';
+import { boxbuildCostingController } from './boxbuild.costing.controller.js';
+import {
+  checkCostingSheetSchema,
+  clientQuotePreviewQuerySchema,
+  createCostingSheetSchema,
+  reopenCostingSheetSchema,
+  sendClientQuoteSchema,
+  updateCostingSheetSchema,
+} from './boxbuild.costing.schema.js';
 import { boxbuildFilesController } from './boxbuild.files.controller.js';
 import { boxbuildProductionController } from './boxbuild.production.controller.js';
 import {
@@ -37,6 +47,21 @@ import {
  *   PUT   /projects/:projectId/quotes/selection                   forward / withdraw an offer (owner)
  *   PATCH /projects/:projectId/quotes/:offerId                    edit the offer header (author/owner)
  *   PUT   /projects/:projectId/quotes/:offerId/lines/:lineKind    save one category (author/owner)
+ *
+ * And the COSTING sheets a quote can be built from — one SKU's workbook each, calculated, checked
+ * and then sent to the customer as the org's quote (boxbuild.costing.service.ts):
+ *
+ *   GET    /projects/:projectId/costing-sheets                          sheets + client quote state
+ *   POST   /projects/:projectId/costing-sheets                          new sheet (template / data / copy)
+ *   GET    /projects/:projectId/costing-sheets/client-quote/preview     what the customer would see
+ *   POST   /projects/:projectId/costing-sheets/client-quote/send        write + forward the quote (owner)
+ *   GET    /projects/:projectId/costing-sheets/:sheetId
+ *   PUT    /projects/:projectId/costing-sheets/:sheetId                 save (calculation only)
+ *   POST   /projects/:projectId/costing-sheets/:sheetId/submit          calculation -> checking
+ *   POST   /projects/:projectId/costing-sheets/:sheetId/run-checks      automatic checks, stores nothing
+ *   POST   /projects/:projectId/costing-sheets/:sheetId/check           approve / send back
+ *   POST   /projects/:projectId/costing-sheets/:sheetId/reopen          back to calculation, revision + 1
+ *   DELETE /projects/:projectId/costing-sheets/:sheetId                 calculation and never sent only
  *
  * And the requirement REVIEW the quote is priced against — this vendor's own verdict on each of
  * the customer's sections, which is what asks them for a change:
@@ -118,6 +143,85 @@ vendorBoxbuildRoutes.put(
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
   validateBody(saveBoxBuildQuoteLineSchema),
   boxbuildQuotesController.saveLineAsVendor,
+);
+
+/**
+ * Costing sheets. Reading and the automatic-check preview are `view`; building, saving and
+ * checking a sheet are `update` (the checker may be anyone with quote rights, the preparer
+ * included); sending is the org forwarding its quote, so it carries the same owner-only gate as
+ * the forward above. The `client-quote/...` paths are registered above the `:sheetId` paths so
+ * "client-quote" can never be matched as a sheet id.
+ */
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/costing-sheets',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildCostingController.listSheets,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/costing-sheets',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.CREATE),
+  validateBody(createCostingSheetSchema),
+  boxbuildCostingController.createSheet,
+);
+
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/costing-sheets/client-quote/preview',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  validateQuery(clientQuotePreviewQuerySchema),
+  boxbuildCostingController.previewClientQuote,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/costing-sheets/client-quote/send',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  validateBody(sendClientQuoteSchema),
+  boxbuildCostingController.sendClientQuote,
+);
+
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/costing-sheets/:sheetId',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildCostingController.getSheet,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/costing-sheets/:sheetId',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  validateBody(updateCostingSheetSchema),
+  boxbuildCostingController.saveSheet,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/costing-sheets/:sheetId/submit',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  boxbuildCostingController.submitSheet,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/costing-sheets/:sheetId/run-checks',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildCostingController.runChecks,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/costing-sheets/:sheetId/check',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  validateBody(checkCostingSheetSchema),
+  boxbuildCostingController.checkSheet,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/costing-sheets/:sheetId/reopen',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  validateBody(reopenCostingSheetSchema),
+  boxbuildCostingController.reopenSheet,
+);
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/costing-sheets/:sheetId',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  boxbuildCostingController.deleteSheet,
 );
 
 // A file the customer attached to the requirements, with a presigned download link. Any
