@@ -31,12 +31,12 @@ const SOURCING_MOUNTS = ['sourcing', 'component-sourcing'] as const;
 
 /** Every project type, box build included: its flow raises POs too. */
 const anyProject = { scopeKind: 'project_type', scopes: PROJECT_TYPES } as const;
-/** Sourcing, assembly and fabrication — the types quoted through the shared quote flow. */
+/** Sourcing, assembly and fabrication — the services the RFQ flow serves. */
 const quotedProject = {
   scopeKind: 'project_type',
   scopes: TIMELINE_PROJECT_TYPES,
 } as const;
-/** Box build has one service, so its events are switched as a whole. */
+/** An event that belongs to one service is switched as a whole. */
 const unscoped = { scopeKind: null, scopes: [] } as const;
 
 const boxbuild = (path: string) => `${V}/boxbuild/projects/{projectId}${path}`;
@@ -235,86 +235,183 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     emittedBy: [post(`${C}/rfq/projects/{projectId}/recipients`)],
   },
 
-  // --- Projects ----------------------------------------------------------------------
-  'project.received': {
-    category: 'projects',
+  // --- Component Sourcing --------------------------------------------------------
+  'sourcing.project_received': {
+    category: 'sourcing',
     label: 'New project to source',
-    description: 'A customer created a project that was shared with you to source.',
-    ...quotedProject,
+    description:
+      'A customer created a Component Sourcing project that was shared with you to source.',
+    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project',
-    emittedBy: [
-      ...SOURCING_MOUNTS.map((m) => post(`${C}/${m}/projects`)),
-      post(`${C}/assembly/projects`),
-      post(`${C}/fab/projects`),
-    ],
+    emittedBy: SOURCING_MOUNTS.map((m) => post(`${C}/${m}/projects`)),
   },
-
-  // --- Quotes ------------------------------------------------------------------------
-  'quote.drafted': {
-    category: 'quotes',
+  'sourcing.quote_drafted': {
+    category: 'sourcing',
     label: 'Teammate priced a project',
     description: 'A teammate priced a project; it reaches the customer once forwarded.',
-    ...quotedProject,
+    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
-    emittedBy: [
-      ...SOURCING_MOUNTS.map((m) => post(`${V}/${m}/projects/{projectId}/quotes`)),
-      post(`${V}/assembly/projects/{projectId}/quotes`),
-      post(`${V}/fab/projects/{projectId}/quotes`),
-    ],
+    emittedBy: SOURCING_MOUNTS.map((m) => post(`${V}/${m}/projects/{projectId}/quotes`)),
   },
-  'quote.submitted': {
-    category: 'quotes',
+  'sourcing.quote_submitted': {
+    category: 'sourcing',
     label: 'Quote received',
     description: 'A vendor sent a quote on your project.',
-    ...quotedProject,
+    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
-    emittedBy: [
-      ...SOURCING_MOUNTS.map((m) =>
-        put(`${V}/${m}/projects/{projectId}/quotes/selection`),
-      ),
-      put(`${V}/assembly/projects/{projectId}/quotes/selection`),
-      put(`${V}/fab/projects/{projectId}/quotes/selection`),
-    ],
+    emittedBy: SOURCING_MOUNTS.map((m) =>
+      put(`${V}/${m}/projects/{projectId}/quotes/selection`),
+    ),
   },
-  'quote.withdrawn': {
-    category: 'quotes',
+  'sourcing.quote_withdrawn': {
+    category: 'sourcing',
     label: 'Quote withdrawn',
     description: 'A vendor withdrew a quote it had sent on your project.',
-    ...quotedProject,
+    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
-    emittedBy: [
-      ...SOURCING_MOUNTS.map((m) =>
-        put(`${V}/${m}/projects/{projectId}/quotes/selection`),
-      ),
-      put(`${V}/assembly/projects/{projectId}/quotes/selection`),
-      put(`${V}/fab/projects/{projectId}/quotes/selection`),
-    ],
+    emittedBy: SOURCING_MOUNTS.map((m) =>
+      put(`${V}/${m}/projects/{projectId}/quotes/selection`),
+    ),
   },
-  'quote.accepted': {
-    category: 'quotes',
+  'sourcing.quote_accepted': {
+    category: 'sourcing',
     label: 'Quote accepted',
     description: 'The customer accepted your quote.',
-    ...quotedProject,
+    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
-    emittedBy: [
-      ...SOURCING_MOUNTS.map((m) => patch(`${C}/${m}/projects/{projectId}/selections`)),
-      put(`${C}/assembly/projects/{projectId}/quotes/selection`),
-      put(`${C}/fab/projects/{projectId}/quotes/selection`),
-    ],
+    emittedBy: SOURCING_MOUNTS.map((m) =>
+      patch(`${C}/${m}/projects/{projectId}/selections`),
+    ),
+  },
+
+  // --- PCB Assembly --------------------------------------------------------------
+  'assembly.project_received': {
+    category: 'assembly',
+    label: 'New project to source',
+    description:
+      'A customer created a PCB Assembly project that was shared with you to source.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['vendor'],
+    targetKind: 'project',
+    emittedBy: [post(`${C}/assembly/projects`)],
+  },
+  'assembly.quote_drafted': {
+    category: 'assembly',
+    label: 'Teammate priced a project',
+    description: 'A teammate priced a project; it reaches the customer once forwarded.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['vendor'],
+    targetKind: 'project_quotes',
+    emittedBy: [post(`${V}/assembly/projects/{projectId}/quotes`)],
+  },
+  'assembly.quote_submitted': {
+    category: 'assembly',
+    label: 'Quote received',
+    description: 'A vendor sent a quote on your project.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'project_quotes',
+    emittedBy: [put(`${V}/assembly/projects/{projectId}/quotes/selection`)],
+  },
+  'assembly.quote_withdrawn': {
+    category: 'assembly',
+    label: 'Quote withdrawn',
+    description: 'A vendor withdrew a quote it had sent on your project.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'project_quotes',
+    emittedBy: [put(`${V}/assembly/projects/{projectId}/quotes/selection`)],
+  },
+  'assembly.quote_accepted': {
+    category: 'assembly',
+    label: 'Quote accepted',
+    description: 'The customer accepted your quote.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['vendor'],
+    targetKind: 'project_quotes',
+    emittedBy: [put(`${C}/assembly/projects/{projectId}/quotes/selection`)],
+  },
+
+  // --- PCB Fabrication -----------------------------------------------------------
+  'fab.project_received': {
+    category: 'fab',
+    label: 'New project to source',
+    description:
+      'A customer created a PCB Fabrication project that was shared with you to source.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['vendor'],
+    targetKind: 'project',
+    emittedBy: [post(`${C}/fab/projects`)],
+  },
+  'fab.quote_drafted': {
+    category: 'fab',
+    label: 'Teammate priced a project',
+    description: 'A teammate priced a project; it reaches the customer once forwarded.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['vendor'],
+    targetKind: 'project_quotes',
+    emittedBy: [post(`${V}/fab/projects/{projectId}/quotes`)],
+  },
+  'fab.quote_submitted': {
+    category: 'fab',
+    label: 'Quote received',
+    description: 'A vendor sent a quote on your project.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'project_quotes',
+    emittedBy: [put(`${V}/fab/projects/{projectId}/quotes/selection`)],
+  },
+  'fab.quote_withdrawn': {
+    category: 'fab',
+    label: 'Quote withdrawn',
+    description: 'A vendor withdrew a quote it had sent on your project.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'project_quotes',
+    emittedBy: [put(`${V}/fab/projects/{projectId}/quotes/selection`)],
+  },
+  'fab.quote_accepted': {
+    category: 'fab',
+    label: 'Quote accepted',
+    description: 'The customer accepted your quote.',
+    ...unscoped,
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['vendor'],
+    targetKind: 'project_quotes',
+    emittedBy: [put(`${C}/fab/projects/{projectId}/quotes/selection`)],
   },
 };

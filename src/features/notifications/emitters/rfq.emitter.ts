@@ -8,7 +8,8 @@ import type { EventMap, NotifyInput } from '../notifications.types.js';
  */
 
 export const rfqEvents: EventMap<RfqService> = {
-  // A null sender is the automatic share on create, which `project.received` already announces.
+  // A null sender is the automatic share on create, which each module's `*.project_received`
+  // already announces.
   sendRfq: ([ctx, projectId, input]) => {
     const { membershipId } = ctx;
     if (membershipId === null) return null;

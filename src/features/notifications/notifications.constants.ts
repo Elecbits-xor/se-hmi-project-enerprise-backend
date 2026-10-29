@@ -24,15 +24,16 @@ export const EVENT_ENVELOPE_VERSION = 1;
 export const NOTIFICATION_CATEGORIES = [
   'purchasing',
   'rfq',
-  'projects',
-  'quotes',
+  'sourcing',
+  'assembly',
+  'fab',
   'boxbuild',
 ] as const;
 
 /**
- * The finer split an event may be switched by, below its event type — e.g. `quote.submitted`
- * happens in three services and an org may want only fabrication's off. An event names at most
- * one; the processor resolves its value per event.
+ * The finer split an event may be switched by, below its event type — e.g. `po.issued` is raised
+ * on every project type and an org may want only fabrication's off. An event names at most one;
+ * the processor resolves its value per event. Events that belong to one service need none.
  */
 export const NOTIFICATION_SCOPE_KINDS = ['project_type'] as const;
 

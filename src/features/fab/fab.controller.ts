@@ -5,7 +5,7 @@ import { createFabQuoteRepository } from './fab.quote.repository.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createUomRepository } from '../uom/uom.repository.js';
 import { createFabQuoteService } from './fab.quote.service.js';
-import { fabEvents } from '../notifications/emitters/projects.emitter.js';
+import { fabEvents } from '../notifications/emitters/fab.emitter.js';
 import { withNotifications } from '../notifications/withNotifications.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';

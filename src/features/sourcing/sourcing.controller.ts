@@ -5,7 +5,7 @@ import {
   type TimelineProjectType,
 } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { sourcingEvents } from '../notifications/emitters/projects.emitter.js';
+import { sourcingEvents } from '../notifications/emitters/sourcing.emitter.js';
 import { withNotifications } from '../notifications/withNotifications.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import {

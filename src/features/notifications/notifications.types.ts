@@ -193,15 +193,14 @@ export type BoxBuildEventType = Extract<NotificationEventType, `boxbuild.${strin
 /** The RFQ event types — the keys `rfq.rules.ts` must cover. */
 export type RfqEventType = Extract<NotificationEventType, 'rfq.sent'>;
 
-/** The sourcing / assembly / fabrication event types — the keys `projects.rules.ts` must cover. */
-export type ProjectEventType = Extract<
-  NotificationEventType,
-  | 'project.received'
-  | 'quote.drafted'
-  | 'quote.submitted'
-  | 'quote.withdrawn'
-  | 'quote.accepted'
->;
+/** The component sourcing event types — the keys `sourcing.rules.ts` must cover. */
+export type SourcingEventType = Extract<NotificationEventType, `sourcing.${string}`>;
+
+/** The PCB assembly event types — the keys `assembly.rules.ts` must cover. */
+export type AssemblyEventType = Extract<NotificationEventType, `assembly.${string}`>;
+
+/** The PCB fabrication event types — the keys `fab.rules.ts` must cover. */
+export type FabEventType = Extract<NotificationEventType, `fab.${string}`>;
 
 /** An org as a notification names it. */
 export interface OrgRef {

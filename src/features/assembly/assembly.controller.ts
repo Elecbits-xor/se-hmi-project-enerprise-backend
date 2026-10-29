@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
-import { assemblyEvents } from '../notifications/emitters/projects.emitter.js';
+import { assemblyEvents } from '../notifications/emitters/assembly.emitter.js';
 import { withNotifications } from '../notifications/withNotifications.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';

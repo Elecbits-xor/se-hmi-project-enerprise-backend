@@ -6,7 +6,7 @@ import {
   createDistributorCategoriesRepository,
   createDistributorCategoriesService,
 } from '../distributor-categories/index.js';
-import { sourcingQuoteEvents } from '../notifications/emitters/projects.emitter.js';
+import { sourcingQuoteEvents } from '../notifications/emitters/sourcing.emitter.js';
 import { withNotifications } from '../notifications/withNotifications.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createMirrorRepository } from './sourcing.mirror.repository.js';
