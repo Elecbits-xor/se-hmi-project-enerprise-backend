@@ -261,8 +261,8 @@ export const sourcingController = {
     const data: SetSelectionsInput = req.body;
     res.json(await service(req).setSelections(req.membership.orgId, projectId, data));
   },
-  /** Reshape a project before it goes out: rename, restrike quantities, drop lines, attach
-   *  more uploaded BOMs — one body, one transaction. */
+
+  /** Rename a project or rewrite its description, before an ordinary vendor has its RFQ. */
   updateProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
@@ -274,19 +274,16 @@ export const sourcingController = {
       req.membership.orgId,
       projectId,
       data,
-      req.membership.membershipId,
     );
 
     req.log.info(
       {
         orgId: req.membership.orgId,
         projectId,
-        linesUpdated: data.lines?.length ?? 0,
-        linesRemoved: data.removeLineIds?.length ?? 0,
-        bomsAttached: data.bomFileIds?.length ?? 0,
         renamed: data.name !== undefined,
+        descriptionChanged: data.description !== undefined,
       },
-      'project reshaped before sharing',
+      'sourcing project details updated',
     );
 
     res.json(project);

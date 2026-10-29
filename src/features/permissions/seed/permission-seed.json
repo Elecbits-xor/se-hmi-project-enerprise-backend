@@ -2295,6 +2295,14 @@
       "action": "delete",
       "portalType": "customer",
       "description": "Delete project references."
+    },
+    {
+      "id": "perm_customer_sourcing_project_update",
+      "key": "sourcing-project:update",
+      "resource": "sourcing-project",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Rename a component-sourcing project or edit its description."
     }
   ],
   "permissionGroups": [
@@ -5781,6 +5789,14 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_project_reference_delete"
+    },
+    {
+      "groupId": "grp_customer_sourcing_projects",
+      "permissionId": "perm_customer_sourcing_project_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_sourcing_project_update"
     }
   ],
   "permissionDependencies": [
@@ -6479,6 +6495,10 @@
     {
       "permissionId": "perm_customer_project_reference_delete",
       "dependsOnPermissionId": "perm_customer_project_reference_view"
+    },
+    {
+      "permissionId": "perm_customer_sourcing_project_update",
+      "dependsOnPermissionId": "perm_customer_sourcing_project_view"
     }
   ]
 }

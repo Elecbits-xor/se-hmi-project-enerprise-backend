@@ -113,6 +113,37 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
     });
 
     registry.registerPath({
+      method: 'patch',
+      path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}`,
+      tags: ['Component Sourcing'],
+      summary: 'Rename a project or edit its description',
+      description:
+        'Changes only `name` and `description`; at least one must be present, and ' +
+        '`description: null` clears it. Enabled for the platform vendor only ' +
+        '(PROJECT_UPDATE_NOT_ENABLED). Refused once the RFQ has gone to any vendor other than ' +
+        'the API distributors (PROJECT_SENT_TO_VENDOR) — DigiKey and Mouser do not lock it.',
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+        body: jsonBody(updateProjectSchema),
+      },
+      responses: {
+        200: jsonResponse('The project as it now stands', ownProjectSchema),
+        400: errorResponse('Invalid ids, or a body that changes nothing'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse(
+          'Not a member of the org, missing sourcing-project:update, or editing is not enabled ' +
+            'for this org (PROJECT_UPDATE_NOT_ENABLED)',
+        ),
+        404: errorResponse('Project not found'),
+        409: errorResponse(
+          'The RFQ has gone to an ordinary vendor (PROJECT_SENT_TO_VENDOR)',
+        ),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
       method: 'get',
       path: `/customer/orgs/{orgId}/${segment}/bom-files/{bomFileId}/quotations`,
       tags: ['Component Sourcing'],
@@ -364,55 +395,6 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
         409: errorResponse(
           'The customer has accepted this quote (OFFER_ACCEPTED), or the currency differs from this ' +
             "vendor's other quotes on the project (VENDOR_CURRENCY_MISMATCH)",
-        ),
-        default: errorResponse('Unexpected error'),
-      },
-    });
-    registry.registerPath({
-      method: 'patch',
-      path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}`,
-      tags: ['Component Sourcing'],
-      summary: 'Reshape a project before it is sent out',
-      description:
-        'Rename the project, change per-board line quantities, and drop lines \u2014 all in one ' +
-        'transaction, because that is one decision made in one sitting. ' +
-        'Every field is optional and at least one must be present. ' +
-        'Nothing is applied if the body names a line that is not on this project. ' +
-        '\u26a0\ufe0f Refused once the project has been shared with a vendor (PROJECT_SHARED). ' +
-        'A vendor quotes against specific quantities, so a line that moved afterwards would leave ' +
-        'their price describing a different order. The lock is set by the SHARE action, not by ' +
-        'the platform vendor every project gets as a recipient at creation, and removing ' +
-        'recipients does not lift it. ' +
-        '`bomFileIds` attaches BOMs already uploaded through the BOM upload endpoint, turning ' +
-        'their rows into line items \u2014 applied after the line removals, so \u201cswap the ' +
-        'BOM\u201d is one request. A file already on another project is refused ' +
-        '(BOM_NOT_LINKABLE), and nothing is attached unless every id could be claimed. ' +
-        '\u26a0\ufe0f Lines come from a BOM\u2019s `updatedBom` \u2014 the frontend-normalised ' +
-        'parse \u2014 not the raw extraction, so attaching before that is written succeeds and ' +
-        'attaches a file with NO lines. New lines are enqueued for enrichment exactly as they ' +
-        'are at project creation. ' +
-        'To REMOVE a BOM use the upload delete, which takes that file\u2019s line items with it. ' +
-        'Currently enabled for the platform vendor only (PROJECT_UPDATE_NOT_ENABLED); it opens to ' +
-        'every customer once the behaviour has been proven on one tenant.',
-      security: [{ bearerAuth: [] }],
-      request: {
-        params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
-        body: jsonBody(updateProjectSchema),
-      },
-      responses: {
-        200: jsonResponse('The project as it now stands', projectSchema),
-        400: errorResponse('Invalid ids, or a body that changes nothing'),
-        401: errorResponse('Missing, invalid, or expired token'),
-        403: errorResponse(
-          'Not a member of the org, or editing is not enabled for it ' +
-            '(PROJECT_UPDATE_NOT_ENABLED)',
-        ),
-        404: errorResponse(
-          'Project not found, or the body names lines that are not on it (LINE_NOT_ON_PROJECT)',
-        ),
-        409: errorResponse(
-          'The project has been shared and is frozen (PROJECT_SHARED), or a BOM is missing, ' +
-            'cross-org, or already on another project (BOM_NOT_LINKABLE)',
         ),
         default: errorResponse('Unexpected error'),
       },
