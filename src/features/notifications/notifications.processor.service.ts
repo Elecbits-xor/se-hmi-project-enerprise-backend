@@ -1,6 +1,7 @@
 import { z } from '../../shared/zod.js';
 import { catalogue } from './notifications.catalogue.js';
 import { SETTING_ANY } from './notifications.constants.js';
+import { selectRecipients } from './notifications.recipients.js';
 import { effectiveChannels } from './notifications.settings.policy.js';
 import type {
   EmailJob,
@@ -11,7 +12,6 @@ import type {
   NotificationTarget,
   ProcessorDeps,
   RecipientContact,
-  RecipientSpec,
   RuleEntry,
 } from './notifications.types.js';
 import { rules } from './rules/index.js';
@@ -21,7 +21,7 @@ import { rules } from './rules/index.js';
  * orchestration over injected repositories, with no AWS calls: the handler sends the email jobs
  * this returns, so this can be exercised with stubs.
  *
- *   rule → who (specs) → resolve to members, minus the actor → render
+ *   rule → audience → recipient policy (who, per channel), minus the actor → render
  *     → settings (platform ∧ org, per channel) → save → email jobs
  *
  * This is where settings are authoritative: `notify()` drops only what the platform has switched
@@ -47,46 +47,6 @@ const ruleFor = <T extends NotificationEventType>(
   event: EventOf<T>,
 ): RuleEntry<EventOf<T>> => rules[event.type] as unknown as RuleEntry<EventOf<T>>;
 
-/** An RFQ-recipients spec becomes one permission spec per vendor the RFQ still reaches. */
-const expandRfqRecipients = async (
-  specs: RecipientSpec[],
-  deps: ProcessorDeps,
-): Promise<RecipientSpec[]> =>
-  (
-    await Promise.all(
-      specs.map(async (s): Promise<RecipientSpec[]> => {
-        if (s.kind !== 'rfqRecipients') return [s];
-        const vendorOrgIds = await deps.repo.listRfqVendorOrgIds(s.projectId);
-        return vendorOrgIds.map((orgId) => ({
-          kind: 'permission',
-          orgId,
-          portalType: 'vendor',
-          key: s.key,
-        }));
-      }),
-    )
-  ).flat();
-
-/** Turn the rule's descriptions into members: resolve each, merge, dedupe by membership. */
-const resolveRecipients = async (
-  rawSpecs: RecipientSpec[],
-  deps: ProcessorDeps,
-): Promise<RecipientContact[]> => {
-  const specs = await expandRfqRecipients(rawSpecs, deps);
-  const named = specs.flatMap((s) => (s.kind === 'membership' ? [s.membershipId] : []));
-  const lists = await Promise.all([
-    deps.repo.findMembershipContacts(named),
-    ...specs.flatMap((s) =>
-      s.kind === 'permission'
-        ? [deps.permissions.listMembershipsWithPermission(s.orgId, s.portalType, s.key)]
-        : [],
-    ),
-  ]);
-  const byMembership = new Map<string, RecipientContact>();
-  for (const contact of lists.flat()) byMembership.set(contact.membershipId, contact);
-  return [...byMembership.values()];
-};
-
 /**
  * How each scope kind is read off an event. A total map over the kinds, so a kind added to the
  * constants fails to compile until it says where its value comes from. Undefined when it can't
@@ -99,47 +59,49 @@ const SCOPE_OF: {
 };
 
 /**
- * Split the recipients by the channels their settings leave on: the platform's rows, then each
- * recipient's own org rows on its own face — all intersected by the settings policy. Two reads
- * per event whatever the recipient count, and none for a mandatory event.
+ * Narrow each channel's candidates to the members whose settings leave that channel on: the
+ * platform's rows, then each recipient's own org rows on its own face — all intersected by the
+ * settings policy. Two reads per event whatever the recipient count, and none for a mandatory
+ * event.
  */
 const applySettings = async (
   event: NotificationEvent,
   target: NotificationTarget,
-  recipients: RecipientContact[],
+  candidates: { inApp: RecipientContact[]; email: RecipientContact[] },
   deps: ProcessorDeps,
 ): Promise<{ inApp: RecipientContact[]; email: RecipientContact[] }> => {
   const entry = catalogue[event.type];
-  const sendEmail = ruleFor(event).sendEmail === true;
-  if (entry.mandatory) return { inApp: recipients, email: sendEmail ? recipients : [] };
+  if (entry.mandatory) return candidates;
 
   const key = {
     category: entry.category,
     eventType: event.type,
     scope: (entry.scopeKind && SCOPE_OF[entry.scopeKind](target)) || SETTING_ANY,
   };
+  const orgIds = [
+    ...new Set([...candidates.inApp, ...candidates.email].map((r) => r.orgId)),
+  ];
   const [platformRows, orgRows] = await Promise.all([
     deps.repo.listPlatformSettings(key),
-    deps.repo.listOrgSettings({
-      ...key,
-      orgIds: [...new Set(recipients.map((r) => r.orgId))],
-    }),
+    deps.repo.listOrgSettings({ ...key, orgIds }),
   ]);
 
-  const inApp: RecipientContact[] = [];
-  const email: RecipientContact[] = [];
-  for (const r of recipients) {
-    const own = orgRows.filter(
-      (row) => row.orgId === r.orgId && row.portalType === r.portalType,
+  const channelsFor = (r: RecipientContact) =>
+    effectiveChannels(
+      [
+        ...platformRows,
+        ...orgRows.filter(
+          (row) => row.orgId === r.orgId && row.portalType === r.portalType,
+        ),
+      ],
+      key,
+      // The rule's email cap is already applied to the candidates.
+      { mandatory: false, sendEmail: true },
     );
-    const channels = effectiveChannels([...platformRows, ...own], key, {
-      mandatory: false,
-      sendEmail,
-    });
-    if (channels.inApp) inApp.push(r);
-    if (channels.email) email.push(r);
-  }
-  return { inApp, email };
+  return {
+    inApp: candidates.inApp.filter((r) => channelsFor(r).inApp),
+    email: candidates.email.filter((r) => channelsFor(r).email),
+  };
 };
 
 export const processEvent = async (
@@ -151,11 +113,19 @@ export const processEvent = async (
   // point anyone at, and no retry will bring it back, so the event is acknowledged as done.
   const prepared = await rule.prepare(event, deps.repo);
   if (!prepared) return [];
-  // The actor is never notified of their own action.
-  const recipients = (await resolveRecipients(prepared.recipients, deps)).filter(
-    (r) => r.membershipId !== event.actor.membershipId,
+  // The recipient policy picks who in the audience each channel reaches. The actor is never
+  // notified of their own action, and only a rule that emails produces email candidates.
+  const picked = await selectRecipients(
+    prepared.recipients,
+    { category: catalogue[event.type].category, eventType: event.type },
+    deps,
   );
-  if (recipients.length === 0) return [];
+  const notActor = (r: RecipientContact) => r.membershipId !== event.actor.membershipId;
+  const candidates = {
+    inApp: picked.inApp.filter(notActor),
+    email: rule.sendEmail === true ? picked.email.filter(notActor) : [],
+  };
+  if (candidates.inApp.length === 0 && candidates.email.length === 0) return [];
 
   const content = prepared.render();
   // Rules describe the target from the payload alone; the project's type isn't in any payload,
@@ -168,7 +138,7 @@ export const processEvent = async (
           (await deps.repo.findProjectType(content.target.projectId)) ?? undefined,
       }
     : content.target;
-  const { inApp, email: emailTo } = await applySettings(event, target, recipients, deps);
+  const { inApp, email: emailTo } = await applySettings(event, target, candidates, deps);
   if (inApp.length === 0 && emailTo.length === 0) return [];
 
   // Email is opt-in per event type: only a rule marked `sendEmail: true` produces deliveries and

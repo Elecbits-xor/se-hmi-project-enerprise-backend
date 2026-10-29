@@ -65,8 +65,8 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 
 | File | Holds |
 |---|---|
-| `rules/types.ts` | `RecipientSpec` (`permission` / `membership`), `RenderedNotification`, `Rule<E>` |
-| `rules/<domain>.rules.ts` | Who hears about each event, what they're told, and whether it's emailed (`sendEmail`, default false). Pure: no DB access |
+| `notifications.types.ts` | `Audience` (`org` / `membership` / `rfqRecipients`), `RenderedNotification`, `Rule<E>` |
+| `rules/<domain>.rules.ts` | Which org each event is for (its audience), what they're told, and whether it's emailed (`sendEmail`, default false). Pure: no DB access |
 | `rules/index.ts` | The registry, typed as a total map over the catalogue. An event without a rule fails to compile |
 | `notifications.email.ts` | `emailLayout()`, the single email layout. Escapes every line |
 | `notifications.processor.service.ts` | `processEvent(event, deps)` and `emailJobSchema` |
@@ -74,8 +74,10 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 | `notifications.repository.ts` | `saveForEvent`, `listQueuedDeliveries`, `findMembershipContacts`, `claimDelivery`, `markSent`, `markFailed`, `releaseDelivery` |
 
 **Recipient lookup:**
-- `permissions.repository.ts` `listMembershipsWithPermission(orgId, portalType, key)` is the reverse of the permission resolver.
-- It returns active members of `(org, portal)` who hold the key directly, through a group, or through a dependency, plus the owner.
+- A rule names only the **audience**: an org's portal, a named member, or every vendor on a project's RFQ.
+- `notifications.recipients.ts` (the recipient policy) decides which members of that audience each channel reaches, through a strategy: `allMembers` (`listOrgMembers`) or `owners` (`listOrgOwners`).
+- `RECIPIENT_POLICY` holds a default, plus per-category and per-event overrides. **v1 default:** in-app → all active members, email → owners. Who should receive what isn't decided yet; changing it touches only this file.
+- Permissions play no part in choosing recipients.
 
 **The Lambdas:**
 
@@ -98,10 +100,10 @@ Code that has no service method to hang an event on (webhooks, crons) calls `not
 ## 4. PO/PI events (v1)
 | Event | Emitted by | Notifies | Email | `notificationType` | `hasHyperlink` |
 |---|---|---|---|---|---|
-| `po.issued` | `issuePo` | vendor org, holders of `po:respond` + owner | yes | `info` | true |
-| `po.accepted` / `po.rejected` | `respondToPo` | customer org, holders of `po:view` + owner | yes | `success` / `warning` | true |
-| `pi.issued` | `issuePi` | customer org, holders of `pi:respond` + owner | yes | `info` | true |
-| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org, holders of `po:view` + owner | yes | `success` / `warning` | true |
+| `po.issued` | `issuePo` | vendor org | yes | `info` | true |
+| `po.accepted` / `po.rejected` | `respondToPo` | customer org | yes | `success` / `warning` | true |
+| `pi.issued` | `issuePi` | customer org | yes | `info` | true |
+| `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org | yes | `success` / `warning` | true |
 
 **Email is opt-in per event type.** A rule sends email only when it sets `sendEmail: true`; omitted or `false` means in-app only. In that case no `email_deliveries` rows and no email job are created, and the email Lambda never runs. Changing it needs only a processor redeploy.
 
@@ -109,7 +111,7 @@ Code that has no service method to hang an event on (webhooks, crons) calls `not
 - **`notificationType`** (`success` / `warning` / `info`; omitted means `info`): the inbox picks the icon and colour from it.
 - **`hasHyperlink`** (omitted means `false`): the client renders `target` as a link only when it's `true` (see 4a).
 
-The actor is never notified. The org names and numbers in the payload are frozen at the moment of the action.
+"Notifies" is the audience; the recipient policy picks its members. The actor is never notified. The org names and numbers in the payload are frozen at the moment of the action.
 
 Project copies need no special handling: the payload names the org that owns the project the action happened on, so a vendor action on an Elecbits copy notifies Elecbits, never the original customer.
 

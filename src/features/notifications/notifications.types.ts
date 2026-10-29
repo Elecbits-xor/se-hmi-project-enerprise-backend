@@ -4,13 +4,8 @@ import type {
   ProjectType,
   TimelineProjectType,
 } from '../../shared/constants/constants.js';
-import type { PermissionKey } from '../../shared/constants/permissions.js';
 import type { EmailMessage } from '../../shared/email.js';
 import type { z } from '../../shared/zod.js';
-import type {
-  PermissionHolderRow,
-  PermissionsRepository,
-} from '../permissions/permissions.repository.js';
 import type { actorSchema } from './events/envelope.js';
 import type {
   NOTIFICATION_CATEGORIES,
@@ -86,21 +81,22 @@ export type AnyMapper = (
 // --- Rules -------------------------------------------------------------------------
 
 /**
- * A rule only DESCRIBES who should hear about an event and what they're told; it never touches
- * the database. The processor resolves the descriptions into memberships, drops the actor, and
- * writes the rows — so rules stay small, pure and testable, and the one expensive lookup is
- * written once.
+ * A rule only DESCRIBES who an event is for and what they're told; it never touches the
+ * database. It names the AUDIENCE — which org's face hears about it — and the recipient policy
+ * (`notifications.recipients.ts`) decides which members of that audience get it in-app and by
+ * email. The processor resolves both, drops the actor and writes the rows — so rules stay small,
+ * pure and testable, and "who exactly" is decided in one place.
  */
 
-/** Who to notify, as a description the processor resolves. */
-export type RecipientSpec =
-  /** Every active member of the org's face holding `key` — the owner always included. */
-  | { kind: 'permission'; orgId: string; portalType: PortalType; key: PermissionKey }
-  /** One named membership, e.g. the person who issued the PO. */
+/** Who an event is for, as a description the processor resolves through the recipient policy. */
+export type Audience =
+  /** An org's face — which of its members hear it is the recipient policy's choice. */
+  | { kind: 'org'; orgId: string; portalType: PortalType }
+  /** One named membership, e.g. the person who issued the PO — delivered as named. */
   | { kind: 'membership'; membershipId: string }
-  /** Every vendor the project's RFQ reached over a still-active relationship — holders of `key`
-   *  on each one's vendor face. */
-  | { kind: 'rfqRecipients'; projectId: string; key: PermissionKey };
+  /** Every vendor the project's RFQ reached over a still-active relationship, on its vendor
+   *  face — each one an `org` audience. */
+  | { kind: 'rfqRecipients'; projectId: string };
 
 /** Where a notification leads — a semantic pointer the frontend maps to the viewer's own portal
  *  route, never a URL (the same record lives at different paths per portal). */
@@ -142,7 +138,7 @@ export interface RuleFlags {
 /** A rule as a domain writes it. `C` is what its `load` fetches; payload-only rules leave it
  *  `undefined` and ignore the second argument. */
 export interface Rule<E, C = undefined> extends RuleFlags {
-  recipients: (event: E, ctx: C) => RecipientSpec[];
+  recipients: (event: E, ctx: C) => Audience[];
   render: (event: E, ctx: C) => RenderedNotification;
 }
 
@@ -157,7 +153,7 @@ export interface ContextRule<E, C> extends Rule<E, C> {
 
 /** A rule once its context is loaded: who to notify, and the render to run if anyone is left. */
 export interface PreparedNotification {
-  recipients: RecipientSpec[];
+  recipients: Audience[];
   render: () => RenderedNotification;
 }
 
@@ -295,8 +291,17 @@ export interface Channels {
 
 // --- Processor Lambda ------------------------------------------------------------
 
-/** A recipient as the processor resolves them — same shape as a permission holder. */
-export type RecipientContact = PermissionHolderRow;
+/** A recipient as the processor resolves them: one active membership and where to email it. */
+export interface RecipientContact {
+  membershipId: string;
+  orgId: string;
+  portalType: PortalType;
+  email: string;
+  fullName: string | null;
+}
+
+/** A delivery channel — each picks its recipients through its own recipient strategy. */
+export type Channel = keyof Channels;
 
 /** An email delivery still waiting to be sent, as the processor queues it. */
 export interface QueuedDelivery {
@@ -319,8 +324,9 @@ export interface ProcessorDeps {
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'
+    | 'listOrgMembers'
+    | 'listOrgOwners'
   >;
-  permissions: Pick<PermissionsRepository, 'listMembershipsWithPermission'>;
 }
 
 // --- Email Lambda -------------------------------------------------------------------

@@ -23,7 +23,9 @@ import {
   type NewNotificationRow,
 } from '../../db/schema/index.js';
 import {
+  OWNER_ROLE,
   isTimelineProjectType,
+  type PortalType,
   type ProjectType,
 } from '../../shared/constants/constants.js';
 import { SETTING_ANY } from './notifications.constants.js';
@@ -41,6 +43,15 @@ import type {
  * delivery rows and the recipient lookups. Every write is keyed by (event_id, membership_id), so
  * an event or job SQS delivers twice changes nothing the second time.
  */
+
+/** A recipient's contact details, as every member lookup below returns them. */
+const contactColumns = {
+  membershipId: memberships.id,
+  orgId: memberships.orgId,
+  portalType: memberships.portalType,
+  email: users.email,
+  fullName: users.fullName,
+};
 
 export const createNotificationsRepository = (db: DbClient) => ({
   /**
@@ -289,19 +300,51 @@ export const createNotificationsRepository = (db: DbClient) => ({
     return rows.map((r) => r.vendorOrgId);
   },
 
+  /** Every member of an org's face — active users only. The `allMembers` recipient strategy. */
+  listOrgMembers: async (
+    orgId: string,
+    portalType: PortalType,
+  ): Promise<RecipientContact[]> =>
+    db.orm
+      .select(contactColumns)
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(memberships.orgId, orgId),
+          eq(memberships.portalType, portalType),
+          eq(users.isActive, true),
+        ),
+      ),
+
+  /**
+   * The owners of an org's face — active users only. The `owners` recipient strategy. Matched the
+   * way `isOwnerRole` matches, so it can never disagree with the owner gate.
+   */
+  listOrgOwners: async (
+    orgId: string,
+    portalType: PortalType,
+  ): Promise<RecipientContact[]> =>
+    db.orm
+      .select(contactColumns)
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(memberships.orgId, orgId),
+          eq(memberships.portalType, portalType),
+          eq(users.isActive, true),
+          sql`lower(trim(${memberships.role})) = ${OWNER_ROLE}`,
+        ),
+      ),
+
   /** Named memberships with their contact details — active users only. */
   findMembershipContacts: async (
     membershipIds: string[],
   ): Promise<RecipientContact[]> => {
     if (membershipIds.length === 0) return [];
     return db.orm
-      .select({
-        membershipId: memberships.id,
-        orgId: memberships.orgId,
-        portalType: memberships.portalType,
-        email: users.email,
-        fullName: users.fullName,
-      })
+      .select(contactColumns)
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(and(inArray(memberships.id, membershipIds), eq(users.isActive, true)));

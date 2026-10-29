@@ -1,10 +1,10 @@
-import type { PermissionKey } from '../../../shared/constants/permissions.js';
 import type {
+  Audience,
   ContextReader,
   NotificationTarget,
   ProjectContext,
-  RecipientSpec,
 } from '../notifications.types.js';
+import { orgAudience } from './audience.js';
 
 /**
  * The pieces the sourcing, assembly and fab rules share — pure, so each module still states its
@@ -38,25 +38,14 @@ export const vendorName = (ctx: ProjectContext): string =>
 
 export const lines = (count: number): string => `${count} line${count === 1 ? '' : 's'}`;
 
-/** Holders of `key` on the customer's own face. */
-export const customerHolders = (
-  ctx: ProjectContext,
-  key: PermissionKey,
-): RecipientSpec[] => [
-  { kind: 'permission', orgId: ctx.customerOrg.id, portalType: 'customer', key },
-];
+/** The project's customer, on its customer face. */
+export const customerAudience = (ctx: ProjectContext): Audience[] =>
+  orgAudience(ctx.customerOrg.id, 'customer');
 
-/** Holders of `key` on the vendor face of one vendor org. */
-export const vendorHolders = (
-  vendorOrgId: string,
-  key: PermissionKey,
-): RecipientSpec[] => [
-  { kind: 'permission', orgId: vendorOrgId, portalType: 'vendor', key },
-];
+/** One vendor org, on its vendor face. */
+export const vendorAudience = (vendorOrgId: string): Audience[] =>
+  orgAudience(vendorOrgId, 'vendor');
 
-/** Holders of `key` at each vendor whose quote the customer accepted — each hears about its own. */
-export const acceptedVendorHolders = (
-  ctx: ProjectContext,
-  key: PermissionKey,
-): RecipientSpec[] =>
-  ctx.acceptedVendorOrgs.flatMap((vendor) => vendorHolders(vendor.id, key));
+/** Each vendor whose quote the customer accepted — each hears about its own. */
+export const acceptedVendorsAudience = (ctx: ProjectContext): Audience[] =>
+  ctx.acceptedVendorOrgs.flatMap((vendor) => vendorAudience(vendor.id));

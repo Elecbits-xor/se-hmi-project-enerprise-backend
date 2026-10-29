@@ -1,15 +1,15 @@
-import { PERMISSIONS } from '../../../shared/constants/permissions.js';
 import { emailLayout } from '../notifications.email.js';
 import type { EventOf, RuleEntry, SourcingEventType } from '../notifications.types.js';
+import { rfqAudience } from './audience.js';
 import { contextRule } from './define.js';
 import {
-  acceptedVendorHolders,
-  customerHolders,
+  acceptedVendorsAudience,
+  customerAudience,
   lines,
   loadProjectContext,
   projectTarget,
   quotesTarget,
-  vendorHolders,
+  vendorAudience,
   vendorName,
 } from './project.helpers.js';
 
@@ -17,7 +17,8 @@ import {
  * Who hears about each component sourcing action, and what they're told (docs/43). Quotes go to
  * the other side — the customer when a vendor submits or withdraws, the vendor when the customer
  * accepts — and a draft goes to the vendor's own forwarders, who decide what reaches the
- * customer. Each is gated by the sourcing permission that side's own pages use.
+ * customer. The rule names the org; which of its
+ * members hear it is the recipient policy's choice.
  *
  * Email is opt-in: only a quote arriving and a quote being accepted email — the two steps the
  * other side has to act on.
@@ -30,9 +31,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: ({ payload }) => [
-      { kind: 'rfqRecipients', projectId: payload.projectId, key: PERMISSIONS.RFQ.VIEW },
-    ],
+    recipients: ({ payload }) => rfqAudience(payload.projectId),
     render: ({ payload: p }, ctx) => ({
       title: `New Component Sourcing project from ${ctx.customerOrg.name}: ${ctx.projectName}`,
       body: 'It has been shared with you to source.',
@@ -45,8 +44,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: ({ payload }) =>
-      vendorHolders(payload.vendorOrgId, PERMISSIONS.SOURCING_QUOTE.FORWARD),
+    recipients: ({ payload }) => vendorAudience(payload.vendorOrgId),
     render: ({ payload: p }, ctx) => ({
       title: `A teammate priced ${lines(p.lineCount)} of ${ctx.projectName}`,
       body: `Review it and forward it to ${ctx.customerOrg.name}.`,
@@ -60,7 +58,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => customerHolders(ctx, PERMISSIONS.SOURCING_QUOTE.VIEW),
+    recipients: (_event, ctx) => customerAudience(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} sent quotes for ${lines(p.lineCount)} of ${ctx.projectName}`,
       body: 'Compare them with the other quotes and accept the ones you want.',
@@ -79,7 +77,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => customerHolders(ctx, PERMISSIONS.SOURCING_QUOTE.VIEW),
+    recipients: (_event, ctx) => customerAudience(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} withdrew quotes for ${lines(p.lineCount)} of ${ctx.projectName}`,
       body: 'They no longer appear among the quotes you can accept.',
@@ -94,8 +92,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) =>
-      acceptedVendorHolders(ctx, PERMISSIONS.SOURCING_QUOTE.VIEW),
+    recipients: (_event, ctx) => acceptedVendorsAudience(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${ctx.customerOrg.name} accepted your quote for ${ctx.projectName}`,
       body: 'They will raise a purchase order next.',

@@ -1,8 +1,4 @@
 import type { BoxBuildStationStatus } from '../../../shared/constants/constants.js';
-import {
-  PERMISSIONS,
-  type PermissionKey,
-} from '../../../shared/constants/permissions.js';
 import type { BoxBuildSectionKey } from '../../boxbuild/boxbuild-sections/index.js';
 import { emailLayout } from '../notifications.email.js';
 import type {
@@ -11,16 +7,16 @@ import type {
   ContextReader,
   EventOf,
   NotificationTarget,
-  RecipientSpec,
   RuleEntry,
 } from '../notifications.types.js';
+import { orgAudience, rfqAudience } from './audience.js';
 import { contextRule, plainRule } from './define.js';
 
 /**
  * Who hears about each box build action, and what they're told. Submission goes to every vendor
- * the RFQ reached; every vendor action goes back to the customer — gated, as with PO/PI, by the
- * permission that side's own pages use, so a notification never points at a page the reader
- * can't open. The actor is removed by the processor.
+ * the RFQ reached; every vendor action goes back to the customer. The rule names that side's org;
+ * which of its members hear it is the recipient policy's choice. The actor is removed by the
+ * processor.
  *
  * Email is opt-in per event type: a single-section approval and the routine production updates
  * stay in-app; the verdicts the customer must act on, and finished stages, also email.
@@ -70,9 +66,8 @@ const sectionName = (ctx: BoxBuildContext): string => {
     : `${label} (board ${ctx.section.boardIndex})`;
 };
 
-const customerSide = (ctx: BoxBuildContext, key: PermissionKey): RecipientSpec[] => [
-  { kind: 'permission', orgId: ctx.customerOrg.id, portalType: 'customer', key },
-];
+const customerSide = (ctx: BoxBuildContext) =>
+  orgAudience(ctx.customerOrg.id, 'customer');
 
 const reviewTarget = (projectId: string): NotificationTarget => ({
   kind: 'boxbuild_review',
@@ -102,13 +97,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
-    recipients: ({ payload }) => [
-      {
-        kind: 'rfqRecipients',
-        projectId: payload.projectId,
-        key: PERMISSIONS.BOXBUILD_REVIEW.APPROVE,
-      },
-    ],
+    recipients: ({ payload }) => rfqAudience(payload.projectId),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} submitted box build requirements for ${p.projectName}`,
       body: 'Review each section and approve it or ask for changes.',
@@ -127,7 +116,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) => customerSide(ctx, PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} approved ${sectionName(ctx)} on ${ctx.projectName}`,
       body: 'No changes are needed to this section.',
@@ -141,7 +130,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) => customerSide(ctx, PERMISSIONS.BOXBUILD_REQUIREMENT.VIEW),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} approved all requirements for ${ctx.projectName}`,
       body: `All ${p.sections} sections are approved.`,
@@ -162,8 +151,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) =>
-      customerSide(ctx, PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} rejected ${sectionName(ctx)} on ${ctx.projectName}`,
       body: `Reason: ${p.note}`,
@@ -185,8 +173,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) =>
-      customerSide(ctx, PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} asked for changes to ${sectionName(ctx)} on ${ctx.projectName}`,
       body: p.note,
@@ -208,8 +195,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) =>
-      customerSide(ctx, PERMISSIONS.BOXBUILD_REQUIREMENT.UPDATE),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} sent all requirements for ${ctx.projectName} back for changes`,
       body: `All ${p.sections} sections need another pass.`,
@@ -229,7 +215,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) => customerSide(ctx, PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} started ${labelOf(p.stage)} for ${ctx.projectName}`,
       body: p.note ?? 'Follow its progress on the production dashboard.',
@@ -243,7 +229,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) => customerSide(ctx, PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} completed ${labelOf(p.stage)} for ${ctx.projectName}`,
       body: p.note ?? 'Follow the next stage on the production dashboard.',
@@ -263,7 +249,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) => customerSide(ctx, PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => ({
       title:
         `${vendorName(ctx)} marked ${labelOf(p.stage)} ${STATUS_LABELS[p.status]} ` +
@@ -278,7 +264,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
-    recipients: (_event, ctx) => customerSide(ctx, PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+    recipients: (_event, ctx) => customerSide(ctx),
     render: ({ payload: p }, ctx) => {
       const unit = p.serialNumber ? `unit ${p.serialNumber}` : 'a unit';
       const fields = p.changedFields.map((f) => REWORK_FIELD_LABELS.get(f) ?? f);

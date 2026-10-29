@@ -7,10 +7,12 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 | File | What it holds |
 |---|---|
 | `notifications/events/rfq.events.ts`, `rules/rfq.rules.ts`, `emitters/rfq.emitter.ts` | `rfq.sent`: its event, rule and `rfqEvents` map |
-| `notifications/events/projects.events.ts` | the other 5 events |
-| `notifications/rules/projects.rules.ts` | recipients, display flags and copy for those 5 events |
-| `notifications/emitters/projects.emitter.ts` | one `EventMap` per service: `fabEvents`, `fabQuoteEvents`, `assemblyEvents`, `assemblyQuoteEvents`, `sourcingEvents`, `sourcingQuoteEvents` |
-| `notifications/notifications.repository.ts` | `findProjectContext` (the context every rule loads) |
+| `notifications/events/{sourcing,assembly,fab}.events.ts` | each service's 5 events (`<service>.project_received`, `quote_drafted`, `quote_submitted`, `quote_withdrawn`, `quote_accepted`) |
+| `notifications/rules/{sourcing,assembly,fab}.rules.ts` | each service's audiences, display flags and copy |
+| `notifications/rules/project.helpers.ts`, `rules/audience.ts` | shared pure helpers: context loader, link targets, wording, audiences |
+| `notifications/emitters/{sourcing,assembly,fab}.emitter.ts` | one `EventMap` per service: `sourcingEvents`, `sourcingQuoteEvents`, `assemblyEvents`, `assemblyQuoteEvents`, `fabEvents`, `fabQuoteEvents` |
+| `notifications/notifications.recipients.ts` | the recipient policy: which members of an audience each channel reaches |
+| `notifications/notifications.repository.ts` | `findProjectContext` (the context every rule loads), `listOrgMembers`, `listOrgOwners` |
 
 **Where the services are wrapped:**
 
@@ -38,7 +40,7 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 | **RET** | the method's return value |
 | **CTX** | loaded in the processor by `findProjectContext` (current at processing time, not frozen) |
 | **RFQ** | the existing `listRfqVendorOrgIds` |
-| **PERM** | the existing `listMembershipsWithPermission` |
+| **POLICY** | the recipient policy (`notifications.recipients.ts`): which members of the audience get it in-app and by email |
 
 `findProjectContext` returns:
 - `projectType` (`projects.type`);
@@ -49,18 +51,22 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 
 It returns null, which drops the event, when the project is gone or is not one of these three types.
 
-**Quote permission key by project type** (`QUOTE`): `SOURCING_QUOTE`, `ASSEMBLY_QUOTE` or `FAB_QUOTE`.
+**Recipients:** a rule names the **audience**, the org whose portal an event is for. The recipient policy then picks which members of that audience get it, per channel. v1 default: in-app → all active members, email → owners, with per-category and per-event overrides in `RECIPIENT_POLICY`. Permissions play no part. The actor is always removed, and settings filter afterwards.
 
 ## Events and rules
 
-| Event | Endpoint → method | Emits when | Payload (source) | Recipients | Email | Type | Link |
+`<service>` is `sourcing`, `assembly` or `fab`. Each service's events are in its own category.
+
+| Event | Endpoint → method | Emits when | Payload (source) | Audience | Email | Type | Link |
 |---|---|---|---|---|---|---|---|
-| `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor, `rfq:view` | no (`notifyRfqSent` still emails) | info | `project` |
-| `project.received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | `rfqRecipients`, `rfq:view` (RFQ): in practice Elecbits, added in the create transaction | no | info | `project` |
-| `quote.drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG), `lineCount` (RET for sourcing, null otherwise) | the vendor's own org, `QUOTE.FORWARD` | no | info | `project_quotes` |
-| `quote.submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG), `lineCount` | customer, `QUOTE.VIEW` (CTX) | **yes** | info | `project_quotes` |
-| `quote.withdrawn` | the same as `quote.submitted` | fab/assembly: `input.offerId` null; sourcing: `withdrawn > 0` (RET) | the same | customer, `QUOTE.VIEW` | no | warning | `project_quotes` |
-| `quote.accepted` | customer `PUT …/fab\|assembly/projects/:id/quotes/selection` → `setAcceptedQuote`; `PATCH …/sourcing/projects/:id/selections` → `setSelections` | at least one accepted selection id (RET) | `projectId` (ARG), `selectionIds` (RET) | each accepted vendor, `QUOTE.VIEW` (CTX) | **yes** | success | `project_quotes` |
+| `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | no (`notifyRfqSent` still emails) | info | `project` |
+| `<service>.project_received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | every vendor on the RFQ (RFQ): in practice Elecbits, added in the create transaction | no | info | `project` |
+| `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | the quoting vendor's own org | no | info | `project_quotes` |
+| `<service>.quote_submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` | the customer org (CTX) | **yes** | info | `project_quotes` |
+| `<service>.quote_withdrawn` | the same as `quote_submitted` | fab/assembly: `input.offerId` null; sourcing: `withdrawn > 0` (RET) | the same | the customer org (CTX) | no | warning | `project_quotes` |
+| `<service>.quote_accepted` | customer `PUT …/fab\|assembly/projects/:id/quotes/selection` → `setAcceptedQuote`; `PATCH …/sourcing/projects/:id/selections` → `setSelections` | at least one accepted selection id (RET) | `projectId` (ARG), `selectionIds` (RET) | each accepted vendor org (CTX) | **yes** | success | `project_quotes` |
+
+Which members of each audience receive it comes from the recipient policy (POLICY).
 
 The processor always removes the actor from the recipients.
 
@@ -80,14 +86,14 @@ Each target is `{ kind, id: projectId, projectId }`, and the processor adds `pro
 
 ## Known limits
 
-- **Withdraw with nothing forwarded:** fab/assembly `quote.withdrawn` fires on any `offerId: null`, even if nothing was forwarded.
+- **Withdraw with nothing forwarded:** fab/assembly `<service>.quote_withdrawn` fires on any `offerId: null`, even if nothing was forwarded.
 - **Repeat accepts:** re-accepting the same vendor notifies it again.
-- **Spam on re-saves:** `quote.drafted` fires on every sourcing save, revisions included.
+- **Spam on re-saves:** `sourcing.quote_drafted` fires on every sourcing save, revisions included.
 - **Names aren't frozen:** they come from the context, so a project renamed before the event is processed shows its new name.
 
 ## Not yet
 
-- **`quote.revised`:** needs to know whether the edited offer is the forwarded one.
-- **`quote.acceptance_cleared`:** the previous vendor isn't known once the acceptance is cleared.
+- **`<service>.quote_revised`:** needs to know whether the edited offer is the forwarded one.
+- **`<service>.quote_acceptance_cleared`:** the previous vendor isn't known once the acceptance is cleared.
 - **Moving `notifyRfqSent` onto `rfq.sent`.**
 - **The frontend `project` / `project_quotes` cases.**

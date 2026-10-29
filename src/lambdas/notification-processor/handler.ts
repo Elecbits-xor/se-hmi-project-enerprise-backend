@@ -3,7 +3,6 @@ import { env } from '../../config/env.js';
 import { notificationEventSchema } from '../../features/notifications/events/index.js';
 import { processEvent } from '../../features/notifications/notifications.processor.service.js';
 import { createNotificationsRepository } from '../../features/notifications/notifications.repository.js';
-import { createPermissionsRepository } from '../../features/permissions/permissions.repository.js';
 import { sendMessageBatch } from '../../shared/sqs.js';
 import { db, logger } from '../shared/bootstrap.js';
 
@@ -17,7 +16,6 @@ import { db, logger } from '../shared/bootstrap.js';
  */
 const deps = {
   repo: createNotificationsRepository(db),
-  permissions: createPermissionsRepository(db),
 };
 
 export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {

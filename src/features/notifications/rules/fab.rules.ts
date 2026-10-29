@@ -1,14 +1,14 @@
-import { PERMISSIONS } from '../../../shared/constants/permissions.js';
 import { emailLayout } from '../notifications.email.js';
 import type { EventOf, FabEventType, RuleEntry } from '../notifications.types.js';
+import { rfqAudience } from './audience.js';
 import { contextRule } from './define.js';
 import {
-  acceptedVendorHolders,
-  customerHolders,
+  acceptedVendorsAudience,
+  customerAudience,
   loadProjectContext,
   projectTarget,
   quotesTarget,
-  vendorHolders,
+  vendorAudience,
   vendorName,
 } from './project.helpers.js';
 
@@ -16,7 +16,8 @@ import {
  * Who hears about each PCB fabrication action, and what they're told (docs/43). Quotes go to the
  * other side — the customer when a vendor submits or withdraws, the vendor when the customer
  * accepts — and a draft goes to the vendor's own forwarders, who decide what reaches the
- * customer. Each is gated by the fab permission that side's own pages use.
+ * customer. The rule names the org; which of its
+ * members hear it is the recipient policy's choice.
  *
  * Email is opt-in: only a quote arriving and a quote being accepted email — the two steps the
  * other side has to act on.
@@ -29,9 +30,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: ({ payload }) => [
-      { kind: 'rfqRecipients', projectId: payload.projectId, key: PERMISSIONS.RFQ.VIEW },
-    ],
+    recipients: ({ payload }) => rfqAudience(payload.projectId),
     render: ({ payload: p }, ctx) => ({
       title: `New PCB Fabrication project from ${ctx.customerOrg.name}: ${ctx.projectName}`,
       body: 'It has been shared with you to source.',
@@ -44,8 +43,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: ({ payload }) =>
-      vendorHolders(payload.vendorOrgId, PERMISSIONS.FAB_QUOTE.FORWARD),
+    recipients: ({ payload }) => vendorAudience(payload.vendorOrgId),
     render: ({ payload: p }, ctx) => ({
       title: `A teammate quoted ${ctx.projectName}`,
       body: `Review it and forward it to ${ctx.customerOrg.name}.`,
@@ -59,7 +57,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => customerHolders(ctx, PERMISSIONS.FAB_QUOTE.VIEW),
+    recipients: (_event, ctx) => customerAudience(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} sent a quote for ${ctx.projectName}`,
       body: 'Compare it with the other quotes and accept the one you want.',
@@ -76,7 +74,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => customerHolders(ctx, PERMISSIONS.FAB_QUOTE.VIEW),
+    recipients: (_event, ctx) => customerAudience(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} withdrew its quote for ${ctx.projectName}`,
       body: 'It no longer appears among the quotes you can accept.',
@@ -90,7 +88,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => acceptedVendorHolders(ctx, PERMISSIONS.FAB_QUOTE.VIEW),
+    recipients: (_event, ctx) => acceptedVendorsAudience(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${ctx.customerOrg.name} accepted your quote for ${ctx.projectName}`,
       body: 'They will raise a purchase order next.',
