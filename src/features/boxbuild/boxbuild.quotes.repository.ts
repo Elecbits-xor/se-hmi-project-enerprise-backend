@@ -449,8 +449,11 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
           ...values,
           ...totals,
           // Costing client terms are money in the offer's currency; a new currency leaves them
-          // describing prices the offer no longer quotes, so the offer reads as hand-priced.
-          ...(values.currency === undefined ? {} : { clientTerms: null }),
+          // describing prices the offer no longer quotes, so the offer reads as hand-priced. The
+          // same currency sent again changes nothing and keeps them.
+          ...(values.currency !== undefined && values.currency !== state.offer.currency
+            ? { clientTerms: null }
+            : {}),
           updatedAt: new Date(),
         })
         .where(eq(boxbuildQuoteOffers.id, offerId))
