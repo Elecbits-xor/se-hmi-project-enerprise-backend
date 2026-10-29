@@ -44,9 +44,10 @@ export const firmwareSchema = z.strictObject({
    * section saved before that change can be read back and re-saved unchanged.
    */
   bootVerificationScriptType: z.string().optional(),
-  onBoardProgramming: z.boolean(),
+  // These two are absent until the customer answers: requirements can be saved incomplete.
+  onBoardProgramming: z.boolean().optional(),
   fctScope: labelList(),
-  otaUpdateSupport: z.boolean(),
+  otaUpdateSupport: z.boolean().optional(),
   uniqueIdFlashing: z.boolean().optional(),
   specialInstructions: freeText().optional(),
 });
