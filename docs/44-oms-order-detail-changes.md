@@ -241,23 +241,20 @@ migration generated before it. Reviewing costs nothing if you do it on a copy.
 
 ### A — Reviewing this PR locally
 
-**Nothing here touches the shared database.** Run from `xor-enterprise-backend-demo` unless
-stated.
+**Setting up a local database is in the backend README, §3 "Start the local database"** —
+`docker compose up -d`, the `.env.local` two-liner, and filling it from a dump. It is not
+repeated here; that setup is the same for every branch, not something this change invents.
 
-| # | Command | What it should say |
-|---|---|---|
-| 1 | `git checkout feat/oms && npm install` | — |
-| 2 | `docker compose up -d` | starts `xor-dev-postgres` on **5433** (pgvector image — README §3) |
-| 3 | create `.env.local` with `DATABASE_URL=postgres://postgres:postgres@localhost:5433/xor_dev` and `PGSSL=false` | loaded ahead of `.env`, so nothing else needs changing |
-| 4 | `pg_dump` the shared DB → `docker cp` → `pg_restore` (README §3c) | 132 tables, 0 errors |
-| 5 | `npm run db:status` | `the journal leads the database` |
-| 6 | apply **0196** and **0197** only | 2 applied. Drizzle has no "apply up to N" — copy `migrations/` to a scratch dir, delete the `0198`/`0199` `.sql`, their `meta/*_snapshot.json` and their `_journal.json` entries, and point the migrator at the copy |
-| 7 | `npm run db:backfill-order-item-uom` | dry run: **308** lines mappable from `NoS`, and a warning for the 9 `cut_tape` / `Reel` rows 0198 discards |
-| 8 | `npm run db:backfill-order-item-uom -- --apply` | `uomWritten: 308`, `packagingWritten: 165` |
-| 9 | `npm run db:migrate` | applies **0198** and **0199**, 2 applied |
-| 10 | `npm run typecheck` | clean |
-| 11 | `npm run dev`, then `curl localhost:3000/ready` | `{"status":"ready","db":true}` |
-| 12 | in `xor-enterprise-frontend-demo`: `npm install && npx tsc --noEmit && npx eslint src` | clean; its `.env` already points at `localhost:3000` |
+Once it is up and holding a copy of the shared data:
+
+1. `git checkout feat/oms && npm install`
+2. Run **§B's migration sequence below** against it. Every `db:*` script reads `.env.local`
+   first, so no command needs a prefix — and nothing you run reaches the shared database.
+3. `npm run typecheck`, then `npm run dev` and `curl localhost:3000/ready` →
+   `{"status":"ready","db":true}`
+4. In `xor-enterprise-frontend-demo`: `npm install && npx tsc --noEmit && npx eslint src`. Its
+   `.env` already points at `localhost:3000`, so nothing to configure.
+5. Then the hand-checks below.
 
 #### What to verify by hand (still local)
 
@@ -276,8 +273,10 @@ stated.
 
 ### B — Before merging to main
 
-**Run this once, at merge, against the shared database — not during review.** Not before (a
-dropped branch leaves an orphan row), and not long after (the migrations go stale, see below).
+**This is the migration sequence.** A reviewer runs it against their own container; exactly one
+person runs it against the shared database, once, at merge — not before (a dropped branch leaves
+an orphan row for a file that exists nowhere) and not long after (a held-back migration goes
+stale, see the rules below).
 
 Deploy both repos together: until the columns exist the API selects `order_items.uom` from a
 column that does not.
