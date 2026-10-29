@@ -25,10 +25,10 @@ Branch `feat/oms`, both repos. Checklist only — the reasoning is in the commit
 
 **Breaking.** The two repos merge together.
 
-## ⚠️ Migration 0196 — run it at merge
+## ⚠️ Migration 0196
 
-`shipped_mpn` → `shipped_mpn_or_name`. **Generated, not applied.** It runs FIRST, before the
-three in the UOM section below. Apply it the moment this
+`shipped_mpn` → `shipped_mpn_or_name`. **Generated, not applied.** It runs FIRST of the four —
+see **Runbooks §B**, which is the one place that says what to apply and when. Apply it the moment this
 branch merges to main, not before and not long after:
 
 | Rule | Why |
@@ -223,13 +223,26 @@ object: four joins for a string no consignment screen shows.
 
 ---
 
-## Reviewer runbook
+## Runbooks
 
-**Do not apply any of this to the shared RDS.** Bring up your own copy first — a migration
-applied from a branch that is later dropped leaves a row for a file that exists nowhere, and its
-timestamp then hides every migration generated before it (CLAUDE.md §4).
+**Two different procedures. Do not mix them up.**
 
-Run from `xor-enterprise-backend-demo` unless stated.
+| | When | Against which database |
+|---|---|---|
+| **A — Reviewing locally** | while this PR is open | **your own container**, never the shared one |
+| **B — Before merging to main** | the moment the PR is approved and about to merge | the shared database, once |
+
+The whole reason A exists is that applying a branch's migrations to a database everyone shares
+is the failure CLAUDE.md §4 describes: a migration applied from a branch that is later dropped
+leaves a row recorded for a file that exists nowhere, and its timestamp then hides every
+migration generated before it. Reviewing costs nothing if you do it on a copy.
+
+---
+
+### A — Reviewing this PR locally
+
+**Nothing here touches the shared database.** Run from `xor-enterprise-backend-demo` unless
+stated.
 
 | # | Command | What it should say |
 |---|---|---|
@@ -246,7 +259,7 @@ Run from `xor-enterprise-backend-demo` unless stated.
 | 11 | `npm run dev`, then `curl localhost:3000/ready` | `{"status":"ready","db":true}` |
 | 12 | in `xor-enterprise-frontend-demo`: `npm install && npx tsc --noEmit && npx eslint src` | clean; its `.env` already points at `localhost:3000` |
 
-### What to verify by hand
+#### What to verify by hand (still local)
 
 | Check | Expected |
 |---|---|
@@ -261,40 +274,49 @@ Run from `xor-enterprise-backend-demo` unless stated.
 
 ---
 
-## ⚠️ Migrations — three of them, in order, with a script in the middle
+### B — Before merging to main
 
-**Generated, not applied.** `text → jsonb` cannot be altered in place: Postgres refuses
-`ALTER COLUMN ... SET DATA TYPE jsonb` without a `USING` clause **even on an empty table**, and
-drizzle does not emit one. So the shipment column is dropped and re-added rather than converted,
-which is why this is three files and not one.
+**Run this once, at merge, against the shared database — not during review.** Not before (a
+dropped branch leaves an orphan row), and not long after (the migrations go stale, see below).
 
-| # | File | What |
+Deploy both repos together: until the columns exist the API selects `order_items.uom` from a
+column that does not.
+
+| # | Step | Expect |
 |---|---|---|
-| 1 | `0197_add-uom-and-packaging-to-order-items.sql` | `order_items` ADD `uom`, ADD `packaging` |
-| — | `npm run db:backfill-order-item-uom -- --apply` | fills both from `unit` and from the offer. Dry run without `--apply` |
-| 2 | `0198_drop-order-item-unit-and-shipment-packaging.sql` | `order_items` DROP `unit`, `shipment_items` DROP `packaging` |
-| 3 | `0199_add-shipment-packaging-snapshot.sql` | `shipment_items` ADD `packaging` jsonb |
+| 0 | `npm run db:status` | read it **immediately before** applying, not from an earlier run |
+| 1 | `npm run db:migrate` applying **0196** and **0197** only | 2 applied |
+| 2 | `npm run db:backfill-order-item-uom` | dry run first — 308 mappable, 9 shipment rows warned |
+| 3 | `npm run db:backfill-order-item-uom -- --apply` | `uomWritten: 308`, `packagingWritten: 165` |
+| 4 | `npm run db:migrate` | applies **0198** and **0199**, 2 applied |
+| 5 | `npm run db:status` again | journal and database level |
+| 6 | verify against the DB, not the log line | `select column_name, data_type from information_schema.columns where table_name in ('order_items','shipment_items') and column_name in ('unit','uom','packaging')` |
 
-Run the script **between 1 and 2**. Before 1 the columns do not exist; after 2 the `unit` it
-reads from is gone. Both fail loudly rather than quietly doing nothing.
+Stopping after 0197 needs a trick, because `drizzle-orm`'s migrator has no "apply up to N":
+copy `migrations/` to a scratch directory, delete the `0198`/`0199` `.sql` files, their
+`meta/*_snapshot.json` and their `_journal.json` entries, and point a throwaway script's
+`migrationsFolder` at the copy. The repo is never touched.
 
-**Rehearse it locally first — do not apply any of this to the shared RDS from this branch.**
-The README's "Local Postgres instead of RDS" section brings up a container holding a copy of
-the shared database:
+#### Why four migrations and not one
 
-```bash
-docker compose up -d
-DATABASE_URL='postgres://postgres:postgres@localhost:5433/xor_dev' PGSSL=false npm run dev
-```
+`text → jsonb` cannot be altered in place: Postgres refuses `ALTER COLUMN ... SET DATA TYPE
+jsonb` without a `USING` clause **even on an empty table**, and drizzle emits it without one. So
+`shipment_items.packaging` is dropped and re-added rather than converted. The backfill sits
+between 0197 and 0198 because that is the only window where both `uom` and the `unit` it is
+derived from exist — run it earlier and the column does not exist, later and the source is gone.
+Both fail loudly rather than quietly doing nothing.
 
-The same prefix runs `db:migrate`, `db:status` and the backfill. Rehearsed on 29 Oct 2026
-against a restored copy: all four migrations applied, and the backfill wrote 308 uom snapshots
-and 165 packaging snapshots — every one on a component-sourcing line, with fab, assembly and
-box build correctly null.
+#### Rules that apply to all four
 
-`drizzle-orm`'s migrator has no "apply up to N", so to stop at 0197 copy `migrations/` to a
-scratch directory, delete the trailing `.sql` files, their `meta/*_snapshot.json` and their
-`_journal.json` entries, and point the migrator at the copy. The repo is never touched.
+| Rule | Why |
+|---|---|
+| Re-run `db:status` immediately before applying | A held-back migration goes stale on a shared database: a teammate's apply moves the high-water mark past it, and `db:migrate` then skips it while printing success. This has happened twice — see note 43 §Phase 5 |
+| If one is skipped, **regenerate — never rename the file or edit `when`** | Drizzle compares the journal `when`, not the filename |
+| Generate 0196 **yourself, interactively** if it is ever regenerated | `drizzle-kit` asks whether the column was renamed or dropped-and-recreated, and that prompt needs a TTY. Answer **rename** — dropping discards live values |
+| Verify against the database, not the log line | `db:migrate` reports how many it applied, which is the quickest first check, but the column list above is the proof |
+
+Rehearsed on 29 Oct 2026 against a restored copy of the shared database: all four applied, 308
+uom snapshots and 165 packaging snapshots written.
 
 **Data loss, deliberate:** step 2 discards the nine free-text `shipment_items.packaging` values
 — `cut_tape` ×5 and `Reel` ×4, on test consignments. There is no lossless path (see the `USING`
