@@ -604,7 +604,8 @@ export type SendClientQuoteInput = z.infer<typeof sendClientQuoteSchema>;
 /**
  * What the customer would be shown for these sheets in this currency — the same per-SKU figures
  * a send stores, worked out by the same rule — plus what would stop a send: sheets not yet
- * checked, and categories with a price that this project does not buy.
+ * checked, categories with a price that this project does not buy, and categories the sheets
+ * price at nothing where the caller's offer holds a price typed by hand.
  */
 export const clientQuotePreviewSchema = z
   .object({
@@ -613,12 +614,16 @@ export const clientQuotePreviewSchema = z
     // Σ contractValue — what the offer's subtotal would be.
     subtotal: moneySchema,
     nreTotal: moneySchema,
-    // Every open item on the sheets, duplicates across SKUs folded, as a send would list them.
+    // The open items a send would list with includeOpenItems: duplicates across SKUs folded, and
+    // items typed "Internal" left out — those never leave the vendor.
     openItems: z.array(
       z.object({ item: z.string(), type: z.string(), action: z.string() }),
     ),
     notCheckedSheetIds: z.array(z.string().uuid()),
     outOfScopeLineKinds: z.array(z.enum(BOX_BUILD_LINE_KINDS)),
+    // Categories every sheet prices at 0 while the caller's own offer (the one their send would
+    // write) holds a hand-typed price there; a send refuses rather than zero them.
+    handPricedLineKinds: z.array(z.enum(BOX_BUILD_LINE_KINDS)),
   })
   .openapi('ClientQuotePreview');
 

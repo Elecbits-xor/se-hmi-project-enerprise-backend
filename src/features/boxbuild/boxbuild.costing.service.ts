@@ -21,6 +21,7 @@ import type { RfqService } from '../rfq/rfq.service.js';
 import { failedCheckKeys, runCostingChecks } from './boxbuild.costing.checks.js';
 import {
   currencyFactorOf,
+  handPricedLineKinds,
   priceSheetForClient,
   type ClientSheetPricing,
 } from './boxbuild.costing.client.js';
@@ -156,7 +157,11 @@ export const createBoxBuildCostingService = (deps: {
   /** Project reads and the org's forwarded offer, for the gate and the client quote state. */
   quotes: Pick<
     BoxBuildQuotesRepository,
-    'findProject' | 'findOrgSelectionByOrg' | 'findOfferWithMember'
+    | 'findProject'
+    | 'findOrgSelectionByOrg'
+    | 'findOfferWithMember'
+    | 'listOffersByOrg'
+    | 'listLinesByOfferIds'
   >;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
   /** The platform USD→INR rate the `fxRate` check compares a sheet against. */
@@ -180,12 +185,28 @@ export const createBoxBuildCostingService = (deps: {
     return project;
   };
 
-  /** A sheet as the API returns it, read after the write committed. */
+  /** A sheet as the API returns it, for a read. */
   const loadSheet = async (
     actor: CostingActor,
     sheetId: string,
   ): Promise<CostingSheet> => {
     const view = await repo.findSheet(actor.projectId, actor.vendorOrgId, sheetId);
+    if (!view) throw sheetNotFound();
+    return toCostingSheet(view);
+  };
+
+  /**
+   * The sheet as this transaction left it, read on the transaction itself — what every write
+   * returns. The row is still locked here, so the `updatedAt` the client gets back is the one ITS
+   * write stamped. A read after commit could hand it a later writer's token instead, and the
+   * client's next save would then pass the stale check and overwrite that writer's edit.
+   */
+  const writtenSheet = async (
+    costing: BoxBuildCostingRepository,
+    actor: CostingActor,
+    sheetId: string,
+  ): Promise<CostingSheet> => {
+    const view = await costing.findSheet(actor.projectId, actor.vendorOrgId, sheetId);
     if (!view) throw sheetNotFound();
     return toCostingSheet(view);
   };
@@ -335,7 +356,7 @@ export const createBoxBuildCostingService = (deps: {
           },
         }),
       ]);
-      return row;
+      return writtenSheet(costing, actor, row.id);
     });
 
     log.info(
@@ -348,7 +369,7 @@ export const createBoxBuildCostingService = (deps: {
       },
       'box build costing sheet created',
     );
-    return loadSheet(actor, created.id);
+    return created;
   };
 
   const getSheet = async (
@@ -374,7 +395,7 @@ export const createBoxBuildCostingService = (deps: {
     // Pure CPU, so it runs before the lock rather than while holding it.
     const result = calculateCosting(input.data);
 
-    await db.transaction(async (tx) => {
+    const saved = await db.transaction(async (tx) => {
       const costing = createBoxBuildCostingRepository(tx);
       const sheet = await costing.lockSheet(actor.projectId, actor.vendorOrgId, sheetId);
       if (!sheet) throw sheetNotFound();
@@ -407,6 +428,7 @@ export const createBoxBuildCostingService = (deps: {
           payload: { unitPriceUsd: result.summary.unitPriceUsd },
         }),
       ]);
+      return writtenSheet(costing, actor, sheet.id);
     });
 
     // Debug, not info: the workbench autosaves every few seconds while someone types.
@@ -414,7 +436,7 @@ export const createBoxBuildCostingService = (deps: {
       { sheetId, projectId: actor.projectId, unitPriceUsd: result.summary.unitPriceUsd },
       'box build costing sheet saved',
     );
-    return loadSheet(actor, sheetId);
+    return saved;
   };
 
   /** Hand the sheet to a checker. The submitter becomes its preparer: they vouch for this
@@ -424,7 +446,7 @@ export const createBoxBuildCostingService = (deps: {
     sheetId: string,
   ): Promise<CostingSheet> => {
     await resolveProject(actor);
-    await db.transaction(async (tx) => {
+    const submitted = await db.transaction(async (tx) => {
       const costing = createBoxBuildCostingRepository(tx);
       const sheet = await costing.lockSheet(actor.projectId, actor.vendorOrgId, sheetId);
       if (!sheet) throw sheetNotFound();
@@ -437,12 +459,13 @@ export const createBoxBuildCostingService = (deps: {
         updatedAt: nextUpdatedAt(sheet.updatedAt),
       });
       await costing.insertEvents([eventOf(sheet, TRANSITION_EVENTS.submit, actor)]);
+      return writtenSheet(costing, actor, sheet.id);
     });
     log.info(
       { sheetId, projectId: actor.projectId },
       'box build costing sheet submitted',
     );
-    return loadSheet(actor, sheetId);
+    return submitted;
   };
 
   /** The automatic checks as they stand now, for the checker to read. Stores nothing. */
@@ -545,7 +568,7 @@ export const createBoxBuildCostingService = (deps: {
           },
         }),
       ]);
-      return { failedAutoChecks };
+      return { failedAutoChecks, sheet: await writtenSheet(costing, actor, sheet.id) };
     });
 
     log.info(
@@ -559,7 +582,7 @@ export const createBoxBuildCostingService = (deps: {
         ? 'box build costing sheet approved'
         : 'box build costing sheet sent back',
     );
-    return loadSheet(actor, sheetId);
+    return outcome.sheet;
   };
 
   /**
@@ -573,7 +596,7 @@ export const createBoxBuildCostingService = (deps: {
     input: ReopenCostingSheetInput,
   ): Promise<CostingSheet> => {
     await resolveProject(actor);
-    await db.transaction(async (tx) => {
+    const reopened = await db.transaction(async (tx) => {
       const costing = createBoxBuildCostingRepository(tx);
       const sheet = await costing.lockSheet(actor.projectId, actor.vendorOrgId, sheetId);
       if (!sheet) throw sheetNotFound();
@@ -591,9 +614,10 @@ export const createBoxBuildCostingService = (deps: {
           payload: { fromStage: sheet.stage, fromRevision: sheet.revision },
         }),
       ]);
+      return writtenSheet(costing, actor, sheet.id);
     });
     log.info({ sheetId, projectId: actor.projectId }, 'box build costing sheet reopened');
-    return loadSheet(actor, sheetId);
+    return reopened;
   };
 
   /** Delete a sheet still in `calculation` that was never sent: a sheet the customer was quoted
@@ -673,11 +697,16 @@ export const createBoxBuildCostingService = (deps: {
     return { priced, outOfScope };
   };
 
-  /** Every open item on the sheets, the same item on several SKUs (copied sheets) listed once. */
+  /**
+   * Every open item on the sheets the customer may see, the same item on several SKUs (copied
+   * sheets) listed once. An item typed "Internal" is the preparer's own note (placeholder rates,
+   * duty not costed) and never leaves the vendor.
+   */
   const collectOpenItems = (sheets: BoxBuildCostingSheetRow[]) => {
     const seen = new Set<string>();
     return sheets
       .flatMap((sheet) => sheet.data.openItems)
+      .filter((item) => item.type.trim().toLowerCase() !== 'internal')
       .map((item) => ({ item: item.item, type: item.type, action: item.action }))
       .filter((item) => {
         const key = JSON.stringify(item);
@@ -689,8 +718,9 @@ export const createBoxBuildCostingService = (deps: {
 
   /**
    * What the customer would be shown for these sheets in this currency, by the rule a send
-   * writes with, and what would stop a send: sheets not yet checked, and priced categories this
-   * project does not buy. Reads only.
+   * writes with, and what would stop a send: sheets not yet checked, priced categories this
+   * project does not buy, and categories the sheets would zero over a hand-typed price on the
+   * caller's own offer — the offer the caller's send would write. Reads only.
    */
   const previewClientQuote = async (
     actor: CostingActor,
@@ -702,6 +732,15 @@ export const createBoxBuildCostingService = (deps: {
       query.sheetIds,
     );
     const { priced, outOfScope } = priceForClient(sheets, query.currency, project);
+    const own = (await quotes.listOffersByOrg(actor.projectId, actor.vendorOrgId)).find(
+      (offer) => offer.quotedByMembershipId === actor.membershipId,
+    );
+    const handPriced = handPricedLineKinds({
+      lineKinds: lineKindsInScope(project),
+      priced: priced.map(({ pricing }) => pricing),
+      savedLines: own ? await quotes.listLinesByOfferIds([own.id]) : [],
+      offerIsFromCosting: own?.clientTerms != null,
+    });
     return {
       currency: query.currency,
       sheets: priced.map(({ sheet, pricing }) => toClientTermsSheet(sheet, pricing)),
@@ -716,6 +755,7 @@ export const createBoxBuildCostingService = (deps: {
         .filter((sheet) => nextCostingStage(sheet.stage, 'send') === null)
         .map((sheet) => sheet.id),
       outOfScopeLineKinds: outOfScope,
+      handPricedLineKinds: handPriced,
     };
   };
 
@@ -731,11 +771,14 @@ export const createBoxBuildCostingService = (deps: {
    *     forwarded: it takes the quote sheet's lock before any offer lock, the order a forward
    *     takes them in, so a send and a concurrent forward cannot deadlock;
    *  3. the sender's offer is created (requirements submitted and approved, as creating one
-   *     always needs) or its header updated to the send's currency and note;
+   *     always needs) or its header updated to the send's note and currency. A category every
+   *     sheet prices at nothing over a price someone typed by hand is refused (409
+   *     BOXBUILD_COSTING_HAND_LINES) rather than zeroed out of the customer's quote;
    *  4. every category the project buys is saved through `saveLineAsVendor`: one sub-line per
    *     sheet with a non-zero price there, quantity = volume, the customer-money rule's sourced
    *     unit cost and margin — or no working at all (priced at nothing) when no sheet has one.
-   *     Forwarding requires every in-scope category saved, so all of them always are;
+   *     The category's note is kept. Forwarding requires every in-scope category saved, so all
+   *     of them always are;
    *  5. the client terms are stored, and the offer's subtotal is proved equal to their contract
    *     values (409 BOXBUILD_COSTING_OFFER_MISMATCH if the offer holds anything else);
    *  6. the offer is forwarded (requirements approved, under the sheet lock);
@@ -794,18 +837,44 @@ export const createBoxBuildCostingService = (deps: {
       const own = offers.find(
         (offer) => offer.quotedByMembership?.id === actor.membershipId,
       );
+      // An existing offer is edited (note only, for now) before its lines are read: the edit
+      // takes the offer's row lock, so the lines and terms read next cannot change under the
+      // send. The currency waits until after that read, because changing it clears the client
+      // terms — the very thing that says the lines came from a send.
       const offer = own
         ? await quoteService.updateOfferAsVendor(
             { ...offerCtx, offerId: own.id, role: actor.role },
-            { currency: input.currency, note: input.note ?? null },
+            { note: input.note ?? null },
           )
         : await quoteService.createOfferAsVendor(offerCtx, {
             currency: input.currency,
             taxRateBps: 0,
             note: input.note,
           });
+      const lineKinds = lineKindsInScope(project);
+      const handPriced = handPricedLineKinds({
+        lineKinds,
+        priced: priced.map(({ pricing }) => pricing),
+        savedLines: offer.lines,
+        offerIsFromCosting:
+          (await quoteRepo.findOfferWithMember(offer.id))?.clientTerms != null,
+      });
+      if (handPriced.length > 0) {
+        throw createError(
+          409,
+          `The sheets price these categories at nothing, but the offer holds a price typed by hand: ${handPriced.join(', ')}`,
+          { code: 'BOXBUILD_COSTING_HAND_LINES', details: { lineKinds: handPriced } },
+        );
+      }
+      if (offer.currency !== input.currency) {
+        await quoteService.updateOfferAsVendor(
+          { ...offerCtx, offerId: offer.id, role: actor.role },
+          { currency: input.currency },
+        );
+      }
+      const savedNotes = new Map(offer.lines.map((line) => [line.lineKind, line.note]));
 
-      for (const lineKind of lineKindsInScope(project)) {
+      for (const lineKind of lineKinds) {
         const subLines = priced
           .filter(({ pricing }) => pricing.categories[lineKind].sourcedUnit > 0n)
           .map(({ sheet, pricing }) => ({
@@ -823,7 +892,7 @@ export const createBoxBuildCostingService = (deps: {
         // sheet can never be one the quote API itself would refuse.
         const line = saveBoxBuildQuoteLineSchema.safeParse({
           costBreakdown: subLines.length > 0 ? subLines : null,
-          note: null,
+          note: savedNotes.get(lineKind) ?? null,
         });
         if (!line.success) {
           throw createError(
@@ -918,7 +987,15 @@ export const createBoxBuildCostingService = (deps: {
       }
       await costing.insertEvents(events);
 
-      return { offerId: offer.id, forwardedOfferId, subtotal: toDecimal(subtotal) };
+      // Read on the transaction, with every sheet still locked, for the reason `writtenSheet`
+      // gives: the tokens returned are the ones this send stamped.
+      const rows = await costing.listSheets(actor.projectId, actor.vendorOrgId);
+      return {
+        offerId: offer.id,
+        forwardedOfferId,
+        subtotal: toDecimal(subtotal),
+        sheets: rows.map(toCostingSheetListItem),
+      };
     });
 
     log.info(
@@ -933,11 +1010,10 @@ export const createBoxBuildCostingService = (deps: {
       'box build costing sent to client',
     );
 
-    const rows = await repo.listSheets(actor.projectId, actor.vendorOrgId);
     return {
       offerId: sent.offerId,
       forwardedOfferId: sent.forwardedOfferId,
-      sheets: rows.map(toCostingSheetListItem),
+      sheets: sent.sheets,
     };
   };
 

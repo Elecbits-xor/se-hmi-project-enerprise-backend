@@ -1,5 +1,5 @@
-import type { Currency } from '../../shared/constants/constants.js';
-import { MAX_AMOUNT_PAISE } from '../../shared/helpers/money.js';
+import type { BoxBuildLineKind, Currency } from '../../shared/constants/constants.js';
+import { MAX_AMOUNT_PAISE, toPaise } from '../../shared/helpers/money.js';
 import {
   COSTING_CATEGORY_KEYS,
   toCategoryCosts,
@@ -109,4 +109,33 @@ export const priceSheetForClient = (
     nre,
     nreTotal,
   };
+};
+
+/**
+ * The categories a send would write at nothing over a price someone typed by hand: every sheet
+ * prices the category at 0, while the offer's saved line for it charges something. A send writes
+ * such a category with no working, so without this the hand price would vanish from the
+ * customer's quote unnoticed.
+ *
+ * None while the offer still carries client terms: its lines are then exactly what the last send
+ * wrote (a hand-saved category clears the terms), so a zero now is the sheets' own change.
+ */
+export const handPricedLineKinds = (input: {
+  /** The categories the project buys — the ones a send writes. */
+  lineKinds: readonly BoxBuildLineKind[];
+  priced: readonly Pick<ClientSheetPricing, 'categories'>[];
+  savedLines: readonly { lineKind: BoxBuildLineKind; totalQuotedAmount: string }[];
+  offerIsFromCosting: boolean;
+}): BoxBuildLineKind[] => {
+  if (input.offerIsFromCosting) return [];
+  const charged = new Set(
+    input.savedLines
+      .filter((line) => toPaise(line.totalQuotedAmount) > 0n)
+      .map((line) => line.lineKind),
+  );
+  return input.lineKinds.filter(
+    (kind) =>
+      charged.has(kind) &&
+      input.priced.every((pricing) => pricing.categories[kind].sourcedUnit === 0n),
+  );
 };

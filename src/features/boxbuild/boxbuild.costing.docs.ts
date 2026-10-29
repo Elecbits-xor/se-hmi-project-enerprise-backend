@@ -76,11 +76,11 @@ export const registerBoxBuildCostingDocs = (registry: OpenAPIRegistry): void => 
     description:
       'Starts a sheet in `calculation`, revision 1. With `data` it holds that workbook; with ' +
       "`copyFromSheetId` a copy of another of this org's sheets on the project (any stage); with " +
-      "neither, the base template: the template's inputs, rate card, PCB calculator and " +
-      'conversion stations, one bare-PCB line, and empty NRE, cost-down and open items. Never ' +
-      'both. The server calculates `result` with the costing engine; a client never sends one. ' +
-      'At most 50 sheets per vendor per project. The body limit on these routes is ' +
-      '`COSTING_BODY_LIMIT` (2 MB by default), not the global one.',
+      "neither, the base template: the template's inputs, rate card and PCB calculator, one " +
+      'bare-PCB line, and no stations, NRE, cost-down or open items. Never both. The server ' +
+      'calculates `result` with the costing engine; a client never sends one. At most 50 sheets ' +
+      'per vendor per project. The body limit on create and save is `COSTING_BODY_LIMIT` (2 MB ' +
+      'by default), not the global one, and applies only once the caller is authenticated.',
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(createCostingSheetSchema) },
     responses: {
@@ -107,9 +107,12 @@ export const registerBoxBuildCostingDocs = (registry: OpenAPIRegistry): void => 
       'value, NRE — in the chosen currency, by the same rule a send writes the offer lines with ' +
       "(per category: round(cost × factor × 100) minor units, then the quote lines' markup " +
       "round(profitPct × 10000) bps, half-up on the unit; INR uses each sheet's own fxInrPerUsd). " +
-      '`subtotal` is what the offer subtotal would be. `openItems` lists every open item on the ' +
-      'sheets (a send includes them only with includeOpenItems). `notCheckedSheetIds` and ' +
-      '`outOfScopeLineKinds` are what would stop a send. Stores nothing.',
+      '`subtotal` is what the offer subtotal would be. `openItems` lists the open items a send ' +
+      'would include with includeOpenItems: duplicates across SKUs folded, and items typed ' +
+      '"Internal" left out — those never reach the customer. `notCheckedSheetIds`, ' +
+      '`outOfScopeLineKinds` and `handPricedLineKinds` are what would stop a send; the last ' +
+      "names categories every sheet prices at 0 while the caller's own offer (the one their send " +
+      'would write) holds a price typed by hand. Stores nothing.',
     security: SECURITY,
     request: { params: projectParams, query: clientQuotePreviewQueryShape },
     responses: {
@@ -130,11 +133,14 @@ export const registerBoxBuildCostingDocs = (registry: OpenAPIRegistry): void => 
     summary: "Send checked sheets to the customer as the org's box build quote (owner)",
     description:
       "One transaction, through the existing quote paths: the org's forward is withdrawn; the " +
-      "sender's offer is created (or its currency and note updated); every category the project " +
+      "sender's offer is created (or its note and currency updated); every category the project " +
       'buys is saved with one sub-line per sheet that has a price there (label "<skuCode> - ' +
       '<title>", quantity = volume, unit "Pieces", sourcedUnitCost and marginBps by the ' +
       'customer-money rule, description "From costing sheet rev N"), or with no working when no ' +
-      'sheet has one; the client terms are stored on the offer; and the offer is forwarded. The ' +
+      "sheet has one, keeping the category's note; the client terms are stored on the offer; " +
+      'and the offer is forwarded. A category every sheet prices at 0 over a price typed by hand ' +
+      'on the offer is refused rather than zeroed (once a send has written the offer and it was ' +
+      "not hand-edited since, its lines are the send's own and may be zeroed). The " +
       'sheets become `sent` (sentRevision = revision); a sheet that was `sent` and is left out of ' +
       'this send drops back to `checked`. The offer subtotal equals the sum of the SKU contract ' +
       'values exactly; NRE is shown in the terms and is not an offer line. The offer keeps its ' +
@@ -154,7 +160,7 @@ export const registerBoxBuildCostingDocs = (registry: OpenAPIRegistry): void => 
       ),
       404: errorResponse(`${SHEET_404}; details.sheetIds names the missing ones`),
       409: errorResponse(
-        `${NOT_SUBMITTED}; a sheet is not checked (BOXBUILD_COSTING_NOT_CHECKED, details.sheetIds); a category with a price is outside the project's scope (BOXBUILD_COSTING_SCOPE_MISMATCH, details.lineKinds); the customer has accepted the org's quote (BOXBUILD_QUOTE_ACCEPTED_LOCKED); a requirement section is not approved (REQUIREMENTS_NOT_APPROVED, details.unapproved); or the offer holds lines the sheets do not price (BOXBUILD_COSTING_OFFER_MISMATCH)`,
+        `${NOT_SUBMITTED}; a sheet is not checked (BOXBUILD_COSTING_NOT_CHECKED, details.sheetIds); a category with a price is outside the project's scope (BOXBUILD_COSTING_SCOPE_MISMATCH, details.lineKinds); the customer has accepted the org's quote (BOXBUILD_QUOTE_ACCEPTED_LOCKED); a requirement section is not approved (REQUIREMENTS_NOT_APPROVED, details.unapproved); the sheets would zero a hand-priced category (BOXBUILD_COSTING_HAND_LINES, details.lineKinds); or the offer holds lines the sheets do not price (BOXBUILD_COSTING_OFFER_MISMATCH)`,
       ),
       401: gateErrors[401],
       default: gateErrors.default,
