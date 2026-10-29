@@ -11,6 +11,7 @@ import {
   memberships,
   organizations,
   users,
+  type BoxBuildClientTerms,
   type BoxBuildQuoteLineRow,
   type BoxBuildQuoteOfferRow,
   type BoxBuildQuoteOrgSelectionRow,
@@ -444,7 +445,14 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
 
       const [updated] = await tx.orm
         .update(boxbuildQuoteOffers)
-        .set({ ...values, ...totals, updatedAt: new Date() })
+        .set({
+          ...values,
+          ...totals,
+          // Costing client terms are money in the offer's currency; a new currency leaves them
+          // describing prices the offer no longer quotes, so the offer reads as hand-priced.
+          ...(values.currency === undefined ? {} : { clientTerms: null }),
+          updatedAt: new Date(),
+        })
         .where(eq(boxbuildQuoteOffers.id, offerId))
         .returning();
       return updated;
@@ -497,13 +505,28 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
         state.offer.taxRateBps,
       );
 
+      // A category saved by hand means the lines are no longer the ones the costing client
+      // terms were written beside, so the terms go: the customer must never see per-SKU prices
+      // that disagree with the lines. A costing send writes its terms after its last line.
       await tx.orm
         .update(boxbuildQuoteOffers)
-        .set({ ...totals, updatedAt: new Date() })
+        .set({ ...totals, clientTerms: null, updatedAt: new Date() })
         .where(eq(boxbuildQuoteOffers.id, values.offerId));
 
       return { created: existing.length === 0 };
     }),
+
+  /**
+   * Store the client terms of an offer just written from costing sheets. Runs inside the send's
+   * transaction, after the last line is saved (saving a line clears them) and while the offer row
+   * is still locked by those saves — so no edit can land between the lines and their terms.
+   */
+  setClientTerms: async (offerId: string, terms: BoxBuildClientTerms): Promise<void> => {
+    await db.orm
+      .update(boxbuildQuoteOffers)
+      .set({ clientTerms: terms, updatedAt: new Date() })
+      .where(eq(boxbuildQuoteOffers.id, offerId));
+  },
 
   /** One offer with the org and author names — what the create and edit paths return. */
   findOfferWithMember: async (

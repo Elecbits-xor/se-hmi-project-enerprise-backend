@@ -1,4 +1,8 @@
-import { BOX_BUILD_LINE_KINDS, CURRENCIES } from '../../shared/constants/constants.js';
+import {
+  BOX_BUILD_LINE_KINDS,
+  CURRENCIES,
+  type BoxBuildLineKind,
+} from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
 import { z } from '../../shared/zod.js';
 
@@ -276,6 +280,65 @@ export const boxbuildCustomerQuoteLineSchema = z
 
 export type BoxBuildCustomerQuoteLine = z.infer<typeof boxbuildCustomerQuoteLineSchema>;
 
+/** A price per quote category — all eight keys, "0.00" where the SKU costs nothing there. */
+const categoryPricesSchema = z.object(
+  Object.fromEntries(BOX_BUILD_LINE_KINDS.map((kind) => [kind, moneySchema])) as Record<
+    BoxBuildLineKind,
+    typeof moneySchema
+  >,
+);
+
+/**
+ * One SKU of an offer priced from a costing sheet, as the customer is shown it: the volume, the
+ * unit price and its split into the eight quote categories, the contract value
+ * (`unitPrice × volume`), and the SKU's one-time NRE charges. Money is a 2dp string in the
+ * offer's currency, from the same rounding that wrote the offer's lines, so the category prices
+ * add up to `unitPrice` and the SKUs' contract values to the offer subtotal exactly.
+ */
+export const boxbuildClientTermsSheetSchema = z
+  .object({
+    sheetId: z.string().uuid(),
+    revision: z.number().int(),
+    skuCode: z.string(),
+    title: z.string(),
+    volume: z.number().int(),
+    unitPrice: moneySchema,
+    categoryPrices: categoryPricesSchema,
+    contractValue: moneySchema,
+    nre: z.array(z.object({ item: z.string(), amount: moneySchema, status: z.string() })),
+    nreTotal: moneySchema,
+  })
+  .openapi('BoxBuildClientTermsSheet');
+
+export type BoxBuildClientTermsSheet = z.infer<typeof boxbuildClientTermsSheetSchema>;
+
+/**
+ * The terms a vendor sent with an offer it priced from costing sheets — per SKU prices and NRE,
+ * validity, payment / delivery / lead time, assumptions and the items still to be quoted.
+ *
+ * An ALLOWLIST, like the customer quote below: built field by field from the stored terms, so
+ * nothing the vendor keeps beside them (its costs, overheads, margins, its own send record) can
+ * reach the buyer by being added to the stored shape.
+ */
+export const boxbuildClientTermsSchema = z
+  .object({
+    source: z.literal('costing'),
+    currency: z.string(),
+    sheets: z.array(boxbuildClientTermsSheetSchema),
+    validUntil: z.string().openapi({ example: '2026-12-31' }),
+    paymentTerms: z.string(),
+    deliveryTerms: z.string(),
+    leadTime: z.string(),
+    assumptions: z.array(z.string()),
+    openItems: z.array(
+      z.object({ item: z.string(), type: z.string(), action: z.string() }),
+    ),
+    note: z.string().nullable(),
+  })
+  .openapi('BoxBuildClientTerms');
+
+export type BoxBuildClientTermsDto = z.infer<typeof boxbuildClientTermsSchema>;
+
 /**
  * A forwarded offer as the customer sees it.
  *
@@ -302,6 +365,9 @@ export const boxbuildCustomerQuoteSchema = z
     totalAmount: moneySchema,
     note: z.string().nullable(),
     lines: z.array(boxbuildCustomerQuoteLineSchema),
+    // Present when the vendor priced this offer from its costing sheets; null when it was
+    // priced by hand.
+    clientTerms: boxbuildClientTermsSchema.nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
