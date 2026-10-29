@@ -118,8 +118,8 @@ export const env = {
   trustProxy: resolveTrustProxy(),
   // Max JSON request body. Keeps a malicious client from exhausting memory.
   bodyLimit: process.env.BODY_LIMIT ?? '100kb',
-  // Max JSON body on the box build costing-sheet routes only: a sheet is saved whole, and a full
-  // costed BOM with its sourcing notes is ~200 KB — twice the global limit above.
+  // Max JSON body on the box build costing-sheet create and save only (parsed after
+  // authentication): a sheet is saved whole, and a full costed BOM with its notes is ~200 KB.
   costingBodyLimit: process.env.COSTING_BODY_LIMIT ?? '2mb',
   // Allowed CORS origins (comma-separated). Empty => no cross-origin in prod,
   // reflect-any in development. Never use a wildcard with credentials.

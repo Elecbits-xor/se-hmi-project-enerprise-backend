@@ -1,6 +1,7 @@
 export { boxbuildRoutes } from './boxbuild.routes.js';
 export { vendorBoxbuildRoutes } from './boxbuild.vendor.routes.js';
 export { vendorBoxbuildIntakeRoutes } from './boxbuild.intake.routes.js';
+export { isCostingSheetUpload } from './boxbuild.costing.body.js';
 export {
   BOXBUILD_BOARD_SECTIONS,
   BOXBUILD_PROJECT_SECTIONS,
