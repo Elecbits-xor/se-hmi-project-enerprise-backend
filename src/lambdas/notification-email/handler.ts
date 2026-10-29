@@ -44,12 +44,18 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
       const log = { messageId, deliveryId: job.deliveryId, outcome };
       if (outcome === 'failed')
         logger.error(log, 'notification email failed permanently');
+      else if (outcome === 'unrecorded')
+        logger.error(
+          log,
+          'notification email sent but its delivery row was not marked sent',
+        );
       else if (outcome === 'retry')
         logger.warn(log, 'notification email failed; will be retried');
       else logger.info(log, 'notification email handled');
       if (outcome === 'retry') batchItemFailures.push({ itemIdentifier: messageId });
     } catch (err) {
-      // The DB itself failed (claim or status write) — let SQS redeliver.
+      // The DB failed before anything was sent (the claim, or recording a failed send) — let SQS
+      // redeliver.
       logger.error({ err, messageId, deliveryId: job.deliveryId }, 'email job errored');
       batchItemFailures.push({ itemIdentifier: messageId });
     }

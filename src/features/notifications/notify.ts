@@ -5,7 +5,7 @@ import { db } from '../../db/index.js';
 import { sendMessage } from '../../shared/sqs.js';
 import { notificationEventSchema } from './events/index.js';
 import { catalogue } from './notifications.catalogue.js';
-import { EVENT_ENVELOPE_VERSION, SETTING_ANY } from './notifications.constants.js';
+import { EVENT_ENVELOPE_VERSION } from './notifications.constants.js';
 import {
   createNotificationsRepository,
   type NotificationsRepository,
@@ -28,10 +28,10 @@ import { rules } from './rules/index.js';
  *
  * Before sending, it drops an event the platform has switched off on every channel — in
  * `notify()` rather than the service wrapper, so code that calls it directly (webhooks, crons)
- * is held to the same switches. Only the category and event levels are checked here; scope
- * and org settings need the recipients, so the processor applies those (docs/44). A failed
- * settings read sends the event anyway: the processor checks again, and a lookup error must
- * not quietly drop notifications.
+ * is held to the same switches. Only the platform's switches are checked here; org settings
+ * need the recipients, so the processor applies those (docs/44). A failed settings read sends
+ * the event anyway: the processor checks again, and a lookup error must not quietly drop
+ * notifications.
  */
 export const createNotifier = (
   deps: { settings: Pick<NotificationsRepository, 'listPlatformSettings'> } = {
@@ -42,7 +42,7 @@ export const createNotifier = (
   const isSwitchedOff = async (type: NotificationEventType): Promise<boolean> => {
     const entry = catalogue[type];
     if (entry.mandatory) return false;
-    const key = { category: entry.category, eventType: type, scope: SETTING_ANY };
+    const key = { category: entry.category, eventType: type };
     try {
       const channels = effectiveChannels(
         await deps.settings.listPlatformSettings(key),

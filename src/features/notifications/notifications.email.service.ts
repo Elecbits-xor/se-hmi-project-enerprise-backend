@@ -26,15 +26,14 @@ export const deliverEmail = async (
   const claim = await deps.repo.claimDelivery(job.deliveryId, EMAIL_LEASE_SECONDS);
   if (!claim) return 'skipped';
 
+  let messageId: string | undefined;
   try {
-    const messageId = await deps.send({
+    messageId = await deps.send({
       to: job.to,
       subject: job.subject,
       html: job.html,
       text: job.text,
     });
-    await deps.repo.markSent(job.deliveryId, messageId ?? null);
-    return 'sent';
   } catch (err) {
     if (
       PERMANENT_SES_ERRORS.has(errorName(err)) ||
@@ -45,5 +44,14 @@ export const deliverEmail = async (
     }
     await deps.repo.releaseDelivery(job.deliveryId, errorMessage(err));
     return 'retry';
+  }
+
+  // Outside the send's try: SES has accepted the email, so a failed status write must never be
+  // read as a failed send — retrying it would mail the same person twice.
+  try {
+    await deps.repo.markSent(job.deliveryId, messageId ?? null);
+    return 'sent';
+  } catch {
+    return 'unrecorded';
   }
 };

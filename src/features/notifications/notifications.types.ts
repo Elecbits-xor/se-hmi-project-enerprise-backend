@@ -7,10 +7,7 @@ import type {
 import type { EmailMessage } from '../../shared/email.js';
 import type { z } from '../../shared/zod.js';
 import type { actorSchema } from './events/envelope.js';
-import type {
-  NOTIFICATION_CATEGORIES,
-  NOTIFICATION_SCOPE_KINDS,
-} from './notifications.constants.js';
+import type { NOTIFICATION_CATEGORIES } from './notifications.constants.js';
 import type { notificationEventSchema } from './events/index.js';
 import type { poPiPayloadSchema } from './events/po-pi.events.js';
 import type {
@@ -228,7 +225,6 @@ export interface ProjectContext {
 // --- Catalogue ---------------------------------------------------------------------
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
-export type NotificationScopeKind = (typeof NOTIFICATION_SCOPE_KINDS)[number];
 
 /** An endpoint that emits an event, as the OpenAPI document names it. */
 export interface EmittingEndpoint {
@@ -245,10 +241,6 @@ export interface CatalogueEntry {
   category: NotificationCategory;
   label: string;
   description: string;
-  /** null when the event is only ever switched as a whole. */
-  scopeKind: NotificationScopeKind | null;
-  /** The values `scopeKind` can take for this event; empty when `scopeKind` is null. */
-  scopes: readonly string[];
   /** Always delivered: no setting can switch it off. */
   mandatory: boolean;
   actorPortal: PortalType;
@@ -260,19 +252,16 @@ export interface CatalogueEntry {
 
 // --- Settings ----------------------------------------------------------------------
 
-/** What a setting is matched against: one notification's category, event type and scope. */
+/** What a setting is matched against: one notification's category and event type. */
 export interface SettingKey {
   category: string;
   eventType: string;
-  /** '*' when the event is unscoped or its scope couldn't be resolved. */
-  scope: string;
 }
 
 /** One settings row as the policy reads it — platform and org rows alike. */
 export interface SettingSwitch {
   category: string;
   eventType: string;
-  scope: string;
   inAppEnabled: boolean;
   emailEnabled: boolean;
 }
@@ -331,8 +320,9 @@ export interface ProcessorDeps {
 
 // --- Email Lambda -------------------------------------------------------------------
 
-/** What happened to one email job. Only `retry` hands the job back to SQS for redelivery. */
-export type DeliveryOutcome = 'sent' | 'skipped' | 'failed' | 'retry';
+/** What happened to one email job. Only `retry` hands the job back to SQS for redelivery.
+ *  `unrecorded`: SES accepted it but its row could not be marked sent — final, never resent. */
+export type DeliveryOutcome = 'sent' | 'unrecorded' | 'skipped' | 'failed' | 'retry';
 
 export interface EmailDeps {
   repo: Pick<

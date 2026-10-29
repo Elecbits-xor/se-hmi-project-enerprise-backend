@@ -30,14 +30,7 @@ export const NOTIFICATION_CATEGORIES = [
   'boxbuild',
 ] as const;
 
-/**
- * The finer split an event may be switched by, below its event type — e.g. `po.issued` is raised
- * on every project type and an org may want only fabrication's off. An event names at most one;
- * the processor resolves its value per event. Events that belong to one service need none.
- */
-export const NOTIFICATION_SCOPE_KINDS = ['project_type'] as const;
-
-/** A setting's `event_type` or `scope` when it applies to all of them. */
+/** A setting's `event_type` when it applies to every event in its category. */
 export const SETTING_ANY = '*';
 
 // --- Email delivery (email Lambda) ---------------------------------------------

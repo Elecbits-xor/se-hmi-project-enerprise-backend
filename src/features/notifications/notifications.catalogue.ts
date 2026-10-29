@@ -1,7 +1,3 @@
-import {
-  PROJECT_TYPES,
-  TIMELINE_PROJECT_TYPES,
-} from '../../shared/constants/constants.js';
 import type {
   CatalogueEntry,
   EmittingEndpoint,
@@ -10,7 +6,7 @@ import type {
 
 /**
  * The notification catalogue — every event type with what a rule can't state statically: its
- * category and scope (what settings switch it by), whether it can be switched off at all, who
+ * category (what settings switch it by), whether it can be switched off at all, who
  * acts and who hears, where it links and which endpoints emit it (docs/44).
  *
  * Code is the source of truth; `db:seed-notification-events` mirrors it into
@@ -29,16 +25,6 @@ const patch = (path: string): EmittingEndpoint => ({ method: 'PATCH', path });
 // switches (note 77) — both paths emit, so both are listed.
 const SOURCING_MOUNTS = ['sourcing', 'component-sourcing'] as const;
 
-/** Every project type, box build included: its flow raises POs too. */
-const anyProject = { scopeKind: 'project_type', scopes: PROJECT_TYPES } as const;
-/** Sourcing, assembly and fabrication — the services the RFQ flow serves. */
-const quotedProject = {
-  scopeKind: 'project_type',
-  scopes: TIMELINE_PROJECT_TYPES,
-} as const;
-/** An event that belongs to one service is switched as a whole. */
-const unscoped = { scopeKind: null, scopes: [] } as const;
-
 const boxbuild = (path: string) => `${V}/boxbuild/projects/{projectId}${path}`;
 
 export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
@@ -47,7 +33,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'purchasing',
     label: 'Purchase order received',
     description: 'A customer issued a purchase order to you.',
-    ...anyProject,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -58,7 +43,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'purchasing',
     label: 'Purchase order accepted',
     description: 'The vendor accepted your purchase order.',
-    ...anyProject,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -69,7 +53,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'purchasing',
     label: 'Purchase order rejected',
     description: 'The vendor rejected your purchase order.',
-    ...anyProject,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -80,7 +63,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'purchasing',
     label: 'Proforma invoice received',
     description: 'The vendor issued a proforma invoice against your purchase order.',
-    ...anyProject,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -91,7 +73,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'purchasing',
     label: 'Proforma invoice accepted',
     description: 'The customer accepted your proforma invoice.',
-    ...anyProject,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -102,7 +83,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'purchasing',
     label: 'Proforma invoice rejected',
     description: 'The customer rejected your proforma invoice.',
-    ...anyProject,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -115,7 +95,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Box build requirements submitted',
     description: 'A customer submitted box build requirements for your review.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -126,7 +105,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Requirement section approved',
     description: 'The vendor approved one section of your requirements.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -137,7 +115,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'All requirement sections approved',
     description: 'The vendor approved every section of your requirements.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -148,7 +125,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Requirement section rejected',
     description: 'The vendor rejected one section of your requirements.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -159,7 +135,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Changes requested on a section',
     description: 'The vendor asked for changes to one section of your requirements.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -170,7 +145,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'All requirement sections sent back',
     description: 'The vendor sent every section of your requirements back for changes.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -181,7 +155,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Production stage started',
     description: 'The vendor started a production stage.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -192,7 +165,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Production stage completed',
     description: 'The vendor completed a production stage.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -203,7 +175,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Production stage status changed',
     description: 'The vendor changed the status of a production stage.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -214,7 +185,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'boxbuild',
     label: 'Rework ticket updated',
     description: 'The vendor updated a rework ticket on a unit.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -227,7 +197,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'rfq',
     label: 'RFQ received',
     description: 'A customer shared a project with you for a quote.',
-    ...quotedProject,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -241,7 +210,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     label: 'New project to source',
     description:
       'A customer created a Component Sourcing project that was shared with you to source.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -252,7 +220,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'sourcing',
     label: 'Teammate priced a project',
     description: 'A teammate priced a project; it reaches the customer once forwarded.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
@@ -263,7 +230,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'sourcing',
     label: 'Quote received',
     description: 'A vendor sent a quote on your project.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -276,7 +242,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'sourcing',
     label: 'Quote withdrawn',
     description: 'A vendor withdrew a quote it had sent on your project.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -289,7 +254,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'sourcing',
     label: 'Quote accepted',
     description: 'The customer accepted your quote.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -305,7 +269,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     label: 'New project to source',
     description:
       'A customer created a PCB Assembly project that was shared with you to source.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -316,7 +279,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'assembly',
     label: 'Teammate priced a project',
     description: 'A teammate priced a project; it reaches the customer once forwarded.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
@@ -327,7 +289,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'assembly',
     label: 'Quote received',
     description: 'A vendor sent a quote on your project.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -338,7 +299,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'assembly',
     label: 'Quote withdrawn',
     description: 'A vendor withdrew a quote it had sent on your project.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -349,7 +309,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'assembly',
     label: 'Quote accepted',
     description: 'The customer accepted your quote.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -363,7 +322,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     label: 'New project to source',
     description:
       'A customer created a PCB Fabrication project that was shared with you to source.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
@@ -374,7 +332,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'fab',
     label: 'Teammate priced a project',
     description: 'A teammate priced a project; it reaches the customer once forwarded.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
@@ -385,7 +342,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'fab',
     label: 'Quote received',
     description: 'A vendor sent a quote on your project.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -396,7 +352,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'fab',
     label: 'Quote withdrawn',
     description: 'A vendor withdrew a quote it had sent on your project.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
@@ -407,7 +362,6 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     category: 'fab',
     label: 'Quote accepted',
     description: 'The customer accepted your quote.',
-    ...unscoped,
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['vendor'],

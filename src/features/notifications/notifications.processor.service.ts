@@ -1,6 +1,5 @@
 import { z } from '../../shared/zod.js';
 import { catalogue } from './notifications.catalogue.js';
-import { SETTING_ANY } from './notifications.constants.js';
 import { selectRecipients } from './notifications.recipients.js';
 import { effectiveChannels } from './notifications.settings.policy.js';
 import type {
@@ -8,8 +7,6 @@ import type {
   EventOf,
   NotificationEvent,
   NotificationEventType,
-  NotificationScopeKind,
-  NotificationTarget,
   ProcessorDeps,
   RecipientContact,
   RuleEntry,
@@ -48,17 +45,6 @@ const ruleFor = <T extends NotificationEventType>(
 ): RuleEntry<EventOf<T>> => rules[event.type] as unknown as RuleEntry<EventOf<T>>;
 
 /**
- * How each scope kind is read off an event. A total map over the kinds, so a kind added to the
- * constants fails to compile until it says where its value comes from. Undefined when it can't
- * be resolved — the policy then treats the event as unscoped.
- */
-const SCOPE_OF: {
-  [K in NotificationScopeKind]: (target: NotificationTarget) => string | undefined;
-} = {
-  project_type: (target) => target.projectType,
-};
-
-/**
  * Narrow each channel's candidates to the members whose settings leave that channel on: the
  * platform's rows, then each recipient's own org rows on its own face — all intersected by the
  * settings policy. Two reads per event whatever the recipient count, and none for a mandatory
@@ -66,18 +52,13 @@ const SCOPE_OF: {
  */
 const applySettings = async (
   event: NotificationEvent,
-  target: NotificationTarget,
   candidates: { inApp: RecipientContact[]; email: RecipientContact[] },
   deps: ProcessorDeps,
 ): Promise<{ inApp: RecipientContact[]; email: RecipientContact[] }> => {
   const entry = catalogue[event.type];
   if (entry.mandatory) return candidates;
 
-  const key = {
-    category: entry.category,
-    eventType: event.type,
-    scope: (entry.scopeKind && SCOPE_OF[entry.scopeKind](target)) || SETTING_ANY,
-  };
+  const key = { category: entry.category, eventType: event.type };
   const orgIds = [
     ...new Set([...candidates.inApp, ...candidates.email].map((r) => r.orgId)),
   ];
@@ -119,11 +100,12 @@ export const processEvent = async (
     prepared.recipients,
     { category: catalogue[event.type].category, eventType: event.type },
     deps,
+    { email: rule.sendEmail === true },
   );
   const notActor = (r: RecipientContact) => r.membershipId !== event.actor.membershipId;
   const candidates = {
     inApp: picked.inApp.filter(notActor),
-    email: rule.sendEmail === true ? picked.email.filter(notActor) : [],
+    email: picked.email.filter(notActor),
   };
   if (candidates.inApp.length === 0 && candidates.email.length === 0) return [];
 
@@ -138,7 +120,7 @@ export const processEvent = async (
           (await deps.repo.findProjectType(content.target.projectId)) ?? undefined,
       }
     : content.target;
-  const { inApp, email: emailTo } = await applySettings(event, target, candidates, deps);
+  const { inApp, email: emailTo } = await applySettings(event, candidates, deps);
   if (inApp.length === 0 && emailTo.length === 0) return [];
 
   // Email is opt-in per event type: only a rule marked `sendEmail: true` produces deliveries and

@@ -10,8 +10,8 @@ import type { NotificationEventType } from '../features/notifications/notificati
  *   npm run db:seed-notification-events
  *
  * The catalogue is source, not data: `notifications.catalogue.ts` states each event's category,
- * scope and endpoints, and the event's rule states its display flags — this script writes both
- * into one row per event type, so the table can be read and joined without the code.
+ * endpoints and who acts and hears, and the event's rule states its display flags — this script
+ * writes both into one row per event type, so the table can be read and joined without the code.
  *
  * Idempotent and safe to run on every deploy, like `db:seed-permissions`: every row upserts by
  * its event type, rows code no longer has are deleted, and so are the settings rows naming those
@@ -24,20 +24,18 @@ import type { NotificationEventType } from '../features/notifications/notificati
 
 const UPSERT_EVENT_TYPES_SQL = `
   INSERT INTO notification_event_types (
-    event_type, category, label, description, scope_kind, scopes, mandatory, actor_portal,
+    event_type, category, label, description, mandatory, actor_portal,
     recipient_portals, default_send_email, notification_type, has_hyperlink, target_kind,
     emitted_by, synced_at
   )
   SELECT
-    e.event_type, e.category, e.label, e.description, e.scope_kind,
-    ARRAY(SELECT jsonb_array_elements_text(e.scopes)),
-    e.mandatory, e.actor_portal,
+    e.event_type, e.category, e.label, e.description, e.mandatory, e.actor_portal,
     ARRAY(SELECT jsonb_array_elements_text(e.recipient_portals))::portal_type[],
     e.default_send_email, e.notification_type, e.has_hyperlink, e.target_kind,
     e.emitted_by, now()
   FROM jsonb_to_recordset($1::jsonb) AS e(
-    event_type text, category text, label text, description text, scope_kind text,
-    scopes jsonb, mandatory boolean, actor_portal portal_type, recipient_portals jsonb,
+    event_type text, category text, label text, description text, mandatory boolean,
+    actor_portal portal_type, recipient_portals jsonb,
     default_send_email boolean, notification_type notification_type, has_hyperlink boolean,
     target_kind text, emitted_by jsonb
   )
@@ -45,8 +43,6 @@ const UPSERT_EVENT_TYPES_SQL = `
     category           = EXCLUDED.category,
     label              = EXCLUDED.label,
     description        = EXCLUDED.description,
-    scope_kind         = EXCLUDED.scope_kind,
-    scopes             = EXCLUDED.scopes,
     mandatory          = EXCLUDED.mandatory,
     actor_portal       = EXCLUDED.actor_portal,
     recipient_portals  = EXCLUDED.recipient_portals,
@@ -83,8 +79,6 @@ const rows = () =>
       category: entry.category,
       label: entry.label,
       description: entry.description,
-      scope_kind: entry.scopeKind,
-      scopes: entry.scopes,
       mandatory: entry.mandatory,
       actor_portal: entry.actorPortal,
       recipient_portals: entry.recipientPortals,

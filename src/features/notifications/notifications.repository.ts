@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
@@ -44,14 +44,25 @@ import type {
  * an event or job SQS delivers twice changes nothing the second time.
  */
 
-/** A recipient's contact details, as every member lookup below returns them. */
-const contactColumns = {
-  membershipId: memberships.id,
-  orgId: memberships.orgId,
-  portalType: memberships.portalType,
-  email: users.email,
-  fullName: users.fullName,
-};
+/**
+ * Members matching `where`, with their contact details — active users only. Every recipient
+ * lookup goes through it, so who counts as reachable is decided once.
+ */
+const activeContacts = (
+  db: DbClient,
+  where: SQL | undefined,
+): Promise<RecipientContact[]> =>
+  db.orm
+    .select({
+      membershipId: memberships.id,
+      orgId: memberships.orgId,
+      portalType: memberships.portalType,
+      email: users.email,
+      fullName: users.fullName,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(users.isActive, true), where));
 
 export const createNotificationsRepository = (db: DbClient) => ({
   /**
@@ -230,7 +241,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
 
   /**
    * The platform settings rows that could apply to one event type: its category's rows naming
-   * that event or '*'. Every scope is returned — the settings policy matches scopes.
+   * that event or '*'.
    */
   listPlatformSettings: async (key: {
     category: string;
@@ -240,7 +251,6 @@ export const createNotificationsRepository = (db: DbClient) => ({
       .select({
         category: platformNotificationSettings.category,
         eventType: platformNotificationSettings.eventType,
-        scope: platformNotificationSettings.scope,
         inAppEnabled: platformNotificationSettings.inAppEnabled,
         emailEnabled: platformNotificationSettings.emailEnabled,
       })
@@ -268,7 +278,6 @@ export const createNotificationsRepository = (db: DbClient) => ({
         portalType: orgNotificationSettings.portalType,
         category: orgNotificationSettings.category,
         eventType: orgNotificationSettings.eventType,
-        scope: orgNotificationSettings.scope,
         inAppEnabled: orgNotificationSettings.inAppEnabled,
         emailEnabled: orgNotificationSettings.emailEnabled,
       })
@@ -305,17 +314,10 @@ export const createNotificationsRepository = (db: DbClient) => ({
     orgId: string,
     portalType: PortalType,
   ): Promise<RecipientContact[]> =>
-    db.orm
-      .select(contactColumns)
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(
-        and(
-          eq(memberships.orgId, orgId),
-          eq(memberships.portalType, portalType),
-          eq(users.isActive, true),
-        ),
-      ),
+    activeContacts(
+      db,
+      and(eq(memberships.orgId, orgId), eq(memberships.portalType, portalType)),
+    ),
 
   /**
    * The owners of an org's face — active users only. The `owners` recipient strategy. Matched the
@@ -325,30 +327,20 @@ export const createNotificationsRepository = (db: DbClient) => ({
     orgId: string,
     portalType: PortalType,
   ): Promise<RecipientContact[]> =>
-    db.orm
-      .select(contactColumns)
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(
-        and(
-          eq(memberships.orgId, orgId),
-          eq(memberships.portalType, portalType),
-          eq(users.isActive, true),
-          sql`lower(trim(${memberships.role})) = ${OWNER_ROLE}`,
-        ),
+    activeContacts(
+      db,
+      and(
+        eq(memberships.orgId, orgId),
+        eq(memberships.portalType, portalType),
+        sql`lower(trim(${memberships.role})) = ${OWNER_ROLE}`,
       ),
+    ),
 
   /** Named memberships with their contact details — active users only. */
-  findMembershipContacts: async (
-    membershipIds: string[],
-  ): Promise<RecipientContact[]> => {
-    if (membershipIds.length === 0) return [];
-    return db.orm
-      .select(contactColumns)
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(and(inArray(memberships.id, membershipIds), eq(users.isActive, true)));
-  },
+  findMembershipContacts: async (membershipIds: string[]): Promise<RecipientContact[]> =>
+    membershipIds.length === 0
+      ? []
+      : activeContacts(db, inArray(memberships.id, membershipIds)),
 
   /**
    * Take the send lease on a delivery: only a row still `queued` whose lease is free or expired.

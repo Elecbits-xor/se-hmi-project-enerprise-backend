@@ -108,8 +108,8 @@ export const emailDeliveries = pgTable(
 );
 
 /**
- * notification_event_types — the notification catalogue, one row per event type: its category and
- * scope, whether settings can switch it off, who acts and who hears, its display flags, where it
+ * notification_event_types — the notification catalogue, one row per event type: its category,
+ * whether settings can switch it off, who acts and who hears, its display flags, where it
  * links and which endpoints emit it.
  *
  * A MIRROR, never edited by hand: `notifications.catalogue.ts` and the rules are the source, and
@@ -118,12 +118,10 @@ export const emailDeliveries = pgTable(
  */
 export const notificationEventTypes = pgTable('notification_event_types', {
   eventType: text('event_type').primaryKey(),
-  // Text, not an enum: a new category or scope kind is a code change, never a migration.
+  // Text, not an enum: a new category is a code change, never a migration.
   category: text('category').notNull(),
   label: text('label').notNull(),
   description: text('description').notNull(),
-  scopeKind: text('scope_kind'),
-  scopes: text('scopes').array().notNull(),
   mandatory: boolean('mandatory').notNull(),
   actorPortal: portalType('actor_portal').notNull(),
   recipientPortals: portalType('recipient_portals').array().notNull(),
@@ -137,10 +135,9 @@ export const notificationEventTypes = pgTable('notification_event_types', {
 });
 
 /*
- * Notification settings — which notifications are switched off, at three levels: a whole
- * category, one event type (`event_type`), or one event type in one scope (`scope`, e.g. a
- * project type). '*' means "every" at that level, rather than NULL, so the levels can sit in a
- * plain primary key.
+ * Notification settings — which notifications are switched off, at two levels: a whole category
+ * (`event_type` '*'), or one event type. '*' rather than NULL, so both levels sit in a plain
+ * primary key.
  *
  * Rows only ever switch OFF: a missing row is on, and a notification goes out on a channel only
  * if every row that applies to it — platform and org, at every level — allows that channel.
@@ -156,7 +153,6 @@ export const platformNotificationSettings = pgTable(
   {
     category: text('category').notNull(),
     eventType: text('event_type').notNull().default('*'),
-    scope: text('scope').notNull().default('*'),
     inAppEnabled: boolean('in_app_enabled').notNull(),
     emailEnabled: boolean('email_enabled').notNull(),
     updatedByMembershipId: uuid('updated_by_membership_id').references(
@@ -167,7 +163,7 @@ export const platformNotificationSettings = pgTable(
     ),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.category, t.eventType, t.scope] })],
+  (t) => [primaryKey({ columns: [t.category, t.eventType] })],
 );
 
 /**
@@ -183,7 +179,6 @@ export const orgNotificationSettings = pgTable(
     portalType: portalType('portal_type').notNull(),
     category: text('category').notNull(),
     eventType: text('event_type').notNull().default('*'),
-    scope: text('scope').notNull().default('*'),
     inAppEnabled: boolean('in_app_enabled').notNull(),
     emailEnabled: boolean('email_enabled').notNull(),
     updatedByMembershipId: uuid('updated_by_membership_id').references(
@@ -194,9 +189,7 @@ export const orgNotificationSettings = pgTable(
     ),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    primaryKey({ columns: [t.orgId, t.portalType, t.category, t.eventType, t.scope] }),
-  ],
+  (t) => [primaryKey({ columns: [t.orgId, t.portalType, t.category, t.eventType] })],
 );
 
 export type NotificationRow = typeof notifications.$inferSelect;
