@@ -13,14 +13,13 @@ import {
 } from './project.helpers.js';
 
 /**
- * Who hears about each PCB assembly action, and what they're told (docs/43). Quotes go to the
- * other side — the customer when a vendor submits or withdraws, the vendor when the customer
- * accepts — and a draft goes to the vendor's own forwarders, who decide what reaches the
- * customer. The rule names the org; which of its
- * members hear it is the recipient policy's choice.
+ * Who hears about each PCB assembly action, and what they're told (docs/43). Quotes go to the other
+ * side — the customer when a vendor submits or withdraws, the vendor when the customer accepts —
+ * and a draft goes to the vendor's own org, which decides what reaches the customer. The rule
+ * names the org; which of its members hear it is the recipient policy's choice.
  *
- * Email is opt-in: only a quote arriving and a quote being accepted email — the two steps the
- * other side has to act on.
+ * Email works exactly like the inbox: every event emails unless Elecbits or the org switches
+ * email off. Where a rule has no email of its own, the processor sends its title and body.
  */
 
 export const assemblyRules: { [T in AssemblyEventType]: RuleEntry<EventOf<T>> } = {
@@ -53,7 +52,6 @@ export const assemblyRules: { [T in AssemblyEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'assembly.quote_submitted': contextRule({
-    sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
@@ -84,7 +82,6 @@ export const assemblyRules: { [T in AssemblyEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'assembly.quote_accepted': contextRule({
-    sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),

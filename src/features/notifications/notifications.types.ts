@@ -129,9 +129,6 @@ export interface RenderedNotification {
 
 /** How an event type is delivered and shown — the same for every event of that type. */
 export interface RuleFlags {
-  /** Whether this event type also emails its recipients. Opt-in: omitted or false means in-app
-   *  only — no delivery rows, no email job, so the email Lambda is never triggered. */
-  sendEmail?: boolean;
   /** How the notification looks in the inbox. Omitted = `info`. */
   notificationType?: NotificationType;
   /** Whether the client should render `target` as a link. Opt-in: omitted or false = plain text. */

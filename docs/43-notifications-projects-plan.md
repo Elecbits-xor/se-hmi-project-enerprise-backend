@@ -59,14 +59,14 @@ It returns null, which drops the event, when the project is gone or is not one o
 
 | Event | Endpoint → method | Emits when | Payload (source) | Audience | Email | Type | Link |
 |---|---|---|---|---|---|---|---|
-| `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | no (`notifyRfqSent` still emails) | info | `project` |
-| `<service>.project_received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | every vendor on the RFQ (RFQ): in practice Elecbits, added in the create transaction | no | info | `project` |
-| `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | the quoting vendor's own org | no | info | `project_quotes` |
-| `<service>.quote_submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` | the customer org (CTX) | **yes** | info | `project_quotes` |
-| `<service>.quote_withdrawn` | the same as `quote_submitted` | fab/assembly: `input.offerId` null; sourcing: `withdrawn > 0` (RET) | the same | the customer org (CTX) | no | warning | `project_quotes` |
-| `<service>.quote_accepted` | customer `PUT …/fab\|assembly/projects/:id/quotes/selection` → `setAcceptedQuote`; `PATCH …/sourcing/projects/:id/selections` → `setSelections` | at least one accepted selection id (RET) | `projectId` (ARG), `selectionIds` (RET) | each accepted vendor org (CTX) | **yes** | success | `project_quotes` |
+| `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | yes, generic text (and `notifyRfqSent` still sends its own: two emails) | info | `project` |
+| `<service>.project_received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | every vendor on the RFQ (RFQ): in practice Elecbits, added in the create transaction | yes, generic text | info | `project` |
+| `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | the quoting vendor's own org | yes, generic text | info | `project_quotes` |
+| `<service>.quote_submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` | the customer org (CTX) | yes, bespoke text | info | `project_quotes` |
+| `<service>.quote_withdrawn` | the same as `quote_submitted` | fab/assembly: `input.offerId` null; sourcing: `withdrawn > 0` (RET) | the same | the customer org (CTX) | yes, generic text | warning | `project_quotes` |
+| `<service>.quote_accepted` | customer `PUT …/fab\|assembly/projects/:id/quotes/selection` → `setAcceptedQuote`; `PATCH …/sourcing/projects/:id/selections` → `setSelections` | at least one accepted selection id (RET) | `projectId` (ARG), `selectionIds` (RET) | each accepted vendor org (CTX) | yes, bespoke text | success | `project_quotes` |
 
-Which members of each audience receive it comes from the recipient policy (POLICY).
+Which members of each audience receive it comes from the recipient policy (POLICY). Email works like the inbox: every event emails unless switched off; "generic text" is the in-app title and body.
 
 The processor always removes the actor from the recipients.
 

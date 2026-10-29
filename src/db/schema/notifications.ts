@@ -125,7 +125,6 @@ export const notificationEventTypes = pgTable('notification_event_types', {
   mandatory: boolean('mandatory').notNull(),
   actorPortal: portalType('actor_portal').notNull(),
   recipientPortals: portalType('recipient_portals').array().notNull(),
-  defaultSendEmail: boolean('default_send_email').notNull(),
   notificationType: notificationType('notification_type').notNull(),
   hasHyperlink: boolean('has_hyperlink').notNull(),
   targetKind: text('target_kind').notNull(),

@@ -15,8 +15,8 @@ import { plainRule } from './define.js';
  * org; which of its members hear it is the recipient policy's choice. The actor is removed by
  * the processor, not here.
  *
- * Email is opt-in (`sendEmail`), and every PO/PI transition opts in: each one is a commercial
- * step the other side should hear about outside the app, not only the ones they must act on.
+ * Email works exactly like the inbox: every event emails unless Elecbits or the org switches
+ * email off. Where a rule has no email of its own, the processor sends its title and body.
  */
 
 const customerSide = (p: PoPiEventPayload) => orgAudience(p.customerOrg.id, 'customer');
@@ -35,7 +35,6 @@ const piLabel = (p: PoPiEventPayload) => p.piNumber ?? 'PI';
 
 export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
   'po.issued': plainRule({
-    sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
     recipients: ({ payload }) => vendorSide(payload),
@@ -52,7 +51,6 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
   }),
 
   'po.accepted': plainRule({
-    sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
     recipients: ({ payload }) => customerSide(payload),
@@ -72,7 +70,6 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
   }),
 
   'po.rejected': plainRule({
-    sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
     recipients: ({ payload }) => customerSide(payload),
@@ -92,7 +89,6 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
   }),
 
   'pi.issued': plainRule({
-    sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
     recipients: ({ payload }) => customerSide(payload),
@@ -112,7 +108,6 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
   }),
 
   'pi.accepted': plainRule({
-    sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
     recipients: ({ payload }) => vendorSide(payload),
@@ -132,7 +127,6 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
   }),
 
   'pi.rejected': plainRule({
-    sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
     recipients: ({ payload }) => vendorSide(payload),

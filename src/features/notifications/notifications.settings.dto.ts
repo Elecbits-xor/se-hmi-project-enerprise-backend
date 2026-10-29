@@ -12,7 +12,6 @@ import type {
   PlatformNotificationSettings,
   SettingSwitch,
 } from './notifications.types.js';
-import { rules } from './rules/index.js';
 
 /**
  * Settings rows -> response DTOs. Pure: the platform view is built from the code catalogue and the
@@ -49,17 +48,15 @@ export const toPlatformNotificationSettings = (
     for (const eventType of eventTypes) {
       const entry = catalogue[eventType];
       if (entry.category !== category) continue;
-      const emails = rules[eventType].sendEmail === true;
       const event = {
         eventType,
         label: entry.label,
         description: entry.description,
         mandatory: entry.mandatory,
-        emails,
         enabled: effectiveChannels(
           rows,
           { category, eventType },
-          { mandatory: entry.mandatory, sendEmail: emails },
+          { mandatory: entry.mandatory },
         ),
       };
       for (const { method, path } of entry.emittedBy) {

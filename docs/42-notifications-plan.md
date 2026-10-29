@@ -66,7 +66,7 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 | File | Holds |
 |---|---|
 | `notifications.types.ts` | `Audience` (`org` / `membership` / `rfqRecipients`), `RenderedNotification`, `Rule<E>` |
-| `rules/<domain>.rules.ts` | Which org each event is for (its audience), what they're told, and whether it's emailed (`sendEmail`, default false). Pure: no DB access |
+| `rules/<domain>.rules.ts` | Which org each event is for (its audience), and what they're told — in-app text, and optionally a bespoke email. Pure: no DB access |
 | `rules/index.ts` | The registry, typed as a total map over the catalogue. An event without a rule fails to compile |
 | `notifications.email.ts` | `emailLayout()`, the single email layout. Escapes every line |
 | `notifications.processor.service.ts` | `processEvent(event, deps)` and `emailJobSchema` |
@@ -105,7 +105,7 @@ Code that has no service method to hang an event on (webhooks, crons) calls `not
 | `pi.issued` | `issuePi` | customer org | yes | `info` | true |
 | `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org | yes | `success` / `warning` | true |
 
-**Email is opt-in per event type.** A rule sends email only when it sets `sendEmail: true`; omitted or `false` means in-app only. In that case no `email_deliveries` rows and no email job are created, and the email Lambda never runs. Changing it needs only a processor redeploy.
+**Email works exactly like the inbox.** Every event emails, to whoever the recipient policy's email strategy picks, unless Elecbits (a category or event switch) or the org (its whole-system switch) turns email off. There is no per-event "does it email" flag in code or in the database. A rule may write its own email; one that doesn't sends its in-app title and body through `emailLayout`. When every email recipient is switched off, no `email_deliveries` rows or email jobs are created.
 
 **Display fields, also set per rule:**
 - **`notificationType`** (`success` / `warning` / `info`; omitted means `info`): the inbox picks the icon and colour from it.

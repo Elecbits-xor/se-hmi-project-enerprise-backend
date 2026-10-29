@@ -71,7 +71,6 @@ export const selectRecipients = async (
   audiences: Audience[],
   key: { category: NotificationCategory; eventType: NotificationEventType },
   deps: ProcessorDeps,
-  opts: { email: boolean },
 ): Promise<{ [C in Channel]: RecipientContact[] }> => {
   const rfqFaces = (
     await Promise.all(
@@ -97,10 +96,6 @@ export const selectRecipients = async (
     const picked = await Promise.all(faces.map((face) => pick(face, deps.repo)));
     return byMembership([...named, ...picked.flat()]);
   };
-  // An event whose rule sends no email needs no email recipients — skip their lookups.
-  const [inApp, email] = await Promise.all([
-    forChannel('inApp'),
-    opts.email ? forChannel('email') : [],
-  ]);
+  const [inApp, email] = await Promise.all([forChannel('inApp'), forChannel('email')]);
   return { inApp, email };
 };

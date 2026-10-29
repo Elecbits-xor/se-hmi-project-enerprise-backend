@@ -1,5 +1,6 @@
 import { z } from '../../shared/zod.js';
 import { catalogue } from './notifications.catalogue.js';
+import { emailLayout } from './notifications.email.js';
 import { selectRecipients } from './notifications.recipients.js';
 import { effectiveChannels } from './notifications.settings.policy.js';
 import type {
@@ -70,8 +71,6 @@ const applySettings = async (
   const channelsFor = (r: RecipientContact) =>
     effectiveChannels(platformRows, key, {
       mandatory: false,
-      // The rule's email cap is already applied to the candidates.
-      sendEmail: true,
       org: orgSwitches.find((o) => o.orgId === r.orgId && o.portalType === r.portalType),
     });
   return {
@@ -90,12 +89,11 @@ export const processEvent = async (
   const prepared = await rule.prepare(event, deps.repo);
   if (!prepared) return [];
   // The recipient policy picks who in the audience each channel reaches. The actor is never
-  // notified of their own action, and only a rule that emails produces email candidates.
+  // notified of their own action.
   const picked = await selectRecipients(
     prepared.recipients,
     { category: catalogue[event.type].category, eventType: event.type },
     deps,
-    { email: rule.sendEmail === true },
   );
   const notActor = (r: RecipientContact) => r.membershipId !== event.actor.membershipId;
   const candidates = {
@@ -118,9 +116,17 @@ export const processEvent = async (
   const { inApp, email: emailTo } = await applySettings(event, candidates, deps);
   if (inApp.length === 0 && emailTo.length === 0) return [];
 
-  // Email is opt-in per event type: only a rule marked `sendEmail: true` produces deliveries and
-  // jobs. Everything else stops at the in-app notification, and the email Lambda never wakes.
-  const email = rule.sendEmail === true && emailTo.length > 0 ? content.email : null;
+  // Email works exactly like the inbox: every event emails whoever its settings leave email on.
+  // A rule without an email of its own sends its in-app title and body.
+  const email =
+    emailTo.length === 0
+      ? null
+      : (content.email ??
+        emailLayout({
+          subject: content.title,
+          lines: [content.body],
+          action: 'open your notifications to see it',
+        }));
   await deps.repo.saveForEvent({
     notifications: inApp.map((r) => ({
       eventId: event.eventId,

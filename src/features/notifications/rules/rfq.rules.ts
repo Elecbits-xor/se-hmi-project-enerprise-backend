@@ -4,8 +4,9 @@ import { contextRule } from './define.js';
 
 /**
  * Who hears about an RFQ, and what they're told: the vendor it was shared with — which of its
- * members is the recipient policy's choice. In-app only — `notifyRfqSent` already emails the
- * vendor's owner, so mailing here would send the same vendor two emails for one share.
+ * members is the recipient policy's choice. Like every event it also emails; `notifyRfqSent`
+ * still sends its own RFQ email too, so until one of the two is retired the vendor's owner gets
+ * both.
  */
 
 export const rfqRules: { [T in RfqEventType]: RuleEntry<EventOf<T>> } = {

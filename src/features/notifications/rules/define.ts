@@ -7,7 +7,6 @@ import type { ContextRule, Rule, RuleEntry, RuleFlags } from '../notifications.t
  */
 
 const flagsOf = (rule: RuleFlags): RuleFlags => ({
-  sendEmail: rule.sendEmail,
   notificationType: rule.notificationType,
   hasHyperlink: rule.hasHyperlink,
 });

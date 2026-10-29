@@ -18,8 +18,8 @@ import { contextRule, plainRule } from './define.js';
  * which of its members hear it is the recipient policy's choice. The actor is removed by the
  * processor.
  *
- * Email is opt-in per event type: a single-section approval and the routine production updates
- * stay in-app; the verdicts the customer must act on, and finished stages, also email.
+ * Email works exactly like the inbox: every event emails unless Elecbits or the org switches
+ * email off. Where a rule has no email of its own, the processor sends its title and body.
  */
 
 // Type-only import of the section keys, so the Lambda bundle doesn't pull in the section forms'
@@ -94,7 +94,6 @@ const loadContext = (
 
 export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } = {
   'boxbuild.requirements_submitted': plainRule({
-    sendEmail: true,
     notificationType: 'info',
     hasHyperlink: true,
     recipients: ({ payload }) => rfqAudience(payload.projectId),
@@ -126,7 +125,6 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'boxbuild.all_sections_approved': contextRule({
-    sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
@@ -147,7 +145,6 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'boxbuild.section_rejected': contextRule({
-    sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
@@ -169,7 +166,6 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'boxbuild.section_changes_requested': contextRule({
-    sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
@@ -191,7 +187,6 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'boxbuild.all_sections_sent_back': contextRule({
-    sendEmail: true,
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
@@ -225,7 +220,6 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
   }),
 
   'boxbuild.stage_completed': contextRule({
-    sendEmail: true,
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),

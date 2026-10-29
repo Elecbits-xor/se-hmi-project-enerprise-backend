@@ -49,8 +49,6 @@ const platformEventSchema = z.object({
   label: z.string(),
   description: z.string(),
   mandatory: z.boolean(),
-  // false: the event never emails, so its email switch changes nothing.
-  emails: z.boolean(),
   enabled: channelsSchema,
 });
 

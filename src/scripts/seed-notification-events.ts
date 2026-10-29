@@ -25,18 +25,18 @@ import type { NotificationEventType } from '../features/notifications/notificati
 const UPSERT_EVENT_TYPES_SQL = `
   INSERT INTO notification_event_types (
     event_type, category, label, description, mandatory, actor_portal,
-    recipient_portals, default_send_email, notification_type, has_hyperlink, target_kind,
+    recipient_portals, notification_type, has_hyperlink, target_kind,
     emitted_by, synced_at
   )
   SELECT
     e.event_type, e.category, e.label, e.description, e.mandatory, e.actor_portal,
     ARRAY(SELECT jsonb_array_elements_text(e.recipient_portals))::portal_type[],
-    e.default_send_email, e.notification_type, e.has_hyperlink, e.target_kind,
+    e.notification_type, e.has_hyperlink, e.target_kind,
     e.emitted_by, now()
   FROM jsonb_to_recordset($1::jsonb) AS e(
     event_type text, category text, label text, description text, mandatory boolean,
     actor_portal portal_type, recipient_portals jsonb,
-    default_send_email boolean, notification_type notification_type, has_hyperlink boolean,
+    notification_type notification_type, has_hyperlink boolean,
     target_kind text, emitted_by jsonb
   )
   ON CONFLICT (event_type) DO UPDATE SET
@@ -46,7 +46,6 @@ const UPSERT_EVENT_TYPES_SQL = `
     mandatory          = EXCLUDED.mandatory,
     actor_portal       = EXCLUDED.actor_portal,
     recipient_portals  = EXCLUDED.recipient_portals,
-    default_send_email = EXCLUDED.default_send_email,
     notification_type  = EXCLUDED.notification_type,
     has_hyperlink      = EXCLUDED.has_hyperlink,
     target_kind        = EXCLUDED.target_kind,
@@ -77,7 +76,6 @@ const rows = () =>
       mandatory: entry.mandatory,
       actor_portal: entry.actorPortal,
       recipient_portals: entry.recipientPortals,
-      default_send_email: rule.sendEmail === true,
       notification_type: rule.notificationType ?? 'info',
       has_hyperlink: rule.hasHyperlink === true,
       target_kind: entry.targetKind,

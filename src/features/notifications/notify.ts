@@ -12,7 +12,6 @@ import {
 } from './notifications.repository.js';
 import { effectiveChannels } from './notifications.settings.policy.js';
 import type { NotificationEventType, NotifyInput } from './notifications.types.js';
-import { rules } from './rules/index.js';
 
 /**
  * notify — how a feature announces that something happened. It stamps the event with an id and
@@ -47,10 +46,7 @@ export const createNotifier = (
       const channels = effectiveChannels(
         await deps.settings.listPlatformSettings(key),
         key,
-        {
-          mandatory: false,
-          sendEmail: rules[type].sendEmail === true,
-        },
+        { mandatory: false },
       );
       return !channels.inApp && !channels.email;
     } catch (err) {

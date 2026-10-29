@@ -13,7 +13,7 @@ Everything is **on** until someone switches it off. There are two kinds of switc
 | **An org** (owner) | its **whole notification system**, per channel (in-app, email), separately for its customer and vendor sides. Org users never switch single notifications or categories | `GET`/`PATCH /{customer\|vendor}/orgs/:orgId/notification-settings` with `{ inApp, email }` |
 | **Elecbits** (platform owner) | a **whole category** (`eventType: '*'`) or **one event**, for every org at once; no org can turn it back on | `GET`/`PATCH /platform/notification-settings` with `{ settings: [{ category, eventType, inApp, email }] }` |
 
-A notification goes out on a channel only if **every** switch that applies to it allows that channel: Elecbits' category and event switches, and the recipient org's own switch. A missing row means on. Switches only ever turn things off. Mandatory events (🔒) ignore all of them.
+Email and in-app behave the same way: there is no per-event "does it email" flag. A notification goes out on a channel only if **every** switch that applies to it allows that channel: Elecbits' category and event switches, and the recipient org's own switch. A missing row means on. Switches only ever turn things off. Mandatory events (🔒) ignore all of them.
 
 **The platform screen is shaped like Swagger:** `GET /platform/notification-settings` lists each category (a tag), the endpoints that emit its notifications, and the events each endpoint sends, each with its effective state. The frontend sends the **category and event type**; endpoints are shown for orientation only, never stored. The old `/component-sourcing` mount is left out, so each endpoint appears once.
 
@@ -46,7 +46,7 @@ One row per (endpoint, event). Portal is the tree the endpoint is on. Email and 
 - **Built, rename from `x`** — wired today under the shared event `x`, which this split replaces.
 - **Planned** — to build.
 
-Paths are as the tracker writes them (`/api/v1` dropped). The tracker sets email per endpoint, so an endpoint that sends two events shows the same Email value on both rows. For built events, the rule decides: `*.quote_withdrawn` is **in-app only**, even though its endpoint is marked Yes.
+Paths are as the tracker writes them (`/api/v1` dropped). The **Email** column is the tracker's original intent, per endpoint. In the code, email now works exactly like the inbox: every event emails unless Elecbits or the org switches email off, so a tracker "No" is a candidate for Elecbits to switch that event's email off.
 
 Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **93 events** in **16 categories**. Wired today: **27 endpoints** (plus the 4 old `/component-sourcing` paths, which are stored under `/sourcing`).
 
