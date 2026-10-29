@@ -199,11 +199,6 @@ export const PERMISSIONS = {
     SUBMIT: 'iqc-task:submit',
     VIEW: 'iqc-task:view',
   },
-  ITEM_TYPE: {
-    CREATE: 'item-type:create',
-    UPDATE: 'item-type:update',
-    VIEW: 'item-type:view',
-  },
   MATERIAL_CATEGORY: {
     CREATE: 'material-category:create',
     UPDATE: 'material-category:update',

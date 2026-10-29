@@ -33,6 +33,8 @@ export const UNGATED_ROUTERS = [
   /^packaging\/packaging\.neutral\.routes\.ts$/,
   // The MSL levels are a published standard — reading them needs a signed-in user, nothing more.
   /^msl\/msl\.neutral\.routes\.ts$/,
+  // Document kinds read the same from either face and need only a signed-in user — see the file.
+  /^document-kind\/document-kind\.neutral\.routes\.ts$/,
   // Asking for a catalogue entry needs membership in the org and nothing more — see the file.
   /^catalogue-requests\/catalogue-request\.neutral\.routes\.ts$/,
   /^payments\/payment\.webhook\.routes\.ts$/,
@@ -50,9 +52,10 @@ export const UNGATED_ROUTES = new Set([
 
 export const ROUTE_CALL = /(\w+)\.(get|post|put|patch|delete)\(\s*'([^']*)'/g;
 // Routes name keys through the PERMISSIONS constant, so the match captures the member path
-// (`ASSEMBLY_QUOTE.CREATE`); callers resolve it against the real object.
+// (`ASSEMBLY_QUOTE.CREATE`); callers resolve it against the real object. `loadFaceMemberships`
+// is the admin console's gate: the same key, checked on each face the org holds.
 export const PERMISSION_CALL =
-  /checkPermission\(\s*PERMISSIONS\.(\w+)\.(\w+)\s*(,\s*\{\s*legacyOwnerOnly:\s*true\s*\})?/g;
+  /(?:checkPermission|loadFaceMemberships)\(\s*PERMISSIONS\.(\w+)\.(\w+)\s*(,\s*\{\s*legacyOwnerOnly:\s*true\s*\})?/g;
 
 export const listRouteFiles = (dir: string = featuresDir): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

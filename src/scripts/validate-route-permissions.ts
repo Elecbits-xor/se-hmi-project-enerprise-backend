@@ -26,7 +26,8 @@ import {
  *     gate a route is named by one — a typo in either direction is a permission that silently
  *     grants or guards nothing.
  *  3. `standard-access` holds exactly the keys of routes that were NOT owner-only, which is the
- *     promise the backfill makes to existing members: same access as before, no more.
+ *     promise the backfill makes to existing members: same access as before, no more. The
+ *     exception is `RESTRICTED_KEYS`, open routes whose key is still granted only by choice.
  *
  * The route-file scanning (which routers are ungated, how a gate is recognised) is shared with
  * `sync:permissions` through `lib/route-scan.ts`, so the two can't disagree about a route.
@@ -34,6 +35,14 @@ import {
 
 const keyOf = (resource: string, action: string): string | undefined =>
   (PERMISSIONS as Record<string, Record<string, string> | undefined>)[resource]?.[action];
+
+// Keys that were never owner-only but are still granted deliberately, so `standard-access` must
+// not carry them: an adjustment changes stock with no vendor, invoice or inspection behind it,
+// and a reservation takes stock away from every other project (see the stock route files).
+const RESTRICTED_KEYS = new Set<string>([
+  PERMISSIONS.STOCK.ADJUST,
+  PERMISSIONS.STOCK.RESERVE,
+]);
 
 const errors: string[] = [];
 const usedKeys = new Set<string>();
@@ -72,7 +81,7 @@ for (const file of listRouteFiles()) {
       continue;
     }
     usedKeys.add(key);
-    if (!legacyOwnerOnly) openKeys.add(key);
+    if (!legacyOwnerOnly && !RESTRICTED_KEYS.has(key)) openKeys.add(key);
   }
 }
 

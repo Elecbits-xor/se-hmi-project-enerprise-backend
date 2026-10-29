@@ -268,17 +268,6 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/iqc/checklists',
       'GET /api/v1/customer/orgs/:orgId/iqc/checklists/:id',
     ],
-    'iqc-failure-reason:create': [
-      'POST /api/v1/customer/orgs/:orgId/iqc/failure-reasons',
-    ],
-    'iqc-failure-reason:delete': [
-      'DELETE /api/v1/customer/orgs/:orgId/iqc/failure-reasons/:id',
-    ],
-    'iqc-failure-reason:update': [
-      'PATCH /api/v1/customer/orgs/:orgId/iqc/failure-reasons/:id',
-      'PATCH /api/v1/customer/orgs/:orgId/iqc/failure-reasons/:id/toggle-active',
-    ],
-    'iqc-failure-reason:view': ['GET /api/v1/customer/orgs/:orgId/iqc/failure-reasons'],
     'iqc-setting:update': ['PATCH /api/v1/customer/orgs/:orgId/iqc/settings'],
     'iqc-setting:view': ['GET /api/v1/customer/orgs/:orgId/iqc/settings'],
     'iqc-task:approve': [
