@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { INBOX_PORTALS } from './notifications.constants.js';
+import { registerNotificationSettingsDocs } from './notifications.settings.docs.js';
 import {
   inboxListQuerySchema,
   markReadResultSchema,
@@ -12,8 +13,10 @@ import {
 
 const orgIdParam = z.object({ orgId: z.string().uuid() });
 
-/** OpenAPI registration for the notification inbox, per portal that mounts it. */
+/** OpenAPI registration for the notification inbox, per portal that mounts it, and the
+ *  notification settings. */
 export const registerNotificationsDocs = (registry: OpenAPIRegistry): void => {
+  registerNotificationSettingsDocs(registry);
   for (const portal of INBOX_PORTALS) {
     const tags = [`Notifications (${portal})`];
     const base = `/${portal}/orgs/{orgId}/notifications`;

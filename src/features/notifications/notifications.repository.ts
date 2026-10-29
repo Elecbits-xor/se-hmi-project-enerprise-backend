@@ -31,7 +31,7 @@ import {
 import { SETTING_ANY } from './notifications.constants.js';
 import type {
   BoxBuildContext,
-  OrgSettingSwitch,
+  OrgSwitch,
   ProjectContext,
   QueuedDelivery,
   RecipientContact,
@@ -263,33 +263,22 @@ export const createNotificationsRepository = (db: DbClient) => ({
       ),
 
   /**
-   * The same, for the orgs an event's recipients belong to — one read for every recipient org.
-   * Matched by org only; the processor pairs each row with the recipient's own face.
+   * The whole-system switches of the orgs an event's recipients belong to — one read for every
+   * recipient org. Matched by org only; the processor pairs each with the recipient's own face.
+   * An org face with no row has everything on.
    */
-  listOrgSettings: async (key: {
-    category: string;
-    eventType: string;
-    orgIds: string[];
-  }): Promise<OrgSettingSwitch[]> => {
-    if (key.orgIds.length === 0) return [];
-    return db.orm
-      .select({
-        orgId: orgNotificationSettings.orgId,
-        portalType: orgNotificationSettings.portalType,
-        category: orgNotificationSettings.category,
-        eventType: orgNotificationSettings.eventType,
-        inAppEnabled: orgNotificationSettings.inAppEnabled,
-        emailEnabled: orgNotificationSettings.emailEnabled,
-      })
-      .from(orgNotificationSettings)
-      .where(
-        and(
-          inArray(orgNotificationSettings.orgId, key.orgIds),
-          eq(orgNotificationSettings.category, key.category),
-          inArray(orgNotificationSettings.eventType, [key.eventType, SETTING_ANY]),
-        ),
-      );
-  },
+  listOrgSettings: async (orgIds: string[]): Promise<OrgSwitch[]> =>
+    orgIds.length === 0
+      ? []
+      : db.orm
+          .select({
+            orgId: orgNotificationSettings.orgId,
+            portalType: orgNotificationSettings.portalType,
+            inAppEnabled: orgNotificationSettings.inAppEnabled,
+            emailEnabled: orgNotificationSettings.emailEnabled,
+          })
+          .from(orgNotificationSettings)
+          .where(inArray(orgNotificationSettings.orgId, orgIds)),
 
   /** The vendors a project's RFQ reached whose relationship with the customer is still active —
    *  the same two facts `rfq.resolveInvitedVendor` gates on, so a revoked vendor hears nothing. */

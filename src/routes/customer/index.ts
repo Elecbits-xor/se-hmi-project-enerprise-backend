@@ -26,7 +26,10 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
-import { notificationInboxRoutes } from '../../features/notifications/index.js';
+import {
+  notificationInboxRoutes,
+  notificationSettingsRoutes,
+} from '../../features/notifications/index.js';
 import {
   memberAccessRoutes,
   permissionGroupsRoutes,
@@ -130,6 +133,7 @@ orgScoped.use('/members', membersRoutes);
 orgScoped.use('/permissions', permissionsRoutes);
 // The caller's own notification inbox in this org (docs/42). Any member; rows are per membership.
 orgScoped.use('/notifications', notificationInboxRoutes);
+orgScoped.use('/notification-settings', notificationSettingsRoutes);
 // Role names in use, for the invite dialog's suggestions. Its own path because a role label is
 // not a permission.
 orgScoped.use('/roles', roleNamesRoutes);

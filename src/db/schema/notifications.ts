@@ -135,19 +135,22 @@ export const notificationEventTypes = pgTable('notification_event_types', {
 });
 
 /*
- * Notification settings — which notifications are switched off, at two levels: a whole category
- * (`event_type` '*'), or one event type. '*' rather than NULL, so both levels sit in a plain
- * primary key.
+ * Notification settings — which notifications are switched off. Only Elecbits switches categories
+ * and single events (`platform_notification_settings`); an org has one switch per channel for its
+ * whole notification system (`org_notification_settings`).
  *
- * Rows only ever switch OFF: a missing row is on, and a notification goes out on a channel only
- * if every row that applies to it — platform and org, at every level — allows that channel.
- * Mandatory events ignore them.
- *
- * No FK to `notification_event_types`: a row's `event_type` may be '*', and the catalogue is a
- * mirror the seed rewrites. The seed deletes the rows of an event type code no longer has.
+ * Rows only ever switch OFF: a missing row is on, so everything is on until someone switches it
+ * off, and a notification goes out on a channel only if every switch that applies to it —
+ * platform and org — allows that channel. Mandatory events ignore them.
  */
 
-/** platform_notification_settings — the Elecbits-wide switches; no org can turn one back on. */
+/**
+ * platform_notification_settings — the Elecbits-wide switches, for a whole category (`event_type`
+ * '*') or one event type; no org can turn one back on. '*' rather than NULL, so both levels sit in
+ * a plain primary key. No FK to `notification_event_types`: `event_type` may be '*', and the
+ * catalogue is a mirror the seed rewrites — the seed deletes the rows of an event type code no
+ * longer has.
+ */
 export const platformNotificationSettings = pgTable(
   'platform_notification_settings',
   {
@@ -167,8 +170,9 @@ export const platformNotificationSettings = pgTable(
 );
 
 /**
- * org_notification_settings — what an org chooses to receive, per face: an org that is both a
- * customer and a vendor sets each side on its own, as each side has its own inbox.
+ * org_notification_settings — an org's switch for its whole notification system, per channel and
+ * per face: an org that is both a customer and a vendor sets each side on its own, as each side
+ * has its own inbox. Org users never switch single notifications or categories — Elecbits does.
  */
 export const orgNotificationSettings = pgTable(
   'org_notification_settings',
@@ -177,8 +181,6 @@ export const orgNotificationSettings = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     portalType: portalType('portal_type').notNull(),
-    category: text('category').notNull(),
-    eventType: text('event_type').notNull().default('*'),
     inAppEnabled: boolean('in_app_enabled').notNull(),
     emailEnabled: boolean('email_enabled').notNull(),
     updatedByMembershipId: uuid('updated_by_membership_id').references(
@@ -189,7 +191,7 @@ export const orgNotificationSettings = pgTable(
     ),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.orgId, t.portalType, t.category, t.eventType] })],
+  (t) => [primaryKey({ columns: [t.orgId, t.portalType] })],
 );
 
 export type NotificationRow = typeof notifications.$inferSelect;

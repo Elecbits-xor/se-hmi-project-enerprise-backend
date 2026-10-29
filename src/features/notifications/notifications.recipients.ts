@@ -1,10 +1,10 @@
-import type { PortalType } from '../../shared/constants/constants.js';
 import type { NotificationsRepository } from './notifications.repository.js';
 import type {
   Audience,
   Channel,
   NotificationCategory,
   NotificationEventType,
+  OrgFace,
   ProcessorDeps,
   RecipientContact,
 } from './notifications.types.js';
@@ -19,7 +19,6 @@ import type {
  * the platform has switched off.
  */
 
-type OrgFace = { orgId: string; portalType: PortalType };
 type StrategyRepo = Pick<NotificationsRepository, 'listOrgMembers' | 'listOrgOwners'>;
 
 /** Ways to pick members from an org's face. Add one here to make it available to the policy. */

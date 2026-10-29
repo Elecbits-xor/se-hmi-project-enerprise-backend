@@ -46,8 +46,8 @@ const ruleFor = <T extends NotificationEventType>(
 
 /**
  * Narrow each channel's candidates to the members whose settings leave that channel on: the
- * platform's rows, then each recipient's own org rows on its own face — all intersected by the
- * settings policy. Two reads per event whatever the recipient count, and none for a mandatory
+ * platform's rows for the event, and each recipient's own org switch on its own face — all
+ * intersected by the settings policy. Two reads per event whatever the recipient count, and none for a mandatory
  * event.
  */
 const applySettings = async (
@@ -62,23 +62,18 @@ const applySettings = async (
   const orgIds = [
     ...new Set([...candidates.inApp, ...candidates.email].map((r) => r.orgId)),
   ];
-  const [platformRows, orgRows] = await Promise.all([
+  const [platformRows, orgSwitches] = await Promise.all([
     deps.repo.listPlatformSettings(key),
-    deps.repo.listOrgSettings({ ...key, orgIds }),
+    deps.repo.listOrgSettings(orgIds),
   ]);
 
   const channelsFor = (r: RecipientContact) =>
-    effectiveChannels(
-      [
-        ...platformRows,
-        ...orgRows.filter(
-          (row) => row.orgId === r.orgId && row.portalType === r.portalType,
-        ),
-      ],
-      key,
+    effectiveChannels(platformRows, key, {
+      mandatory: false,
       // The rule's email cap is already applied to the candidates.
-      { mandatory: false, sendEmail: true },
-    );
+      sendEmail: true,
+      org: orgSwitches.find((o) => o.orgId === r.orgId && o.portalType === r.portalType),
+    });
   return {
     inApp: candidates.inApp.filter((r) => channelsFor(r).inApp),
     email: candidates.email.filter((r) => channelsFor(r).email),

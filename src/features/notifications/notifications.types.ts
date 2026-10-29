@@ -19,6 +19,12 @@ import type {
   unreadCountSchema,
 } from './notifications.inbox.schema.js';
 import type { emailJobSchema } from './notifications.processor.service.js';
+import type {
+  orgNotificationSettingsSchema,
+  platformNotificationSettingsSchema,
+  updateOrgNotificationSettingsSchema,
+  updatePlatformNotificationSettingsSchema,
+} from './notifications.settings.schema.js';
 import type { NotificationsRepository } from './notifications.repository.js';
 
 /**
@@ -258,7 +264,7 @@ export interface SettingKey {
   eventType: string;
 }
 
-/** One settings row as the policy reads it — platform and org rows alike. */
+/** One platform settings row as the policy reads it: a category ('*' event) or one event. */
 export interface SettingSwitch {
   category: string;
   eventType: string;
@@ -266,11 +272,12 @@ export interface SettingSwitch {
   emailEnabled: boolean;
 }
 
-/** An org's settings row, carrying the face it belongs to so the processor can match a
- *  recipient to its own org's rows. */
-export interface OrgSettingSwitch extends SettingSwitch {
+/** An org face's switch for its whole notification system — one per channel. */
+export interface OrgSwitch {
   orgId: string;
   portalType: PortalType;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
 }
 
 export interface Channels {
@@ -346,3 +353,22 @@ export type NotificationItem = z.infer<typeof notificationItemSchema>;
 export type NotificationList = z.infer<typeof notificationListSchema>;
 export type UnreadCount = z.infer<typeof unreadCountSchema>;
 export type MarkReadResult = z.infer<typeof markReadResultSchema>;
+
+// --- Settings API -------------------------------------------------------------------
+
+/** Whose whole-system switch: one org face. */
+export interface OrgFace {
+  orgId: string;
+  portalType: PortalType;
+}
+
+export type OrgNotificationSettings = z.infer<typeof orgNotificationSettingsSchema>;
+export type UpdateOrgNotificationSettingsInput = z.infer<
+  typeof updateOrgNotificationSettingsSchema
+>;
+export type PlatformNotificationSettings = z.infer<
+  typeof platformNotificationSettingsSchema
+>;
+export type UpdatePlatformNotificationSettingsInput = z.infer<
+  typeof updatePlatformNotificationSettingsSchema
+>;

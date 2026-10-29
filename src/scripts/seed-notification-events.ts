@@ -14,9 +14,9 @@ import type { NotificationEventType } from '../features/notifications/notificati
  * writes both into one row per event type, so the table can be read and joined without the code.
  *
  * Idempotent and safe to run on every deploy, like `db:seed-permissions`: every row upserts by
- * its event type, rows code no longer has are deleted, and so are the settings rows naming those
- * event types — a setting for an event that can no longer happen would only mislead whoever
- * reads it. Settings at the category or "every event" level ('*') are never touched.
+ * its event type, rows code no longer has are deleted, and so are the platform settings rows
+ * naming those event types — a setting for an event that can no longer happen would only mislead
+ * whoever reads it. Category-level platform rows ('*') and org switches are never touched.
  *
  * Raw `pg` on purpose, matching the other seeds: a data load must not depend on the ORM it may
  * outlive, and set-based `unnest` upserts are clearer as SQL than as a builder.
@@ -64,11 +64,6 @@ const DELETE_STALE_PLATFORM_SETTINGS_SQL = `
   WHERE event_type <> '*' AND event_type <> ALL($1::text[])
 `;
 
-const DELETE_STALE_ORG_SETTINGS_SQL = `
-  DELETE FROM org_notification_settings
-  WHERE event_type <> '*' AND event_type <> ALL($1::text[])
-`;
-
 /** One row per event type: the catalogue entry plus its rule's display flags. */
 const rows = () =>
   (Object.keys(catalogue) as NotificationEventType[]).map((eventType) => {
@@ -112,8 +107,6 @@ async function main(): Promise<void> {
       platformSettings:
         (await client.query(DELETE_STALE_PLATFORM_SETTINGS_SQL, [eventTypes])).rowCount ??
         0,
-      orgSettings:
-        (await client.query(DELETE_STALE_ORG_SETTINGS_SQL, [eventTypes])).rowCount ?? 0,
     };
     await client.query('COMMIT');
 

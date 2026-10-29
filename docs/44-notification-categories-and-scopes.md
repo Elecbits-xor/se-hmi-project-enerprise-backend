@@ -6,33 +6,26 @@ Source data: `xor-personal-docs/API-Notification-Email-Tracker.xlsx`, the endpoi
 
 ## 1. Settings model (v1)
 
-Each settings row switches notifications off for a **category**, an **event** and an **endpoint**. `*` means "all" at that level:
+Everything is **on** until someone switches it off. There are two kinds of switch:
 
-```
-(fab, *, *)                                                      everything in PCB Fabrication
-(fab, *, PUT /vendor/orgs/{orgId}/fab/projects/{projectId}/quotes/selection)    one endpoint, all its events
-(fab, fab.quote_submitted, *)                                    one event, from every endpoint
-(purchasing, po.issued, POST /customer/orgs/{orgId}/po/projects/{projectId})    that event, from that endpoint only
-```
+| Who | What they can switch | Endpoint |
+|---|---|---|
+| **An org** (owner) | its **whole notification system**, per channel (in-app, email), separately for its customer and vendor sides. Org users never switch single notifications or categories | `GET`/`PATCH /{customer\|vendor}/orgs/:orgId/notification-settings` with `{ inApp, email }` |
+| **Elecbits** (platform owner) | a **whole category** (`eventType: '*'`) or **one event**, for every org at once; no org can turn it back on | `GET`/`PATCH /platform/notification-settings` with `{ settings: [{ category, eventType, inApp, email }] }` |
 
-A notification goes out on a channel only if **every** row that applies to it allows that channel, platform and org together. A missing row means on. Settings only ever switch notifications off. Mandatory events (🔒) ignore settings.
+A notification goes out on a channel only if **every** switch that applies to it allows that channel: Elecbits' category and event switches, and the recipient org's own switch. A missing row means on. Switches only ever turn things off. Mandatory events (🔒) ignore all of them.
 
-**Why both the endpoint and the event are part of the key:** they don't line up one to one.
-- **One endpoint can send several events.** `po-response` sends `po.accepted` *or* `po.rejected`.
-- **One event can come from several endpoints.** `inward.created` comes from `POST /inwards` and `POST /inwards/from-order/:orderId`.
+**The platform screen is shaped like Swagger:** `GET /platform/notification-settings` lists each category (a tag), the endpoints that emit its notifications, and the events each endpoint sends, each with its effective state. The frontend sends the **category and event type**; endpoints are shown for orientation only, never stored. The old `/component-sourcing` mount is left out, so each endpoint appears once.
 
-**Scope is dropped for v1.** Each service now has its own category and its own events, so "mute only fab" is a category-level setting.
-
-**The settings screen is shaped like Swagger:** each category is a tag, its endpoints are listed under it (with their OpenAPI summaries), and the events each endpoint sends are listed under the endpoint. Each of the three levels has its own on/off toggle.
+**Scope is dropped for v1.** Each service has its own category and its own events, so "mute only fab" is a category-level switch.
 
 ## 2. Rules
 
 1. **Each service is its own category with its own events.** `sourcing`, `assembly`, `fab` and `boxbuild` never share an event: a fab quote is `fab.quote_submitted`, not a shared `quote.submitted`. Each service's events, rules and emitter live in their own files, so one service can change without affecting another.
 2. **An event is shared across services only when its endpoint is shared.** The RFQ endpoint (`/rfq/projects/:projectId`) and the PO/PI endpoints (`/po/projects/:projectId`) serve every project type, and their emitters can't tell which one. So `rfq.sent`, `po.*` and `pi.*` stay single events, in the `rfq` and `purchasing` categories.
 3. **Each event belongs to exactly one category,** stored in `notifications.catalogue.ts`. Event names follow `<area>.<thing>_<past-tense verb>` (`fab.quote_submitted`, `boxbuild.stage_started`) or `<entity>.<past-tense verb>` (`po.issued`, `grn.issued`).
-4. **An endpoint is identified by its method and OpenAPI path,** e.g. `PUT /vendor/orgs/{orgId}/fab/projects/{projectId}/quotes/selection`. The old `/component-sourcing` mount is stored as `/sourcing`, so the same endpoint never has two settings.
-5. **The wrapper records the endpoint on each event** (`source`). Code that calls `notify()` directly, such as the Razorpay webhook, passes its own. An event with no endpoint is matched only by `*` rows.
-6. **`mandatory` (🔒) is for security, access and records someone must receive.** No setting can turn those off.
+4. **An endpoint is identified by its method and OpenAPI path,** e.g. `PUT /vendor/orgs/{orgId}/fab/projects/{projectId}/quotes/selection`. Endpoints are only listed (in `emittedBy` and on the platform screen), never switched.
+5. **`mandatory` (🔒) is for security, access and records someone must receive.** No setting can turn those off.
 
 ## 3. Sections and categories
 
@@ -376,20 +369,15 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 - **MFA:** the tracker marks MFA as email-only with no in-app notification, so it isn't in this map. Treat it as a mandatory email outside the inbox flow.
 - **Features with no notifying endpoints are omitted,** e.g. `addresses`, `billing-profiles`, `containers`, `uploads`, `uoms`, `packagings`, `permission-groups`, `notifications`. They get a category when their first event is added.
 
-## 7. Code changes this needs
+## 7. Code changes
 
-**Split the shared project module (no behaviour change):**
-1. Replace `events/projects.events.ts`, `rules/projects.rules.ts` and `emitters/projects.emitter.ts` with one set per service: `sourcing.*`, `assembly.*`, `fab.*`. Only pure helpers are shared (`rules/project.helpers.ts` for the context loader, link targets and wording; `emitters/project.helpers.ts` for actor builders).
-2. Rename the 5 shared events to 15 per-service ones (`project.received` → `sourcing.project_received`, `assembly.project_received`, `fab.project_received`; `quote.*` likewise). Recipients, email settings, wording and link kinds stay the same; each rule names its own permission key. Only sourcing payloads keep `lineCount`.
-3. `notifications.types.ts`: `ProjectEventType` becomes `SourcingEventType`, `AssemblyEventType` and `FabEventType`. Update the 6 controller imports.
+**Done:**
+- The shared project module is split into `sourcing.*`, `assembly.*` and `fab.*` events, rules and emitters, with per-service categories (`0077075`).
+- Recipients come from a recipient policy instead of permissions (`9245f39`).
+- Scope is removed everywhere (`f3a080a`).
+- The settings model and endpoints of §1: `org_notification_settings` is one row per org face; the settings policy combines Elecbits' switches with the org switch; `notifications.settings.*` holds the API.
 
-**Categories and settings:**
-
-4. **Constants:** `NOTIFICATION_CATEGORIES` becomes the 16 categories of §3; drop `NOTIFICATION_SCOPE_KINDS`.
-5. **Catalogue:** 5 shared entries become 15 per-service entries, each listing only its own endpoints; drop `scopeKind` and `scopes`; store the `/component-sourcing` paths under `/sourcing`.
-6. **Schema:** rename `scope` → `endpoint` in `platform_notification_settings` and `org_notification_settings` (no migration exists yet, so this is free).
-7. **Events and wrapper:** an optional `source: { method, path }` on the event envelope; `withNotifications(…, { source: sourceOf(req) })` wherever a service is wrapped.
-8. **Processor:** use `source` as the endpoint, and log a warning when it isn't in the event's `emittedBy`.
-9. **Settings API:** the Swagger-shaped response from §1.
-
-**Safe to rename now:** the project-event commits aren't merged into `main` and no migration exists, so no settings row or stored notification names the old events. If the dev processor already runs this branch, any old-name events still in the queue are dropped once the new processor is deployed.
+**Not yet:**
+- **Migration:** the settings and catalogue tables still have none. It waits on merging `main` into this branch, then `npm run db:generate -- --name add-notification-catalogue-and-settings`.
+- **Categories** for the planned events of §4 (payments, logistics, quality, …): added together with each area's first event.
+- **The frontend** settings screens.

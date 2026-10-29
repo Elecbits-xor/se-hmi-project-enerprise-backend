@@ -30,6 +30,19 @@ export const NOTIFICATION_CATEGORIES = [
   'boxbuild',
 ] as const;
 
+/** What each category is called on the platform's settings screen. */
+export const NOTIFICATION_CATEGORY_LABELS: Record<
+  (typeof NOTIFICATION_CATEGORIES)[number],
+  string
+> = {
+  purchasing: 'Purchase Orders & Proforma Invoices',
+  rfq: 'RFQs',
+  sourcing: 'Component Sourcing',
+  assembly: 'PCB Assembly',
+  fab: 'PCB Fabrication',
+  boxbuild: 'Box Build',
+};
+
 /** A setting's `event_type` when it applies to every event in its category. */
 export const SETTING_ANY = '*';
 
