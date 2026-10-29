@@ -372,6 +372,7 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 ## 7. Code changes
 
 **Done:**
+- All 16 categories of §3 are in `NOTIFICATION_CATEGORIES`, with their labels; those without events yet are listed (empty) on the platform settings screen and can already be switched.
 - The shared project module is split into `sourcing.*`, `assembly.*` and `fab.*` events, rules and emitters, with per-service categories (`0077075`).
 - Recipients come from a recipient policy instead of permissions (`9245f39`).
 - Scope is removed everywhere (`f3a080a`).
@@ -379,5 +380,4 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 
 **Not yet:**
 - **Migration:** the settings and catalogue tables still have none. It waits on merging `main` into this branch, then `npm run db:generate -- --name add-notification-catalogue-and-settings`.
-- **Categories** for the planned events of §4 (payments, logistics, quality, …): added together with each area's first event.
 - **The frontend** settings screens.

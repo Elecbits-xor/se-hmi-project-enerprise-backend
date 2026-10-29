@@ -20,14 +20,28 @@ export const EVENT_ENVELOPE_VERSION = 1;
  * The areas notifications are grouped into — what a settings screen lists, and the widest level
  * a setting can switch off. Text in the DB rather than a pg enum, so a new area is a line here
  * and never a migration. Every event names exactly one (`notifications.catalogue.ts`).
+ *
+ * The full set from docs/44 §3, in its section order (services, commercial, operations,
+ * collaboration, network & account) — the order the platform's settings screen lists them in.
+ * Most areas have no events yet; each fills as its first event is added.
  */
 export const NOTIFICATION_CATEGORIES = [
-  'purchasing',
-  'rfq',
   'sourcing',
   'assembly',
   'fab',
   'boxbuild',
+  'rfq',
+  'purchasing',
+  'payments',
+  'logistics',
+  'receiving',
+  'quality',
+  'inventory',
+  'messages',
+  'documents',
+  'network',
+  'team',
+  'account',
 ] as const;
 
 /** What each category is called on the platform's settings screen. */
@@ -35,12 +49,22 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<
   (typeof NOTIFICATION_CATEGORIES)[number],
   string
 > = {
-  purchasing: 'Purchase Orders & Proforma Invoices',
-  rfq: 'RFQs',
   sourcing: 'Component Sourcing',
   assembly: 'PCB Assembly',
   fab: 'PCB Fabrication',
   boxbuild: 'Box Build',
+  rfq: 'RFQs',
+  purchasing: 'Purchase Orders & Proforma Invoices',
+  payments: 'Payments',
+  logistics: 'Shipments & Dispatch',
+  receiving: 'Receiving & GRNs',
+  quality: 'Quality (IQC, NCR, CAPA)',
+  inventory: 'Inventory & Storage',
+  messages: 'Project Messages',
+  documents: 'Shared Documents',
+  network: 'Partners & Invites',
+  team: 'Team & Access',
+  account: 'Account & Security',
 };
 
 /** A setting's `event_type` when it applies to every event in its category. */
