@@ -101,7 +101,76 @@ curl -o certs/global-bundle.pem \
 > Paths like `PGSSL_CA` resolve relative to the working directory — run npm scripts from
 > the project root.
 
-### 3. Run migrations
+> **Leave `.env` pointing at the shared instance.** Your own overrides go in `.env.local`,
+> which step 3 creates — that is how you get a local database without editing a file everyone
+> shares.
+
+### 3. Start the local database
+
+**Everyone works against a local Postgres, not the shared one.** `.env` points at the shared
+RDS instance; applying a branch's migrations there is the trap in CLAUDE.md §4 — if the branch
+is later dropped, the row recorded for it hides every migration generated before it. Two
+people on two branches is all it takes.
+
+#### a. Create `.env.local`
+
+```bash
+cat > .env.local <<'EOF'
+DATABASE_URL=postgres://postgres:postgres@localhost:5433/xor_dev
+PGSSL=false
+EOF
+```
+
+That is the whole file. `.env.local` is loaded **before** `.env`, and dotenv never overwrites a
+variable that is already set, so the precedence is:
+
+```
+real environment  >  .env.local  >  .env
+```
+
+Anything `.env.local` does not set falls through to `.env`, so the AWS, Cognito and distributor
+credentials are not duplicated. It is gitignored by the `.env.*` rule, so it cannot be committed
+by accident — and because the override lives in a file rather than in your shell, every npm
+script picks it up with no prefix.
+
+#### b. Bring the database up
+
+```bash
+docker compose up -d
+```
+
+That runs `pgvector/pgvector:pg18` as `xor-dev-postgres`, database `xor_dev`, on port **5433**.
+Stop it with `docker compose down`; add `-v` to throw the data away too.
+
+#### c. Fill it from the shared database
+
+A fresh container is empty. Either run `npm run db:bootstrap -- --apply` for platform master
+data only, or copy the shared database — which is what you want if you are testing a backfill,
+since an empty database has nothing to backfill:
+
+```bash
+pg_dump -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" --format=custom --no-owner --no-acl -f xor-rds.dump
+docker cp xor-rds.dump xor-dev-postgres:/tmp/xor-rds.dump
+docker exec xor-dev-postgres pg_restore -U postgres -d xor_dev --no-owner --no-acl /tmp/xor-rds.dump
+```
+
+It is around 5 MB and takes seconds. **The dump contains real customer data — keep it off shared
+drives and delete it when you are done.**
+
+#### Why it is set up this way
+
+| Decision                                    | Reason                                                                                                                                                                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pgvector/pgvector:pg18`, not `postgres:18` | `hsn_import_rules.embedding` is `vector(1024)` and `mpn.hsn.repository.ts` orders by `embedding <=> $1::vector`. Without the extension that table does not restore and HSN classification fails |
+| Port **5433**                               | A PostgreSQL service may already own 5432 on your machine                                                                                                                                       |
+| Volume mounts at `/var/lib/postgresql`      | Postgres 18 images refuse to start on the old `/var/lib/postgresql/data` path — 18 keeps its data in a major-version subdirectory                                                               |
+| Postgres **18**                             | A dump will not restore into an older major version, and the shared instance runs 18                                                                                                            |
+| Not SQLite                                  | 89 `pgEnum`s, 94 `jsonb` columns, 87 `check` constraints and 53 files importing `drizzle-orm/pg-core`. SQLite has neither `jsonb` nor `ALTER COLUMN`, so the migrations would not run at all    |
+
+On Git Bash, prefix `docker exec`/`docker cp` with `MSYS_NO_PATHCONV=1` or `/tmp/xor-rds.dump`
+is rewritten into a Windows path before it reaches the container.
+
+### 4. Run migrations
 
 ```bash
 npm run db:migrate
@@ -110,13 +179,13 @@ npm run db:migrate
 > Migration SQL in `migrations/` is generated from the schema with
 > `npm run db:generate -- --name add-email-to-users` — commit it, then apply it with `db:migrate`.
 
-### 4. Verify the connection (optional)
+### 5. Verify the connection (optional)
 
 ```bash
 npm run db:trial
 ```
 
-### 5. Start the API
+### 6. Start the API
 
 ```bash
 npm run dev      # watch mode
@@ -173,17 +242,23 @@ and org-scoped routes resolve the caller's role for the org in the path.
 
 ## Scripts
 
-| Script                | Does                                               |
-| --------------------- | -------------------------------------------------- |
-| `npm run dev`         | Start with hot reload (tsx watch)                  |
-| `npm run build`       | Compile TypeScript to `dist/`                      |
-| `npm start`           | Run the compiled server                            |
-| `npm run typecheck`   | Type-check without emitting                        |
-| `npm run format`      | Format the codebase with Prettier                  |
-| `npm run db:generate` | Generate a migration from the schema (Drizzle Kit) |
-| `npm run db:migrate`  | Apply pending migrations                           |
-| `npm run db:studio`   | Browse tables in Drizzle Studio                    |
-| `npm run db:trial`    | RDS connectivity check through the wrapper         |
+| Script                 | Does                                               |
+| ---------------------- | -------------------------------------------------- |
+| `npm run dev`          | Start with hot reload (tsx watch)                  |
+| `npm run build`        | Compile TypeScript to `dist/`                      |
+| `npm start`            | Run the compiled server                            |
+| `npm run typecheck`    | Type-check without emitting                        |
+| `npm run format`       | Format the codebase with Prettier                  |
+| `npm run db:generate`  | Generate a migration from the schema (Drizzle Kit) |
+| `npm run db:migrate`   | Apply pending migrations                           |
+| `npm run db:status`    | Report drift the other two cannot — read-only      |
+| `npm run db:bootstrap` | Bring an EMPTY database to a usable state          |
+| `npm run db:studio`    | Browse tables in Drizzle Studio                    |
+| `npm run db:trial`     | RDS connectivity check through the wrapper         |
+
+There are also `db:seed-*` and `db:backfill-*` scripts; `db:bootstrap` documents which a fresh
+database needs and in what order. Every one of them reads `.env.local` first, so they run
+against your local database without a prefix.
 
 ---
 
@@ -240,10 +315,14 @@ The image is multi-stage (build → slim runtime), runs as the non-root `node` u
 
 ## Notes
 
-- **RDS networking:** for local development the database must be reachable from your
-  machine — either the instance is publicly accessible with your IP allowed on `5432`, or
-  you tunnel through a bastion in the VPC. In production (ECS Fargate inside the VPC) the
-  task reaches the private endpoint directly.
+- **Local database:** work against the container from step 3, not the shared instance — a
+  branch's migrations applied to a database everyone shares outlive the branch. `.env.local`
+  is how you point at it without touching `.env`.
+- **RDS networking:** when you do need the shared instance (taking a dump, checking something
+  against real state), it must be reachable from your machine — either the instance is
+  publicly accessible with your IP allowed on `5432`, or you tunnel through a bastion in the
+  VPC. In production (ECS Fargate inside the VPC) the task reaches the private endpoint
+  directly.
 - **Logging:** import `logger` from `src/config/logger.ts` for app logs, or use `req.log`
   inside request handlers to carry the request id automatically. Tokens and passwords are
   redacted.
