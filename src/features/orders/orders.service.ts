@@ -299,6 +299,7 @@ export const createOrdersService = (deps: {
       // Both addresses are required by the schema, so neither falls back to anything here.
       shipToSnapshot: toStoredAddress(input.shipTo),
       shipFromSnapshot: toStoredAddress(input.shipFrom),
+      packages: input.packages ?? null,
       note: input.note ?? null,
       items: input.items.map((item) => ({
         orderItemId: item.orderItemId,

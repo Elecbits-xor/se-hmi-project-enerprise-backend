@@ -366,6 +366,11 @@ export const toShipmentDetail = (parts: {
     orderId: header.orderId,
     orderNumber: header.orderNumber,
     projectId: header.projectId,
+    project: {
+      id: header.projectId,
+      type: header.projectType,
+      bomType: header.projectBomType,
+    },
     buyerOrg: { id: header.buyerOrgId, name: header.buyerOrgName },
     sellerOrg: { id: header.sellerOrgId, name: header.sellerOrgName },
     status: header.status,

@@ -232,6 +232,8 @@ export type ShipmentDetailRow = {
   orderId: string;
   orderNumber: string;
   projectId: string;
+  projectType: ProjectType;
+  projectBomType: BomType | null;
   buyerOrgId: string;
   buyerOrgName: string;
   sellerOrgId: string;
@@ -767,6 +769,9 @@ export const createOrdersRepository = (db: DbClient) => ({
         orderNumber: orders.orderNumber,
         poNumber: orders.poNumber,
         projectId: shipments.projectId,
+        projectType: projects.type,
+        // Only a sourcing project has a BOM, so this is null for the other three.
+        projectBomType: sourcingProjects.bomType,
         buyerOrgId: shipments.orgId,
         buyerOrgName: buyerOrg.name,
         sellerOrgId: shipments.sellerOrgId,
@@ -829,6 +834,10 @@ export const createOrdersRepository = (db: DbClient) => ({
       })
       .from(shipments)
       .innerJoin(orders, eq(orders.id, shipments.orderId))
+      // Every shipment has a project, so this is an inner join; the BOM type is a left one
+      // because only component sourcing has a row to find.
+      .innerJoin(projects, eq(projects.id, shipments.projectId))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, shipments.projectId))
       .innerJoin(buyerOrg, eq(buyerOrg.id, shipments.orgId))
       .innerJoin(sellerOrg, eq(sellerOrg.id, shipments.sellerOrgId))
       .where(

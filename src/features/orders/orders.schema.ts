@@ -540,6 +540,23 @@ export type ShipmentDocument = z.infer<typeof shipmentDocumentSchema>;
 
 export const shipmentDetailSchema = shipmentSummarySchema
   .extend({
+    /*
+     * What KIND of project this consignment belongs to.
+     *
+     * The summary carries a bare `projectId`, which is enough to link but not to decide
+     * anything. The dispatch form asks for an MPN only where a line is bought by one — sourcing
+     * on an electrical or mechanical BOM — and the edit modal had no way to make that call, so
+     * it asked everyone for an MPN and got product names back.
+     *
+     * No `name` here, unlike the order's `project`: four joins to resolve a string nothing on a
+     * consignment screen displays. `type` and `bomType` are what the form actually reads.
+     */
+    project: z.object({
+      id: z.string().uuid(),
+      type: z.enum(PROJECT_TYPES),
+      // Sourcing only — null on the other three, which have no BOM.
+      bomType: z.enum(BOM_TYPES).nullable(),
+    }),
     shipFrom: addressSnapshotSchema.nullable(),
     shipTo: addressSnapshotSchema.nullable(),
     eWayBill: z
@@ -692,22 +709,6 @@ export const createShipmentItemSchema = z
  * unique `(shipment_id, order_item_id)`, so it would otherwise surface as a constraint violation
  * instead of a sentence explaining the problem.
  */
-export const createShipmentSchema = z
-  .object({
-    items: z.array(createShipmentItemSchema).min(1).max(200),
-    // Both addresses are REQUIRED, with no server-side fallback. The client prefills them from the
-    // order detail's `defaultShipTo` / `defaultShipFrom` and sends back what the vendor confirmed,
-    // so the addresses frozen onto the consignment are always ones a person looked at — a silent
-    // copy could ship to, or declare a dispatch from, an address nobody on the vendor side saw.
-    shipTo: shipmentAddressInputSchema,
-    shipFrom: shipmentAddressInputSchema,
-    note: z.string().trim().min(1).max(2000).nullish(),
-  })
-  .openapi('CreateShipmentRequest');
-
-export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
-export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
-
 /**
  * The packing list a vendor sends when packing a consignment (docs/29 V6, and V7's `ready`).
  *
@@ -736,6 +737,37 @@ export const shipmentPackagesInputSchema = z
       .optional(),
   })
   .openapi('ShipmentPackagesInput');
+
+export const createShipmentSchema = z
+  .object({
+    items: z.array(createShipmentItemSchema).min(1).max(200),
+    // Both addresses are REQUIRED, with no server-side fallback. The client prefills them from the
+    // order detail's `defaultShipTo` / `defaultShipFrom` and sends back what the vendor confirmed,
+    // so the addresses frozen onto the consignment are always ones a person looked at — a silent
+    // copy could ship to, or declare a dispatch from, an address nobody on the vendor side saw.
+    shipTo: shipmentAddressInputSchema,
+    shipFrom: shipmentAddressInputSchema,
+    /*
+     * The packing list, stated when the consignment is PLANNED rather than when it is marked
+     * ready.
+     *
+     * It used to be collected only by the `ready` transition, which made marking a consignment
+     * ready a data-entry step: the one moment whose meaning is "the boxes are packed and the
+     * paperwork is done" asked how many boxes there were. Counting them belongs with deciding
+     * what goes in them, so it is asked here, beside the lines.
+     *
+     * Optional, and the `ready` transition still accepts it, because the two have to keep
+     * working together: `ready` reads `input.packages ?? shipment.packages` and refuses when
+     * neither describes packaging, so a consignment created without one is still correctable
+     * through the edit endpoint or by sending it at `ready`, exactly as before.
+     */
+    packages: shipmentPackagesInputSchema.nullish(),
+    note: z.string().trim().min(1).max(2000).nullish(),
+  })
+  .openapi('CreateShipmentRequest');
+
+export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
+export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
 
 /**
  * Edit a consignment that has not left yet (docs/29 V6).

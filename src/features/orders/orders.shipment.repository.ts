@@ -95,6 +95,9 @@ export type NewShipment = {
   membershipId: string;
   shipToSnapshot: Record<string, unknown>;
   shipFromSnapshot: Record<string, unknown> | null;
+  /** The packing list, stated when the consignment is planned. `unknown` for the same reason the
+   *  column is jsonb — the schema at the boundary is what validates it. */
+  packages: unknown;
   note: string | null;
   items: NewShipmentItem[];
 };
@@ -227,6 +230,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shipmentNumber,
           shipToSnapshot: input.shipToSnapshot,
           shipFromSnapshot: input.shipFromSnapshot,
+          packages: input.packages,
           note: input.note,
           createdByMembershipId: input.membershipId,
         })
