@@ -31,10 +31,11 @@ export const packagingAndLogisticsSchema = z.strictObject({
   shippingMethod: z.string(),
   consigneeName: freeText().optional(),
   consigneePhone: freeText().optional(),
-  // Required but not format-checked: the stage sends 'na' when the customer has no GSTIN
-  // (an overseas buyer, or a sample shipment), and refusing that would block the form.
+  // Always sent, possibly blank, and never format-checked: the customer may have no GSTIN (an
+  // overseas buyer, or a sample shipment), or not have it to hand yet.
   gstNumber: z.string(),
-  insuranceRequired: z.boolean(),
+  // Absent until the customer answers: requirements can be saved incomplete and filled in later.
+  insuranceRequired: z.boolean().optional(),
   orderBatchReference: freeText().optional(),
   additionalNotes: freeText().optional(),
 });
