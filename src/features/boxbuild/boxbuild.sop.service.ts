@@ -46,7 +46,9 @@ const staleSop = (revision: number | null) =>
  * Every vendor entry point sits behind the quote routes' gate — the RFQ share
  * (`resolveQuotingProject`: a project never shared with the vendor is a 404, a revoked
  * relationship a 403) — but not behind submitted requirements: an SOP can be drafted while the
- * spec is still being written. Every read and write is then scoped by the caller's VENDOR org.
+ * spec is still being written. The one exception is taking the SOP back (withdraw, delete), which
+ * stays open once the relationship has ended. Every read and write is then scoped by the caller's
+ * VENDOR org.
  *
  * The customer reads issued copies only. Issuing copies the working copy across, withdrawing
  * clears it, and a save never touches it, so what the customer sees changes only when the vendor
@@ -59,13 +61,31 @@ export const createBoxBuildSopService = (deps: {
   repo: BoxBuildSopRepository;
   /** The project read behind both gates: the RFQ share's and the customer's ownership. */
   quotes: Pick<BoxBuildQuotesRepository, 'findProject'>;
-  rfq: Pick<RfqService, 'resolveInvitedVendor'>;
+  rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead'>;
   log: Logger;
 }) => {
   const { db, repo, quotes, rfq, log } = deps;
 
   const resolveProject = (actor: SopActor) =>
     resolveQuotingProject({ rfq, repo: quotes }, actor.projectId, actor.vendorOrgId);
+
+  /**
+   * The gate for taking the SOP back — withdraw and delete. The project must have been shared
+   * with this vendor (404 otherwise), but the relationship may since have ended: the SOP is the
+   * vendor's own process know-how, and a vendor whose access was revoked must still be able to
+   * pull it back from the customer and delete it. Nothing else of the project opens to it.
+   * Returns whether the relationship is still active, for the log.
+   */
+  const resolveRetractableProject = async (actor: SopActor): Promise<boolean> => {
+    const { customerOrgId, writable } = await rfq.resolveSharedVendorRead(
+      actor.projectId,
+      actor.vendorOrgId,
+    );
+    if (!(await quotes.findProject(customerOrgId, actor.projectId))) {
+      throw createError(404, 'Box build project not found');
+    }
+    return writable;
+  };
 
   /**
    * The SOP as this transaction left it, read on the transaction itself while the row is still
@@ -244,10 +264,11 @@ export const createBoxBuildSopService = (deps: {
   /**
    * Take the issued copy back: the customer no longer sees this vendor's SOP at all. The working
    * copy stays. 409 BOXBUILD_SOP_NOT_ISSUED when nothing is issued — someone else withdrew it
-   * first, and the caller's view is out of date. Owners only, as issuing is.
+   * first, and the caller's view is out of date. Owners only, as issuing is. Open after the
+   * relationship has ended (`resolveRetractableProject`).
    */
   const withdrawForVendor = async (actor: SopActor): Promise<VendorAssemblySop> => {
-    await resolveProject(actor);
+    const relationshipActive = await resolveRetractableProject(actor);
     const outcome = await db.transaction(async (tx) => {
       const sops = createBoxBuildSopRepository(tx);
       const current = await sops.lockSop(actor.projectId, actor.vendorOrgId);
@@ -276,6 +297,7 @@ export const createBoxBuildSopService = (deps: {
         projectId: actor.projectId,
         vendorOrgId: actor.vendorOrgId,
         issuedRevision: outcome.issuedRevision,
+        relationshipActive,
       },
       'box build assembly sop withdrawn',
     );
@@ -285,9 +307,10 @@ export const createBoxBuildSopService = (deps: {
   /**
    * Delete the org's SOP — refused while it is issued (409 BOXBUILD_SOP_ISSUED): the customer is
    * reading that copy, so it is withdrawn first, deliberately. The `deleted` event outlives it.
+   * Open after the relationship has ended (`resolveRetractableProject`).
    */
   const deleteForVendor = async (actor: SopActor): Promise<void> => {
-    await resolveProject(actor);
+    const relationshipActive = await resolveRetractableProject(actor);
     const deleted = await db.transaction(async (tx) => {
       const sops = createBoxBuildSopRepository(tx);
       const current = await sops.lockSop(actor.projectId, actor.vendorOrgId);
@@ -318,6 +341,7 @@ export const createBoxBuildSopService = (deps: {
         projectId: actor.projectId,
         vendorOrgId: actor.vendorOrgId,
         revision: deleted.revision,
+        relationshipActive,
       },
       'box build assembly sop deleted',
     );

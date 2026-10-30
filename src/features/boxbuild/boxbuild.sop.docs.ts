@@ -36,6 +36,10 @@ const ownerGateErrors = {
     'Not an owner of this vendor org (issuing is owner-only, as forwarding a quote is), or the project is no longer shared with it (RFQ_ACCESS_REVOKED)',
   ),
 };
+// Taking the SOP back stays open once the relationship has ended, so no RFQ_ACCESS_REVOKED.
+const RETRACT_NOTE =
+  'Allowed after the customer relationship has ended: a vendor can always take its own SOP ' +
+  'back from the customer, as long as the project was shared with it.';
 const PROJECT_404 = 'Project not shared with this vendor, or not a box build project';
 const SOP_404 = `${PROJECT_404}, or this org has no SOP on it (BOXBUILD_SOP_NOT_FOUND)`;
 
@@ -119,7 +123,7 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
     summary: "Delete the vendor org's assembly SOP (never while issued)",
     description:
       'Removes the SOP and its working copy. Refused while a copy is issued to the customer: ' +
-      'withdraw it first. The history of the SOP is kept.',
+      `withdraw it first. The history of the SOP is kept. ${RETRACT_NOTE}`,
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -130,6 +134,7 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
         'A copy is issued to the customer (BOXBUILD_SOP_ISSUED, details.issuedRevision)',
       ),
       ...gateErrors,
+      403: errorResponse('Not a vendor member of this org, or lacking the permission'),
     },
   });
 
@@ -174,7 +179,7 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
     summary: 'Withdraw the issued assembly SOP from the customer (owner)',
     description:
       "Clears the issued copy: the customer no longer sees this vendor's SOP. The working copy is " +
-      'kept. No body (an empty JSON object is accepted).',
+      `kept. No body (an empty JSON object is accepted). ${RETRACT_NOTE}`,
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -182,7 +187,10 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
       400: errorResponse('Invalid project id'),
       404: errorResponse(SOP_404),
       409: errorResponse('Nothing is issued to withdraw (BOXBUILD_SOP_NOT_ISSUED)'),
-      ...ownerGateErrors,
+      ...gateErrors,
+      403: errorResponse(
+        'Not an owner of this vendor org (withdrawing is owner-only, as issuing is)',
+      ),
     },
   });
 
