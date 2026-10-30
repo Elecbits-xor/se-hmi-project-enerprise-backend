@@ -105,9 +105,14 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       'until the next publish. The document is strict and bounded: 1-16 `columns` with unique ' +
       '`key`s ([a-z0-9-], ≤ 60), labels ≤ 120; 1-60 `rows` with unique keys, labels ≤ 200, ' +
       'remarks ≤ 500, and exactly one value per column (a number between -1e12 and 1e12, or ' +
-      'null for an empty cell); ≤ 40 `nre` items (amount ≥ 0 or null, note ≤ 500); ≤ 20 ' +
-      '`notes` of ≤ 1000 characters. Strings are trimmed and may not contain U+0000. Every list ' +
-      'is counted before its items are read. The body is read with the global JSON limit.',
+      'null for an empty cell); ≤ 40 `nre` items (amount ≥ 0 or null, note ≤ 500, an optional ' +
+      "`kind` of `item` or `total` — the sheet's own total row — and optional `values`, one " +
+      'figure ≥ 0 or null per NRE column, whose first must equal `amount`); optional ' +
+      '`nreColumns`, 1-4 headings of ≤ 40 characters (absent is one INR column), and ' +
+      '`nreNote` ≤ 200 (shown beside the NRE heading); ≤ 20 `notes` of ≤ 1000 characters. A ' +
+      'document saved before the NRE columns existed, without these fields, is still valid. ' +
+      'Strings are trimmed and may not contain U+0000 or an unpaired surrogate. Every list is ' +
+      'counted before its items are read. The body is read with the global JSON limit.',
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveClientQuoteSchema) },
     responses: {
@@ -117,7 +122,7 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       ),
       201: jsonResponse('The quote created at revision 1', vendorClientQuoteSchema),
       400: errorResponse(
-        'Invalid project id, malformed JSON, or the body failed validation (a row whose values do not match the columns, a repeated key, …): `details.issues` lists up to 50 problems as { path, message } (paths like `data.rows.3.values`) and `details.total` counts them all',
+        'Invalid project id, malformed JSON, or the body failed validation (a row whose values do not match the columns, an NRE item whose `values` do not match `nreColumns` or whose `amount` is not its first value, a repeated key, …): `details.issues` lists up to 50 problems as { path, message } (paths like `data.rows.3.values`) and `details.total` counts them all',
       ),
       404: errorResponse(PROJECT_404),
       409: errorResponse(
@@ -158,12 +163,19 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     description:
       'Parses only: nothing is stored. Returns the `ClientQuoteDocument` read from the workbook ' +
       'for the vendor to review, and `warnings` worth a look that did not stop the import (a ' +
-      'subtotal or total that does not equal the rows above it, within 0.01; a column with no ' +
-      'figure in any row). Save it with PUT. The table is read from the sheet named "For ' +
-      'Customer" (else the first sheet holding a "Cost element" cell): the header row is the ' +
-      'one with "Cost element", the columns are the headers to its right up to a blank or a ' +
-      '"Remarks" column, the rows run down from the header while their label is not blank, and ' +
-      'the NRE items follow the first "NRE" / "One time NRE" label below the table. Cells are ' +
+      "subtotal or total — the table's or the NRE block's own — that does not equal the rows " +
+      'above it, within 0.01; a column with no figure in any row). Save it with PUT. The table ' +
+      'is read from the sheet named "For Customer" (else the first sheet holding a "Cost ' +
+      'element" cell): the header row is the one with "Cost element", the columns are the ' +
+      'headers to its right up to a blank or a "Remarks" column, the rows run down from the ' +
+      'header while their label is not blank (a label starting "Total" or holding the words ' +
+      '"cost per unit" is a total), and the NRE items follow the first "NRE" / "One time NRE" ' +
+      'label below the table. The cells right of that label head the NRE columns (`nreColumns`, ' +
+      'at most 4) where an item below has a value, and make `nreNote` where none has ("1USD", ' +
+      '96, "INR" reads "1 USD = 96 INR"); with no such heading, the amounts are read from the ' +
+      'cell right of the label as one INR column. An NRE item starting "Total" is the sheet\'s ' +
+      'own total row (`kind: total`), and one priced in text keeps the text as its `note` ' +
+      '("Not Included", "TBD"). Cells are ' +
       "read as the workbook last calculated them (a formula's cached result); nothing is " +
       'evaluated and no external link is followed. The workbook is read only once the caller ' +
       'is authenticated, holds the permission and has the project shared with its org. It is ' +
@@ -187,7 +199,7 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       404: errorResponse(PROJECT_404),
       413: errorResponse('The file is larger than 5 MB'),
       422: errorResponse(
-        "The workbook could not be imported (BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED): not an .xlsx (a password-protected or .xls file), damaged, unpacking past 32 MB, too large or complex (more than 1,500,000 cells, 2,000 merged ranges on a sheet or 10,000 in all, 250,000 merged cells or 1,000,000 named-range cells, a reference past Excel's last row or column, or a parse past the memory cap or the 20 s deadline), no For Customer table, more than 16 columns, 60 rows or 40 NRE items, or a cell breaking a bound the save enforces; the message says which",
+        "The workbook could not be imported (BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED): not an .xlsx (a password-protected or .xls file), damaged, unpacking past 32 MB, too large or complex (more than 1,500,000 cells, 2,000 merged ranges on a sheet or 10,000 in all, 250,000 merged cells or 1,000,000 named-range cells, a reference past Excel's last row or column, or a parse past the memory cap or the 20 s deadline), no For Customer table, more than 16 columns, 60 rows, 40 NRE items or 4 NRE columns, or a cell breaking a bound the save enforces; the message says which",
       ),
       429: errorResponse(
         'Another workbook is being imported on this server (BOXBUILD_CLIENT_QUOTE_IMPORT_BUSY); retry in a moment',
