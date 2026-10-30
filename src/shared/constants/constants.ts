@@ -748,6 +748,82 @@ export const BOX_BUILD_LINE_KINDS = [
 ] as const;
 export type BoxBuildLineKind = (typeof BOX_BUILD_LINE_KINDS)[number];
 
+/**
+ * Where a box build costing sheet (one SKU's quote workbook) stands. `calculation` is the only
+ * editable stage; `checking` waits on a checker; `checked` may be sent to the customer; `sent` is
+ * in the quote currently forwarded. The moves between them are boxbuild.costing.flow.ts.
+ */
+export const BOX_BUILD_COSTING_STAGES = [
+  'calculation',
+  'checking',
+  'checked',
+  'sent',
+] as const;
+export type BoxBuildCostingStage = (typeof BOX_BUILD_COSTING_STAGES)[number];
+
+/**
+ * The history line each costing sheet change writes to `boxbuild_costing_events`, in the same
+ * transaction as the change. `unsent` is a sheet a later send left out of the quote: it drops back
+ * to `checked` rather than claiming to be in a quote the customer no longer has.
+ */
+export const BOX_BUILD_COSTING_EVENT_KINDS = [
+  'created',
+  'saved',
+  'submitted',
+  'checkApproved',
+  'checkSentBack',
+  'reopened',
+  'sent',
+  'unsent',
+  'deleted',
+] as const;
+export type BoxBuildCostingEventKind = (typeof BOX_BUILD_COSTING_EVENT_KINDS)[number];
+
+/** The checks the server runs on a costing sheet (boxbuild.costing.checks.ts), in display order. */
+export const BOX_BUILD_COSTING_AUTO_CHECK_KEYS = [
+  'recompute',
+  'pricesPresent',
+  'firmness',
+  'barePcb',
+  'fxRate',
+  'volume',
+  'attrition',
+  'rateCard',
+  'conversion',
+  'margin',
+  'nre',
+  'openItems',
+  'categoryTieOut',
+] as const;
+export type BoxBuildCostingAutoCheckKey =
+  (typeof BOX_BUILD_COSTING_AUTO_CHECK_KEYS)[number];
+
+/** The checklist a checker ticks by hand; every one must be ticked to approve a sheet. */
+export const BOX_BUILD_COSTING_MANUAL_CHECK_KEYS = [
+  'inputs',
+  'bom',
+  'pcb',
+  'conversion',
+  'buildUp',
+  'nre',
+  'costDown',
+  'openItems',
+] as const;
+export type BoxBuildCostingManualCheckKey =
+  (typeof BOX_BUILD_COSTING_MANUAL_CHECK_KEYS)[number];
+
+export const BOX_BUILD_COSTING_CHECK_STATUSES = ['pass', 'warn', 'fail'] as const;
+export type BoxBuildCostingCheckStatus =
+  (typeof BOX_BUILD_COSTING_CHECK_STATUSES)[number];
+
+export const BOX_BUILD_COSTING_CHECK_VERDICTS = ['approved', 'sentBack'] as const;
+export type BoxBuildCostingCheckVerdict =
+  (typeof BOX_BUILD_COSTING_CHECK_VERDICTS)[number];
+
+/** How many costing sheets one vendor org may keep on one project — a bound on the table (four
+ *  SKUs is a big project), so a client creating sheets in a loop cannot fill it. */
+export const MAX_BOX_BUILD_COSTING_SHEETS_PER_PROJECT = 50;
+
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
 // on assembly_projects (or in a text column whose value set isn't settled yet), so

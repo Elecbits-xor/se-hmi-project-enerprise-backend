@@ -1,4 +1,8 @@
-import type { BoxBuildQuoteLineRow, QuoteCostLine } from '../../db/schema/index.js';
+import type {
+  BoxBuildClientTerms,
+  BoxBuildQuoteLineRow,
+  QuoteCostLine,
+} from '../../db/schema/index.js';
 import { multiplyMoney } from '../../shared/helpers/money.js';
 import {
   BOX_BUILD_LINE_KINDS,
@@ -9,6 +13,7 @@ import type {
   BoxBuildQuoteOfferWithMemberRow,
 } from './boxbuild.quotes.repository.js';
 import type {
+  BoxBuildClientTermsDto,
   BoxBuildCustomerCostLine,
   BoxBuildCustomerQuote,
   BoxBuildCustomerQuoteLine,
@@ -137,6 +142,48 @@ const toCustomerSheetLines = (
     .map(toBoxBuildCustomerQuoteLine);
 
 /**
+ * The terms an offer priced from costing sheets carries, as the buyer is shown them.
+ *
+ * Copied field by field rather than spread, at every level: the stored terms are the vendor's
+ * record and may hold fields that are not the customer's to see (`sentAt` already does), and a
+ * spread would publish whatever is added to them next.
+ */
+export const toBoxBuildClientTerms = (
+  t: BoxBuildClientTerms,
+): BoxBuildClientTermsDto => ({
+  source: t.source,
+  currency: t.currency,
+  sheets: t.sheets.map((s) => ({
+    sheetId: s.sheetId,
+    revision: s.revision,
+    skuCode: s.skuCode,
+    title: s.title,
+    volume: s.volume,
+    unitPrice: s.unitPrice,
+    categoryPrices: {
+      component_procurement: s.categoryPrices.component_procurement,
+      pcb_fabrication: s.categoryPrices.pcb_fabrication,
+      pcb_assembly: s.categoryPrices.pcb_assembly,
+      firmware_programming: s.categoryPrices.firmware_programming,
+      enclosure_manufacturing: s.categoryPrices.enclosure_manufacturing,
+      product_assembly: s.categoryPrices.product_assembly,
+      testing_validation: s.categoryPrices.testing_validation,
+      packaging_logistics: s.categoryPrices.packaging_logistics,
+    },
+    contractValue: s.contractValue,
+    nre: s.nre.map((n) => ({ item: n.item, amount: n.amount, status: n.status })),
+    nreTotal: s.nreTotal,
+  })),
+  validUntil: t.validUntil,
+  paymentTerms: t.paymentTerms,
+  deliveryTerms: t.deliveryTerms,
+  leadTime: t.leadTime,
+  assumptions: [...t.assumptions],
+  openItems: t.openItems.map((o) => ({ item: o.item, type: o.type, action: o.action })),
+  note: t.note,
+});
+
+/**
  * A forwarded offer for the customer's compare list.
  *
  * Maps through its own line type rather than reusing `toSheetLines`: sharing the vendor mapper
@@ -159,6 +206,7 @@ export const toBoxBuildCustomerQuote = (
   totalAmount: o.totalAmount,
   note: o.note,
   lines: toCustomerSheetLines(lines),
+  clientTerms: o.clientTerms ? toBoxBuildClientTerms(o.clientTerms) : null,
   createdAt: o.createdAt.toISOString(),
   updatedAt: o.updatedAt.toISOString(),
 });

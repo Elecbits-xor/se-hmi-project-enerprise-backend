@@ -486,16 +486,27 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/files/:documentId',
     ],
     'boxbuild-quote:create': [
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes',
     ],
     'boxbuild-quote:forward': [
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/client-quote/send',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection',
     ],
     'boxbuild-quote:update': [
+      'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
+      'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/check',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/reopen',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/submit',
       'PATCH /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/:offerId',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/:offerId/lines/:lineKind',
     ],
     'boxbuild-quote:view': [
+      'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets',
+      'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/run-checks',
+      'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/client-quote/preview',
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes',
     ],
     'boxbuild-review:approve': [

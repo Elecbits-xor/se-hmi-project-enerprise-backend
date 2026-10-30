@@ -62,6 +62,38 @@ const groupLinesByOffer = (
 };
 
 /**
+ * The customer's box build project a vendor is acting on, gated by the RFQ share: a project never
+ * shared with the vendor is a 404 and a revoked relationship a 403 (`resolveInvitedVendor`). A
+ * share of a project of any other kind is a 404 here too, since the share alone does not make it
+ * a box build. Shared with the costing sheets, which sit behind the same gate.
+ */
+export const resolveQuotingProject = async (
+  deps: {
+    rfq: Pick<RfqService, 'resolveInvitedVendor'>;
+    repo: Pick<BoxBuildQuotesRepository, 'findProject'>;
+  },
+  projectId: string,
+  vendorOrgId: string,
+): Promise<BoxBuildQuoteProject> => {
+  const customerOrgId = await deps.rfq.resolveInvitedVendor(projectId, vendorOrgId);
+  const project = await deps.repo.findProject(customerOrgId, projectId);
+  if (!project) throw createError(404, 'Box build project not found');
+  return project;
+};
+
+/** Pricing waits for the customer's submitted requirements: a quote against a form that is still
+ *  being edited prices a spec the vendor cannot rely on. */
+export const assertRequirementsSubmitted = (project: BoxBuildQuoteProject): void => {
+  if (!isBoxBuildRequirementsSubmitted(project.phase)) {
+    throw createError(
+      409,
+      'The customer has not submitted the requirements for this project yet',
+      { code: 'BOXBUILD_REQUIREMENTS_NOT_SUBMITTED' },
+    );
+  }
+};
+
+/**
  * Box build quoting. Functions + DI.
  *
  * A vendor saves each category of its offer separately but forwards the offer whole: a box
@@ -87,14 +119,8 @@ export const createBoxBuildQuotesService = (deps: {
 }) => {
   const { repo, reviews, rfq, phases, log } = deps;
 
-  /** The customer's box build project a vendor is acting on, gated by the RFQ share. A share of
-   *  a project of any other kind is a 404 here, since the share alone does not make it one. */
-  const resolveVendorProject = async (projectId: string, vendorOrgId: string) => {
-    const customerOrgId = await rfq.resolveInvitedVendor(projectId, vendorOrgId);
-    const project = await repo.findProject(customerOrgId, projectId);
-    if (!project) throw createError(404, 'Box build project not found');
-    return project;
-  };
+  const resolveVendorProject = (projectId: string, vendorOrgId: string) =>
+    resolveQuotingProject({ rfq, repo }, projectId, vendorOrgId);
 
   /** The customer's own box build project — 404 for another org's project or another kind. */
   const resolveCustomerProject = async (customerOrgId: string, projectId: string) => {
@@ -276,14 +302,7 @@ export const createBoxBuildQuotesService = (deps: {
     input: CreateBoxBuildQuoteOfferInput,
   ): Promise<BoxBuildQuoteOffer> => {
     const project = await resolveVendorProject(ctx.projectId, ctx.vendorOrgId);
-
-    if (!isBoxBuildRequirementsSubmitted(project.phase)) {
-      throw createError(
-        409,
-        'The customer has not submitted the requirements for this project yet',
-        { code: 'BOXBUILD_REQUIREMENTS_NOT_SUBMITTED' },
-      );
-    }
+    assertRequirementsSubmitted(project);
 
     // Pricing starts only once this vendor has signed off on every section: a quote built against
     // a spec it has not accepted is one it will have to redo after its own change request lands.

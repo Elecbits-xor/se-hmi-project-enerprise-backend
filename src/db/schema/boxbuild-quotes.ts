@@ -14,6 +14,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { BoxBuildLineKind } from '../../shared/constants/constants.js';
 import { boxBuildLineKind } from './enums.js';
 import { memberships, organizations } from './identity.js';
 import { boxbuildProjects } from './projects.js';
@@ -94,6 +95,42 @@ export type QuoteCostLine = {
    * two different levels, is how someone eventually writes to the wrong one.
    */
   description?: string;
+};
+
+/**
+ * What a customer is shown beside an offer that was priced from costing sheets
+ * (`boxbuild_quote_offers.client_terms`): per SKU its unit price, its eight category prices, the
+ * contract value and its NRE, plus the commercial terms the vendor sent with it.
+ *
+ * Money is a 2dp decimal STRING in the offer's currency, worked out by the same rule that wrote
+ * the offer's lines, so the two agree to the paisa. It holds prices only — no cost, overhead or
+ * margin is ever written here — and the customer still reads it through an allowlisted schema,
+ * so a field added to this type stays private until someone publishes it on purpose. `sentAt`
+ * is one such private field: the vendor's own record of when the quote went out.
+ */
+export type BoxBuildClientTerms = {
+  source: 'costing';
+  sentAt: string;
+  sheets: {
+    sheetId: string;
+    revision: number;
+    skuCode: string;
+    title: string;
+    volume: number;
+    unitPrice: string;
+    categoryPrices: Record<BoxBuildLineKind, string>;
+    contractValue: string;
+    nre: { item: string; amount: string; status: string }[];
+    nreTotal: string;
+  }[];
+  currency: string;
+  validUntil: string;
+  paymentTerms: string;
+  deliveryTerms: string;
+  leadTime: string;
+  assumptions: string[];
+  openItems: { item: string; type: string; action: string }[];
+  note: string | null;
 };
 
 /**
@@ -191,6 +228,11 @@ export const boxbuildQuoteOffers = pgTable(
     // `order_items.tax_components` rather than guessed on the quote and kept in step with
     // `tax_amount` by hand.
     note: text('note'),
+
+    // Set when the offer was written from costing sheets ("Send to client"), null when it was
+    // priced by hand. A hand edit of the lines clears it, so it never describes lines the offer
+    // no longer has.
+    clientTerms: jsonb('client_terms').$type<BoxBuildClientTerms>(),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

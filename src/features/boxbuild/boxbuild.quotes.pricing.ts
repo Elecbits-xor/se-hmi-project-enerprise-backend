@@ -36,6 +36,15 @@ export type ResolvedCostLineInput = Omit<
 };
 
 /**
+ * The buyer's unit price from a landed unit cost and a markup: `landed × (1 + bps/10000)`,
+ * rounded half-up once. The one rule a quoted unit is worked out by — `priceLine` below and a
+ * costing sheet's customer prices (boxbuild.costing.client.ts) both call it, so the prices a
+ * customer is shown beside an offer cannot drift from the lines the offer holds.
+ */
+export const quotedUnitPaise = (landed: bigint, marginBps: number): bigint =>
+  landed + applyBps(landed, marginBps);
+
+/**
  * Price one category from its working, per SUB-LINE.
  *
  * Markup is applied to each sub-line's UNIT cost, not to the category's summed cost. That is the
@@ -65,7 +74,7 @@ export const priceLine = (input: { costBreakdown: ResolvedCostLineInput[] | null
       // collapsed, so adding an uplift later is an edit here and nowhere else.
       const sourced = toPaise(line.sourcedUnitCost);
       const landed = sourced;
-      const quotedUnit = landed + applyBps(landed, line.marginBps);
+      const quotedUnit = quotedUnitPaise(landed, line.marginBps);
       return {
         uom: line.uom,
         packaging: line.packaging,

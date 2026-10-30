@@ -8,6 +8,9 @@ build/
 
 # Generated / vendored — do not reformat
 migrations/
+# Shared byte-for-byte with the frontend's copy (src/utils/boxBuildCosting.engine.ts); a
+# reformat here would make the two files diverge.
+src/features/boxbuild/boxbuild.costing.engine.ts
 package-lock.json
 pnpm-lock.yaml
 yarn.lock

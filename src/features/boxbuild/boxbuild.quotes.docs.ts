@@ -240,7 +240,12 @@ export const registerBoxBuildQuotesDocs = (registry: OpenAPIRegistry): void => {
       'One entry per vendor org that has forwarded a quote, cheapest total first: the quoting org, ' +
       'the sheet totals and all eight categories, and `selectionId` — what the accept call takes. ' +
       'A vendor that has withdrawn is not listed. `acceptedSelectionId` is the forward the ' +
-      'customer has accepted, or null. Any member of the customer org may read it.',
+      'customer has accepted, or null. Any member of the customer org may read it. ' +
+      '`clientTerms` is set when the vendor priced the offer from its costing sheets: per SKU ' +
+      'the volume, unit price, the eight category prices, contract value and NRE (2dp strings ' +
+      "in the offer's currency, adding up exactly to the offer lines and subtotal), plus " +
+      'validity, payment / delivery / lead time, assumptions and open items. It never carries a ' +
+      'cost, overhead or margin. Null when the offer was priced by hand.',
     security: [{ bearerAuth: [] }],
     request: { params: vendorProjectParams },
     responses: {
