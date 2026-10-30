@@ -9,7 +9,7 @@ import { mountDocs } from './docs/swagger.js';
 import { dbConnection } from './middleware/dbConnection.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
-import { isCostingSheetUpload } from './features/boxbuild/index.js';
+import { isLargeBoxBuildBody } from './features/boxbuild/index.js';
 import { paymentWebhookRoutes } from './features/payments/index.js';
 import { healthRoutes } from './routes/health.js';
 import { apiV1 } from './routes/index.js';
@@ -53,13 +53,12 @@ export function createApp(): Express {
   // own raw parser BEFORE the global JSON parser consumes (and re-serializes) the stream.
   app.use('/api/v1/webhooks', paymentWebhookRoutes);
 
-  // A costing sheet create or save carries a whole costed BOM (~200 KB), past the global limit,
-  // so the vendor router parses those two with a larger limit — after authentication, so an
-  // anonymous client cannot make the server buffer it. Everything else is parsed here.
+  // A few box build saves carry a whole document (a costed BOM, ~200 KB), past the global
+  // limit, so the vendor router parses those with a larger one of their own — after
+  // authentication, so an anonymous client cannot make the server buffer them
+  // (boxbuild.body.ts). Everything else is parsed here.
   const json = express.json({ limit: env.bodyLimit });
-  app.use((req, res, next) =>
-    isCostingSheetUpload(req) ? next() : json(req, res, next),
-  );
+  app.use((req, res, next) => (isLargeBoxBuildBody(req) ? next() : json(req, res, next)));
 
   // --- Feature routers ------------------------------------------------------
   app.use('/api/v1', apiV1);

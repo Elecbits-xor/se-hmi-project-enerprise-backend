@@ -4,7 +4,7 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
-import { costingSheetJson } from './boxbuild.costing.body.js';
+import { costingSheetJson } from './boxbuild.body.js';
 import { boxbuildCostingController } from './boxbuild.costing.controller.js';
 import {
   checkCostingSheetSchema,
@@ -160,7 +160,7 @@ vendorBoxbuildRoutes.get(
 );
 
 // Create and save carry a whole costed BOM, so they are parsed here with the larger costing
-// limit — after authentication, membership and the permission check (boxbuild.costing.body.ts).
+// limit — after authentication, membership and the permission check (boxbuild.body.ts).
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/costing-sheets',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.CREATE),
