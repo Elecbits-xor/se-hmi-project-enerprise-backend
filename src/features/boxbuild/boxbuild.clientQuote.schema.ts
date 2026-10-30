@@ -8,9 +8,10 @@ import { z } from '../../shared/zod.js';
  * publish that put it in front of the customer, and the reads on both sides.
  *
  * The document is the table both sides render: cost elements down the side, one column per SKU
- * (and its discounted companion) across, a remark per row, and the one-time NRE below. It is
- * imported from the workbook (boxbuild.clientQuote.import.ts), not derived from the costing
- * sheets, and the customer sees exactly its figures and nothing of the costing behind them.
+ * (and its discounted companion) across, a remark per row, and the one-time NRE below, in a column
+ * per currency the sheet prices it in. It is imported from the workbook
+ * (boxbuild.clientQuote.import.ts), not derived from the costing sheets, and the customer sees
+ * exactly its figures and nothing of the costing behind them.
  *
  * Every object is strict and every list counted before its items are parsed
  * (shared/helpers/zod-bounds.ts). Strings are trimmed, and none may carry a NUL or an unpaired
@@ -54,17 +55,22 @@ const key = z
 const MAX_AMOUNT = 1e12;
 const figure = z.number().min(-MAX_AMOUNT).max(MAX_AMOUNT);
 
-// The Schneider workbook has 8 columns, 12 rows and 4 NRE items; the importer refuses a table past
-// the column and row bounds rather than truncating it (boxbuild.clientQuote.import.ts).
+// The Schneider workbook has 8 columns, 12 rows and 11 NRE items priced in 2 currencies; the
+// importer refuses a table past these bounds rather than truncating it
+// (boxbuild.clientQuote.import.ts).
 export const CLIENT_QUOTE_MAX_COLUMNS = 16;
 export const CLIENT_QUOTE_MAX_ROWS = 60;
 export const CLIENT_QUOTE_MAX_NRE = 40;
+export const CLIENT_QUOTE_MAX_NRE_COLUMNS = 4;
 const MAX_NOTES = 20;
 
 export const CLIENT_QUOTE_CURRENCIES = ['INR', 'USD'] as const;
 /** `subtotal` and `total` rows are drawn heavier. Their figures are the sheet's own: nothing here
  *  adds them up, and the importer only warns when they disagree with the rows above. */
 export const CLIENT_QUOTE_ROW_KINDS = ['item', 'subtotal', 'total'] as const;
+/** A `total` NRE item is the sheet's own total row, drawn as one; like the table's totals, its
+ *  figures are the sheet's. */
+export const CLIENT_QUOTE_NRE_KINDS = ['item', 'total'] as const;
 
 // ── The document ────────────────────────────────────────────────────
 
@@ -84,11 +90,20 @@ export const clientQuoteRowSchema = completeObject({
   remark: note(500),
 }).openapi('ClientQuoteRow');
 
+// A one-time charge. Never negative.
+const nreAmount = z.number().min(0).max(MAX_AMOUNT);
+
 export const clientQuoteNreItemSchema = completeObject({
   label: label(200),
-  // Null while the item is not priced; `note` then carries the sheet's text for it ("TBD").
-  amount: z.number().min(0).max(MAX_AMOUNT).nullable(),
+  // The first NRE column's figure, which a reader that knows nothing of the columns shows. Null
+  // while the item is not priced; `note` then carries the sheet's text for it ("TBD").
+  amount: nreAmount.nullable(),
   note: note(500),
+  // Absent is an item.
+  kind: z.enum(CLIENT_QUOTE_NRE_KINDS).optional(),
+  // One figure per NRE column, in `nreColumns` order; null where the item has none in a column.
+  // Absent on documents saved before NRE columns existed, which show `amount` alone.
+  values: boundedArray(nreAmount.nullable(), CLIENT_QUOTE_MAX_NRE_COLUMNS).optional(),
 }).openapi('ClientQuoteNreItem');
 
 const clientQuoteDocumentObject = completeObject({
@@ -99,6 +114,10 @@ const clientQuoteDocumentObject = completeObject({
   unitNote: note(200),
   columns: boundedArray(clientQuoteColumnSchema, CLIENT_QUOTE_MAX_COLUMNS),
   rows: boundedArray(clientQuoteRowSchema, CLIENT_QUOTE_MAX_ROWS),
+  // The NRE block's column headings ("INR", "USD"); absent is one INR column.
+  nreColumns: boundedArray(label(40), CLIENT_QUOTE_MAX_NRE_COLUMNS).optional(),
+  // Shown beside the NRE heading ("1 USD = 96 INR"); absent or empty is none.
+  nreNote: note(200).optional(),
   nre: boundedArray(clientQuoteNreItemSchema, CLIENT_QUOTE_MAX_NRE),
   notes: boundedArray(label(1000), MAX_NOTES),
   // The workbook the table was imported from; null for a document written by hand.
@@ -130,7 +149,8 @@ const checkUniqueKeys = (keys: string[], path: string, ctx: z.RefinementCtx): vo
  * The rules across the document, checked once its shape is valid: a table with no column or no
  * row has nothing to show, the renderer keys columns and rows by `key`, and it lays each row's
  * values under the columns by position — a row one value short would shift every figure after
- * the gap into the wrong SKU.
+ * the gap into the wrong SKU. The NRE block is laid out the same way under its own columns, and
+ * an item's `amount` is what older readers show for it, so it must be the first column's figure.
  */
 const checkTable = (doc: ClientQuoteDocumentShape, ctx: z.RefinementCtx): void => {
   if (doc.columns.length === 0) {
@@ -155,6 +175,32 @@ const checkTable = (doc: ClientQuoteDocumentShape, ctx: z.RefinementCtx): void =
         code: 'custom',
         path: ['rows', index, 'values'],
         message: `holds ${row.values.length} values; expected ${doc.columns.length}, one per column`,
+      });
+    }
+  });
+
+  if (doc.nreColumns?.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['nreColumns'],
+      message: 'must hold a column; leave it out for one INR column',
+    });
+  }
+  const nreColumns = doc.nreColumns?.length || 1;
+  doc.nre.forEach((item, index) => {
+    if (item.values === undefined) return;
+    if (item.values.length !== nreColumns) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['nre', index, 'values'],
+        message: `holds ${item.values.length} values; expected ${nreColumns}, one per NRE column`,
+      });
+    }
+    if (item.values.length > 0 && item.amount !== item.values[0]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['nre', index, 'amount'],
+        message: `must equal values[0], the first NRE column's figure (${item.values[0]})`,
       });
     }
   });

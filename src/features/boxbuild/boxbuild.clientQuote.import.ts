@@ -4,6 +4,7 @@ import createError, { isHttpError } from 'http-errors';
 import {
   CLIENT_QUOTE_MAX_COLUMNS,
   CLIENT_QUOTE_MAX_NRE,
+  CLIENT_QUOTE_MAX_NRE_COLUMNS,
   CLIENT_QUOTE_MAX_ROWS,
   clientQuoteDocumentSchema,
   type ClientQuoteDocument,
@@ -16,12 +17,13 @@ import {
  * warnings out, or a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED with a short reason, whatever went
  * wrong.
  *
- * The rules are the contract's (CONTRACT-CLIENT-QUOTE.md, "Excel import"), and mirror the reference
- * parser the golden document was produced with — openpyxl with `data_only`. So a cell is read as
- * the workbook last calculated it: a formula's cached result, never the formula, which means
- * nothing in the file is evaluated and no external link in it is ever followed. And a merged cell
- * reads as empty everywhere but its top-left corner, as openpyxl reads it, where ExcelJS would
- * repeat the corner's value across the whole merge.
+ * The rules are the contract's (CONTRACT-CLIENT-QUOTE.md, "Excel import", with the NRE columns of
+ * CONTRACT-CLIENT-QUOTE-NRE.md), and mirror the reference parser the golden documents were
+ * produced with — openpyxl with `data_only`. So a cell is read as the workbook last calculated it:
+ * a formula's cached result, never the formula, which means nothing in the file is evaluated and
+ * no external link in it is ever followed. And a merged cell reads as empty everywhere but its
+ * top-left corner, as openpyxl reads it, where ExcelJS would repeat the corner's value across the
+ * whole merge.
  *
  * The workbook is untrusted input, and this parse runs in a worker thread with its own memory cap
  * and deadline (boxbuild.clientQuote.import.runner.ts), which is what bounds what any workbook can
@@ -83,6 +85,13 @@ const FOR_CUSTOMER_SHEET = /^\s*for\s*customer\s*$/i;
 const HEADER_LABEL = 'cost element';
 const REMARK_HEADERS = new Set(['remark', 'remarks']);
 const NRE_HEADING = /^(one[\s-]*time\s+)?nre$/i;
+// The row that closes the newer sheets ("COST PER UNIT"), as "Total cost" closed the older ones:
+// the words, not part of longer ones — Python's `\bcost per unit\b`, whose word characters are
+// any letter or digit, not ASCII's alone.
+const COST_PER_UNIT = /(?<![\p{L}\p{N}_])cost per unit(?![\p{L}\p{N}_])/u;
+// An exchange rate written across three cells beside the NRE heading: "1USD", 96, "INR".
+const ONE_USD = /^1\s*USD$/iu;
+const RATE = /^[\p{Nd}.]+$/u;
 
 // A subtotal that differs from its rows by more than this is worth a second look (rule 7).
 const SUM_TOLERANCE = 0.01;
@@ -519,6 +528,9 @@ const findTable = (workbook: ExcelJS.Workbook) => {
 
 type Column = ClientQuoteDocument['columns'][number] & { at: number };
 type Row = ClientQuoteDocument['rows'][number];
+type NreItem = ClientQuoteDocument['nre'][number];
+/** The NRE block: its column headings, the note beside its heading, and its items. */
+type NreBlock = { columns: string[]; note: string; items: NreItem[] };
 
 /** Money for a warning: two decimals, as the table shows it. */
 const money = (value: number): string => value.toFixed(2);
@@ -556,6 +568,131 @@ const warningsOf = (columns: Column[], rows: Row[]): string[] => {
     }
   });
   return warnings;
+};
+
+/** The same check for the NRE block (NRE addendum, rule 4): a total row that disagrees with the
+ *  items above it in any column, the running sum restarting from each total's own figures. */
+const nreWarningsOf = ({ columns, items }: NreBlock): string[] => {
+  const warnings: string[] = [];
+  let running = columns.map(() => 0);
+  for (const item of items) {
+    const values = item.values ?? [];
+    if (item.kind !== 'total') {
+      running = running.map((sum, index) => sum + (values[index] ?? 0));
+      continue;
+    }
+    values.forEach((stated, index) => {
+      const sum = running[index] ?? 0;
+      if (stated !== null && Math.abs(stated - sum) > SUM_TOLERANCE) {
+        warnings.push(
+          `NRE "${item.label}" for ${columns[index]}: the sheet shows ${money(stated)}, ` +
+            `but the items above it add up to ${money(sum)}.`,
+        );
+      }
+    });
+    running = running.map((sum, index) => values[index] ?? sum);
+  }
+  return warnings;
+};
+
+/** The note beside the NRE heading, from its cells over no figure: an exchange rate written
+ *  across three cells ("1USD", 96, "INR") reads "1 USD = 96 INR", anything else is the cells'
+ *  texts joined with spaces. */
+const nreNoteOf = (cells: Scalar[]): string => {
+  const parts = cells.map(text);
+  const [currency = '', rate = '', against = ''] = parts;
+  return parts.length === 3 &&
+    ONE_USD.test(currency) &&
+    RATE.test(rate) &&
+    against.toUpperCase() === 'INR'
+    ? `1 USD = ${rate} INR`
+    : parts.join(' ');
+};
+
+/**
+ * Rule 5 with the NRE addendum's rules 2 and 3: the first NRE heading at or below `fromRow`, and
+ * its items — the rows under it while their label holds something. The heading's cells are the
+ * run of non-empty cells right of its label: a cell over a value in any item's row is a column
+ * of figures, headed by its text, and the others make the block's note. A heading with no such
+ * column is the older layout: one INR column, in the cell right of the label. An item takes a
+ * figure from each column (text there is no figure), its amount from the first, and the first
+ * text where it has no figure as its note ("Not Included", "TBD"); one whose label starts with
+ * "total" is the sheet's own total row. With no heading there is no NRE.
+ */
+const readNre = (
+  sheet: ExcelJS.Worksheet,
+  labelColumn: number,
+  fromRow: number,
+): NreBlock => {
+  // The sheet's rows were checked against the grid, so the scan is at most its last row.
+  const lastRow = Math.min(sheet.rowCount, MAX_SHEET_ROW);
+  let heading = fromRow;
+  while (
+    heading <= lastRow &&
+    !NRE_HEADING.test(text(valueAt(sheet, heading, labelColumn)))
+  ) {
+    heading += 1;
+  }
+  if (heading > lastRow) return { columns: ['INR'], note: '', items: [] };
+
+  const itemRows: { row: number; label: string }[] = [];
+  for (let row = heading + 1; ; row += 1) {
+    const label = text(valueAt(sheet, row, labelColumn));
+    if (!label) break;
+    if (itemRows.length === CLIENT_QUOTE_MAX_NRE) {
+      throw importFailed(
+        `The NRE block has more than ${CLIENT_QUOTE_MAX_NRE} items; a client quote holds at most ${CLIENT_QUOTE_MAX_NRE}.`,
+      );
+    }
+    itemRows.push({ row, label });
+  }
+
+  const headingCells: number[] = [];
+  for (
+    let column = labelColumn + 1;
+    column <= MAX_SHEET_COLUMN && text(valueAt(sheet, heading, column));
+    column += 1
+  ) {
+    headingCells.push(column);
+  }
+  // Anything at all counts as a value here, a 0 or a lone space included: only an empty cell
+  // leaves a heading cell out of the figures.
+  const figureColumns = headingCells.filter((column) =>
+    itemRows.some(({ row }) => {
+      const value = valueAt(sheet, row, column);
+      return value !== null && value !== '';
+    }),
+  );
+  if (figureColumns.length > CLIENT_QUOTE_MAX_NRE_COLUMNS) {
+    throw importFailed(
+      `The NRE block has more than ${CLIENT_QUOTE_MAX_NRE_COLUMNS} columns of figures; a client quote holds at most ${CLIENT_QUOTE_MAX_NRE_COLUMNS}.`,
+    );
+  }
+  const note = nreNoteOf(
+    headingCells
+      .filter((column) => !figureColumns.includes(column))
+      .map((column) => valueAt(sheet, heading, column)),
+  );
+  const columns =
+    figureColumns.length > 0
+      ? figureColumns.map((column) => text(valueAt(sheet, heading, column)))
+      : ['INR'];
+  const readColumns = figureColumns.length > 0 ? figureColumns : [labelColumn + 1];
+
+  const items = itemRows.map(({ row, label }): NreItem => {
+    const cells = readColumns.map((column) => valueAt(sheet, row, column));
+    const values = cells.map(num);
+    return {
+      label,
+      amount: values[0] ?? null,
+      note:
+        cells.map(text).find((shown, index) => values[index] === null && shown !== '') ??
+        '',
+      kind: label.toLowerCase().startsWith('total') ? 'total' : 'item',
+      values,
+    };
+  });
+  return { columns, note, items };
 };
 
 /** The table read from a loaded workbook (contract rules 1-6), and its warnings (rule 7). */
@@ -609,13 +746,14 @@ const readTable = (
       );
     }
     const lower = label.toLowerCase();
-    const kind: Row['kind'] = lower.startsWith('total')
-      ? 'total'
-      : lower.startsWith('material cost') ||
-          lower.includes('subtotal') ||
-          lower.includes('sub-total')
-        ? 'subtotal'
-        : 'item';
+    const kind: Row['kind'] =
+      lower.startsWith('total') || COST_PER_UNIT.test(lower)
+        ? 'total'
+        : lower.startsWith('material cost') ||
+            lower.includes('subtotal') ||
+            lower.includes('sub-total')
+          ? 'subtotal'
+          : 'item';
     rows.push({
       key: keyOf(label, usedRowKeys),
       label,
@@ -626,27 +764,8 @@ const readTable = (
   }
   if (rows.length === 0) throw importFailed('The table has no rows under its header.');
 
-  // Rule 5: the first NRE heading below the table, then its items while the label holds
-  // something. An item priced in text ("TBD") has no amount and keeps the text as its note. The
-  // sheet's rows were checked against the grid, so the scan is at most its last row.
-  const nre: ClientQuoteDocument['nre'] = [];
-  const lastRow = Math.min(sheet.rowCount, MAX_SHEET_ROW);
-  for (let at = rowNumber; at <= lastRow; at += 1) {
-    if (!NRE_HEADING.test(text(valueAt(sheet, at, labelColumn)))) continue;
-    for (let item = at + 1; ; item += 1) {
-      const label = text(valueAt(sheet, item, labelColumn));
-      if (!label) break;
-      if (nre.length === CLIENT_QUOTE_MAX_NRE) {
-        throw importFailed(
-          `The NRE block has more than ${CLIENT_QUOTE_MAX_NRE} items; a client quote holds at most ${CLIENT_QUOTE_MAX_NRE}.`,
-        );
-      }
-      const cell = valueAt(sheet, item, labelColumn + 1);
-      const amount = num(cell);
-      nre.push({ label, amount, note: amount === null ? text(cell) : '' });
-    }
-    break;
-  }
+  // Rule 5: the NRE block below the table.
+  const nre = readNre(sheet, labelColumn, rowNumber);
 
   // Rule 6. Only the file's own name is kept, never a path a client put in front of it.
   const name = clip(
@@ -659,7 +778,9 @@ const readTable = (
     unitNote: 'INR per finished unit',
     columns: columns.map(({ key, label, discounted }) => ({ key, label, discounted })),
     rows,
-    nre,
+    nreColumns: nre.columns,
+    nreNote: nre.note,
+    nre: nre.items,
     notes: [],
     source: {
       fileName: name || 'workbook.xlsx',
@@ -678,7 +799,10 @@ const readTable = (
       `The For Customer table cannot be a client quote: ${issue?.path.map(String).join('.') || 'table'}: ${issue?.message ?? 'invalid'}.`,
     );
   }
-  return { data: parsed.data, warnings: warningsOf(columns, rows) };
+  return {
+    data: parsed.data,
+    warnings: [...warningsOf(columns, rows), ...nreWarningsOf(nre)],
+  };
 };
 
 /**
