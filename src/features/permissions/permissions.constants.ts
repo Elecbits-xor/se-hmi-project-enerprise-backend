@@ -11,8 +11,8 @@ import type { RouteMap } from './permissions.types.js';
  * not a table: a route that moved would leave a stale row nobody would notice, whereas a
  * constant moves in the same commit as the router and shows up in the diff.
  *
- * Generated from `docs/permissions/permission-hierarchy.{customer,vendor}.json`, which is the
- * same source as `route-permission-map.md`. Regenerate rather than hand-edit when routes move.
+ * Kept in step with `seed/permission-seed.json` and the routers by hand: when a route is gated,
+ * moved or removed, update its entry here in the same change (see `docs/permissions/permissions.md`).
  */
 
 /**
