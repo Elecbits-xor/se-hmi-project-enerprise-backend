@@ -360,44 +360,50 @@ member's very next request.
 ### 3.3 `resolveKeys(membershipId, portalType)`: the effective set
 
 `src/features/permissions/permissions.repository.ts`. Built entirely with the Drizzle query
-builder. Drizzle can't write a recursive query, so the tree and the dependency graph are
-followed one level at a time by the `walk` helper.
+builder. Drizzle can't write a recursive query, so the face's group-tree links and dependency
+links are loaded in one query each (a few hundred rows) and followed **in memory** by
+`reachable`. That keeps a resolve at three round trips however deep the tree goes.
 
-1. **What the member holds directly.** Two queries in parallel: `membership_groups` and
-   `membership_permissions` for this membership.
-2. **Expand the groups.** `walk(heldGroups, childGroupsOf)`. Each round runs
-   `select child_group_id from permission_group_children where parent_group_id in (…current
-   level…)` and keeps only ids not seen before, until a round finds nothing new. The result is
-   every held group and everything below it. The "not seen before" rule also stops loops.
-3. **The groups' permissions.** One query on `permission_group_permissions` for all those groups
-   (skipped if there are none).
-4. **Add dependencies.** Merge the group permissions with the inline ones, then
-   `walk(…, dependenciesOf)` over `permission_dependencies` the same way, until nothing new
-   appears. Empty at this point → return `[]`.
-5. **Ids to keys, own face only.** One query on `permissions` where the id is in the set **and**
-   `portal_type` is the member's face. A stale grant pointing at the other face is dropped here
-   and can never widen access.
+1. **Round 1, four queries in parallel:**
+   - `membership_groups` for this membership (the groups it holds);
+   - `membership_permissions` for this membership (its inline permissions);
+   - `loadGroupTree`: every `permission_group_children` link whose parent group is on this face;
+   - `loadDependencies`: every `permission_dependencies` link whose permission is on this face.
+2. **In memory, expand the groups.** `reachable(heldGroups, parent → child links)` follows the
+   tree from the held groups down to every group below them. Each id is followed once, which also
+   stops loops.
+3. **Round 2, the groups' permissions.** One query on `permission_group_permissions` for all
+   those groups (skipped if there are none).
+4. **In memory, add dependencies.** Merge the group permissions with the inline ones, then
+   `reachable(…, permission → depends-on links)` adds everything they need, at any depth. Empty
+   at this point → return `[]`.
+5. **Round 3, ids to keys, own face only.** One query on `permissions` where the id is in the set
+   **and** `portal_type` is the member's face. A stale grant pointing at the other face is dropped
+   here and can never widen access.
 
 Example: Ravi holds Receiving and inline `bom:upload`. The tree is
 Receiving & Inspection → Quality Control (IQC) → Tasks, and Tasks holds `iqc-task:approve`, which needs `iqc-task:view`;
 `bom:upload` needs `bom:view`.
 
-| # | Query | Result |
+| Step | Where | Result |
 |---|---|---|
-| 1 | held groups ∥ inline grants | [Receiving] ∥ [bom:upload] |
-| 2–4 | tree levels | Quality Control (IQC), then Tasks, then nothing |
-| 5 | group permissions | [iqc-task:approve] |
-| 6–7 | dependency levels | iqc-task:view and bom:view, then nothing |
-| 8 | ids → keys on `customer` | `iqc-task:approve`, `bom:upload`, `iqc-task:view`, `bom:view` |
+| Round 1 | held groups ∥ inline grants ∥ tree links ∥ dependency links | [Receiving] ∥ [bom:upload] ∥ links ∥ links |
+| In memory | expand the tree | Receiving, Quality Control (IQC), Tasks |
+| Round 2 | group permissions | [iqc-task:approve] |
+| In memory | add dependencies | + iqc-task:view, bom:view |
+| Round 3 | ids → keys on `customer` | `iqc-task:approve`, `bom:upload`, `iqc-task:view`, `bom:view` |
 
 Trade-offs:
 
-- **Round trips:** one per tree level and per dependency level, plus three. Measured from a
-  developer machine to RDS: about 159 ms per call, against 28 ms for the earlier single recursive
-  SQL query. Much less from a server next to the database.
-- **Not one snapshot:** each query sees the database at its own moment. If an owner edits the
+- **Round trips:** three per call. Measured from a developer machine to RDS: about 85 ms per
+  call, against 28 ms for the earlier single recursive SQL query (and 159 ms for the earlier
+  level-by-level version). Much less from a server next to the database.
+- **Not one snapshot:** each round sees the database at its own moment. If an owner edits the
   member's access mid-resolve, that one request can mix old and new access; the next request is
   correct.
+- **Loads every org's template links on the face.** Only links reachable from the member's
+  groups are followed, so other orgs' templates never affect the result, but the tree query grows
+  with the number of templates across all orgs.
 
 ### 3.4 Other gates in `authorize.ts`
 
@@ -711,11 +717,11 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | Helper | Does |
 |---|---|
 | `exactPattern(value)` | Escapes `%`, `_` and `\` so an `ILIKE` pattern matches the value exactly, ignoring case |
-| `walk(start, next)` | Follows a graph one level at a time from `start`, calling `next` (one query) per level and keeping only unseen ids, until nothing new appears. Returns everything reached, `start` included |
-| `childGroupsOf(db)` | One level down the tree: children of the given groups |
-| `parentGroupsOf(db)` | One level up the tree: parents of the given groups |
-| `dependenciesOf(db)` | What the given permissions depend on |
-| `dependentsOf(db)` | What depends on the given permissions |
+| `inBatches(ids, query)` | Runs `query` over `ids` in chunks of `QUERY_BATCH_SIZE`, the chunks in parallel, and joins the results, so an `IN` list stays bounded however many members an org has |
+| `toEdgeMap(edges)` | Turns `[from, to]` pairs into a lookup from each id to its next ids |
+| `reachable(start, edges)` | Every id reachable from `start` through the lookup, `start` included, in memory. Each id is followed once, so loops end |
+| `loadGroupTree(db, face)` | One query: every `permission_group_children` link whose parent group is on the face |
+| `loadDependencies(db, face)` | One query: every `permission_dependencies` link whose permission is on the face |
 | `writeGroupContents(tx, groupId, childGroupIds, permissionIds)` | Inserts a template's child-group edges and direct permissions |
 
 **Methods**
@@ -723,7 +729,7 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | Method | Tables | Does | Used by |
 |---|---|---|---|
 | `resolveKeys(membershipId, face)` | all seven | The effective key set ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)) | `checkPermission`, `loadFaceMemberships`, `GET /permissions/me` |
-| `listMembershipsWithPermission(orgId, face, key)` | all seven + `users` | Who holds a key: find the permission; walk `dependentsOf` to every permission that implies it; find groups holding any of those; walk `parentGroupsOf` up; return active members of the org face who hold such a group, hold an implying permission inline, or are the owner | Notifications processor |
+| `listMembershipsWithPermission(orgId, face, key)` | all seven + `users` | Who holds a key, member-first, in three rounds: (1) in parallel, the key's permission id, the org face's memberships, the tree links and the dependency links; in memory, the key plus every permission that depends on it; (2) in parallel and batched over the members, their users (active only, with name and email), their inline grants of those permissions, and their groups; in memory, each member's groups expanded down the tree; (3) batched, which of those groups hold one of those permissions. Returns the active members who hold such a group or inline grant, or are the owner of the org face who hold such a group, hold an implying permission inline, or are the owner | Notifications processor |
 | `listPermissions(face)` | `permissions` | Every permission on the face, by key | Hierarchy |
 | `listGroups(orgId, face)` | `permission_groups` | System groups plus this org's templates on the face, by name | Hierarchy |
 | `listGroupChildren(groupIds)` | `permission_group_children` | Edges whose parent is in the set | Hierarchy, templates |
@@ -739,7 +745,7 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | `listCustomGroups(orgId, face)` | `permission_groups` | This org's templates, by name | `GET /permission-groups` |
 | `findCustomGroup(orgId, face, groupId)` | `permission_groups` | One template, or undefined | Template get/update, from-group |
 | `isCustomGroupNameTaken(orgId, face, name, exceptId?)` | `permission_groups` | Case-insensitive exact name match (`ILIKE` with `exactPattern`) | Template create/rename |
-| `reachesGroup(fromIds, targetId)` | `permission_group_children` | Whether `targetId` is in or below `fromIds` (`walk` down) | Template PATCH cycle check |
+| `reachesGroup(fromIds, targetId, face)` | `permission_group_children` | Whether `targetId` is in or below `fromIds`: loads the face's tree links, follows them in memory | Template PATCH cycle check |
 | `createCustomGroup(input)` | `permission_groups` + links | One transaction; `key_taken` on a unique clash | `POST /permission-groups` |
 | `updateCustomGroup(groupId, input)` | group, `memberships.role`, links | One transaction: update fields; carry a rename to members wearing the old name; replace contents | `PATCH` |
 | `deleteCustomGroup(orgId, face, groupId)` | `permission_groups`, `membership_groups` | One transaction: `SELECT … FOR UPDATE`, `count()`, delete; `not_found` / `in_use` | `DELETE` |
@@ -784,7 +790,7 @@ No database access.
 | Hand-written response | `GroupNode` (recursive, so it can't be inferred) |
 | Access | `AccessSelection`, `OrgMembership` |
 | Rows | `PermissionDetailRow`, `GroupRow`, `PermissionHolderRow`, `GroupChildEdge`, `GroupPermissionEdge`, `DependencyEdge` |
-| Repository | `WalkStep`, `CreateCustomGroupInput`, `CreateCustomGroupOutcome`, `UpdateCustomGroupInput`, `CustomGroupChanges`, `UpdateCustomGroupOutcome`, `DeleteCustomGroupOutcome` |
+| Repository | `EdgeMap`, `CreateCustomGroupInput`, `CreateCustomGroupOutcome`, `UpdateCustomGroupInput`, `CustomGroupChanges`, `UpdateCustomGroupOutcome`, `DeleteCustomGroupOutcome` |
 | Tree building | `RouteMap`, `HierarchyInput` |
 | Seed | `PermissionSeed`, `SeedPermission`, `SeedPermissionGroup` |
 | Factories | `PermissionsRepository`, `PermissionsService`, `PermissionsServiceDeps` |
@@ -797,6 +803,7 @@ No database access.
 | `TEMPLATE_KEY_PREFIX` | `'custom-'`: so a template can never take a system group's key (which would also let it be hidden) |
 | `TEMPLATE_KEY_FALLBACK_LENGTH` | `8`: random suffix length for names with nothing sluggable |
 | `GROUP_FIELDS` | The `permission_groups` columns template reads select |
+| `QUERY_BATCH_SIZE` | `500`: most ids in one `IN` list; member-wide queries are split into batches of this size |
 | `PERMISSION_KEY_PATTERN` | `resource:action`, both lower-kebab |
 | `SLUG_PATTERN` | lower-kebab slug |
 | `ROUTES_BY_FACE` (private) | Permission key → the routes it gates, per face. Informational; the authority is the `checkPermission` call in each route |
@@ -985,7 +992,7 @@ shows "Permission not granted" (`PermissionDeniedBoundary`), and a refused actio
 
 ## 10. Known limits
 
-- **Resolution costs several round trips** per gated request and is not a single snapshot
+- **Resolution costs three round trips** per gated request and is not a single snapshot
   ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)).
 - **The seed, both `PERMISSIONS` files and `ROUTES_BY_FACE` are kept in step by hand.** Nothing
   checks them against each other or against the routes.

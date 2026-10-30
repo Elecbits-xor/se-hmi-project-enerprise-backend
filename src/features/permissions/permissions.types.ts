@@ -122,8 +122,8 @@ export type DependencyEdge = {
 
 // ── Repository inputs and outcomes ────────────────────────────────────────────────────────
 
-/** One level of a graph walk: the ids one step on from the frontier. */
-export type WalkStep = (frontier: string[]) => Promise<string[]>;
+/** Graph links as a lookup: each id to the ids one step on from it. */
+export type EdgeMap = ReadonlyMap<string, readonly string[]>;
 
 /** A new role template: the org-owned group and its ticked contents. */
 export type CreateCustomGroupInput = AccessSelection & {

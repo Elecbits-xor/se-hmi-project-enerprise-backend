@@ -418,7 +418,7 @@ export const createPermissionsService = (deps: PermissionsServiceDeps) => {
         orgId,
         portalType,
       );
-      if (await repo.reachesGroup(contents.groupIds, groupId)) {
+      if (await repo.reachesGroup(contents.groupIds, groupId, portalType)) {
         throw createError(400, 'A role template cannot include itself', {
           code: 'GROUP_CYCLE',
         });

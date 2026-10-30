@@ -53,6 +53,12 @@ export const GROUP_FIELDS = {
 export const PERMISSION_KEY_PATTERN =
   /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/**
+ * Most ids sent in one `IN (...)` list. Queries over every membership of an org are split into
+ * batches of this size, so the parameter list stays bounded however large the org grows.
+ */
+export const QUERY_BATCH_SIZE = 500;
+
 /** A lower-kebab slug: a permission's resource or action, or a system group's key. */
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
