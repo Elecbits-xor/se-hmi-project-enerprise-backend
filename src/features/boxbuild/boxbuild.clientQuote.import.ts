@@ -1,6 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
 import ExcelJS from 'exceljs';
-import createError from 'http-errors';
+import createError, { isHttpError } from 'http-errors';
 import {
   CLIENT_QUOTE_MAX_COLUMNS,
   CLIENT_QUOTE_MAX_NRE,
@@ -13,7 +13,8 @@ import {
 /**
  * Reads the "For Customer" table of a costing workbook into a ClientQuoteDocument — the parse
  * behind POST …/client-quote/import, which stores nothing. A buffer in; the document and its
- * warnings out, or a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED with a short reason.
+ * warnings out, or a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED with a short reason, whatever went
+ * wrong.
  *
  * The rules are the contract's (CONTRACT-CLIENT-QUOTE.md, "Excel import"), and mirror the reference
  * parser the golden document was produced with — openpyxl with `data_only`. So a cell is read as
@@ -22,28 +23,66 @@ import {
  * reads as empty everywhere but its top-left corner, as openpyxl reads it, where ExcelJS would
  * repeat the corner's value across the whole merge.
  *
- * The workbook is untrusted input. The route caps the upload at CLIENT_QUOTE_WORKBOOK_MAX_BYTES;
- * the archive is then checked here before ExcelJS opens it (`checkArchive`), because an xlsx is a
- * zip, and a few megabytes of zip can inflate to gigabytes.
+ * The workbook is untrusted input, and this parse runs in a worker thread with its own memory cap
+ * and deadline (boxbuild.clientQuote.import.runner.ts), which is what bounds what any workbook can
+ * cost. The checks here make the workbooks that would hit those limits fail fast instead: the
+ * archive is walked before ExcelJS opens it (`inspectArchive`), refusing a zip bomb and every
+ * construct ExcelJS would expand into one object per cell past a budget.
  */
 
 /** The largest workbook the import route accepts. The Schneider workbook is 1.4 MB. */
 export const CLIENT_QUOTE_WORKBOOK_MAX_BYTES = 5 * 1024 * 1024;
 
-// What the unpacked archive may hold. ExcelJS parses every sheet whole, so this is what bounds an
-// import's cost: the Schneider workbook unpacks to 15 MB in 50 parts and takes ~2.5 s and ~200 MB
-// to parse; one unpacking to just under this cap, ~5 s and ~450 MB.
+// What the unpacked archive may hold. The Schneider workbook unpacks to 15 MB in 50 parts and
+// 360,000 cells, and ExcelJS takes ~2.5 s and ~200 MB of heap to parse it. Bytes alone do not
+// bound the parse — 30 MB of empty `<c/>` cells is 7.5 million cell objects — so the cells and the
+// ranges ExcelJS expands are budgeted below, and the worker's heap cap catches the rest.
 const MAX_UNPACKED_BYTES = 32 * 1024 * 1024;
 const MAX_ARCHIVE_PARTS = 1_000;
+const MAX_CELLS = 1_500_000;
+// ExcelJS builds a cell for every cell of a merged range, after checking the range against every
+// earlier one on its sheet (quadratic: 2,000 ranges on a sheet take ~0.45 s, 20,000 ~50 s), and an
+// entry for every cell of a named range other than a print area.
+const MAX_MERGED_RANGES_PER_SHEET = 2_000;
+const MAX_MERGED_RANGES = 10_000;
+const MAX_MERGED_CELLS = 250_000;
+const MAX_NAMED_CELLS = 1_000_000;
+
+// Excel's grid. A reference past it cannot have come from Excel, and every walk below stops at it.
+const MAX_SHEET_ROW = 1_048_576;
+const MAX_SHEET_COLUMN = 16_384;
+
+// Worksheet parts the import never reads, which ExcelJS skips rather than parses. Several expand a
+// range into one object per cell (data validations, tables) or loop over a declared span (column
+// definitions), so a whole-column dropdown, which costs seconds parsed, costs nothing skipped.
+// Only the cells and the merges are read.
+const SKIPPED_SHEET_NODES = [
+  'sheetPr',
+  'dimension',
+  'sheetViews',
+  'sheetFormatPr',
+  'cols',
+  'autoFilter',
+  'rowBreaks',
+  'hyperlinks',
+  'pageMargins',
+  'dataValidations',
+  'pageSetup',
+  'headerFooter',
+  'printOptions',
+  'picture',
+  'drawing',
+  'sheetProtection',
+  'tableParts',
+  'conditionalFormatting',
+  'extLst',
+];
 
 // The sheet the table lives on, and the cells that mark its parts (contract rules 1, 3 and 5).
 const FOR_CUSTOMER_SHEET = /^\s*for\s*customer\s*$/i;
 const HEADER_LABEL = 'cost element';
 const REMARK_HEADERS = new Set(['remark', 'remarks']);
 const NRE_HEADING = /^(one[\s-]*time\s+)?nre$/i;
-
-// Excel's own grid: a column past XFD cannot exist, so a walk to the right stops there.
-const MAX_SHEET_COLUMN = 16_384;
 
 // A subtotal that differs from its rows by more than this is worth a second look (rule 7).
 const SUM_TOLERANCE = 0.01;
@@ -55,6 +94,186 @@ const importFailed = (reason: string, cause?: unknown) =>
     ...(cause === undefined ? {} : { cause }),
   });
 
+const tooComplex = (detail: string) =>
+  importFailed(`The workbook is too large or complex to import: ${detail}.`);
+
+const outsideGrid = () =>
+  importFailed(
+    "The workbook could not be read: it refers to cells past Excel's last row or column.",
+  );
+
+const damaged = (cause?: unknown) =>
+  importFailed('The workbook could not be read: the file is damaged.', cause);
+
+const count = (value: number): string => value.toLocaleString('en-US');
+
+// ── The parts ExcelJS would expand ──────────────────────────────────
+
+// A start tag of interest and its attributes, quoted values included whole: an attribute value may
+// hold a `>`, which must not end the tag early and hide the attributes after it. The name must end
+// at whitespace, `/` or `>`, so a chart's `<c:chart>` is not taken for a cell.
+const TAG = /<(row|c|col|mergeCell|comment)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+const DEFINED_NAME =
+  /<definedName(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/definedName>/g;
+const attribute = (name: string) =>
+  new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
+const ATTR_R = attribute('r');
+const ATTR_REF = attribute('ref');
+const ATTR_MIN = attribute('min');
+const ATTR_MAX = attribute('max');
+const ATTR_NAME = attribute('name');
+// The absolute references ExcelJS expands in a named range: `$A$1` or `$A$1:$B$2`.
+const ABSOLUTE_RANGE = /\$([A-Za-z]+)\$(\d+)(?::\$([A-Za-z]+)\$(\d+))?/g;
+const CELL_REFERENCE = /^\$?([A-Za-z]+)\$?(\d+)$/;
+// Named ranges ExcelJS turns into page setup instead of expanding.
+const PRINT_NAMES = new Set(['_xlnm.Print_Area', '_xlnm.Print_Titles']);
+// Parts parsed as XML. Nothing else (images, binaries) is scanned.
+const XML_PART = /\.(xml|rels|vml)$/i;
+
+const XML_ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  amp: '&',
+  quot: '"',
+  apos: "'",
+};
+
+/** An attribute value or text as the XML parser reads it: its character references decoded, so a
+ *  reference cannot be written in a form only the parser understands. */
+const decodeXml = (value: string): string =>
+  value.replace(
+    /&(#x[0-9a-fA-F]+|#\d+|lt|gt|amp|quot|apos);/g,
+    (entity, body: string) => {
+      if (!body.startsWith('#')) return XML_ENTITIES[body] ?? entity;
+      const code =
+        body[1] === 'x' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+    },
+  );
+
+const attributeOf = (attributes: string, pattern: RegExp): string | null => {
+  const match = pattern.exec(attributes);
+  return match ? decodeXml(match[1] ?? match[2] ?? '') : null;
+};
+
+/** A column's number from its letters, or null past the grid (or not letters at all). */
+const columnNumber = (letters: string): number | null => {
+  if (letters.length > 3) return null;
+  let number = 0;
+  for (const letter of letters.toUpperCase())
+    number = number * 26 + letter.charCodeAt(0) - 64;
+  return number >= 1 && number <= MAX_SHEET_COLUMN ? number : null;
+};
+
+/** A row's number from its digits, or null past the grid (or not plain digits: ExcelJS reads a
+ *  row number with parseInt, which a `1e9` or `0x10` would not survive). */
+const rowNumber = (digits: string): number | null => {
+  if (!/^\d{1,7}$/.test(digits)) return null;
+  const number = Number(digits);
+  return number >= 1 && number <= MAX_SHEET_ROW ? number : null;
+};
+
+/** A cell reference (`A1`, `$A$1`) as (row, column), or null when it is not one inside the grid. */
+const cellOf = (reference: string): { row: number; column: number } | null => {
+  const match = CELL_REFERENCE.exec(reference.trim());
+  if (!match) return null;
+  const column = columnNumber(match[1] ?? '');
+  const row = rowNumber(match[2] ?? '');
+  return column !== null && row !== null ? { row, column } : null;
+};
+
+/** How many cells a range (`A1:C3`, or one cell) covers, or null when it reaches past the grid. */
+const areaOf = (range: string): number | null => {
+  const [first, last = first] = range.split(':');
+  const from = cellOf(first ?? '');
+  const to = cellOf(last ?? '');
+  if (!from || !to) return null;
+  return (Math.abs(to.row - from.row) + 1) * (Math.abs(to.column - from.column) + 1);
+};
+
+type Budget = {
+  cells: number;
+  mergedRanges: number;
+  mergedCells: number;
+  namedCells: number;
+};
+
+/**
+ * Checks one XML part of the archive for what ExcelJS would build from it cell by cell: every cell
+ * and row inside the grid, the cells counted, column definitions inside the grid, merged and named
+ * ranges inside the grid and within their budgets. No .xlsx carries a document type declaration,
+ * whose entities could hide any of it, so one is refused outright. The counts run across the
+ * workbook in `budget`; merged ranges are counted per part as well, since ExcelJS checks each one
+ * against the earlier ranges of its own sheet.
+ */
+const inspectXml = (xml: string, budget: Budget): void => {
+  if (xml.includes('<!DOCTYPE')) throw damaged();
+  let mergedRangesHere = 0;
+  for (const [, tag, attributes = ''] of xml.matchAll(TAG)) {
+    if (tag === 'c') {
+      budget.cells += 1;
+      if (budget.cells > MAX_CELLS)
+        throw tooComplex(`it holds more than ${count(MAX_CELLS)} cells`);
+      const reference = attributeOf(attributes, ATTR_R);
+      if (reference !== null && !cellOf(reference)) throw outsideGrid();
+    } else if (tag === 'row') {
+      const number = attributeOf(attributes, ATTR_R);
+      if (number !== null && rowNumber(number.trim()) === null) throw outsideGrid();
+    } else if (tag === 'col') {
+      for (const pattern of [ATTR_MIN, ATTR_MAX]) {
+        const number = attributeOf(attributes, pattern);
+        if (
+          number !== null &&
+          !(Number(number) >= 1 && Number(number) <= MAX_SHEET_COLUMN)
+        ) {
+          throw outsideGrid();
+        }
+      }
+    } else if (tag === 'comment') {
+      const reference = attributeOf(attributes, ATTR_REF);
+      if (reference !== null && !cellOf(reference)) throw outsideGrid();
+    } else {
+      const area = areaOf(attributeOf(attributes, ATTR_REF) ?? '');
+      if (area === null) throw outsideGrid();
+      mergedRangesHere += 1;
+      budget.mergedRanges += 1;
+      budget.mergedCells += area;
+      if (mergedRangesHere > MAX_MERGED_RANGES_PER_SHEET) {
+        throw tooComplex(
+          `a sheet has more than ${count(MAX_MERGED_RANGES_PER_SHEET)} merged ranges`,
+        );
+      }
+      if (budget.mergedRanges > MAX_MERGED_RANGES) {
+        throw tooComplex(`it has more than ${count(MAX_MERGED_RANGES)} merged ranges`);
+      }
+      if (budget.mergedCells > MAX_MERGED_CELLS) {
+        throw tooComplex(
+          `its merged ranges cover more than ${count(MAX_MERGED_CELLS)} cells`,
+        );
+      }
+    }
+  }
+  for (const [, attributes = '', body = ''] of xml.matchAll(DEFINED_NAME)) {
+    const counted = !PRINT_NAMES.has(attributeOf(attributes, ATTR_NAME) ?? '');
+    for (const [, fromColumn = '', fromRow = '', toColumn, toRow] of decodeXml(
+      body,
+    ).matchAll(ABSOLUTE_RANGE)) {
+      const area = areaOf(
+        toColumn === undefined
+          ? `${fromColumn}${fromRow}`
+          : `${fromColumn}${fromRow}:${toColumn}${toRow}`,
+      );
+      if (area === null) throw outsideGrid();
+      if (counted) budget.namedCells += area;
+    }
+    if (budget.namedCells > MAX_NAMED_CELLS) {
+      throw tooComplex(
+        `its named ranges cover more than ${count(MAX_NAMED_CELLS)} cells`,
+      );
+    }
+  }
+};
+
 // ── The archive ─────────────────────────────────────────────────────
 
 const ZIP_LOCAL_HEADER = 0x04034b50;
@@ -62,26 +281,24 @@ const ZIP_CENTRAL_HEADER = 0x02014b50;
 const ZIP_END_RECORD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 
 /**
- * Refuses an archive before ExcelJS inflates it: not a zip, damaged, encrypted, spanned, or
- * unpacking past MAX_UNPACKED_BYTES. ExcelJS (through JSZip) inflates every part whole and checks
- * its size only afterwards, so a part declaring 1 KB and inflating to gigabytes would exhaust the
- * process first. Every part is inflated here with its declared size as the ceiling instead, and
- * the declared sizes are capped in total: the most this costs is the cap.
+ * Refuses an archive before ExcelJS inflates it: not a zip, damaged, encrypted, spanned, unpacking
+ * past MAX_UNPACKED_BYTES, or holding XML ExcelJS would expand past a budget (`inspectXml`).
+ * ExcelJS (through JSZip) inflates every part whole and checks its size only afterwards, so a part
+ * declaring 1 KB and inflating to gigabytes would exhaust the thread first. Every part is inflated
+ * here with its declared size as the ceiling instead, and the declared sizes are capped in total.
  *
  * The end record is found as JSZip finds it (the last one in the file), and must sit exactly at
  * the end, after a central directory that ends exactly where it starts. That leaves no prepended
  * or interleaved bytes for the two readers to resolve differently: the parts checked here are the
  * parts ExcelJS reads.
  */
-const checkArchive = (buffer: Buffer): void => {
+const inspectArchive = (buffer: Buffer): void => {
   if (buffer.length < 22 || buffer.readUInt32LE(0) !== ZIP_LOCAL_HEADER) {
     throw importFailed(
       'The file is not an .xlsx workbook. A password-protected workbook or an older .xls ' +
         'cannot be read: save it as an unprotected .xlsx and import it again.',
     );
   }
-  const damaged = (cause?: unknown) =>
-    importFailed('The workbook could not be read: the file is damaged.', cause);
 
   const end = buffer.lastIndexOf(ZIP_END_RECORD);
   if (end < 0 || end + 22 > buffer.length) throw damaged();
@@ -98,6 +315,7 @@ const checkArchive = (buffer: Buffer): void => {
   }
   if (parts === 0 || parts > MAX_ARCHIVE_PARTS) throw damaged();
 
+  const budget: Budget = { cells: 0, mergedRanges: 0, mergedCells: 0, namedCells: 0 };
   let unpacked = 0;
   let at = directoryStart;
   for (let part = 0; part < parts; part += 1) {
@@ -106,6 +324,7 @@ const checkArchive = (buffer: Buffer): void => {
     const method = buffer.readUInt16LE(at + 10);
     const packedSize = buffer.readUInt32LE(at + 20);
     const size = buffer.readUInt32LE(at + 24);
+    const nameLength = buffer.readUInt16LE(at + 28);
     const local = buffer.readUInt32LE(at + 42);
     if (flags & 0x1) throw importFailed('The workbook is encrypted and cannot be read.');
     // Stored and deflated are the only methods an xlsx uses, and the only ones JSZip reads.
@@ -125,22 +344,23 @@ const checkArchive = (buffer: Buffer): void => {
       local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
     if (dataStart + packedSize > directoryStart) throw damaged();
     const data = buffer.subarray(dataStart, dataStart + packedSize);
-    let inflated: number;
+    let contents: Buffer;
     try {
-      inflated =
+      contents =
         method === 0
-          ? data.length
-          : inflateRawSync(data, { maxOutputLength: Math.max(size, 1) }).length;
+          ? data
+          : inflateRawSync(data, { maxOutputLength: Math.max(size, 1) });
     } catch (err) {
       throw damaged(err);
     }
-    if (inflated !== size) throw damaged();
+    if (contents.length !== size) throw damaged();
+    if (XML_PART.test(buffer.toString('latin1', at + 46, at + 46 + nameLength))) {
+      // Latin-1 reads every byte as one character: enough for the ASCII markup checked, and it
+      // cannot fail on a byte sequence the way a UTF-8 decode would.
+      inspectXml(contents.toString('latin1'), budget);
+    }
 
-    at +=
-      46 +
-      buffer.readUInt16LE(at + 28) +
-      buffer.readUInt16LE(at + 30) +
-      buffer.readUInt16LE(at + 32);
+    at += 46 + nameLength + buffer.readUInt16LE(at + 30) + buffer.readUInt16LE(at + 32);
   }
   // JSZip reads directory entries for as long as their signature runs, not as many as the end
   // record counts: an entry past the count would be read there and never checked here.
@@ -148,11 +368,14 @@ const checkArchive = (buffer: Buffer): void => {
 };
 
 const loadWorkbook = async (buffer: Buffer): Promise<ExcelJS.Workbook> => {
-  checkArchive(buffer);
+  inspectArchive(buffer);
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(
       buffer as unknown as Parameters<typeof workbook.xlsx.load>[0],
+      {
+        ignoreNodes: SKIPPED_SHEET_NODES,
+      },
     );
   } catch (err) {
     throw importFailed(
@@ -208,11 +431,16 @@ const valueAt = (sheet: ExcelJS.Worksheet, row: number, column: number): Scalar 
   return cell ? scalarOfCell(cell) : null;
 };
 
-/** Python's `str()` of a value, for the few non-text values a label or remark cell can hold. */
+/** Python's `str()` of a value, for the few non-text values a label or remark cell can hold. A
+ *  date-formatted number past the range a Date holds reads as empty rather than as an error. */
 const display = (value: Exclude<Scalar, null>): string => {
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? 'True' : 'False';
-  if (value instanceof Date) return value.toISOString().slice(0, 19).replace('T', ' ');
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? ''
+      : value.toISOString().slice(0, 19).replace('T', ' ');
+  }
   return String(value);
 };
 
@@ -240,11 +468,26 @@ const keyOf = (label: string, used: Set<string>): string => {
   return candidate;
 };
 
+/** At most `max` UTF-16 units of `value`, never ending on half of a surrogate pair, with any
+ *  unpaired surrogate replaced: the result is text Postgres will store. */
+const clip = (value: string, max: number): string => {
+  const cut =
+    value.length > max ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') : value;
+  return cut.replace(/\p{Cs}/gu, '�');
+};
+
 // ── The table ───────────────────────────────────────────────────────
+
+/** Refuses a sheet whose rows run past Excel's grid before anything walks it: ExcelJS keeps rows
+ *  in an array as long as the largest row number, which every walk below would visit. */
+const assertWithinGrid = (sheet: ExcelJS.Worksheet): void => {
+  if (sheet.rowCount > MAX_SHEET_ROW) throw outsideGrid();
+};
 
 /** The first cell reading "Cost element", row by row, left to right (rule 2). Every existing cell
  *  is visited at most once; ExcelJS offers no early exit, so a found header just skips the rest. */
 const findHeader = (sheet: ExcelJS.Worksheet): { row: number; column: number } | null => {
+  assertWithinGrid(sheet);
   let header: { row: number; column: number } | null = null;
   sheet.eachRow((row, rowNumber) => {
     if (header) return;
@@ -315,16 +558,12 @@ const warningsOf = (columns: Column[], rows: Row[]): string[] => {
   return warnings;
 };
 
-/**
- * Parse a workbook's For Customer table (contract rules 1-7). `fileName` is the upload's name,
- * kept in `source` with the sheet's; `now` stamps `source.importedAt`.
- */
-export const parseClientQuoteWorkbook = async (
-  buffer: Buffer,
+/** The table read from a loaded workbook (contract rules 1-6), and its warnings (rule 7). */
+const readTable = (
+  workbook: ExcelJS.Workbook,
   fileName: string,
-  now: Date = new Date(),
-): Promise<ClientQuoteImport> => {
-  const workbook = await loadWorkbook(buffer);
+  now: Date,
+): ClientQuoteImport => {
   const { sheet, header } = findTable(workbook);
   const labelColumn = header.column;
 
@@ -388,9 +627,11 @@ export const parseClientQuoteWorkbook = async (
   if (rows.length === 0) throw importFailed('The table has no rows under its header.');
 
   // Rule 5: the first NRE heading below the table, then its items while the label holds
-  // something. An item priced in text ("TBD") has no amount and keeps the text as its note.
+  // something. An item priced in text ("TBD") has no amount and keeps the text as its note. The
+  // sheet's rows were checked against the grid, so the scan is at most its last row.
   const nre: ClientQuoteDocument['nre'] = [];
-  for (let at = rowNumber; at <= sheet.rowCount; at += 1) {
+  const lastRow = Math.min(sheet.rowCount, MAX_SHEET_ROW);
+  for (let at = rowNumber; at <= lastRow; at += 1) {
     if (!NRE_HEADING.test(text(valueAt(sheet, at, labelColumn)))) continue;
     for (let item = at + 1; ; item += 1) {
       const label = text(valueAt(sheet, item, labelColumn));
@@ -408,7 +649,10 @@ export const parseClientQuoteWorkbook = async (
   }
 
   // Rule 6. Only the file's own name is kept, never a path a client put in front of it.
-  const name = fileName.split(/[\\/]/).pop()?.replaceAll('\u0000', '').trim() ?? '';
+  const name = clip(
+    fileName.split(/[\\/]/).pop()?.replaceAll('\u0000', '').trim() ?? '',
+    255,
+  );
   const document = {
     schemaVersion: 1,
     currency: 'INR',
@@ -418,7 +662,7 @@ export const parseClientQuoteWorkbook = async (
     nre,
     notes: [],
     source: {
-      fileName: name.slice(0, 255) || 'workbook.xlsx',
+      fileName: name || 'workbook.xlsx',
       sheetName: sheet.name,
       importedAt: now.toISOString(),
     },
@@ -435,4 +679,23 @@ export const parseClientQuoteWorkbook = async (
     );
   }
   return { data: parsed.data, warnings: warningsOf(columns, rows) };
+};
+
+/**
+ * Parse a workbook's For Customer table (contract rules 1-7). `fileName` is the upload's name,
+ * kept in `source` with the sheet's; `now` stamps `source.importedAt`. Every failure, expected or
+ * not, is a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED: whatever a workbook holds, it is the
+ * workbook that could not be imported.
+ */
+export const parseClientQuoteWorkbook = async (
+  buffer: Buffer,
+  fileName: string,
+  now: Date = new Date(),
+): Promise<ClientQuoteImport> => {
+  try {
+    return readTable(await loadWorkbook(buffer), fileName, now);
+  } catch (err) {
+    if (isHttpError(err) && err.status === 422) throw err;
+    throw importFailed('The workbook could not be read.', err);
+  }
 };
