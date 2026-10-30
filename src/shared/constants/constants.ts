@@ -838,6 +838,29 @@ export const BOX_BUILD_ASSEMBLY_SOP_EVENT_KINDS = [
 export type BoxBuildAssemblySopEventKind =
   (typeof BOX_BUILD_ASSEMBLY_SOP_EVENT_KINDS)[number];
 
+/**
+ * Where a box build client quote's working copy stands. Every save leaves it `draft`; approving
+ * the revision makes it `approved`, and only an approved revision can be published to the
+ * customer (boxbuild.clientQuote.service.ts).
+ */
+export const BOX_BUILD_CLIENT_QUOTE_STAGES = ['draft', 'approved'] as const;
+export type BoxBuildClientQuoteStage = (typeof BOX_BUILD_CLIENT_QUOTE_STAGES)[number];
+
+/**
+ * The history line each client quote change writes to `boxbuild_client_quote_events`, in the same
+ * transaction as the change. A save covers the first one too (its note says `created`), as the
+ * assembly SOP's does.
+ */
+export const BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS = [
+  'saved',
+  'approved',
+  'published',
+  'withdrawn',
+  'deleted',
+] as const;
+export type BoxBuildClientQuoteEventKind =
+  (typeof BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS)[number];
+
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
 // on assembly_projects (or in a text column whose value set isn't settled yet), so

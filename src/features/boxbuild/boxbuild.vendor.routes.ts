@@ -1,10 +1,17 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import { receiveFile } from '../../middleware/fileUpload.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { assemblySopJson, costingSheetJson, sharedProjectGate } from './boxbuild.body.js';
+import { boxbuildClientQuoteController } from './boxbuild.clientQuote.controller.js';
+import { CLIENT_QUOTE_WORKBOOK_MAX_BYTES } from './boxbuild.clientQuote.import.js';
+import {
+  clientQuoteRevisionSchema,
+  saveClientQuoteSchema,
+} from './boxbuild.clientQuote.schema.js';
 import { boxbuildCostingController } from './boxbuild.costing.controller.js';
 import {
   checkCostingSheetSchema,
@@ -74,6 +81,18 @@ import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.sc
  *   DELETE /projects/:projectId/assembly-sop             never while issued
  *   POST   /projects/:projectId/assembly-sop/issue       { expectedRevision? } — issue it (owner)
  *   POST   /projects/:projectId/assembly-sop/withdraw    take the issued copy back (owner)
+ *
+ * And the CLIENT QUOTE — the "For Customer" table of the org's costing workbook, one per vendor
+ * org: a working copy saved whole, approved, then published to the customer
+ * (boxbuild.clientQuote.service.ts):
+ *
+ *   GET    /projects/:projectId/client-quote             { quote } — the working copy, or null
+ *   PUT    /projects/:projectId/client-quote             save it whole (create or replace), as draft
+ *   DELETE /projects/:projectId/client-quote             never while published
+ *   POST   /projects/:projectId/client-quote/import      multipart `file` (.xlsx) — parse, store nothing
+ *   POST   /projects/:projectId/client-quote/approve     { expectedRevision } — approve that revision
+ *   POST   /projects/:projectId/client-quote/publish     { expectedRevision } — publish it (owner)
+ *   POST   /projects/:projectId/client-quote/withdraw    take the published copy back (owner)
  *
  * And the requirement REVIEW the quote is priced against — this vendor's own verdict on each of
  * the customer's sections, which is what asks them for a change:
@@ -285,6 +304,62 @@ vendorBoxbuildRoutes.post(
   '/projects/:projectId/assembly-sop/withdraw',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
   boxbuildSopController.withdrawSop,
+);
+
+/**
+ * The client quote. Reading is `view`; importing, saving, approving and deleting the working copy
+ * are `update`, as building a quote is. Publishing and withdrawing put prices in front of the
+ * customer, so they carry the same owner-only gate as forwarding a quote. The document is small,
+ * so the save is read by the global JSON parser. The action paths are fixed segments under a path
+ * with no id in it, so nothing here can shadow them.
+ */
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/client-quote',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildClientQuoteController.getQuote,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/client-quote',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  validateBody(saveClientQuoteSchema, { maxIssues: 50 }),
+  boxbuildClientQuoteController.saveQuote,
+);
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/client-quote',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  boxbuildClientQuoteController.deleteQuote,
+);
+
+// The workbook is buffered only after authentication, membership, the permission check and the
+// RFQ-share gate, so nobody without a live share can make the server hold or unpack one.
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/client-quote/import',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  sharedProjectGate,
+  receiveFile('file', CLIENT_QUOTE_WORKBOOK_MAX_BYTES),
+  boxbuildClientQuoteController.importQuote,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/client-quote/approve',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  validateBody(clientQuoteRevisionSchema),
+  boxbuildClientQuoteController.approveQuote,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/client-quote/publish',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  validateBody(clientQuoteRevisionSchema),
+  boxbuildClientQuoteController.publishQuote,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/client-quote/withdraw',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  boxbuildClientQuoteController.withdrawQuote,
 );
 
 // A file the customer attached to the requirements, with a presigned download link. Any

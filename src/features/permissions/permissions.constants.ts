@@ -76,6 +76,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'boxbuild-quote:view': [
       'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/assembly-sops',
+      'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/client-quotes',
       'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/quotes',
     ],
     'boxbuild-requirement:submit': [
@@ -493,12 +494,18 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     'boxbuild-quote:forward': [
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop/issue',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop/withdraw',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote/publish',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote/withdraw',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/client-quote/send',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection',
     ],
     'boxbuild-quote:update': [
       'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop',
+      'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote',
+      'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote/approve',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote/import',
       'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/check',
@@ -509,6 +516,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'boxbuild-quote:view': [
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop',
+      'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/client-quote',
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets',
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/run-checks',
