@@ -5,10 +5,12 @@ import {
   orderInstallments,
   orderItems,
   orders,
+  sourcingProjects,
   shipmentEvents,
   shipmentItems,
   shipments,
 } from '../../db/schema/index.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/index.js';
 // The ONE allocator for `number_sequences`. Imported across the plane boundary that
 // `orders.util.ts` deliberately refuses to cross for `financialYear`, and for the opposite
 // reason: a five-line date helper is cheaper to duplicate than to couple, but a second writer to
@@ -64,13 +66,16 @@ import { financialYear } from '../../shared/helpers/document-series.js';
 export type NewShipmentItem = {
   orderItemId: string;
   quantity: number;
-  shippedMpn: string | null;
+  shippedMpnOrName: string | null;
   manufacturer: string | null;
   dateCode: string | null;
+  /** The SELLER's own catalogue code for the part — their SKU, free text. */
+  supplierPartNumber: string | null;
   lotNumber: string | null;
   manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
-  packaging: string | null;
+  /** The catalogue form, already resolved and frozen by the service — the boundary takes an id. */
+  packaging: QuotePackagingSnapshot | null;
 };
 
 /**
@@ -90,6 +95,9 @@ export type NewShipment = {
   membershipId: string;
   shipToSnapshot: Record<string, unknown>;
   shipFromSnapshot: Record<string, unknown> | null;
+  /** The packing list, stated when the consignment is planned. `unknown` for the same reason the
+   *  column is jsonb — the schema at the boundary is what validates it. */
+  packages: unknown;
   note: string | null;
   items: NewShipmentItem[];
 };
@@ -222,6 +230,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shipmentNumber,
           shipToSnapshot: input.shipToSnapshot,
           shipFromSnapshot: input.shipFromSnapshot,
+          packages: input.packages,
           note: input.note,
           createdByMembershipId: input.membershipId,
         })
@@ -233,9 +242,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           orderId: input.orderId,
           orderItemId: item.orderItemId,
           quantity: item.quantity,
-          shippedMpn: item.shippedMpn,
+          shippedMpnOrName: item.shippedMpnOrName,
           manufacturer: item.manufacturer,
           dateCode: item.dateCode,
+          supplierPartNumber: item.supplierPartNumber,
           manufacturerLotCode: item.manufacturerLotCode,
           lotNumber: item.lotNumber,
           countryOfOrigin: item.countryOfOrigin,
@@ -393,9 +403,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             orderId: input.orderId,
             orderItemId: item.orderItemId,
             quantity: item.quantity,
-            shippedMpn: item.shippedMpn,
+            shippedMpnOrName: item.shippedMpnOrName,
             manufacturer: item.manufacturer,
             dateCode: item.dateCode,
+            supplierPartNumber: item.supplierPartNumber,
             manufacturerLotCode: item.manufacturerLotCode,
             lotNumber: item.lotNumber,
             countryOfOrigin: item.countryOfOrigin,
@@ -742,7 +753,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
             shipmentItemId: shipmentItems.id,
             orderItemId: shipmentItems.orderItemId,
             quantity: shipmentItems.quantity,
-            shippedMpn: shipmentItems.shippedMpn,
+            shippedMpnOrName: shipmentItems.shippedMpnOrName,
             manufacturer: shipmentItems.manufacturer,
             // The label, carried across to the receipt so the gate sees what the vendor declared
             // rather than an empty column with a join available.
@@ -774,9 +785,23 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           lines: dispatched,
         });
 
+        /*
+         * The project's BOM kind, for the receipt's MPN rule. One row, not a join on the line
+         * select above: a consignment ships one project, so every line shares it.
+         *
+         * Null for fab, assembly and box build — they have no `sourcing_projects` row at all,
+         * which is exactly the answer the rule wants from them.
+         */
+        const [sourcing] = await tx.orm
+          .select({ bomType: sourcingProjects.bomType })
+          .from(sourcingProjects)
+          .where(eq(sourcingProjects.id, shipment.projectId))
+          .limit(1);
+
         await createDispatchReceipt(tx, {
           orgId: shipment.orgId,
           vendorOrgId: shipment.sellerOrgId,
+          bomType: sourcing?.bomType ?? null,
           shipmentId: input.shipmentId,
           shipmentNumber: shipment.shipmentNumber,
           orderId: input.orderId,

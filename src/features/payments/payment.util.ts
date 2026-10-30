@@ -16,7 +16,7 @@ type InvoiceLineSource = Pick<
   | 'description'
   | 'taxCode'
   | 'quantity'
-  | 'unit'
+  | 'uom'
   | 'unitAmount'
   | 'grossAmount'
   | 'discountAmount'
@@ -33,7 +33,9 @@ export const toInvoiceItemDraft = (i: InvoiceLineSource): InvoiceItemDraft => ({
   description: i.description,
   taxCode: i.taxCode,
   quantity: i.quantity,
-  unit: i.unit,
+  // `invoice_items.unit` is still loose text, so the order line's snapshot is printed by its
+  // symbol. Repointing the invoice column at the catalogue is its own change.
+  unit: i.uom?.symbol ?? null,
   unitAmount: i.unitAmount,
   grossAmount: i.grossAmount,
   discountAmount: i.discountAmount,

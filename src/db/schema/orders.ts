@@ -31,7 +31,9 @@ import {
 import { memberships, organizations } from './identity.js';
 // Type-only (erased at compile time) — no runtime dependency on invoices.ts.
 import type { TaxComponent } from './invoices.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
 import { projects } from './projects.js';
+import type { QuoteUomSnapshot } from './uom.js';
 
 /**
  * The commercial plane (see docs/12 §4.3–4.5): an ORDER is the single payable and the
@@ -243,7 +245,40 @@ export const orderItems = pgTable(
     // goods — one per service, N for component sourcing — so a goods/money boolean would be a
     // column that is always true. It arrives with the first line that is billed but never
     // dispatched (freight, tooling, a testing fee), not before.
-    unit: text('unit'), // unit of measure — pcs, kg, hours…
+    /**
+     * What this line is COUNTED in, frozen from `global_uoms` at checkout.
+     *
+     * It replaces a free-text `unit`, which every one of the four checkout contributors filled
+     * with the literal 'NoS' — including component sourcing, whose offer carries a real unit
+     * snapshot that was read, ignored and retyped. A BOM is not all pieces: it carries wire,
+     * sleeving and solder, measured in metres or grams, and a goods-in gate counting those in
+     * "NoS" is counting the wrong thing.
+     *
+     * A snapshot rather than a `uom_id`, for the reason `QuoteUomSnapshot` gives: an order is a
+     * commercial document, and one already sent has to keep reading as it was billed even after
+     * the catalogue row is renamed or retired.
+     *
+     * Nullable because the column it replaces was, and because a line that predates the
+     * catalogue has no honest answer. Checkout never writes null — a missing default unit fails
+     * the order rather than billing a line nobody can count (see uom.defaults.ts).
+     */
+    uom: jsonb('uom').$type<QuoteUomSnapshot>(),
+
+    /**
+     * The form the goods are SUPPLIED in, frozen from `global_packagings` at checkout.
+     *
+     * Component sourcing is the only service that knows one at order time — the offer was
+     * priced against a specific orderable variation, and its MOQ and price belong to that
+     * variation. The other three quote a job, not a packaged part, so this is null for them and
+     * the dispatcher states the form when the consignment is actually packed.
+     *
+     * Which is what it is FOR: `shipment_items.packaging` prefills from here, so the common case
+     * (ships in what it was ordered in) is a confirmation rather than a re-entry, and a genuine
+     * difference — reel ordered, cut tape shipped — is a visible change to a stated value
+     * instead of a blank somebody filled in.
+     */
+    packaging: jsonb('packaging').$type<QuotePackagingSnapshot>(),
+
     unitAmount: bigint('unit_amount', { mode: 'number' }).notNull(), // frozen
     grossAmount: bigint('gross_amount', { mode: 'number' }).notNull(), // qty × unit, pre-discount
     discountAmount: bigint('discount_amount', { mode: 'number' }).notNull().default(0),

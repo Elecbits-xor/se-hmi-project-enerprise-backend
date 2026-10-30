@@ -308,7 +308,11 @@ export const createInwardService = (deps: {
               rohsStatus: metadata.rohsStatus || null,
               materialKind: 'component' as const,
               // The order's unit when it is one a receipt line can carry, pieces otherwise.
-              unit: UNITS_OF_MEASURE.find((unit) => unit === item.unit) ?? 'pcs',
+              // Matched on the SYMBOL of the line's catalogue snapshot, which is what a person
+              // reads next to a quantity. The catalogue is far wider than this enum — a line
+              // ordered in metres has no receiving unit yet — so falling back is the rule here,
+              // not the exception, exactly as it was when the column held loose text.
+              unit: UNITS_OF_MEASURE.find((unit) => unit === item.uom?.symbol) ?? 'pcs',
               expectedQty: outstanding,
               remarks: null,
               createdByMembershipId: ctx.membershipId,

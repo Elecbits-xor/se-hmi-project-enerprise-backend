@@ -17,6 +17,7 @@ import { createDocumentKindRepository } from '../document-kind/document-kind.rep
 import { toChallanDto } from './orders.dto.js';
 import { createShipmentDocumentRepository } from './orders.documents.repository.js';
 import { createShipmentDocumentService } from './orders.documents.service.js';
+import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createOrdersService } from './orders.service.js';
 import { createOrdersShipmentRepository } from './orders.shipment.repository.js';
 
@@ -33,6 +34,7 @@ const ordersService = (req: Request) =>
   createOrdersService({
     repo: createOrdersRepository(req.db),
     shipmentRepo: createOrdersShipmentRepository(req.db),
+    packagingRepo: createPackagingRepository(req.db),
     documentsService: documentsService(req),
   });
 

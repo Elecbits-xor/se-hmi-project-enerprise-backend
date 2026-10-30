@@ -45,7 +45,7 @@ const PENDING_SQL = `
    ORDER BY s.dispatched_at NULLS LAST, s.id`;
 
 const LINES_SQL = `
-  SELECT si.id AS shipment_item_id, si.quantity, si.shipped_mpn,
+  SELECT si.id AS shipment_item_id, si.quantity, si.shipped_mpn_or_name,
          oi.name, oi.service_type::text AS service_type, oi.metadata
     FROM shipment_items si
     JOIN order_items oi ON oi.id = si.order_item_id
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
         const lines = await tx.query<{
           shipment_item_id: string;
           quantity: number;
-          shipped_mpn: string | null;
+          shipped_mpn_or_name: string | null;
           name: string;
           service_type: string | null;
           metadata: unknown;
@@ -139,7 +139,7 @@ async function main(): Promise<void> {
               (line): ShippedLine => ({
                 shipmentItemId: line.shipment_item_id,
                 quantity: line.quantity,
-                shippedMpn: line.shipped_mpn,
+                shippedMpnOrName: line.shipped_mpn_or_name,
                 name: line.name,
                 serviceType: line.service_type as ShippedLine['serviceType'],
                 metadata: line.metadata,

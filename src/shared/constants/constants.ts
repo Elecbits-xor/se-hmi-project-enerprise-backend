@@ -1381,8 +1381,8 @@ export type MaterialType = (typeof MATERIAL_TYPES)[number];
  * receipt line, a GRN line and an issue slip, and the moment two of them spell pieces differently
  * ('pcs' vs 'PCS' vs 'nos') no report can add them up.
  *
- * An enum rather than the loose `text` that `order_items.unit` and `invoice_items.unit` carry.
- * Those two are BILLING labels printed on a document, where an odd value is cosmetic; a receiving
+ * An enum rather than the loose `text` that `invoice_items.unit` still carries. That one is a
+ * BILLING label printed on a document, where an odd value is cosmetic; a receiving
  * unit is arithmetic — it decides whether 500 received against 500 ordered is a match — so an
  * unrecognised one has to be impossible rather than storable.
  *
@@ -1672,8 +1672,8 @@ export const DEFAULT_CONTAINER_STATUS: ContainerStatus = 'active';
  * business already sells in. Bare fabrication is priced per square decimetre or square inch, and
  * laminate, stencil foil and solder mask are bought by area — without the dimension those units
  * would have to file themselves under `length`, which is exactly the pairing a conversion must
- * never make. `time` covers the hours that `order_items.unit` and `invoice_items.unit` already
- * name in their own comments (engineering, NRE, rework, machine time) and the days or months
+ * never make. `time` covers the hours that `invoice_items.unit` already names in its own
+ * comment (engineering, NRE, rework, machine time) and the days or months
  * `grn_packages.shelf_life_unit` records as free text.
  *
  * Deliberately NOT members: `currency` (money is its own system — integer minor units plus a

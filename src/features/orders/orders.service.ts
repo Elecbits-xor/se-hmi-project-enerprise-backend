@@ -29,6 +29,8 @@ import {
   type UpdateShipmentInput,
   type UpdateShipmentTrackingInput,
 } from './orders.schema.js';
+import type { QuotePackagingSnapshot } from '../../db/schema/index.js';
+import type { PackagingRepository } from '../packaging/packaging.repository.js';
 import type { ShipmentDocumentService } from './orders.documents.service.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
 import { toStoredAddress } from './orders.util.js';
@@ -69,11 +71,41 @@ const MANUAL_EVENT_DEFAULT_DESCRIPTION: Record<
 export const createOrdersService = (deps: {
   repo: OrdersRepository;
   shipmentRepo: OrdersShipmentRepository;
+  // The packaging catalogue, for freezing the form a consignment is packed in. Required, not
+  // optional like the documents service below: a dispatch that silently dropped the packaging
+  // because nobody wired the repo would look exactly like a dispatcher leaving it blank.
+  packagingRepo: PackagingRepository;
   // The consignment's paperwork (docs/40). Optional so the many callers that only read orders
   // need not wire it; without it a consignment simply reports no documents.
   documentsService?: ShipmentDocumentService;
 }) => {
-  const { repo, shipmentRepo, documentsService } = deps;
+  const { repo, shipmentRepo, packagingRepo, documentsService } = deps;
+
+  /**
+   * Turn each line's `packagingId` into the snapshot the row stores.
+   *
+   * One query however many lines are on the consignment — a component-sourcing dispatch of two
+   * hundred MPNs must not become two hundred catalogue reads. An id that does not come back is
+   * unknown or retired (the repository filters to active), and either way the write is refused
+   * naming the offending id rather than storing a form the catalogue would not recognise. Same
+   * contract as the quote write paths (`fab.quote.service.ts`).
+   */
+  const resolvePackagings = async (
+    items: readonly { packagingId?: string | null }[],
+  ): Promise<Map<string, QuotePackagingSnapshot>> => {
+    const ids = [
+      ...new Set(items.flatMap((item) => (item.packagingId ? [item.packagingId] : []))),
+    ];
+    const found = await packagingRepo.findActiveByIds(ids);
+    const missing = ids.filter((id) => !found.has(id));
+    if (missing.length > 0) {
+      throw createError(400, `Packaging ${missing[0]} is unknown or no longer active`, {
+        code: 'SHIPMENT_PACKAGING_INVALID',
+        details: { packagingIds: missing },
+      });
+    }
+    return found;
+  };
 
   /**
    * A page of the caller's orders, newest first.
@@ -256,6 +288,8 @@ export const createOrdersService = (deps: {
       seen.add(item.orderItemId);
     }
 
+    const packagings = await resolvePackagings(input.items);
+
     const { id } = await shipmentRepo.createShipment({
       orderId,
       projectId: header.projectId,
@@ -265,17 +299,19 @@ export const createOrdersService = (deps: {
       // Both addresses are required by the schema, so neither falls back to anything here.
       shipToSnapshot: toStoredAddress(input.shipTo),
       shipFromSnapshot: toStoredAddress(input.shipFrom),
+      packages: input.packages ?? null,
       note: input.note ?? null,
       items: input.items.map((item) => ({
         orderItemId: item.orderItemId,
         quantity: item.quantity,
-        shippedMpn: item.shippedMpn ?? null,
+        shippedMpnOrName: item.shippedMpnOrName ?? null,
         manufacturer: item.manufacturer ?? null,
         dateCode: item.dateCode ?? null,
+        supplierPartNumber: item.supplierPartNumber ?? null,
         lotNumber: item.lotNumber ?? null,
         manufacturerLotCode: item.manufacturerLotCode ?? null,
         countryOfOrigin: item.countryOfOrigin ?? null,
-        packaging: item.packaging ?? null,
+        packaging: item.packagingId ? (packagings.get(item.packagingId) ?? null) : null,
       })),
     });
 
@@ -354,6 +390,8 @@ export const createOrdersService = (deps: {
       }
     }
 
+    const packagings = await resolvePackagings(input.items ?? []);
+
     await shipmentRepo.updateShipment({
       shipmentId,
       orderId,
@@ -361,13 +399,14 @@ export const createOrdersService = (deps: {
       items: input.items?.map((item) => ({
         orderItemId: item.orderItemId,
         quantity: item.quantity,
-        shippedMpn: item.shippedMpn ?? null,
+        shippedMpnOrName: item.shippedMpnOrName ?? null,
         manufacturer: item.manufacturer ?? null,
         dateCode: item.dateCode ?? null,
+        supplierPartNumber: item.supplierPartNumber ?? null,
         lotNumber: item.lotNumber ?? null,
         manufacturerLotCode: item.manufacturerLotCode ?? null,
         countryOfOrigin: item.countryOfOrigin ?? null,
-        packaging: item.packaging ?? null,
+        packaging: item.packagingId ? (packagings.get(item.packagingId) ?? null) : null,
       })),
       // `undefined` stays undefined so the repository can tell "not mentioned" from "cleared".
       // Neither address can be cleared — the schema admits no null — so a sent one replaces it.

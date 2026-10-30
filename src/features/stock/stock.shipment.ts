@@ -26,7 +26,7 @@ import type { StockLeg } from './stock.types.js';
 export type ShippedLine = {
   shipmentItemId: string;
   quantity: number;
-  shippedMpn: string | null;
+  shippedMpnOrName: string | null;
   name: string;
   serviceType: ServiceType | null;
   metadata: unknown;
@@ -34,7 +34,7 @@ export type ShippedLine = {
 
 /** The MPN a line asks for: what the vendor shipped, else what the order line was bought as. */
 const mpnOf = (line: ShippedLine): string | null => {
-  const shipped = line.shippedMpn?.trim();
+  const shipped = line.shippedMpnOrName?.trim();
   if (shipped) return shipped;
   const ordered =
     line.metadata && typeof line.metadata === 'object'

@@ -10,6 +10,7 @@ import {
   assertBillableCurrency,
   createCheckoutMoney,
 } from '../payments/checkout.money.js';
+import { createUomRepository, resolveDefaultUom } from '../uom/index.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 
@@ -26,6 +27,7 @@ import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js'
 export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const projectRepo = createBoxBuildRepository(db);
   const quotesRepo = createBoxBuildQuotesRepository(db);
+  const uomRepo = createUomRepository(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
     const project = await projectRepo.findById(ctx.orgId, ctx.projectId);
@@ -52,6 +54,10 @@ export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContrib
     const currency = assertBillableCurrency(acceptedOffer.currency);
     const money = createCheckoutMoney(db, currency);
     const rate = await money.rateFor(currency);
+
+    // One catalogue read per checkout, through the shared resolver: four contributors writing
+    // the same unit by hand is four places for it to drift (see uom.defaults.ts).
+    const defaultUom = await resolveDefaultUom(uomRepo);
 
     // Converted once each, and the TOTAL derived from them rather than converted separately: a
     // third independent rounding could leave `lineTotal` a paisa off `taxable + tax`, which is a
@@ -86,7 +92,20 @@ export const createBoxBuildCheckoutContributor = (db: DbClient): CheckoutContrib
         description: project.description,
         taxCode: null,
         quantity: units,
-        unit: 'NoS',
+        /*
+         * Counted in whole units, and the only unit this line can honestly state.
+         *
+         * The quote's own `cost_breakdown` is an array, and its sub-lines carry units of their
+         * own that legitimately disagree — a run priced per board alongside a tooling charge
+         * priced per job. There is no principled way to collapse those into one figure, so the
+         * ORDER line declares what its quantity is counted in and the breakdown keeps the
+         * detail. Same value this line has always written, as a catalogue snapshot instead of
+         * the literal 'NoS'.
+         */
+        uom: defaultUom,
+        // No packaging at order time: a box build quotes a job, not a packaged part. The
+        // dispatcher states the form when the consignment is actually packed.
+        packaging: null,
         unitAmount: units > 0 ? Math.round(totalMinor / units) : totalMinor,
         grossAmount: totalMinor,
         discountAmount: 0,
