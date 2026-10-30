@@ -189,7 +189,7 @@ boxbuildRoutes.get(
 // `selectionId: null` clears it.
 boxbuildRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT),
   validateBody(setBoxBuildAcceptedQuoteSchema),
   boxbuildQuotesController.setAcceptedQuoteForCustomer,
 );

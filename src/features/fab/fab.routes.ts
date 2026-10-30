@@ -66,7 +66,7 @@ fabRoutes.get(
 // checkout charges.
 fabRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.FAB_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.FAB_QUOTE.ACCEPT),
   validateBody(setFabAcceptedQuoteSchema),
   fabQuotesController.setAcceptedQuoteForCustomer,
 );

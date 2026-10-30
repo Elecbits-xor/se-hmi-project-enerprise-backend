@@ -46,7 +46,7 @@ vendorAssemblyRoutes.post(
 // admins/owners. `offerId: null` un-forwards.
 vendorAssemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.FORWARD),
   validateBody(setForwardedOfferSchema),
   assemblyQuotesController.setForwardedOfferAsVendor,
 );

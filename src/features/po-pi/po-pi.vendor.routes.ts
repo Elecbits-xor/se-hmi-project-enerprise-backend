@@ -42,13 +42,13 @@ vendorPoPiRoutes.get(
 );
 vendorPoPiRoutes.post(
   '/projects/:projectId/po-response',
-  checkPermission(PERMISSIONS.PO.RESPOND, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PO.RESPOND),
   validateBody(poResponseSchema),
   poPiController.respondToPo,
 );
 vendorPoPiRoutes.post(
   '/projects/:projectId/pi',
-  checkPermission(PERMISSIONS.PI.CREATE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PI.CREATE),
   validateBody(issuePiSchema),
   poPiController.issuePi,
 );

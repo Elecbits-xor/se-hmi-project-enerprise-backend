@@ -38,7 +38,7 @@ orgProfileRoutes.patch(
   '/',
   authenticate,
   loadMembership,
-  checkPermission(PERMISSIONS.ORGANIZATION.UPDATE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ORGANIZATION.UPDATE),
   validateBody(updateOrgProfileSchema),
   organizationsController.updateOrg,
 );
@@ -77,6 +77,6 @@ enableVendorFaceRoutes.post(
   '/enable-vendor-face',
   authenticate,
   loadMembership,
-  checkPermission(PERMISSIONS.ORGANIZATION.ENABLE_FACE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ORGANIZATION.ENABLE_FACE),
   organizationsController.enableVendorFace,
 );

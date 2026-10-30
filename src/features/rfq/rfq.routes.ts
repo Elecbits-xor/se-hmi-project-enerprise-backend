@@ -24,7 +24,7 @@ customerRfqRoutes.use(authenticate, loadMembership);
 
 customerRfqRoutes.post(
   '/projects/:projectId/recipients',
-  checkPermission(PERMISSIONS.RFQ.SEND, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.RFQ.SEND),
   validateBody(sendRfqSchema),
   rfqController.sendRfq,
 );

@@ -40,7 +40,7 @@ vendorCustomerInviteRoutes.use(authenticate, loadMembership);
 
 vendorCustomerInviteRoutes.post(
   '/',
-  checkPermission(PERMISSIONS.PARTNER_INVITE.CREATE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PARTNER_INVITE.CREATE),
   validateBody(createOrgInviteSchema),
   orgInvitesController.createInvite,
 );
@@ -54,7 +54,7 @@ vendorCustomerInviteRoutes.get(
 
 vendorCustomerInviteRoutes.post(
   '/:id/revoke',
-  checkPermission(PERMISSIONS.PARTNER_INVITE.REVOKE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PARTNER_INVITE.REVOKE),
   orgInvitesController.revokeInvite,
 );
 
@@ -84,12 +84,12 @@ vendorIncomingInviteRoutes.get(
 
 vendorIncomingInviteRoutes.post(
   '/:id/finalize',
-  checkPermission(PERMISSIONS.INCOMING_INVITE.ACCEPT, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.INCOMING_INVITE.ACCEPT),
   orgInvitesController.finalizeIncoming,
 );
 
 vendorIncomingInviteRoutes.post(
   '/:id/decline',
-  checkPermission(PERMISSIONS.INCOMING_INVITE.DECLINE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.INCOMING_INVITE.DECLINE),
   orgInvitesController.declineIncoming,
 );
