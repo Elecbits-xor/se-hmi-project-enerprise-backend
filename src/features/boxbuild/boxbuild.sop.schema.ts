@@ -1,3 +1,8 @@
+import {
+  boundedArray,
+  boundedRecord,
+  completeObject,
+} from '../../shared/helpers/zod-bounds.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -11,6 +16,10 @@ import { z } from '../../shared/zod.js';
  * steps. Every object is strict, so a key the renderer does not know is refused rather than
  * stored unseen, and every string and list is bounded: the save is the one request allowed a body
  * of megabytes (ASSEMBLY_SOP_BODY_LIMIT), and the bounds are what keep it a document.
+ *
+ * Every list is counted before its items are parsed, and every object checked for its keys
+ * before its values (shared/helpers/zod-bounds.ts): a body of empty items then costs one issue
+ * per list or object, not one per item and key, however many of them it holds.
  */
 
 // ── Building blocks ─────────────────────────────────────────────────
@@ -29,15 +38,18 @@ const week = z.number().min(0).max(520);
 /** An FMEA severity, occurrence or detection rating. */
 const fmeaRating = z.number().int().min(1).max(10);
 
-// Bounds a real SOP sits far inside: the Harmony ET6 document has 40 steps, 6 phases and 10
-// photos, and no step lists more than nine of anything.
+// Bounds a real SOP sits far inside: the Harmony ET6 document has 40 steps, 6 phases, 10 photos
+// and 16 rows in its longest table, and no step lists more than nine of anything.
 const MAX_STEPS = 200;
 const MAX_PHASES = 20;
-const MAX_STEP_LIST = 100;
-const MAX_ROWS = 200;
-const MAX_SHORT_LIST = 50;
 const MAX_PHOTOS = 24;
 const MAX_PHOTO_CHARS = 800_000;
+/** The tables: PFMEA, tooling, ramp, open points, build structure, traceability links. */
+const MAX_TABLE_ROWS = 200;
+/** A step's lists, and every other list of the document. */
+const MAX_LIST = 50;
+/** The header lists: eyebrow, SKUs, highlights, test gates, document control. */
+const MAX_SHORT_LIST = 20;
 
 // The traceability map draws 150 × 44 node boxes on a 720 × 350 canvas, so a box placed further
 // right or lower than this would be cut off.
@@ -51,36 +63,30 @@ export const ASSEMBLY_SOP_MODELS = ['harmony-et6-7in'] as const;
 
 // ── Steps ───────────────────────────────────────────────────────────
 
-export const assemblySopCtqSchema = z
-  .object({
-    c: text,
-    s: text,
-    m: text,
-    f: text,
-    r: text,
-    // CC critical, SC significant, '' standard.
-    k: z.enum(['CC', 'SC', '']),
-  })
-  .strict()
-  .openapi('AssemblySopCtq');
+export const assemblySopCtqSchema = completeObject({
+  c: text,
+  s: text,
+  m: text,
+  f: text,
+  r: text,
+  // CC critical, SC significant, '' standard.
+  k: z.enum(['CC', 'SC', '']),
+}).openapi('AssemblySopCtq');
 
 /** Selects and poses a step's 3D scene. `lit` names the parts drawn in the accent colour, in the
  *  order of the step's inputs, so pin N on the figure is input row N. */
-export const assemblySopStepViewSchema = z
-  .object({
-    scene: text,
-    cam: text,
-    state: text.optional(),
-    tool: text.optional(),
-    part: text.optional(),
-    screen: text.optional(),
-    lit: z.array(text).max(MAX_STEP_LIST).optional(),
-    // 0 assembled, 1 fully exploded.
-    explode: z.number().min(0).max(1).optional(),
-    sealed: z.boolean().optional(),
-  })
-  .strict()
-  .openapi('AssemblySopStepView');
+export const assemblySopStepViewSchema = completeObject({
+  scene: text,
+  cam: text,
+  state: text.optional(),
+  tool: text.optional(),
+  part: text.optional(),
+  screen: text.optional(),
+  lit: boundedArray(text, MAX_LIST).optional(),
+  // 0 assembled, 1 fully exploded.
+  explode: z.number().min(0).max(1).optional(),
+  sealed: z.boolean().optional(),
+}).openapi('AssemblySopStepView');
 
 /** A part, its description and, optionally, a quantity. A union of the two tuples rather than
  *  one tuple with an optional third item, so the stored type is exactly the client's. */
@@ -89,327 +95,270 @@ const stepInputSchema = z.union(
   { error: 'expected [part, description] or [part, description, quantity]' },
 );
 
-export const assemblySopStepSchema = z
-  .object({
-    id: ref,
-    phase: ref,
-    code: text,
-    title: text,
-    sub: text,
-    mode: text,
-    // Seconds per unit; null for a step with no cycle of its own (receiving, storage).
-    ct: amount.nullable(),
-    ctBasis: text.optional(),
-    // Operators: a number, or text such as "0.5" or "-" when the station is shared.
-    ops: z.union([amount, text], { error: 'expected a number or text' }),
-    zone: text,
-    purpose: text,
-    inputs: z.array(stepInputSchema).max(MAX_STEP_LIST),
-    tools: z.array(text).max(MAX_STEP_LIST),
-    steps: z.array(text).max(MAX_STEP_LIST),
-    ctq: z.array(assemblySopCtqSchema).max(MAX_STEP_LIST),
-    poka: z.array(text).max(MAX_STEP_LIST),
-    safety: z.array(text).max(MAX_STEP_LIST),
-    records: z.array(text).max(MAX_STEP_LIST),
-    refs: z.array(text).max(MAX_STEP_LIST),
-    // The cycle broken into elements: [element, seconds].
-    breakdown: z
-      .array(z.tuple([text, amount]))
-      .max(MAX_STEP_LIST)
-      .optional(),
-    view: assemblySopStepViewSchema,
-  })
-  .strict()
-  .openapi('AssemblySopStep');
+export const assemblySopStepSchema = completeObject({
+  id: ref,
+  phase: ref,
+  code: text,
+  title: text,
+  sub: text,
+  mode: text,
+  // Seconds per unit; null for a step with no cycle of its own (receiving, storage).
+  ct: amount.nullable(),
+  ctBasis: text.optional(),
+  // Operators: a number, or text such as "0.5" or "-" when the station is shared.
+  ops: z.union([amount, text], { error: 'expected a number or text' }),
+  zone: text,
+  purpose: text,
+  inputs: boundedArray(stepInputSchema, MAX_LIST),
+  tools: boundedArray(text, MAX_LIST),
+  steps: boundedArray(text, MAX_LIST),
+  ctq: boundedArray(assemblySopCtqSchema, MAX_LIST),
+  poka: boundedArray(text, MAX_LIST),
+  safety: boundedArray(text, MAX_LIST),
+  records: boundedArray(text, MAX_LIST),
+  refs: boundedArray(text, MAX_LIST),
+  // The cycle broken into elements: [element, seconds].
+  breakdown: boundedArray(z.tuple([text, amount]), MAX_LIST).optional(),
+  view: assemblySopStepViewSchema,
+}).openapi('AssemblySopStep');
 
 // ── The document ────────────────────────────────────────────────────
 
-const sectionSchema = z.object({ kicker: text, title: text, intro: text }).strict();
+const sectionSchema = completeObject({ kicker: text, title: text, intro: text });
 
-export const assemblySopPartSchema = z
-  .object({ name: text, pn: text, mat: text, proc: text, step: text })
-  .strict()
-  .openapi('AssemblySopPart');
+export const assemblySopPartSchema = completeObject({
+  name: text,
+  pn: text,
+  mat: text,
+  proc: text,
+  step: text,
+}).openapi('AssemblySopPart');
 
-export const assemblySopPhaseSchema = z
-  .object({
-    id: ref,
-    n: z.number().int().min(1).max(99),
-    name: text,
-    short: text,
-    blurb: text,
-  })
-  .strict()
-  .openapi('AssemblySopPhase');
+export const assemblySopPhaseSchema = completeObject({
+  id: ref,
+  n: z.number().int().min(1).max(99),
+  name: text,
+  short: text,
+  blurb: text,
+}).openapi('AssemblySopPhase');
 
-const agingProfileSchema = z
-  .object({
-    stepIds: z.array(ref).max(MAX_STEP_LIST),
+const agingProfileSchema = completeObject({
+  stepIds: boundedArray(ref, MAX_LIST),
+  title: text,
+  startC: celsius,
+  lowC: celsius,
+  highC: celsius,
+  holdMin: amount,
+  // Divides the temperature swing into minutes, so it cannot be zero.
+  rampCPerMin: z.number().positive().max(1000),
+  cycles: z.number().int().min(1).max(1000),
+  label: text,
+  hint: text,
+  readout: text,
+}).superRefine((profile, ctx) => {
+  if (profile.highC < profile.lowC) {
+    ctx.addIssue({ code: 'custom', path: ['highC'], message: 'is below lowC' });
+  }
+});
+
+const reflowProfileSchema = completeObject({
+  stepIds: boundedArray(ref, MAX_LIST),
+  title: text,
+  // [seconds, °C]
+  points: boundedArray(z.tuple([amount, celsius]), MAX_LIST),
+  band: completeObject({ fromSec: amount, toSec: amount, lowC: celsius, highC: celsius }),
+  label: text,
+  soakLabel: text,
+}).superRefine((profile, ctx) => {
+  if (profile.band.toSec < profile.band.fromSec) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['band', 'toSec'],
+      message: 'is before fromSec',
+    });
+  }
+  if (profile.band.highC < profile.band.lowC) {
+    ctx.addIssue({ code: 'custom', path: ['band', 'highC'], message: 'is below lowC' });
+  }
+});
+
+const assemblySopDocumentObject = completeObject({
+  schemaVersion: z.literal(1),
+  model: z.enum(ASSEMBLY_SOP_MODELS).nullable(),
+  document: completeObject({
+    // The SOP's document code, shown with it everywhere (`docCode`), so never blank.
+    code: z.string().min(1).max(200),
+    project: text,
+    revision: text,
+    issueDate: text,
+    status: text,
+    confidentiality: text,
+  }),
+  // `{steps}` in the lede is replaced by the step count; `\n` in the title breaks the line.
+  hero: completeObject({
+    eyebrow: boundedArray(text, MAX_SHORT_LIST),
     title: text,
-    startC: celsius,
-    lowC: celsius,
-    highC: celsius,
-    holdMin: amount,
-    // Divides the temperature swing into minutes, so it cannot be zero.
-    rampCPerMin: z.number().positive().max(1000),
-    cycles: z.number().int().min(1).max(1000),
-    label: text,
+    lede: text,
+  }),
+  product: completeObject({
+    name: text,
+    skus: boundedArray(
+      completeObject({ code: text, brand: text, note: text }),
+      MAX_SHORT_LIST,
+    ),
+    facts: boundedArray(pair, MAX_LIST),
+    platform: boundedArray(pair, MAX_LIST),
+    // Units a year: the capacity calculator divides by it.
+    volume: z.number().int().min(1).max(1e9),
+    volumeNote: text,
+  }),
+  // Extra stats shown after the computed ones.
+  highlights: boundedArray(completeObject({ value: text, label: text }), MAX_SHORT_LIST),
+  sections: completeObject({
+    product: sectionSchema,
+    flow: sectionSchema,
+    workInstructions: sectionSchema,
+    line: sectionSchema,
+    capacity: sectionSchema,
+    test: sectionSchema,
+    quality: sectionSchema,
+    ramp: sectionSchema,
+    reference: sectionSchema,
+  }),
+  parts: completeObject({
+    order: boundedArray(ref, MAX_LIST),
+    items: boundedRecord(ref, assemblySopPartSchema, MAX_LIST),
+    summary: completeObject({ label: text, title: text, body: text }),
+  }),
+  buildStructure: boundedArray(
+    completeObject({
+      level: text,
+      part: text,
+      partNo: text,
+      process: text,
+      fittedAt: text,
+    }),
+    MAX_TABLE_ROWS,
+  ),
+  phases: boundedArray(assemblySopPhaseSchema, MAX_PHASES),
+  steps: boundedArray(assemblySopStepSchema, MAX_STEPS),
+  balance: boundedArray(
+    completeObject({
+      id: ref,
+      name: text,
+      // Seconds per unit. The bottleneck rate divides by the largest, so never zero.
+      ct: z.number().positive().max(1e6),
+      kind: z.enum(['labour', 'test']),
+      basis: text,
+      // Counted only while "Include FCT1" (the ramp-up test) is ticked.
+      ramp: z.boolean().optional(),
+    }),
+    MAX_LIST,
+  ),
+  capacityDefaults: completeObject({
+    workingDays: z.number().int().min(1).max(366),
+    shifts: z.number().int().min(1).max(4),
+    hoursPerShift: z.number().positive().max(24),
+    oeePct: z.number().positive().max(100),
+    allowanceSec: amount,
+    allowanceNote: text,
+  }),
+  testGates: boundedArray(
+    completeObject({
+      code: text,
+      title: text,
+      value: text,
+      unit: text,
+      body: text,
+      // The step whose cycle breakdown the gate charts, if any.
+      breakdownStepId: ref.nullable(),
+    }),
+    MAX_SHORT_LIST,
+  ),
+  agingProfile: agingProfileSchema.nullable(),
+  reflowProfile: reflowProfileSchema.nullable(),
+  goldenSamples: completeObject({
+    rows: boundedArray(
+      completeObject({
+        tester: text,
+        sample: text,
+        expected: text,
+        tone: z.enum(['pass', 'fail', 'pending']),
+        when: text,
+      }),
+      MAX_LIST,
+    ),
+    caption: text,
+  }),
+  pfmea: boundedArray(
+    completeObject({
+      step: text,
+      mode: text,
+      effect: text,
+      cause: text,
+      ctrl: text,
+      S: fmeaRating,
+      O: fmeaRating,
+      D: fmeaRating,
+    }),
+    MAX_TABLE_ROWS,
+  ),
+  traceability: completeObject({
+    title: text,
     hint: text,
     readout: text,
-  })
-  .strict()
-  .superRefine((profile, ctx) => {
-    if (profile.highC < profile.lowC) {
-      ctx.addIssue({ code: 'custom', path: ['highC'], message: 'is below lowC' });
-    }
-  });
-
-const reflowProfileSchema = z
-  .object({
-    stepIds: z.array(ref).max(MAX_STEP_LIST),
+    nodes: boundedArray(
+      completeObject({
+        id: ref,
+        x: z.number().min(0).max(TRACE_MAX_X),
+        y: z.number().min(0).max(TRACE_MAX_Y),
+        title: text,
+        sub: text,
+        key: z.boolean(),
+      }),
+      MAX_LIST,
+    ),
+    edges: boundedArray(z.tuple([ref, ref]), MAX_TABLE_ROWS),
+  }),
+  ramp: boundedArray(
+    completeObject({
+      name: text,
+      a: week,
+      b: week,
+      kind: z.enum(['eng', 'mat', 'tool', 'mp', 'mile']),
+      note: text.optional(),
+    }),
+    MAX_TABLE_ROWS,
+  ),
+  rampMeta: completeObject({
     title: text,
-    // [seconds, °C]
-    points: z.array(z.tuple([amount, celsius])).max(MAX_ROWS),
-    band: z
-      .object({ fromSec: amount, toSec: amount, lowC: celsius, highC: celsius })
-      .strict(),
-    label: text,
-    soakLabel: text,
-  })
-  .strict()
-  .superRefine((profile, ctx) => {
-    if (profile.band.toSec < profile.band.fromSec) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['band', 'toSec'],
-        message: 'is before fromSec',
-      });
-    }
-    if (profile.band.highC < profile.band.lowC) {
-      ctx.addIssue({ code: 'custom', path: ['band', 'highC'], message: 'is below lowC' });
-    }
-  });
-
-const assemblySopDocumentObject = z
-  .object({
-    schemaVersion: z.literal(1),
-    model: z.enum(ASSEMBLY_SOP_MODELS).nullable(),
-    document: z
-      .object({
-        // The SOP's document code, shown with it everywhere (`docCode`), so never blank.
-        code: z.string().min(1).max(200),
-        project: text,
-        revision: text,
-        issueDate: text,
-        status: text,
-        confidentiality: text,
-      })
-      .strict(),
-    // `{steps}` in the lede is replaced by the step count; `\n` in the title breaks the line.
-    hero: z
-      .object({ eyebrow: z.array(text).max(MAX_SHORT_LIST), title: text, lede: text })
-      .strict(),
-    product: z
-      .object({
-        name: text,
-        skus: z
-          .array(z.object({ code: text, brand: text, note: text }).strict())
-          .max(MAX_SHORT_LIST),
-        facts: z.array(pair).max(MAX_ROWS),
-        platform: z.array(pair).max(MAX_ROWS),
-        // Units a year: the capacity calculator divides by it.
-        volume: z.number().int().min(1).max(1e9),
-        volumeNote: text,
-      })
-      .strict(),
-    // Extra stats shown after the computed ones.
-    highlights: z
-      .array(z.object({ value: text, label: text }).strict())
-      .max(MAX_SHORT_LIST),
-    sections: z
-      .object({
-        product: sectionSchema,
-        flow: sectionSchema,
-        workInstructions: sectionSchema,
-        line: sectionSchema,
-        capacity: sectionSchema,
-        test: sectionSchema,
-        quality: sectionSchema,
-        ramp: sectionSchema,
-        reference: sectionSchema,
-      })
-      .strict(),
-    parts: z
-      .object({
-        order: z.array(ref).max(MAX_ROWS),
-        items: z
-          .record(ref, assemblySopPartSchema)
-          .refine((items) => Object.keys(items).length <= MAX_ROWS, {
-            message: `at most ${MAX_ROWS} parts`,
-          }),
-        summary: z.object({ label: text, title: text, body: text }).strict(),
-      })
-      .strict(),
-    buildStructure: z
-      .array(
-        z
-          .object({
-            level: text,
-            part: text,
-            partNo: text,
-            process: text,
-            fittedAt: text,
-          })
-          .strict(),
-      )
-      .max(MAX_ROWS),
-    phases: z.array(assemblySopPhaseSchema).max(MAX_PHASES),
-    steps: z.array(assemblySopStepSchema).max(MAX_STEPS),
-    balance: z
-      .array(
-        z
-          .object({
-            id: ref,
-            name: text,
-            // Seconds per unit. The bottleneck rate divides by the largest, so never zero.
-            ct: z.number().positive().max(1e6),
-            kind: z.enum(['labour', 'test']),
-            basis: text,
-            // Counted only while "Include FCT1" (the ramp-up test) is ticked.
-            ramp: z.boolean().optional(),
-          })
-          .strict(),
-      )
-      .max(MAX_ROWS),
-    capacityDefaults: z
-      .object({
-        workingDays: z.number().int().min(1).max(366),
-        shifts: z.number().int().min(1).max(4),
-        hoursPerShift: z.number().positive().max(24),
-        oeePct: z.number().positive().max(100),
-        allowanceSec: amount,
-        allowanceNote: text,
-      })
-      .strict(),
-    testGates: z
-      .array(
-        z
-          .object({
-            code: text,
-            title: text,
-            value: text,
-            unit: text,
-            body: text,
-            // The step whose cycle breakdown the gate charts, if any.
-            breakdownStepId: ref.nullable(),
-          })
-          .strict(),
-      )
-      .max(MAX_SHORT_LIST),
-    agingProfile: agingProfileSchema.nullable(),
-    reflowProfile: reflowProfileSchema.nullable(),
-    goldenSamples: z
-      .object({
-        rows: z
-          .array(
-            z
-              .object({
-                tester: text,
-                sample: text,
-                expected: text,
-                tone: z.enum(['pass', 'fail', 'pending']),
-                when: text,
-              })
-              .strict(),
-          )
-          .max(MAX_ROWS),
-        caption: text,
-      })
-      .strict(),
-    pfmea: z
-      .array(
-        z
-          .object({
-            step: text,
-            mode: text,
-            effect: text,
-            cause: text,
-            ctrl: text,
-            S: fmeaRating,
-            O: fmeaRating,
-            D: fmeaRating,
-          })
-          .strict(),
-      )
-      .max(MAX_ROWS),
-    traceability: z
-      .object({
-        title: text,
-        hint: text,
-        readout: text,
-        nodes: z
-          .array(
-            z
-              .object({
-                id: ref,
-                x: z.number().min(0).max(TRACE_MAX_X),
-                y: z.number().min(0).max(TRACE_MAX_Y),
-                title: text,
-                sub: text,
-                key: z.boolean(),
-              })
-              .strict(),
-          )
-          .max(MAX_STEP_LIST),
-        edges: z.array(z.tuple([ref, ref])).max(MAX_ROWS),
-      })
-      .strict(),
-    ramp: z
-      .array(
-        z
-          .object({
-            name: text,
-            a: week,
-            b: week,
-            kind: z.enum(['eng', 'mat', 'tool', 'mp', 'mile']),
-            note: text.optional(),
-          })
-          .strict(),
-      )
-      .max(MAX_ROWS),
-    rampMeta: z
-      .object({
-        title: text,
-        hint: text,
-        readout: text,
-        weeks: z.number().int().min(1).max(520),
-      })
-      .strict(),
-    tooling: z
-      .array(z.object({ item: text, owner: text, lead: text, step: text }).strict())
-      .max(MAX_ROWS),
-    photos: z
-      .array(
-        z
-          .object({
-            src: z
-              .string()
-              .max(MAX_PHOTO_CHARS)
-              .regex(PHOTO_SRC, 'must be a base64 data URL of a png, jpeg or webp image'),
-            pn: text,
-            caption: text,
-            alt: text,
-          })
-          .strict(),
-      )
-      .max(MAX_PHOTOS),
-    openPoints: z.array(pair).max(MAX_ROWS),
-    documentControl: z
-      .array(z.object({ label: text, value: text }).strict())
-      .max(MAX_SHORT_LIST),
-    footer: z.object({ company: text, disclaimer: text }).strict(),
-  })
-  .strict();
+    hint: text,
+    readout: text,
+    weeks: z.number().int().min(1).max(520),
+  }),
+  tooling: boundedArray(
+    completeObject({ item: text, owner: text, lead: text, step: text }),
+    MAX_TABLE_ROWS,
+  ),
+  photos: boundedArray(
+    completeObject({
+      src: z
+        .string()
+        .max(MAX_PHOTO_CHARS)
+        .regex(PHOTO_SRC, 'must be a base64 data URL of a png, jpeg or webp image'),
+      pn: text,
+      caption: text,
+      alt: text,
+    }),
+    MAX_PHOTOS,
+  ),
+  openPoints: boundedArray(pair, MAX_TABLE_ROWS),
+  documentControl: boundedArray(
+    completeObject({ label: text, value: text }),
+    MAX_SHORT_LIST,
+  ),
+  footer: completeObject({ company: text, disclaimer: text }),
+});
 
 type AssemblySopDocumentShape = z.infer<typeof assemblySopDocumentObject>;
 

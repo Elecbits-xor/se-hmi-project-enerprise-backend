@@ -79,10 +79,13 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
       '`details.revision` (null when the SOP is gone); without it the save replaces whatever is ' +
       'stored. The issued copy is never touched — the customer keeps it until the next issue. ' +
       'Every object in the document is strict and every string, list and number bounded ' +
-      "(strings ≤ 4000 chars; steps ≤ 200, phases ≤ 20, a step's lists ≤ 100, table rows ≤ 200, " +
-      'photos ≤ 24 as png/jpeg/webp base64 data URLs ≤ 800,000 chars each), and the ids inside ' +
-      'it must resolve (step phases, test-gate and profile step ids, traceability edges, parts ' +
-      'order). The body limit is `ASSEMBLY_SOP_BODY_LIMIT` (3 MB by default), not the global ' +
+      '(strings ≤ 4000 chars; steps ≤ 200, phases ≤ 20, photos ≤ 24 as png/jpeg/webp base64 ' +
+      'data URLs ≤ 800,000 chars each; PFMEA, tooling, ramp, open points, build structure and ' +
+      "traceability links ≤ 200 rows; a step's lists and every other list ≤ 50, the header " +
+      'lists ≤ 20), and the ids inside it must resolve (step phases, test-gate and profile step ' +
+      'ids, traceability edges, parts order). An object missing required keys is one issue ' +
+      'naming them (`missing id, phase`), and a list over its bound one issue, before any of its ' +
+      'items is read. The body limit is `ASSEMBLY_SOP_BODY_LIMIT` (3 MB by default), not the global ' +
       'one, and applies only once the caller is authenticated and holds the permission.',
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveAssemblySopSchema) },
