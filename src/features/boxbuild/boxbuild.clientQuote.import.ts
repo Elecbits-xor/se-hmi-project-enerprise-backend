@@ -5,6 +5,7 @@ import {
   CLIENT_QUOTE_MAX_COLUMNS,
   CLIENT_QUOTE_MAX_NRE,
   CLIENT_QUOTE_MAX_NRE_COLUMNS,
+  CLIENT_QUOTE_MAX_NRE_NOTE,
   CLIENT_QUOTE_MAX_ROWS,
   clientQuoteDocumentSchema,
   type ClientQuoteDocument,
@@ -12,18 +13,18 @@ import {
 } from './boxbuild.clientQuote.schema.js';
 
 /**
- * Reads the "For Customer" table of a costing workbook into a ClientQuoteDocument — the parse
- * behind POST …/client-quote/import, which stores nothing. A buffer in; the document and its
- * warnings out, or a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED with a short reason, whatever went
- * wrong.
+ * Reads the quote table of a costing workbook — its "For Customer" sheet, or the sheet that
+ * holds a "Cost element" or "Cost Heads" header — into a ClientQuoteDocument: the parse behind
+ * POST …/client-quote/import, which stores nothing. A buffer in; the document and its warnings
+ * out, or a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED with a short reason, whatever went wrong.
  *
  * The rules are the contract's (CONTRACT-CLIENT-QUOTE.md, "Excel import", with the NRE columns of
- * CONTRACT-CLIENT-QUOTE-NRE.md), and mirror the reference parser the golden documents were
- * produced with — openpyxl with `data_only`. So a cell is read as the workbook last calculated it:
- * a formula's cached result, never the formula, which means nothing in the file is evaluated and
- * no external link in it is ever followed. And a merged cell reads as empty everywhere but its
- * top-left corner, as openpyxl reads it, where ExcelJS would repeat the corner's value across the
- * whole merge.
+ * CONTRACT-CLIENT-QUOTE-NRE.md and the final workbook's header and NRE note), and mirror the
+ * reference parser the golden documents were produced with — openpyxl with `data_only`. So a cell
+ * is read as the workbook last calculated it: a formula's cached result, never the formula, which
+ * means nothing in the file is evaluated and no external link in it is ever followed. And a
+ * merged cell reads as empty everywhere but its top-left corner, as openpyxl reads it, where
+ * ExcelJS would repeat the corner's value across the whole merge.
  *
  * The workbook is untrusted input, and this parse runs in a worker thread with its own memory cap
  * and deadline (boxbuild.clientQuote.import.runner.ts), which is what bounds what any workbook can
@@ -80,9 +81,10 @@ const SKIPPED_SHEET_NODES = [
   'extLst',
 ];
 
-// The sheet the table lives on, and the cells that mark its parts (contract rules 1, 3 and 5).
+// The sheet the table lives on, and the cells that mark its parts (contract rules 1, 3 and 5). The
+// header reads "Cost element", or "Cost Heads" in the final workbook, in any case.
 const FOR_CUSTOMER_SHEET = /^\s*for\s*customer\s*$/i;
-const HEADER_LABEL = 'cost element';
+const HEADER_LABEL = /^cost\s+(?:element|heads?)$/iu;
 const REMARK_HEADERS = new Set(['remark', 'remarks']);
 const NRE_HEADING = /^(one[\s-]*time\s+)?nre$/i;
 // The row that closes the newer sheets ("COST PER UNIT"), as "Total cost" closed the older ones:
@@ -92,6 +94,8 @@ const COST_PER_UNIT = /(?<![\p{L}\p{N}_])cost per unit(?![\p{L}\p{N}_])/u;
 // An exchange rate written across three cells beside the NRE heading: "1USD", 96, "INR".
 const ONE_USD = /^1\s*USD$/iu;
 const RATE = /^[\p{Nd}.]+$/u;
+// Between the lines that make up the NRE note.
+const NOTE_SEPARATOR = ' · ';
 
 // A subtotal that differs from its rows by more than this is worth a second look (rule 7).
 const SUM_TOLERANCE = 0.01;
@@ -523,29 +527,35 @@ const assertWithinGrid = (sheet: ExcelJS.Worksheet): void => {
   if (sheet.rowCount > MAX_SHEET_ROW) throw outsideGrid();
 };
 
-/** The first cell reading "Cost element", row by row, left to right (rule 2). Every existing cell
- *  is visited at most once; ExcelJS offers no early exit, so a found header just skips the rest. */
-const findHeader = (sheet: ExcelJS.Worksheet): { row: number; column: number } | null => {
+type Header = { row: number; column: number; label: string };
+
+/** The first cell reading "Cost element" or "Cost Heads", row by row, left to right (rule 2), and
+ *  its text. Every existing cell is visited at most once; ExcelJS offers no early exit, so a
+ *  found header just skips the rest. */
+const findHeader = (sheet: ExcelJS.Worksheet): Header | null => {
   assertWithinGrid(sheet);
-  let header: { row: number; column: number } | null = null;
+  let header: Header | null = null;
   sheet.eachRow((row, rowNumber) => {
     if (header) return;
     row.eachCell((cell, column) => {
-      if (!header && text(scalarOfCell(cell)).toLowerCase() === HEADER_LABEL) {
-        header = { row: rowNumber, column };
-      }
+      if (header) return;
+      const label = text(scalarOfCell(cell));
+      if (HEADER_LABEL.test(label)) header = { row: rowNumber, column, label };
     });
   });
   return header;
 };
 
-/** The sheet holding the table, and its header cell (rules 1 and 2). */
+/** The sheet holding the table, and its header cell (rules 1 and 2): the sheet named "For
+ *  Customer", which must hold the header, else the first sheet that holds one. */
 const findTable = (workbook: ExcelJS.Workbook) => {
   const named = workbook.worksheets.find((sheet) => FOR_CUSTOMER_SHEET.test(sheet.name));
   if (named) {
     const header = findHeader(named);
     if (!header) {
-      throw importFailed(`The "${named.name}" sheet has no "Cost element" header.`);
+      throw importFailed(
+        `The "${named.name}" sheet has no "Cost element" or "Cost Heads" header.`,
+      );
     }
     return { sheet: named, header };
   }
@@ -553,7 +563,10 @@ const findTable = (workbook: ExcelJS.Workbook) => {
     const header = findHeader(sheet);
     if (header) return { sheet, header };
   }
-  throw importFailed('No For Customer table found.');
+  throw importFailed(
+    'No quote table found: no sheet is named "For Customer", and none has a "Cost element" ' +
+      'or "Cost Heads" header.',
+  );
 };
 
 type Column = ClientQuoteDocument['columns'][number] & { at: number };
@@ -643,11 +656,15 @@ const nreNoteOf = (cells: Scalar[]): string => {
  * Rule 5 with the NRE addendum's rules 2 and 3: the first NRE heading at or below `fromRow`, and
  * its items — the rows under it while their label holds something. The heading's cells are the
  * run of non-empty cells right of its label: a cell over a value in any item's row is a column
- * of figures, headed by its text, and the others make the block's note. A heading with no such
+ * of figures, headed by its text, and the others are a note for the block. A heading with no such
  * column is the older layout: one INR column, in the cell right of the label. An item takes a
  * figure from each column (text there is no figure), its amount from the first, and the first
  * text where it has no figure as its note ("Not Included", "TBD"); one whose label starts with
  * "total" is the sheet's own total row. With no heading there is no NRE.
+ *
+ * The block's note is the lines in the label column between the table and the heading ("All NRE
+ * is as per actuals"), then the heading's own note, joined with " · ". It is refused when longer
+ * than a quote holds, rather than cut.
  */
 const readNre = (
   sheet: ExcelJS.Worksheet,
@@ -657,11 +674,17 @@ const readNre = (
   // The sheet's rows were checked against the grid, so the scan is at most its last row.
   const lastRow = Math.min(sheet.rowCount, MAX_SHEET_ROW);
   let heading = fromRow;
-  while (
-    heading <= lastRow &&
-    !NRE_HEADING.test(text(valueAt(sheet, heading, labelColumn)))
-  ) {
-    heading += 1;
+  // The lines on the way to the heading, kept only while they fit in a note: past that the note
+  // is refused anyway, should a heading follow them.
+  const lines: string[] = [];
+  let linesLength = 0;
+  for (; heading <= lastRow; heading += 1) {
+    const label = text(valueAt(sheet, heading, labelColumn));
+    if (NRE_HEADING.test(label)) break;
+    if (label && linesLength <= CLIENT_QUOTE_MAX_NRE_NOTE) {
+      linesLength += (lines.length > 0 ? NOTE_SEPARATOR.length : 0) + label.length;
+      lines.push(label);
+    }
   }
   if (heading > lastRow) return { columns: ['INR'], note: '', items: [] };
 
@@ -698,11 +721,19 @@ const readNre = (
       `The NRE block has more than ${CLIENT_QUOTE_MAX_NRE_COLUMNS} columns of figures; a client quote holds at most ${CLIENT_QUOTE_MAX_NRE_COLUMNS}.`,
     );
   }
-  const note = nreNoteOf(
+  const headingNote = nreNoteOf(
     headingCells
       .filter((column) => !figureColumns.includes(column))
       .map((column) => valueAt(sheet, heading, column)),
   );
+  const note = [...lines, ...(headingNote ? [headingNote] : [])].join(NOTE_SEPARATOR);
+  if (note.length > CLIENT_QUOTE_MAX_NRE_NOTE) {
+    throw importFailed(
+      `The NRE note is too long for a client quote: the lines between the table and the NRE ` +
+        `heading, with the cells beside the heading, run past ${CLIENT_QUOTE_MAX_NRE_NOTE} ` +
+        'characters. Shorten them and import the workbook again.',
+    );
+  }
   const columns =
     figureColumns.length > 0
       ? figureColumns.map((column) => text(valueAt(sheet, heading, column)))
@@ -734,7 +765,7 @@ const readTable = (
   const { sheet, header } = findTable(workbook);
   const labelColumn = header.column;
 
-  // Rule 3: the headers right of "Cost element", up to a blank or the remarks column.
+  // Rule 3: the headers right of the header cell, up to a blank or the remarks column.
   const columns: Column[] = [];
   const usedColumnKeys = new Set<string>();
   let remarkColumn: number | null = null;
@@ -760,7 +791,7 @@ const readTable = (
     });
   }
   if (columns.length === 0) {
-    throw importFailed('The table has no columns to the right of "Cost element".');
+    throw importFailed(`The table has no columns to the right of "${header.label}".`);
   }
 
   // Rule 4: the rows under the header, while the label cell holds something.
@@ -826,7 +857,7 @@ const readTable = (
   if (!parsed.success) {
     const [issue] = parsed.error.issues;
     throw importFailed(
-      `The For Customer table cannot be a client quote: ${issue?.path.map(String).join('.') || 'table'}: ${issue?.message ?? 'invalid'}.`,
+      `The table on the "${sheet.name}" sheet cannot be a client quote: ${issue?.path.map(String).join('.') || 'table'}: ${issue?.message ?? 'invalid'}.`,
     );
   }
   return {
@@ -836,7 +867,7 @@ const readTable = (
 };
 
 /**
- * Parse a workbook's For Customer table (contract rules 1-7). `fileName` is the upload's name,
+ * Parse a workbook's quote table (contract rules 1-7). `fileName` is the upload's name,
  * kept in `source` with the sheet's; `now` stamps `source.importedAt`. Every failure, expected or
  * not, is a 422 BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED: whatever a workbook holds, it is the
  * workbook that could not be imported.

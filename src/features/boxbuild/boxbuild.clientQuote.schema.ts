@@ -62,6 +62,7 @@ export const CLIENT_QUOTE_MAX_COLUMNS = 16;
 export const CLIENT_QUOTE_MAX_ROWS = 60;
 export const CLIENT_QUOTE_MAX_NRE = 40;
 export const CLIENT_QUOTE_MAX_NRE_COLUMNS = 4;
+export const CLIENT_QUOTE_MAX_NRE_NOTE = 200;
 const MAX_NOTES = 20;
 
 export const CLIENT_QUOTE_CURRENCIES = ['INR', 'USD'] as const;
@@ -117,7 +118,7 @@ const clientQuoteDocumentObject = completeObject({
   // The NRE block's column headings ("INR", "USD"); absent is one INR column.
   nreColumns: boundedArray(label(40), CLIENT_QUOTE_MAX_NRE_COLUMNS).optional(),
   // Shown beside the NRE heading ("1 USD = 96 INR"); absent or empty is none.
-  nreNote: note(200).optional(),
+  nreNote: note(CLIENT_QUOTE_MAX_NRE_NOTE).optional(),
   nre: boundedArray(clientQuoteNreItemSchema, CLIENT_QUOTE_MAX_NRE),
   notes: boundedArray(label(1000), MAX_NOTES),
   // The workbook the table was imported from; null for a document written by hand.

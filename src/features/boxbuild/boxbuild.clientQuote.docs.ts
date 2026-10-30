@@ -55,7 +55,7 @@ const STALE_409 =
   'The quote has been saved since `expectedRevision` (BOXBUILD_CLIENT_QUOTE_STALE, details.revision)';
 
 /**
- * Swagger for box build client quotes — the "For Customer" table a vendor imports from its costing
+ * Swagger for box build client quotes — the quote table a vendor imports from its costing
  * workbook (working copy, import, approve, publish, withdraw) and the customer's read of the
  * published copies. Kept apart from the costing docs, whose "client quote" preview and send build
  * a quote offer from the costing sheets; this one is the workbook's own table.
@@ -159,23 +159,25 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     method: 'post',
     path: `${VENDOR_BASE}/import`,
     tags: TAGS,
-    summary: "Read a costing workbook's For Customer table into a client quote document",
+    summary: "Read a costing workbook's quote table into a client quote document",
     description:
       'Parses only: nothing is stored. Returns the `ClientQuoteDocument` read from the workbook ' +
       'for the vendor to review, and `warnings` worth a look that did not stop the import (a ' +
       "subtotal or total — the table's or the NRE block's own — that does not equal the rows " +
       'above it, within 0.01; a column with no figure in any row). Save it with PUT. The table ' +
-      'is read from the sheet named "For Customer" (else the first sheet holding a "Cost ' +
-      'element" cell): the header row is the one with "Cost element", the columns are the ' +
-      'headers to its right up to a blank or a "Remarks" column, the rows run down from the ' +
-      'header while their label is not blank (a label starting "Total" or holding the words ' +
-      '"cost per unit" is a total), and the NRE items follow the first "NRE" / "One time NRE" ' +
-      'label below the table. The cells right of that label head the NRE columns (`nreColumns`, ' +
-      'at most 4) where an item below has a value, and make `nreNote` where none has ("1USD", ' +
-      '96, "INR" reads "1 USD = 96 INR"); with no such heading, the amounts are read from the ' +
-      'cell right of the label as one INR column. An NRE item starting "Total" is the sheet\'s ' +
-      'own total row (`kind: total`), and one priced in text keeps the text as its `note` ' +
-      '("Not Included", "TBD"). Cells are ' +
+      'is read from the sheet named "For Customer" (else the first sheet holding a header ' +
+      'cell): the header cell reads "Cost element" or "Cost Heads" (or "Cost Head", in any ' +
+      'case), the columns are the headers to its right up to a blank or a "Remarks" column, ' +
+      'the rows run down from the header while their label is not blank (a label starting ' +
+      '"Total" or holding the words "cost per unit" is a total), and the NRE items follow the ' +
+      'first "NRE" / "One time NRE" label below the table. The cells right of that label head ' +
+      'the NRE columns (`nreColumns`, at most 4) where an item below has a value; the lines in ' +
+      'the label column between the table and that label ("All NRE is as per actuals"), then ' +
+      'the cells right of it over no value ("1USD", 96, "INR" reads "1 USD = 96 INR"), make ' +
+      '`nreNote`, joined with " · " (at most 200 characters, else 422). With no such heading ' +
+      'cells, the amounts are read from the cell right of the label as one INR column. An NRE ' +
+      'item starting "Total" is the sheet\'s own total row (`kind: total`), and one priced in ' +
+      'text keeps the text as its `note` ("Not Included", "TBD"). Cells are ' +
       "read as the workbook last calculated them (a formula's cached result); nothing is " +
       'evaluated and no external link is followed. The workbook is read only once the caller ' +
       'is authenticated, holds the permission and has the project shared with its org. It is ' +
@@ -199,7 +201,7 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       404: errorResponse(PROJECT_404),
       413: errorResponse('The file is larger than 5 MB'),
       422: errorResponse(
-        "The workbook could not be imported (BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED): not an .xlsx (a password-protected or .xls file), damaged, unpacking past 32 MB, too large or complex (more than 1,500,000 cells, 2,000 merged ranges on a sheet or 10,000 in all, 250,000 merged cells or 1,000,000 named-range cells, a reference past Excel's last row or column, or a parse past the memory cap or the 20 s deadline), no For Customer table, more than 16 columns, 60 rows, 40 NRE items or 4 NRE columns, or a cell breaking a bound the save enforces; the message says which",
+        'The workbook could not be imported (BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED): not an .xlsx (a password-protected or .xls file), damaged, unpacking past 32 MB, too large or complex (more than 1,500,000 cells, 2,000 merged ranges on a sheet or 10,000 in all, 250,000 merged cells or 1,000,000 named-range cells, a reference past Excel\'s last row or column, or a parse past the memory cap or the 20 s deadline), no quote table (no "For Customer" sheet and no "Cost element" or "Cost Heads" header, or a "For Customer" sheet without one), more than 16 columns, 60 rows, 40 NRE items or 4 NRE columns, an NRE note past 200 characters, or a cell breaking a bound the save enforces; the message says which',
       ),
       429: errorResponse(
         'Another workbook is being imported on this server (BOXBUILD_CLIENT_QUOTE_IMPORT_BUSY); retry in a moment',
