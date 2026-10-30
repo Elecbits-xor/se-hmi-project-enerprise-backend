@@ -10,7 +10,6 @@ import {
   HIDDEN_GROUP_KEYS,
   TEMPLATE_KEY_FALLBACK_LENGTH,
   TEMPLATE_KEY_PREFIX,
-  routeMapFor,
 } from './permissions.constants.js';
 import { buildHierarchy, toPermissionGroup } from './permissions.dto.js';
 import type {
@@ -93,7 +92,6 @@ export const createPermissionsService = (deps: PermissionsServiceDeps) => {
         groupChildren,
         groupPermissions,
         dependencies,
-        routes: routeMapFor(portalType),
         hiddenGroupKeys: HIDDEN_GROUP_KEYS,
       }),
     };

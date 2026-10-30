@@ -457,7 +457,6 @@ a forest of top-level groups.
               "resource": "iqc-task",
               "action": "approve",
               "description": "Approve IQC tasks.",
-              "routes": ["POST /api/v1/customer/orgs/:orgId/iqc/tasks/:id/approve"],
               "dependsOn": ["iqc-task:view"]
             }
           ]
@@ -470,7 +469,6 @@ a forest of top-level groups.
 
 - `children` mixes groups and permissions; groups come first.
 - `scope` is `system` (seeded) or `custom` (a role template, `orgId` set).
-- `routes` is informational, from `ROUTES_BY_FACE`.
 - `dependsOn` lists keys; the editor shows them ticked and locked.
 - A child with several parents appears under each one.
 - Only a system parent removes a group from the top level; role templates always appear at the
@@ -758,7 +756,7 @@ No database access.
 | Function | Does |
 |---|---|
 | `buildHierarchy(input)` | Builds the forest from loaded rows. Maps dependency edges to keys; indexes child groups and permissions per group (skipping nesting under hidden groups); removes a group from the top level only when a **system** group includes it; recurses with a per-path `seen` set so a cycle can't recurse forever; puts groups before permissions |
-| `toPermissionNode(row, dependsOn, routes)` | One permission leaf: name from the action, `routes` from the route map, `dependsOn` keys |
+| `toPermissionNode(row, dependsOn)` | One permission leaf: name from the action, `dependsOn` keys |
 | `titleCase(slug)` | `accept-quote` → `Accept Quote` |
 | `toPermissionGroup(group, children, permissions)` | A template with its direct `groupIds` / `permissionIds` |
 
@@ -791,7 +789,7 @@ No database access.
 | Access | `AccessSelection`, `OrgMembership` |
 | Rows | `PermissionDetailRow`, `GroupRow`, `PermissionHolderRow`, `GroupChildEdge`, `GroupPermissionEdge`, `DependencyEdge` |
 | Repository | `EdgeMap`, `CreateCustomGroupInput`, `CreateCustomGroupOutcome`, `UpdateCustomGroupInput`, `CustomGroupChanges`, `UpdateCustomGroupOutcome`, `DeleteCustomGroupOutcome` |
-| Tree building | `RouteMap`, `HierarchyInput` |
+| Tree building | `HierarchyInput` |
 | Seed | `PermissionSeed`, `SeedPermission`, `SeedPermissionGroup` |
 | Factories | `PermissionsRepository`, `PermissionsService`, `PermissionsServiceDeps` |
 
@@ -806,8 +804,6 @@ No database access.
 | `QUERY_BATCH_SIZE` | `500`: most ids in one `IN` list; member-wide queries are split into batches of this size |
 | `PERMISSION_KEY_PATTERN` | `resource:action`, both lower-kebab |
 | `SLUG_PATTERN` | lower-kebab slug |
-| `ROUTES_BY_FACE` (private) | Permission key → the routes it gates, per face. Informational; the authority is the `checkPermission` call in each route |
-| `routeMapFor(face)` | `ROUTES_BY_FACE` for one face as a `Map`, built once at load |
 
 ### 5.11 `seed/permission-seed.json` and `seed/permission-seed.ts` — the catalogue
 
@@ -930,11 +926,10 @@ Box Build, RFQ, Purchase Orders, Finance, Inventory, Receiving & Inspection, Doc
 Organization, Facilities, Reference Data and others, plus Standard Access on each face. Role
 templates such as "Admin Head" or "IQC Manager" are **not** in the seed; orgs create them.
 
-Three things must be kept in step with the seed **by hand**:
+Two things must be kept in step with the seed **by hand**:
 
 1. `PERMISSIONS` in `src/shared/constants/permissions.ts` (backend);
-2. `PERMISSIONS` in the frontend's `src/constants/Common/permissions/permissions.constants.ts`;
-3. `ROUTES_BY_FACE` in `permissions.constants.ts`.
+2. `PERMISSIONS` in the frontend's `src/constants/Common/permissions/permissions.constants.ts`.
 
 Nothing checks these against each other or against the routes.
 
@@ -959,9 +954,8 @@ A route gated on a key that isn't seeded yet returns 403 to everyone except owne
      (leave it out for owner-only style actions such as creating POs or sending RFQs);
    - for a non-view action, add a `permissionDependencies` row on the resource's `:view`.
 2. Add the key to `PERMISSIONS` in the backend and the frontend.
-3. Add the route to `ROUTES_BY_FACE` in `permissions.constants.ts`.
-4. Add `checkPermission(PERMISSIONS.X.Y)` to the route, after `loadMembership`.
-5. Run `npm run db:seed-permissions` on each environment before or with the deploy.
+3. Add `checkPermission(PERMISSIONS.X.Y)` to the route, after `loadMembership`.
+4. Run `npm run db:seed-permissions` on each environment before or with the deploy.
 
 ---
 
@@ -994,8 +988,8 @@ shows "Permission not granted" (`PermissionDeniedBoundary`), and a refused actio
 
 - **Resolution costs three round trips** per gated request and is not a single snapshot
   ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)).
-- **The seed, both `PERMISSIONS` files and `ROUTES_BY_FACE` are kept in step by hand.** Nothing
-  checks them against each other or against the routes.
+- **The seed and both `PERMISSIONS` files are kept in step by hand.** Nothing checks them
+  against each other or against the routes.
 - **An owner can't be given less than everything.** To limit someone, they must not be the owner.
 - **Invitation arrays have no foreign keys.** Stale ids are filtered on accept rather than
   prevented.

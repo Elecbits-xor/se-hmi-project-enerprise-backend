@@ -42,8 +42,8 @@ export const registerPermissionsDocs = (registry: OpenAPIRegistry): void => {
       summary: 'The permission catalogue for this org and face (any member)',
       description:
         "The system groups for this portal plus the org's own custom groups, as a forest. " +
-        'A permission node carries the routes it gates and the permissions it depends on, ' +
-        'both informational — the gate is the check in the route, not this list.',
+        'A permission node carries the permissions it depends on. The gate is the check in ' +
+        'the route, not this list.',
       security: [{ bearerAuth: [] }],
       request: { params: orgIdParam },
       responses: {

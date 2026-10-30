@@ -61,9 +61,6 @@ export const permissionNodeSchema = z
     resource: z.string(),
     action: z.string(),
     description: z.string(),
-    // Informational: the routes this permission gates, for the admin UI's tooltip. The
-    // authoritative mapping is the `checkPermission` call in the route file, not this list.
-    routes: z.array(z.string()),
     // Permission KEYS this one cannot work without. The UI shows them ticked and locked; the
     // resolver adds them regardless of what was stored.
     dependsOn: z.array(z.string()),

@@ -7,7 +7,6 @@ import type {
   PermissionDetailRow,
   PermissionGroup,
   PermissionNode,
-  RouteMap,
 } from './permissions.types.js';
 
 /**
@@ -19,7 +18,6 @@ import type {
 const toPermissionNode = (
   row: PermissionDetailRow,
   dependsOn: ReadonlyMap<string, string[]>,
-  routes: RouteMap,
 ): PermissionNode => ({
   id: row.id,
   key: row.key,
@@ -30,7 +28,6 @@ const toPermissionNode = (
   resource: row.resource,
   action: row.action,
   description: row.description ?? '',
-  routes: [...(routes.get(row.key) ?? [])],
   dependsOn: dependsOn.get(row.id) ?? [],
 });
 
@@ -112,7 +109,7 @@ export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
     const childPermissions = (permissionIdsByGroup.get(group.id) ?? [])
       .map((id) => permissionById.get(id))
       .filter((p): p is PermissionDetailRow => p !== undefined)
-      .map((p) => toPermissionNode(p, dependsOnKeys, input.routes));
+      .map((p) => toPermissionNode(p, dependsOnKeys));
 
     return {
       id: group.id,

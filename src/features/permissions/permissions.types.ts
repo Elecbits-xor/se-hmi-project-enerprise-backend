@@ -164,16 +164,6 @@ export type DeleteCustomGroupOutcome =
 
 // ── Tree building (permissions.dto.ts) ────────────────────────────────────────────────────
 
-/**
- * The permission-to-routes map, keyed by permission key.
- *
- * `routes` is informational — the authoritative mapping is the `checkPermission(key)` call in
- * each route file, so this exists only so the admin UI can say what a permission covers. It is
- * deliberately not a table: a route that moves would leave a stale row nobody would notice,
- * whereas this is read at build time from the same constant the routes use.
- */
-export type RouteMap = ReadonlyMap<string, readonly string[]>;
-
 /** What the tree builder needs: the rows, already loaded, plus the lookup maps. */
 export type HierarchyInput = {
   groups: readonly GroupRow[];
@@ -181,7 +171,6 @@ export type HierarchyInput = {
   groupChildren: readonly GroupChildEdge[];
   groupPermissions: readonly GroupPermissionEdge[];
   dependencies: readonly DependencyEdge[];
-  routes: RouteMap;
   /**
    * Groups still built into the forest (so a held `standard-access` expands to ticks) but the
    * client must not render them as folders — see `HIDDEN_GROUP_KEYS`.
