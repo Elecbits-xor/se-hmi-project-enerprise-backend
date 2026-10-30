@@ -75,6 +75,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PUT /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection',
     ],
     'boxbuild-quote:view': [
+      'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/assembly-sops',
       'GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/quotes',
     ],
     'boxbuild-requirement:submit': [
@@ -490,10 +491,14 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes',
     ],
     'boxbuild-quote:forward': [
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop/issue',
+      'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop/withdraw',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/client-quote/send',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection',
     ],
     'boxbuild-quote:update': [
+      'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop',
+      'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop',
       'DELETE /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/check',
@@ -503,6 +508,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'PUT /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/:offerId/lines/:lineKind',
     ],
     'boxbuild-quote:view': [
+      'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/assembly-sop',
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets',
       'GET /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId',
       'POST /api/v1/vendor/orgs/:orgId/boxbuild/projects/:projectId/costing-sheets/:sheetId/run-checks',

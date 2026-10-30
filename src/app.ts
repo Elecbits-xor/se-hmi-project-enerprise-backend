@@ -53,10 +53,10 @@ export function createApp(): Express {
   // own raw parser BEFORE the global JSON parser consumes (and re-serializes) the stream.
   app.use('/api/v1/webhooks', paymentWebhookRoutes);
 
-  // A few box build saves carry a whole document (a costed BOM, ~200 KB), past the global
-  // limit, so the vendor router parses those with a larger one of their own — after
-  // authentication, so an anonymous client cannot make the server buffer them
-  // (boxbuild.body.ts). Everything else is parsed here.
+  // A few box build saves carry a whole document (a costed BOM, an assembly SOP with its
+  // photos), past the global limit, so the vendor router parses those with larger limits of
+  // their own — after authentication, so an anonymous client cannot make the server buffer
+  // them (boxbuild.body.ts). Everything else is parsed here.
   const json = express.json({ limit: env.bodyLimit });
   app.use((req, res, next) => (isLargeBoxBuildBody(req) ? next() : json(req, res, next)));
 

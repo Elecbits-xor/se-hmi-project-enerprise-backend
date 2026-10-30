@@ -32,3 +32,10 @@ export type {
   CostingSheetList,
   CostingSheetListItem,
 } from './boxbuild.costing.schema.js';
+export type {
+  AssemblySopDocument,
+  CustomerAssemblySop,
+  CustomerAssemblySopList,
+  VendorAssemblySop,
+  VendorAssemblySopResponse,
+} from './boxbuild.sop.schema.js';

@@ -121,6 +121,8 @@ export const env = {
   // Max JSON body on the box build costing-sheet create and save only (parsed after
   // authentication): a sheet is saved whole, and a full costed BOM with its notes is ~200 KB.
   costingBodyLimit: process.env.COSTING_BODY_LIMIT ?? '2mb',
+  // Max JSON body on the assembly SOP save only (after auth): a whole SOP, photos inline.
+  assemblySopBodyLimit: process.env.ASSEMBLY_SOP_BODY_LIMIT ?? '3mb',
   // Allowed CORS origins (comma-separated). Empty => no cross-origin in prod,
   // reflect-any in development. Never use a wildcard with credentials.
   corsOrigins: list('CORS_ORIGIN'),
