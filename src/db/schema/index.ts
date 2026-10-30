@@ -9,6 +9,7 @@ export * from './boxbuild.js';
 export * from './boxbuild-quotes.js';
 export * from './boxbuild-production.js';
 export * from './boxbuild-costing.js';
+export * from './boxbuild-assembly-sops.js';
 export * from './catalogue-request.js';
 export * from './chat.js';
 export * from './components.js';

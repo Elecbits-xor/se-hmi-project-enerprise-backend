@@ -824,6 +824,20 @@ export type BoxBuildCostingCheckVerdict =
  *  SKUs is a big project), so a client creating sheets in a loop cannot fill it. */
 export const MAX_BOX_BUILD_COSTING_SHEETS_PER_PROJECT = 50;
 
+/**
+ * The history line each assembly SOP change writes to `boxbuild_assembly_sop_events`, in the same
+ * transaction as the change. A save covers the first one too (its payload says `created`), since
+ * creating the working copy and replacing it are the same act: storing the document whole.
+ */
+export const BOX_BUILD_ASSEMBLY_SOP_EVENT_KINDS = [
+  'saved',
+  'issued',
+  'withdrawn',
+  'deleted',
+] as const;
+export type BoxBuildAssemblySopEventKind =
+  (typeof BOX_BUILD_ASSEMBLY_SOP_EVENT_KINDS)[number];
+
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
 // on assembly_projects (or in a text column whose value set isn't settled yet), so

@@ -1282,6 +1282,13 @@
       "when": 1793266898878,
       "tag": "0181_add-boxbuild-costing-sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1793348695724,
+      "tag": "0182_add-boxbuild-assembly-sops",
+      "breakpoints": true
     }
   ]
 }
