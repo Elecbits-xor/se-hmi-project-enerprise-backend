@@ -7,7 +7,7 @@ import {
   toCustomerClientQuote,
   toVendorClientQuote,
 } from './boxbuild.clientQuote.dto.js';
-import { parseClientQuoteWorkbook } from './boxbuild.clientQuote.import.js';
+import type { ClientQuoteImportRunner } from './boxbuild.clientQuote.import.runner.js';
 import {
   createBoxBuildClientQuoteRepository,
   type BoxBuildClientQuoteRepository,
@@ -77,9 +77,11 @@ export const createBoxBuildClientQuoteService = (deps: {
   /** The project read behind both gates: the RFQ share's and the customer's ownership. */
   projects: Pick<BoxBuildQuotesRepository, 'findProject'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor' | 'resolveSharedVendorRead'>;
+  /** Parses a workbook on its own thread, under the process's limits. */
+  imports: Pick<ClientQuoteImportRunner, 'run'>;
   log: Logger;
 }) => {
-  const { db, repo, projects, rfq, log } = deps;
+  const { db, repo, projects, rfq, imports, log } = deps;
 
   const resolveProject = (actor: ClientQuoteActor) =>
     resolveQuotingProject({ rfq, repo: projects }, actor.projectId, actor.vendorOrgId);
@@ -142,7 +144,9 @@ export const createBoxBuildClientQuoteService = (deps: {
 
   /**
    * Read a workbook's For Customer table into a document for the vendor to review. Parses only:
-   * nothing is stored, and the vendor saves what it accepts with a PUT.
+   * nothing is stored, and the vendor saves what it accepts with a PUT. The parse runs on its own
+   * thread under the import runner's limits: 422 for a workbook it cannot read or that outruns
+   * them, 429 while the process is already importing one.
    */
   const importForVendor = async (
     actor: ClientQuoteActor,
@@ -150,7 +154,7 @@ export const createBoxBuildClientQuoteService = (deps: {
   ): Promise<ClientQuoteImport> => {
     await resolveProject(actor);
     const started = Date.now();
-    const imported = await parseClientQuoteWorkbook(workbook.buffer, workbook.fileName);
+    const imported = await imports.run(workbook, log);
     log.info(
       {
         projectId: actor.projectId,

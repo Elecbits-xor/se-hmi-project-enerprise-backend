@@ -4,6 +4,7 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
+import { clientQuoteImportRunner } from './boxbuild.clientQuote.import.runner.js';
 import { createBoxBuildClientQuoteRepository } from './boxbuild.clientQuote.repository.js';
 import type {
   ClientQuoteRevisionInput,
@@ -23,6 +24,7 @@ const service = (req: Request) =>
     repo: createBoxBuildClientQuoteRepository(req.db),
     projects: createBoxBuildQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    imports: clientQuoteImportRunner,
     log: req.log,
   });
 

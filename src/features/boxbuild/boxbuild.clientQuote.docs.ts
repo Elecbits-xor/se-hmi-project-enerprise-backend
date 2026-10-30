@@ -164,7 +164,11 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       'the NRE items follow the first "NRE" / "One time NRE" label below the table. Cells are ' +
       "read as the workbook last calculated them (a formula's cached result); nothing is " +
       'evaluated and no external link is followed. The workbook is read only once the caller ' +
-      'is authenticated, holds the permission and has the project shared with its org.',
+      'is authenticated, holds the permission and has the project shared with its org. It is ' +
+      'parsed on a thread of its own with a memory cap and a 20 s deadline, one at a time per ' +
+      'server: a workbook that outruns either is refused (422), and an import that arrives while ' +
+      'another is running is refused at once (429) and may be retried. Worksheet parts the table ' +
+      'does not use (data validations, column definitions, tables, drawings) are not read at all.',
     security: SECURITY,
     request: {
       params: projectParams,
@@ -181,7 +185,10 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       404: errorResponse(PROJECT_404),
       413: errorResponse('The file is larger than 5 MB'),
       422: errorResponse(
-        'The workbook could not be imported (BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED): not an .xlsx (a password-protected or .xls file), damaged, unpacking past 32 MB, no For Customer table, more than 16 columns, 60 rows or 40 NRE items, or a cell breaking a bound the save enforces; the message says which',
+        "The workbook could not be imported (BOXBUILD_CLIENT_QUOTE_IMPORT_FAILED): not an .xlsx (a password-protected or .xls file), damaged, unpacking past 32 MB, too large or complex (more than 1,500,000 cells, 2,000 merged ranges on a sheet or 10,000 in all, 250,000 merged cells or 1,000,000 named-range cells, a reference past Excel's last row or column, or a parse past the memory cap or the 20 s deadline), no For Customer table, more than 16 columns, 60 rows or 40 NRE items, or a cell breaking a bound the save enforces; the message says which",
+      ),
+      429: errorResponse(
+        'Another workbook is being imported on this server (BOXBUILD_CLIENT_QUOTE_IMPORT_BUSY); retry in a moment',
       ),
       ...gateErrors,
     },
