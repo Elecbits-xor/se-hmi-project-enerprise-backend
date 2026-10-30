@@ -1289,6 +1289,13 @@
       "when": 1793348695724,
       "tag": "0182_add-boxbuild-assembly-sops",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1793366508101,
+      "tag": "0183_add-boxbuild-client-quotes",
+      "breakpoints": true
     }
   ]
 }
