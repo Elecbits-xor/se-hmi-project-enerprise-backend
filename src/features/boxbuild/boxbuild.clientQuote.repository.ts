@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, isNotNull, max, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
@@ -218,6 +218,20 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
 
     insertEvent: async (event: NewClientQuoteEvent): Promise<void> => {
       await db.orm.insert(boxbuildClientQuoteEvents).values(event);
+    },
+
+    /**
+     * The highest revision any quote of this org on the project ever reached, from the history,
+     * which outlives a deleted quote; 0 when there has been none. A quote created after a delete
+     * continues from it, so a revision number never names two different tables.
+     */
+    lastRevision: async (projectId: string, vendorOrgId: string): Promise<number> => {
+      const events = boxbuildClientQuoteEvents;
+      const [row] = await db.orm
+        .select({ revision: max(events.revision) })
+        .from(events)
+        .where(and(eq(events.projectId, projectId), eq(events.vendorOrgId, vendorOrgId)));
+      return row?.revision ?? 0;
     },
 
     /**

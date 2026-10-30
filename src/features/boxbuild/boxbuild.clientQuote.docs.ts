@@ -95,7 +95,9 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     summary: 'Save the client quote working copy whole (create or replace), as a draft',
     description:
       'Stores `data` as the working copy: the first save creates the quote at revision 1 (201), ' +
-      'every later one replaces it as revision + 1 (200). Either way the quote is a `draft`, and ' +
+      'every later one replaces it as revision + 1 (200). A quote created after the org deleted ' +
+      'its last one continues from the revision that one reached, so a revision number never ' +
+      'names two different tables. Either way the quote is a `draft`, and ' +
       'a replace clears its approval. With `expectedRevision`, the save only applies over that ' +
       'revision: otherwise it is refused (409 BOXBUILD_CLIENT_QUOTE_STALE) with the stored ' +
       'revision in `details.revision` (null when the quote is gone); without it the save ' +

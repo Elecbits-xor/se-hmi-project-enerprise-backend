@@ -173,9 +173,10 @@ export const createBoxBuildClientQuoteService = (deps: {
   };
 
   /**
-   * Store the working copy whole: create it at revision 1, or replace it as revision + 1. Either
-   * way it is a draft, and a replace clears the approval, since what was approved is no longer
-   * what is stored. With `expectedRevision`, only from that revision (409
+   * Store the working copy whole: create it at revision 1 (after a delete, at the revision after
+   * the last one the org's deleted quote reached), or replace it as revision + 1. Either way it is
+   * a draft, and a replace clears the approval, since what was approved is no longer what is
+   * stored. With `expectedRevision`, only from that revision (409
    * BOXBUILD_CLIENT_QUOTE_STALE with the stored one in `details.revision`, null when the quote is
    * gone), so a save cannot overwrite one it never saw. The published copy is left as it is;
    * `hasUnpublishedChanges` then says the customer is behind.
@@ -193,12 +194,16 @@ export const createBoxBuildClientQuoteService = (deps: {
       if (!current) {
         if (input.expectedRevision !== undefined) throw staleQuote(null);
         const now = new Date();
+        // After a delete the revisions carry on: an owner still holding an old revision number
+        // cannot approve or publish a table that only reuses it.
+        const revision =
+          (await clientQuotes.lastRevision(actor.projectId, actor.vendorOrgId)) + 1;
         const created = await clientQuotes.insertQuote({
           projectId: actor.projectId,
           vendorOrgId: actor.vendorOrgId,
           title: input.title,
           stage: 'draft',
-          revision: 1,
+          revision,
           data: input.data,
           updatedByMembershipId: actor.membershipId,
           createdAt: now,
