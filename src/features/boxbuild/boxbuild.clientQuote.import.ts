@@ -120,10 +120,15 @@ const count = (value: number): string => value.toLocaleString('en-US');
 
 // A start tag of interest and its attributes, quoted values included whole: an attribute value may
 // hold a `>`, which must not end the tag early and hide the attributes after it. The name must end
-// at whitespace, `/` or `>`, so a chart's `<c:chart>` is not taken for a cell.
-const TAG = /<(row|c|col|mergeCell|comment)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
-const DEFINED_NAME =
-  /<definedName(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/definedName>/g;
+// at whitespace, `/` or `>`, so a chart's `<c:chart>` is not taken for a cell. Neither the tag nor
+// a quoted value in it reaches past the next `<`, which no attribute value may hold: so trying a
+// tag costs at most the text up to the next `<`, and a part is read in time linear in its size,
+// whatever it holds. Unbounded, a quote that never closes after `<c ` repeated (a 5 KB upload that
+// unpacks to 3 MB) has the scan try again from every `<c`, and outlive the import's deadline.
+const TAG = /<(row|c|col|mergeCell|comment)(?=[\s/>])((?:[^<>"']|"[^<"]*"|'[^<']*')*)>/g;
+// A defined name's start tag, bounded the same way, read where `<definedName` begins (sticky).
+const DEFINED_NAME_START = /<definedName(?=[\s/>])((?:[^<>"']|"[^<"]*"|'[^<']*')*)>/y;
+const DEFINED_NAME_END = '</definedName>';
 const attribute = (name: string) =>
   new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
 const ATTR_R = attribute('r');
@@ -208,6 +213,31 @@ type Budget = {
 };
 
 /**
+ * Every defined name in `xml`: its attribute text, and its body — the text up to the next end tag,
+ * which holds the ranges ExcelJS expands, comments and all. The end tag is found with `indexOf`,
+ * and the search goes on after it: a lazy pattern would scan to the end of the part again from
+ * every start tag that has no end tag after it, in time quadratic in a part of nothing else.
+ */
+const definedNamesOf = (xml: string): { attributes: string; body: string }[] => {
+  const names: { attributes: string; body: string }[] = [];
+  for (let at = xml.indexOf('<definedName'); at !== -1; ) {
+    DEFINED_NAME_START.lastIndex = at;
+    const start = DEFINED_NAME_START.exec(xml);
+    if (!start) {
+      at = xml.indexOf('<definedName', at + 1);
+      continue;
+    }
+    const bodyStart = at + start[0].length;
+    const end = xml.indexOf(DEFINED_NAME_END, bodyStart);
+    // No end tag after this one, so none after any later one either.
+    if (end === -1) break;
+    names.push({ attributes: start[1] ?? '', body: xml.slice(bodyStart, end) });
+    at = xml.indexOf('<definedName', end + DEFINED_NAME_END.length);
+  }
+  return names;
+};
+
+/**
  * Checks one XML part of the archive for what ExcelJS would build from it cell by cell: every cell
  * and row inside the grid, the cells counted, column definitions inside the grid, merged and named
  * ranges inside the grid and within their budgets. No .xlsx carries a document type declaration,
@@ -262,7 +292,7 @@ const inspectXml = (xml: string, budget: Budget): void => {
       }
     }
   }
-  for (const [, attributes = '', body = ''] of xml.matchAll(DEFINED_NAME)) {
+  for (const { attributes, body } of definedNamesOf(xml)) {
     const counted = !PRINT_NAMES.has(attributeOf(attributes, ATTR_NAME) ?? '');
     for (const [, fromColumn = '', fromRow = '', toColumn, toRow] of decodeXml(
       body,
