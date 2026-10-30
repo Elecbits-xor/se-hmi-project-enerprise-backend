@@ -24,15 +24,10 @@ import { createProjectReferenceSchema } from './project-references.schema.js';
  *
  * ── Permissions ──
  *
- * The three gates below were **generated, not typed**: the routes were written ungated and
- * `npm run sync:permissions` derived `project-reference:{view,create,delete}` from them, filed
- * them in the seed under Standard Access, and inserted these calls.
- *
- * That route matters for more than convenience. A hand-written key is granted to nobody until
- * every existing role is re-granted by hand, so the endpoint 403s for all current members; the
- * sync files it under Standard Access on the reasoning that an ungated route was open to every
- * member, so they keep exactly what they had. Change a path here and re-run it rather than
- * editing the seed by hand.
+ * The three keys, `project-reference:{view,create,delete}`, are filed in the seed under Standard
+ * Access, on the reasoning that a new org route is open to every member, so they keep exactly
+ * what they had. A key that is not in Standard Access is granted to nobody until every existing
+ * role is re-granted by hand, so the endpoint would 403 for all current members.
  */
 export const projectReferenceRoutes = Router({ mergeParams: true });
 

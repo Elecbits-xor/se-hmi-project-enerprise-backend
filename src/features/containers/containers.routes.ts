@@ -34,9 +34,10 @@ import {
  * NOT YET PERMISSION-GATED: a caller must be authenticated and a member of the org in the path,
  * but there is no `checkPermission` here, because the `facility-container:*` keys do not exist in
  * the catalogue yet. Gating it needs the key in `shared/constants/permissions.ts`, its route
- * mapping in `features/permissions/permissions.constants.ts`, the seed entry, and a
- * `sync:permissions` run — all four together, since a key gated before it is seeded denies
- * everyone. Its five sibling levels in `storage.routes.ts` are gated; this is the one gap.
+ * mapping in `features/permissions/permissions.constants.ts`, the seed entry (with Standard
+ * Access), and a `db:seed-permissions` run — all four together, since a key gated before it is
+ * seeded denies everyone. Its five sibling levels in `storage.routes.ts` are gated; this is the
+ * one gap.
  *
  * `mergeParams` so `:orgId` from the parent mount reaches loadMembership.
  */

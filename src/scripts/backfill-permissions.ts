@@ -12,9 +12,8 @@ import {
  *   npm run db:backfill-permissions
  *
  * Before this model, a `member` or `admin` could do everything except the owner-only routes.
- * The seeded `standard-access` group is exactly that set (checked by
- * `npm run validate:permissions`), so granting it keeps today's access unchanged under the
- * always-on permission checks.
+ * The seeded `standard-access` group is exactly that set, so granting it keeps today's access
+ * unchanged under the always-on permission checks.
  *
  * Run AFTER `db:seed-permissions` (the group must exist).
  *

@@ -40,8 +40,6 @@
     "db:seed-digikey": "tsx src/scripts/seed-digikey.ts",
     "db:seed-ghp": "tsx src/scripts/seed-ghp.ts",
     "db:trial": "tsx src/scripts/trial.ts",
-    "validate:permissions": "tsx src/scripts/validate-route-permissions.ts",
-    "sync:permissions": "tsx src/scripts/sync-route-permissions.ts",
     "db:studio": "drizzle-kit studio --config=drizzle.config.ts",
     "prepare": "husky",
     "db:backfill-system-bins": "tsx src/scripts/backfill-system-bins.ts",
