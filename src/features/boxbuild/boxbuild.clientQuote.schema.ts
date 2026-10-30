@@ -13,21 +13,37 @@ import { z } from '../../shared/zod.js';
  * sheets, and the customer sees exactly its figures and nothing of the costing behind them.
  *
  * Every object is strict and every list counted before its items are parsed
- * (shared/helpers/zod-bounds.ts). Strings are trimmed, and none may carry a NUL: Postgres stores
- * neither a NUL in text nor a \u0000 in jsonb, so one let through would end the save in a 500
- * instead of a 400 naming the field.
+ * (shared/helpers/zod-bounds.ts). Strings are trimmed, and none may carry a NUL or an unpaired
+ * surrogate: Postgres stores neither a NUL in text nor a \u0000 or a lone \uD800 in jsonb, so one
+ * let through would end the save in a 500 instead of a 400 naming the field.
  */
 
 // ── Building blocks ─────────────────────────────────────────────────
 
 const withoutNul = (value: string): boolean => !value.includes('\u0000');
 const NO_NUL = 'must not contain the NUL character (U+0000)';
+// `String.prototype.isWellFormed`, which the ES2022 typings this project builds against lack: in
+// a /u pattern a surrogate pair is one character, so only an unpaired surrogate matches \p{Cs}.
+const isWellFormed = (value: string): boolean => !/\p{Cs}/u.test(value);
+const NOT_WELL_FORMED = 'must not contain an unpaired surrogate (malformed UTF-16)';
 
 /** Text the table shows as a name: trimmed, and never blank. */
 const label = (max: number) =>
-  z.string().trim().min(1).max(max).refine(withoutNul, NO_NUL);
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine(withoutNul, NO_NUL)
+    .refine(isWellFormed, NOT_WELL_FORMED);
 /** Text that may be empty: a remark, an NRE note, the unit note. */
-const note = (max: number) => z.string().trim().max(max).refine(withoutNul, NO_NUL);
+const note = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine(withoutNul, NO_NUL)
+    .refine(isWellFormed, NOT_WELL_FORMED);
 /** What the renderer keys a column or row by; unique within its list. */
 const key = z
   .string()
