@@ -1,35 +1,20 @@
-import type { GroupRow, PermissionDetailRow } from './permissions.repository.js';
-import type { GroupNode, PermissionGroup, PermissionNode } from './permissions.schema.js';
+import type {
+  GroupChildEdge,
+  GroupNode,
+  GroupPermissionEdge,
+  GroupRow,
+  HierarchyInput,
+  PermissionDetailRow,
+  PermissionGroup,
+  PermissionNode,
+  RouteMap,
+} from './permissions.types.js';
 
 /**
  * Pure row -> response mappers for the permissions feature. No I/O: the service does the five
  * loads and hands the rows here, which is what keeps the tree builder testable without a
  * database and stops it issuing a query per node.
  */
-
-/** The permission-to-routes map, keyed by permission key.
- *
- * `routes` is informational — the authoritative mapping is the `checkPermission(key)` call in
- * each route file, so this exists only so the admin UI can say what a permission covers. It is
- * deliberately not a table: a route that moves would leave a stale row nobody would notice,
- * whereas this is read at build time from the same constant the routes use.
- */
-export type RouteMap = ReadonlyMap<string, readonly string[]>;
-
-/** What the tree builder needs: the rows, already loaded, plus the lookup maps. */
-export interface HierarchyInput {
-  groups: readonly GroupRow[];
-  permissions: readonly PermissionDetailRow[];
-  groupChildren: readonly { parentGroupId: string; childGroupId: string }[];
-  groupPermissions: readonly { groupId: string; permissionId: string }[];
-  dependencies: readonly { permissionId: string; dependsOnPermissionId: string }[];
-  routes: RouteMap;
-  /**
-   * Groups still built into the forest (so a held `standard-access` expands to ticks) but the
-   * client must not render them as folders — see `HIDDEN_GROUP_KEYS`.
-   */
-  hiddenGroupKeys: ReadonlySet<string>;
-}
 
 const toPermissionNode = (
   row: PermissionDetailRow,
@@ -155,8 +140,8 @@ export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {
  */
 export const toPermissionGroup = (
   group: GroupRow,
-  groupChildren: readonly { parentGroupId: string; childGroupId: string }[],
-  groupPermissions: readonly { groupId: string; permissionId: string }[],
+  groupChildren: readonly GroupChildEdge[],
+  groupPermissions: readonly GroupPermissionEdge[],
 ): PermissionGroup => ({
   id: group.id,
   key: group.key,

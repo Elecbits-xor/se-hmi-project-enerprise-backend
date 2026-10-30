@@ -22,4 +22,4 @@ export type {
   PermissionGroupList,
   PermissionHierarchy,
   RoleNames,
-} from './permissions.schema.js';
+} from './permissions.types.js';

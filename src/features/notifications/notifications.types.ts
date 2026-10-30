@@ -9,7 +9,7 @@ import type { z } from '../../shared/zod.js';
 import type {
   PermissionHolderRow,
   PermissionsRepository,
-} from '../permissions/permissions.repository.js';
+} from '../permissions/permissions.types.js';
 import type { actorSchema } from './events/envelope.js';
 import type { notificationEventSchema } from './events/index.js';
 import type { poPiPayloadSchema } from './events/po-pi.events.js';

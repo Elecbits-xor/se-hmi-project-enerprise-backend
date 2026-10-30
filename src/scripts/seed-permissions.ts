@@ -1,10 +1,8 @@
 import pg from 'pg';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import {
-  permissionSeed,
-  type PermissionSeed,
-} from '../features/permissions/seed/permission-seed.js';
+import { permissionSeed } from '../features/permissions/seed/permission-seed.js';
+import type { PermissionSeed } from '../features/permissions/permissions.types.js';
 
 /**
  * CLI: load the system permission catalogue into the permission tables.

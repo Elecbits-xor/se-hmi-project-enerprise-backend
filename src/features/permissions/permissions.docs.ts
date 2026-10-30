@@ -1,23 +1,21 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { ORG_FACES } from '../../shared/constants/constants.js';
-import { z } from '../../shared/zod.js';
 import {
   accessSelectionSchema,
   assignFromGroupSchema,
   createPermissionGroupSchema,
+  groupParamSchema as groupParam,
   memberAccessSchema,
+  memberParamSchema as memberParam,
   myPermissionsSchema,
   permissionGroupListSchema,
   permissionGroupSchema,
   permissionHierarchySchema,
+  orgIdParamSchema as orgIdParam,
   roleNamesSchema,
   updatePermissionGroupSchema,
 } from './permissions.schema.js';
-
-const orgIdParam = z.object({ orgId: z.string().uuid() });
-const memberParam = orgIdParam.extend({ membershipId: z.string().uuid() });
-const groupParam = orgIdParam.extend({ groupId: z.string() });
 
 /**
  * OpenAPI registration for the permission routes, generated per org face.

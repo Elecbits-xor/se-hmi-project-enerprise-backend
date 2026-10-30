@@ -1,5 +1,6 @@
+import { permissionGroups } from '../../db/schema/index.js';
 import type { OrgFace } from '../../shared/constants/constants.js';
-import type { RouteMap } from './permissions.dto.js';
+import type { RouteMap } from './permissions.types.js';
 
 /**
  * Static, generated facts about the permission catalogue that no table holds.
@@ -22,6 +23,38 @@ import type { RouteMap } from './permissions.dto.js';
  * "everything" checkbox beside those groups.
  */
 export const HIDDEN_GROUP_KEYS: ReadonlySet<string> = new Set(['standard-access']);
+
+/**
+ * Prefix on every role template's key (`Procurement Lead` -> `custom-procurement-lead`).
+ *
+ * It keeps a template from ever taking a system group's key, which matters beyond tidiness:
+ * `HIDDEN_GROUP_KEYS` hides groups BY KEY, so a template named "Standard Access" would otherwise
+ * vanish from the tree.
+ */
+export const TEMPLATE_KEY_PREFIX = 'custom-';
+
+/** Length of the random suffix a template name with nothing sluggable in it gets instead. */
+export const TEMPLATE_KEY_FALLBACK_LENGTH = 8;
+
+/** The group columns the repository's template reads select, as `GroupRow`. */
+export const GROUP_FIELDS = {
+  id: permissionGroups.id,
+  key: permissionGroups.key,
+  name: permissionGroups.name,
+  orgId: permissionGroups.orgId,
+  description: permissionGroups.description,
+};
+
+/**
+ * A permission key: `resource:action`, both lower-kebab. The seed checks every key against it,
+ * and that the key is exactly its stored halves — the key is what route code names a
+ * permission by, so a mismatch would let a route's key and the row it points at diverge.
+ */
+export const PERMISSION_KEY_PATTERN =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A lower-kebab slug: a permission's resource or action, or a system group's key. */
+export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * Permission key -> the routes it gates, per face.

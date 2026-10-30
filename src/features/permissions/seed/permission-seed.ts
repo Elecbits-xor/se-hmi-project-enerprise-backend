@@ -1,6 +1,8 @@
 import { z } from '../../../shared/zod.js';
 import { ORG_FACES } from '../../../shared/constants/constants.js';
 import seedJson from './permission-seed.json' with { type: 'json' };
+import { PERMISSION_KEY_PATTERN, SLUG_PATTERN } from '../permissions.constants.js';
+import type { PermissionSeed } from '../permissions.types.js';
 
 /**
  * The SYSTEM permission catalogue: every permission, group, hierarchy edge and dependency
@@ -23,19 +25,15 @@ import seedJson from './permission-seed.json' with { type: 'json' };
 // portal membership, not on permissions, so a 'platform' row here would be unreachable.
 const seedPortalType = z.enum(ORG_FACES);
 
-// `resource:action`, both lower-kebab. The halves are stored split as well (the resolver
-// filters on them), and the schema below checks the two agree — the key is what route code
-// names a permission by, so a mismatch would let a route's key and the row it points at
-// diverge silently.
-const permissionKeyPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
+// Keys and slugs are checked against `PERMISSION_KEY_PATTERN` and `SLUG_PATTERN`. The key's
+// halves are stored split as well (the resolver filters on them), and the schema below checks
+// the two agree.
 const seedPermissionSchema = z
   .object({
     id: z.string().min(1),
-    key: z.string().regex(permissionKeyPattern),
-    resource: z.string().regex(slugPattern),
-    action: z.string().regex(slugPattern),
+    key: z.string().regex(PERMISSION_KEY_PATTERN),
+    resource: z.string().regex(SLUG_PATTERN),
+    action: z.string().regex(SLUG_PATTERN),
     portalType: seedPortalType,
     description: z.string().min(1),
   })
@@ -45,7 +43,7 @@ const seedPermissionSchema = z
 
 const seedGroupSchema = z.object({
   id: z.string().min(1),
-  key: z.string().regex(slugPattern),
+  key: z.string().regex(SLUG_PATTERN),
   name: z.string().min(1),
   portalType: seedPortalType,
   // Not `.nullable()`: a system group is defined by having no org, and an org id here would
@@ -54,7 +52,7 @@ const seedGroupSchema = z.object({
   description: z.string().min(1),
 });
 
-const seedSchema = z.object({
+export const seedSchema = z.object({
   permissions: z.array(seedPermissionSchema).nonempty(),
   permissionGroups: z.array(seedGroupSchema).nonempty(),
   permissionGroupChildren: z
@@ -74,10 +72,6 @@ const seedSchema = z.object({
     )
     .nonempty(),
 });
-
-export type PermissionSeed = z.infer<typeof seedSchema>;
-export type SeedPermission = PermissionSeed['permissions'][number];
-export type SeedPermissionGroup = PermissionSeed['permissionGroups'][number];
 
 /**
  * Depth-first cycle search over `edges`. Returns the offending path (`a -> b -> a`) or null.

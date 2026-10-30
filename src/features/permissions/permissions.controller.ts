@@ -1,16 +1,16 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
-import type { OrgFace } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createMembersRepository } from '../members/members.repository.js';
 import { createPermissionsRepository } from './permissions.repository.js';
+import { createPermissionsService } from './permissions.service.js';
 import type {
   AccessSelectionInput,
   AssignFromGroupInput,
   CreatePermissionGroupInput,
+  OrgMembership,
   UpdatePermissionGroupInput,
-} from './permissions.schema.js';
-import { createPermissionsService } from './permissions.service.js';
+} from './permissions.types.js';
 
 /** Composition root: the permissions service over the request-scoped db. */
 const service = (req: Request) =>
@@ -27,15 +27,7 @@ const service = (req: Request) =>
  * this router, so reaching here on a platform face means we mounted it wrong — the same call
  * `loadPlatformMembership` makes in the mirror case.
  */
-const orgMembership = (
-  req: Request,
-): {
-  membershipId: string;
-  orgId: string;
-  portalType: OrgFace;
-  role: string;
-  isOwner: boolean;
-} => {
+const orgMembership = (req: Request): OrgMembership => {
   const membership = req.membership;
   if (!membership) throw createError(403, 'No organization membership');
   if (membership.portalType === 'platform') {
