@@ -20,6 +20,7 @@ import { createQuoteRepository } from './sourcing.quote.repository.js';
 import { createSourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
+  EditBomInput,
   SetLineCategoryInput,
   SetSelectionsInput,
   UpdateProjectInput,
@@ -263,6 +264,29 @@ export const sourcingController = {
   },
 
   /** Rename a project or rewrite its description, before an ordinary vendor has its RFQ. */
+  /** Replace a project's lines with its edited BOM; the lines go back to sourcing. */
+  editBom: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: EditBomInput = req.body;
+    const project = await service(req).editBom(req.membership.orgId, projectId, data);
+
+    // Every line of the project is replaced, so it is worth being able to say who and when.
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId,
+        boardsCount: data.boardsCount,
+        membershipId: req.membership.membershipId,
+      },
+      'sourcing project bom edited',
+    );
+    res.json(project);
+  },
+
   updateProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 

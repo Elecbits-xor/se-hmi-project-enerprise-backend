@@ -53,36 +53,39 @@ export const updateBomSchema = z
      * create time remains the gate; this is validate-early, enforce-late.
      */
     bomType: z.enum(BOM_TYPES),
-    updatedBom: z.array(
-      z.object({
-        /*
-         * OPTIONAL at the shape level, because whether a row needs one depends on `bomType` — and
-         * the refine below owns that rule. Requiring the key here would force a consumables BOM to
-         * send `mpn: ""` on every row, which is a meaningless value invented to satisfy a schema.
-         */
-        mpn: z.string().optional(),
-        quantity: z.number().int().positive(),
-        description: z.string().optional(),
-        manufacturer: z.string().optional(),
-        designator: z.string().optional(),
-        comment: z.string().optional(),
-        /*
-         * The three fields a parse cannot supply, so the customer sets them on the BOM edit grid.
-         *
-         * `itemName` is WHAT the item is ("Resistor", "COUPLING") — distinct from `mpn` (which
-         * exact one) and `description` (to what spec). The ids are catalogue references, picked from
-         * dropdowns fed by `GET /uoms`: a sheet's own unit column says `PC`, `pcs`, `Nos` or `EA`,
-         * and guessing which catalogue entry that is would reintroduce the wrong-unit bug this
-         * exists to fix. An id is unambiguous and the column's FK proves it is real.
-         *
-         * All optional, and nothing defaults them: a customer who ignores the dropdowns gets nulls,
-         * which for an electronic line conventionally reads as pieces.
-         */
-        itemName: z.string().trim().min(1).optional(),
-        uomId: z.string().uuid().optional(),
-        packagingId: z.string().uuid().optional(),
-      }),
-    ),
+    updatedBom: z
+      .array(
+        z.object({
+          /*
+           * OPTIONAL at the shape level, because whether a row needs one depends on `bomType` — and
+           * the refine below owns that rule. Requiring the key here would force a consumables BOM to
+           * send `mpn: ""` on every row, which is a meaningless value invented to satisfy a schema.
+           */
+          mpn: z.string().optional(),
+          quantity: z.number().int().positive(),
+          description: z.string().optional(),
+          manufacturer: z.string().optional(),
+          designator: z.string().optional(),
+          comment: z.string().optional(),
+          /*
+           * The three fields a parse cannot supply, so the customer sets them on the BOM edit grid.
+           *
+           * `itemName` is WHAT the item is ("Resistor", "COUPLING") — distinct from `mpn` (which
+           * exact one) and `description` (to what spec). The ids are catalogue references, picked from
+           * dropdowns fed by `GET /uoms`: a sheet's own unit column says `PC`, `pcs`, `Nos` or `EA`,
+           * and guessing which catalogue entry that is would reintroduce the wrong-unit bug this
+           * exists to fix. An id is unambiguous and the column's FK proves it is real.
+           *
+           * All optional, and nothing defaults them: a customer who ignores the dropdowns gets nulls,
+           * which for an electronic line conventionally reads as pieces.
+           */
+          itemName: z.string().trim().min(1).optional(),
+          uomId: z.string().uuid().optional(),
+          packagingId: z.string().uuid().optional(),
+        }),
+      )
+      // A saved BOM with no rows would leave its project with no lines to source.
+      .min(1, 'A BOM needs at least one row'),
   })
   /*
    * Per-row identity, checked HERE so the user can fix it.

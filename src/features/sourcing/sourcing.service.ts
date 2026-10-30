@@ -7,6 +7,7 @@ import type { QuoteRepository } from './sourcing.quote.repository.js';
 import type { SourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
+  EditBomInput,
   SetSelectionsInput,
   UpdateProjectInput,
 } from './sourcing.schema.js';
@@ -248,11 +249,65 @@ export const createSourcingService = (deps: {
     return getOwnProject(orgId, projectId);
   };
 
+  /**
+   * Replace a project's lines with its edited BOM and set its board count.
+   *
+   * The same gates as `updateProject`: the platform vendor's projects only, and not once an
+   * ordinary vendor has the RFQ. On top of those, not once a PO has been raised with anyone
+   * (a distributor included), and only once every line has finished sourcing.
+   */
+  const editBom = async (
+    orgId: string,
+    projectId: string,
+    input: EditBomInput,
+  ): Promise<OwnProject> => {
+    const elecbitsOrgId = await repo.findElecbitsOrgId();
+    if (!elecbitsOrgId || elecbitsOrgId !== orgId) {
+      throw createError(403, 'Editing a project is not enabled for this organization', {
+        code: 'PROJECT_UPDATE_NOT_ENABLED',
+      });
+    }
+
+    const outcome = await repo.replaceLines({ orgId, projectId, ...input });
+    if (outcome === 'not_found') throw createError(404, 'Project not found');
+    if (outcome === 'sent_to_vendor') {
+      throw createError(
+        409,
+        'This project has been sent to a vendor and can no longer be edited',
+        {
+          code: 'PROJECT_SENT_TO_VENDOR',
+        },
+      );
+    }
+    if (outcome === 'po_raised') {
+      throw createError(
+        409,
+        'PO/PI has already been raised on this project, so its BOM can no longer be edited',
+        {
+          code: 'PROJECT_PO_RAISED',
+        },
+      );
+    }
+    if (outcome === 'not_sourced') {
+      throw createError(
+        409,
+        'The BOM can only be edited once all its lines have been sourced',
+        {
+          code: 'PROJECT_LINES_NOT_SOURCED',
+        },
+      );
+    }
+
+    // Read back, so the response is the same document `GET /projects/:id` returns.
+    return getOwnProject(orgId, projectId);
+  };
+
   return {
     createProject,
     getProject,
     getOwnProject,
     updateProject,
+    editBom,
     setSelections,
     getVendorTotals,
   };

@@ -26,6 +26,7 @@ import {
   setLineCategorySchema,
   setSelectionsSchema,
   sourcingTimelineSchema,
+  editBomSchema,
   updateProjectSchema,
   vendorSourcingTimelineSchema,
   vendorTotalsSchema,
@@ -138,6 +139,45 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
         404: errorResponse('Project not found'),
         409: errorResponse(
           'The RFQ has gone to an ordinary vendor (PROJECT_SENT_TO_VENDOR)',
+        ),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+
+    registry.registerPath({
+      method: 'put',
+      path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}/bom`,
+      tags: ['Component Sourcing'],
+      summary: "Replace a project's lines with its edited BOM",
+      description:
+        'The BOM edit. Save each BOM file first with `PATCH /bom-files/{id}`; this then ' +
+        "deletes every line on the project and rebuilds them from its files' `updated_bom`, " +
+        'and sets `boardsCount` (forced to 1 for a non-electrical BOM). The new lines go back to ' +
+        '`pending` on an electrical BOM, so enrichment runs again; their old distributor quotes ' +
+        'are deleted with them.\n\n' +
+        'Enabled for the platform vendor only (PROJECT_UPDATE_NOT_ENABLED). Refused once the RFQ ' +
+        'has gone to an ordinary vendor (PROJECT_SENT_TO_VENDOR), once a PO has been raised ' +
+        'with anyone, a distributor included, and not cancelled (PROJECT_PO_RAISED), and while ' +
+        'any line is still ' +
+        '`pending` or `fetching` (PROJECT_LINES_NOT_SOURCED).',
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
+        body: jsonBody(editBomSchema),
+      },
+      responses: {
+        200: jsonResponse('The project with its rebuilt lines', ownProjectSchema),
+        400: errorResponse('Invalid ids or body'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse(
+          'Not a member of the org, missing sourcing-project:update, or editing is not enabled ' +
+            'for this org (PROJECT_UPDATE_NOT_ENABLED)',
+        ),
+        404: errorResponse('Project not found'),
+        409: errorResponse(
+          'The RFQ has gone to an ordinary vendor (PROJECT_SENT_TO_VENDOR), a PO has been ' +
+            'raised (PROJECT_PO_RAISED), or a line is still being sourced ' +
+            '(PROJECT_LINES_NOT_SOURCED)',
         ),
         default: errorResponse('Unexpected error'),
       },

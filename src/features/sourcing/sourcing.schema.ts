@@ -374,6 +374,19 @@ export const updateProjectSchema = z
 
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 
+/**
+ * Body of the BOM edit. The lines come from the project's own BOM files, saved beforehand
+ * through `PATCH /bom-files/:id`, so the board count is the only thing the edit itself carries.
+ */
+export const editBomSchema = z
+  .object({
+    boardsCount: z.number().int().positive(),
+  })
+  .strict()
+  .openapi('EditProjectBom');
+
+export type EditBomInput = z.infer<typeof editBomSchema>;
+
 // --- Quote acceptance ------------------------------------------------------
 
 /**

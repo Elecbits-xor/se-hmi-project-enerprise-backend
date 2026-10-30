@@ -10,6 +10,7 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { sourcingController } from './sourcing.controller.js';
 import {
   createProjectSchema,
+  editBomSchema,
   setLineCategorySchema,
   setSelectionsSchema,
   updateProjectSchema,
@@ -58,6 +59,15 @@ sourcingRoutes.patch(
   checkPermission(PERMISSIONS.SOURCING_PROJECT.UPDATE),
   validateBody(updateProjectSchema),
   sourcingController.updateProject,
+);
+
+// Replace the project's lines with its edited BOM (saved beforehand through the BOM file PATCH)
+// and set its board count. The same permission as the details edit: both reshape the project.
+sourcingRoutes.put(
+  '/projects/:projectId/bom',
+  checkPermission(PERMISSIONS.SOURCING_PROJECT.UPDATE),
+  validateBody(editBomSchema),
+  sourcingController.editBom,
 );
 
 // Poll a BOM file's quotations: progress counts + every line with its per-provider
