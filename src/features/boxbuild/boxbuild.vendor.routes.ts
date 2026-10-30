@@ -4,7 +4,7 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
-import { costingSheetJson } from './boxbuild.costing.body.js';
+import { assemblySopJson, costingSheetJson, sharedProjectGate } from './boxbuild.body.js';
 import { boxbuildCostingController } from './boxbuild.costing.controller.js';
 import {
   checkCostingSheetSchema,
@@ -37,6 +37,8 @@ import {
   sectionReviewNoteSchema,
   updateChangeRequestSchema,
 } from './boxbuild.reviews.schema.js';
+import { boxbuildSopController } from './boxbuild.sop.controller.js';
+import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.schema.js';
 
 /**
  * Box build quote routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/boxbuild.
@@ -63,6 +65,15 @@ import {
  *   POST   /projects/:projectId/costing-sheets/:sheetId/check           approve / send back
  *   POST   /projects/:projectId/costing-sheets/:sheetId/reopen          back to calculation, revision + 1
  *   DELETE /projects/:projectId/costing-sheets/:sheetId                 calculation and never sent only
+ *
+ * And the ASSEMBLY SOP — the org's manufacturing SOP for the project, one per vendor org: a working
+ * copy saved whole, and the copy issued to the customer (boxbuild.sop.service.ts):
+ *
+ *   GET    /projects/:projectId/assembly-sop             { sop } — the working copy, or null
+ *   PUT    /projects/:projectId/assembly-sop             save it whole (create or replace)
+ *   DELETE /projects/:projectId/assembly-sop             never while issued
+ *   POST   /projects/:projectId/assembly-sop/issue       { expectedRevision? } — issue it (owner)
+ *   POST   /projects/:projectId/assembly-sop/withdraw    take the issued copy back (owner)
  *
  * And the requirement REVIEW the quote is priced against — this vendor's own verdict on each of
  * the customer's sections, which is what asks them for a change:
@@ -160,12 +171,14 @@ vendorBoxbuildRoutes.get(
 );
 
 // Create and save carry a whole costed BOM, so they are parsed here with the larger costing
-// limit — after authentication, membership and the permission check (boxbuild.costing.body.ts).
+// limit — after authentication, membership, the permission check and the RFQ-share gate — and
+// a malformed sheet is answered with its problems listed (boxbuild.body.ts).
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/costing-sheets',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.CREATE),
+  sharedProjectGate,
   costingSheetJson,
-  validateBody(createCostingSheetSchema),
+  validateBody(createCostingSheetSchema, { maxIssues: 50 }),
   boxbuildCostingController.createSheet,
 );
 
@@ -192,8 +205,9 @@ vendorBoxbuildRoutes.get(
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/costing-sheets/:sheetId',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  sharedProjectGate,
   costingSheetJson,
-  validateBody(updateCostingSheetSchema),
+  validateBody(updateCostingSheetSchema, { maxIssues: 50 }),
   boxbuildCostingController.saveSheet,
 );
 
@@ -227,6 +241,50 @@ vendorBoxbuildRoutes.delete(
   '/projects/:projectId/costing-sheets/:sheetId',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
   boxbuildCostingController.deleteSheet,
+);
+
+/**
+ * The assembly SOP. Reading is `view`; saving and deleting the working copy are `update`, as
+ * building a quote is. Issuing and withdrawing put a document in front of the customer, so they
+ * carry the same owner-only gate as forwarding a quote. `/issue` and `/withdraw` are fixed
+ * segments under a path with no id in it, so nothing here can shadow them.
+ */
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/assembly-sop',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildSopController.getSop,
+);
+
+// A whole SOP with its photos inline, so it is parsed here with its own larger limit — after
+// authentication, membership, the permission check and the RFQ-share gate (boxbuild.body.ts).
+// A malformed document is answered with its problems listed in `details.issues`.
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/assembly-sop',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  sharedProjectGate,
+  assemblySopJson,
+  validateBody(saveAssemblySopSchema, { maxIssues: 50 }),
+  boxbuildSopController.saveSop,
+);
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/assembly-sop',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  boxbuildSopController.deleteSop,
+);
+
+// The body is optional: `{ expectedRevision }` names the revision the owner reviewed.
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/assembly-sop/issue',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  validateBody(issueAssemblySopSchema),
+  boxbuildSopController.issueSop,
+);
+
+vendorBoxbuildRoutes.post(
+  '/projects/:projectId/assembly-sop/withdraw',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  boxbuildSopController.withdrawSop,
 );
 
 // A file the customer attached to the requirements, with a presigned download link. Any

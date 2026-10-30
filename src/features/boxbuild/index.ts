@@ -1,7 +1,7 @@
 export { boxbuildRoutes } from './boxbuild.routes.js';
 export { vendorBoxbuildRoutes } from './boxbuild.vendor.routes.js';
 export { vendorBoxbuildIntakeRoutes } from './boxbuild.intake.routes.js';
-export { isCostingSheetUpload } from './boxbuild.costing.body.js';
+export { isLargeBoxBuildBody } from './boxbuild.body.js';
 export {
   BOXBUILD_BOARD_SECTIONS,
   BOXBUILD_PROJECT_SECTIONS,
@@ -32,3 +32,10 @@ export type {
   CostingSheetList,
   CostingSheetListItem,
 } from './boxbuild.costing.schema.js';
+export type {
+  AssemblySopDocument,
+  CustomerAssemblySop,
+  CustomerAssemblySopList,
+  VendorAssemblySop,
+  VendorAssemblySopResponse,
+} from './boxbuild.sop.schema.js';

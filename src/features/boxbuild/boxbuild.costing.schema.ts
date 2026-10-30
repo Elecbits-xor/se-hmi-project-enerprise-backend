@@ -8,6 +8,7 @@ import {
   CURRENCIES,
 } from '../../shared/constants/constants.js';
 import { moneySchema } from '../../shared/helpers/money.js';
+import { boundedArray } from '../../shared/helpers/zod-bounds.js';
 import { z } from '../../shared/zod.js';
 import { boxbuildClientTermsSheetSchema } from './boxbuild.quotes.schema.js';
 
@@ -173,14 +174,17 @@ export const costingOpenItemSchema = z
   .strict()
   .openapi('CostingOpenItem');
 
+// Each list is counted before its rows are parsed (shared/helpers/zod-bounds.ts): parsed row by
+// row first, a body of empty rows would cost one issue per field per row before the bound
+// refused it.
 export const costingSheetDataSchema = z
   .object({
     inputs: costingInputsSchema,
-    bomLines: z.array(costingBomLineSchema).max(1000).superRefine(uniqueIds),
-    stations: z.array(costingStationSchema).max(100).superRefine(uniqueIds),
-    nreLines: z.array(costingNreLineSchema).max(200).superRefine(uniqueIds),
-    costDown: z.array(costingCostDownProposalSchema).max(500).superRefine(uniqueIds),
-    openItems: z.array(costingOpenItemSchema).max(200).superRefine(uniqueIds),
+    bomLines: boundedArray(costingBomLineSchema, 1000).superRefine(uniqueIds),
+    stations: boundedArray(costingStationSchema, 100).superRefine(uniqueIds),
+    nreLines: boundedArray(costingNreLineSchema, 200).superRefine(uniqueIds),
+    costDown: boundedArray(costingCostDownProposalSchema, 500).superRefine(uniqueIds),
+    openItems: boundedArray(costingOpenItemSchema, 200).superRefine(uniqueIds),
   })
   .strict()
   .openapi('CostingSheetData');

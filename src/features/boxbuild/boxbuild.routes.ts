@@ -15,6 +15,7 @@ import {
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
+import { boxbuildSopController } from './boxbuild.sop.controller.js';
 import {
   addSourcingSectionSchema,
   createBoxBuildProjectSchema,
@@ -31,6 +32,11 @@ import {
  *
  *   GET  /projects/:projectId/quotes            every vendor org's forwarded quote (any member)
  *   PUT  /projects/:projectId/quotes/selection  accept one forwarded quote / clear it (owner)
+ *
+ * The assembly SOPs vendors have issued for the project — the issued copies only, never a
+ * vendor's working copy:
+ *
+ *   GET  /projects/:projectId/assembly-sops
  *
  * And the dashboard every tab of the project renders from � phase, stations, units, rework,
  * media, the accepted quote and the payment milestones � read-only on this side:
@@ -264,6 +270,14 @@ boxbuildRoutes.get(
   '/projects/:projectId/quotes',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
   boxbuildQuotesController.listForwardedQuotesForCustomer,
+);
+
+// What vendors have issued is read like what they have quoted: the same permission as the list
+// of forwarded quotes above.
+boxbuildRoutes.get(
+  '/projects/:projectId/assembly-sops',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildSopController.listIssuedForCustomer,
 );
 
 // Accepting a quote is what a PO is raised against, so it is an owner's decision.
