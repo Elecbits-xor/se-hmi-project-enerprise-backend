@@ -24,10 +24,15 @@ import { z } from '../../shared/zod.js';
 
 // ── Building blocks ─────────────────────────────────────────────────
 
+// Postgres stores neither a NUL in text nor a \u0000 in jsonb: let through, one would end the
+// save in a 500 instead of a 400 naming the field.
+const withoutNul = (value: string): boolean => !value.includes('\u0000');
+const NO_NUL = 'must not contain the NUL character (U+0000)';
+
 /** Plain text, never trimmed: the document is stored exactly as it was written. */
-const text = z.string().max(4000);
+const text = z.string().max(4000).refine(withoutNul, NO_NUL);
 /** An id another part of the document points at: a step's, a phase's, a traceability node's. */
-const ref = z.string().min(1).max(100);
+const ref = z.string().min(1).max(100).refine(withoutNul, NO_NUL);
 const pair = z.tuple([text, text]);
 /** A count or a duration in seconds or minutes: never negative. */
 const amount = z.number().min(0).max(1e9);
@@ -186,8 +191,8 @@ const assemblySopDocumentObject = completeObject({
   schemaVersion: z.literal(1),
   model: z.enum(ASSEMBLY_SOP_MODELS).nullable(),
   document: completeObject({
-    // The SOP's document code, shown with it everywhere (`docCode`), so never blank.
-    code: z.string().min(1).max(200),
+    // The SOP's document code, shown with it everywhere (`docCode`): trimmed, and never blank.
+    code: z.string().trim().min(1).max(200).refine(withoutNul, NO_NUL),
     project: text,
     revision: text,
     issueDate: text,
@@ -474,7 +479,7 @@ export type AssemblySopDocument = z.infer<typeof assemblySopDocumentSchema>;
  */
 export const saveAssemblySopSchema = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: z.string().trim().min(1).max(200).refine(withoutNul, NO_NUL),
     data: assemblySopDocumentSchema,
     expectedRevision: z.number().int().min(1).optional(),
   })
