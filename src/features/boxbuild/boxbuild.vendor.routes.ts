@@ -4,7 +4,7 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
-import { assemblySopJson, costingSheetJson } from './boxbuild.body.js';
+import { assemblySopJson, costingSheetJson, sharedProjectGate } from './boxbuild.body.js';
 import { boxbuildCostingController } from './boxbuild.costing.controller.js';
 import {
   checkCostingSheetSchema,
@@ -171,12 +171,14 @@ vendorBoxbuildRoutes.get(
 );
 
 // Create and save carry a whole costed BOM, so they are parsed here with the larger costing
-// limit — after authentication, membership and the permission check (boxbuild.body.ts).
+// limit — after authentication, membership, the permission check and the RFQ-share gate — and
+// a malformed sheet is answered with its problems listed (boxbuild.body.ts).
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/costing-sheets',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.CREATE),
+  sharedProjectGate,
   costingSheetJson,
-  validateBody(createCostingSheetSchema),
+  validateBody(createCostingSheetSchema, { maxIssues: 50 }),
   boxbuildCostingController.createSheet,
 );
 
@@ -203,8 +205,9 @@ vendorBoxbuildRoutes.get(
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/costing-sheets/:sheetId',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  sharedProjectGate,
   costingSheetJson,
-  validateBody(updateCostingSheetSchema),
+  validateBody(updateCostingSheetSchema, { maxIssues: 50 }),
   boxbuildCostingController.saveSheet,
 );
 
@@ -253,11 +256,12 @@ vendorBoxbuildRoutes.get(
 );
 
 // A whole SOP with its photos inline, so it is parsed here with its own larger limit — after
-// authentication, membership and the permission check (boxbuild.body.ts). A malformed document
-// is answered with its problems listed in `details.issues`.
+// authentication, membership, the permission check and the RFQ-share gate (boxbuild.body.ts).
+// A malformed document is answered with its problems listed in `details.issues`.
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/assembly-sop',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.UPDATE),
+  sharedProjectGate,
   assemblySopJson,
   validateBody(saveAssemblySopSchema, { maxIssues: 50 }),
   boxbuildSopController.saveSop,

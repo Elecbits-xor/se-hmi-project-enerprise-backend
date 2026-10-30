@@ -86,7 +86,9 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
       'ids, traceability edges, parts order). An object missing required keys is one issue ' +
       'naming them (`missing id, phase`), and a list over its bound one issue, before any of its ' +
       'items is read. The body limit is `ASSEMBLY_SOP_BODY_LIMIT` (3 MB by default), not the global ' +
-      'one, and applies only once the caller is authenticated and holds the permission.',
+      'one, and a body is read only once the caller is authenticated, holds the permission and ' +
+      'has the project shared with its org (the 404 / 403 below come before any of it is read); ' +
+      'it may hold at most 15,000 JSON values.',
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveAssemblySopSchema) },
     responses: {
@@ -96,13 +98,15 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
       ),
       201: jsonResponse('The SOP created at revision 1', vendorAssemblySopSchema),
       400: errorResponse(
-        'Invalid project id, malformed JSON, or the body failed validation: `details.issues` lists up to 50 problems as { path, message } (paths like `data.steps.3.ct`) and `details.total` counts them all',
+        'Invalid project id, malformed JSON, or the body failed validation: `details.issues` lists up to 50 problems as { path, message } (paths like `data.steps.3.ct`, each clipped to 200 characters) and `details.total` counts them all',
       ),
       404: errorResponse(PROJECT_404),
       409: errorResponse(
         'The SOP moved on since `expectedRevision` was read, or is gone (BOXBUILD_SOP_STALE, details.revision)',
       ),
-      413: errorResponse('The body is larger than ASSEMBLY_SOP_BODY_LIMIT'),
+      413: errorResponse(
+        'The body is larger than ASSEMBLY_SOP_BODY_LIMIT, or holds more than 15,000 JSON values or nests deeper than 12 levels (BODY_TOO_COMPLEX)',
+      ),
       ...gateErrors,
     },
   });

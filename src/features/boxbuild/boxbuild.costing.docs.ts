@@ -80,19 +80,25 @@ export const registerBoxBuildCostingDocs = (registry: OpenAPIRegistry): void => 
       'bare-PCB line, and no stations, NRE, cost-down or open items. Never both. The server ' +
       'calculates `result` with the costing engine; a client never sends one. At most 50 sheets ' +
       'per vendor per project. The body limit on create and save is `COSTING_BODY_LIMIT` (2 MB ' +
-      'by default), not the global one, and applies only once the caller is authenticated.',
+      'by default), not the global one, and a body is read only once the caller is ' +
+      'authenticated, holds the permission and has the project shared with its org; it may ' +
+      'hold at most 40,000 JSON values. Each list is counted before its rows are read.',
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(createCostingSheetSchema) },
     responses: {
       201: jsonResponse('The new sheet with its calculated result', costingSheetSchema),
-      400: errorResponse('Invalid project id, or the body failed validation'),
+      400: errorResponse(
+        'Invalid project id, or the body failed validation: `details.issues` lists up to 50 problems as { path, message } and `details.total` counts them all',
+      ),
       404: errorResponse(
         `${PROJECT_404}, or copyFromSheetId is not a sheet of this org here`,
       ),
       409: errorResponse(
         `${NOT_SUBMITTED}, or the sheet limit is reached (BOXBUILD_COSTING_LIMIT)`,
       ),
-      413: errorResponse('The body is larger than COSTING_BODY_LIMIT'),
+      413: errorResponse(
+        'The body is larger than COSTING_BODY_LIMIT, or holds more than 40,000 JSON values or nests deeper than 12 levels (BODY_TOO_COMPLEX)',
+      ),
       ...gateErrors,
     },
   });
@@ -203,12 +209,16 @@ export const registerBoxBuildCostingDocs = (registry: OpenAPIRegistry): void => 
         'The saved sheet with its new result and updatedAt',
         costingSheetSchema,
       ),
-      400: errorResponse('Invalid id, or the body failed validation'),
+      400: errorResponse(
+        'Invalid id, or the body failed validation: `details.issues` lists up to 50 problems as { path, message } and `details.total` counts them all',
+      ),
       404: errorResponse(SHEET_404),
       409: errorResponse(
         `${NOT_SUBMITTED}; the sheet is not in calculation (BOXBUILD_COSTING_LOCKED, details.stage); or it changed since it was read (BOXBUILD_COSTING_STALE, details.revision and details.updatedAt)`,
       ),
-      413: errorResponse('The body is larger than COSTING_BODY_LIMIT'),
+      413: errorResponse(
+        'The body is larger than COSTING_BODY_LIMIT, or holds more than 40,000 JSON values or nests deeper than 12 levels (BODY_TOO_COMPLEX)',
+      ),
       ...gateErrors,
     },
   });
