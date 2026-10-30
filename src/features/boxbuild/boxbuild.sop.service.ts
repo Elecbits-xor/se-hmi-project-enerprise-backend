@@ -14,6 +14,7 @@ import {
 } from './boxbuild.sop.repository.js';
 import type {
   CustomerAssemblySopList,
+  IssueAssemblySopInput,
   SaveAssemblySopInput,
   VendorAssemblySop,
   VendorAssemblySopResponse,
@@ -190,15 +191,26 @@ export const createBoxBuildSopService = (deps: {
 
   /**
    * Issue the working copy to the customer as it stands: the issued copy becomes this revision,
-   * replacing any earlier one. Issuing the revision already issued just re-dates it. Owners only
-   * — enforced on the route, as forwarding a quote is.
+   * replacing any earlier one. Issuing the revision already issued just re-dates it. With
+   * `expectedRevision`, only that revision: a save landing between the owner's review and the
+   * issue is 409 BOXBUILD_SOP_STALE, not issued unseen. Owners only — enforced on the route, as
+   * forwarding a quote is.
    */
-  const issueForVendor = async (actor: SopActor): Promise<VendorAssemblySop> => {
+  const issueForVendor = async (
+    actor: SopActor,
+    input: IssueAssemblySopInput,
+  ): Promise<VendorAssemblySop> => {
     await resolveProject(actor);
     const outcome = await db.transaction(async (tx) => {
       const sops = createBoxBuildSopRepository(tx);
       const current = await sops.lockSop(actor.projectId, actor.vendorOrgId);
       if (!current) throw sopNotFound();
+      if (
+        input.expectedRevision !== undefined &&
+        input.expectedRevision !== current.revision
+      ) {
+        throw staleSop(current.revision);
+      }
       const issued = await sops.issueSop(current.id, {
         issuedAt: new Date(),
         issuedByMembershipId: actor.membershipId,

@@ -488,6 +488,19 @@ export const saveAssemblySopSchema = z
 
 export type SaveAssemblySopInput = z.infer<typeof saveAssemblySopSchema>;
 
+/**
+ * Issue the working copy to the customer. `expectedRevision` is the revision the caller reviewed:
+ * when the SOP has been saved since, the issue is refused (409 BOXBUILD_SOP_STALE) rather than
+ * putting a revision nobody looked at in front of the customer. Left out — or with no body at
+ * all — whatever revision is current is issued.
+ */
+export const issueAssemblySopSchema = z
+  .object({ expectedRevision: z.number().int().min(1).optional() })
+  .strict()
+  .openapi('IssueAssemblySop');
+
+export type IssueAssemblySopInput = z.infer<typeof issueAssemblySopSchema>;
+
 // ── Responses ───────────────────────────────────────────────────────
 
 /** A member as an SOP names them — the name only, never the email. Null where the member never

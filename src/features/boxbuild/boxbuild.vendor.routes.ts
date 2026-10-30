@@ -38,7 +38,7 @@ import {
   updateChangeRequestSchema,
 } from './boxbuild.reviews.schema.js';
 import { boxbuildSopController } from './boxbuild.sop.controller.js';
-import { saveAssemblySopSchema } from './boxbuild.sop.schema.js';
+import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.schema.js';
 
 /**
  * Box build quote routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/boxbuild.
@@ -72,7 +72,7 @@ import { saveAssemblySopSchema } from './boxbuild.sop.schema.js';
  *   GET    /projects/:projectId/assembly-sop             { sop } — the working copy, or null
  *   PUT    /projects/:projectId/assembly-sop             save it whole (create or replace)
  *   DELETE /projects/:projectId/assembly-sop             never while issued
- *   POST   /projects/:projectId/assembly-sop/issue       copy the working copy to the customer (owner)
+ *   POST   /projects/:projectId/assembly-sop/issue       { expectedRevision? } — issue it (owner)
  *   POST   /projects/:projectId/assembly-sop/withdraw    take the issued copy back (owner)
  *
  * And the requirement REVIEW the quote is priced against — this vendor's own verdict on each of
@@ -273,9 +273,11 @@ vendorBoxbuildRoutes.delete(
   boxbuildSopController.deleteSop,
 );
 
+// The body is optional: `{ expectedRevision }` names the revision the owner reviewed.
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/assembly-sop/issue',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  validateBody(issueAssemblySopSchema),
   boxbuildSopController.issueSop,
 );
 

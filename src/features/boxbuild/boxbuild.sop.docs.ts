@@ -3,6 +3,7 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
   customerAssemblySopListSchema,
+  issueAssemblySopSchema,
   saveAssemblySopSchema,
   vendorAssemblySopResponseSchema,
   vendorAssemblySopSchema,
@@ -140,16 +141,28 @@ export const registerBoxBuildSopDocs = (registry: OpenAPIRegistry): void => {
     description:
       'Copies the working copy as it stands — document, title and revision — to the issued copy ' +
       'the customer reads, replacing any earlier issue; `issuedAt` is now. Issuing the revision ' +
-      'already issued re-dates it. No body (an empty JSON object is accepted).',
+      'already issued re-dates it. The body is optional: `{ expectedRevision }` names the ' +
+      'revision the owner reviewed, and the issue is refused when the SOP has been saved since ' +
+      '(409 BOXBUILD_SOP_STALE) instead of issuing a revision nobody looked at. With no body, ' +
+      'or `{}`, the current revision is issued.',
     security: SECURITY,
-    request: { params: projectParams },
+    request: {
+      params: projectParams,
+      body: {
+        required: false,
+        content: { 'application/json': { schema: issueAssemblySopSchema } },
+      },
+    },
     responses: {
       200: jsonResponse(
         'The SOP, now issued at its current revision',
         vendorAssemblySopSchema,
       ),
-      400: errorResponse('Invalid project id'),
+      400: errorResponse('Invalid project id, or the body failed validation'),
       404: errorResponse(SOP_404),
+      409: errorResponse(
+        'The SOP has been saved since `expectedRevision` (BOXBUILD_SOP_STALE, details.revision)',
+      ),
       ...ownerGateErrors,
     },
   });

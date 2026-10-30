@@ -5,7 +5,10 @@ import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import { createBoxBuildSopRepository } from './boxbuild.sop.repository.js';
-import type { SaveAssemblySopInput } from './boxbuild.sop.schema.js';
+import type {
+  IssueAssemblySopInput,
+  SaveAssemblySopInput,
+} from './boxbuild.sop.schema.js';
 import { createBoxBuildSopService, type SopActor } from './boxbuild.sop.service.js';
 
 /** Composition root: the SOP service with request-scoped repositories, and the RFQ gate the
@@ -56,7 +59,9 @@ export const boxbuildSopController = {
 
   /** Owners only — enforced on the route, as forwarding a quote is. */
   issueSop: async (req: Request, res: Response): Promise<void> => {
-    res.json(await service(req).issueForVendor(actorOf(req)));
+    const actor = actorOf(req);
+    const data: IssueAssemblySopInput = req.body;
+    res.json(await service(req).issueForVendor(actor, data));
   },
 
   /** Owners only — enforced on the route. */
