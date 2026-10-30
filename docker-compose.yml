@@ -1,0 +1,38 @@
+# Local Postgres for development, so a branch's migrations can be applied and tested without
+# touching the shared RDS instance every environment points at.
+#
+# The pgvector image rather than plain `postgres:18`: hsn_import_rules carries an
+# `embedding vector(1024)` column and mpn.hsn.repository.ts orders by `embedding <=> $1::vector`,
+# so HSN classification does not work without the extension. RDS has it; a stock Windows
+# PostgreSQL install does not, and there is no official prebuilt Windows binary.
+#
+# Postgres 18 to match the server the shared database runs (18.3) — a dump restored into an
+# older major version fails, and testing against a different engine than production runs is most
+# of the reason to keep a local database at all.
+#
+# Port 5433 on purpose: 5432 belongs to the PostgreSQL service already installed on this machine.
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    container_name: xor-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: xor_dev
+    ports:
+      - '5433:5432'
+    # Postgres 18 images want the volume one level UP from the old convention: mounting
+    # /var/lib/postgresql/data makes the entrypoint refuse to start, because 18 keeps its data in
+    # a major-version subdirectory so `pg_upgrade --link` has no mount boundary in its way.
+    volumes:
+      - xor-dev-pgdata:/var/lib/postgresql
+    # The app connects on boot, so compose must not report ready before Postgres accepts.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d xor_dev']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  xor-dev-pgdata:

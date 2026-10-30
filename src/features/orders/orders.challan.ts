@@ -111,7 +111,7 @@ export const buildDeliveryChallan = (
     deliverToLines: addressLines(shipTo),
     lines: items.map((item) => ({
       name: item.name,
-      mpn: item.shippedMpn,
+      mpn: item.shippedMpnOrName,
       quantity: item.quantity,
     })),
     totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
