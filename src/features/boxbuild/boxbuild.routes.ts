@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { boxbuildClientQuoteController } from './boxbuild.clientQuote.controller.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import { boxbuildProductionController } from './boxbuild.production.controller.js';
 import { boxbuildQueriesController } from './boxbuild.queries.controller.js';
@@ -37,6 +38,11 @@ import {
  * vendor's working copy:
  *
  *   GET  /projects/:projectId/assembly-sops
+ *
+ * And the client quotes vendors have published for the project — the published copies only,
+ * never a vendor's working copy:
+ *
+ *   GET  /projects/:projectId/client-quotes
  *
  * And the dashboard every tab of the project renders from � phase, stations, units, rework,
  * media, the accepted quote and the payment milestones � read-only on this side:
@@ -278,6 +284,13 @@ boxbuildRoutes.get(
   '/projects/:projectId/assembly-sops',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
   boxbuildSopController.listIssuedForCustomer,
+);
+
+// And what they have published as their client quote, likewise.
+boxbuildRoutes.get(
+  '/projects/:projectId/client-quotes',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildClientQuoteController.listPublishedForCustomer,
 );
 
 // Accepting a quote is what a PO is raised against, so it is an owner's decision.
