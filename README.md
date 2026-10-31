@@ -144,18 +144,43 @@ Stop it with `docker compose down`; add `-v` to throw the data away too.
 
 #### c. Fill it from the shared database
 
-A fresh container is empty. Either run `npm run db:bootstrap -- --apply` for platform master
-data only, or copy the shared database — which is what you want if you are testing a backfill,
-since an empty database has nothing to backfill:
+A fresh container is empty. One command copies the shared database into it and then applies
+this branch's own migrations on top:
 
 ```bash
-pg_dump -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" --format=custom --no-owner --no-acl -f xor-rds.dump
-docker cp xor-rds.dump xor-dev-postgres:/tmp/xor-rds.dump
-docker exec xor-dev-postgres pg_restore -U postgres -d xor_dev --no-owner --no-acl /tmp/xor-rds.dump
+npm run db:refresh-local             # dry run — prints the plan, touches nothing
+npm run db:refresh-local -- --apply  # do it
 ```
 
-It is around 5 MB and takes seconds. **The dump contains real customer data — keep it off shared
-drives and delete it when you are done.**
+Around 5 MB, a few seconds. Run it again whenever main has moved on — it is repeatable, and
+re-running is the normal way to get back to a clean base.
+
+| Flag             | Effect                                                       |
+| ---------------- | ------------------------------------------------------------ |
+| _(none)_         | Dry run. Prints source, target and the four steps            |
+| `--apply`        | Dump, drop, restore, migrate                                 |
+| `--skip-migrate` | Stop after the restore, leaving the database at main's state |
+
+**Why a script rather than three commands.** The obvious version — `pg_dump` on your machine,
+`docker cp`, `pg_restore` — needs the Postgres client tools installed on the host, which they
+usually are not; the container already has them. More importantly, **the dump carries
+`drizzle.__drizzle_migrations` with it**, so the local applied history becomes the shared one's
+and a branch's migrations apply on top of exactly what they were written against. Seeding an
+empty database instead leaves a history that matches nothing, and a migration regenerated with a
+fresh timestamp — which happens whenever one has to clear a high-water mark — then re-runs
+against a schema where it has already happened and dies.
+
+> **Alternative: `npm run db:bootstrap -- --apply`** writes platform master data only. Fine for
+> a first look at the API, useless for testing a backfill — an empty database has nothing to
+> backfill.
+
+**The dump holds real customer data.** It is written inside the container and deleted at the end
+of the run, so nothing lands on your filesystem; if you copy one out by hand, keep it off shared
+drives and delete it when you are done.
+
+**It will not touch anything but a local database.** The target has to resolve to a loopback
+host or the script refuses and says what it saw — there is no override flag. The source is only
+ever read.
 
 #### Why it is set up this way
 
@@ -167,17 +192,27 @@ drives and delete it when you are done.**
 | Postgres **18**                             | A dump will not restore into an older major version, and the shared instance runs 18                                                                                                            |
 | Not SQLite                                  | 89 `pgEnum`s, 94 `jsonb` columns, 87 `check` constraints and 53 files importing `drizzle-orm/pg-core`. SQLite has neither `jsonb` nor `ALTER COLUMN`, so the migrations would not run at all    |
 
-On Git Bash, prefix `docker exec`/`docker cp` with `MSYS_NO_PATHCONV=1` or `/tmp/xor-rds.dump`
-is rewritten into a Windows path before it reaches the container.
+On Git Bash, prefix any `docker exec`/`docker cp` of your own with `MSYS_NO_PATHCONV=1`, or a
+container path like `/tmp/dump` is rewritten into a Windows one before it reaches the container.
+`db:refresh-local` is unaffected — it spawns docker directly rather than through a shell.
 
 ### 4. Run migrations
 
+`db:refresh-local --apply` already did this. Run it on its own after generating a new migration,
+or after pulling one:
+
 ```bash
+npm run db:status     # what is applied, and any drift — read-only, run it first
 npm run db:migrate
 ```
 
 > Migration SQL in `migrations/` is generated from the schema with
 > `npm run db:generate -- --name add-email-to-users` — commit it, then apply it with `db:migrate`.
+
+> **`db:migrate` can report success while applying nothing.** Drizzle applies a migration only
+> when its journal timestamp is newer than the newest applied row, so anything below that mark is
+> skipped silently. `db:migrate` prints how many it applied, and `db:status` explains a skip —
+> when in doubt, check the column actually exists.
 
 ### 5. Verify the connection (optional)
 
@@ -242,19 +277,20 @@ and org-scoped routes resolve the caller's role for the org in the path.
 
 ## Scripts
 
-| Script                 | Does                                               |
-| ---------------------- | -------------------------------------------------- |
-| `npm run dev`          | Start with hot reload (tsx watch)                  |
-| `npm run build`        | Compile TypeScript to `dist/`                      |
-| `npm start`            | Run the compiled server                            |
-| `npm run typecheck`    | Type-check without emitting                        |
-| `npm run format`       | Format the codebase with Prettier                  |
-| `npm run db:generate`  | Generate a migration from the schema (Drizzle Kit) |
-| `npm run db:migrate`   | Apply pending migrations                           |
-| `npm run db:status`    | Report drift the other two cannot — read-only      |
-| `npm run db:bootstrap` | Bring an EMPTY database to a usable state          |
-| `npm run db:studio`    | Browse tables in Drizzle Studio                    |
-| `npm run db:trial`     | RDS connectivity check through the wrapper         |
+| Script                     | Does                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dev`              | Start with hot reload (tsx watch)                                                       |
+| `npm run build`            | Compile TypeScript to `dist/`                                                           |
+| `npm start`                | Run the compiled server                                                                 |
+| `npm run typecheck`        | Type-check without emitting                                                             |
+| `npm run format`           | Format the codebase with Prettier                                                       |
+| `npm run db:generate`      | Generate a migration from the schema (Drizzle Kit)                                      |
+| `npm run db:migrate`       | Apply pending migrations                                                                |
+| `npm run db:status`        | Report drift the other two cannot — read-only                                           |
+| `npm run db:refresh-local` | Rebuild the LOCAL database from the shared one, then migrate. Dry run without `--apply` |
+| `npm run db:bootstrap`     | Bring an EMPTY database to a usable state                                               |
+| `npm run db:studio`        | Browse tables in Drizzle Studio                                                         |
+| `npm run db:trial`         | RDS connectivity check through the wrapper                                              |
 
 There are also `db:seed-*` and `db:backfill-*` scripts; `db:bootstrap` documents which a fresh
 database needs and in what order. Every one of them reads `.env.local` first, so they run
