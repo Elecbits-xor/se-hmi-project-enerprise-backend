@@ -1,5 +1,7 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
+import { bomRowIssues } from '../bom/bom.schema.js';
+import { mergeDuplicateMpns } from '../bom/bom.service.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toProject } from './sourcing.dto.js';
@@ -250,11 +252,15 @@ export const createSourcingService = (deps: {
   };
 
   /**
-   * Replace a project's lines with its edited BOM and set its board count.
+   * The BOM edit: save the edited BOM of each file sent, rebuild the project's lines from all of
+   * its files, and set its board count — together, so a refusal saves nothing.
    *
    * The same gates as `updateProject`: the platform vendor's projects only, and not once an
    * ordinary vendor has the RFQ. On top of those, not once a PO has been raised with anyone
    * (a distributor included), and only once every line has finished sourcing.
+   *
+   * Each file's rows are checked by the project's own kind and merged exactly as the per-file
+   * save (`PATCH /bom-files/:id`) does, so a BOM saved either way reads the same.
    */
   const editBom = async (
     orgId: string,
@@ -268,7 +274,27 @@ export const createSourcingService = (deps: {
       });
     }
 
-    const outcome = await repo.replaceLines({ orgId, projectId, ...input });
+    const bomType = await repo.findBomType(orgId, projectId);
+    if (!bomType) throw createError(404, 'Project not found');
+
+    // Said the way validateBody says a bad body, pathed to the file, row and field.
+    const issues = input.files.flatMap((file, fileIndex) =>
+      bomRowIssues(file.updatedBom, bomType).map(
+        (issue) =>
+          `files.${fileIndex}.updatedBom.${issue.path.join('.')}: ${issue.message}`,
+      ),
+    );
+    if (issues.length > 0) throw createError(400, issues.join('; '));
+
+    const outcome = await repo.replaceBom({
+      orgId,
+      projectId,
+      boardsCount: input.boardsCount,
+      files: input.files.map((file) => {
+        const { merged, mergedSourceRows } = mergeDuplicateMpns(file.updatedBom);
+        return { id: file.id, updatedBom: merged, mergedSourceRows };
+      }),
+    });
     if (outcome === 'not_found') throw createError(404, 'Project not found');
     if (outcome === 'sent_to_vendor') {
       throw createError(
@@ -296,6 +322,16 @@ export const createSourcingService = (deps: {
           code: 'PROJECT_LINES_NOT_SOURCED',
         },
       );
+    }
+    if (outcome === 'file_not_on_project') {
+      throw createError(400, 'Every BOM file must belong to this project', {
+        code: 'BOM_FILE_NOT_ON_PROJECT',
+      });
+    }
+    if (outcome === 'no_lines') {
+      throw createError(400, 'The edited BOM has no line that can be sourced', {
+        code: 'PROJECT_BOM_EMPTY',
+      });
     }
 
     // Read back, so the response is the same document `GET /projects/:id` returns.

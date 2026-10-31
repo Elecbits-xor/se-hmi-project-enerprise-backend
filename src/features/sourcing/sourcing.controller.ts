@@ -280,6 +280,7 @@ export const sourcingController = {
         orgId: req.membership.orgId,
         projectId,
         boardsCount: data.boardsCount,
+        bomFileIds: data.files.map((file) => file.id),
         membershipId: req.membership.membershipId,
       },
       'sourcing project bom edited',

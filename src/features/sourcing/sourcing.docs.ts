@@ -148,18 +148,22 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       method: 'put',
       path: `/customer/orgs/{orgId}/${segment}/projects/{projectId}/bom`,
       tags: ['Component Sourcing'],
-      summary: "Replace a project's lines with its edited BOM",
+      summary: "Save a project's edited BOM and rebuild its lines",
       description:
-        'The BOM edit. Save each BOM file first with `PATCH /bom-files/{id}`; this then ' +
-        "deletes every line on the project and rebuilds them from its files' `updated_bom`, " +
-        'and sets `boardsCount` (forced to 1 for a non-electrical BOM). The new lines go back to ' +
-        '`pending` on an electrical BOM, so enrichment runs again; their old distributor quotes ' +
+        "The BOM edit, in one transaction. Saves each sent file's `updatedBom` — the same rows " +
+        "`PATCH /bom-files/{id}` takes, checked by the project's own BOM type and with " +
+        'duplicate MPNs merged the same way — then deletes every line on the project and ' +
+        'rebuilds them from all of its files, and sets `boardsCount` (forced to 1 for a ' +
+        'non-electrical BOM). A file of the project left out keeps its saved BOM. The new lines ' +
+        'go back to `pending` on an electrical BOM, so enrichment runs again; their old quotes ' +
         'are deleted with them.\n\n' +
-        'Enabled for the platform vendor only (PROJECT_UPDATE_NOT_ENABLED). Refused once the RFQ ' +
-        'has gone to an ordinary vendor (PROJECT_SENT_TO_VENDOR), once a PO has been raised ' +
-        'with anyone, a distributor included, and not cancelled (PROJECT_PO_RAISED), and while ' +
-        'any line is still ' +
-        '`pending` or `fetching` (PROJECT_LINES_NOT_SOURCED).',
+        'Every check runs before anything is written, so a refusal saves nothing. Enabled for ' +
+        'the platform vendor only (PROJECT_UPDATE_NOT_ENABLED). Refused once the RFQ has gone ' +
+        'to an ordinary vendor (PROJECT_SENT_TO_VENDOR), once a PO has been raised with anyone, ' +
+        'a distributor included, and not cancelled (PROJECT_PO_RAISED), while any line is ' +
+        'still `pending` or `fetching` (PROJECT_LINES_NOT_SOURCED), for a file not on the ' +
+        'project (BOM_FILE_NOT_ON_PROJECT), and when no line could be sourced from the result ' +
+        '(PROJECT_BOM_EMPTY).',
       security: [{ bearerAuth: [] }],
       request: {
         params: z.object({ orgId: z.string().uuid(), projectId: z.string().uuid() }),
@@ -167,7 +171,11 @@ export const registerSourcingDocs = (registry: OpenAPIRegistry): void => {
       },
       responses: {
         200: jsonResponse('The project with its rebuilt lines', ownProjectSchema),
-        400: errorResponse('Invalid ids or body'),
+        400: errorResponse(
+          'Invalid ids or body, a row missing its part number or item name for the ' +
+            "project's BOM type, a file not on the project (BOM_FILE_NOT_ON_PROJECT), or no " +
+            'line that could be sourced (PROJECT_BOM_EMPTY)',
+        ),
         401: errorResponse('Missing, invalid, or expired token'),
         403: errorResponse(
           'Not a member of the org, missing sourcing-project:update, or editing is not enabled ' +

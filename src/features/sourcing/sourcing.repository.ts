@@ -20,7 +20,7 @@ import {
   DISTRIBUTOR_ORG_SLUGS,
   ELECBITS_ORG_SLUG,
 } from '../../shared/constants/constants.js';
-import type { UpdateBomInput } from '../bom/bom.schema.js';
+import type { BomRow } from '../bom/bom.schema.js';
 import { defaultLineCategoryCode } from './sourcing.line-defaults.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import {
@@ -39,7 +39,7 @@ export type NewProject = Omit<typeof sourcingProjects.$inferInsert, 'id'>;
 
 /** A row of `bom_files.updated_bom` — the frontend-normalized BOM (validated by
  *  updateBomSchema): fixed keys regardless of the original file's column labels. */
-type UpdatedBomRow = UpdateBomInput['updatedBom'][number];
+type UpdatedBomRow = BomRow;
 
 /**
  * Is this parsed BOM row worth creating a line for?
@@ -105,23 +105,23 @@ const withDefaultCategories = async (
   });
 };
 
+type BomLinesInput = {
+  boms: readonly { id: string; updatedBom: unknown }[];
+  orgId: string;
+  projectId: string;
+  bomType: BomType;
+  status: (typeof bomLineItems.$inferInsert)['enrichmentStatus'];
+};
+
 /**
- * Turn BOM files' `updated_bom` rows into a project's line items, and insert them.
+ * Turn BOM files' `updated_bom` rows into a project's line items.
  *
  * Shared by project creation and the BOM edit, so the two cannot build lines differently: the
- * same quotable-row rule, the same position (the BOM row order the quotations screen keeps), the
- * same default categories. `status` is the caller's, since only the caller knows who prices them.
+ * same quotable-row rule, the same position (the BOM row order the quotations screen keeps).
+ * `status` is the caller's, since only the caller knows who prices them. Pure, so the edit can
+ * count what it would build before it writes anything.
  */
-const insertBomLines = async (
-  tx: DbClient,
-  input: {
-    boms: readonly { id: string; updatedBom: unknown }[];
-    orgId: string;
-    projectId: string;
-    bomType: BomType;
-    status: (typeof bomLineItems.$inferInsert)['enrichmentStatus'];
-  },
-): Promise<number> => {
+const buildBomLines = (input: BomLinesInput): (typeof bomLineItems.$inferInsert)[] => {
   const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
   for (const bom of input.boms) {
     const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
@@ -150,13 +150,19 @@ const insertBomLines = async (
       });
     });
   }
+  return lineRows;
+};
 
-  if (lineRows.length > 0) {
-    await tx.orm
-      .insert(bomLineItems)
-      .values(await withDefaultCategories(tx, input.bomType, lineRows));
-  }
-  return lineRows.length;
+// Insert built lines, each non-electrical one under its default category.
+const insertLineRows = async (
+  tx: DbClient,
+  bomType: BomType,
+  lineRows: (typeof bomLineItems.$inferInsert)[],
+): Promise<void> => {
+  if (lineRows.length === 0) return;
+  await tx.orm
+    .insert(bomLineItems)
+    .values(await withDefaultCategories(tx, bomType, lineRows));
 };
 
 /**
@@ -303,13 +309,17 @@ export const createSourcingRepository = (db: DbClient) => ({
             ? AWAITING_QUOTE_STATUS
             : DEFAULT_ENRICHMENT_STATUS;
 
-      await insertBomLines(tx, {
-        boms: linked,
-        orgId: values.orgId,
-        projectId: project.id,
-        bomType: initialBomType,
-        status: initialStatus,
-      });
+      await insertLineRows(
+        tx,
+        initialBomType,
+        buildBomLines({
+          boms: linked,
+          orgId: values.orgId,
+          projectId: project.id,
+          bomType: initialBomType,
+          status: initialStatus,
+        }),
+      );
 
       // Elecbits (the default vendor) is an RFQ recipient of every project from the start.
       await addElecbitsRecipient(
@@ -433,26 +443,48 @@ export const createSourcingRepository = (db: DbClient) => ({
       return updated.length > 0 ? 'updated' : 'not_found';
     }),
 
+  /** A sourcing project's BOM kind — what its rows are checked by. Undefined if there is none. */
+  findBomType: async (orgId: string, projectId: string): Promise<BomType | undefined> => {
+    const rows = await db.orm
+      .select({ bomType: sourcingProjects.bomType })
+      .from(sourcingProjects)
+      .where(and(eq(sourcingProjects.id, projectId), eq(sourcingProjects.orgId, orgId)))
+      .limit(1);
+    return rows[0] ? (rows[0].bomType ?? DEFAULT_BOM_TYPE) : undefined;
+  },
+
   /**
-   * Rebuild a project's lines from its BOM files, and set its board count — the BOM edit.
+   * The BOM edit: save each edited file's BOM, rebuild the project's lines from all of its files,
+   * and set its board count — in one transaction, so a refusal changes nothing.
    *
-   * The caller has already saved each file's edited BOM (`PATCH /bom-files/:id`); this reads
-   * every file still on the project and replaces the lines wholesale. Deleting a line takes its
-   * distributor quote lines and offers with it (cascade), so no price outlives the line it was
-   * for, and the new lines go back to `pending`, which is all the enrichment worker polls for.
+   * Every check runs before the first write: the vendor send, the PO/PI, lines still sourcing,
+   * files that are not this project's, and a BOM that would build no line at all. The files the
+   * caller did not send keep their saved BOM, and their lines are rebuilt from it with the rest.
+   *
+   * Deleting a line takes its quote lines and offers with it (cascade), so no price outlives the
+   * line it was for, and an electrical project's new lines go back to `pending`, which is all the
+   * enrichment worker polls for.
    *
    * Refused while any line is still `pending` or `fetching`: a worker holding one would write
    * its result onto a line this deletes. The edit is for a project whose sourcing has finished.
    *
-   * One transaction with the project row locked, like `updateDetails`, so a first send to a
-   * vendor waits for this rather than slipping between the check and the write.
+   * The project row is locked, like `updateDetails`, so a first send to a vendor waits for this
+   * rather than slipping between the check and the write.
    */
-  replaceLines: async (input: {
+  replaceBom: async (input: {
     orgId: string;
     projectId: string;
     boardsCount: number;
+    // Already merged by the caller, as the per-file save merges them.
+    files: readonly { id: string; updatedBom: unknown; mergedSourceRows: unknown }[];
   }): Promise<
-    'replaced' | 'not_found' | 'sent_to_vendor' | 'po_raised' | 'not_sourced'
+    | 'replaced'
+    | 'not_found'
+    | 'sent_to_vendor'
+    | 'po_raised'
+    | 'not_sourced'
+    | 'file_not_on_project'
+    | 'no_lines'
   > =>
     db.transaction(async (tx) => {
       const { orgId, projectId } = input;
@@ -506,15 +538,24 @@ export const createSourcingRepository = (db: DbClient) => ({
         .limit(1);
       if (inFlight) return 'not_sourced';
 
-      const boms = await tx.orm
+      const saved = await tx.orm
         .select({ id: bomFiles.id, updatedBom: bomFiles.updatedBom })
         .from(bomFiles)
         .where(and(eq(bomFiles.projectId, projectId), eq(bomFiles.orgId, orgId)))
         .orderBy(asc(bomFiles.createdAt), asc(bomFiles.id));
 
-      await tx.orm
-        .delete(bomLineItems)
-        .where(and(eq(bomLineItems.projectId, projectId), eq(bomLineItems.orgId, orgId)));
+      // Only this project's files: an id of another project, or of no project, is refused
+      // rather than quietly saved somewhere the rebuild never reads.
+      const savedIds = new Set(saved.map((bom) => bom.id));
+      if (input.files.some((file) => !savedIds.has(file.id)))
+        return 'file_not_on_project';
+
+      // The project as it will be: each sent file's new BOM in its place, the rest as saved.
+      const edited = new Map(input.files.map((file) => [file.id, file.updatedBom]));
+      const boms = saved.map((bom) => ({
+        id: bom.id,
+        updatedBom: edited.get(bom.id) ?? bom.updatedBom,
+      }));
 
       /*
        * The same rule creation applies: a non-electrical BOM has no catalogue to look its lines
@@ -523,13 +564,38 @@ export const createSourcingRepository = (db: DbClient) => ({
        * on another project's prices (`awaiting_quote`).
        */
       const bomType = project.bomType ?? DEFAULT_BOM_TYPE;
-      await insertBomLines(tx, {
+      const lineRows = buildBomLines({
         boms,
         orgId,
         projectId,
         bomType,
         status: bomType === 'electrical' ? DEFAULT_ENRICHMENT_STATUS : 'no_source',
       });
+      // Checked before any write: a project left with no line has nothing to source or quote.
+      if (lineRows.length === 0) return 'no_lines';
+
+      // Every check has passed; from here on the edit is written.
+      for (const file of input.files) {
+        await tx.orm
+          .update(bomFiles)
+          .set({
+            updatedBom: file.updatedBom,
+            mergedSourceRows: file.mergedSourceRows,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(bomFiles.id, file.id),
+              eq(bomFiles.orgId, orgId),
+              eq(bomFiles.projectId, projectId),
+            ),
+          );
+      }
+
+      await tx.orm
+        .delete(bomLineItems)
+        .where(and(eq(bomLineItems.projectId, projectId), eq(bomLineItems.orgId, orgId)));
+      await insertLineRows(tx, bomType, lineRows);
 
       // A multiplier, so 1 is its identity: forced to 1 off an electrical BOM, as at creation.
       await tx.orm

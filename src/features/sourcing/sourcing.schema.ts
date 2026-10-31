@@ -20,6 +20,7 @@ import {
   SOURCING_TIMELINE_STAGES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { bomRowsSchema } from '../bom/bom.schema.js';
 import {
   projectCustomerSchema,
   withProjectOrigin,
@@ -375,12 +376,34 @@ export const updateProjectSchema = z
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 
 /**
- * Body of the BOM edit. The lines come from the project's own BOM files, saved beforehand
- * through `PATCH /bom-files/:id`, so the board count is the only thing the edit itself carries.
+ * Body of the BOM edit: the board count, and the edited BOM of each file that changed.
+ *
+ * The files travel in this call rather than through `PATCH /bom-files/:id` first, so the save and
+ * the rebuild are one transaction: a refusal — a vendor send, a PO/PI, lines still sourcing —
+ * leaves every file as it was, instead of saved over with a BOM the project's lines never got.
+ *
+ * Each `updatedBom` takes the same rows the per-file save does. Who must carry a part number or
+ * an item name depends on the project's own kind, so that rule is checked once the project is
+ * read (`bomRowIssues`), not here. A file of the project left out keeps the BOM it has.
  */
 export const editBomSchema = z
   .object({
     boardsCount: z.number().int().positive(),
+    files: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            updatedBom: bomRowsSchema,
+          })
+          .strict(),
+      )
+      .min(1)
+      // A project takes at most five BOM files, as at creation.
+      .max(5)
+      .refine((files) => new Set(files.map((file) => file.id)).size === files.length, {
+        message: 'Each BOM file may appear only once',
+      }),
   })
   .strict()
   .openapi('EditProjectBom');

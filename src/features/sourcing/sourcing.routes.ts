@@ -61,8 +61,8 @@ sourcingRoutes.patch(
   sourcingController.updateProject,
 );
 
-// Replace the project's lines with its edited BOM (saved beforehand through the BOM file PATCH)
-// and set its board count. The same permission as the details edit: both reshape the project.
+// Save the project's edited BOM files, rebuild its lines from them and set its board count, in one
+// transaction. The same permission as the details edit: both reshape the project.
 sourcingRoutes.put(
   '/projects/:projectId/bom',
   checkPermission(PERMISSIONS.SOURCING_PROJECT.UPDATE),
