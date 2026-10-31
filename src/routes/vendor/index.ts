@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { vendorAskAiRoutes } from '../../features/ask-ai/index.js';
 import { vendorAssemblyRoutes } from '../../features/assembly/index.js';
 import {
   vendorBoxbuildIntakeRoutes,
@@ -130,6 +131,9 @@ orgScoped.use('/orders', vendorOrdersRoutes);
 // chat.vendor.routes.ts). Same handlers as the customer tree (chat.controller.ts); the service
 // gates on the RFQ share, so only a project actually given to this vendor is reachable.
 orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
+// Elecbits' Xoro switch on one project: one it owns, or one shared with it through an RFQ — the
+// vendor side's relation, which is why it mounts here. The service refuses every other org.
+orgScoped.use('/projects/:projectId/ask-ai', vendorAskAiRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 

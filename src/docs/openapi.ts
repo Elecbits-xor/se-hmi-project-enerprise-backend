@@ -2,6 +2,7 @@ import {
   OpenAPIRegistry,
   OpenApiGeneratorV3,
 } from "@asteasolutions/zod-to-openapi";
+import { registerAskAiDocs } from "../features/ask-ai/index.js";
 import { registerAssemblyDocs } from "../features/assembly/assembly.docs.js";
 import { registerAuthDocs } from "../features/auth/auth.docs.js";
 import { registerBillingDocs } from "../features/billing/billing.docs.js";
@@ -96,6 +97,7 @@ export const buildOpenApiDocument = () => {
   registerMfaDocs(registry);
   registerBillingDocs(registry);
   registerProjectsDocs(registry);
+  registerAskAiDocs(registry);
   registerSourcingDocs(registry);
   registerAssemblyDocs(registry);
   registerFabDocs(registry);

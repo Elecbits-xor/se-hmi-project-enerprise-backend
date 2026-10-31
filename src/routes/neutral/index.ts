@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { meAskAiRoutes } from '../../features/ask-ai/index.js';
 import { authLookupRoutes } from '../../features/auth/index.js';
 import { fxRoutes } from '../../features/fx/index.js';
 import { mfaRoutes } from '../../features/mfa/index.js';
@@ -41,6 +42,8 @@ import { uomRoutes } from '../../features/uom/index.js';
  *   /orgs/:orgId/catalogue-requests  an org asking the platform for a unit or a packaging its
  *           lists lack. Org-scoped but face-less: loadOrgMembership accepts the caller's
  *           membership through either face.
+ *   /me/ask-ai  the projects the signed-in user may use Xoro, the AI assistant, on. Every portal
+ *           renders the widget, and the answer spans every face the person holds.
  */
 export const neutralRoutes = Router();
 
@@ -54,3 +57,4 @@ neutralRoutes.use('/packagings', packagingRoutes);
 neutralRoutes.use('/msl-levels', mslRoutes);
 neutralRoutes.use('/document-kinds', documentKindRoutes);
 neutralRoutes.use('/orgs/:orgId/catalogue-requests', catalogueRequestRoutes);
+neutralRoutes.use('/me/ask-ai', meAskAiRoutes);

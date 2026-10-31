@@ -35,6 +35,8 @@ export const UNGATED_ROUTERS = [
   /^msl\/msl\.neutral\.routes\.ts$/,
   // Asking for a catalogue entry needs membership in the org and nothing more — see the file.
   /^catalogue-requests\/catalogue-request\.neutral\.routes\.ts$/,
+  // The signed-in user's own Xoro projects: no org in the path, bounded by their memberships.
+  /^ask-ai\/ask-ai\.neutral\.routes\.ts$/,
   /^payments\/payment\.webhook\.routes\.ts$/,
   // The permission APIs gate themselves: any member for the catalogue, requireOwner per route
   // for access editing — a permission key there would let access be granted to grant access.

@@ -452,6 +452,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/vendor/orgs/:orgId/addresses',
       'GET /api/v1/vendor/orgs/:orgId/addresses/:id',
     ],
+    'ask-ai:manage': ['PUT /api/v1/vendor/orgs/:orgId/projects/:projectId/ask-ai'],
     'assembly-quote:create': [
       'POST /api/v1/vendor/orgs/:orgId/assembly/projects/:projectId/quotes',
     ],

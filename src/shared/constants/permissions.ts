@@ -12,6 +12,9 @@ export const PERMISSIONS = {
     UPDATE: 'address:update',
     VIEW: 'address:view',
   },
+  ASK_AI: {
+    MANAGE: 'ask-ai:manage',
+  },
   ASSEMBLY_PROJECT: {
     CREATE: 'assembly-project:create',
     VIEW: 'assembly-project:view',

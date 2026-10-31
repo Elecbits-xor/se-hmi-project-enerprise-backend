@@ -2207,6 +2207,14 @@
       "action": "update",
       "portalType": "vendor",
       "description": "Set what each storage location may hold."
+    },
+    {
+      "id": "perm_vendor_ask_ai_manage",
+      "key": "ask-ai:manage",
+      "resource": "ask-ai",
+      "action": "manage",
+      "portalType": "vendor",
+      "description": "Turn Xoro, the AI assistant, on or off for a project."
     }
   ],
   "permissionGroups": [
@@ -5505,6 +5513,10 @@
     {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_storage_rule_update"
+    },
+    {
+      "groupId": "grp_vendor_organization",
+      "permissionId": "perm_vendor_ask_ai_manage"
     }
   ],
   "permissionDependencies": [
