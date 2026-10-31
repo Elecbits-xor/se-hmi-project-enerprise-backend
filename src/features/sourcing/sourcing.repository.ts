@@ -66,6 +66,75 @@ const isQuotableRow = (row: {
   return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
 };
 
+/**
+ * Every parsed BOM row across a set of files, as `bom_line_items` inserts.
+ *
+ * ONE mapping, so the shape of a BOM line is stated once.
+ *
+ * It was extracted when two paths held an identical copy each — creating a project with BOMs
+ * attached, and attaching one to a project that already existed. Identical copies are the
+ * dangerous kind: adding a column to `bom_line_items` and updating one of them produces no type
+ * error and no failing test, just lines that silently lack whatever the buyer typed, on
+ * whichever path was not edited.
+ *
+ * Only the create path remains — the PATCH that attached BOMs to an existing project has since
+ * been reduced to a name and description edit — so there is one caller today. It stays its own
+ * function anyway: the duplication it prevents is the kind that comes back the moment a second
+ * writer appears, and the `position` rule below is worth stating once rather than inline.
+ *
+ * The other writer, `project-copy.repository.ts`, is deliberately NOT folded in — it maps
+ * row-to-row rather than parse-to-row, and which fields travel to a copy is a decision per
+ * field rather than a mapping to share.
+ *
+ * `position` is the row's index in its own file, so the quotations screen renders in BOM order
+ * — batch-inserted rows share `created_at` and cannot be sorted by it.
+ */
+const bomLineRowsFrom = (
+  boms: readonly { id: string; updatedBom: unknown }[],
+  ctx: {
+    orgId: string;
+    projectId: string;
+    bomType: BomType;
+    enrichmentStatus: (typeof bomLineItems.$inferInsert)['enrichmentStatus'];
+  },
+): (typeof bomLineItems.$inferInsert)[] => {
+  const rows: (typeof bomLineItems.$inferInsert)[] = [];
+
+  for (const bom of boms) {
+    const parsed = (bom.updatedBom ?? []) as UpdatedBomRow[];
+    parsed.forEach((row, position) => {
+      const rawMpn = row.mpn?.trim() ?? '';
+      const itemName = row.itemName?.trim() ?? '';
+      const quantity = Math.round(row.quantity);
+      if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: ctx.bomType })) return;
+
+      rows.push({
+        bomFileId: bom.id,
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        position,
+        rawMpn: rawMpn || undefined,
+        quantity,
+        itemName: itemName || undefined,
+        uomId: row.uomId,
+        packagingId: row.packagingId,
+        manufacturerHint: row.manufacturer?.trim() || undefined,
+        descriptionHint: row.description?.trim() || undefined,
+        designatorHint: row.designator?.trim() || undefined,
+        // What the buyer requires of this part. Undefined where they stated no condition; the
+        // column is nullable for the two numbers, so absent stays absent rather than becoming a
+        // limit of zero. `cocRequired` is NOT NULL with a default, so it is resolved here.
+        dateCodeMaxAgeMonths: row.dateCodeMaxAgeMonths,
+        minShelfLifeRemainingPct: row.minShelfLifeRemainingPct,
+        cocRequired: row.cocRequired ?? false,
+        enrichmentStatus: ctx.enrichmentStatus,
+      });
+    });
+  }
+
+  return rows;
+};
+
 // One BOM file on a project, as the project response lists it.
 export type ProjectBomFile = { id: string; filename: string; filesize: number };
 /**
@@ -224,34 +293,12 @@ export const createSourcingRepository = (db: DbClient) => ({
             ? AWAITING_QUOTE_STATUS
             : DEFAULT_ENRICHMENT_STATUS;
 
-      const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
-      for (const bom of linked) {
-        const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
-        rows.forEach((row, position) => {
-          const rawMpn = row.mpn?.trim() ?? '';
-          const itemName = row.itemName?.trim() ?? '';
-          const quantity = Math.round(row.quantity);
-          if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: initialBomType })) {
-            return;
-          }
-
-          lineRows.push({
-            bomFileId: bom.id,
-            orgId: values.orgId,
-            projectId: project.id,
-            position, // preserves the BOM row order for the quotations screen
-            rawMpn: rawMpn || undefined,
-            quantity,
-            itemName: itemName || undefined,
-            uomId: row.uomId,
-            packagingId: row.packagingId,
-            manufacturerHint: row.manufacturer?.trim() || undefined,
-            descriptionHint: row.description?.trim() || undefined,
-            designatorHint: row.designator?.trim() || undefined,
-            enrichmentStatus: initialStatus,
-          });
-        });
-      }
+      const lineRows = bomLineRowsFrom(linked, {
+        orgId: values.orgId,
+        projectId: project.id,
+        bomType: initialBomType,
+        enrichmentStatus: initialStatus,
+      });
 
       if (lineRows.length > 0) {
         await tx.orm

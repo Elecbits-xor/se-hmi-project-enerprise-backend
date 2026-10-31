@@ -313,6 +313,8 @@ export const createPoPiRepository = (db: DbClient) => ({
       placeOfSupply: string | null;
       buyerTaxId: string | null;
       buyerTaxIdType: string | null;
+      /** `YYYY-MM-DD`, or null when the buyer stated no date. */
+      requiredDeliveryDate: string | null;
       // Always supplied — the issue schemas require the id. The COLUMN stays nullable for
       // agreements issued before terms existed.
       buyerTermsSnapshot: Record<string, unknown>;
@@ -331,6 +333,9 @@ export const createPoPiRepository = (db: DbClient) => ({
         placeOfSupply: input.placeOfSupply,
         buyerTaxId: input.buyerTaxId,
         buyerTaxIdType: input.buyerTaxIdType,
+        // Re-stated on a re-issue, like the snapshots above and unlike the number: a buyer who
+        // moved the date between a rejected PO and this one meant the new date to apply.
+        requiredDeliveryDate: input.requiredDeliveryDate,
       };
 
       // Does this pair already hold a number? A rejected PO raised again is the SAME commitment
@@ -394,6 +399,16 @@ export const createPoPiRepository = (db: DbClient) => ({
             sellerBillingSnapshot: null,
             sellerShipFromSnapshot: null,
             sellerTermsSnapshot: null,
+            /*
+             * The date the vendor COMMITTED to on the invoice this re-issue supersedes. Cleared
+             * with the rest of their side: re-raising over a rejected PI would otherwise hand
+             * both portals a delivery promise made against an agreement that no longer stands.
+             *
+             * The numbers above are deliberately kept and these are deliberately cleared, which
+             * is the same rule either way — an identity survives a re-issue, a statement does
+             * not.
+             */
+            committedDeliveryDate: null,
             updatedAt: now,
           },
         })
@@ -447,6 +462,8 @@ export const createPoPiRepository = (db: DbClient) => ({
     membershipId: string;
     sellerTaxId: string | null;
     sellerTaxIdType: string | null;
+    /** `YYYY-MM-DD`, or null when the vendor stated no date. */
+    committedDeliveryDate: string | null;
     sellerBillingSnapshot: Record<string, unknown>;
     sellerShipFromSnapshot: Record<string, unknown>;
     // Always supplied; see the note on issuePo's input.
@@ -500,6 +517,7 @@ export const createPoPiRepository = (db: DbClient) => ({
           sellerBillingSnapshot: input.sellerBillingSnapshot,
           sellerShipFromSnapshot: input.sellerShipFromSnapshot,
           sellerTermsSnapshot: input.sellerTermsSnapshot,
+          committedDeliveryDate: input.committedDeliveryDate,
           updatedAt: now,
         })
         .where(
@@ -579,16 +597,31 @@ export const createPoPiRepository = (db: DbClient) => ({
     }),
 
   /**
-   * The project's display name, whichever kind it is — printed on the PO under "Project:".
+   * What the printed document needs to know about the project itself — its name and, on a
+   * sourcing project, which kind of BOM it holds.
    *
    * The name lives on each kind's own table, never on `projects`, so this reaches all four
    * through left joins and coalesces. Reuses the same `projectName` fragment the agreement list
    * sorts and searches on, so the paper and the list can never disagree about what a project is
    * called.
+   *
+   * `bomType` rides along because the sourcing table is ALREADY joined here for the name — it
+   * costs one more select key rather than another read.
+   *
+   * The document needs it to name what it is listing: an `other` BOM's lines are items a
+   * customer typed, a mechanical BOM's are parts, and calling either of them "Component Types"
+   * is the same error the deleted `componentMaterial: 'Component'` constant made one level down.
+   * Null on the other three kinds, which have no BOM.
+   *
+   * The project's own `type` is deliberately NOT returned, though it sits in the same row: both
+   * callers already hold it from the gate that let them in, where it is non-null and has been
+   * checked against the resolver registry. A second copy here could only be the weaker one.
    */
-  findProjectName: async (projectId: string): Promise<string | null> => {
+  findProjectHeader: async (
+    projectId: string,
+  ): Promise<{ name: string | null; bomType: BomType | null }> => {
     const rows = await db.orm
-      .select({ name: projectName })
+      .select({ name: projectName, bomType: sourcingProjects.bomType })
       .from(projects)
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
@@ -596,7 +629,7 @@ export const createPoPiRepository = (db: DbClient) => ({
       .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
       .where(eq(projects.id, projectId))
       .limit(1);
-    return rows[0]?.name ?? null;
+    return { name: rows[0]?.name ?? null, bomType: rows[0]?.bomType ?? null };
   },
 
   /**
