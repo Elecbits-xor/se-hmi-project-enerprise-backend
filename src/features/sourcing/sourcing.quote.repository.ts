@@ -153,6 +153,11 @@ export const createQuoteRepository = (db: DbClient) => ({
       /** The buyer's own code for this part, and the part it names — null if they have neither. */
       materialCode: string | null;
       materialId: string | null;
+      /** What the buyer REQUIRED of the part, stated on the BOM line. Null means they stated no
+       *  condition, which is not a condition of zero. */
+      dateCodeMaxAgeMonths: number | null;
+      minShelfLifeRemainingPct: number | null;
+      cocRequired: boolean;
     }[]
   > => {
     const rows = await db.orm
@@ -229,6 +234,14 @@ export const createQuoteRepository = (db: DbClient) => ({
          */
         materialCode: materials.materialCode,
         materialId: materials.id,
+        /*
+         * The buyer's conditions on the part, from the BOM line rather than the offer: they are
+         * what the customer ASKED for, not what the vendor answered. The offer's own `msl` beside
+         * them is the opposite — the seller's claim about their stock.
+         */
+        dateCodeMaxAgeMonths: bomLineItems.dateCodeMaxAgeMonths,
+        minShelfLifeRemainingPct: bomLineItems.minShelfLifeRemainingPct,
+        cocRequired: bomLineItems.cocRequired,
       })
       .from(bomLineItems)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
@@ -295,6 +308,9 @@ export const createQuoteRepository = (db: DbClient) => ({
       make: r.make,
       materialCode: r.materialCode,
       materialId: r.materialId,
+      dateCodeMaxAgeMonths: r.dateCodeMaxAgeMonths,
+      minShelfLifeRemainingPct: r.minShelfLifeRemainingPct,
+      cocRequired: r.cocRequired,
     }));
   },
 

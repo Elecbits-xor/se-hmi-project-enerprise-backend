@@ -64,6 +64,70 @@ const isQuotableRow = (row: {
   return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
 };
 
+/**
+ * Every parsed BOM row across a set of files, as `bom_line_items` inserts.
+ *
+ * ONE mapping, called from both places a BOM becomes lines: creating a project with BOMs
+ * attached, and attaching one to a project that already exists. The two differ in how they
+ * resolve the BOM type and the starting enrichment status — which is why those arrive as
+ * arguments — and in nothing else.
+ *
+ * They used to hold a copy each. The copies were identical, which is the dangerous kind: adding
+ * a column to `bom_line_items` and updating one of them produces no type error and no failing
+ * test, just lines that silently lack whatever the buyer typed, on whichever path they did not
+ * edit. The third writer, `project-copy.repository.ts`, is deliberately NOT folded in here — it
+ * maps row-to-row rather than parse-to-row, and which fields travel to a copy is a decision per
+ * field rather than a mapping to share.
+ *
+ * `position` is the row's index in its own file, so the quotations screen renders in BOM order
+ * — batch-inserted rows share `created_at` and cannot be sorted by it.
+ */
+const bomLineRowsFrom = (
+  boms: readonly { id: string; updatedBom: unknown }[],
+  ctx: {
+    orgId: string;
+    projectId: string;
+    bomType: BomType;
+    enrichmentStatus: (typeof bomLineItems.$inferInsert)['enrichmentStatus'];
+  },
+): (typeof bomLineItems.$inferInsert)[] => {
+  const rows: (typeof bomLineItems.$inferInsert)[] = [];
+
+  for (const bom of boms) {
+    const parsed = (bom.updatedBom ?? []) as UpdatedBomRow[];
+    parsed.forEach((row, position) => {
+      const rawMpn = row.mpn?.trim() ?? '';
+      const itemName = row.itemName?.trim() ?? '';
+      const quantity = Math.round(row.quantity);
+      if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: ctx.bomType })) return;
+
+      rows.push({
+        bomFileId: bom.id,
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        position,
+        rawMpn: rawMpn || undefined,
+        quantity,
+        itemName: itemName || undefined,
+        uomId: row.uomId,
+        packagingId: row.packagingId,
+        manufacturerHint: row.manufacturer?.trim() || undefined,
+        descriptionHint: row.description?.trim() || undefined,
+        designatorHint: row.designator?.trim() || undefined,
+        // What the buyer requires of this part. Undefined where they stated no condition; the
+        // column is nullable for the two numbers, so absent stays absent rather than becoming a
+        // limit of zero. `cocRequired` is NOT NULL with a default, so it is resolved here.
+        dateCodeMaxAgeMonths: row.dateCodeMaxAgeMonths,
+        minShelfLifeRemainingPct: row.minShelfLifeRemainingPct,
+        cocRequired: row.cocRequired ?? false,
+        enrichmentStatus: ctx.enrichmentStatus,
+      });
+    });
+  }
+
+  return rows;
+};
+
 // One BOM file on a project, as the project response lists it.
 export type ProjectBomFile = { id: string; filename: string; filesize: number };
 /**
@@ -222,34 +286,12 @@ export const createSourcingRepository = (db: DbClient) => ({
             ? AWAITING_QUOTE_STATUS
             : DEFAULT_ENRICHMENT_STATUS;
 
-      const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
-      for (const bom of linked) {
-        const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
-        rows.forEach((row, position) => {
-          const rawMpn = row.mpn?.trim() ?? '';
-          const itemName = row.itemName?.trim() ?? '';
-          const quantity = Math.round(row.quantity);
-          if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: initialBomType })) {
-            return;
-          }
-
-          lineRows.push({
-            bomFileId: bom.id,
-            orgId: values.orgId,
-            projectId: project.id,
-            position, // preserves the BOM row order for the quotations screen
-            rawMpn: rawMpn || undefined,
-            quantity,
-            itemName: itemName || undefined,
-            uomId: row.uomId,
-            packagingId: row.packagingId,
-            manufacturerHint: row.manufacturer?.trim() || undefined,
-            descriptionHint: row.description?.trim() || undefined,
-            designatorHint: row.designator?.trim() || undefined,
-            enrichmentStatus: initialStatus,
-          });
-        });
-      }
+      const lineRows = bomLineRowsFrom(linked, {
+        orgId: values.orgId,
+        projectId: project.id,
+        bomType: initialBomType,
+        enrichmentStatus: initialStatus,
+      });
 
       if (lineRows.length > 0) {
         await tx.orm
@@ -523,40 +565,17 @@ export const createSourcingRepository = (db: DbClient) => ({
         const attachedStatus =
           attachedBomType === 'electrical' ? DEFAULT_ENRICHMENT_STATUS : 'no_source';
 
-        const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
-        for (const bom of linked) {
-          const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
-          rows.forEach((row, position) => {
-            const rawMpn = row.mpn?.trim() ?? '';
-            const itemName = row.itemName?.trim() ?? '';
-            const quantity = Math.round(row.quantity);
-            if (
-              !isQuotableRow({ rawMpn, itemName, quantity, bomType: attachedBomType })
-            ) {
-              return;
-            }
-
-            lineRows.push({
-              bomFileId: bom.id,
-              orgId,
-              projectId,
-              position,
-              rawMpn: rawMpn || undefined,
-              quantity,
-              itemName: itemName || undefined,
-              uomId: row.uomId,
-              packagingId: row.packagingId,
-              manufacturerHint: row.manufacturer?.trim() || undefined,
-              descriptionHint: row.description?.trim() || undefined,
-              designatorHint: row.designator?.trim() || undefined,
-              // Mirrors `createWithBoms`: queued for an electrical BOM, settled `no_source` for
-              // the others (D5). A BOM attached to a project has to behave the same way as the BOM
-              // the project was created from — anything else means the same file on the same
-              // project gets priced or not depending on how it arrived.
-              enrichmentStatus: attachedStatus,
-            });
-          });
-        }
+        // Mirrors `createWithBoms`: queued for an electrical BOM, settled `no_source` for the
+        // others (D5). A BOM attached to a project has to behave the same way as the BOM the
+        // project was created from — anything else means the same file on the same project gets
+        // priced or not depending on how it arrived. Sharing the mapping is what keeps the rest
+        // of the row identical between the two paths.
+        const lineRows = bomLineRowsFrom(linked, {
+          orgId,
+          projectId,
+          bomType: attachedBomType,
+          enrichmentStatus: attachedStatus,
+        });
 
         if (lineRows.length > 0) {
           await tx.orm
