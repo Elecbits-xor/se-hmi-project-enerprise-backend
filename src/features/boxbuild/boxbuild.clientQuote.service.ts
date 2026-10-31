@@ -4,6 +4,7 @@ import type { DbClient } from '../../db/client.js';
 import type { BoxBuildClientQuoteEventKind } from '../../shared/constants/constants.js';
 import type { RfqService } from '../rfq/rfq.service.js';
 import {
+  toClientQuoteFeedback,
   toCustomerClientQuote,
   toVendorClientQuote,
 } from './boxbuild.clientQuote.dto.js';
@@ -15,9 +16,11 @@ import {
   type NewClientQuoteEvent,
 } from './boxbuild.clientQuote.repository.js';
 import type {
+  ClientQuoteFeedbackResponse,
   ClientQuoteImport,
   ClientQuoteRevisionInput,
   CustomerClientQuoteList,
+  SaveClientQuoteFeedbackInput,
   SaveClientQuoteInput,
   VendorClientQuote,
   VendorClientQuoteResponse,
@@ -38,10 +41,37 @@ export interface ClientQuoteWorkbook {
   buffer: Buffer;
 }
 
+/** Who is giving feedback on which published quote: a member of the customer org that owns the
+ *  project, which comes from the caller's membership, never from the request. */
+export interface ClientQuoteFeedbackActor {
+  customerOrgId: string;
+  projectId: string;
+  quoteId: string;
+  membershipId: string;
+}
+
 const quoteNotFound = () =>
   createError(404, 'Your organization has no client quote on this project', {
     code: 'BOXBUILD_CLIENT_QUOTE_NOT_FOUND',
   });
+
+/** The customer's 404: one answer for a wrong id, another org's project, a withdrawn quote and
+ *  one never published, so the response says nothing of which. */
+const publishedQuoteNotFound = () =>
+  createError(404, 'No client quote with this id is published on this project', {
+    code: 'BOXBUILD_CLIENT_QUOTE_NOT_FOUND',
+  });
+
+/** `version` is the feedback's version stored now. */
+const staleFeedback = (version: number) =>
+  createError(
+    409,
+    'The feedback on this client quote changed since it was loaded; reload it',
+    {
+      code: 'BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE',
+      details: { version },
+    },
+  );
 
 /** `revision` is the one stored now, null when there is no quote any more. */
 const staleQuote = (revision: number | null) =>
@@ -67,9 +97,11 @@ const staleQuote = (revision: number | null) =>
  * has ended. Every read and write is then scoped by the caller's VENDOR org.
  *
  * The customer reads published copies only, so what the customer sees changes only when the
- * vendor publishes or withdraws. Every write is one transaction that locks the quote row first,
- * checks the state it just read, and writes the change with its `boxbuild_client_quote_events`
- * row — the audit trail, there being no `audit_log` table. `db` is a dependency for that reason.
+ * vendor publishes or withdraws. The customer writes one thing, its feedback on a published copy,
+ * which the vendor reads beside its working copy. Every write is one transaction that locks the
+ * quote row first, checks the state it just read, and writes the change with its
+ * `boxbuild_client_quote_events` row — the audit trail, there being no `audit_log` table. `db`
+ * is a dependency for that reason.
  */
 export const createBoxBuildClientQuoteService = (deps: {
   db: DbClient;
@@ -471,6 +503,92 @@ export const createBoxBuildClientQuoteService = (deps: {
     return { quotes: rows.map(toCustomerClientQuote) };
   };
 
+  /**
+   * Save the customer's feedback on one vendor's published quote, whole: the rows sent replace
+   * what was stored, a row whose text is empty is dropped (so sending every row empty clears it
+   * all), and it is stamped with the published revision the customer is reading, who and when.
+   *
+   * Only a quote published on the caller org's own project (404 BOXBUILD_CLIENT_QUOTE_NOT_FOUND
+   * for anything else, a withdrawn quote included). Only over the version the customer last read
+   * (409 BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE with the stored one in `details.version`), so a
+   * save cannot overwrite a colleague's it never saw. Every key must be a row of the published
+   * document (400 naming each one that is not). One transaction with its `feedbackSaved` event.
+   */
+  const saveFeedbackForCustomer = async (
+    actor: ClientQuoteFeedbackActor,
+    input: SaveClientQuoteFeedbackInput,
+  ): Promise<ClientQuoteFeedbackResponse> => {
+    const saved = await db.transaction(async (tx) => {
+      const clientQuotes = createBoxBuildClientQuoteRepository(tx);
+      const quote = await clientQuotes.lockPublishedForCustomer(
+        actor.customerOrgId,
+        actor.projectId,
+        actor.quoteId,
+      );
+      if (!quote) throw publishedQuoteNotFound();
+      if (input.expectedVersion !== quote.customerFeedbackVersion) {
+        throw staleFeedback(quote.customerFeedbackVersion);
+      }
+
+      const published = new Set(quote.publishedData.rows.map((row) => row.key));
+      const unknown = input.rows.flatMap((row, index) =>
+        published.has(row.key)
+          ? []
+          : [
+              {
+                path: `rows.${index}.key`,
+                message: `"${row.key}" is not a row of the published client quote`,
+              },
+            ],
+      );
+      const [first] = unknown;
+      if (first) {
+        throw createError(400, `${first.path}: ${first.message}`, {
+          code: 'BOXBUILD_CLIENT_QUOTE_FEEDBACK_UNKNOWN_ROW',
+          details: { issues: unknown, total: unknown.length },
+        });
+      }
+
+      const rows = input.rows.filter((row) => row.text !== '');
+      const version = quote.customerFeedbackVersion + 1;
+      await clientQuotes.saveFeedback(quote.id, {
+        customerFeedback: { rows },
+        customerFeedbackRevision: quote.publishedRevision,
+        customerFeedbackVersion: version,
+        customerFeedbackByMembershipId: actor.membershipId,
+        customerFeedbackAt: new Date(),
+      });
+      await clientQuotes.insertEvent({
+        quoteId: quote.id,
+        projectId: quote.projectId,
+        vendorOrgId: quote.vendorOrgId,
+        actorMembershipId: actor.membershipId,
+        kind: 'feedbackSaved',
+        revision: quote.publishedRevision,
+        note: `version ${version}, ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`,
+      });
+      // Read on the transaction, as the vendor's writes are, so the answer is this save's.
+      const stored = await clientQuotes.findFeedback(quote.id);
+      const feedback = stored ? toClientQuoteFeedback(stored) : null;
+      if (!feedback) throw publishedQuoteNotFound();
+      return { quote, feedback };
+    });
+
+    log.info(
+      {
+        quoteId: saved.quote.id,
+        projectId: actor.projectId,
+        customerOrgId: actor.customerOrgId,
+        vendorOrgId: saved.quote.vendorOrgId,
+        revision: saved.feedback.revision,
+        version: saved.feedback.version,
+        rows: saved.feedback.rows.length,
+      },
+      'box build client quote feedback saved',
+    );
+    return { feedback: saved.feedback };
+  };
+
   return {
     getForVendor,
     importForVendor,
@@ -480,6 +598,7 @@ export const createBoxBuildClientQuoteService = (deps: {
     withdrawForVendor,
     deleteForVendor,
     listPublishedForCustomer,
+    saveFeedbackForCustomer,
   };
 };
 

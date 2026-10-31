@@ -17,17 +17,29 @@ import type { ClientQuoteDocument } from './boxbuild.clientQuote.schema.js';
 /** A client quote row without either document — what a write locks, checks and returns. */
 export type ClientQuoteHeader = Omit<BoxBuildClientQuoteRow, 'data' | 'publishedData'>;
 
+/** The customer's feedback on a quote as stored, with the name of who saved it last. */
+export type ClientQuoteFeedbackColumns = Pick<
+  BoxBuildClientQuoteRow,
+  | 'customerFeedback'
+  | 'customerFeedbackRevision'
+  | 'customerFeedbackVersion'
+  | 'customerFeedbackByMembershipId'
+  | 'customerFeedbackAt'
+> & { customerFeedbackByName: string | null };
+
 /** The vendor's view: the working copy whole, with the names of who last saved, approved and
- *  published it (via membership -> user). Never the published document — the vendor has the
- *  working one. */
+ *  published it and who last saved the customer's feedback (via membership -> user). Never the
+ *  published document — the vendor has the working one. */
 export type ClientQuoteView = Omit<BoxBuildClientQuoteRow, 'publishedData'> & {
   updatedByName: string | null;
   approvedByName: string | null;
   publishedByName: string | null;
+  customerFeedbackByName: string | null;
 };
 
-/** One vendor's PUBLISHED copy, as the customer reads it. Holds no working-copy column at all. */
-export type PublishedClientQuoteRow = {
+/** One vendor's PUBLISHED copy, as the customer reads it, with the customer's own feedback on
+ *  it. Holds no working-copy column at all. */
+export type PublishedClientQuoteRow = ClientQuoteFeedbackColumns & {
   id: string;
   vendorOrgId: string;
   vendorOrgName: string;
@@ -36,6 +48,29 @@ export type PublishedClientQuoteRow = {
   publishedAt: Date;
   publishedData: ClientQuoteDocument;
 };
+
+/** A published quote the customer is saving feedback on, locked: what the save checks. */
+export type FeedbackTarget = {
+  id: string;
+  projectId: string;
+  vendorOrgId: string;
+  publishedRevision: number;
+  publishedData: ClientQuoteDocument;
+  customerFeedbackVersion: number;
+};
+
+/** What a feedback save writes: the rows, the published revision they speak of, the next version,
+ *  who and when. Nothing of the vendor's working or published copy. */
+export type ClientQuoteFeedbackSave = Required<
+  Pick<
+    NewBoxBuildClientQuote,
+    | 'customerFeedback'
+    | 'customerFeedbackRevision'
+    | 'customerFeedbackVersion'
+    | 'customerFeedbackByMembershipId'
+    | 'customerFeedbackAt'
+  >
+>;
 
 /** What a save writes over the working copy: the document, a new revision, and the approval
  *  cleared. The published copy is not in it: a save never touches what the customer has. */
@@ -61,13 +96,16 @@ const approver = alias(memberships, 'client_quote_approver');
 const approverUser = alias(users, 'client_quote_approver_user');
 const publisher = alias(memberships, 'client_quote_publisher');
 const publisherUser = alias(users, 'client_quote_publisher_user');
+const feedbackAuthor = alias(memberships, 'client_quote_feedback_author');
+const feedbackAuthorUser = alias(users, 'client_quote_feedback_author_user');
 
 /**
  * Box build client quote data access — the only place the client quote tables are touched. Vendor
  * reads and writes are scoped by (project, VENDOR org): a quote is that vendor's own document, and
- * another vendor's on the same project resolves to nothing. The customer read is scoped by the
- * CUSTOMER org that owns the project and selects the published columns only, so a working copy
- * cannot reach a customer through it. The service has already passed the project's gate.
+ * another vendor's on the same project resolves to nothing. The customer read and the customer's
+ * feedback save are scoped by the CUSTOMER org that owns the project and touch the published and
+ * feedback columns only, so a working copy cannot reach a customer through them. The service has
+ * already passed the project's gate.
  */
 export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
   const quotes = boxbuildClientQuotes;
@@ -80,6 +118,15 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
     ...headerColumns
   } = getTableColumns(quotes);
   const { publishedData: _published, ...workingColumns } = getTableColumns(quotes);
+  const feedbackColumns = {
+    customerFeedback: quotes.customerFeedback,
+    customerFeedbackRevision: quotes.customerFeedbackRevision,
+    customerFeedbackVersion: quotes.customerFeedbackVersion,
+    customerFeedbackByMembershipId: quotes.customerFeedbackByMembershipId,
+    customerFeedbackAt: quotes.customerFeedbackAt,
+    // The full name only, never the email.
+    customerFeedbackByName: feedbackAuthorUser.fullName,
+  };
 
   return {
     /** The quote whole, with names. Undefined when this org has none on the project. */
@@ -94,6 +141,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           updatedByName: updaterUser.fullName,
           approvedByName: approverUser.fullName,
           publishedByName: publisherUser.fullName,
+          customerFeedbackByName: feedbackAuthorUser.fullName,
         })
         .from(quotes)
         .leftJoin(updater, eq(updater.id, quotes.updatedByMembershipId))
@@ -102,6 +150,11 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
         .leftJoin(approverUser, eq(approverUser.id, approver.userId))
         .leftJoin(publisher, eq(publisher.id, quotes.publishedByMembershipId))
         .leftJoin(publisherUser, eq(publisherUser.id, publisher.userId))
+        .leftJoin(
+          feedbackAuthor,
+          eq(feedbackAuthor.id, quotes.customerFeedbackByMembershipId),
+        )
+        .leftJoin(feedbackAuthorUser, eq(feedbackAuthorUser.id, feedbackAuthor.userId))
         .where(scope(projectId, vendorOrgId))
         .limit(1);
       return rows[0];
@@ -252,6 +305,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           publishedRevision: quotes.publishedRevision,
           publishedAt: quotes.publishedAt,
           publishedData: quotes.publishedData,
+          ...feedbackColumns,
         })
         .from(quotes)
         .innerJoin(
@@ -262,6 +316,11 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           ),
         )
         .innerJoin(organizations, eq(organizations.id, quotes.vendorOrgId))
+        .leftJoin(
+          feedbackAuthor,
+          eq(feedbackAuthor.id, quotes.customerFeedbackByMembershipId),
+        )
+        .leftJoin(feedbackAuthorUser, eq(feedbackAuthorUser.id, feedbackAuthor.userId))
         .where(and(eq(quotes.projectId, projectId), isNotNull(quotes.publishedData)))
         .orderBy(desc(quotes.publishedAt), asc(quotes.id));
       // The published columns are set and cleared together (a CHECK constraint), so this drops
@@ -275,6 +334,77 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
             ? [{ ...row, publishedTitle, publishedRevision, publishedAt, publishedData }]
             : [],
       );
+    },
+
+    /**
+     * Lock a quote for the customer's feedback save and return what the save checks: only a quote
+     * published on this project, which this customer org owns — any other id, a withdrawn quote
+     * and another org's project all resolve to nothing. Only the quote row is locked, not the
+     * project. Must run inside a transaction, or the lock is released as it is taken.
+     */
+    lockPublishedForCustomer: async (
+      customerOrgId: string,
+      projectId: string,
+      quoteId: string,
+    ): Promise<FeedbackTarget | undefined> => {
+      const [row] = await db.orm
+        .select({
+          id: quotes.id,
+          projectId: quotes.projectId,
+          vendorOrgId: quotes.vendorOrgId,
+          publishedRevision: quotes.publishedRevision,
+          publishedData: quotes.publishedData,
+          customerFeedbackVersion: quotes.customerFeedbackVersion,
+        })
+        .from(quotes)
+        .innerJoin(
+          boxbuildProjects,
+          and(
+            eq(boxbuildProjects.id, quotes.projectId),
+            eq(boxbuildProjects.orgId, customerOrgId),
+          ),
+        )
+        .where(
+          and(
+            eq(quotes.id, quoteId),
+            eq(quotes.projectId, projectId),
+            isNotNull(quotes.publishedData),
+          ),
+        )
+        .for('update', { of: quotes });
+      // Published whole or not at all (a CHECK constraint): this only narrows the type.
+      if (!row || row.publishedRevision === null || row.publishedData === null)
+        return undefined;
+      return {
+        ...row,
+        publishedRevision: row.publishedRevision,
+        publishedData: row.publishedData,
+      };
+    },
+
+    /** Store the customer's feedback on a quote the caller has locked. */
+    saveFeedback: async (
+      quoteId: string,
+      values: ClientQuoteFeedbackSave,
+    ): Promise<void> => {
+      await db.orm.update(quotes).set(values).where(eq(quotes.id, quoteId));
+    },
+
+    /** The customer's feedback on a quote as it now stands, with who saved it. */
+    findFeedback: async (
+      quoteId: string,
+    ): Promise<ClientQuoteFeedbackColumns | undefined> => {
+      const [row] = await db.orm
+        .select(feedbackColumns)
+        .from(quotes)
+        .leftJoin(
+          feedbackAuthor,
+          eq(feedbackAuthor.id, quotes.customerFeedbackByMembershipId),
+        )
+        .leftJoin(feedbackAuthorUser, eq(feedbackAuthorUser.id, feedbackAuthor.userId))
+        .where(eq(quotes.id, quoteId))
+        .limit(1);
+      return row;
     },
   };
 };

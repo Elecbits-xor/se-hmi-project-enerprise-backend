@@ -8,6 +8,7 @@ import { clientQuoteImportRunner } from './boxbuild.clientQuote.import.runner.js
 import { createBoxBuildClientQuoteRepository } from './boxbuild.clientQuote.repository.js';
 import type {
   ClientQuoteRevisionInput,
+  SaveClientQuoteFeedbackInput,
   SaveClientQuoteInput,
 } from './boxbuild.clientQuote.schema.js';
 import {
@@ -48,8 +49,8 @@ const actorOf = (req: Request): ClientQuoteActor => {
 /**
  * HTTP layer for box build client quotes: the vendor's working copy, its import, approval and
  * publication, mounted at /vendor/orgs/:orgId/boxbuild, and the customer's read of what was
- * published, mounted at /customer/orgs/:orgId/boxbuild. loadMembership resolved the org from the
- * path on both.
+ * published and its feedback on it, mounted at /customer/orgs/:orgId/boxbuild. loadMembership
+ * resolved the org from the path on both.
  */
 export const boxbuildClientQuoteController = {
   getQuote: async (req: Request, res: Response): Promise<void> => {
@@ -105,6 +106,26 @@ export const boxbuildClientQuoteController = {
   deleteQuote: async (req: Request, res: Response): Promise<void> => {
     await service(req).deleteForVendor(actorOf(req));
     res.status(204).end();
+  },
+
+  /** Customer: save the caller org's feedback on one vendor's published quote. The org and the
+   *  member are the caller's own; the quote must be published on the org's project. */
+  saveFeedbackForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const { quoteId } = req.params;
+    if (!isUuid(quoteId)) throw createError(400, 'Invalid client quote id');
+    const data: SaveClientQuoteFeedbackInput = req.body;
+    res.json(
+      await service(req).saveFeedbackForCustomer(
+        {
+          customerOrgId: req.membership.orgId,
+          projectId: projectIdOf(req),
+          quoteId,
+          membershipId: req.membership.membershipId,
+        },
+        data,
+      ),
+    );
   },
 
   /** Customer: the quotes vendors have published on the caller's project. Any member with quote
