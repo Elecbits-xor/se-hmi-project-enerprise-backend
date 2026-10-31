@@ -170,9 +170,17 @@ export const createPoPiDocumentService = (deps: {
       ? await resolver.forVendor(row.customerOrgId, ctx.projectId, ctx.vendorOrgId)
       : null;
 
-    const projectName = await repo.findProjectName(ctx.projectId);
+    // Name and BOM kind in one read: the sourcing table is already joined for the name.
+    const { name: projectName, bomType } = await repo.findProjectHeader(ctx.projectId);
     const agreement = toPoPiAgreement(row, quote);
-    const model = buildPoPiDocument(agreement, quote, { kind: ctx.kind, projectName });
+    const model = buildPoPiDocument(agreement, quote, {
+      kind: ctx.kind,
+      projectName,
+      // From the gate that let this request in: non-null, and already checked against the
+      // resolver registry. `findProjectHeader` deliberately does not return a second copy.
+      projectType: ctx.projectType,
+      bomType,
+    });
 
     // The template version rides along so a change to the sheet itself, not only to what it says,
     // also re-renders stored files.
