@@ -247,6 +247,20 @@ export const clientQuoteRevisionSchema = z
 
 export type ClientQuoteRevisionInput = z.infer<typeof clientQuoteRevisionSchema>;
 
+// The most feedback the customer may write on one row of the published table.
+export const CLIENT_QUOTE_MAX_FEEDBACK_TEXT = 2_000;
+
+/** One row's feedback, by the row's key in the published document. Empty text is no feedback. */
+export const clientQuoteFeedbackRowSchema = completeObject({
+  key,
+  text: note(CLIENT_QUOTE_MAX_FEEDBACK_TEXT),
+}).openapi('ClientQuoteFeedbackRow');
+
+export type ClientQuoteFeedbackRow = z.infer<typeof clientQuoteFeedbackRowSchema>;
+
+/** The feedback as stored on the quote: the rows that have some, in the order sent. */
+export type StoredClientQuoteFeedback = { rows: ClientQuoteFeedbackRow[] };
+
 // ── Responses ───────────────────────────────────────────────────────
 
 /** A member as a quote names them — the name only, never the email. Null where the member never

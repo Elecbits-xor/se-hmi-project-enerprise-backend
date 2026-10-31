@@ -12,7 +12,10 @@ import {
 } from 'drizzle-orm/pg-core';
 // Type-only: the Zod schema is the one definition of what a client quote document holds, and a
 // second copy of the type here would be a second thing to keep in step with it.
-import type { ClientQuoteDocument } from '../../features/boxbuild/boxbuild.clientQuote.schema.js';
+import type {
+  ClientQuoteDocument,
+  StoredClientQuoteFeedback,
+} from '../../features/boxbuild/boxbuild.clientQuote.schema.js';
 import {
   BOX_BUILD_CLIENT_QUOTE_STAGES,
   type BoxBuildClientQuoteEventKind,
@@ -35,6 +38,10 @@ const STAGE_LIST = sql.raw(
  * the only part of the row a customer read touches. Publishing copies an approved working copy
  * across; withdrawing clears it; a save never touches it, so the customer keeps reading what was
  * published while the vendor works on the next revision.
+ *
+ * `customer_feedback_*` is the customer's side: their feedback on the published copy, a remark per
+ * row, which the vendor reads. It outlives a withdraw and a republish — it says which revision it
+ * was written against — and goes with the row on a delete.
  */
 export const boxbuildClientQuotes = pgTable(
   'boxbuild_client_quotes',
@@ -85,6 +92,19 @@ export const boxbuildClientQuotes = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     // When the working copy was last saved; approving, publishing and withdrawing leave it alone.
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+
+    // The customer's feedback: the rows they remarked on, set by their save with the published
+    // revision they were reading and when. The three are set together, so the feedback is whole
+    // or absent (CHECK below).
+    customerFeedback: jsonb('customer_feedback').$type<StoredClientQuoteFeedback>(),
+    customerFeedbackRevision: integer('customer_feedback_revision'),
+    // Counts the customer's saves: the optimistic concurrency token their next save presents.
+    customerFeedbackVersion: integer('customer_feedback_version').notNull().default(0),
+    customerFeedbackByMembershipId: uuid('customer_feedback_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    customerFeedbackAt: timestamp('customer_feedback_at', { withTimezone: true }),
   },
   (t) => [
     // One client quote per vendor per project. Also the index every read uses (project first).
@@ -110,6 +130,11 @@ export const boxbuildClientQuotes = pgTable(
     check(
       'boxbuild_client_quotes_published_complete',
       sql`(${t.publishedData} IS NULL) = (${t.publishedRevision} IS NULL) AND (${t.publishedData} IS NULL) = (${t.publishedAt} IS NULL) AND (${t.publishedData} IS NULL) = (${t.publishedTitle} IS NULL)`,
+    ),
+    // The customer's feedback is whole or absent: its rows, the revision they speak of and when.
+    check(
+      'boxbuild_client_quotes_feedback_complete',
+      sql`(${t.customerFeedback} IS NULL) = (${t.customerFeedbackRevision} IS NULL) AND (${t.customerFeedback} IS NULL) = (${t.customerFeedbackAt} IS NULL)`,
     ),
   ],
 );
@@ -139,10 +164,12 @@ export const boxbuildClientQuoteEvents = pgTable(
       onDelete: 'set null',
     }),
     kind: text('kind').$type<BoxBuildClientQuoteEventKind>().notNull(),
-    // The quote's revision when the event happened (after it, for a save).
+    // The quote's revision when the event happened (after it, for a save); for the customer's
+    // feedback, the published revision it was written against.
     revision: integer('revision').notNull(),
     // What the event needs to be read later: `created` on a first save, the revision a publish
-    // replaced or a withdraw took back, the title a delete removed. Never the document itself.
+    // replaced or a withdraw took back, the title a delete removed, the version and row count of
+    // a feedback save. Never the document or the feedback itself.
     note: text('note'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
