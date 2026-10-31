@@ -215,7 +215,7 @@ aws lambda update-function-code --function-name notification-email-dev     --zip
 ## 7. Next
 1. ~~**Inbox API**~~: built (§5a). Offset paging rather than the cursor first planned; customer and vendor only, no platform inbox yet.
 2. ~~**Frontend**~~: built. The bell polls the unread count every 60 s. See the frontend's `docs/neutral/notifications.md`.
-3. **More domains:** RFQ, quotes, box build, shipments, payments, invites, IQC/NCR/GRN. Move `notifyRfqSent` and the org-invite email onto events.
+3. **More domains:** RFQ, quotes, box build, shipments, payments, invites, IQC/NCR/GRN. Move the org-invite email onto events. (The RFQ service's own email, `notifyRfqSent`, is retired: `rfq.sent` is the RFQ email.)
 4. **Housekeeping:**
    - Split `env.ts` so the Lambdas stop needing the Cognito vars.
    - A CI deploy for the Lambdas.

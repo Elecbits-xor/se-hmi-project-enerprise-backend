@@ -59,7 +59,7 @@ It returns null, which drops the event, when the project is gone or is not one o
 
 | Event | Endpoint → method | Emits when | Payload (source) | Audience | Email | Type | Link |
 |---|---|---|---|---|---|---|---|
-| `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | yes, generic text (and `notifyRfqSent` still sends its own: two emails) | info | `project` |
+| `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | yes, generic text (the only RFQ email) | info | `project` |
 | `<service>.project_received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | every vendor on the RFQ (RFQ): in practice Elecbits, added in the create transaction | yes, generic text | info | `project` |
 | `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | the quoting vendor's own org | yes, generic text | info | `project_quotes` |
 | `<service>.quote_submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` | the customer org (CTX) | yes, bespoke text | info | `project_quotes` |
@@ -95,5 +95,4 @@ Each target is `{ kind, id: projectId, projectId }`, and the processor adds `pro
 
 - **`<service>.quote_revised`:** needs to know whether the edited offer is the forwarded one.
 - **`<service>.quote_acceptance_cleared`:** the previous vendor isn't known once the acceptance is cleared.
-- **Moving `notifyRfqSent` onto `rfq.sent`.**
 - **The frontend `project` / `project_quotes` cases.**
