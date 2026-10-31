@@ -1,0 +1,7 @@
+ALTER TABLE "boxbuild_client_quotes" ADD COLUMN "customer_feedback" jsonb;--> statement-breakpoint
+ALTER TABLE "boxbuild_client_quotes" ADD COLUMN "customer_feedback_revision" integer;--> statement-breakpoint
+ALTER TABLE "boxbuild_client_quotes" ADD COLUMN "customer_feedback_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "boxbuild_client_quotes" ADD COLUMN "customer_feedback_by_membership_id" uuid;--> statement-breakpoint
+ALTER TABLE "boxbuild_client_quotes" ADD COLUMN "customer_feedback_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "boxbuild_client_quotes" ADD CONSTRAINT "boxbuild_client_quotes_customer_feedback_by_membership_id_memberships_id_fk" FOREIGN KEY ("customer_feedback_by_membership_id") REFERENCES "public"."memberships"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "boxbuild_client_quotes" ADD CONSTRAINT "boxbuild_client_quotes_feedback_complete" CHECK (("boxbuild_client_quotes"."customer_feedback" IS NULL) = ("boxbuild_client_quotes"."customer_feedback_revision" IS NULL) AND ("boxbuild_client_quotes"."customer_feedback" IS NULL) = ("boxbuild_client_quotes"."customer_feedback_at" IS NULL));

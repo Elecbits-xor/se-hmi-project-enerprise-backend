@@ -247,11 +247,75 @@ export const clientQuoteRevisionSchema = z
 
 export type ClientQuoteRevisionInput = z.infer<typeof clientQuoteRevisionSchema>;
 
+// The most feedback the customer may write on one row of the published table.
+export const CLIENT_QUOTE_MAX_FEEDBACK_TEXT = 2_000;
+
+/** One row's feedback, by the row's key in the published document. Empty text is no feedback. */
+export const clientQuoteFeedbackRowSchema = completeObject({
+  key,
+  text: note(CLIENT_QUOTE_MAX_FEEDBACK_TEXT),
+}).openapi('ClientQuoteFeedbackRow');
+
+export type ClientQuoteFeedbackRow = z.infer<typeof clientQuoteFeedbackRowSchema>;
+
+/** The feedback as stored on the quote: the rows that have some, in the order sent. */
+export type StoredClientQuoteFeedback = { rows: ClientQuoteFeedbackRow[] };
+
+/**
+ * The customer's feedback on one vendor's published quote, saved whole: the rows sent replace what
+ * was stored, and a row with empty text is dropped, so sending every row with '' clears it all.
+ * Each key must be a row of the published document, which the service checks against it.
+ * `expectedVersion` is the feedback's `version` the customer last read (0 while there is none);
+ * when another save has landed since, this one is refused (409
+ * BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE) rather than overwriting it.
+ */
+export const saveClientQuoteFeedbackSchema = z
+  .object({
+    rows: boundedArray(clientQuoteFeedbackRowSchema, CLIENT_QUOTE_MAX_ROWS),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict()
+  .superRefine(({ rows }, ctx) =>
+    checkUniqueKeys(
+      rows.map((row) => row.key),
+      'rows',
+      ctx,
+    ),
+  )
+  .openapi('SaveClientQuoteFeedback');
+
+export type SaveClientQuoteFeedbackInput = z.infer<typeof saveClientQuoteFeedbackSchema>;
+
 // ── Responses ───────────────────────────────────────────────────────
 
 /** A member as a quote names them — the name only, never the email. Null where the member never
  *  set one. */
 const memberNameSchema = z.object({ name: z.string().nullable() });
+
+/** The customer's feedback on a published quote, as both sides read it. */
+export const clientQuoteFeedbackSchema = z
+  .object({
+    // Counts the customer's saves; the next save sends it back as `expectedVersion`.
+    version: z.number().int(),
+    // The published revision the customer was reading when they saved: a later publish keeps
+    // the feedback, which then speaks of an earlier revision.
+    revision: z.number().int(),
+    // The rows with feedback, by key; empty once the customer has cleared every row.
+    rows: z.array(z.object({ key: z.string(), text: z.string() })),
+    updatedAt: z.string().datetime(),
+    updatedBy: memberNameSchema.nullable(),
+  })
+  .openapi('ClientQuoteFeedback');
+
+export type ClientQuoteFeedback = z.infer<typeof clientQuoteFeedbackSchema>;
+
+export const clientQuoteFeedbackResponseSchema = z
+  .object({ feedback: clientQuoteFeedbackSchema })
+  .openapi('ClientQuoteFeedbackResponse');
+
+export type ClientQuoteFeedbackResponse = z.infer<
+  typeof clientQuoteFeedbackResponseSchema
+>;
 
 /** The vendor's client quote on a project: its working copy whole, where its approval stands and
  *  where the published copy stands. */
@@ -281,6 +345,9 @@ export const vendorClientQuoteSchema = z
     createdAt: z.string().datetime(),
     // When the working copy was last saved. Approving, publishing and withdrawing do not move it.
     updatedAt: z.string().datetime(),
+    // The customer's feedback on the published copy; null until they first save some. Kept
+    // through a withdraw and a republish.
+    customerFeedback: clientQuoteFeedbackSchema.nullable(),
   })
   .openapi('VendorClientQuote');
 
@@ -314,6 +381,8 @@ export const customerClientQuoteSchema = z
     revision: z.number().int(),
     publishedAt: z.string().datetime(),
     data: clientQuoteDocumentSchema,
+    // The caller org's own feedback on this quote; null until it first saves some.
+    feedback: clientQuoteFeedbackSchema.nullable(),
   })
   .openapi('CustomerClientQuote');
 

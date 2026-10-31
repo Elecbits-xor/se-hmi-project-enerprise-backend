@@ -849,7 +849,8 @@ export type BoxBuildClientQuoteStage = (typeof BOX_BUILD_CLIENT_QUOTE_STAGES)[nu
 /**
  * The history line each client quote change writes to `boxbuild_client_quote_events`, in the same
  * transaction as the change. A save covers the first one too (its note says `created`), as the
- * assembly SOP's does.
+ * assembly SOP's does. `feedbackSaved` is the customer's: their feedback on the published copy,
+ * written with the revision they saw.
  */
 export const BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS = [
   'saved',
@@ -857,6 +858,7 @@ export const BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS = [
   'published',
   'withdrawn',
   'deleted',
+  'feedbackSaved',
 ] as const;
 export type BoxBuildClientQuoteEventKind =
   (typeof BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS)[number];

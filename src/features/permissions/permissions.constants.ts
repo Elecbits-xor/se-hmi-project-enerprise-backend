@@ -72,6 +72,7 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
     ],
     'boxbuild-project:view': ['GET /api/v1/customer/orgs/:orgId/boxbuild/projects/:id'],
     'boxbuild-quote:accept': [
+      'PUT /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/client-quotes/:quoteId/feedback',
       'PUT /api/v1/customer/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection',
     ],
     'boxbuild-quote:view': [

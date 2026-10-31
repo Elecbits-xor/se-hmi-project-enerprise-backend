@@ -2,9 +2,11 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  clientQuoteFeedbackResponseSchema,
   clientQuoteImportSchema,
   clientQuoteRevisionSchema,
   customerClientQuoteListSchema,
+  saveClientQuoteFeedbackSchema,
   saveClientQuoteSchema,
   vendorClientQuoteResponseSchema,
   vendorClientQuoteSchema,
@@ -18,6 +20,8 @@ const projectParams = z.object({
   orgId: z.string().uuid(),
   projectId: z.string().uuid(),
 });
+
+const quoteParams = projectParams.extend({ quoteId: z.string().uuid() });
 
 // The import's multipart body: the workbook and nothing else.
 const workbookForm = z.object({
@@ -72,9 +76,12 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       'publish and the next save send back as `expectedRevision`, the approval ' +
       '(`approvedRevision`, `approvedAt`, `approvedBy`), and where the published copy stands — ' +
       '`publishedRevision`, `publishedAt`, `publishedBy`, and `hasUnpublishedChanges` (true when ' +
-      'a copy is published and the quote was saved since). `quote` is null while the org has ' +
-      'none. Gated by the RFQ share, as the quote routes are; the requirements need not be ' +
-      "submitted. Only the caller org's own quote is returned.",
+      'a copy is published and the quote was saved since). `customerFeedback` is the ' +
+      "customer's feedback on the published copy, a remark per row by its key, with the " +
+      'published `revision` it was written against, its `version`, when and by whom; null until ' +
+      'the customer first saves some, and kept through a withdraw and a republish. `quote` is ' +
+      'null while the org has none. Gated by the RFQ share, as the quote routes are; the ' +
+      "requirements need not be submitted. Only the caller org's own quote is returned.",
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -295,7 +302,8 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     description:
       "One entry per vendor org with a published client quote on the caller org's project, " +
       'newest publish first: the vendor org, and the published copy as it was published — its ' +
-      'title, `revision` and document. Never a working copy, and nothing a vendor saved since ' +
+      "title, `revision` and document — and `feedback`, the caller org's own feedback on it " +
+      '(null until it first saves some). Never a working copy, and nothing a vendor saved since ' +
       'its last publish; a withdrawn quote is not listed. Read with the same permission as the ' +
       'forwarded quotes.',
     security: SECURITY,
@@ -306,6 +314,48 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not a member of this organization, or lacking the permission'),
       404: errorResponse('Box build project not found for this organization'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${CUSTOMER_PATH}/{quoteId}/feedback`,
+    tags: TAGS,
+    summary: "Save the customer's feedback on a published client quote (customer)",
+    description:
+      "Stores the caller org's feedback on one vendor's published client quote, whole: a remark " +
+      "per row of the published table, by the row's `key`. The rows sent replace what was " +
+      'stored; text is trimmed, and a row whose text is empty is dropped, so sending every row ' +
+      'with an empty text clears the feedback (it is then saved with no rows). Up to 60 rows, ' +
+      'counted before they are read, keys unique, each one a row of the published document ' +
+      '(400 BOXBUILD_CLIENT_QUOTE_FEEDBACK_UNKNOWN_ROW naming each that is not), text up to ' +
+      '2000 characters with no U+0000 and no unpaired surrogate. `expectedVersion` is the ' +
+      "feedback's `version` the caller last read, 0 while there is none: a save landed since " +
+      'is a 409 BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE with the stored version in ' +
+      '`details.version`, never overwritten. The feedback is stamped with the published ' +
+      'revision the customer is reading, the caller and the time, and the vendor sees it on its ' +
+      'quote (`customerFeedback`). It is kept when the vendor withdraws or republishes, and goes ' +
+      'when the vendor deletes the quote. Owner-held unless delegated: the permission is the one ' +
+      'accepting a quote takes.',
+    security: SECURITY,
+    request: { params: quoteParams, body: jsonBody(saveClientQuoteFeedbackSchema) },
+    responses: {
+      200: jsonResponse('The feedback as saved', clientQuoteFeedbackResponseSchema),
+      400: errorResponse(
+        'Invalid project or quote id, malformed JSON, the body failed validation (`details.issues` lists up to 50 problems as { path, message }, paths like `rows.3.text`), or a key that is not a row of the published document (BOXBUILD_CLIENT_QUOTE_FEEDBACK_UNKNOWN_ROW, the same `details.issues`)',
+      ),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse(
+        'Not a member of this organization, or lacking the permission to accept quotes',
+      ),
+      404: errorResponse(
+        "No client quote with this id is published on this project of the caller org: a wrong id, another org's project, a withdrawn or an unpublished quote (BOXBUILD_CLIENT_QUOTE_NOT_FOUND)",
+      ),
+      409: errorResponse(
+        'Feedback was saved since `expectedVersion` was read (BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE, details.version)',
+      ),
+      413: errorResponse('The body is larger than the global JSON limit (BODY_LIMIT)'),
       default: errorResponse('Unexpected error'),
     },
   });

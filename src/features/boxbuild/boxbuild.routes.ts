@@ -13,6 +13,7 @@ import {
   sectionFilesAttachSchema,
   slotNoteSchema,
 } from './boxbuild.queries.schema.js';
+import { saveClientQuoteFeedbackSchema } from './boxbuild.clientQuote.schema.js';
 import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
@@ -40,9 +41,10 @@ import {
  *   GET  /projects/:projectId/assembly-sops
  *
  * And the client quotes vendors have published for the project — the published copies only,
- * never a vendor's working copy:
+ * never a vendor's working copy — with the org's feedback on each, which it saves per quote:
  *
  *   GET  /projects/:projectId/client-quotes
+ *   PUT  /projects/:projectId/client-quotes/:quoteId/feedback   { rows, expectedVersion }
  *
  * And the dashboard every tab of the project renders from � phase, stations, units, rework,
  * media, the accepted quote and the payment milestones � read-only on this side:
@@ -291,6 +293,15 @@ boxbuildRoutes.get(
   '/projects/:projectId/client-quotes',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
   boxbuildClientQuoteController.listPublishedForCustomer,
+);
+
+// Feedback on a client quote is the customer's answer to the vendor's prices, so it carries the
+// permission that accepting a quote does, owner-held unless delegated.
+boxbuildRoutes.put(
+  '/projects/:projectId/client-quotes/:quoteId/feedback',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
+  validateBody(saveClientQuoteFeedbackSchema, { maxIssues: 50 }),
+  boxbuildClientQuoteController.saveFeedbackForCustomer,
 );
 
 // Accepting a quote is what a PO is raised against, so it is an owner's decision.
