@@ -394,10 +394,12 @@ const ROUTES_BY_FACE: Record<OrgFace, Readonly<Record<string, readonly string[]>
       'GET /api/v1/customer/orgs/:orgId/orders/:orderId/shipments/:shipmentId',
     ],
     'sourcing-project:create': [
-      'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId',
       'POST /api/v1/customer/orgs/:orgId/sourcing/projects',
       'POST /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId/material-codes',
       'PUT /api/v1/customer/orgs/:orgId/sourcing/lines/:lineId/category',
+    ],
+    'sourcing-project:update': [
+      'PATCH /api/v1/customer/orgs/:orgId/sourcing/projects/:projectId',
     ],
     'sourcing-project:view': [
       'GET /api/v1/customer/orgs/:orgId/sourcing/projects/:id',
