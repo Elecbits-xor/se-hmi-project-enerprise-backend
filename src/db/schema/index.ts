@@ -3,6 +3,7 @@
  * `schema` and by drizzle-kit for introspection / studio.
  */
 export * from './addresses.js';
+export * from './ask-ai.js';
 export * from './assembly-quotes.js';
 export * from './bom.js';
 export * from './boxbuild.js';

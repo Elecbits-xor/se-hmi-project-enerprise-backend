@@ -1303,6 +1303,20 @@
       "when": 1793422176557,
       "tag": "0184_add-boxbuild-client-quote-feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1793433403261,
+      "tag": "0185_add-project-ask-ai-enabled",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1793433439845,
+      "tag": "0186_add-project-ask-ai-events",
+      "breakpoints": true
     }
   ]
 }
