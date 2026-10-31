@@ -69,10 +69,16 @@ const applySettings = async (
   ]);
 
   const channelsFor = (r: RecipientContact) =>
-    effectiveChannels(platformRows, key, {
-      mandatory: false,
-      org: orgSwitches.find((o) => o.orgId === r.orgId && o.portalType === r.portalType),
-    });
+    effectiveChannels(
+      platformRows,
+      { ...key, portalType: r.portalType },
+      {
+        mandatory: false,
+        org: orgSwitches.find(
+          (o) => o.orgId === r.orgId && o.portalType === r.portalType,
+        ),
+      },
+    );
   return {
     inApp: candidates.inApp.filter((r) => channelsFor(r).inApp),
     email: candidates.email.filter((r) => channelsFor(r).email),

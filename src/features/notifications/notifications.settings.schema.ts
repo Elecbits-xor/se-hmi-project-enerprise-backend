@@ -1,10 +1,10 @@
 import { z } from '../../shared/zod.js';
-import { NOTIFICATION_CATEGORIES } from './notifications.constants.js';
+import { INBOX_PORTALS, NOTIFICATION_CATEGORIES } from './notifications.constants.js';
 
 /**
  * Request and response schemas for the notification settings endpoints (docs/44). Two audiences:
  * an org switches its whole notification system per channel; only Elecbits switches categories
- * and single events. Everything is on until someone switches it off.
+ * and single events, per recipient portal. Everything is on until someone switches it off.
  */
 
 const channelsSchema = z.object({ inApp: z.boolean(), email: z.boolean() });
@@ -31,6 +31,8 @@ export const updateOrgNotificationSettingsSchema = channelsSchema
 
 const platformChangeSchema = z
   .object({
+    // The portal whose recipients the switch applies to.
+    portalType: z.enum(INBOX_PORTALS),
     category: z.enum(NOTIFICATION_CATEGORIES),
     // '*' switches the whole category; an event type switches that event only.
     eventType: z.string().min(1).max(100),
@@ -52,22 +54,21 @@ const platformEventSchema = z.object({
   enabled: channelsSchema,
 });
 
-const platformEndpointSchema = z.object({
-  method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']),
-  path: z.string(),
-  events: z.array(platformEventSchema),
-});
+/** One portal's categories — every category, each with the events its recipients get. */
+const platformPortalSettingsSchema = z.array(
+  z.object({
+    category: z.enum(NOTIFICATION_CATEGORIES),
+    label: z.string(),
+    // The category-level switch (`eventType: '*'`) for this portal.
+    enabled: channelsSchema,
+    // Empty when no event of this category reaches this portal yet.
+    events: z.array(platformEventSchema),
+  }),
+);
 
 export const platformNotificationSettingsSchema = z
   .object({
-    categories: z.array(
-      z.object({
-        category: z.enum(NOTIFICATION_CATEGORIES),
-        label: z.string(),
-        // The category-level switch (`eventType: '*'`).
-        enabled: channelsSchema,
-        endpoints: z.array(platformEndpointSchema),
-      }),
-    ),
+    customer: platformPortalSettingsSchema,
+    vendor: platformPortalSettingsSchema,
   })
   .openapi('PlatformNotificationSettings');

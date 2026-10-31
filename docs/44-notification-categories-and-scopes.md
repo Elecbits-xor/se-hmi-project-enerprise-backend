@@ -11,11 +11,11 @@ Everything is **on** until someone switches it off. There are two kinds of switc
 | Who | What they can switch | Endpoint |
 |---|---|---|
 | **An org** (owner) | its **whole notification system**, per channel (in-app, email), separately for its customer and vendor sides. Org users never switch single notifications or categories | `GET`/`PATCH /{customer\|vendor}/orgs/:orgId/notification-settings` with `{ inApp, email }` |
-| **Elecbits** (platform owner) | a **whole category** (`eventType: '*'`) or **one event**, for every org at once; no org can turn it back on | `GET`/`PATCH /platform/notification-settings` with `{ settings: [{ category, eventType, inApp, email }] }` |
+| **Elecbits** (platform owner) | a **whole category** (`eventType: '*'`) or **one event**, separately for **customer** and **vendor** recipients, for every org at once; no org can turn it back on | `GET`/`PATCH /platform/notification-settings` with `{ settings: [{ portalType, category, eventType, inApp, email }] }` |
 
 Email and in-app behave the same way: there is no per-event "does it email" flag. A notification goes out on a channel only if **every** switch that applies to it allows that channel: Elecbits' category and event switches, and the recipient org's own switch. A missing row means on. Switches only ever turn things off. Mandatory events (🔒) ignore all of them.
 
-**The platform screen is shaped like Swagger:** `GET /platform/notification-settings` lists each category (a tag), the endpoints that emit its notifications, and the events each endpoint sends, each with its effective state. The frontend sends the **category and event type**; endpoints are shown for orientation only, never stored. The old `/component-sourcing` mount is left out, so each endpoint appears once.
+**The platform screen has one list per portal:** `GET /platform/notification-settings` returns `customer` and `vendor`, each with all 16 categories and, under each, the events received on that portal, with their effective state. The frontend sends the **portal, category and event type**. Request and response shapes are in docs/45.
 
 **Scope is dropped for v1.** Each service has its own category and its own events, so "mute only fab" is a category-level switch.
 

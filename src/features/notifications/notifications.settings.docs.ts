@@ -76,8 +76,10 @@ export const registerNotificationSettingsDocs = (registry: OpenAPIRegistry): voi
     tags,
     summary: 'Get the Elecbits-wide notification switches',
     description:
-      'Every category, the endpoints that emit its notifications, and each notification with ' +
-      'its effective state. Everything is on until switched off.',
+      'Two lists, `customer` and `vendor`: the switches for notifications received on each ' +
+      'portal. Each lists every category with its category-level state and the notifications ' +
+      'of that category that portal receives (empty when none yet), each with its effective ' +
+      'state. Everything is on until switched off.',
     security: [{ bearerAuth: [] }],
     responses: {
       200: jsonResponse('The switches', platformNotificationSettingsSchema),
@@ -91,10 +93,12 @@ export const registerNotificationSettingsDocs = (registry: OpenAPIRegistry): voi
     tags,
     summary: 'Switch notification categories or single notifications (platform owner)',
     description:
-      '`eventType: "*"` switches a whole category; an event type switches that notification ' +
-      'only. Applies to every org, and no org can turn it back on. A change with both channels ' +
-      'on clears the switch. The batch is all or nothing: an unknown notification, one outside ' +
-      'its category, or switching a mandatory one off is a 422 and nothing is changed.',
+      'Each change names the recipient `portalType` it applies to. `eventType: "*"` switches a ' +
+      'whole category on that portal; an event type switches that notification only. Applies ' +
+      'to every org, and no org can turn it back on. A change with both channels on clears the ' +
+      'switch. The batch is all or nothing: an unknown notification, one outside its category, ' +
+      'one switched on a portal that never receives it, or switching a mandatory one off is a ' +
+      '422 and nothing is changed.',
     security: [{ bearerAuth: [] }],
     request: { body: jsonBody(updatePlatformNotificationSettingsSchema) },
     responses: {

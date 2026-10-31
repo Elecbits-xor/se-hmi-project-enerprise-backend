@@ -1,3 +1,4 @@
+import type { PortalType } from '../../shared/constants/constants.js';
 import { catalogue } from './notifications.catalogue.js';
 import {
   NOTIFICATION_CATEGORIES,
@@ -30,43 +31,17 @@ export const toOrgNotificationSettings = (
 const eventTypes = Object.keys(catalogue) as NotificationEventType[];
 
 /**
- * Categories -> the endpoints that emit their events -> those events, each with its effective
- * state. The old `/component-sourcing` mount is left out: it is the same router as `/sourcing`,
- * so listing it would show every sourcing endpoint twice.
+ * One portal's view: every category, each with the events whose recipients are on that portal and
+ * their effective state. An event reaching both portals would appear in both, switched separately.
  */
-export const toPlatformNotificationSettings = (
-  rows: SettingSwitch[],
-): PlatformNotificationSettings => ({
-  categories: NOTIFICATION_CATEGORIES.map((category) => {
+const toPortalSettings = (rows: SettingSwitch[], portalType: PortalType) =>
+  NOTIFICATION_CATEGORIES.map((category) => {
     const categoryRow = rows.find(
-      (row) => row.category === category && row.eventType === SETTING_ANY,
+      (row) =>
+        row.portalType === portalType &&
+        row.category === category &&
+        row.eventType === SETTING_ANY,
     );
-    const endpoints = new Map<
-      string,
-      PlatformNotificationSettings['categories'][number]['endpoints'][number]
-    >();
-    for (const eventType of eventTypes) {
-      const entry = catalogue[eventType];
-      if (entry.category !== category) continue;
-      const event = {
-        eventType,
-        label: entry.label,
-        description: entry.description,
-        mandatory: entry.mandatory,
-        enabled: effectiveChannels(
-          rows,
-          { category, eventType },
-          { mandatory: entry.mandatory },
-        ),
-      };
-      for (const { method, path } of entry.emittedBy) {
-        if (path.includes('/component-sourcing/')) continue;
-        const key = `${method} ${path}`;
-        const endpoint = endpoints.get(key) ?? { method, path, events: [] };
-        endpoint.events.push(event);
-        endpoints.set(key, endpoint);
-      }
-    }
     return {
       category,
       label: NOTIFICATION_CATEGORY_LABELS[category],
@@ -74,7 +49,34 @@ export const toPlatformNotificationSettings = (
         inApp: categoryRow?.inAppEnabled ?? true,
         email: categoryRow?.emailEnabled ?? true,
       },
-      endpoints: [...endpoints.values()],
+      events: eventTypes
+        .filter((eventType) => {
+          const entry = catalogue[eventType];
+          return (
+            entry.category === category && entry.recipientPortals.includes(portalType)
+          );
+        })
+        .map((eventType) => {
+          const entry = catalogue[eventType];
+          return {
+            eventType,
+            label: entry.label,
+            description: entry.description,
+            mandatory: entry.mandatory,
+            enabled: effectiveChannels(
+              rows,
+              { category, eventType, portalType },
+              { mandatory: entry.mandatory },
+            ),
+          };
+        }),
     };
-  }),
+  });
+
+/** The platform's switches, split by the portal whose recipients they apply to. */
+export const toPlatformNotificationSettings = (
+  rows: SettingSwitch[],
+): PlatformNotificationSettings => ({
+  customer: toPortalSettings(rows, 'customer'),
+  vendor: toPortalSettings(rows, 'vendor'),
 });

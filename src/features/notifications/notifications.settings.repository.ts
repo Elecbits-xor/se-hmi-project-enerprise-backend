@@ -4,6 +4,7 @@ import {
   orgNotificationSettings,
   platformNotificationSettings,
 } from '../../db/schema/index.js';
+import type { PortalType } from '../../shared/constants/constants.js';
 import type { OrgFace, OrgSwitch, SettingSwitch } from './notifications.types.js';
 
 /**
@@ -73,6 +74,7 @@ export const createNotificationSettingsRepository = (db: DbClient) => ({
   listPlatformRows: async (): Promise<SettingSwitch[]> =>
     db.orm
       .select({
+        portalType: platformNotificationSettings.portalType,
         category: platformNotificationSettings.category,
         eventType: platformNotificationSettings.eventType,
         inAppEnabled: platformNotificationSettings.inAppEnabled,
@@ -83,12 +85,17 @@ export const createNotificationSettingsRepository = (db: DbClient) => ({
   /** Apply a batch of platform changes in one transaction — a half-applied batch is a state
    *  nobody chose. */
   applyPlatformChanges: async (
-    changes: (ChannelSwitch & { category: string; eventType: string })[],
+    changes: (ChannelSwitch & {
+      portalType: PortalType;
+      category: string;
+      eventType: string;
+    })[],
     membershipId: string,
   ): Promise<void> =>
     db.transaction(async (tx) => {
       for (const change of changes) {
         const key = and(
+          eq(platformNotificationSettings.portalType, change.portalType),
           eq(platformNotificationSettings.category, change.category),
           eq(platformNotificationSettings.eventType, change.eventType),
         );
@@ -104,9 +111,15 @@ export const createNotificationSettingsRepository = (db: DbClient) => ({
         };
         await tx.orm
           .insert(platformNotificationSettings)
-          .values({ category: change.category, eventType: change.eventType, ...values })
+          .values({
+            portalType: change.portalType,
+            category: change.category,
+            eventType: change.eventType,
+            ...values,
+          })
           .onConflictDoUpdate({
             target: [
+              platformNotificationSettings.portalType,
               platformNotificationSettings.category,
               platformNotificationSettings.eventType,
             ],

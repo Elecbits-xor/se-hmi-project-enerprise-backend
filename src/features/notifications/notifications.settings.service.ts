@@ -50,8 +50,9 @@ export const createNotificationSettingsService = (deps: {
 
   /**
    * Every change is checked against the catalogue before any is written: an unknown event, one
-   * outside the category it is filed under, or switching a mandatory event off refuses the whole
-   * batch. Switching a whole category off is allowed — its mandatory events still go out.
+   * outside the category it is filed under, one switched on a portal that never receives it, or
+   * switching a mandatory event off refuses the whole batch. Switching a whole category off is
+   * allowed, on either portal — its mandatory events still go out.
    */
   const updateForPlatform = async (
     input: UpdatePlatformNotificationSettingsInput,
@@ -67,6 +68,14 @@ export const createNotificationSettingsService = (deps: {
           422,
           `${change.eventType} is not a notification in ${change.category}`,
           { code: 'NOTIFICATION_EVENT_UNKNOWN' },
+        );
+      }
+      // A switch for a portal the event never reaches would change nothing and never show.
+      if (!entry.recipientPortals.includes(change.portalType)) {
+        throw createError(
+          422,
+          `${change.eventType} is not received on the ${change.portalType} portal`,
+          { code: 'NOTIFICATION_EVENT_NOT_ON_PORTAL' },
         );
       }
       if (entry.mandatory && !(change.inApp && change.email)) {

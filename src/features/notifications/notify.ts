@@ -37,18 +37,22 @@ export const createNotifier = (
     settings: createNotificationsRepository(db),
   },
 ) => {
-  /** Whether the platform has switched this event off on every channel it could use. */
+  /** Whether the platform has switched this event off on every channel, on every portal that
+   *  receives it. */
   const isSwitchedOff = async (type: NotificationEventType): Promise<boolean> => {
     const entry = catalogue[type];
     if (entry.mandatory) return false;
     const key = { category: entry.category, eventType: type };
     try {
-      const channels = effectiveChannels(
-        await deps.settings.listPlatformSettings(key),
-        key,
-        { mandatory: false },
-      );
-      return !channels.inApp && !channels.email;
+      const rows = await deps.settings.listPlatformSettings(key);
+      return entry.recipientPortals.every((portalType) => {
+        const channels = effectiveChannels(
+          rows,
+          { ...key, portalType },
+          { mandatory: false },
+        );
+        return !channels.inApp && !channels.email;
+      });
     } catch (err) {
       logger.warn({ err, type }, 'Notification settings read failed; sending the event');
       return false;

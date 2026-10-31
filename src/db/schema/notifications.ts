@@ -144,8 +144,8 @@ export const notificationEventTypes = pgTable('notification_event_types', {
  */
 
 /**
- * platform_notification_settings — the Elecbits-wide switches, for a whole category (`event_type`
- * '*') or one event type; no org can turn one back on. '*' rather than NULL, so both levels sit in
+ * platform_notification_settings — the Elecbits-wide switches, per recipient portal, for a whole
+ * category (`event_type` '*') or one event type; no org can turn one back on. '*' rather than NULL, so both levels sit in
  * a plain primary key. No FK to `notification_event_types`: `event_type` may be '*', and the
  * catalogue is a mirror the seed rewrites — the seed deletes the rows of an event type code no
  * longer has.
@@ -153,6 +153,9 @@ export const notificationEventTypes = pgTable('notification_event_types', {
 export const platformNotificationSettings = pgTable(
   'platform_notification_settings',
   {
+    // The portal whose recipients the switch applies to — a category can be off for customers
+    // and on for vendors.
+    portalType: portalType('portal_type').notNull(),
     category: text('category').notNull(),
     eventType: text('event_type').notNull().default('*'),
     inAppEnabled: boolean('in_app_enabled').notNull(),
@@ -165,7 +168,7 @@ export const platformNotificationSettings = pgTable(
     ),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.category, t.eventType] })],
+  (t) => [primaryKey({ columns: [t.portalType, t.category, t.eventType] })],
 );
 
 /**

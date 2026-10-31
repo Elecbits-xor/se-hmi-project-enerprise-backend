@@ -255,14 +255,19 @@ export interface CatalogueEntry {
 
 // --- Settings ----------------------------------------------------------------------
 
-/** What a setting is matched against: one notification's category and event type. */
+/** What a setting is matched against: one notification's category and event type, as received
+ *  on one portal. */
 export interface SettingKey {
   category: string;
   eventType: string;
+  /** The recipient's portal — platform switches are per portal. */
+  portalType: PortalType;
 }
 
-/** One platform settings row as the policy reads it: a category ('*' event) or one event. */
+/** One platform settings row as the policy reads it: a category ('*' event) or one event, for
+ *  one recipient portal. */
 export interface SettingSwitch {
+  portalType: PortalType;
   category: string;
   eventType: string;
   inAppEnabled: boolean;

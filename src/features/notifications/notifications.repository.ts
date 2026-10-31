@@ -241,7 +241,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
 
   /**
    * The platform settings rows that could apply to one event type: its category's rows naming
-   * that event or '*'.
+   * that event or '*', for every portal — the settings policy matches the recipient's.
    */
   listPlatformSettings: async (key: {
     category: string;
@@ -249,6 +249,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
   }): Promise<SettingSwitch[]> =>
     db.orm
       .select({
+        portalType: platformNotificationSettings.portalType,
         category: platformNotificationSettings.category,
         eventType: platformNotificationSettings.eventType,
         inAppEnabled: platformNotificationSettings.inAppEnabled,
