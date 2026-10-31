@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   foreignKey,
   index,
   integer,
@@ -151,6 +152,49 @@ export const bomLineItems = pgTable(
     descriptionHint: text('description_hint'), // the BOM's own description — helps match, and shown on no_source lines
     designatorHint: text('designator_hint'), // the BOM's reference designators (e.g. "R1, R2"), merged across duplicate MPNs
     quantity: integer('quantity').notNull(), // required for this line — from the BOM; lines without a qty aren't enqueued
+
+    /*
+     * ── What the buyer requires of the PART, stated on the BOM ───────────────────────
+     *
+     * Three conditions a buyer puts on a part before anyone quotes it, captured in the same
+     * mapping step as `manufacturer_hint` and `description_hint` above — from their own
+     * spreadsheet, before any quoting happens.
+     *
+     * On the LINE rather than on the agreement because they are facts about a part, not about
+     * an order: a moisture-sensitive IC can want a tighter date code than the passives beside
+     * it, a solder paste has a shelf life and a resistor does not, and a CoC is demanded for
+     * the parts that matter rather than uniformly.
+     *
+     * Component sourcing only, by construction — it is the one service with a BOM, so the
+     * other three have no row to carry them and no part for them to describe.
+     *
+     * NUMBERS, not free text. Receiving already captures what each would be checked against
+     * (`grn_lines.date_code`, `shelf_life_duration` / `_unit`, `manufacturing_date`,
+     * `expiry_date`), so a stated integer can become a real gate at the goods-in bench later.
+     * "≤ 24 Months" as a string is a dead end.
+     */
+
+    /** The oldest date code the buyer will accept, in months. Null = they did not say. */
+    dateCodeMaxAgeMonths: integer('date_code_max_age_months'),
+
+    /**
+     * How much of the part's own shelf life must be left on arrival, as a percentage.
+     *
+     * Of THAT item's shelf life, not of a fixed window — which is why it is a percentage and
+     * not a duration. Meaningless on a part that does not expire, and
+     * `grn_lines.shelf_life_applicable` is what decides that, per item, at receipt.
+     */
+    minShelfLifeRemainingPct: integer('min_shelf_life_remaining_pct'),
+
+    /**
+     * Whether a certificate of conformance must accompany the goods.
+     *
+     * `not null` with a default, unlike the two above: "not required" is the ordinary state
+     * and a tri-state would make every reader handle a null that means the same thing as
+     * false. The two integers are genuinely tri-state — a null there means the buyer stated
+     * no limit, which is not the same as a limit of zero.
+     */
+    cocRequired: boolean('coc_required').notNull().default(false),
     /*
      * Our category for the line's part, chosen by hand on the sourcing screen where the automatic
      * filing (the distributor category mapping, then the catalogue's own words) left it under

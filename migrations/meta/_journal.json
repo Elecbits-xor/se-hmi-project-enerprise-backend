@@ -1408,6 +1408,13 @@
       "when": 1793339480572,
       "tag": "0199_add-shipment-packaging-snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1793340307253,
+      "tag": "0200_add-po-delivery-dates-and-bom-requirements",
+      "breakpoints": true
     }
   ]
 }

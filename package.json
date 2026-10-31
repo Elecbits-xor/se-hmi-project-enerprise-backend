@@ -20,6 +20,7 @@
     "db:bootstrap": "tsx src/scripts/bootstrap.ts",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:status": "tsx src/scripts/db-status.ts",
+    "db:refresh-local": "tsx src/scripts/refresh-local-db.ts",
     "db:seed-hsn": "tsx src/scripts/seed-hsn.ts",
     "db:seed-units": "tsx src/scripts/seed-units.ts",
     "db:seed-packagings": "tsx src/scripts/seed-packagings.ts",

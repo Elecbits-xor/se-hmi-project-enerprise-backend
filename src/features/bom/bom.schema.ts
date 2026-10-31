@@ -55,6 +55,33 @@ export const bomRowSchema = z.object({
   itemName: z.string().trim().min(1).optional(),
   uomId: z.string().uuid().optional(),
   packagingId: z.string().uuid().optional(),
+  /*
+   * What the buyer REQUIRES of the part, set on the same grid as the three above.
+   *
+   * Conditions rather than descriptions, which is why they live on the line and not on the
+   * agreement: a moisture-sensitive IC can want a tighter date code than the passives
+   * beside it, a solder paste has a shelf life and a resistor does not, and a certificate
+   * is demanded for the parts that matter rather than uniformly.
+   *
+   * Numbers, not the free text a sheet would carry — `≤ 24 Months` as a string cannot be
+   * compared against anything. Receiving already records what each would be checked
+   * against (`grn_lines.date_code`, `shelf_life_duration` / `_unit`, `manufacturing_date`,
+   * `expiry_date`), so a stated integer can become a real gate at the bench later.
+   *
+   * All optional and none defaulted: absent means the buyer stated no condition, which is
+   * a different answer from a condition of zero.
+   */
+
+  /** The oldest date code accepted, in months. Bounded at fifty years — far past anything
+   *  real, but it keeps a mistyped cell out of the column. */
+  dateCodeMaxAgeMonths: z.number().int().positive().max(600).optional(),
+
+  /** How much of the part's OWN shelf life must remain on arrival. A percentage because it
+   *  is relative to that item's life, not to a fixed window. */
+  minShelfLifeRemainingPct: z.number().int().min(1).max(100).optional(),
+
+  /** Whether a certificate of conformance must come with the goods. */
+  cocRequired: z.boolean().optional(),
 });
 
 // A saved BOM with no rows would leave its project with no lines to source.

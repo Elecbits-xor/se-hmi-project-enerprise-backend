@@ -67,6 +67,75 @@ const isQuotableRow = (row: {
   return row.bomType === 'other' ? row.itemName !== '' : row.rawMpn !== '';
 };
 
+/**
+ * Every parsed BOM row across a set of files, as `bom_line_items` inserts.
+ *
+ * ONE mapping, so the shape of a BOM line is stated once.
+ *
+ * It was extracted when two paths held an identical copy each — creating a project with BOMs
+ * attached, and attaching one to a project that already existed. Identical copies are the
+ * dangerous kind: adding a column to `bom_line_items` and updating one of them produces no type
+ * error and no failing test, just lines that silently lack whatever the buyer typed, on
+ * whichever path was not edited.
+ *
+ * The PATCH that attached BOMs to an existing project has since been reduced to a name and
+ * description edit, and the second writer it guards against is now the BOM edit (`replaceBom`),
+ * which rebuilds a project's lines from its edited files. Both build through here, so an edited
+ * BOM carries every field a created one does.
+ *
+ * The other writer, `project-copy.repository.ts`, is deliberately NOT folded in — it maps
+ * row-to-row rather than parse-to-row, and which fields travel to a copy is a decision per
+ * field rather than a mapping to share.
+ *
+ * `position` is the row's index in its own file, so the quotations screen renders in BOM order
+ * — batch-inserted rows share `created_at` and cannot be sorted by it.
+ */
+const bomLineRowsFrom = (
+  boms: readonly { id: string; updatedBom: unknown }[],
+  ctx: {
+    orgId: string;
+    projectId: string;
+    bomType: BomType;
+    enrichmentStatus: (typeof bomLineItems.$inferInsert)['enrichmentStatus'];
+  },
+): (typeof bomLineItems.$inferInsert)[] => {
+  const rows: (typeof bomLineItems.$inferInsert)[] = [];
+
+  for (const bom of boms) {
+    const parsed = (bom.updatedBom ?? []) as UpdatedBomRow[];
+    parsed.forEach((row, position) => {
+      const rawMpn = row.mpn?.trim() ?? '';
+      const itemName = row.itemName?.trim() ?? '';
+      const quantity = Math.round(row.quantity);
+      if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: ctx.bomType })) return;
+
+      rows.push({
+        bomFileId: bom.id,
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        position,
+        rawMpn: rawMpn || undefined,
+        quantity,
+        itemName: itemName || undefined,
+        uomId: row.uomId,
+        packagingId: row.packagingId,
+        manufacturerHint: row.manufacturer?.trim() || undefined,
+        descriptionHint: row.description?.trim() || undefined,
+        designatorHint: row.designator?.trim() || undefined,
+        // What the buyer requires of this part. Undefined where they stated no condition; the
+        // column is nullable for the two numbers, so absent stays absent rather than becoming a
+        // limit of zero. `cocRequired` is NOT NULL with a default, so it is resolved here.
+        dateCodeMaxAgeMonths: row.dateCodeMaxAgeMonths,
+        minShelfLifeRemainingPct: row.minShelfLifeRemainingPct,
+        cocRequired: row.cocRequired ?? false,
+        enrichmentStatus: ctx.enrichmentStatus,
+      });
+    });
+  }
+
+  return rows;
+};
+
 // One BOM file on a project, as the project response lists it.
 export type ProjectBomFile = { id: string; filename: string; filesize: number };
 /**
@@ -103,54 +172,6 @@ const withDefaultCategories = async (
       ? { ...line, materialCategoryId: idByCode.get(code) }
       : line;
   });
-};
-
-type BomLinesInput = {
-  boms: readonly { id: string; updatedBom: unknown }[];
-  orgId: string;
-  projectId: string;
-  bomType: BomType;
-  status: (typeof bomLineItems.$inferInsert)['enrichmentStatus'];
-};
-
-/**
- * Turn BOM files' `updated_bom` rows into a project's line items.
- *
- * Shared by project creation and the BOM edit, so the two cannot build lines differently: the
- * same quotable-row rule, the same position (the BOM row order the quotations screen keeps).
- * `status` is the caller's, since only the caller knows who prices them. Pure, so the edit can
- * count what it would build before it writes anything.
- */
-const buildBomLines = (input: BomLinesInput): (typeof bomLineItems.$inferInsert)[] => {
-  const lineRows: (typeof bomLineItems.$inferInsert)[] = [];
-  for (const bom of input.boms) {
-    const rows = (bom.updatedBom ?? []) as UpdatedBomRow[];
-    rows.forEach((row, position) => {
-      const rawMpn = row.mpn?.trim() ?? '';
-      const itemName = row.itemName?.trim() ?? '';
-      const quantity = Math.round(row.quantity);
-      if (!isQuotableRow({ rawMpn, itemName, quantity, bomType: input.bomType })) {
-        return;
-      }
-
-      lineRows.push({
-        bomFileId: bom.id,
-        orgId: input.orgId,
-        projectId: input.projectId,
-        position, // preserves the BOM row order for the quotations screen
-        rawMpn: rawMpn || undefined,
-        quantity,
-        itemName: itemName || undefined,
-        uomId: row.uomId,
-        packagingId: row.packagingId,
-        manufacturerHint: row.manufacturer?.trim() || undefined,
-        descriptionHint: row.description?.trim() || undefined,
-        designatorHint: row.designator?.trim() || undefined,
-        enrichmentStatus: input.status,
-      });
-    });
-  }
-  return lineRows;
 };
 
 // Insert built lines, each non-electrical one under its default category.
@@ -309,17 +330,18 @@ export const createSourcingRepository = (db: DbClient) => ({
             ? AWAITING_QUOTE_STATUS
             : DEFAULT_ENRICHMENT_STATUS;
 
-      await insertLineRows(
-        tx,
-        initialBomType,
-        buildBomLines({
-          boms: linked,
-          orgId: values.orgId,
-          projectId: project.id,
-          bomType: initialBomType,
-          status: initialStatus,
-        }),
-      );
+      const lineRows = bomLineRowsFrom(linked, {
+        orgId: values.orgId,
+        projectId: project.id,
+        bomType: initialBomType,
+        enrichmentStatus: initialStatus,
+      });
+
+      if (lineRows.length > 0) {
+        await tx.orm
+          .insert(bomLineItems)
+          .values(await withDefaultCategories(tx, initialBomType, lineRows));
+      }
 
       // Elecbits (the default vendor) is an RFQ recipient of every project from the start.
       await addElecbitsRecipient(
@@ -564,12 +586,12 @@ export const createSourcingRepository = (db: DbClient) => ({
        * on another project's prices (`awaiting_quote`).
        */
       const bomType = project.bomType ?? DEFAULT_BOM_TYPE;
-      const lineRows = buildBomLines({
-        boms,
+      const lineRows = bomLineRowsFrom(boms, {
         orgId,
         projectId,
         bomType,
-        status: bomType === 'electrical' ? DEFAULT_ENRICHMENT_STATUS : 'no_source',
+        enrichmentStatus:
+          bomType === 'electrical' ? DEFAULT_ENRICHMENT_STATUS : 'no_source',
       });
       // Checked before any write: a project left with no line has nothing to source or quote.
       if (lineRows.length === 0) return 'no_lines';
