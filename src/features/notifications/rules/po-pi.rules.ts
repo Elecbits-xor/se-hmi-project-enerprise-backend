@@ -4,10 +4,11 @@ import type {
   NotificationTarget,
   PoPiEventPayload,
   PoPiEventType,
+  PoPiParticipants,
   RuleEntry,
 } from '../notifications.types.js';
 import { orgCounterparty } from './counterparty.js';
-import { plainRule } from './define.js';
+import { contextRule, plainRule } from './define.js';
 
 /**
  * Who hears about each PO/PI transition, and what they're told. Each goes to the OTHER side —
@@ -22,6 +23,15 @@ import { plainRule } from './define.js';
 const customerSide = (p: PoPiEventPayload) =>
   orgCounterparty(p.customerOrg.id, 'customer');
 const vendorSide = (p: PoPiEventPayload) => orgCounterparty(p.vendorOrg.id, 'vendor');
+
+// A response goes back to whoever issued the document it answers. The issuers are looked up
+// rather than carried in the payload; the event still goes out if the agreement is gone.
+const poIssuer = (ctx: PoPiParticipants) => ({
+  counterparty: ctx.poIssuedBy ? [ctx.poIssuedBy] : [],
+});
+const piIssuer = (ctx: PoPiParticipants) => ({
+  counterparty: ctx.piIssuedBy ? [ctx.piIssuedBy] : [],
+});
 
 const target = (p: PoPiEventPayload): NotificationTarget => ({
   kind: 'po_pi_agreement',
@@ -51,10 +61,12 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
     }),
   }),
 
-  'po.accepted': plainRule({
+  'po.accepted': contextRule({
     notificationType: 'success',
     hasHyperlink: true,
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
     counterparties: ({ payload }) => customerSide(payload),
+    participants: (_event, ctx) => poIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} accepted purchase order ${poLabel(p)}`,
       body: 'The vendor will issue a proforma invoice next.',
@@ -70,10 +82,12 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
     }),
   }),
 
-  'po.rejected': plainRule({
+  'po.rejected': contextRule({
     notificationType: 'warning',
     hasHyperlink: true,
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
     counterparties: ({ payload }) => customerSide(payload),
+    participants: (_event, ctx) => poIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} rejected purchase order ${poLabel(p)}`,
       body: `Reason: ${p.rejectionNote}`,
@@ -89,10 +103,12 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
     }),
   }),
 
-  'pi.issued': plainRule({
+  'pi.issued': contextRule({
     notificationType: 'info',
     hasHyperlink: true,
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
     counterparties: ({ payload }) => customerSide(payload),
+    participants: (_event, ctx) => poIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} issued proforma invoice ${piLabel(p)}`,
       body: `Against purchase order ${poLabel(p)}. Review it and accept or reject it.`,
@@ -108,10 +124,12 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
     }),
   }),
 
-  'pi.accepted': plainRule({
+  'pi.accepted': contextRule({
     notificationType: 'success',
     hasHyperlink: true,
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
     counterparties: ({ payload }) => vendorSide(payload),
+    participants: (_event, ctx) => piIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} accepted proforma invoice ${piLabel(p)}`,
       body: 'The order is confirmed.',
@@ -127,10 +145,12 @@ export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
     }),
   }),
 
-  'pi.rejected': plainRule({
+  'pi.rejected': contextRule({
     notificationType: 'warning',
     hasHyperlink: true,
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
     counterparties: ({ payload }) => vendorSide(payload),
+    participants: (_event, ctx) => piIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} rejected proforma invoice ${piLabel(p)}`,
       body: `Reason: ${p.rejectionNote}`,

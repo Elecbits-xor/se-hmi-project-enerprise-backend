@@ -74,14 +74,18 @@ export const SETTING_ANY = '*';
 
 /**
  * The ways a notification can pick its recipients, relative to the actor: their own org, or the
- * org(s) on the other side of the record. Each is implemented in `notifications.recipients.ts`;
- * the catalogue says which ones an event supports and which it uses by default.
+ * org(s) on the other side of the record — everyone, the owner, or the participants (the members
+ * the rule records as having worked on the event's record). Each is implemented in
+ * `notifications.recipients.ts`; the catalogue says which ones an event supports and which it
+ * uses by default.
  */
 export const RECIPIENT_STRATEGIES = [
   'counterparty.everyone',
   'counterparty.owner',
+  'counterparty.participants',
   'myOrg.everyone',
   'myOrg.owner',
+  'myOrg.participants',
 ] as const;
 
 // --- Email delivery (email Lambda) ---------------------------------------------

@@ -2,6 +2,7 @@ import type {
   Counterparty,
   ContextReader,
   NotificationTarget,
+  Participants,
   ProjectContext,
 } from '../notifications.types.js';
 import { orgCounterparty } from './counterparty.js';
@@ -49,3 +50,18 @@ export const vendorCounterparty = (vendorOrgId: string): Counterparty[] =>
 /** Each vendor whose quote the customer accepted — each hears about its own. */
 export const acceptedVendorCounterparties = (ctx: ProjectContext): Counterparty[] =>
   ctx.acceptedVendorOrgs.flatMap((vendor) => vendorCounterparty(vendor.id));
+
+/** The customer's participant: whoever created the project. */
+export const customerParticipants = (ctx: ProjectContext): Participants => ({
+  counterparty: ctx.creatorMembershipId ? [ctx.creatorMembershipId] : [],
+});
+
+/** Each accepted vendor's participants: who forwarded the accepted quote and who priced it. */
+export const acceptedVendorParticipants = (ctx: ProjectContext): Participants => ({
+  counterparty: ctx.acceptedParticipantIds,
+});
+
+/** A draft's participants: everyone in the drafting vendor who has priced this project. */
+export const draftParticipants = (ctx: ProjectContext): Participants => ({
+  myOrg: ctx.vendorQuoterIds,
+});

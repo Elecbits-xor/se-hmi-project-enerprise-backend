@@ -16,6 +16,7 @@ export const plainRule = <E>(rule: Rule<E>): RuleEntry<E> => ({
   ...flagsOf(rule),
   prepare: async (event) => ({
     counterparties: rule.counterparties(event, undefined),
+    participants: rule.participants?.(event, undefined) ?? {},
     render: () => rule.render(event, undefined),
   }),
 });
@@ -28,6 +29,7 @@ export const contextRule = <E, C>(rule: ContextRule<E, C>): RuleEntry<E> => ({
     if (ctx === null) return null;
     return {
       counterparties: rule.counterparties(event, ctx),
+      participants: rule.participants?.(event, ctx) ?? {},
       render: () => rule.render(event, ctx),
     };
   },

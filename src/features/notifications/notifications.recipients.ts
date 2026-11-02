@@ -5,6 +5,7 @@ import type {
   Counterparty,
   EventActor,
   OrgFace,
+  Participants,
   ProcessorDeps,
   RecipientContact,
   RecipientStrategy,
@@ -13,19 +14,25 @@ import type {
 /**
  * The recipient strategies — the one place that decides WHO receives an event, per channel.
  * Rules only state the event's counterparties (the org(s) on the other side of the actor); each
- * strategy picks members from those, or from the actor's own org. Which strategies an event uses
+ * strategy picks members from those or from the actor's own org — everyone, the owner, or the
+ * participants the rule recorded on the event's record. Which strategies an event uses
  * comes from the catalogue, so changing who receives it never touches a rule, emitter or event.
  *
  * Settings still apply afterwards — this decides who is eligible, settings decide what an org or
  * the platform has switched off.
  */
 
-type StrategyRepo = Pick<NotificationsRepository, 'listOrgMembers' | 'listOrgOwners'>;
+type StrategyRepo = Pick<
+  NotificationsRepository,
+  'listOrgMembers' | 'listOrgOwners' | 'listActiveContacts'
+>;
 
-/** The orgs a strategy can pick from, once the counterparties are resolved to faces. */
+/** What a strategy can pick from: the orgs, once the counterparties are resolved to faces, and
+ *  the people the rule recorded on the event's record. */
 interface Parties {
   myOrg: OrgFace;
   counterparties: OrgFace[];
+  participants: Participants;
 }
 
 const everyone = (faces: OrgFace[], repo: StrategyRepo) =>
@@ -43,6 +50,14 @@ const STRATEGIES: {
   'counterparty.owner': (p, repo) => owners(p.counterparties, repo),
   'myOrg.everyone': (p, repo) => everyone([p.myOrg], repo),
   'myOrg.owner': (p, repo) => owners([p.myOrg], repo),
+  // No fallback: an event whose record names nobody reaches nobody through these, so the
+  // platform pairs them with another strategy when it wants someone told regardless.
+  'counterparty.participants': async (p, repo) => [
+    await repo.listActiveContacts(p.participants.counterparty ?? [], p.counterparties),
+  ],
+  'myOrg.participants': async (p, repo) => [
+    await repo.listActiveContacts(p.participants.myOrg ?? [], [p.myOrg]),
+  ],
 };
 
 const byMembership = (contacts: RecipientContact[]): RecipientContact[] => [
@@ -58,6 +73,7 @@ const byMembership = (contacts: RecipientContact[]): RecipientContact[] => [
 export const selectRecipients = async (
   actor: EventActor,
   counterparties: Counterparty[],
+  participants: Participants,
   strategies: ChannelStrategies,
   deps: ProcessorDeps,
 ): Promise<{ [C in Channel]: RecipientContact[] }> => {
@@ -78,6 +94,7 @@ export const selectRecipients = async (
       ),
       ...rfqFaces,
     ],
+    participants,
   };
 
   const forChannel = async (channel: Channel) => {

@@ -7,6 +7,7 @@ import type {
   ContextReader,
   EventOf,
   NotificationTarget,
+  Participants,
   RuleEntry,
 } from '../notifications.types.js';
 import { orgCounterparty, rfqCounterparties } from './counterparty.js';
@@ -69,6 +70,14 @@ const sectionName = (ctx: BoxBuildContext): string => {
 const customerSide = (ctx: BoxBuildContext) =>
   orgCounterparty(ctx.customerOrg.id, 'customer');
 
+/** The customer's participants: who created the project, and who last edited the section the
+ *  event is about. */
+const customerParticipants = (ctx: BoxBuildContext): Participants => ({
+  counterparty: [ctx.creatorMembershipId, ctx.sectionEditorMembershipId].filter(
+    (id): id is string => id !== null,
+  ),
+});
+
 const reviewTarget = (projectId: string): NotificationTarget => ({
   kind: 'boxbuild_review',
   id: projectId,
@@ -116,6 +125,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} approved ${sectionName(ctx)} on ${ctx.projectName}`,
       body: 'No changes are needed to this section.',
@@ -129,6 +139,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} approved all requirements for ${ctx.projectName}`,
       body: `All ${p.sections} sections are approved.`,
@@ -149,6 +160,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} rejected ${sectionName(ctx)} on ${ctx.projectName}`,
       body: `Reason: ${p.note}`,
@@ -170,6 +182,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} asked for changes to ${sectionName(ctx)} on ${ctx.projectName}`,
       body: p.note,
@@ -191,6 +204,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} sent all requirements for ${ctx.projectName} back for changes`,
       body: `All ${p.sections} sections need another pass.`,
@@ -211,6 +225,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} started ${labelOf(p.stage)} for ${ctx.projectName}`,
       body: p.note ?? 'Follow its progress on the production dashboard.',
@@ -224,6 +239,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} completed ${labelOf(p.stage)} for ${ctx.projectName}`,
       body: p.note ?? 'Follow the next stage on the production dashboard.',
@@ -244,6 +260,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title:
         `${vendorName(ctx)} marked ${labelOf(p.stage)} ${STATUS_LABELS[p.status]} ` +
@@ -259,6 +276,7 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadContext(payload, reader),
     counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => {
       const unit = p.serialNumber ? `unit ${p.serialNumber}` : 'a unit';
       const fields = p.changedFields.map((f) => REWORK_FIELD_LABELS.get(f) ?? f);

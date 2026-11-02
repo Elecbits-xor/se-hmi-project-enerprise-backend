@@ -1,13 +1,18 @@
-import { and, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
+  assemblyQuoteOffers,
   assemblyQuoteOrgSelections,
+  bomLineItems,
+  bomQuoteLines,
+  bomQuoteOffers,
   bomQuoteOrgSelections,
   boxbuildProjects,
   boxbuildSections,
   emailDeliveries,
   fabProjects,
+  fabQuoteOffers,
   fabQuoteOrgSelections,
   memberships,
   notifications,
@@ -15,6 +20,7 @@ import {
   orgRelationships,
   organizations,
   platformNotificationSettings,
+  poPiAgreements,
   projects,
   rfqRecipients,
   sourcingProjects,
@@ -31,7 +37,9 @@ import {
 import { SETTING_ANY } from './notifications.constants.js';
 import type {
   BoxBuildContext,
+  OrgFace,
   OrgSwitch,
+  PoPiParticipants,
   ProjectContext,
   QueuedDelivery,
   RecipientContact,
@@ -63,6 +71,49 @@ const activeContacts = (
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(and(eq(users.isActive, true), where));
+
+const distinctIds = (ids: (string | null)[]): string[] => [
+  ...new Set(ids.filter((id): id is string => id !== null)),
+];
+
+/**
+ * Who in one vendor org has priced a project. Sourcing offers carry no project id — they hang off
+ * a BOM line's quote line — so that type joins up through the line; fab and assembly offers are
+ * matched on their own denormalized project id. API-sourced offers have no author and drop out.
+ * The customer org narrows the sourcing join: `bom_line_items` is indexed by org, not project.
+ */
+const listQuoters = (
+  db: DbClient,
+  type: ProjectContext['projectType'],
+  ref: { projectId: string; customerOrgId: string; vendorOrgId: string },
+): Promise<{ quotedBy: string | null }[]> => {
+  if (type === 'component_sourcing') {
+    return db.orm
+      .selectDistinct({ quotedBy: bomQuoteOffers.quotedByMembershipId })
+      .from(bomQuoteOffers)
+      .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+      .innerJoin(bomLineItems, eq(bomLineItems.id, bomQuoteLines.bomLineItemId))
+      .where(
+        and(
+          eq(bomLineItems.orgId, ref.customerOrgId),
+          eq(bomLineItems.projectId, ref.projectId),
+          eq(bomQuoteOffers.quotedByOrgId, ref.vendorOrgId),
+          isNotNull(bomQuoteOffers.quotedByMembershipId),
+        ),
+      );
+  }
+  const offers = type === 'pcb_assembly' ? assemblyQuoteOffers : fabQuoteOffers;
+  return db.orm
+    .selectDistinct({ quotedBy: offers.quotedByMembershipId })
+    .from(offers)
+    .where(
+      and(
+        eq(offers.projectId, ref.projectId),
+        eq(offers.quotedByOrgId, ref.vendorOrgId),
+        isNotNull(offers.quotedByMembershipId),
+      ),
+    );
+};
 
 export const createNotificationsRepository = (db: DbClient) => ({
   /**
@@ -130,6 +181,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
           projectName: boxbuildProjects.projectName,
           customerOrgId: organizations.id,
           customerOrgName: organizations.name,
+          creatorMembershipId: boxbuildProjects.createdByMembershipId,
         })
         .from(boxbuildProjects)
         .innerJoin(organizations, eq(organizations.id, boxbuildProjects.orgId))
@@ -147,6 +199,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
             .select({
               key: boxbuildSections.section,
               boardIndex: boxbuildSections.boardIndex,
+              editorMembershipId: boxbuildSections.updatedByMembershipId,
             })
             .from(boxbuildSections)
             .where(
@@ -160,11 +213,14 @@ export const createNotificationsRepository = (db: DbClient) => ({
     ]);
     const project = projectRows[0];
     if (!project) return null;
+    const section = sectionRows[0];
     return {
       customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
       vendorOrg: vendorRows[0] ?? null,
       projectName: project.projectName,
-      section: sectionRows[0] ?? null,
+      section: section ? { key: section.key, boardIndex: section.boardIndex } : null,
+      creatorMembershipId: project.creatorMembershipId,
+      sectionEditorMembershipId: section?.editorMembershipId ?? null,
     };
   },
 
@@ -185,6 +241,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
         type: projects.type,
         customerOrgId: organizations.id,
         customerOrgName: organizations.name,
+        creatorMembershipId: projects.createdByMembershipId,
       })
       .from(projects)
       .innerJoin(organizations, eq(organizations.id, projects.orgId))
@@ -194,12 +251,24 @@ export const createNotificationsRepository = (db: DbClient) => ({
     if (!project || !isTimelineProjectType(project.type)) return null;
 
     const detail = {
-      component_sourcing: { names: sourcingProjects, selections: bomQuoteOrgSelections },
-      pcb_assembly: { names: assemblyProjects, selections: assemblyQuoteOrgSelections },
-      pcb_fabrication: { names: fabProjects, selections: fabQuoteOrgSelections },
+      component_sourcing: {
+        names: sourcingProjects,
+        selections: bomQuoteOrgSelections,
+        offers: bomQuoteOffers,
+      },
+      pcb_assembly: {
+        names: assemblyProjects,
+        selections: assemblyQuoteOrgSelections,
+        offers: assemblyQuoteOffers,
+      },
+      pcb_fabrication: {
+        names: fabProjects,
+        selections: fabQuoteOrgSelections,
+        offers: fabQuoteOffers,
+      },
     }[project.type];
 
-    const [nameRows, vendorRows, acceptedRows] = await Promise.all([
+    const [nameRows, vendorRows, acceptedRows, quoterRows] = await Promise.all([
       db.orm
         .select({ name: detail.names.name })
         .from(detail.names)
@@ -212,13 +281,24 @@ export const createNotificationsRepository = (db: DbClient) => ({
             .where(eq(organizations.id, ref.vendorOrgId))
             .limit(1)
         : [],
+      // Each accepted selection's vendor, plus who forwarded it and who priced the offer it
+      // forwards — those two are that vendor's participants.
       ref.selectionIds.length > 0
         ? db.orm
-            .selectDistinct({ id: organizations.id, name: organizations.name })
+            .select({
+              id: organizations.id,
+              name: organizations.name,
+              selectedBy: detail.selections.selectedByMembershipId,
+              quotedBy: detail.offers.quotedByMembershipId,
+            })
             .from(detail.selections)
             .innerJoin(
               organizations,
               eq(organizations.id, detail.selections.quotedByOrgId),
+            )
+            .leftJoin(
+              detail.offers,
+              eq(detail.offers.id, detail.selections.selectedOfferId),
             )
             .where(
               and(
@@ -226,6 +306,13 @@ export const createNotificationsRepository = (db: DbClient) => ({
                 eq(detail.selections.projectId, ref.projectId),
               ),
             )
+        : [],
+      ref.vendorOrgId
+        ? listQuoters(db, project.type, {
+            projectId: ref.projectId,
+            customerOrgId: project.customerOrgId,
+            vendorOrgId: ref.vendorOrgId,
+          })
         : [],
     ]);
     const name = nameRows[0]?.name;
@@ -235,9 +322,56 @@ export const createNotificationsRepository = (db: DbClient) => ({
       projectName: name,
       customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
       vendorOrg: vendorRows[0] ?? null,
-      acceptedVendorOrgs: acceptedRows,
+      acceptedVendorOrgs: [
+        ...new Map(acceptedRows.map((r) => [r.id, { id: r.id, name: r.name }])).values(),
+      ],
+      creatorMembershipId: project.creatorMembershipId,
+      acceptedParticipantIds: distinctIds(
+        acceptedRows.flatMap((r) => [r.selectedBy, r.quotedBy]),
+      ),
+      vendorQuoterIds: distinctIds(quoterRows.map((r) => r.quotedBy)),
     };
   },
+
+  /** Who issued a PO/PI agreement's PO and PI. Both null when the agreement is gone — the
+   *  event still goes out, its participants are just unknown. */
+  findPoPiParticipants: async (agreementId: string): Promise<PoPiParticipants> => {
+    const rows = await db.orm
+      .select({
+        poIssuedBy: poPiAgreements.issuedByMembershipId,
+        piIssuedBy: poPiAgreements.piIssuedByMembershipId,
+      })
+      .from(poPiAgreements)
+      .where(eq(poPiAgreements.id, agreementId))
+      .limit(1);
+    return rows[0] ?? { poIssuedBy: null, piIssuedBy: null };
+  },
+
+  /**
+   * The given members who are still active and still on one of `faces` — the participants
+   * strategies. A recorded participant who left the org, or belongs to another org than the one
+   * being notified, is dropped here, so participants can never reach past the event's parties.
+   */
+  listActiveContacts: async (
+    membershipIds: string[],
+    faces: OrgFace[],
+  ): Promise<RecipientContact[]> =>
+    membershipIds.length === 0 || faces.length === 0
+      ? []
+      : activeContacts(
+          db,
+          and(
+            inArray(memberships.id, membershipIds),
+            or(
+              ...faces.map((f) =>
+                and(
+                  eq(memberships.orgId, f.orgId),
+                  eq(memberships.portalType, f.portalType),
+                ),
+              ),
+            ),
+          ),
+        ),
 
   /**
    * The platform settings rows that could apply to one event type: its category's rows naming

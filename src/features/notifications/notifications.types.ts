@@ -103,6 +103,13 @@ export type Counterparty =
    *  face — each one an `org` counterparty. */
   | { kind: 'rfqRecipients'; projectId: string };
 
+/** The members who worked on the event's record, by side — membership ids, checked against the
+ *  receiving org's face before anyone is notified. */
+export interface Participants {
+  counterparty?: string[];
+  myOrg?: string[];
+}
+
 /** A way of picking recipients, relative to the actor. */
 export type RecipientStrategy = (typeof RECIPIENT_STRATEGIES)[number];
 
@@ -147,6 +154,8 @@ export interface RuleFlags {
  *  `undefined` and ignore the second argument. */
 export interface Rule<E, C = undefined> extends RuleFlags {
   counterparties: (event: E, ctx: C) => Counterparty[];
+  /** Omitted = the event has no participants, so the participants strategies pick nobody. */
+  participants?: (event: E, ctx: C) => Participants;
   render: (event: E, ctx: C) => RenderedNotification;
 }
 
@@ -163,6 +172,7 @@ export interface ContextRule<E, C> extends Rule<E, C> {
  *  left. */
 export interface PreparedNotification {
   counterparties: Counterparty[];
+  participants: Participants;
   render: () => RenderedNotification;
 }
 
@@ -178,7 +188,7 @@ export interface RuleEntry<E> extends RuleFlags {
 /** The lookups a `ContextRule` may make. */
 export type ContextReader = Pick<
   NotificationsRepository,
-  'findBoxBuildContext' | 'findProjectContext'
+  'findBoxBuildContext' | 'findProjectContext' | 'findPoPiParticipants'
 >;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
@@ -221,6 +231,16 @@ export interface BoxBuildContext {
   projectName: string;
   /** The section the event is about; null when it names none, or it is no longer there. */
   section: { key: string; boardIndex: number | null } | null;
+  /** Who created the project, and who last edited the event's section — the customer's
+   *  participants. Null when unknown or gone. */
+  creatorMembershipId: string | null;
+  sectionEditorMembershipId: string | null;
+}
+
+/** Who issued a PO/PI agreement's two documents — each side's participant. */
+export interface PoPiParticipants {
+  poIssuedBy: string | null;
+  piIssuedBy: string | null;
 }
 
 /** What the processor loads for a sourcing / assembly / fabrication event. */
@@ -232,6 +252,12 @@ export interface ProjectContext {
   vendorOrg: OrgRef | null;
   /** The orgs behind the event's accepted selections; empty when it names none. */
   acceptedVendorOrgs: OrgRef[];
+  /** Who created the project — the customer's participant. Null when unknown or gone. */
+  creatorMembershipId: string | null;
+  /** Who forwarded and who priced each accepted selection — the accepted vendors' participants. */
+  acceptedParticipantIds: string[];
+  /** Who has priced this project in the event's vendor org; empty when it names no vendor. */
+  vendorQuoterIds: string[];
 }
 
 // --- Catalogue ---------------------------------------------------------------------
@@ -329,6 +355,8 @@ export interface ProcessorDeps {
     | 'findProjectType'
     | 'findBoxBuildContext'
     | 'findProjectContext'
+    | 'findPoPiParticipants'
+    | 'listActiveContacts'
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'

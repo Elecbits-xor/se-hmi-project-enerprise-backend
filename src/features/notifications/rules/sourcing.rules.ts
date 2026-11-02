@@ -4,7 +4,10 @@ import { rfqCounterparties } from './counterparty.js';
 import { contextRule } from './define.js';
 import {
   acceptedVendorCounterparties,
+  acceptedVendorParticipants,
   customerCounterparty,
+  customerParticipants,
+  draftParticipants,
   lines,
   loadProjectContext,
   projectTarget,
@@ -44,6 +47,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
     // No counterparty: a draft stays inside the quoting vendor, reached by the myOrg strategies.
     counterparties: () => [],
+    participants: (_event, ctx) => draftParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `A teammate priced ${lines(p.lineCount)} of ${ctx.projectName}`,
       body: `Review it and forward it to ${ctx.customerOrg.name}.`,
@@ -57,6 +61,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
     counterparties: (_event, ctx) => customerCounterparty(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} sent quotes for ${lines(p.lineCount)} of ${ctx.projectName}`,
       body: 'Compare them with the other quotes and accept the ones you want.',
@@ -76,6 +81,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
     counterparties: (_event, ctx) => customerCounterparty(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} withdrew quotes for ${lines(p.lineCount)} of ${ctx.projectName}`,
       body: 'They no longer appear among the quotes you can accept.',
@@ -90,6 +96,7 @@ export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } 
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
     counterparties: (_event, ctx) => acceptedVendorCounterparties(ctx),
+    participants: (_event, ctx) => acceptedVendorParticipants(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${ctx.customerOrg.name} accepted your quote for ${ctx.projectName}`,
       body: 'They will raise a purchase order next.',

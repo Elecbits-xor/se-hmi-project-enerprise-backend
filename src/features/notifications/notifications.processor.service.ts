@@ -99,6 +99,7 @@ export const processEvent = async (
   const picked = await selectRecipients(
     event.actor,
     prepared.counterparties,
+    prepared.participants,
     catalogue[event.type].recipients.defaults,
     deps,
   );
