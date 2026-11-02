@@ -1331,6 +1331,13 @@
       "when": 1793278129671,
       "tag": "0188_add-notification-settings",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1793597837277,
+      "tag": "0189_platform-notification-settings-portal",
+      "breakpoints": true
     }
   ]
 }
