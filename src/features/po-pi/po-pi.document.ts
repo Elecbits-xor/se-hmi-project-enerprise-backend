@@ -1,3 +1,4 @@
+import { ToWords } from 'to-words';
 import type {
   BomType,
   PoPiStatus,
@@ -102,6 +103,18 @@ export type PoPiDocumentLine = {
   dateCodeMaxAgeMonths: number | null;
   minShelfLifeRemainingPct: number | null;
   cocRequired: boolean;
+  /**
+   * The line's tax heading — HSN for goods, SAC for services.
+   *
+   * Already frozen on the offer when it was priced and already published on the cost line; the
+   * document simply never read it. It belongs on the paper because an invoice is where a rate is
+   * justified: a reader checking the GST has to see which heading each line was taxed under, and
+   * a BOM legitimately spans several.
+   *
+   * Printed on BOTH papers, unlike the buyer's requirements — the PI is the one that needs it
+   * most.
+   */
+  taxCode: string | null;
   /** Box build only: the RAW cost group this row was quoted under (`pcb_assembly`), printed
    *  title-cased as a heading above the first row that carries it. Null for the other three,
    *  which print a flat list. */
@@ -144,6 +157,17 @@ export type PoPiDocument = {
   tax: number | null;
   taxLabel: string;
   total: number | null;
+  /**
+   * The total spelled out, which is the line every invoice carries under its figures.
+   *
+   * On the MODEL rather than worked out by the renderer, like the two summaries above: it is
+   * part of what the document SAYS, so it belongs to the hash that decides whether a stored PDF
+   * is stale. A renderer that computed it would let the words and the figure drift apart across
+   * a re-render.
+   *
+   * Null when there is no quote, since there is no total to spell.
+   */
+  totalInWords: string | null;
   billTo: PoPiPartyLines | null;
   shipTo: PoPiPartyLines | null;
   /** PI only: the vendor's billing profile as the PI froze it. Always null on a PO. */
@@ -230,6 +254,7 @@ type CostLine = {
   minShelfLifeRemainingPct?: unknown;
   cocRequired?: unknown;
   costGroup?: unknown;
+  taxCode?: unknown;
 };
 
 // --- The words on the paper -------------------------------------------------
@@ -267,6 +292,9 @@ export const PO_PI_DOCUMENT_COPY = {
   /** What the quantity summary calls the bucket for lines whose unit was never recorded. Named,
    *  not folded into the largest bucket, so the gap is visible rather than averaged away. */
   unitNotStated: '(no unit)',
+  /** Prefixes the spelled-out total. 'Amount' rather than 'Total' because the figure beside it
+   *  is already labelled Total, and two Totals read as two different numbers. */
+  amountInWordsLabel: 'Amount in words:',
   /*
    * What the sheet calls the things it has just listed.
    *
@@ -382,6 +410,76 @@ const formatDate = (iso: string | null | undefined): string => {
   }).formatToParts(date);
   const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
   return `${part('day')}-${part('month')}-${part('year')}`;
+};
+
+/**
+ * The total spelled out, for the line every invoice carries under its figures.
+ *
+ * `to-words` rather than a hand-rolled speller. The hard part is not the words, it is that INR
+ * and USD group differently — `12,34,567` is Twelve Lakh where `1,234,567` is One Million — and
+ * both are live here, so neither can be the only one. The package carries both, along with the
+ * rounding case that catches people out: `999.999` must read One Thousand, not Nine Hundred
+ * Ninety Nine and a Hundred Cents.
+ *
+ * Instances are built once. Each one parses a locale, and this runs per rendered document.
+ */
+const WORDS_OPTIONS = {
+  currency: true,
+  ignoreDecimal: false,
+  ignoreZeroCurrency: false,
+  doNotAddOnly: false,
+} as const;
+
+/**
+ * A locale per currency, NOT a default.
+ *
+ * An unknown code falls through to spelling the bare number with its code in front, because the
+ * alternative is worse than useless: defaulting to en-US would print "Dollars" on a document
+ * denominated in something else, which is a misstatement of the amount payable rather than a
+ * formatting slip.
+ */
+/** The package's own locale union, read off its constructor so the map cannot name a locale it
+ *  does not ship. */
+type LocaleCode = NonNullable<
+  NonNullable<ConstructorParameters<typeof ToWords>[0]>['localeCode']
+>;
+
+const CURRENCY_LOCALES: Record<string, LocaleCode> = {
+  INR: 'en-IN',
+  USD: 'en-US',
+  GBP: 'en-GB',
+  EUR: 'en-IE',
+};
+
+const spellers = new Map<string, ToWords>();
+
+const spellerFor = (localeCode: LocaleCode): ToWords => {
+  const existing = spellers.get(localeCode);
+  if (existing) return existing;
+  const made = new ToWords({ localeCode, converterOptions: { ...WORDS_OPTIONS } });
+  spellers.set(localeCode, made);
+  return made;
+};
+
+/** Spells the number with no currency name attached, for a code we have no locale for. */
+const plainSpeller = new ToWords({
+  localeCode: 'en-US',
+  converterOptions: { currency: false },
+});
+
+export const amountInWords = (amount: number, currency: string | null): string | null => {
+  if (!Number.isFinite(amount) || currency === null) return null;
+  const code = currency.toUpperCase();
+  const localeCode = CURRENCY_LOCALES[code];
+
+  try {
+    if (!localeCode) return `${code} ${plainSpeller.convert(amount)} Only`;
+    return spellerFor(localeCode).convert(amount);
+  } catch {
+    // A locale the package cannot load must not take the whole document down with it — the
+    // figure above is still printed, and this line is a restatement of it.
+    return null;
+  }
 };
 
 // --- Reading the snapshots --------------------------------------------------
@@ -559,6 +657,7 @@ const documentLines = (costBreakdown: unknown): PoPiDocumentLine[] => {
       minShelfLifeRemainingPct: asOptionalNumber(row.minShelfLifeRemainingPct),
       cocRequired: row.cocRequired === true,
       costGroup: asText(row.costGroup),
+      taxCode: asText(row.taxCode),
     };
   });
 };
@@ -592,7 +691,7 @@ const documentTerms = (agreement: PoPiAgreement, isPi: boolean): PoPiDocumentTer
    * every row of the table.
    */
   // Through `formatDate` like every other date on the sheet — see the note there.
-  add(['Required Delivery', formatDate(agreement.requiredDeliveryDate)]);
+  add(['Required Delivery Date', formatDate(agreement.requiredDeliveryDate)]);
   /*
    * The vendor's committed date prints on the PI only, never on the PO.
    *
@@ -602,7 +701,7 @@ const documentTerms = (agreement: PoPiAgreement, isPi: boolean): PoPiDocumentTer
    * raised afterwards, so both dates existed by then and both belong on it: a buyer reading the
    * PI can see what they asked for and what they are being promised without opening the PO.
    */
-  if (isPi) add(['Committed Delivery', formatDate(agreement.committedDeliveryDate)]);
+  if (isPi) add(['Committed Delivery Date', formatDate(agreement.committedDeliveryDate)]);
 
   /*
    * `Buyer Tax ID` and `Required Documents` used to print here and no longer do.
@@ -731,6 +830,9 @@ export const buildPoPiDocument = (
     // BOM legitimately spans tariff headings, so there is no single rate the paper could state.
     taxLabel: PO_PI_DOCUMENT_COPY.taxLabel(null),
     total: quote?.totalAmount ?? null,
+    // The grand total, not the subtotal: the words have to state what is actually payable.
+    totalInWords:
+      quote === null ? null : amountInWords(quote.totalAmount, quote.currency),
     billTo: poPiBillingSnapshot(agreement.billingSnapshot),
     shipTo: poPiShippingSnapshot(agreement.shippingSnapshot),
     // Same row shape as the buyer's billing profile, so the same narrower reads it.

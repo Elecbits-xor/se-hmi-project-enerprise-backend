@@ -87,6 +87,7 @@ type Columns = {
   msl: boolean;
   dateCode: boolean;
   coc: boolean;
+  taxCode: boolean;
   description: boolean;
 };
 
@@ -96,6 +97,7 @@ const columnsFor = (lines: PoPiDocumentLine[]): Columns => ({
   msl: lines.some((line) => line.msl !== null),
   dateCode: lines.some((line) => line.dateCodeMaxAgeMonths !== null),
   coc: lines.some((line) => line.cocRequired),
+  taxCode: lines.some((line) => line.taxCode !== null),
   description: lines.some((line) => line.description !== null),
 });
 
@@ -168,9 +170,9 @@ const lineRow = (
 ): string =>
   `<tr>
       <td>${index + 1}</td>
-      ${cols.ipn ? `<td class="mpn">${text(line.materialCode)}</td>` : ''}
-      <td class="mpn">${partDetails(line)}</td>
-      ${cols.make ? `<td>${text(line.make)}</td>` : ''}
+      ${cols.ipn ? `<td class="col-ipn">${text(line.materialCode)}</td>` : ''}
+      <td class="mpn col-part">${partDetails(line)}</td>
+      ${cols.make ? `<td class="col-make">${text(line.make)}</td>` : ''}
       ${
         /*
          * MSL has THREE states and they must read differently. A level prints as it is stored —
@@ -180,7 +182,7 @@ const lineRow = (
          * it prints a rule to write on rather than a silence that would read as "no requirement".
          */
         cols.msl
-          ? `<td class="nowrap">${
+          ? `<td class="col-msl">${
               line.msl
                 ? escapeHtml(labelled('MSL', line.msl))
                 : '<span class="write-in"></span>'
@@ -189,7 +191,7 @@ const lineRow = (
       }
       <td class="num">${line.quantity}</td>
       <td>${text(line.uom)}</td>
-      <td>${text(line.packaging)}</td>
+      <td class="col-pack">${text(line.packaging)}</td>
       ${
         cols.dateCode
           ? `<td class="nowrap">${
@@ -200,6 +202,7 @@ const lineRow = (
           : ''
       }
       ${cols.coc ? `<td>${line.cocRequired ? 'Yes' : ''}</td>` : ''}
+      ${cols.taxCode ? `<td class="col-tax">${text(line.taxCode)}</td>` : ''}
       <td class="num nowrap">${escapeHtml(money(line.unitPrice))}</td>
       <td class="num nowrap">${escapeHtml(money(line.amount))}</td>
       ${
@@ -227,8 +230,9 @@ const lineTable = (document: PoPiDocument, money: (amount: number) => string): s
    */
   // Line, [IPN], Part Details, [Make], [MSL]
   const identitySpan = 2 + (cols.ipn ? 1 : 0) + (cols.make ? 1 : 0) + (cols.msl ? 1 : 0);
-  // Packaging, [Date Code], [CoC], Unit Price
-  const labelSpan = 2 + (cols.dateCode ? 1 : 0) + (cols.coc ? 1 : 0);
+  // Packaging, [Date Code], [CoC], [HSN / SAC], Unit Price
+  const labelSpan =
+    2 + (cols.dateCode ? 1 : 0) + (cols.coc ? 1 : 0) + (cols.taxCode ? 1 : 0);
   // Everything, for the full-width rows: + Qty, UOM + Amount + [Description]
   const tableWidth = identitySpan + 2 + labelSpan + 1 + (cols.description ? 1 : 0);
 
@@ -251,15 +255,16 @@ const lineTable = (document: PoPiDocument, money: (amount: number) => string): s
       <thead>
         <tr>
           <th>Line</th>
-          ${cols.ipn ? '<th>IPN</th>' : ''}
-          <th>Part Details</th>
-          ${cols.make ? '<th>Make</th>' : ''}
-          ${cols.msl ? '<th>MSL</th>' : ''}
+          ${cols.ipn ? '<th class="col-ipn">IPN</th>' : ''}
+          <th class="col-part">Part Details</th>
+          ${cols.make ? '<th class="col-make">Make</th>' : ''}
+          ${cols.msl ? '<th class="col-msl">MSL</th>' : ''}
           <th class="num">Qty</th>
           <th>UOM</th>
-          <th>Packaging</th>
+          <th class="col-pack">Packaging</th>
           ${cols.dateCode ? '<th>Date Code</th>' : ''}
           ${cols.coc ? '<th>CoC</th>' : ''}
+          ${cols.taxCode ? '<th class="col-tax">HSN / SAC</th>' : ''}
           <th class="num">Unit Price</th>
           <th class="num">Amount</th>
           ${/* Last, and it is the only column allowed to be long. */ ''}
@@ -298,6 +303,20 @@ const lineTable = (document: PoPiDocument, money: (amount: number) => string): s
           ${cols.description ? '<td class="rule-top pad"></td>' : ''}
         </tr>
         ${taxRows}
+        ${
+          /*
+           * The total spelled out, directly under the figures it restates and spanning the whole
+           * table — which is where an invoice carries it, and the only place it reads as a check
+           * on the number above rather than as another field.
+           *
+           * Last, after the tax rows, so it follows whatever the final figure turned out to be.
+           */
+          document.totalInWords
+            ? `<tr class="words"><td colspan="${tableWidth}">${escapeHtml(
+                `${PO_PI_DOCUMENT_COPY.amountInWordsLabel} ${document.totalInWords}`,
+              )}</td></tr>`
+            : ''
+        }
       </tbody>
     </table>`;
 };
@@ -436,6 +455,36 @@ const STYLES = `
   table.lines .num { text-align: right; }
   table.lines .nowrap { white-space: nowrap; }
   table.lines .mpn { word-break: break-all; }
+
+  /*
+   * Column widths. Only the text columns get one; the numerics are left to size themselves,
+   * since a figure is as wide as it is.
+   *
+   * These are hints under auto layout, not a fixed grid — the table has thirteen columns at most
+   * and five of them are conditional, so a fixed set of percentages would be wrong on most
+   * documents. The browser still balances; this only tells it which columns deserve the room.
+   *
+   * What it fixes: MSL was the widest text column on the sheet because its cell was set never
+   * to wrap, so the one row reading "MSL Not Applicable" set the width for all of them — IPN was
+   * squeezed hard enough to break a 15-character part code across four lines. Width went to the
+   * columns that carry no information and away from the two that identify the part.
+   *
+   * Everything here wraps. A value that needs two lines takes two lines; it does not widen its
+   * column and squeeze its neighbours, which is how one long make name reflowed a whole sheet.
+   */
+  /* The total in words. Quiet and italic: it restates the figure above rather than adding to
+     it, and a reader checking the number should land on the number first. */
+  table.lines tr.words td {
+    padding-top: 6pt; font-size: 7pt; font-style: italic; color: #334155;
+    border-bottom: none;
+  }
+  table.lines .col-ipn { width: 10%; overflow-wrap: anywhere; }
+  table.lines .col-part { width: 18%; }
+  table.lines .col-make { width: 9%; overflow-wrap: anywhere; }
+  table.lines .col-msl { width: 6%; overflow-wrap: anywhere; }
+  table.lines .col-pack { width: 6%; overflow-wrap: anywhere; }
+  /* A code, so it never wraps mid-digit — an HSN broken across two lines reads as two numbers. */
+  table.lines .col-tax { width: 7%; white-space: nowrap; }
   /* The one column allowed to run long, and the only one given a width.
      Auto layout would otherwise hand a 160-character description most of the table and squeeze
      the figures beside it; a width caps it and the wrap rule makes the overflow fall to the
