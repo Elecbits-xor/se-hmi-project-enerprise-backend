@@ -659,7 +659,8 @@ Built by `createPermissionsService({ repo, members })`.
 | `requireCustomGroup` | One of this org's templates, or 404 |
 | `withSelections(groups)` | Loads child edges and group permissions for a batch of templates and maps them with `toPermissionGroup` |
 | `assertNameFree` / `templateNameTaken()` | 409 `ROLE_TEMPLATE_EXISTS` when another template on this face has the name (case-insensitive) |
-| `listPermissionGroups`, `getPermissionGroup` | Template reads |
+| `listPermissionGroups` | Template list |
+| `getPermissionGroup` | One template with its selection. Internal: create and update use it to build their response |
 | `createPermissionGroup` | Name check → `validateSelection` → `createCustomGroup` → re-read |
 | `updatePermissionGroup` | `requireCustomGroup` → name check if renamed → if contents sent: `validateSelection` and `reachesGroup` (400 `GROUP_CYCLE`) → `updateCustomGroup` → re-read |
 | `deletePermissionGroup` | `deleteCustomGroup`; maps `not_found` → 404, `in_use` → 409 with the count |
@@ -922,19 +923,20 @@ A route gated on a key that isn't seeded yet returns 403 to everyone except owne
 | Piece | Where | Does |
 |---|---|---|
 | API | `src/services/api/permissions.api.service.ts` | hierarchy, member access GET/PUT |
-| API | `src/services/api/permissionGroups.api.service.ts` | template list/get/create/update/delete |
+| API | `src/services/api/permissionGroups.api.service.ts` | template list/create/update/delete |
 | Hooks | `src/hooks/Common/permissions/query/` | `usePermissionHierarchy`, `usePermissionGroups` |
 | Hooks | `src/hooks/Common/permissions/mutation/` | `usePermissionGroupMutations`, `invalidateTemplateQueries` |
 | Hooks | `src/hooks/Common/permissions/usePermissionTreeState.ts` | Tick state of the editor tree |
-| Hooks | `src/hooks/Common/permissions/useCan.ts` | `useCan`, `usePermissionGate` (always allow; see below) |
-| Access editor | `src/components/Common/Members/access/` | `MemberAccessDialog`, `PermissionTree` |
+| Hooks | `src/hooks/Common/auth/useIsOwner.ts` | Whether the user owns the active org, read from the role on `/me` (no request) |
+| Access editor | `src/components/Common/Members/access/` | `MemberAccessDialog`, `PermissionTree`. A picked template only fills the tree; Save always sends `PUT .../access`, so the template is applied as a copy. For an owner the tree shows every permission ticked and locked |
 | Role templates | `src/components/Common/Members/templates/` | `RoleTemplatesManager`, `RoleTemplateDialog`, `TemplatePicker` |
-| Invite | `src/components/Common/Invitations/InviteMemberDialog.component.tsx` | Role, template or custom access on invite |
+| Invite | `src/components/Common/Invitations/InviteMemberDialog.component.tsx` | Free-text role, template or custom access on invite |
 | Tree logic | `src/utils/permissionTree.ts` | Indexing, dependency locking, `checkedToSelection` |
 | Keys | `src/constants/Common/permissions/permissions.constants.ts` | Flat `RESOURCE_ACTION: 'key'` list |
 
-The UI does **not** hide pages, menu items or buttons by permission. `useCan` and
-`usePermissionGate` always allow; they are kept so hiding can be turned back on in one place.
+The UI does **not** hide pages, menu items or buttons by permission. The only role check is
+`useIsOwner`, for the few owner-only controls. Role names are free text everywhere (invite, the
+roster's role edit, template names), so there is no role list to fetch.
 When the server refuses, `axiosInstance` recognises the permission error: a refused page load
 shows "Permission not granted" (`PermissionDeniedBoundary`), and a refused action shows a toast.
 
