@@ -221,6 +221,22 @@ export const GHP_ORG_SLUG = 'ghp';
 export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
 
 /*
+ * The recipients the platform adds to a project itself, which an RFQ cannot be withdrawn from:
+ * elecbits (on every project, at creation), the parts distributors (on a sourcing copy), and the
+ * board house and assembly factory elecbits sources through (on its fab and assembly copies).
+ *
+ * None of them was sent the RFQ by a person, and each is load-bearing: the distributors and the
+ * board house price the copy by API, and elecbits' share is what auto-sourcing copies from.
+ * Withdrawing one would leave a project half-sourced, so the unsend refuses them by slug.
+ */
+export const DEFAULT_RFQ_RECIPIENT_SLUGS: readonly string[] = [
+  ELECBITS_ORG_SLUG,
+  ...DISTRIBUTOR_ORG_SLUGS,
+  JLCPCB_ORG_SLUG,
+  GHP_ORG_SLUG,
+];
+
+/*
  * What KIND of bill of materials a sourcing project holds, and therefore who prices it.
  *
  * `electrical` lines are looked up at DigiKey/Mouser by part number; the other two have no

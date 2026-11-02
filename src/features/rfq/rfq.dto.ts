@@ -1,6 +1,9 @@
 import type { RfqInboxRow, RfqRecipientWithOrgRow } from './rfq.repository.js';
 import type { ProjectDetail } from '../projects/projects.types.js';
-import type { RfqRecipientStatus } from '../../shared/constants/constants.js';
+import {
+  DEFAULT_RFQ_RECIPIENT_SLUGS,
+  type RfqRecipientStatus,
+} from '../../shared/constants/constants.js';
 import type { RfqInboxItem, RfqRecipient, SharedProjectDetail } from './rfq.schema.js';
 
 /** An rfq_recipients row (joined to its vendor org name) -> the API shape. The vendor org is
@@ -10,6 +13,7 @@ export const toRfqRecipient = (row: RfqRecipientWithOrgRow): RfqRecipient => ({
   projectId: row.projectId,
   vendorOrg: { id: row.vendorOrgId, name: row.vendorName },
   status: row.status,
+  isDefaultRecipient: DEFAULT_RFQ_RECIPIENT_SLUGS.includes(row.vendorSlug),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
