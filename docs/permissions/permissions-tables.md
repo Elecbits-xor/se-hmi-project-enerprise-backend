@@ -255,7 +255,7 @@ of everyone who holds it.
 
 **Constraints:** `PRIMARY KEY (membership_id, group_id)`.
 
-**Written by:** `PUT /members/:id/access`, `POST /members/:id/access/from-group`, accepting an
+**Written by:** `PUT /members/:id/access`, accepting an
 invitation, ownership transfer (the former owner gets Standard Access), and
 `db:backfill-permissions`.
 

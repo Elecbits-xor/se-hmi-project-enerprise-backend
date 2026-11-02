@@ -102,17 +102,6 @@ export const permissionHierarchySchema = z
   })
   .openapi('PermissionHierarchy');
 
-/** What the caller themselves can do — the client's `useCan` source. */
-export const myPermissionsSchema = z
-  .object({
-    // Owners bypass every check, so their `permissions` list is empty rather than the whole
-    // catalogue. A client must read this flag first; an empty list alone means nothing.
-    isOwner: z.boolean(),
-    role: z.string(),
-    permissions: z.array(z.string()),
-  })
-  .openapi('MyPermissions');
-
 /** A membership's STORED access — what was ticked, echoing what a PUT would send. */
 export const memberAccessSchema = z
   .object({
@@ -123,11 +112,6 @@ export const memberAccessSchema = z
     permissionIds: z.array(z.string()),
   })
   .openapi('MemberAccess');
-
-/** The role names already in use on this (org, portal), for the invite dialog's suggestions. */
-export const roleNamesSchema = z
-  .object({ roles: z.array(z.string()) })
-  .openapi('RoleNames');
 
 /**
  * Create a role template: an org-scoped custom group, assigned to nobody yet.
@@ -163,9 +147,6 @@ export const updatePermissionGroupSchema = z
       message: 'groupIds and permissionIds must be sent together',
     },
   );
-
-/** Apply a role template to a member: their access becomes exactly that group, by reference. */
-export const assignFromGroupSchema = z.object({ groupId: z.string().min(1) }).strict();
 
 /**
  * A role template as an owner edits it: the group plus its STORED selection (ticked roots only,

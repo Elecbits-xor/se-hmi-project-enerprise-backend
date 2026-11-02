@@ -3,17 +3,14 @@ import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { ORG_FACES } from '../../shared/constants/constants.js';
 import {
   accessSelectionSchema,
-  assignFromGroupSchema,
   createPermissionGroupSchema,
   groupParamSchema as groupParam,
   memberAccessSchema,
   memberParamSchema as memberParam,
-  myPermissionsSchema,
   permissionGroupListSchema,
   permissionGroupSchema,
   permissionHierarchySchema,
   orgIdParamSchema as orgIdParam,
-  roleNamesSchema,
   updatePermissionGroupSchema,
 } from './permissions.schema.js';
 
@@ -48,24 +45,6 @@ export const registerPermissionsDocs = (registry: OpenAPIRegistry): void => {
       request: { params: orgIdParam },
       responses: {
         200: jsonResponse('The catalogue', permissionHierarchySchema),
-        401: errorResponse('Not authenticated'),
-        403: errorResponse('Not a member of this organization'),
-        default: errorResponse('Unexpected error'),
-      },
-    });
-
-    registry.registerPath({
-      method: 'get',
-      path: `${permissions}/me`,
-      tags,
-      summary: "The caller's own effective permission keys",
-      description:
-        'An owner returns `isOwner: true` with an EMPTY `permissions` array: owners bypass ' +
-        'every check, so there is no set to resolve. Read the flag before the list.',
-      security: [{ bearerAuth: [] }],
-      request: { params: orgIdParam },
-      responses: {
-        200: jsonResponse("The caller's permissions", myPermissionsSchema),
         401: errorResponse('Not authenticated'),
         403: errorResponse('Not a member of this organization'),
         default: errorResponse('Unexpected error'),
@@ -119,49 +98,6 @@ export const registerPermissionsDocs = (registry: OpenAPIRegistry): void => {
 
     registry.registerPath({
       method: 'get',
-      path: `/${portal}/orgs/{orgId}/roles`,
-      tags,
-      summary: 'Role names already in use on this org and face (owner only)',
-      description:
-        'Suggestions for the invite dialog, so an owner reuses `Procurement Lead` instead of ' +
-        'creating a near-duplicate. Includes every role template’s name, held or not. ' +
-        'Roles are free-text labels and grant nothing by themselves; the reserved ' +
-        '`owner` role is excluded.',
-      security: [{ bearerAuth: [] }],
-      request: { params: orgIdParam },
-      responses: {
-        200: jsonResponse('The role names in use', roleNamesSchema),
-        401: errorResponse('Not authenticated'),
-        403: errorResponse('Not the org owner'),
-        default: errorResponse('Unexpected error'),
-      },
-    });
-
-    registry.registerPath({
-      method: 'post',
-      path: `${members}/{membershipId}/access/from-group`,
-      tags,
-      summary: 'Apply a role template to a member (owner only)',
-      description:
-        "Replaces the member's access with `{ groupIds: [groupId], permissionIds: [] }` — the " +
-        'template by reference, so later edits to it reach this member — and sets their role ' +
-        "label to the template's name, in one write. Only this org's custom groups qualify; a " +
-        'system group or another org’s group is a 404.',
-      security: [{ bearerAuth: [] }],
-      request: { params: memberParam, body: jsonBody(assignFromGroupSchema) },
-      responses: {
-        200: jsonResponse('The saved selection', memberAccessSchema),
-        400: errorResponse('Invalid id or body'),
-        401: errorResponse('Not authenticated'),
-        403: errorResponse('Not the org owner'),
-        404: errorResponse('Member or role template not found'),
-        409: errorResponse('The member is an owner and already has full access'),
-        default: errorResponse('Unexpected error'),
-      },
-    });
-
-    registry.registerPath({
-      method: 'get',
       path: groups,
       tags,
       summary: "This org's role templates (owner only)",
@@ -196,22 +132,6 @@ export const registerPermissionsDocs = (registry: OpenAPIRegistry): void => {
         401: errorResponse('Not authenticated'),
         403: errorResponse('Not the org owner'),
         409: errorResponse('A role template with that name already exists'),
-        default: errorResponse('Unexpected error'),
-      },
-    });
-
-    registry.registerPath({
-      method: 'get',
-      path: `${groups}/{groupId}`,
-      tags,
-      summary: 'One role template with its selection (owner only)',
-      security: [{ bearerAuth: [] }],
-      request: { params: groupParam },
-      responses: {
-        200: jsonResponse('The template', permissionGroupSchema),
-        401: errorResponse('Not authenticated'),
-        403: errorResponse('Not the org owner'),
-        404: errorResponse('Not one of this org’s role templates'),
         default: errorResponse('Unexpected error'),
       },
     });

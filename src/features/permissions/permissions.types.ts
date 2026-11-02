@@ -4,15 +4,12 @@ import type { MembersRepository } from '../members/members.repository.js';
 import type { createPermissionsRepository } from './permissions.repository.js';
 import type {
   accessSelectionSchema,
-  assignFromGroupSchema,
   createPermissionGroupSchema,
   memberAccessSchema,
-  myPermissionsSchema,
   permissionGroupListSchema,
   permissionGroupSchema,
   permissionHierarchySchema,
   permissionNodeSchema,
-  roleNamesSchema,
   updatePermissionGroupSchema,
 } from './permissions.schema.js';
 import type { createPermissionsService } from './permissions.service.js';
@@ -29,12 +26,9 @@ import type { seedSchema } from './seed/permission-seed.js';
 export type AccessSelectionInput = z.infer<typeof accessSelectionSchema>;
 export type PermissionNode = z.infer<typeof permissionNodeSchema>;
 export type PermissionHierarchy = z.infer<typeof permissionHierarchySchema>;
-export type MyPermissions = z.infer<typeof myPermissionsSchema>;
 export type MemberAccess = z.infer<typeof memberAccessSchema>;
-export type RoleNames = z.infer<typeof roleNamesSchema>;
 export type CreatePermissionGroupInput = z.infer<typeof createPermissionGroupSchema>;
 export type UpdatePermissionGroupInput = z.infer<typeof updatePermissionGroupSchema>;
-export type AssignFromGroupInput = z.infer<typeof assignFromGroupSchema>;
 export type PermissionGroup = z.infer<typeof permissionGroupSchema>;
 export type PermissionGroupList = z.infer<typeof permissionGroupListSchema>;
 

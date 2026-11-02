@@ -476,17 +476,6 @@ a forest of top-level groups.
 - `standard-access` is still in the payload but is not rendered as a folder
   (`HIDDEN_GROUP_KEYS`).
 
-#### `GET /permissions/me`
-
-What the caller can do.
-
-```json
-{ "isOwner": false, "role": "Procurement Lead", "permissions": ["po:view", "po:create", "…"] }
-```
-
-An owner gets `{ "isOwner": true, "role": "owner", "permissions": [] }` without resolving. Read
-`isOwner` first; an empty list alone means nothing.
-
 ### 4.2 A member's access — owner only
 
 Mounted on `/members`, before the members router (they share the prefix).
@@ -495,7 +484,6 @@ Mounted on `/members`, before the members router (they share the prefix).
 |---|---|---|---|
 | `GET` | `/members/:membershipId/access` | | `MemberAccess` |
 | `PUT` | `/members/:membershipId/access` | `{ "groupIds": [], "permissionIds": [] }` | `MemberAccess` |
-| `POST` | `/members/:membershipId/access/from-group` | `{ "groupId": "grp_…" }` | `MemberAccess` |
 
 `MemberAccess`:
 
@@ -509,7 +497,7 @@ Mounted on `/members`, before the members router (they share the prefix).
 }
 ```
 
-Common to all three:
+Common to both:
 
 - `:membershipId` must be a uuid (400 `Invalid membership id`).
 - The member must belong to the caller's org and face, or it's 404 `Member not found`. 404, not
@@ -529,32 +517,10 @@ the editor shows the real folders ticked.
 4. One transaction: delete the member's rows in both grant tables, insert the new ones.
 5. The response echoes the validated ids.
 
-**POST `/access/from-group`** applies a role template:
+A role template is applied the same way: the client fills the editor from the template and
+sends the result with **PUT**. The role label is not changed.
 
-1. Owner target → 409 `MEMBER_IS_OWNER`.
-2. The group must be one of **this org's** templates on this face; a system group or another
-   org's group is 404 `Role template not found`.
-3. One transaction:
-   - set the member's role label to the template's name, guarded so an owner is never renamed
-     (if the guard trips because ownership just moved, nothing is written and it's 409);
-   - delete both grant tables for the member;
-   - insert one `membership_groups` row for the template.
-4. Response: `{ membershipId, role: <template name>, isOwner: false, groupIds: [template id], permissionIds: [] }`.
-
-Using `PUT .../access` with the same group id grants the same access but leaves the label alone.
-
-### 4.3 Role names — owner only
-
-#### `GET /roles`
-
-```json
-{ "roles": ["Buyer", "IQC Manager", "admin", "member"] }
-```
-
-The role names members on this face already wear, plus every role template's name, de-duplicated
-and sorted, never including `owner`. The invite dialog uses it for suggestions.
-
-### 4.4 Role templates — owner only
+### 4.3 Role templates — owner only
 
 A role template is a `permission_groups` row with `org_id` = this org. System groups are never
 returned here and read as 404.
@@ -563,7 +529,6 @@ returned here and read as 404.
 |---|---|---|---|
 | `GET` | `/permission-groups` | | `{ "groups": [PermissionGroup] }` |
 | `POST` | `/permission-groups` | `{ name, description?, groupIds, permissionIds }` | 201 `PermissionGroup` |
-| `GET` | `/permission-groups/:groupId` | | `PermissionGroup` |
 | `PATCH` | `/permission-groups/:groupId` | `{ name?, description?, groupIds?, permissionIds? }` | `PermissionGroup` |
 | `DELETE` | `/permission-groups/:groupId` | | 204 |
 
@@ -615,7 +580,7 @@ One transaction: lock the template row `FOR UPDATE`, count holders, refuse with 
 `ROLE_TEMPLATE_IN_USE` (`details.memberCount`) if anyone holds it, otherwise delete it. The lock
 serialises with a concurrent assignment, which would otherwise be cascaded away silently.
 
-### 4.5 Routes in other features that change access
+### 4.4 Routes in other features that change access
 
 | Route | Gate | Effect |
 |---|---|---|
@@ -626,7 +591,7 @@ serialises with a concurrent assignment, which would otherwise be cascaded away 
 | `POST /orgs/:orgId/members/:membershipId/owner` | owner | Transfers ownership in one transaction: the old owner becomes `admin` with Standard Access; the new owner becomes `owner` and their grants are cleared. |
 | `DELETE /orgs/:orgId/members/:membershipId` | owner | Removes the membership; its grants cascade away. |
 
-### 4.6 Errors
+### 4.5 Errors
 
 | Code | Status | When |
 |---|---|---|
@@ -649,7 +614,7 @@ pure mappers in the DTO file.
 
 ### 5.1 `index.ts` — public surface
 
-Exports the four routers (`permissionsRoutes`, `memberAccessRoutes`, `roleNamesRoutes`,
+Exports the three routers (`permissionsRoutes`, `memberAccessRoutes`,
 `permissionGroupsRoutes`), `registerPermissionsDocs`, and the response types. `authorize.ts`
 imports the repository directly instead, so the middleware doesn't pull Express routers into its
 import graph.
@@ -659,13 +624,12 @@ import graph.
 | Router | Mounted at | Auth | Routes |
 |---|---|---|---|
 | `permissionsRoutes` | `/permissions` | `authenticate`, `loadMembership` on the router | `GET /hierarchy`, `GET /me` |
-| `memberAccessRoutes` | `/members` (before `membersRoutes`) | per route: `authenticate`, `loadMembership`, `requireOwner` | `GET`/`PUT /:membershipId/access`, `POST /:membershipId/access/from-group` |
-| `roleNamesRoutes` | `/roles` | per route, owner | `GET /` |
-| `permissionGroupsRoutes` | `/permission-groups` | `authenticate`, `loadMembership`, `requireOwner` on the router | `GET /`, `POST /`, `GET`/`PATCH`/`DELETE /:groupId` |
+| `memberAccessRoutes` | `/members` (before `membersRoutes`) | per route: `authenticate`, `loadMembership`, `requireOwner` | `GET`/`PUT /:membershipId/access` |
+| `permissionGroupsRoutes` | `/permission-groups` | `authenticate`, `loadMembership`, `requireOwner` on the router | `GET /`, `POST /`, `PATCH`/`DELETE /:groupId` |
 
 `memberAccessRoutes` attaches auth per route because it shares `/members` with the roster router;
 a router-level `use` would run `loadMembership` twice on every roster request. Bodies are
-validated with `accessSelectionSchema`, `assignFromGroupSchema`, `createPermissionGroupSchema`,
+validated with `accessSelectionSchema`, `createPermissionGroupSchema`,
 `updatePermissionGroupSchema`.
 
 ### 5.3 `permissions.controller.ts` — HTTP only
@@ -676,7 +640,7 @@ validated with `accessSelectionSchema`, `assignFromGroupSchema`, `createPermissi
 | `orgMembership(req)` | Returns `req.membership` narrowed to an org face (`OrgMembership`). 403 if missing; 500 if it's a platform membership (the router was mounted wrongly) |
 | `membershipIdOf(req)` | `:membershipId`, checked to be a uuid (400 otherwise, instead of a Postgres cast error) |
 | `groupIdOf(req)` | `:groupId`, checked to be present (group ids are text, not uuids) |
-| `permissionsController.hierarchy` / `me` / `memberAccess` / `replaceMemberAccess` / `assignFromGroup` / `roleNames` / `listGroups` / `getGroup` / `createGroup` (201) / `updateGroup` / `deleteGroup` (204) | One per route: read params and validated body, call the service, send JSON |
+| `permissionsController.hierarchy` / `memberAccess` / `replaceMemberAccess` / `listGroups` / `createGroup` (201) / `updateGroup` / `deleteGroup` (204) | One per route: read params and validated body, call the service, send JSON |
 
 ### 5.4 `permissions.service.ts` — business rules
 
@@ -686,12 +650,10 @@ Built by `createPermissionsService({ repo, members })`.
 |---|---|
 | `templateKeyOf(name)` (module level) | Name → key: `TEMPLATE_KEY_PREFIX` + lower-kebab slug, or a random 8-character suffix if nothing sluggable |
 | `getHierarchy(orgId, face)` | Five repository loads in two waves (groups, permissions, dependencies; then child edges and group permissions), then `buildHierarchy` |
-| `getMyPermissions(membership)` | Owner → `{ isOwner: true, permissions: [] }`; otherwise `resolveKeys` |
 | `requireMember(orgId, face, membershipId)` | The member in the caller's org and face, or 404 |
 | `explodeHiddenGroups(selection, face)` | Replaces a held Standard Access group with the permission ids it holds |
 | `getMemberAccess` | `requireMember` → stored access → `explodeHiddenGroups` → `MemberAccess` |
 | `replaceMemberAccess` | `requireMember` → owner check → `explodeHiddenGroups` → `validateSelection` → `replaceMembershipAccess` |
-| `assignFromGroup` | `requireMember` → owner check → `requireCustomGroup` → `assignGroupAsRole` (409 if it lost an ownership race) |
 | `memberIsOwner()` | Builds the 409 `MEMBER_IS_OWNER` error |
 | `validateSelection(selection, orgId, face)` | Filters group ids to assignable ones and permission ids to existing ones; any shortfall → 400 `UNKNOWN_GROUP` / `UNKNOWN_PERMISSION`. Returns de-duplicated ids |
 | `requireCustomGroup` | One of this org's templates, or 404 |
@@ -704,7 +666,6 @@ Built by `createPermissionsService({ repo, members })`.
 | `resolveSelection` | For invitation **create**: validate (400 on unknown ids); empty → Standard Access |
 | `resolveAcceptedAccess` | For invitation **accept**: drop ids that no longer exist instead of failing; empty → Standard Access |
 | `standardAccess(face)` | `{ groupIds: [Standard Access id], permissionIds: [] }`, or 500 `STANDARD_ACCESS_MISSING` |
-| `listRoleNames` | `listRoleNamesInUse(orgId, face, 'owner')` → `{ roles }` |
 
 ### 5.5 `permissions.repository.ts` — every query
 
@@ -726,7 +687,7 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 
 | Method | Tables | Does | Used by |
 |---|---|---|---|
-| `resolveKeys(membershipId, face)` | all seven | The effective key set ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)) | `checkPermission`, `loadFaceMemberships`, `GET /permissions/me` |
+| `resolveKeys(membershipId, face)` | all seven | The effective key set ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)) | `checkPermission`, `loadFaceMemberships` |
 | `listMembershipsWithPermission(orgId, face, key)` | all seven + `users` | Who holds a key, member-first, in three rounds: (1) in parallel, the key's permission id, the org face's memberships, the tree links and the dependency links; in memory, the key plus every permission that depends on it; (2) in parallel and batched over the members, their users (active only, with name and email), their inline grants of those permissions, and their groups; in memory, each member's groups expanded down the tree; (3) batched, which of those groups hold one of those permissions. Returns the active members who hold such a group or inline grant, or are the owner of the org face who hold such a group, hold an implying permission inline, or are the owner | Notifications processor |
 | `listPermissions(face)` | `permissions` | Every permission on the face, by key | Hierarchy |
 | `listGroups(orgId, face)` | `permission_groups` | System groups plus this org's templates on the face, by name | Hierarchy |
@@ -738,16 +699,14 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | `filterAssignableGroupIds(ids, orgId, face)` | `permission_groups` | The ids that are system groups or this org's templates on the face | Every selection check |
 | `filterExistingPermissionIds(ids, face)` | `permissions` | The ids that exist on the face | Every selection check |
 | `findStandardAccessGroupId(key, face)` | `permission_groups` | The system group with that key on the face | Standard Access default and expansion |
-| `listRoleNamesInUse(orgId, face, ownerRole)` | `memberships` ∪ `permission_groups` | `UNION` of worn role names and template names, excluding `owner` (case-insensitive), sorted | `GET /roles` |
 | `countMembershipsWithGroup(groupId)` | `membership_groups` | Holder count | Available for delete explanations |
 | `listCustomGroups(orgId, face)` | `permission_groups` | This org's templates, by name | `GET /permission-groups` |
-| `findCustomGroup(orgId, face, groupId)` | `permission_groups` | One template, or undefined | Template get/update, from-group |
+| `findCustomGroup(orgId, face, groupId)` | `permission_groups` | One template, or undefined | Template get/update |
 | `isCustomGroupNameTaken(orgId, face, name, exceptId?)` | `permission_groups` | Case-insensitive exact name match (`ILIKE` with `exactPattern`) | Template create/rename |
 | `reachesGroup(fromIds, targetId, face)` | `permission_group_children` | Whether `targetId` is in or below `fromIds`: loads the face's tree links, follows them in memory | Template PATCH cycle check |
 | `createCustomGroup(input)` | `permission_groups` + links | One transaction; `key_taken` on a unique clash | `POST /permission-groups` |
 | `updateCustomGroup(groupId, input)` | group, `memberships.role`, links | One transaction: update fields; carry a rename to members wearing the old name; replace contents | `PATCH` |
 | `deleteCustomGroup(orgId, face, groupId)` | `permission_groups`, `membership_groups` | One transaction: `SELECT … FOR UPDATE`, `count()`, delete; `not_found` / `in_use` | `DELETE` |
-| `assignGroupAsRole(membershipId, groupId, role, ownerRole)` | `memberships`, both grant tables | One transaction: set role (not on an owner), clear grants, insert the template | `POST .../from-group` |
 
 ### 5.6 `permissions.dto.ts` — pure mappers
 
@@ -767,11 +726,8 @@ No database access.
 | `roleNameSchema` | A typed role name: normalised, 1–50 characters, not `owner`. Also used by the members and invitations features |
 | `accessSelectionSchema` | `{ groupIds, permissionIds }` (both default `[]`). PUT body; extended by invitations |
 | `permissionNodeSchema`, `groupNodeSchema`, `permissionHierarchySchema` | Hierarchy response (`groupNodeSchema` is recursive) |
-| `myPermissionsSchema` | `GET /permissions/me` response |
 | `memberAccessSchema` | Member access responses |
-| `roleNamesSchema` | `GET /roles` response |
 | `createPermissionGroupSchema`, `updatePermissionGroupSchema` | Template POST / PATCH bodies (PATCH requires both id arrays together) |
-| `assignFromGroupSchema` | `{ groupId }` |
 | `permissionGroupSchema`, `permissionGroupListSchema` | Template responses |
 | `orgIdParamSchema`, `memberParamSchema`, `groupParamSchema` | Path parameters for the Swagger docs |
 
@@ -784,7 +740,7 @@ No database access.
 
 | Group | Types |
 |---|---|
-| Requests/responses (inferred from the schemas) | `AccessSelectionInput`, `PermissionNode`, `PermissionHierarchy`, `MyPermissions`, `MemberAccess`, `RoleNames`, `CreatePermissionGroupInput`, `UpdatePermissionGroupInput`, `AssignFromGroupInput`, `PermissionGroup`, `PermissionGroupList` |
+| Requests/responses (inferred from the schemas) | `AccessSelectionInput`, `PermissionNode`, `PermissionHierarchy`, `MemberAccess`, `CreatePermissionGroupInput`, `UpdatePermissionGroupInput`, `PermissionGroup`, `PermissionGroupList` |
 | Hand-written response | `GroupNode` (recursive, so it can't be inferred) |
 | Access | `AccessSelection`, `OrgMembership` |
 | Rows | `PermissionDetailRow`, `GroupRow`, `PermissionHolderRow`, `GroupChildEdge`, `GroupPermissionEdge`, `DependencyEdge` |
@@ -830,7 +786,7 @@ null), `permissionGroupChildren`, `permissionGroupPermissions`, `permissionDepen
 | `src/shared/constants/permissions.ts` | `PERMISSIONS.<RESOURCE>.<ACTION>` = every key, which route files gate on so a typo is a compile error. Kept in step with the seed by hand |
 | `src/shared/constants/constants.ts` | `ORG_FACES`, `OWNER_ROLE`, `ADMIN_ROLE`, `MEMBER_ROLE`, `DEFAULT_ROLE_NAME` (`member`), `FORMER_OWNER_ROLE` (`admin`), `ROLE_NAME_MIN_LENGTH`/`MAX_LENGTH` (1/50), `STANDARD_ACCESS_GROUP_KEY`, `isOwnerRole`, `normaliseRoleName` |
 | `src/db/schema/permissions.ts` | The seven tables |
-| `src/features/members/` | Roster, role label change, ownership transfer, removal ([4.5](#45-routes-in-other-features-that-change-access)). `members.repository.findMember` is the "member of this org face" lookup the access routes use |
+| `src/features/members/` | Roster, role label change, ownership transfer, removal ([4.4](#44-routes-in-other-features-that-change-access)). `members.repository.findMember` is the "member of this org face" lookup the access routes use |
 | `src/features/invitations/` | Invites carry `groupIds` / `permissionIds`; uses `resolveSelection` on create and `resolveAcceptedAccess` on accept |
 | `src/features/notifications/` | Rules that notify "everyone who can do X" call `listMembershipsWithPermission` |
 | `src/scripts/seed-permissions.ts` | `npm run db:seed-permissions` ([8.2](#82-loading-it-into-the-database)) |
@@ -886,8 +842,8 @@ The editor sends the **smallest** selection (`checkedToSelection` in the fronten
 
 ```text
 Owner   POST  /permission-groups { name: "IQC Manager", groupIds: [grp_customer_iqc], permissionIds: [] }
-Owner   POST  /members/M/access/from-group { groupId: <template> }
-          → M.role = "IQC Manager", M holds only the template
+Owner   PUT   /members/M/access { groupIds: [...], permissionIds: [...] }
+          → the client filled the editor from the template; M holds a copy of its access
 Owner   PATCH /permission-groups/<template> { groupIds: [...], permissionIds: [...] }
           → everyone holding it gets the new contents on their next request
 Owner   PATCH /permission-groups/<template> { name: "Quality Lead" }
@@ -965,9 +921,9 @@ A route gated on a key that isn't seeded yet returns 403 to everyone except owne
 
 | Piece | Where | Does |
 |---|---|---|
-| API | `src/services/api/permissions.api.service.ts` | hierarchy, me, member access GET/PUT, from-group |
+| API | `src/services/api/permissions.api.service.ts` | hierarchy, member access GET/PUT |
 | API | `src/services/api/permissionGroups.api.service.ts` | template list/get/create/update/delete |
-| Hooks | `src/hooks/Common/permissions/query/` | `useMyPermissions`, `usePermissionHierarchy`, `usePermissionGroups` |
+| Hooks | `src/hooks/Common/permissions/query/` | `usePermissionHierarchy`, `usePermissionGroups` |
 | Hooks | `src/hooks/Common/permissions/mutation/` | `usePermissionGroupMutations`, `invalidateTemplateQueries` |
 | Hooks | `src/hooks/Common/permissions/usePermissionTreeState.ts` | Tick state of the editor tree |
 | Hooks | `src/hooks/Common/permissions/useCan.ts` | `useCan`, `usePermissionGate` (always allow; see below) |

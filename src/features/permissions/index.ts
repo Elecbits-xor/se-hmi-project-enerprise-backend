@@ -12,14 +12,11 @@ export {
   memberAccessRoutes,
   permissionGroupsRoutes,
   permissionsRoutes,
-  roleNamesRoutes,
 } from './permissions.routes.js';
 export { registerPermissionsDocs } from './permissions.docs.js';
 export type {
   MemberAccess,
-  MyPermissions,
   PermissionGroup,
   PermissionGroupList,
   PermissionHierarchy,
-  RoleNames,
 } from './permissions.types.js';

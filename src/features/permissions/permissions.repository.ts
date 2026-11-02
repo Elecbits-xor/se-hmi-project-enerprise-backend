@@ -10,7 +10,6 @@ import {
   notIlike,
   or,
 } from 'drizzle-orm';
-import { union } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
@@ -513,43 +512,6 @@ export const createPermissionsRepository = (db: DbClient) => ({
     return rows[0]?.id;
   },
 
-  /**
-   * The distinct role names on an (org, portal), for the invite dialog's suggestions: the names
-   * members hold, plus every role template's name — a template nobody holds yet still has to be
-   * pickable, or it could never be handed out by name. `owner` is excluded: it is not a name an
-   * owner may type, so offering it would suggest otherwise.
-   */
-  listRoleNamesInUse: async (
-    orgId: string,
-    portalType: PortalType,
-    ownerRole: string,
-  ): Promise<string[]> => {
-    const memberRoles = db.orm
-      .select({ role: memberships.role })
-      .from(memberships)
-      .where(
-        and(
-          eq(memberships.orgId, orgId),
-          eq(memberships.portalType, portalType),
-          notIlike(memberships.role, exactPattern(ownerRole)),
-        ),
-      );
-    const templateNames = db.orm
-      .select({ role: permissionGroups.name })
-      .from(permissionGroups)
-      .where(
-        and(
-          eq(permissionGroups.orgId, orgId),
-          eq(permissionGroups.portalType, portalType),
-          notIlike(permissionGroups.name, exactPattern(ownerRole)),
-        ),
-      );
-    // `UNION` de-duplicates, so a name both worn and templated appears once. Drizzle renders a
-    // column in a union's ORDER BY as its bare name, so this sorts the output column `role`.
-    const rows = await union(memberRoles, templateNames).orderBy(asc(memberships.role));
-    return rows.map((r) => r.role);
-  },
-
   /** Count of memberships holding a group — lets a delete explain what it would affect. */
   countMembershipsWithGroup: async (groupId: string): Promise<number> => {
     const rows = await db.orm
@@ -783,44 +745,6 @@ export const createPermissionsRepository = (db: DbClient) => ({
         .delete(permissionGroups)
         .where(and(eq(permissionGroups.id, groupId), eq(permissionGroups.orgId, orgId)));
       return { ok: true as const };
-    }),
-
-  /**
-   * Makes a role template a member's whole access, and its name their role label, together.
-   *
-   * One transaction, so the label and the access can't disagree. The role update is guarded on
-   * `lower(role) <> owner` in the same statement rather than trusted from an earlier read: an
-   * ownership transfer landing between the service's check and this write would otherwise have
-   * the new owner renamed out of ownership, leaving the org with none. `false` means that race
-   * was lost and nothing was written.
-   */
-  assignGroupAsRole: async (
-    membershipId: string,
-    groupId: string,
-    role: string,
-    ownerRole: string,
-  ): Promise<boolean> =>
-    db.transaction(async (tx) => {
-      const updated = await tx.orm
-        .update(memberships)
-        .set({ role, updatedAt: new Date() })
-        .where(
-          and(
-            eq(memberships.id, membershipId),
-            notIlike(memberships.role, exactPattern(ownerRole)),
-          ),
-        )
-        .returning({ id: memberships.id });
-      if (updated.length === 0) return false;
-
-      await tx.orm
-        .delete(membershipGroups)
-        .where(eq(membershipGroups.membershipId, membershipId));
-      await tx.orm
-        .delete(membershipPermissions)
-        .where(eq(membershipPermissions.membershipId, membershipId));
-      await tx.orm.insert(membershipGroups).values({ membershipId, groupId });
-      return true;
     }),
 });
 

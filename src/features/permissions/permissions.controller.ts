@@ -6,7 +6,6 @@ import { createPermissionsRepository } from './permissions.repository.js';
 import { createPermissionsService } from './permissions.service.js';
 import type {
   AccessSelectionInput,
-  AssignFromGroupInput,
   CreatePermissionGroupInput,
   OrgMembership,
   UpdatePermissionGroupInput,
@@ -72,11 +71,6 @@ export const permissionsController = {
     res.json(await service(req).getHierarchy(orgId, portalType));
   },
 
-  /** What the caller themselves may do. The client's `useCan` source. */
-  me: async (req: Request, res: Response): Promise<void> => {
-    res.json(await service(req).getMyPermissions(orgMembership(req)));
-  },
-
   /** A member's STORED selection — what was ticked, which is what a PUT echoes back. */
   memberAccess: async (req: Request, res: Response): Promise<void> => {
     const { orgId, portalType } = orgMembership(req);
@@ -97,36 +91,10 @@ export const permissionsController = {
     );
   },
 
-  /** Applies a role template to a member: access becomes that group, role becomes its name. */
-  assignFromGroup: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, portalType } = orgMembership(req);
-    const { groupId }: AssignFromGroupInput = req.body;
-    const membershipId = membershipIdOf(req);
-    const access = await service(req).assignFromGroup(
-      orgId,
-      portalType,
-      membershipId,
-      groupId,
-    );
-    req.log.info({ orgId, portalType, membershipId, groupId }, 'role template assigned');
-    res.json(access);
-  },
-
-  /** The role names in use plus the org's role templates, for the invite dialog's picker. */
-  roleNames: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, portalType } = orgMembership(req);
-    res.json(await service(req).listRoleNames(orgId, portalType));
-  },
-
   /** This org's role templates on this face, each with its stored selection. */
   listGroups: async (req: Request, res: Response): Promise<void> => {
     const { orgId, portalType } = orgMembership(req);
     res.json(await service(req).listPermissionGroups(orgId, portalType));
-  },
-
-  getGroup: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, portalType } = orgMembership(req);
-    res.json(await service(req).getPermissionGroup(orgId, portalType, groupIdOf(req)));
   },
 
   createGroup: async (req: Request, res: Response): Promise<void> => {

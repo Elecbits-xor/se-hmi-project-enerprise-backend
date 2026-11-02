@@ -18,13 +18,10 @@ import type {
   CreatePermissionGroupInput,
   GroupRow,
   MemberAccess,
-  MyPermissions,
-  OrgMembership,
   PermissionGroup,
   PermissionGroupList,
   PermissionHierarchy,
   PermissionsServiceDeps,
-  RoleNames,
   UpdatePermissionGroupInput,
 } from './permissions.types.js';
 
@@ -94,26 +91,6 @@ export const createPermissionsService = (deps: PermissionsServiceDeps) => {
         dependencies,
         hiddenGroupKeys: HIDDEN_GROUP_KEYS,
       }),
-    };
-  };
-
-  /**
-   * What the caller themselves may do — the client's `useCan` source.
-   *
-   * An owner short-circuits without resolving: the query's answer would be ignored by the gate
-   * anyway, and returning the whole catalogue would invite a client to diff it against the
-   * tree as if it were a grant.
-   */
-  const getMyPermissions = async (
-    membership: Omit<OrgMembership, 'orgId'>,
-  ): Promise<MyPermissions> => {
-    if (membership.isOwner) {
-      return { isOwner: true, role: membership.role, permissions: [] };
-    }
-    return {
-      isOwner: false,
-      role: membership.role,
-      permissions: await repo.resolveKeys(membership.membershipId, membership.portalType),
     };
   };
 
@@ -228,44 +205,6 @@ export const createPermissionsService = (deps: PermissionsServiceDeps) => {
       isOwner: false,
       groupIds,
       permissionIds,
-    };
-  };
-
-  /**
-   * Applies a role template to a member: their access becomes exactly that group (by
-   * reference, so a later edit to the template reaches them), and their role label becomes the
-   * template's name. The convenience over `PUT .../access` is the label — the two are written
-   * together so they can't disagree.
-   *
-   * A system group is not a template and reads as missing, as does another org's: only this
-   * org's custom groups carry a name meant to be worn as a role.
-   */
-  const assignFromGroup = async (
-    orgId: string,
-    portalType: OrgFace,
-    membershipId: string,
-    groupId: string,
-  ): Promise<MemberAccess> => {
-    const member = await requireMember(orgId, portalType, membershipId);
-    if (isOwnerRole(member.role)) throw memberIsOwner();
-    const group = await requireCustomGroup(orgId, portalType, groupId);
-
-    // The repository re-checks "not owner" inside its own write; losing that race is the same
-    // answer as losing it here.
-    const assigned = await repo.assignGroupAsRole(
-      membershipId,
-      group.id,
-      group.name,
-      OWNER_ROLE,
-    );
-    if (!assigned) throw memberIsOwner();
-
-    return {
-      membershipId,
-      role: group.name,
-      isOwner: false,
-      groupIds: [group.id],
-      permissionIds: [],
     };
   };
 
@@ -519,25 +458,13 @@ export const createPermissionsService = (deps: PermissionsServiceDeps) => {
     return { groupIds: [standardAccessId], permissionIds: [] };
   };
 
-  /** The role names in use plus every role template's, for the invite dialog's suggestions. */
-  const listRoleNames = async (
-    orgId: string,
-    portalType: OrgFace,
-  ): Promise<RoleNames> => ({
-    roles: await repo.listRoleNamesInUse(orgId, portalType, OWNER_ROLE),
-  });
-
   return {
     getHierarchy,
-    getMyPermissions,
     getMemberAccess,
     replaceMemberAccess,
-    assignFromGroup,
     resolveSelection,
     resolveAcceptedAccess,
-    listRoleNames,
     listPermissionGroups,
-    getPermissionGroup,
     createPermissionGroup,
     updatePermissionGroup,
     deletePermissionGroup,
