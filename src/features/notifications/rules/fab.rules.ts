@@ -1,14 +1,13 @@
 import { emailLayout } from '../notifications.email.js';
 import type { EventOf, FabEventType, RuleEntry } from '../notifications.types.js';
-import { rfqAudience } from './audience.js';
+import { rfqCounterparties } from './counterparty.js';
 import { contextRule } from './define.js';
 import {
-  acceptedVendorsAudience,
-  customerAudience,
+  acceptedVendorCounterparties,
+  customerCounterparty,
   loadProjectContext,
   projectTarget,
   quotesTarget,
-  vendorAudience,
   vendorName,
 } from './project.helpers.js';
 
@@ -16,7 +15,7 @@ import {
  * Who hears about each PCB fabrication action, and what they're told (docs/43). Quotes go to the other
  * side — the customer when a vendor submits or withdraws, the vendor when the customer accepts —
  * and a draft goes to the vendor's own org, which decides what reaches the customer. The rule
- * names the org; which of its members hear it is the recipient policy's choice.
+ * names the org; which of its members hear it is the event's recipient strategies' choice.
  *
  * Email works exactly like the inbox: every event emails unless Elecbits or the org switches
  * email off. Where a rule has no email of its own, the processor sends its title and body.
@@ -29,7 +28,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: ({ payload }) => rfqAudience(payload.projectId),
+    counterparties: ({ payload }) => rfqCounterparties(payload.projectId),
     render: ({ payload: p }, ctx) => ({
       title: `New PCB Fabrication project from ${ctx.customerOrg.name}: ${ctx.projectName}`,
       body: 'It has been shared with you to source.',
@@ -42,7 +41,8 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: ({ payload }) => vendorAudience(payload.vendorOrgId),
+    // No counterparty: a draft stays inside the quoting vendor, reached by the myOrg strategies.
+    counterparties: () => [],
     render: ({ payload: p }, ctx) => ({
       title: `A teammate quoted ${ctx.projectName}`,
       body: `Review it and forward it to ${ctx.customerOrg.name}.`,
@@ -55,7 +55,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'info',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => customerAudience(ctx),
+    counterparties: (_event, ctx) => customerCounterparty(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} sent a quote for ${ctx.projectName}`,
       body: 'Compare it with the other quotes and accept the one you want.',
@@ -72,7 +72,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'warning',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => customerAudience(ctx),
+    counterparties: (_event, ctx) => customerCounterparty(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${vendorName(ctx)} withdrew its quote for ${ctx.projectName}`,
       body: 'It no longer appears among the quotes you can accept.',
@@ -85,7 +85,7 @@ export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
     notificationType: 'success',
     hasHyperlink: true,
     load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    recipients: (_event, ctx) => acceptedVendorsAudience(ctx),
+    counterparties: (_event, ctx) => acceptedVendorCounterparties(ctx),
     render: ({ payload: p }, ctx) => ({
       title: `${ctx.customerOrg.name} accepted your quote for ${ctx.projectName}`,
       body: 'They will raise a purchase order next.',

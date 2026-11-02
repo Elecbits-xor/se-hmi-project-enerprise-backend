@@ -7,7 +7,8 @@ import type {
 /**
  * The notification catalogue — every event type with what a rule can't state statically: its
  * category (what settings switch it by), whether it can be switched off at all, who
- * acts and who hears, where it links and which endpoints emit it (docs/44).
+ * acts and who hears, which recipient strategies it supports and uses by default, where it links
+ * and which endpoints emit it (docs/44).
  *
  * Code is the source of truth; `db:seed-notification-events` mirrors it into
  * `notification_event_types` for reference. Typed as a total map over the event catalogue, so an
@@ -27,6 +28,23 @@ const SOURCING_MOUNTS = ['sourcing', 'component-sourcing'] as const;
 
 const boxbuild = (path: string) => `${V}/boxbuild/projects/{projectId}${path}`;
 
+// An event that reaches the other side of the record. Its defaults are today's behaviour: the
+// whole counterparty org in-app, its owner by email.
+const CROSS_ORG: CatalogueEntry['recipients'] = {
+  supported: [
+    'counterparty.everyone',
+    'counterparty.owner',
+    'myOrg.everyone',
+    'myOrg.owner',
+  ],
+  defaults: { inApp: ['counterparty.everyone'], email: ['counterparty.owner'] },
+};
+// An event with no other side — it only concerns the actor's own org.
+const OWN_ORG: CatalogueEntry['recipients'] = {
+  supported: ['myOrg.everyone', 'myOrg.owner'],
+  defaults: { inApp: ['myOrg.everyone'], email: ['myOrg.owner'] },
+};
+
 export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
   // --- Purchasing (PO/PI) ---------------------------------------------------------
   'po.issued': {
@@ -37,6 +55,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'po_pi_agreement',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/po/projects/{projectId}`)],
   },
   'po.accepted': {
@@ -47,6 +66,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'po_pi_agreement',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${V}/po/projects/{projectId}/po-response`)],
   },
   'po.rejected': {
@@ -57,6 +77,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'po_pi_agreement',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${V}/po/projects/{projectId}/po-response`)],
   },
   'pi.issued': {
@@ -67,6 +88,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'po_pi_agreement',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${V}/po/projects/{projectId}/pi`)],
   },
   'pi.accepted': {
@@ -77,6 +99,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'po_pi_agreement',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/po/projects/{projectId}/pi-response`)],
   },
   'pi.rejected': {
@@ -87,6 +110,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'po_pi_agreement',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/po/projects/{projectId}/pi-response`)],
   },
 
@@ -99,6 +123,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/boxbuild/projects/{projectId}/submit-requirements`)],
   },
   'boxbuild.section_approved': {
@@ -109,6 +134,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/sections/{sectionId}/approve'))],
   },
   'boxbuild.all_sections_approved': {
@@ -119,6 +145,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/review/approve-all'))],
   },
   'boxbuild.section_rejected': {
@@ -129,6 +156,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/sections/{sectionId}/reject'))],
   },
   'boxbuild.section_changes_requested': {
@@ -139,6 +167,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/sections/{sectionId}/request-changes'))],
   },
   'boxbuild.all_sections_sent_back': {
@@ -149,6 +178,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/review/send-all-back'))],
   },
   'boxbuild.stage_started': {
@@ -159,6 +189,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_production',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/production/stages/{stage}/start'))],
   },
   'boxbuild.stage_completed': {
@@ -169,6 +200,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_production',
+    recipients: CROSS_ORG,
     emittedBy: [post(boxbuild('/production/stages/{stage}/complete'))],
   },
   'boxbuild.stage_status_set': {
@@ -179,6 +211,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_production',
+    recipients: CROSS_ORG,
     emittedBy: [put(boxbuild('/production/stages/{stage}/status'))],
   },
   'boxbuild.rework_updated': {
@@ -189,6 +222,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'boxbuild_production',
+    recipients: CROSS_ORG,
     emittedBy: [patch(boxbuild('/production/rework/{ticketId}'))],
   },
 
@@ -201,6 +235,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/rfq/projects/{projectId}/recipients`)],
   },
 
@@ -214,6 +249,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project',
+    recipients: CROSS_ORG,
     emittedBy: SOURCING_MOUNTS.map((m) => post(`${C}/${m}/projects`)),
   },
   'sourcing.quote_drafted': {
@@ -224,6 +260,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
+    recipients: OWN_ORG,
     emittedBy: SOURCING_MOUNTS.map((m) => post(`${V}/${m}/projects/{projectId}/quotes`)),
   },
   'sourcing.quote_submitted': {
@@ -234,6 +271,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: SOURCING_MOUNTS.map((m) =>
       put(`${V}/${m}/projects/{projectId}/quotes/selection`),
     ),
@@ -246,6 +284,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: SOURCING_MOUNTS.map((m) =>
       put(`${V}/${m}/projects/{projectId}/quotes/selection`),
     ),
@@ -258,6 +297,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: SOURCING_MOUNTS.map((m) =>
       patch(`${C}/${m}/projects/{projectId}/selections`),
     ),
@@ -273,6 +313,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/assembly/projects`)],
   },
   'assembly.quote_drafted': {
@@ -283,6 +324,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
+    recipients: OWN_ORG,
     emittedBy: [post(`${V}/assembly/projects/{projectId}/quotes`)],
   },
   'assembly.quote_submitted': {
@@ -293,6 +335,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: [put(`${V}/assembly/projects/{projectId}/quotes/selection`)],
   },
   'assembly.quote_withdrawn': {
@@ -303,6 +346,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: [put(`${V}/assembly/projects/{projectId}/quotes/selection`)],
   },
   'assembly.quote_accepted': {
@@ -313,6 +357,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: [put(`${C}/assembly/projects/{projectId}/quotes/selection`)],
   },
 
@@ -326,6 +371,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project',
+    recipients: CROSS_ORG,
     emittedBy: [post(`${C}/fab/projects`)],
   },
   'fab.quote_drafted': {
@@ -336,6 +382,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
+    recipients: OWN_ORG,
     emittedBy: [post(`${V}/fab/projects/{projectId}/quotes`)],
   },
   'fab.quote_submitted': {
@@ -346,6 +393,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: [put(`${V}/fab/projects/{projectId}/quotes/selection`)],
   },
   'fab.quote_withdrawn': {
@@ -356,6 +404,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'vendor',
     recipientPortals: ['customer'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: [put(`${V}/fab/projects/{projectId}/quotes/selection`)],
   },
   'fab.quote_accepted': {
@@ -366,6 +415,7 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     actorPortal: 'customer',
     recipientPortals: ['vendor'],
     targetKind: 'project_quotes',
+    recipients: CROSS_ORG,
     emittedBy: [put(`${C}/fab/projects/{projectId}/quotes/selection`)],
   },
 };

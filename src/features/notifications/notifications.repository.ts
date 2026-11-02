@@ -326,12 +326,6 @@ export const createNotificationsRepository = (db: DbClient) => ({
       ),
     ),
 
-  /** Named memberships with their contact details — active users only. */
-  findMembershipContacts: async (membershipIds: string[]): Promise<RecipientContact[]> =>
-    membershipIds.length === 0
-      ? []
-      : activeContacts(db, inArray(memberships.id, membershipIds)),
-
   /**
    * Take the send lease on a delivery: only a row still `queued` whose lease is free or expired.
    * Returns the attempt number it now holds, or null when another invocation holds it or it is

@@ -70,6 +70,20 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<
 /** A setting's `event_type` when it applies to every event in its category. */
 export const SETTING_ANY = '*';
 
+// --- Recipients ----------------------------------------------------------------
+
+/**
+ * The ways a notification can pick its recipients, relative to the actor: their own org, or the
+ * org(s) on the other side of the record. Each is implemented in `notifications.recipients.ts`;
+ * the catalogue says which ones an event supports and which it uses by default.
+ */
+export const RECIPIENT_STRATEGIES = [
+  'counterparty.everyone',
+  'counterparty.owner',
+  'myOrg.everyone',
+  'myOrg.owner',
+] as const;
+
 // --- Email delivery (email Lambda) ---------------------------------------------
 
 // Outlives the Lambda's timeout, so a row is never claimed twice while one invocation is still

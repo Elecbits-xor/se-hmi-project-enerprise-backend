@@ -19,7 +19,7 @@ import { rules } from './rules/index.js';
  * orchestration over injected repositories, with no AWS calls: the handler sends the email jobs
  * this returns, so this can be exercised with stubs.
  *
- *   rule → audience → recipient policy (who, per channel), minus the actor → render
+ *   rule → counterparties → recipient strategies (who, per channel), minus the actor → render
  *     → settings (platform ∧ org, per channel) → save → email jobs
  *
  * This is where settings are authoritative: `notify()` drops only what the platform has switched
@@ -94,11 +94,12 @@ export const processEvent = async (
   // point anyone at, and no retry will bring it back, so the event is acknowledged as done.
   const prepared = await rule.prepare(event, deps.repo);
   if (!prepared) return [];
-  // The recipient policy picks who in the audience each channel reaches. The actor is never
-  // notified of their own action.
+  // The event's recipient strategies pick who each channel reaches. The actor is never notified
+  // of their own action.
   const picked = await selectRecipients(
-    prepared.recipients,
-    { category: catalogue[event.type].category, eventType: event.type },
+    event.actor,
+    prepared.counterparties,
+    catalogue[event.type].recipients.defaults,
     deps,
   );
   const notActor = (r: RecipientContact) => r.membershipId !== event.actor.membershipId;

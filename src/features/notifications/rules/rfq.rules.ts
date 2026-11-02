@@ -1,11 +1,11 @@
 import type { EventOf, RfqEventType, RuleEntry } from '../notifications.types.js';
-import { orgAudience } from './audience.js';
+import { orgCounterparty } from './counterparty.js';
 import { contextRule } from './define.js';
 
 /**
  * Who hears about an RFQ, and what they're told: the vendor it was shared with — which of its
- * members is the recipient policy's choice. Like every event it also emails; this is the only RFQ
- * email (the RFQ service no longer sends its own).
+ * members is the event's recipient strategies' choice. Like every event it also emails; this is
+ * the only RFQ email (the RFQ service no longer sends its own).
  */
 
 export const rfqRules: { [T in RfqEventType]: RuleEntry<EventOf<T>> } = {
@@ -18,7 +18,7 @@ export const rfqRules: { [T in RfqEventType]: RuleEntry<EventOf<T>> } = {
         vendorOrgId: payload.vendorOrgId,
         selectionIds: [],
       }),
-    recipients: ({ payload }) => orgAudience(payload.vendorOrgId, 'vendor'),
+    counterparties: ({ payload }) => orgCounterparty(payload.vendorOrgId, 'vendor'),
     render: ({ payload: p }, ctx) => ({
       title: `${ctx.customerOrg.name} sent you an RFQ for ${ctx.projectName}`,
       body: 'Review the project and send your quote.',

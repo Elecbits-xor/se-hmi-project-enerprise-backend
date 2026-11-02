@@ -1,10 +1,10 @@
 import type {
-  Audience,
+  Counterparty,
   ContextReader,
   NotificationTarget,
   ProjectContext,
 } from '../notifications.types.js';
-import { orgAudience } from './audience.js';
+import { orgCounterparty } from './counterparty.js';
 
 /**
  * The pieces the sourcing, assembly and fab rules share — pure, so each module still states its
@@ -39,13 +39,13 @@ export const vendorName = (ctx: ProjectContext): string =>
 export const lines = (count: number): string => `${count} line${count === 1 ? '' : 's'}`;
 
 /** The project's customer, on its customer face. */
-export const customerAudience = (ctx: ProjectContext): Audience[] =>
-  orgAudience(ctx.customerOrg.id, 'customer');
+export const customerCounterparty = (ctx: ProjectContext): Counterparty[] =>
+  orgCounterparty(ctx.customerOrg.id, 'customer');
 
 /** One vendor org, on its vendor face. */
-export const vendorAudience = (vendorOrgId: string): Audience[] =>
-  orgAudience(vendorOrgId, 'vendor');
+export const vendorCounterparty = (vendorOrgId: string): Counterparty[] =>
+  orgCounterparty(vendorOrgId, 'vendor');
 
 /** Each vendor whose quote the customer accepted — each hears about its own. */
-export const acceptedVendorsAudience = (ctx: ProjectContext): Audience[] =>
-  ctx.acceptedVendorOrgs.flatMap((vendor) => vendorAudience(vendor.id));
+export const acceptedVendorCounterparties = (ctx: ProjectContext): Counterparty[] =>
+  ctx.acceptedVendorOrgs.flatMap((vendor) => vendorCounterparty(vendor.id));

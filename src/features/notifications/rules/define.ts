@@ -15,7 +15,7 @@ const flagsOf = (rule: RuleFlags): RuleFlags => ({
 export const plainRule = <E>(rule: Rule<E>): RuleEntry<E> => ({
   ...flagsOf(rule),
   prepare: async (event) => ({
-    recipients: rule.recipients(event, undefined),
+    counterparties: rule.counterparties(event, undefined),
     render: () => rule.render(event, undefined),
   }),
 });
@@ -27,7 +27,7 @@ export const contextRule = <E, C>(rule: ContextRule<E, C>): RuleEntry<E> => ({
     const ctx = await rule.load(event, reader);
     if (ctx === null) return null;
     return {
-      recipients: rule.recipients(event, ctx),
+      counterparties: rule.counterparties(event, ctx),
       render: () => rule.render(event, ctx),
     };
   },

@@ -7,7 +7,10 @@ import type {
 import type { EmailMessage } from '../../shared/email.js';
 import type { z } from '../../shared/zod.js';
 import type { actorSchema } from './events/envelope.js';
-import type { NOTIFICATION_CATEGORIES } from './notifications.constants.js';
+import type {
+  NOTIFICATION_CATEGORIES,
+  RECIPIENT_STRATEGIES,
+} from './notifications.constants.js';
 import type { notificationEventSchema } from './events/index.js';
 import type { poPiPayloadSchema } from './events/po-pi.events.js';
 import type {
@@ -84,22 +87,27 @@ export type AnyMapper = (
 // --- Rules -------------------------------------------------------------------------
 
 /**
- * A rule only DESCRIBES who an event is for and what they're told; it never touches the
- * database. It names the AUDIENCE — which org's face hears about it — and the recipient policy
- * (`notifications.recipients.ts`) decides which members of that audience get it in-app and by
- * email. The processor resolves both, drops the actor and writes the rows — so rules stay small,
+ * A rule only DESCRIBES the event's parties and what they're told; it never touches the
+ * database, and it never decides who receives anything. It names the COUNTERPARTIES — the org(s)
+ * on the other side of the actor — and the event's recipient strategies
+ * (`notifications.recipients.ts`) pick the members, from the counterparties or the actor's own
+ * org. The processor resolves both, drops the actor and writes the rows — so rules stay small,
  * pure and testable, and "who exactly" is decided in one place.
  */
 
-/** Who an event is for, as a description the processor resolves through the recipient policy. */
-export type Audience =
-  /** An org's face — which of its members hear it is the recipient policy's choice. */
+/** An org on the other side of the actor, as a description the processor resolves. */
+export type Counterparty =
+  /** One org's face. */
   | { kind: 'org'; orgId: string; portalType: PortalType }
-  /** One named membership, e.g. the person who issued the PO — delivered as named. */
-  | { kind: 'membership'; membershipId: string }
   /** Every vendor the project's RFQ reached over a still-active relationship, on its vendor
-   *  face — each one an `org` audience. */
+   *  face — each one an `org` counterparty. */
   | { kind: 'rfqRecipients'; projectId: string };
+
+/** A way of picking recipients, relative to the actor. */
+export type RecipientStrategy = (typeof RECIPIENT_STRATEGIES)[number];
+
+/** Which strategies each channel uses — several are combined, deduplicated by membership. */
+export type ChannelStrategies = { [C in Channel]: readonly RecipientStrategy[] };
 
 /** Where a notification leads — a semantic pointer the frontend maps to the viewer's own portal
  *  route, never a URL (the same record lives at different paths per portal). */
@@ -138,7 +146,7 @@ export interface RuleFlags {
 /** A rule as a domain writes it. `C` is what its `load` fetches; payload-only rules leave it
  *  `undefined` and ignore the second argument. */
 export interface Rule<E, C = undefined> extends RuleFlags {
-  recipients: (event: E, ctx: C) => Audience[];
+  counterparties: (event: E, ctx: C) => Counterparty[];
   render: (event: E, ctx: C) => RenderedNotification;
 }
 
@@ -151,9 +159,10 @@ export interface ContextRule<E, C> extends Rule<E, C> {
   load: (event: E, reader: ContextReader) => Promise<C | null>;
 }
 
-/** A rule once its context is loaded: who to notify, and the render to run if anyone is left. */
+/** A rule once its context is loaded: its counterparties, and the render to run if anyone is
+ *  left. */
 export interface PreparedNotification {
-  recipients: Audience[];
+  counterparties: Counterparty[];
   render: () => RenderedNotification;
 }
 
@@ -250,6 +259,8 @@ export interface CatalogueEntry {
   recipientPortals: readonly PortalType[];
   /** The `target.kind` its notifications link with — the frontend must map it. */
   targetKind: string;
+  /** The strategies the event can use, and those it uses unless the platform chooses others. */
+  recipients: { supported: readonly RecipientStrategy[]; defaults: ChannelStrategies };
   emittedBy: readonly EmittingEndpoint[];
 }
 
@@ -315,7 +326,6 @@ export interface ProcessorDeps {
     NotificationsRepository,
     | 'saveForEvent'
     | 'listQueuedDeliveries'
-    | 'findMembershipContacts'
     | 'findProjectType'
     | 'findBoxBuildContext'
     | 'findProjectContext'
