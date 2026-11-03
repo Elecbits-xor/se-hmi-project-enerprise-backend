@@ -3,9 +3,11 @@
 Every table the notification system uses: what it is for, its full schema, and how the tables
 connect. For how the system works and its APIs, see [notifications.md](notifications.md).
 
-Schema code: `src/db/schema/notifications.ts` (the five notification tables), `identity.ts`
+Schema code: `src/db/schema/notifications.ts` (the six notification tables), `identity.ts`
 (`users`, `memberships`, `organizations`), `enums.ts` (`portal_type`, `notification_type`,
-`email_delivery_status`).
+`email_delivery_status`). How recipients are picked, and the API over
+`notification_recipient_policies`, are in
+[notification-recipients-guide (1).md](notification-recipients-guide%20%281%29.md).
 
 **Contents**
 
@@ -14,7 +16,7 @@ Schema code: `src/db/schema/notifications.ts` (the five notification tables), `i
 3. [The enums](#3-the-enums)
 4. [Delivery tables](#4-delivery-tables)
 5. [The catalogue mirror](#5-the-catalogue-mirror)
-6. [Settings tables](#6-settings-tables)
+6. [Settings and recipient choice tables](#6-settings-and-recipient-choice-tables)
 7. [Identity tables the notification system reads](#7-identity-tables-the-notification-system-reads)
 8. [What a delete removes](#8-what-a-delete-removes)
 9. [Example: one event, row by row](#9-example-one-event-row-by-row)
@@ -33,6 +35,13 @@ Schema code: `src/db/schema/notifications.ts` (the five notification tables), `i
   composite primary key and a reference). The identity tables show only the columns the
   notification system reads; every notification table is shown in full apart from timestamps
   noted in the sections below.
+- **The dashed frame at the top right holds the participant sources**: tables outside the
+  notification system that record who worked on a record. Only their id and the membership
+  columns the processor reads are shown ([7.4](#74-tables-read-only-to-build-a-notification)).
+  `*_QUOTE_ORG_SELECTIONS` and `*_QUOTE_OFFERS` each stand for three tables, one per
+  `bom_`, `assembly_` and `fab_`.
+- **`notification_event_types` sits at the bottom**, under the tables that name event types, so
+  its dashed lines don't cross the foreign keys.
 - **Each solid line is a foreign key**, labelled with what the relationship means.
 - **Each dashed line is a logical link with no foreign key.** `event_type` columns name a row of
   `notification_event_types`, but the database does not enforce it (see
@@ -40,8 +49,9 @@ Schema code: `src/db/schema/notifications.ts` (the five notification tables), `i
 - The ends show cardinality:
   - `||` (two bars) — **exactly one**. The row the line points at always exists.
   - `o{` (circle and crow's foot) — **zero or many**.
-  - `o|` (circle and bar) — **zero or one**. Used on `acted` and `updated_by`, whose columns are
-    nullable and are set to NULL when the membership is deleted.
+  - `o|` (circle and bar) — **zero or one**. Used on `acted`, `updated_by` and the participant
+    lines, whose columns are nullable and are set to NULL when the membership is deleted. Also
+    on `overrides`: an event type has at most one recipient policy row.
 
 ### What each line says
 
@@ -51,6 +61,18 @@ Schema code: `src/db/schema/notifications.ts` (the five notification tables), `i
 |---|---|---|
 | `has` | `organizations` 1 → 0..n `memberships` | An org has many memberships (one per person per face) |
 | `belongs_to` | `users` 1 → 0..n `memberships` | A person can be a member of many orgs, on either face |
+
+**Top right: participant sources** (read only, not written by the notification system)
+
+| Line | From → to | Meaning |
+|---|---|---|
+| `created` | `memberships` 0..1 → 0..n `projects` | `created_by_membership_id`: the project's creator |
+| `created` | `memberships` 0..1 → 0..n `boxbuild_projects` | `created_by_membership_id`: the box build project's creator |
+| `last edited` | `memberships` 0..1 → 0..n `boxbuild_sections` | `updated_by_membership_id`: the section's last editor |
+| `issued` | `memberships` 0..1 → 0..n `po_pi_agreements` | `issued_by_membership_id` (PO) and `pi_issued_by_membership_id` (PI) |
+| `forwarded` | `memberships` 0..1 → 0..n `*_quote_org_selections` | `selected_by_membership_id`: who forwarded the accepted quote |
+| `priced` | `memberships` 0..1 → 0..n `*_quote_offers` | `quoted_by_membership_id`: who priced an offer |
+| (dashed) | `*_quote_org_selections` → `*_quote_offers` | `selected_offer_id`, the offer that was forwarded |
 
 **Left: the inbox**
 
@@ -77,13 +99,21 @@ Schema code: `src/db/schema/notifications.ts` (the five notification tables), `i
 | `updated_by` | `memberships` 0..1 → 0..n `platform_notification_settings` | The platform owner who last changed it |
 | `names (no FK)` | `notification_event_types` → `platform_notification_settings` | A row switches one event type, or a whole category when `event_type = '*'` |
 
+**Middle: who receives each notification**
+
+| Line | From → to | Meaning |
+|---|---|---|
+| `updated_by` | `memberships` 0..1 → 0..n `notification_recipient_policies` | The platform owner who last changed the choice |
+| `overrides (no FK)` | `notification_event_types` 1 → 0..1 `notification_recipient_policies` | A row replaces one event type's default recipient strategies |
+
 ### The shape in one sentence
 
 Everything hangs off `memberships`: an event produces **one `notifications` row and at most one
 `email_deliveries` row per recipient membership**, both keyed by `(event_id, membership_id)`;
-whether they are written at all is decided by the two settings tables; and
-`notification_event_types` is a read-only description of every event type that the code keeps
-in step.
+who those members are is decided by the event's recipient strategies, which Elecbits can
+override per event in `notification_recipient_policies`; whether the rows are written at all is
+decided by the two settings tables; and `notification_event_types` is a read-only description
+of every event type that the code keeps in step.
 
 There is **no events table**. `event_id` is a uuid made by `notify()` when the action happens; it
 appears in both delivery tables and ties together the rows one event produced, but nothing
@@ -100,6 +130,7 @@ references it.
 | `notification_event_types` | Catalogue | A mirror of the code catalogue, one row per event type | `npm run db:seed-notification-events` only |
 | `platform_notification_settings` | Settings | Elecbits' switches per portal, per category or event type | `PATCH /platform/notification-settings`; the seed deletes stale rows |
 | `org_notification_settings` | Settings | An org face's whole-system switch per channel | `PATCH /{portal}/orgs/:orgId/notification-settings` |
+| `notification_recipient_policies` | Recipient choice | Elecbits' choice of recipient strategies per notification and channel; only overrides are stored | `PATCH /platform/notification-recipient-policies` |
 | `memberships` | Identity | One person in one org on one face; the recipient unit | Members and invitations features |
 | `users` | Identity | The person: email address and active flag | Auth |
 | `organizations` | Identity | The org | Organizations feature |
@@ -271,9 +302,12 @@ GROUP BY 1;
 
 ---
 
-## 6. Settings tables
+## 6. Settings and recipient choice tables
 
-Both tables only ever switch **off**. A missing row means everything is on, and a switch saved
+The first two tables are switches; the third chooses who is eligible in the first place. The
+recipient choice runs first (who could receive it), then the switches (which channels stay on).
+
+The two switch tables only ever switch **off**. A missing row means everything is on, and a switch saved
 with both channels on is **deleted** rather than stored, so the tables hold only what is off.
 
 A notification goes out on a channel only if **every** switch that applies to it leaves that
@@ -325,6 +359,41 @@ own inbox. Orgs never switch single events or categories; only Elecbits does.
 The switch applies to the **recipient's** org face: an org that switches email off stops emails
 to its own members, not emails about it to other orgs.
 
+### 6.3 `notification_recipient_policies`
+
+**Purpose:** Elecbits' choice of **who** receives one notification, per channel, as a list of
+recipient strategies (`counterparty.everyone`, `myOrg.owner`, `counterparty.participants`, …).
+The strategies themselves are fixed in code (`RECIPIENT_STRATEGIES`); a row only picks among the
+ones the event supports. Orgs never write it. Unlike the switches, it can't stop a notification:
+a channel's list is never empty.
+
+| Column | Type | Null | Default | Key | Notes |
+|---|---|---|---|---|---|
+| `event_type` | text | not null | | **PK** | One row per notification, e.g. `po.accepted` |
+| `in_app_strategies` | text[] | null | | | The in-app strategies. NULL = the catalogue default |
+| `email_strategies` | text[] | null | | | The email strategies. NULL = the catalogue default |
+| `updated_by_membership_id` | uuid | null | | **FK** → `memberships.id`, on delete set null | The platform owner who changed it |
+| `updated_at` | timestamptz | not null | `now()` | | |
+
+**Constraints:** `PRIMARY KEY (event_type)`; the foreign key
+`notification_recipient_policies_updated_by_membership_id_memberships_id_fk`.
+
+- **Only overrides are stored.** No row, or a NULL channel, means the default in
+  `notifications.catalogue.ts`. A change that resets both channels deletes the row.
+- **No portal column.** Strategies are relative to whoever acted ("counterparty", "my org"), so
+  one row covers the event wherever it is heard. The API groups events by `recipientPortals` for
+  display only.
+- **Strategy names are plain text**, not a Postgres enum. The API checks them against the code
+  on write, so adding a strategy needs no migration.
+- **No foreign key to `notification_event_types`**, because the seed rewrites that table. The
+  seed does not delete rows here either. A row naming a strategy the event no longer supports is
+  ignored for that channel: the processor uses the default and logs a warning, and the platform
+  GET shows the default as `effective`.
+- **Audit** is `updated_by_membership_id` plus an `info` log with the membership and the change.
+
+The processor reads one row per event, by primary key (`findRecipientPolicy`). The platform API
+reads all rows and writes a batch in one transaction (`notifications.recipient-policies.repository.ts`).
+
 ---
 
 ## 7. Identity tables the notification system reads
@@ -338,9 +407,9 @@ What the notification system reads:
 
 | Column | Used for |
 |---|---|
-| `id` | The recipient key (`membership_id`), the actor (`actor_membership_id`) and the settings audit (`updated_by_membership_id`) |
-| `org_id`, `portal_type` | Which org face a membership hears for; copied onto each `notifications` row |
-| `role` | The `owners` recipient strategy matches `lower(trim(role)) = 'owner'`, the same test as the owner gate |
+| `id` | The recipient key (`membership_id`), the actor (`actor_membership_id`), the settings and recipient policy audit (`updated_by_membership_id`), and the participant ids the rules read ([7.4](#74-tables-read-only-to-build-a-notification)) |
+| `org_id`, `portal_type` | Which org face a membership hears for; copied onto each `notifications` row. A participant is kept only if their membership is on one of the faces receiving the event |
+| `role` | The `*.owner` recipient strategies match `lower(trim(role)) = 'owner'`, the same test as the owner gate. No strategy reads any other role name or a permission |
 
 ### 7.2 `users`
 
@@ -361,7 +430,25 @@ The processor also reads, never writes: `projects` (type and customer org), `sou
 `assembly_projects` / `fab_projects` / `boxbuild_projects` (the project name),
 `bom_quote_org_selections` / `assembly_quote_org_selections` / `fab_quote_org_selections` (which
 vendor a quote acceptance belongs to), `boxbuild_sections` (the section name), `rfq_recipients`
-joined to `org_relationships` (which vendors an RFQ still reaches). They are not in the diagram.
+joined to `org_relationships` (which vendors an RFQ still reaches). Those reads are not in the
+diagram.
+
+Some of the same tables, plus a few more, also give each rule its **participants**, the members
+who worked on the record. These columns are the ones the diagram's top-right frame shows:
+
+| Table | Column | Participant | Read by |
+|---|---|---|---|
+| `projects` | `created_by_membership_id` | The project's creator | `findProjectContext` |
+| `bom_quote_org_selections`, `assembly_quote_org_selections`, `fab_quote_org_selections` | `selected_by_membership_id` | Who forwarded each accepted quote | `findProjectContext` |
+| `bom_quote_offers`, `assembly_quote_offers`, `fab_quote_offers` | `quoted_by_membership_id` (joined on `selected_offer_id`) | Who priced the forwarded offer | `findProjectContext` |
+| same offer tables | `quoted_by_membership_id` where `quoted_by_org_id` = the vendor | The vendor's quoters on the project. Sourcing joins offer → `bom_quote_lines` → `bom_line_items` | `findProjectContext` |
+| `boxbuild_projects` | `created_by_membership_id` | The box build project's creator | `findBoxBuildContext` |
+| `boxbuild_sections` | `updated_by_membership_id` | The section's last editor | `findBoxBuildContext` |
+| `po_pi_agreements` | `issued_by_membership_id`, `pi_issued_by_membership_id` | The PO issuer and the PI issuer | `findPoPiParticipants` |
+
+Every one of these columns is nullable and set to NULL when the membership is deleted. A NULL is
+left out, and a participant whose user is inactive, or whose membership isn't on a receiving
+face, is dropped (`listActiveContacts`).
 
 ---
 
@@ -371,8 +458,8 @@ joined to `org_relationships` (which vendors an RFQ still reaches). They are not
 |---|---|
 | a `users` row | their memberships, and through those everything below |
 | an `organizations` row | its memberships, its members' `notifications` (by `org_id` and by membership), its `org_notification_settings` rows |
-| a `memberships` row | its `notifications` and `email_deliveries` rows (cascade). Sets `actor_membership_id` to NULL on notifications it caused for others, and `updated_by_membership_id` to NULL on settings it changed |
-| a `notification_event_types` row | nothing (no FKs). The seed deletes the matching event-level `platform_notification_settings` rows itself |
+| a `memberships` row | its `notifications` and `email_deliveries` rows (cascade). Sets `actor_membership_id` to NULL on notifications it caused for others, and `updated_by_membership_id` to NULL on settings and recipient policies it changed. The participant columns in the source tables are set to NULL too, so that member stops counting as a participant |
+| a `notification_event_types` row | nothing (no FKs). The seed deletes the matching event-level `platform_notification_settings` rows itself. It leaves `notification_recipient_policies` rows alone; a row for an event that no longer exists is simply never read |
 
 Nothing deletes old notifications or deliveries: both tables grow without a retention job.
 
@@ -395,8 +482,13 @@ platform_notification_settings
 org_notification_settings
   (no row for Acme/customer → both channels on)
 
-rule po.accepted → audience: Acme on the customer face
-recipient policy → inApp: allMembers = m-c1, m-c2      email: owners = m-c1
+notification_recipient_policies
+  (no row for po.accepted → the catalogue defaults)
+
+rule po.accepted → counterparty: Acme on the customer face
+                   participants (counterparty): the PO issuer, m-c2
+strategies       → inApp: counterparty.everyone        email: counterparty.owner
+picked           → inApp: m-c1, m-c2                   email: m-c1
 actor removed    → (m-v1 is not among them)
 settings         → inApp: m-c1, m-c2                   email: none (platform row)
 
@@ -415,6 +507,10 @@ email_deliveries
 If SQS delivers `e-77` again, both inserts hit `(event_id, membership_id)` and change nothing.
 When `m-c1` opens the bell and clicks the row, `read_at` is set on their row only.
 
+Had Elecbits stored `po.accepted | in_app_strategies = {counterparty.participants}`, in-app
+would have gone to `m-c2` only, the member who issued the PO. Had `m-c2` since left Acme, it
+would have reached nobody: the participants strategy has no fallback.
+
 ---
 
 ## 10. Migrations
@@ -424,5 +520,6 @@ When `m-c1` opens the bell and clicks the row, `read_at` is set on their row onl
 | `0187_add-notifications` | Created the `email_delivery_status` and `notification_type` enums, `notifications` (with `uq_notifications_event_membership` and `idx_notifications_inbox`) and `email_deliveries` (with `uq_email_deliveries_event_membership`), and their foreign keys |
 | `0188_add-notification-settings` | Created `notification_event_types`, `org_notification_settings` and `platform_notification_settings` (then keyed on `(category, event_type)`) |
 | `0189_platform-notification-settings-portal` | Added `platform_notification_settings.portal_type` and re-keyed the table on `(portal_type, category, event_type)`, so a switch can differ between customer and vendor recipients |
+| `0190_add-notification-recipient-policies` | Created `notification_recipient_policies` and its foreign key to `memberships` (on delete set null) |
 
 `notification_event_types` rows change through the seed, never through migrations.

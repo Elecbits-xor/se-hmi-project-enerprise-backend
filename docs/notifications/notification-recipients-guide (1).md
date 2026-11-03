@@ -2,7 +2,9 @@
 
 How `xor-enterprise-backend-demo` decides who gets each notification, how Elecbits changes that per notification, and the two platform endpoints that do it.
 
-Branch: `feat/notification`. Commits: `6f36146` (strategies) → `c66d3c6` (participants) → `b63b499` (processor reads Elecbits' choice) → `c3b0245` (platform API).
+Branch: `feat/notification`. Commits: `6f36146` (strategies) → `c66d3c6` (participants) → `b63b499` (processor reads Elecbits' choice) → `c3b0245` (platform API). Since then: migration `0190_add-notification-recipient-policies`, `recipientPortals` on each event in the GET, and the platform screen in the frontend.
+
+The rest of the system (tables, settings, inbox, Lambdas) is in [notifications.md](notifications.md) and [notifications-tables.md](notifications-tables.md).
 
 ---
 
@@ -174,6 +176,7 @@ All paths are under `/api/v1` and need `Authorization: Bearer <token>`. Both are
           "eventType": "po.accepted",
           "label": "…",
           "description": "…",
+          "recipientPortals": ["customer"],
           "supported": ["counterparty.everyone", "counterparty.owner", "myOrg.everyone", "myOrg.owner", "counterparty.participants"],
           "default":   { "inApp": ["counterparty.everyone"], "email": ["counterparty.owner"] },
           "selected":  { "inApp": ["counterparty.participants", "counterparty.owner"], "email": null },
@@ -189,12 +192,15 @@ All paths are under `/api/v1` and need `Authorization: Bearer <token>`. Both are
 |---|---|
 | `strategies` | all 6 strategies with labels, for the picker |
 | `categories` | all 16 categories in order; `events` is empty when a category has none yet |
+| `recipientPortals` | the portal(s) whose inbox this notification lands in (`customer` / `vendor`), from the catalogue's `recipientPortals`. For grouping the screen only |
 | `supported` | what this notification can use; the PATCH refuses anything else |
 | `default` | used when Elecbits chose nothing |
 | `selected` | what Elecbits stored, per channel; `null` = the default |
 | `effective` | what the processor uses. Equals `selected` unless a stored name is no longer supported, in which case that channel shows the default |
 
-There's no customer/vendor split: strategies are relative to the actor.
+The stored choice has no customer/vendor split: strategies are relative to the actor. Each event
+already has one recipient portal, so `recipientPortals` is enough to show customer and vendor
+notifications separately without a portal column.
 
 ### PATCH `/platform/notification-recipient-policies` (platform owner)
 
@@ -239,7 +245,8 @@ On any 422, **nothing** in the batch is saved.
 
 ## 7. Storage
 
-`notification_recipient_policies`
+`notification_recipient_policies`, created by migration `0190_add-notification-recipient-policies`.
+Column-by-column reference: [notifications-tables.md §6.3](notifications-tables.md#63-notification_recipient_policies).
 
 | Column | |
 |---|---|
@@ -268,17 +275,30 @@ On any 422, **nothing** in the batch is saved.
 | `notifications.processor.service.ts` | reads the policy, logs stale rows, runs the strategies |
 | `notifications.recipient-policies.{schema,repository,dto,service,controller,routes,docs}.ts` | the platform API |
 | `src/routes/platform/index.ts` | mounts it at `/notification-recipient-policies` |
+| `src/db/schema/notifications.ts` | `notificationRecipientPolicies` |
+| `migrations/0190_add-notification-recipient-policies.sql` | creates the table and its FK to `memberships` |
 | `docs/45-notification-endpoints-api.md` | endpoints #9 and #10 |
+
+**Frontend** (`xor-enterprise-frontend-demo`):
+
+| File | Holds |
+|---|---|
+| `src/services/api/platformNotificationRecipients.api.service.ts` | GET and PATCH |
+| `src/types/services/api/platformNotificationRecipients.api.type.ts` | the wire shapes |
+| `src/hooks/Platform/notificationRecipients/` | `useNotificationRecipientPolicies`, `useUpdateNotificationRecipientPolicies` |
+| `src/components/Platform/NotificationSettings/NotificationRecipientsPanel.component.tsx` | the "Who gets them" tab: loads, filters by portal, saves |
+| `src/components/Platform/NotificationSettings/NotificationRecipientsCategoryCard.component.tsx` | one category: per event, the strategy toggles for in-app and email |
+| `src/pages/Platform/NotificationSettings/NotificationSettings.page.tsx` | the tabs (`?tab=recipients`) and the Customer/Vendor switch (`?portal=vendor`) |
 
 ---
 
 ## 9. Limits and open points
 
-- **Not live until the migration runs at merge.** Until then the policy endpoints return 500, and the processor's policy read fails on every event.
+- **Needs migration `0190` in every environment.** Where it hasn't run, the policy endpoints return 500 and the processor's policy read fails on every event. Deploy the migration with or before the Lambdas.
 - **Not tested against a real database yet:** the upsert-then-delete SQL and the participant queries.
 - **Not confirmed:** `boxbuild_sections.updated_by_membership_id` is assumed to be the customer's editor (vendor edits live in `boxbuild_section_vendor_specs`). The box build code that writes it hasn't been traced.
 - **Strategies still to come, with their events:**
   - `subject`: the member an event is about (`iqc.task_assigned`, `member.removed`);
   - `self`: `account.*`. This one must skip removing the actor;
   - webhook events (`payment.*`) have no actor, so they need fixed sides instead of "my org".
-- **Frontend:** the platform screen for these two endpoints is still to be built.
+- **Frontend:** the platform screen is built: the "Who gets them" tab of `/platform/notification-settings`. Each toggle saves one channel of one event straight away. Choosing exactly the default again sends `null`, so the row is cleared instead of storing a copy. A channel's last strategy can't be turned off, and a channel left only on participants carries a note that it may reach nobody.
