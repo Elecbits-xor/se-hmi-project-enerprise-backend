@@ -966,6 +966,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     membershipId: string;
     carrier?: string;
     trackingNumber?: string;
+    vehicleNumber?: string | null;
     trackingUrl?: string | null;
     eWayBill?: { number: string; validUntil: string } | null;
     expectedDeliveryAt?: string | null;
@@ -978,6 +979,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           carrier: shipments.carrier,
           trackingNumber: shipments.trackingNumber,
+          vehicleNumber: shipments.vehicleNumber,
           trackingUrl: shipments.trackingUrl,
           eWayBillNumber: shipments.eWayBillNumber,
           eWayBillValidUntil: shipments.eWayBillValidUntil,
@@ -1018,6 +1020,13 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       ) {
         recordChange('AWB', shipment.trackingNumber, input.trackingNumber);
         patch.trackingNumber = input.trackingNumber;
+      }
+      if (
+        input.vehicleNumber !== undefined &&
+        (input.vehicleNumber ?? null) !== shipment.vehicleNumber
+      ) {
+        recordChange('vehicle', shipment.vehicleNumber, input.vehicleNumber ?? null);
+        patch.vehicleNumber = input.vehicleNumber ?? null;
       }
       if (input.trackingUrl !== undefined && input.trackingUrl !== shipment.trackingUrl) {
         recordChange('tracking link', shipment.trackingUrl, input.trackingUrl);

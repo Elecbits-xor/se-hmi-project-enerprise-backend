@@ -636,6 +636,7 @@ export const createOrdersService = (deps: {
     const touched =
       input.carrier !== undefined ||
       input.trackingNumber !== undefined ||
+      input.vehicleNumber !== undefined ||
       input.trackingUrl !== undefined ||
       input.eWayBill !== undefined ||
       input.expectedDeliveryAt !== undefined;
@@ -646,6 +647,7 @@ export const createOrdersService = (deps: {
       membershipId,
       carrier: input.carrier,
       trackingNumber: input.trackingNumber,
+      vehicleNumber: input.vehicleNumber,
       trackingUrl: input.trackingUrl,
       eWayBill: input.eWayBill,
       expectedDeliveryAt: input.expectedDeliveryAt,

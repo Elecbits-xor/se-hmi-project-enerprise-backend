@@ -1021,6 +1021,13 @@ export const updateShipmentTrackingSchema = z
   .object({
     carrier: z.string().trim().min(1).max(120).optional(),
     trackingNumber: z.string().trim().min(1).max(64).optional(),
+    /*
+     * Correctable, unlike at dispatch where it is merely recorded. A registration is read off a
+     * truck and typed in a hurry, so it is exactly the kind of value that is wrong and has to be
+     * fixed — and the buyer's gate checks the paperwork against it. `nullish` because clearing
+     * it is meaningful: the consignment turned out not to move by road.
+     */
+    vehicleNumber: z.string().trim().min(1).max(64).nullish(),
     trackingUrl: trackingUrlSchema.nullish(),
     eWayBill: eWayBillInputSchema.nullish(),
     expectedDeliveryAt: inboundTimestamp.nullish(),
