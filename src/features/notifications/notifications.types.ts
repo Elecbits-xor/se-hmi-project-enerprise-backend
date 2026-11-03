@@ -24,6 +24,10 @@ import type {
 } from './notifications.inbox.schema.js';
 import type { emailJobSchema } from './notifications.processor.service.js';
 import type {
+  recipientPoliciesSchema,
+  updateRecipientPoliciesSchema,
+} from './notifications.recipient-policies.schema.js';
+import type {
   orgNotificationSettingsSchema,
   platformNotificationSettingsSchema,
   updateOrgNotificationSettingsSchema,
@@ -122,6 +126,11 @@ export type ChannelStrategies = { [C in Channel]: readonly RecipientStrategy[] }
 export interface RecipientPolicy {
   inAppStrategies: string[] | null;
   emailStrategies: string[] | null;
+}
+
+/** A stored policy row with the notification it belongs to. */
+export interface StoredRecipientPolicy extends RecipientPolicy {
+  eventType: string;
 }
 
 /** Where a notification leads — a semantic pointer the frontend maps to the viewer's own portal
@@ -422,3 +431,8 @@ export type PlatformNotificationSettings = z.infer<
 export type UpdatePlatformNotificationSettingsInput = z.infer<
   typeof updatePlatformNotificationSettingsSchema
 >;
+
+// --- Recipient policies API -----------------------------------------------------------
+
+export type RecipientPolicies = z.infer<typeof recipientPoliciesSchema>;
+export type UpdateRecipientPoliciesInput = z.infer<typeof updateRecipientPoliciesSchema>;

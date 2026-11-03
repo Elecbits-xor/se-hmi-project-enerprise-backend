@@ -88,6 +88,42 @@ export const RECIPIENT_STRATEGIES = [
   'myOrg.participants',
 ] as const;
 
+/** What each strategy is called on the platform's recipient screen. */
+export const RECIPIENT_STRATEGY_LABELS: Record<
+  (typeof RECIPIENT_STRATEGIES)[number],
+  { label: string; description: string }
+> = {
+  'counterparty.everyone': {
+    label: 'Everyone at the other party',
+    description:
+      'Every active member of the org(s) on the other side from whoever acted.',
+  },
+  'counterparty.owner': {
+    label: "The other party's owner",
+    description: 'The owner of the org(s) on the other side from whoever acted.',
+  },
+  'counterparty.participants': {
+    label: 'People on the record (other party)',
+    description:
+      'Members of the other side who worked on this record, e.g. whoever issued the PO. ' +
+      'Reaches nobody when none did.',
+  },
+  'myOrg.everyone': {
+    label: 'Everyone in the acting org',
+    description:
+      'Every active member of the org that acted, except the person who acted.',
+  },
+  'myOrg.owner': {
+    label: "The acting org's owner",
+    description: 'The owner of the org that acted, unless they acted themselves.',
+  },
+  'myOrg.participants': {
+    label: 'People on the record (own org)',
+    description:
+      'Members of the acting org who worked on this record. Reaches nobody when none did.',
+  },
+};
+
 // --- Email delivery (email Lambda) ---------------------------------------------
 
 // Outlives the Lambda's timeout, so a row is never claimed twice while one invocation is still
