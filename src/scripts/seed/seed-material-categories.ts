@@ -12,7 +12,7 @@
  */
 import { logger } from '../../config/logger.js';
 import { createDbClient } from '../../db/client.js';
-import { SHARED_MATERIAL_CATEGORIES } from '../../features/material-categories/index.js';
+import { loadSharedMaterialCategories } from '../../features/material-categories/material-categories.defaults.js';
 import { createMaterialCategoriesRepository } from '../../features/material-categories/material-categories.repository.js';
 
 const apply = process.argv.includes('--apply');
@@ -20,7 +20,8 @@ const apply = process.argv.includes('--apply');
 const run = async (): Promise<void> => {
   const db = createDbClient();
   try {
-    const sharedCodes = SHARED_MATERIAL_CATEGORIES.map((c) => c.code);
+    const shared = loadSharedMaterialCategories();
+    const sharedCodes = shared.map((c) => c.code);
     const copies =
       await createMaterialCategoriesRepository(db).listOrgCopiesOfShared(sharedCodes);
     logger.info(
@@ -43,7 +44,7 @@ const run = async (): Promise<void> => {
     // briefly resolve to nothing.
     const { inserted, removed } = await db.transaction(async (tx) => {
       const repo = createMaterialCategoriesRepository(tx);
-      const insertedCodes = await repo.insertSharedDefaults(SHARED_MATERIAL_CATEGORIES);
+      const insertedCodes = await repo.insertSharedDefaults(shared);
       const removedCount = await repo.deleteByIds(copies.map((copy) => copy.id));
       return { inserted: insertedCodes, removed: removedCount };
     });
