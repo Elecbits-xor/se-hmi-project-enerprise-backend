@@ -1436,6 +1436,13 @@
       "when": 1793613026222,
       "tag": "0203_retire-delivery-challans-onto-shipment-documents",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1793690925316,
+      "tag": "0204_drop-shipment-packages-and-delivery-challans",
+      "breakpoints": true
     }
   ]
 }

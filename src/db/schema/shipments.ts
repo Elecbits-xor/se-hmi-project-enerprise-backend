@@ -166,16 +166,6 @@ export const shipments = pgTable(
     challanNotes: text('challan_notes'),
 
     /**
-     * SUPERSEDED by `box_count` / `total_weight_kg` (docs/46). Still here only so the pods of
-     * the previous release keep reading it through the rollout; migration B drops it.
-     *
-     * { count, totalWeightKg, boxes: [{ lengthCm, widthCm, heightCm, weightKg }] } — jsonb
-     * because a consignment's packing list was descriptive, and nothing queried inside it. The
-     * label queries inside it, so that reason expired.
-     */
-    packages: jsonb('packages'),
-
-    /**
      * How many boxes this consignment is, and what the lot weighs.
      *
      * Two plain columns rather than the jsonb above, because once per-box dimensions are gone
@@ -631,106 +621,6 @@ export const shipmentEvents = pgTable(
 );
 
 /**
- * `delivery_challans` — the one dispatch document we ISSUE rather than receive (docs/40).
- *
- * It stores only what exists nowhere else. The instinct is to freeze a copy of everything the
- * paper prints so the document can never change, and that instinct is right for a legal
- * document — but the RENDERED PDF is already the frozen record, and nothing re-renders from
- * data. So the deliver-to block stays on the consignment, the lines stay on `shipment_items`,
- * the place of supply stays on the order, and the issuer's name and tax id stay on the billing
- * profile. What is here is the number, the date, the challan type and the note: four things the
- * act of issuing creates, and that no other table knows.
- *
- * The price of that is a RULE rather than a column: issuing a challan freezes the consignment,
- * because `ship_to`, `ship_from` and the lines are all editable while it is a draft. Without the
- * rule the data behind an issued challan could move under it — the PDF would stay right and the
- * database's account of it would drift. Enforced in the service, not here, because it is about
- * another table's status.
- */
-export const deliveryChallans = pgTable(
-  'delivery_challans',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    // The issuer: the seller org. Not the buyer, who only ever reads this.
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
-    // RESTRICT, not CASCADE: a numbered document outlives the consignment row it describes.
-    shipmentId: uuid('shipment_id')
-      .notNull()
-      .references(() => shipments.id, { onDelete: 'restrict' }),
-
-    // `EL-DC-26-0001` — org letters, the tag, the financial year's first two digits, the counter.
-    // From `allocateDeliveryChallanNumber`; the counter restarts on 1 April.
-    challanNumber: text('challan_number').notNull(),
-    // lower(trim()) of the above. What per-org uniqueness is actually computed from, so a later
-    // change to how the number is composed cannot disagree with the keys already stored.
-    challanNumberKey: text('challan_number_key').notNull(),
-    challanDate: date('challan_date').notNull(),
-    /*
-     * Printed as "Challan Type". Why goods are on a truck when nobody has bought them, and the
-     * field an auditor reads first.
-     *
-     * It cannot be derived: five samples for testing and five thousand against a purchase order
-     * are identical in the data, and the difference is intent.
-     */
-    purpose: deliveryChallanPurpose('purpose').notNull(),
-    /*
-     * Printed under the lines — "NOT FOR SALE, FOR SAMPLE TESTING ONLY" and the like.
-     *
-     * Load-bearing rather than decorative: it is what a non-sale movement relies on, which is
-     * exactly the movement that carries no value on the paper at all.
-     */
-    notes: text('notes'),
-
-    // The rendered PDF. Lazy: the row is written when the number is allocated, the key when the
-    // file comes back. A null key means a challan was numbered and never rendered.
-    documentKey: text('document_key'),
-    documentGeneratedAt: timestamp('document_generated_at', { withTimezone: true }),
-
-    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
-    issuedByMembershipId: uuid('issued_by_membership_id').references(
-      () => memberships.id,
-      {
-        onDelete: 'set null',
-      },
-    ),
-    // A numbered document is never deleted — void it and issue another, so the series stays
-    // gapless and an auditor can see what happened to 0003.
-    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
-    cancelReason: text('cancel_reason'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    unique('uq_delivery_challans_org_number').on(t.orgId, t.challanNumberKey),
-    /*
-     * One LIVE challan per consignment, not one ever.
-     *
-     * Partial on purpose: cancel-and-reissue is the only honest way to correct a numbered
-     * document, so the voided rows have to be allowed to pile up beside the live one. A plain
-     * unique here made the documented correction path fail on its second step.
-     */
-    uniqueIndex('uq_delivery_challans_live_shipment')
-      .on(t.shipmentId)
-      .where(sql`${t.cancelledAt} IS NULL`),
-    unique('uq_delivery_challans_id_org').on(t.id, t.orgId),
-    index('idx_delivery_challans_org_date').on(t.orgId, t.challanDate),
-    // The consignment must be one this org is SELLING. Composite, so the tenant cannot be faked
-    // by sending another org's shipment id.
-    foreignKey({
-      columns: [t.shipmentId, t.orgId],
-      foreignColumns: [shipments.id, shipments.sellerOrgId],
-      name: 'delivery_challans_shipment_fk',
-    }).onDelete('restrict'),
-    check(
-      'delivery_challans_cancel_pair',
-      sql`(${t.cancelledAt} IS NULL) = (${t.cancelReason} IS NULL)`,
-    ),
-  ],
-);
-
-/**
  * `shipment_documents` — which paper belongs to which consignment (docs/40).
  *
  * One row per (consignment, kind), mirroring `inward_documents` on the receiving side: the same
@@ -758,13 +648,6 @@ export const shipmentDocuments = pgTable(
     documentId: uuid('document_id').references(() => documents.id, {
       onDelete: 'restrict',
     }),
-    // Set only on a generated row. Named explicitly rather than as a polymorphic ref_type/ref_id
-    // pair: nothing else in this schema links documents polymorphically, and a second generated
-    // kind later is one more nullable column.
-    deliveryChallanId: uuid('delivery_challan_id').references(() => deliveryChallans.id, {
-      onDelete: 'restrict',
-    }),
-
     docNumber: text('doc_number'),
     docDate: date('doc_date'),
 
@@ -834,10 +717,17 @@ export const shipmentDocuments = pgTable(
      *
      * Was `kind = 'delivery_challan'`, which made the shipping label — the second thing we
      * actually print — fail the row it needs.
+     *
+     * CAST TO TEXT, and that is not cosmetic. Postgres refuses to USE a newly added enum value
+     * in the transaction that added it, and drizzle's migrator runs every pending migration in
+     * ONE transaction — so on any database where the `shipping_label` migration and this one are
+     * both outstanding, naming the value directly fails with "unsafe use of new value". That is
+     * every fresh database, and it is what the shared RDS did. Comparing `kind::text` to a text
+     * literal never touches the enum, so the pair applies together or apart.
      */
     check(
       'shipment_documents_generated_kind',
-      sql`${t.source} = 'uploaded' OR ${t.kind} IN ('delivery_challan', 'shipping_label')`,
+      sql`${t.source} = 'uploaded' OR ${t.kind}::text IN ('delivery_challan', 'shipping_label')`,
     ),
     // A void has a reason and a reason means a void. Neither half is meaningful alone, and the
     // same pair `delivery_challans` carried.
@@ -848,7 +738,6 @@ export const shipmentDocuments = pgTable(
   ],
 );
 
-export type DeliveryChallanRow = typeof deliveryChallans.$inferSelect;
 export type ShipmentDocumentRow = typeof shipmentDocuments.$inferSelect;
 export type ShipmentRow = typeof shipments.$inferSelect;
 export type ShipmentItemRow = typeof shipmentItems.$inferSelect;
