@@ -8,7 +8,7 @@ ALTER TABLE "shipments" ADD COLUMN "challan_notes" text;--> statement-breakpoint
 CREATE UNIQUE INDEX "uq_shipment_documents_live_shipment_kind" ON "shipment_documents" USING btree ("shipment_id","kind") WHERE "shipment_documents"."cancelled_at" IS NULL;--> statement-breakpoint
 ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_cancel_pair" CHECK (("shipment_documents"."cancelled_at" IS NULL) = ("shipment_documents"."cancel_reason" IS NULL));--> statement-breakpoint
 ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_source_shape" CHECK ("shipment_documents"."source" = 'generated' OR "shipment_documents"."document_id" IS NOT NULL);--> statement-breakpoint
-ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_generated_kind" CHECK ("shipment_documents"."source" = 'uploaded' OR "shipment_documents"."kind" IN ('delivery_challan', 'shipping_label'));--> statement-breakpoint
+ALTER TABLE "shipment_documents" ADD CONSTRAINT "shipment_documents_generated_kind" CHECK ("shipment_documents"."source" = 'uploaded' OR "shipment_documents"."kind"::text IN ('delivery_challan', 'shipping_label'));--> statement-breakpoint
 
 -- ---------------------------------------------------------------------------
 -- HAND-WRITTEN BELOW THIS LINE (docs/46 decision 10). Everything above is what

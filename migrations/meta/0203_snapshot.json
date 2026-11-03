@@ -18907,7 +18907,7 @@
         },
         "shipment_documents_generated_kind": {
           "name": "shipment_documents_generated_kind",
-          "value": "\"shipment_documents\".\"source\" = 'uploaded' OR \"shipment_documents\".\"kind\" IN ('delivery_challan', 'shipping_label')"
+          "value": "\"shipment_documents\".\"source\" = 'uploaded' OR \"shipment_documents\".\"kind\"::text IN ('delivery_challan', 'shipping_label')"
         },
         "shipment_documents_cancel_pair": {
           "name": "shipment_documents_cancel_pair",

@@ -134,9 +134,216 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  migrate:
+    name: Apply database migrations
+    # The image must exist before its migrations run: the container IS how they
+    # run, so a failed build can never migrate.
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: Staging
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      SECRETS_MANAGER_REGION: ${{ vars.SECRETS_MANAGER_REGION }}
+      SECRETS_MANAGER_ARN: ${{ vars.SECRETS_MANAGER_ARN }}
+      EC2_HOST: ${{ vars.EC2_HOST }}
+      EC2_USER: ${{ vars.EC2_USER }}
+      EC2_KNOWN_HOSTS: ${{ vars.EC2_KNOWN_HOSTS }}
+      ENV_DIR: ${{ vars.ENV_DIR }}
+
+    steps:
+      - name: Require the Staging environment variables
+        run: |
+          set -Eeuo pipefail
+          missing=0
+          for name in SECRETS_MANAGER_REGION SECRETS_MANAGER_ARN EC2_HOST EC2_USER \
+                      EC2_KNOWN_HOSTS ENV_DIR; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not set in the Staging environment variables."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Configure SSH trust
+        env:
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$EC2_SSH_PRIVATE_KEY" ]]; then
+            echo "::error::EC2_SSH_PRIVATE_KEY is not set in the Staging environment secrets."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The runner cannot reach the database: RDS is in the VPC and this runner
+      # is GitHub-hosted. EC2 can, and already holds the deploy key, so the
+      # migration runs there — in the image that is about to be deployed, which
+      # is also the only place the compiled migrator and the `migrations/`
+      # folder are guaranteed to agree.
+      - name: Migrate on EC2, in the image being deployed
+        env:
+          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "::error::Migrate step failed at line $LINENO (exit $?)."' ERR
+
+          if [[ -z "$IMAGE_URI" ]]; then
+            echo "::error::The build job published no image URI, so there is nothing to migrate with."
+            exit 1
+          fi
+
+          echo "Migrating with $IMAGE_URI via $EC2_USER@$EC2_HOST"
+
+          remote_script="$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          trap 'echo "Remote migrate failed at line $LINENO (exit $?)." >&2' ERR
+
+          IMAGE_URI="$1"
+          SECRETS_MANAGER_ARN="$2"
+          SECRETS_MANAGER_REGION="$3"
+          ENV_DIR="$4"
+
+          # Its own file, deleted on the way out. The deploy's `app.env` is the
+          # PREVIOUS release's configuration until deploy promotes it, and a
+          # migration must not run on credentials a rotation has already
+          # replaced.
+          ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/migrate-env.XXXXXX")"
+          chmod 600 "$ENV_FILE"
+          cleanup() { rm -f "$ENV_FILE"; }
+          trap cleanup EXIT
+
+          if ! command -v aws >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+            echo "aws and jq are installed by the deploy job on first use; this host has neither." >&2
+            echo "Run the deploy once, or install them, and retry." >&2
+            exit 1
+          fi
+
+          umask 077
+          echo "Fetching the application secret."
+          if ! aws secretsmanager get-secret-value --region "$SECRETS_MANAGER_REGION" \
+               --secret-id "$SECRETS_MANAGER_ARN" --query SecretString --output text \
+               > "$ENV_FILE"; then
+            echo "Could not read $SECRETS_MANAGER_ARN in $SECRETS_MANAGER_REGION." >&2
+            exit 1
+          fi
+
+          if [[ ! -s "$ENV_FILE" ]]; then
+            echo "Secrets Manager returned an empty SecretString." >&2
+            exit 1
+          fi
+
+          # Same two storage shapes the deploy accepts, converted the same way.
+          # Kept deliberately identical: a migration reading its database from a
+          # different parse of the same secret than the app does is a class of
+          # bug nobody would think to look for.
+          if jq -e 'type == "object"' "$ENV_FILE" >/dev/null 2>&1; then
+            if ! jq -r '
+                   to_entries[]
+                   | .key as $k
+                   | .value as $v
+                   | (if $v == null then "" else ($v | tostring) end) as $s
+                   | if ($k | test("^[A-Za-z_][A-Za-z0-9_]*$") | not)
+                     then error("\($k) is not a usable environment variable name")
+                     elif ($v | type) == "object" or ($v | type) == "array"
+                     then error("\($k) holds a JSON \($v | type), and docker --env-file carries only scalars")
+                     elif ($s | test("\n"))
+                     then error("\($k) holds a value containing a newline, which docker --env-file cannot express")
+                     else "\($k)=\($s)"
+                     end
+                 ' "$ENV_FILE" > "$ENV_FILE.tmp"; then
+              echo "Could not turn the JSON secret into dotenv lines; see the jq error above." >&2
+              rm -f "$ENV_FILE.tmp"
+              exit 1
+            fi
+            mv "$ENV_FILE.tmp" "$ENV_FILE"
+            chmod 600 "$ENV_FILE"
+          fi
+
+          if ! grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE"; then
+            echo "The secret holds neither dotenv KEY=value lines nor a JSON object." >&2
+            exit 1
+          fi
+
+          ECR_REGISTRY="${IMAGE_URI%%/*}"
+          ECR_REGION="$(printf '%s' "$ECR_REGISTRY" | cut -d. -f4)"
+          if [[ -z "$ECR_REGION" ]]; then
+            echo "Could not read a region out of the registry host '$ECR_REGISTRY'." >&2
+            exit 1
+          fi
+
+          if ! aws ecr get-login-password --region "$ECR_REGION" \
+               | docker login --username AWS --password-stdin "$ECR_REGISTRY" >/dev/null; then
+            echo "ECR login failed. Check the instance role allows ecr:GetAuthorizationToken." >&2
+            exit 1
+          fi
+          docker pull "$IMAGE_URI"
+
+          # `node dist/...`, not `npm run db:migrate`: the npm script runs through
+          # tsx, which is a devDependency and is pruned out of the runtime image.
+          # The compiled migrator resolves `migrations/` relative to itself, which
+          # is where the Dockerfile puts it.
+          run_in_image() {
+            docker run --rm --env-file "$ENV_FILE" "$IMAGE_URI" node "$@"
+          }
+
+          # BEFORE. `db-status` exits non-zero on exactly one condition: an
+          # applied row stamped later than the newest journal entry. That is the
+          # state in which drizzle skips a migration and still reports success —
+          # the failure this whole job exists to make impossible. Catching it
+          # here means a teammate's branch applied ahead of this one stops the
+          # pipeline instead of quietly shipping code against a schema that was
+          # never changed.
+          echo "--- migration state before ---"
+          if ! run_in_image dist/scripts/db-status.js; then
+            echo "Refusing to migrate: the database is ahead of the journal (see above)." >&2
+            exit 1
+          fi
+
+          echo "--- applying ---"
+          run_in_image dist/scripts/migrate.js
+
+          # AFTER. The same assertion has to still hold, or the next release
+          # inherits a database nothing can safely migrate.
+          echo "--- migration state after ---"
+          if ! run_in_image dist/scripts/db-status.js; then
+            echo "Migrations ran but left the database ahead of the journal." >&2
+            exit 1
+          fi
+
+          echo "Migrations complete for $IMAGE_URI"
+          REMOTE
+          )"
+
+          status=0
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+            -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
+            bash -s -- "$IMAGE_URI" "$SECRETS_MANAGER_ARN" "$SECRETS_MANAGER_REGION" \
+              "$ENV_DIR" <<<"$remote_script" || status=$?
+
+          if [[ "$status" -eq 255 ]]; then
+            echo "::error::SSH could not reach or authenticate to $EC2_USER@$EC2_HOST (exit 255)."
+            exit "$status"
+          fi
+
+          if [[ "$status" -ne 0 ]]; then
+            echo "::error::Migrations failed on $EC2_HOST (exit $status). The deploy will not run."
+            exit "$status"
+          fi
+
   deploy:
     name: Deploy the validated image to EC2 over SSH
-    needs: build # A failed validation, build, or push can never deploy.
+    # Migration BEFORE code, enforced by the graph rather than by step order:
+    # `migrate` is its own job, so a schema change that fails stops the release
+    # with the old container still serving, instead of starting new code against
+    # a database it does not match.
+    needs: [build, migrate]
     # Redundant with `needs` today, but it keeps the ref rule stated on the job
     # that actually touches the server rather than inherited from another job.
     if: github.ref == 'refs/heads/main'
