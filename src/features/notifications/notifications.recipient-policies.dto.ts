@@ -1,5 +1,6 @@
 import { catalogue } from './notifications.catalogue.js';
 import {
+  INBOX_PORTALS,
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_LABELS,
   RECIPIENT_STRATEGIES,
@@ -43,6 +44,10 @@ export const toRecipientPolicies = (rows: StoredRecipientPolicy[]): RecipientPol
             eventType,
             label: entry.label,
             description: entry.description,
+            // Only the two inboxes; the platform has none.
+            recipientPortals: INBOX_PORTALS.filter((portal) =>
+              entry.recipientPortals.includes(portal),
+            ),
             supported: [...entry.recipients.supported],
             default: copy(entry.recipients.defaults),
             selected: {

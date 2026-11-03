@@ -22,10 +22,11 @@ export const registerRecipientPoliciesDocs = (registry: OpenAPIRegistry): void =
     summary: 'Get who receives each notification',
     description:
       '`strategies` lists every recipient strategy with its label. `categories` lists every ' +
-      'category with its notifications; each gives its `supported` strategies, its ' +
-      '`default` per channel, what Elecbits `selected` (null = the default) and the `effective` ' +
-      'strategies the processor uses. Strategies are relative to whoever acted, so there is no ' +
-      'customer/vendor split.',
+      'category with its notifications; each gives the `recipientPortals` whose inbox it lands ' +
+      'in, its `supported` strategies, its `default` per channel, what Elecbits `selected` ' +
+      '(null = the default) and the `effective` strategies the processor uses. ' +
+      '`recipientPortals` is for grouping only: strategies are relative to whoever acted, so ' +
+      'the stored choice has no customer/vendor split.',
     security: [{ bearerAuth: [] }],
     responses: {
       200: jsonResponse('The recipient policies', recipientPoliciesSchema),

@@ -1,5 +1,6 @@
 import { z } from '../../shared/zod.js';
 import {
+  INBOX_PORTALS,
   NOTIFICATION_CATEGORIES,
   RECIPIENT_STRATEGIES,
 } from './notifications.constants.js';
@@ -57,6 +58,9 @@ const policyEventSchema = z.object({
   eventType: z.string(),
   label: z.string(),
   description: z.string(),
+  // The portal(s) whose inbox this notification lands in, for grouping the screen. Display only:
+  // the stored strategies stay relative to whoever acted, so the policy row has no portal.
+  recipientPortals: z.array(z.enum(INBOX_PORTALS)),
   // The strategies this notification can use; the PATCH refuses any other.
   supported: z.array(strategySchema),
   default: channelStrategiesSchema,
