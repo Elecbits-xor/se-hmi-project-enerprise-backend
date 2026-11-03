@@ -11,6 +11,10 @@ import {
   shipments,
 } from '../../db/schema/index.js';
 import type { QuotePackagingSnapshot } from '../../db/schema/index.js';
+import type {
+  ShipmentTransportMode,
+  ShipmentType,
+} from '../../shared/constants/constants.js';
 // The ONE allocator for `number_sequences`. Imported across the plane boundary that
 // `orders.util.ts` deliberately refuses to cross for `financialYear`, and for the opposite
 // reason: a five-line date helper is cheaper to duplicate than to couple, but a second writer to
@@ -95,9 +99,17 @@ export type NewShipment = {
   membershipId: string;
   shipToSnapshot: Record<string, unknown>;
   shipFromSnapshot: Record<string, unknown> | null;
-  /** The packing list, stated when the consignment is planned. `unknown` for the same reason the
-   *  column is jsonb — the schema at the boundary is what validates it. */
-  packages: unknown;
+  /**
+   * How it is packed and how it travels, stated when the consignment is planned (docs/46).
+   *
+   * `boxCount` and `shipmentType` are left UNDEFINED rather than defaulted here when the caller
+   * did not say: the column defaults are 1 and `national`, and repeating them in three places is
+   * how two of them come to disagree.
+   */
+  boxCount?: number;
+  totalWeightKg?: string | null;
+  shipmentType?: ShipmentType;
+  transportMode?: ShipmentTransportMode | null;
   note: string | null;
   items: NewShipmentItem[];
 };
@@ -230,7 +242,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           shipmentNumber,
           shipToSnapshot: input.shipToSnapshot,
           shipFromSnapshot: input.shipFromSnapshot,
-          packages: input.packages,
+          boxCount: input.boxCount,
+          totalWeightKg: input.totalWeightKg,
+          shipmentType: input.shipmentType,
+          transportMode: input.transportMode,
           note: input.note,
           createdByMembershipId: input.membershipId,
         })
@@ -294,7 +309,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     items?: NewShipmentItem[];
     shipToSnapshot?: Record<string, unknown>;
     shipFromSnapshot?: Record<string, unknown> | null;
-    packages?: unknown;
+    boxCount?: number;
+    totalWeightKg?: string | null;
+    shipmentType?: ShipmentType;
+    transportMode?: ShipmentTransportMode | null;
     note?: string | null;
   }): Promise<void> =>
     db.transaction(async (tx) => {
@@ -421,7 +439,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       if (input.shipToSnapshot !== undefined) patch.shipToSnapshot = input.shipToSnapshot;
       if (input.shipFromSnapshot !== undefined)
         patch.shipFromSnapshot = input.shipFromSnapshot;
-      if (input.packages !== undefined) patch.packages = input.packages;
+      if (input.boxCount !== undefined) patch.boxCount = input.boxCount;
+      if (input.totalWeightKg !== undefined) patch.totalWeightKg = input.totalWeightKg;
+      if (input.shipmentType !== undefined) patch.shipmentType = input.shipmentType;
+      if (input.transportMode !== undefined) patch.transportMode = input.transportMode;
       if (input.note !== undefined) patch.note = input.note;
 
       await tx.orm.update(shipments).set(patch).where(eq(shipments.id, input.shipmentId));
@@ -464,7 +485,10 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     orderId: string;
     membershipId: string;
     action: ShipmentTransitionAction;
-    packages?: unknown;
+    boxCount?: number;
+    totalWeightKg?: string | null;
+    shipmentType?: ShipmentType;
+    transportMode?: ShipmentTransportMode | null;
     carrier?: string;
     trackingNumber?: string;
     trackingUrl?: string | null;
@@ -502,7 +526,8 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
         .select({
           id: shipments.id,
           status: shipments.status,
-          packages: shipments.packages,
+          // Stamped onto the receipt a dispatch creates: how many cartons the gate should see.
+          boxCount: shipments.boxCount,
           shipmentNumber: shipments.shipmentNumber,
           // Stamped onto the receipt a dispatch creates: the project it belongs to, and the
           // vehicle it travels on.
@@ -592,24 +617,24 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
 
       switch (input.action) {
         case 'ready': {
-          // Required, but satisfiable by V6 having set it earlier — so the check is on the merged
-          // result, not on the body. A consignment marked ready with no packing list is one the
-          // carrier cannot be handed.
-          const packages = input.packages ?? shipment.packages;
-          // Tests for CONTENT, not presence. Every field of the packing list is optional, so `{}`
-          // and `{"boxes":[]}` both validate and are both truthy — a bare `if (!packages)` would
-          // wave through a packing list that says nothing, which is exactly the state this check
-          // exists to prevent: one the carrier cannot be handed.
-          if (!describesPackaging(packages)) {
-            throw createError(
-              400,
-              'A packing list with a box count or at least one box is required before a consignment is ready',
-              { code: 'PACKAGES_REQUIRED' },
-            );
-          }
+          /*
+           * NO PACKING-LIST GATE ANY MORE. `PACKAGES_REQUIRED` refused a consignment whose
+           * packing list said nothing — `{}` and `{"boxes":[]}` both validated and were both
+           * truthy — and `box_count NOT NULL DEFAULT 1` leaves no such state to refuse. The
+           * guard was deleted rather than left in place where it could no longer fire.
+           *
+           * The fields are still ACCEPTED here, because marking ready is the last moment a
+           * warehouse can correct what it actually packed, and the shipping label is rendered on
+           * this transition from exactly these numbers.
+           */
           patch.status = 'ready_to_dispatch';
           patch.readyAt = at;
-          patch.packages = packages;
+          if (input.boxCount !== undefined) patch.boxCount = input.boxCount;
+          if (input.totalWeightKg !== undefined)
+            patch.totalWeightKg = input.totalWeightKg;
+          if (input.shipmentType !== undefined) patch.shipmentType = input.shipmentType;
+          if (input.transportMode !== undefined)
+            patch.transportMode = input.transportMode;
           break;
         }
 
@@ -814,7 +839,9 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           vehicleNumber: patch.vehicleNumber ?? shipment.vehicleNumber ?? null,
           // The date just promised, falling back to whatever the consignment already carried.
           expectedDeliveryAt: patch.expectedDeliveryAt ?? shipment.expectedDeliveryAt,
-          expectedCartonCount: cartonCountOf(shipment.packages),
+          // A real column now, so there is nothing left to interpret: see `cartonCountOf`'s
+          // removal in docs/46 phase 0.
+          expectedCartonCount: patch.boxCount ?? shipment.boxCount,
           lines: dispatched,
         });
       }
@@ -939,6 +966,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
     membershipId: string;
     carrier?: string;
     trackingNumber?: string;
+    vehicleNumber?: string | null;
     trackingUrl?: string | null;
     eWayBill?: { number: string; validUntil: string } | null;
     expectedDeliveryAt?: string | null;
@@ -951,6 +979,7 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
           status: shipments.status,
           carrier: shipments.carrier,
           trackingNumber: shipments.trackingNumber,
+          vehicleNumber: shipments.vehicleNumber,
           trackingUrl: shipments.trackingUrl,
           eWayBillNumber: shipments.eWayBillNumber,
           eWayBillValidUntil: shipments.eWayBillValidUntil,
@@ -991,6 +1020,13 @@ export const createOrdersShipmentRepository = (db: DbClient) => ({
       ) {
         recordChange('AWB', shipment.trackingNumber, input.trackingNumber);
         patch.trackingNumber = input.trackingNumber;
+      }
+      if (
+        input.vehicleNumber !== undefined &&
+        (input.vehicleNumber ?? null) !== shipment.vehicleNumber
+      ) {
+        recordChange('vehicle', shipment.vehicleNumber, input.vehicleNumber ?? null);
+        patch.vehicleNumber = input.vehicleNumber ?? null;
       }
       if (input.trackingUrl !== undefined && input.trackingUrl !== shipment.trackingUrl) {
         recordChange('tracking link', shipment.trackingUrl, input.trackingUrl);
@@ -1056,20 +1092,6 @@ const sameInstant = (a: Date | null, b: Date | null): boolean =>
  *  the server does not know. */
 const formatInstant = (d: Date | null): string | null =>
   d ? `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC` : null;
-
-/**
- * Does this packing list actually say anything? A box count, or at least one box.
- *
- * `shipmentPackagesInputSchema` makes every field optional — deliberately, so an edit can set the
- * weight before the dimensions are known — which means presence and content are different
- * questions, and `ready` cares about the second one.
- */
-const describesPackaging = (packages: unknown): boolean => {
-  if (!packages || typeof packages !== 'object' || Array.isArray(packages)) return false;
-  const p = packages as { count?: unknown; boxes?: unknown };
-  if (typeof p.count === 'number' && p.count > 0) return true;
-  return Array.isArray(p.boxes) && p.boxes.length > 0;
-};
 
 /**
  * A time that must not precede the dispatch — clamped when it is only just early, refused when it
@@ -1153,21 +1175,6 @@ const notBeforeDispatch = (
     code,
     details: { dispatchedAt: dispatchedAt.toISOString(), given: at.toISOString() },
   });
-};
-
-/**
- * How many cartons the vendor declared, for the gate to check the truck against.
- *
- * `shipments.packages` is jsonb and therefore `unknown` — a shipment dispatched before the
- * packages shape existed, or one whose vendor filled in weights but no count, are both ordinary.
- * A missing or unusable count reads as null: the receipt still gets created, and the gate types
- * the number it actually sees.
- */
-const cartonCountOf = (packages: unknown): number | null => {
-  const count = (packages as { count?: unknown } | null)?.count;
-  return typeof count === 'number' && Number.isInteger(count) && count >= 0
-    ? count
-    : null;
 };
 
 /** What each action is called in a sentence — "a delivery cannot be…", not "a deliver cannot be…". */

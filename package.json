@@ -33,6 +33,7 @@
     "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",
     "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",
     "db:backfill-order-item-uom": "tsx src/scripts/backfill-order-item-uom.ts",
+    "db:backfill-shipment-box-count": "tsx src/scripts/backfill-shipment-box-count.ts",
     "db:publish-iqc-checklists": "tsx src/scripts/publish-iqc-checklists.ts",
     "db:repair-default-aql-plan": "tsx src/scripts/repair-default-aql-plan.ts",
     "db:repair-cancelled-grn-receipts": "tsx src/scripts/repair-cancelled-grn-receipts.ts",

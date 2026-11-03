@@ -12,6 +12,7 @@ import {
   createShipmentSchema,
   issueChallanSchema,
   listOrdersQuerySchema,
+  shipmentLabelsQuerySchema,
   transitionShipmentSchema,
   updateShipmentSchema,
   updateShipmentTrackingSchema,
@@ -155,6 +156,18 @@ vendorOrdersRoutes.post(
   checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
   ordersController.renderChallanDocument,
 );
+/*
+ * The carton stickers (docs/46). SHIPMENT.READ rather than UPDATE: printing a label reads the
+ * consignment and writes nothing a person decided — the same judgement the GRN labels are served
+ * under, where a warehouse operator who may see a receipt may print its stickers.
+ */
+vendorOrdersRoutes.get(
+  '/:orderId/shipments/:shipmentId/labels',
+  checkPermission(PERMISSIONS.SHIPMENT.VIEW),
+  validateQuery(shipmentLabelsQuerySchema),
+  ordersController.shipmentLabels,
+);
+
 vendorOrdersRoutes.post(
   '/:orderId/shipments/:shipmentId/challan/cancel',
   checkPermission(PERMISSIONS.SHIPMENT.UPDATE),

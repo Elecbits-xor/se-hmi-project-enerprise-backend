@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { filedReportDownloadSchema } from '../../shared/pdf/report.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   addShipmentEventSchema,
@@ -9,6 +10,7 @@ import {
   deliveryChallanSchema,
   issueChallanSchema,
   shipmentDocumentSchema,
+  shipmentLabelsQuerySchema,
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
   orderListSchema,
@@ -399,7 +401,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'against, so anything advertised will be accepted, and anything absent would be refused.\n\n' +
       '| `action` | From | To | Body |\n' +
       '| --- | --- | --- | --- |\n' +
-      '| `ready` | `draft` | `ready_to_dispatch` | `packages`, unless already set by an edit |\n' +
+      '| `ready` | `draft` | `ready_to_dispatch` | optional `boxCount` / `totalWeightKg` / `shipmentType` / `transportMode` — the last chance to correct what was actually packed |\n' +
       '| `dispatch` | `ready_to_dispatch` | `dispatched` | `carrier`, `trackingNumber`, optional `trackingUrl` / `eWayBill` / `challanNumber` / `challanDate` / `expectedDeliveryAt` |\n' +
       '| `deliver` | `dispatched` | `delivered` | optional `deliveredAt`, `receivedByName` |\n' +
       '| `return` | `dispatched` | `returned` | `reason` |\n' +
@@ -726,6 +728,44 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not the vendor on this order'),
       404: errorResponse('No live challan on this consignment'),
       409: errorResponse('That challan has already been cancelled'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/labels',
+    tags: ['Orders'],
+    summary: 'Shipping labels as a PDF',
+    description:
+      "Renders the consignment's shipping labels on the server and returns a short-lived " +
+      'download link. **One sticker-sized page per box** — `Box 1 of N` … `Box N of N`, from ' +
+      '`boxCount` — in ONE PDF, because a warehouse prints the set in one go.\n\n' +
+      'Each label carries a Code 128 of the shipment number, and a second one of the AWB **only ' +
+      'when a booking exists**: a placeholder is the one thing that must never be printed, since ' +
+      'a scanner cannot tell one from a real value.\n\n' +
+      '`widthIn` × `heightIn` are inches, defaulting to the 4×6in shipping standard, which is ' +
+      'also the **minimum** — smaller stock is refused with **400** `LABEL_STOCK_TOO_SMALL` ' +
+      'rather than rendered, because a Code 128 below a minimum module width silently stops ' +
+      'scanning. Larger stock gets the same arrangement with more room; whichever side is longer ' +
+      'picks portrait or landscape. **The arrangement may change with the size; the facts never ' +
+      'do.**\n\n' +
+      'The PDF is stored and only rendered again when what the labels say changes — and once the ' +
+      'consignment is dispatched the stored bytes are served unchanged, because by then the ' +
+      'sticker is physically on the carton. Labels are generated automatically on `ready` and ' +
+      'again on `dispatch`, so this endpoint is normally a reprint.\n\n' +
+      'An `international` consignment prints its commercial invoice reference and its ' +
+      'destination country where a domestic one prints the e-way bill. 409 `SHIPMENT_CANCELLED` ' +
+      'for a cancelled consignment; 503 `PDF_RENDERER_UNAVAILABLE` where PDF rendering is not ' +
+      'configured.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam, query: shipmentLabelsQuerySchema },
+    responses: {
+      200: jsonResponse('A link to the labels PDF', filedReportDownloadSchema),
+      400: errorResponse('Invalid id or query, or stock below 4x6in'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('Consignment not found on this order'),
+      409: errorResponse('SHIPMENT_CANCELLED'),
       default: errorResponse('Unexpected error'),
     },
   });

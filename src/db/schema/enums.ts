@@ -60,6 +60,8 @@ import {
   SHIPMENT_ITEM_RESOLUTIONS,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
+  SHIPMENT_TRANSPORT_MODES,
+  SHIPMENT_TYPES,
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
@@ -204,6 +206,15 @@ export const shipmentDocumentSource = pgEnum(
 export const deliveryChallanPurpose = pgEnum(
   'delivery_challan_purpose',
   DELIVERY_CHALLAN_PURPOSES,
+);
+// National or international (docs/46). A declaration the vendor confirms, not a comparison of
+// the two address snapshots' country codes — it decides which documents are legally required.
+export const shipmentType = pgEnum('shipment_type', SHIPMENT_TYPES);
+// How the goods travel, in the e-way bill portal's vocabulary, because that is where the value
+// is legally consumed.
+export const shipmentTransportMode = pgEnum(
+  'shipment_transport_mode',
+  SHIPMENT_TRANSPORT_MODES,
 );
 
 // What became of a rejected quantity (docs/28 D9). Closed on purpose: each value decides
