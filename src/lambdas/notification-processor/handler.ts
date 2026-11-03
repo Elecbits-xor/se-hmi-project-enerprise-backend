@@ -16,6 +16,7 @@ import { db, logger } from '../shared/bootstrap.js';
  */
 const deps = {
   repo: createNotificationsRepository(db),
+  log: logger,
 };
 
 export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {

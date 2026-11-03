@@ -196,6 +196,27 @@ export const orgNotificationSettings = pgTable(
   (t) => [primaryKey({ columns: [t.orgId, t.portalType] })],
 );
 
+/**
+ * notification_recipient_policies — which recipient strategies Elecbits chose for one notification,
+ * per channel (docs/46). Only overrides are stored: a null channel, or no row, means the
+ * catalogue's default for that event. No portal column — the strategies are already relative to
+ * the actor ("counterparty", "my org"). Strategy names are text, checked against the code's list
+ * on write, so adding a strategy needs no migration; no FK to `notification_event_types`, which
+ * the seed rewrites.
+ */
+export const notificationRecipientPolicies = pgTable('notification_recipient_policies', {
+  eventType: text('event_type').primaryKey(),
+  inAppStrategies: text('in_app_strategies').array(),
+  emailStrategies: text('email_strategies').array(),
+  updatedByMembershipId: uuid('updated_by_membership_id').references(
+    () => memberships.id,
+    {
+      onDelete: 'set null',
+    },
+  ),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type NotificationRow = typeof notifications.$inferSelect;
 export type NewNotificationRow = typeof notifications.$inferInsert;
 export type EmailDeliveryRow = typeof emailDeliveries.$inferSelect;

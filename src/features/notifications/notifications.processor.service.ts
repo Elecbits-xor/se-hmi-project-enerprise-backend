@@ -1,7 +1,7 @@
 import { z } from '../../shared/zod.js';
 import { catalogue } from './notifications.catalogue.js';
 import { emailLayout } from './notifications.email.js';
-import { selectRecipients } from './notifications.recipients.js';
+import { selectRecipients, strategiesFor } from './notifications.recipients.js';
 import { effectiveChannels } from './notifications.settings.policy.js';
 import type {
   EmailJob,
@@ -94,13 +94,21 @@ export const processEvent = async (
   // point anyone at, and no retry will bring it back, so the event is acknowledged as done.
   const prepared = await rule.prepare(event, deps.repo);
   if (!prepared) return [];
-  // The event's recipient strategies pick who each channel reaches. The actor is never notified
-  // of their own action.
+  // The event's recipient strategies — Elecbits' choice, else the catalogue default — pick who
+  // each channel reaches. The actor is never notified of their own action.
+  const policy = await deps.repo.findRecipientPolicy(event.type);
+  const { strategies, stale } = strategiesFor(catalogue[event.type].recipients, policy);
+  if (stale.length > 0) {
+    deps.log.warn(
+      { eventType: event.type, channels: stale, policy },
+      'recipient policy names an unsupported strategy; using the default',
+    );
+  }
   const picked = await selectRecipients(
     event.actor,
     prepared.counterparties,
     prepared.participants,
-    catalogue[event.type].recipients.defaults,
+    strategies,
     deps,
   );
   const notActor = (r: RecipientContact) => r.membershipId !== event.actor.membershipId;

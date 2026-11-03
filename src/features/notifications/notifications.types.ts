@@ -4,6 +4,7 @@ import type {
   ProjectType,
   TimelineProjectType,
 } from '../../shared/constants/constants.js';
+import type { Logger } from '../../config/logger.js';
 import type { EmailMessage } from '../../shared/email.js';
 import type { z } from '../../shared/zod.js';
 import type { actorSchema } from './events/envelope.js';
@@ -115,6 +116,13 @@ export type RecipientStrategy = (typeof RECIPIENT_STRATEGIES)[number];
 
 /** Which strategies each channel uses — several are combined, deduplicated by membership. */
 export type ChannelStrategies = { [C in Channel]: readonly RecipientStrategy[] };
+
+/** Elecbits' stored choice for one notification; a null channel keeps the catalogue default.
+ *  Plain strings — a stored name can outlive the strategy it named. */
+export interface RecipientPolicy {
+  inAppStrategies: string[] | null;
+  emailStrategies: string[] | null;
+}
 
 /** Where a notification leads — a semantic pointer the frontend maps to the viewer's own portal
  *  route, never a URL (the same record lives at different paths per portal). */
@@ -357,12 +365,14 @@ export interface ProcessorDeps {
     | 'findProjectContext'
     | 'findPoPiParticipants'
     | 'listActiveContacts'
+    | 'findRecipientPolicy'
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'
     | 'listOrgMembers'
     | 'listOrgOwners'
   >;
+  log: Pick<Logger, 'warn'>;
 }
 
 // --- Email Lambda -------------------------------------------------------------------

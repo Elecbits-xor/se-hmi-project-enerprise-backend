@@ -15,6 +15,7 @@ import {
   fabQuoteOffers,
   fabQuoteOrgSelections,
   memberships,
+  notificationRecipientPolicies,
   notifications,
   orgNotificationSettings,
   orgRelationships,
@@ -43,6 +44,7 @@ import type {
   ProjectContext,
   QueuedDelivery,
   RecipientContact,
+  RecipientPolicy,
   SettingSwitch,
 } from './notifications.types.js';
 
@@ -372,6 +374,21 @@ export const createNotificationsRepository = (db: DbClient) => ({
             ),
           ),
         ),
+
+  /** Elecbits' recipient choice for one notification; undefined when it keeps the defaults. */
+  findRecipientPolicy: async (
+    eventType: string,
+  ): Promise<RecipientPolicy | undefined> => {
+    const rows = await db.orm
+      .select({
+        inAppStrategies: notificationRecipientPolicies.inAppStrategies,
+        emailStrategies: notificationRecipientPolicies.emailStrategies,
+      })
+      .from(notificationRecipientPolicies)
+      .where(eq(notificationRecipientPolicies.eventType, eventType))
+      .limit(1);
+    return rows[0];
+  },
 
   /**
    * The platform settings rows that could apply to one event type: its category's rows naming

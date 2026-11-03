@@ -1,5 +1,6 @@
 import type { NotificationsRepository } from './notifications.repository.js';
 import type {
+  CatalogueEntry,
   Channel,
   ChannelStrategies,
   Counterparty,
@@ -8,6 +9,7 @@ import type {
   Participants,
   ProcessorDeps,
   RecipientContact,
+  RecipientPolicy,
   RecipientStrategy,
 } from './notifications.types.js';
 
@@ -58,6 +60,36 @@ const STRATEGIES: {
   'myOrg.participants': async (p, repo) => [
     await repo.listActiveContacts(p.participants.myOrg ?? [], [p.myOrg]),
   ],
+};
+
+/**
+ * The strategies each channel actually uses: Elecbits' stored choice where it made one, else the
+ * catalogue default. A stored list naming a strategy the event doesn't support — removed from the
+ * code, or no longer offered for this event — falls back to the default for that whole channel
+ * rather than running half a choice; `stale` reports it so the caller can log it. The platform
+ * API refuses such a list on write, so only a row left behind by a code change gets here.
+ */
+export const strategiesFor = (
+  recipients: CatalogueEntry['recipients'],
+  policy: RecipientPolicy | undefined,
+): { strategies: ChannelStrategies; stale: Channel[] } => {
+  const supported: readonly string[] = recipients.supported;
+  const stale: Channel[] = [];
+  const pick = (channel: Channel, stored: string[] | null | undefined) => {
+    if (!stored) return recipients.defaults[channel];
+    if (stored.length > 0 && stored.every((s) => supported.includes(s))) {
+      return stored as RecipientStrategy[];
+    }
+    stale.push(channel);
+    return recipients.defaults[channel];
+  };
+  return {
+    strategies: {
+      inApp: pick('inApp', policy?.inAppStrategies),
+      email: pick('email', policy?.emailStrategies),
+    },
+    stale,
+  };
 };
 
 const byMembership = (contacts: RecipientContact[]): RecipientContact[] => [
