@@ -18,6 +18,7 @@ Schema code: `src/db/schema/permissions.ts` (the seven permission tables), `iden
 8. [What a delete removes](#8-what-a-delete-removes)
 9. [Example: one member's access, row by row](#9-example-one-members-access-row-by-row)
 10. [Migrations](#10-migrations)
+11. [Removed scripts that wrote these tables](#11-removed-scripts-that-wrote-these-tables)
 
 ---
 
@@ -84,12 +85,12 @@ direct permissions, and the dependencies of all of those.
 
 | Table | Kind | Purpose | Written by |
 |---|---|---|---|
-| `permissions` | Catalogue | Every capability that exists, per face | `db:seed-permissions` |
+| `permissions` | Catalogue | Every capability that exists, per face | Seed file (no loading script at the moment, see [11](#11-removed-scripts-that-wrote-these-tables)) |
 | `permission_groups` | Catalogue | Named bundles: system groups and org role templates | Seed (system), API (templates) |
 | `permission_group_children` | Catalogue | The group tree | Seed, template API |
 | `permission_group_permissions` | Catalogue | Which permissions each group holds directly | Seed, template API |
 | `permission_dependencies` | Catalogue | Which permission needs which | Seed |
-| `membership_groups` | Grant | Which groups each member holds | Access editor, invitations, ownership transfer, backfill |
+| `membership_groups` | Grant | Which groups each member holds | Access editor, invitations, ownership transfer |
 | `membership_permissions` | Grant | Single permissions given directly to a member | Access editor, invitations |
 | `memberships` | Identity | One person in one org on one face; holds the role label | Members and invitations features |
 | `users` | Identity | The person: email, name, active flag | Auth |
@@ -111,8 +112,9 @@ routes. `platform` is for XOR staff, who don't use permissions.
 ## 4. Catalogue tables
 
 The catalogue says **what can be granted**. System rows (`perm_…`, `grp_…` ids, `org_id` NULL)
-come only from `src/features/permissions/seed/permission-seed.json` through
-`npm run db:seed-permissions`. Role templates (`org_id` set) are created through the
+come only from `src/features/permissions/seed/permission-seed.json`. The script that loaded that
+file into the database has been removed and a replacement is still to be decided (see
+[permissions.md, 8.2](permissions.md#82-loading-it-into-the-database)). Role templates (`org_id` set) are created through the
 `/permission-groups` API.
 
 Seeded rows have **fixed text ids** instead of uuids, so the seed can upsert by id and code can
@@ -258,8 +260,7 @@ not follow later edits to it.
 **Constraints:** `PRIMARY KEY (membership_id, group_id)`.
 
 **Written by:** `PUT /members/:id/access`, accepting an
-invitation, ownership transfer (the former owner gets Standard Access), and
-`db:backfill-permissions`.
+invitation, and ownership transfer (the former owner gets Standard Access).
 
 ### 5.2 `membership_permissions`
 
@@ -378,8 +379,7 @@ everything that points at it. This is how removing something from the catalogue 
 | a `permission_groups` row | its `permission_group_children` rows (as parent and as child), its `permission_group_permissions` rows and every `membership_groups` row holding it |
 
 The template API refuses to delete a template while anyone holds it (`ROLE_TEMPLATE_IN_USE`), so
-the cascade doesn't silently take access away there. The seed deletes system rows that left the
-file on purpose, and their grants go with them.
+the cascade doesn't silently take access away there.
 
 ---
 
@@ -433,3 +433,22 @@ If the owner later adds the Checklists section to the template (one new
 | `0095_single-owner-and-role-check` | Cleaned existing role text. Where an org face had several owners, kept the oldest and made the rest `admin` with Standard Access (rows in `membership_groups`). Replaced the length check with `memberships_role_chk` and added `memberships_one_owner_uq`. |
 
 No later migration changes these tables. System rows change through the seed, not migrations.
+
+---
+
+## 11. Removed scripts that wrote these tables
+
+These scripts have been removed. Nothing writes the system catalogue rows today; a replacement
+is still to be decided. Full behaviour is in
+[removed-scripts.md](removed-scripts.md).
+
+| Script | Tables it wrote | How |
+|---|---|---|
+| `db:seed-permissions` | `permissions`, `permission_groups` (system rows only), `permission_group_children`, `permission_group_permissions`, `permission_dependencies` | One transaction: upsert by id, insert links, then delete system rows and system-owned links no longer in `permission-seed.json`. Never touched role templates or their links. Its deletes cascaded into `membership_groups` and `membership_permissions`, which is how removing something from the file revoked it |
+| `db:backfill-permissions` | `membership_groups` | Added the face's `standard-access` group for every non-owner customer or vendor member holding no groups and no inline permissions |
+| `sync:permissions` | Through the two above | Edited `permission-seed.json` and route files, then (unless `--no-db`) ran `db:migrate`, `db:seed-permissions` and `db:backfill-permissions` |
+| `validate:permissions` | None | Read-only check of routes against the seed and `PERMISSIONS` |
+| `lib/route-scan.ts` | None | Route-source scanner shared by `sync:permissions` and `validate:permissions` |
+
+`db:bootstrap` used to run `db:seed-permissions` and `db:backfill-permissions` on a new database;
+it no longer does, so a new database starts with these catalogue tables empty.

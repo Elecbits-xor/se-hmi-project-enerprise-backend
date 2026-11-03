@@ -778,7 +778,7 @@ null), `permissionGroupChildren`, `permissionGroupPermissions`, `permissionDepen
 | `findCycle(edges)` | Finds a cycle in a directed graph, or null |
 | `collectSeedProblems(seed)` | Duplicate ids or `(key, face)`; dangling ids; self-inclusion or self-dependency; anything crossing faces; cycles in the tree or dependencies; permissions in no group |
 | `parsePermissionSeed(raw)` | Shape check + problems; throws listing every problem |
-| `permissionSeed` | The parsed, validated catalogue. Imported by `db:seed-permissions` |
+| `permissionSeed` | The parsed, validated catalogue. Nothing imports it at the moment: the script that loaded it into the database was removed ([8.2](#82-loading-it-into-the-database)) |
 
 ---
 
@@ -793,9 +793,7 @@ null), `permissionGroupChildren`, `permissionGroupPermissions`, `permissionDepen
 | `src/features/members/` | Roster, role label change, ownership transfer, removal ([4.4](#44-routes-in-other-features-that-change-access)). `members.repository.findMember` is the "member of this org face" lookup the access routes use |
 | `src/features/invitations/` | Invites carry `groupIds` / `permissionIds`; uses `resolveSelection` on create and `resolveAcceptedAccess` on accept |
 | `src/features/notifications/` | Rules that notify "everyone who can do X" call `listMembershipsWithPermission` |
-| `src/scripts/seed-permissions.ts` | `npm run db:seed-permissions` ([8.2](#82-loading-it-into-the-database)) |
-| `src/scripts/backfill-permissions.ts` | `npm run db:backfill-permissions` |
-| `src/scripts/bootstrap.ts` | `npm run db:bootstrap`, runs migrate then the seeds in order |
+| `src/scripts/bootstrap.ts` | `npm run db:bootstrap`, runs migrate then the seeds in order. It no longer loads the permission catalogue ([8.2](#82-loading-it-into-the-database)) |
 | `src/routes/customer/index.ts`, `src/routes/vendor/index.ts` | Mount the three permission routers under each face's `orgs/:orgId` tree |
 
 ---
@@ -898,14 +896,18 @@ Nothing checks these against each other or against the routes.
 
 ### 8.2 Loading it into the database
 
-| Command | Does |
-|---|---|
-| `npm run db:seed-permissions` | Validates the seed (`parsePermissionSeed`), then in **one transaction**: upserts permissions and system groups by id; inserts tree edges, group links and dependencies (ignoring ones that exist); deletes system rows that are no longer in the file. Deleting a permission or group cascades its grants away, so removing it from the file revokes it. Custom groups, and what owners chose for them, are never touched. Inserts run before deletes, so renaming an id while keeping its key fails on the unique index instead of silently re-granting nothing. Safe to run on every deploy. |
-| `npm run db:backfill-permissions` | Gives Standard Access to every non-owner member on an org face who holds no groups and no inline permissions. Stops if Standard Access isn't seeded. Never overwrites an owner's choice. |
-| `npm run db:bootstrap` | Full setup for a new database: migrations, then the seeds (including the two above) in dependency order. |
+**There is currently no script for this.** `db:seed-permissions` (which loaded the file into the
+five catalogue tables) and `db:backfill-permissions` (which gave Standard Access to non-owner
+members holding nothing) have been removed, and `db:bootstrap` no longer runs either step. A
+replacement way to load the catalogue is still to be decided. What the removed scripts did is
+recorded in [removed-scripts.md](removed-scripts.md).
 
-A route gated on a key that isn't seeded yet returns 403 to everyone except owners, so seed
-**before or with** the deploy that adds the gate.
+Until then, the catalogue rows already in each database stay as they are, and a change to
+`permission-seed.json` does not reach any database by itself. A new database gets no system
+permissions or groups, so every non-owner member is refused on every gated route.
+
+A route gated on a key that isn't in the database yet returns 403 to everyone except owners, so
+the key must be loaded **before or with** the deploy that adds the gate.
 
 ### 8.3 Adding a gated route
 
@@ -918,7 +920,24 @@ A route gated on a key that isn't seeded yet returns 403 to everyone except owne
    - for a non-view action, add a `permissionDependencies` row on the resource's `:view`.
 2. Add the key to `PERMISSIONS` in the backend and the frontend.
 3. Add `checkPermission(PERMISSIONS.X.Y)` to the route, after `loadMembership`.
-4. Run `npm run db:seed-permissions` on each environment before or with the deploy.
+4. Load the new rows into each environment's database before or with the deploy (see
+   [8.2](#82-loading-it-into-the-database): there is no script for this at the moment).
+
+### 8.4 Removed scripts (reference)
+
+Five permission scripts existed and have all been removed. The full, step-by-step record of each
+(commands, flags, SQL, rules, output, errors, and what a replacement needs) is in
+**[removed-scripts.md](removed-scripts.md)**.
+
+| npm command | File | What it did |
+|---|---|---|
+| `npm run db:seed-permissions` | `src/scripts/seed-permissions.ts` | Loaded `permission-seed.json` into the five catalogue tables in one transaction, and deleted system rows that had left the file |
+| `npm run db:backfill-permissions` | `src/scripts/backfill-permissions.ts` | Gave Standard Access to every non-owner member holding no access |
+| `npm run sync:permissions` | `src/scripts/sync-route-permissions.ts` | Found ungated routes, derived keys, inserted `checkPermission`, updated the seed and both `PERMISSIONS` files, validated, then ran migrate, seed and backfill |
+| `npm run validate:permissions` | `src/scripts/validate-route-permissions.ts` | Read-only check that routes, the seed, Standard Access and `PERMISSIONS` agree |
+| (helper) | `src/scripts/lib/route-scan.ts` | Route-source scanner shared by sync and validate |
+
+`npm run db:bootstrap` used to run the seed and then the backfill; it no longer does.
 
 ---
 
@@ -952,8 +971,11 @@ shows "Permission not granted" (`PermissionDeniedBoundary`), and a refused actio
 
 - **Resolution costs three round trips** per gated request and is not a single snapshot
   ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)).
+- **No way to load the catalogue.** The seed and backfill scripts were removed
+  ([removed-scripts.md](removed-scripts.md)); a new database has no system permissions or groups,
+  and seed-file changes don't reach existing ones.
 - **The seed and both `PERMISSIONS` files are kept in step by hand.** Nothing checks them
-  against each other or against the routes.
+  against each other or against the routes (`validate:permissions` used to, and was removed).
 - **An owner can't be given less than everything.** To limit someone, they must not be the owner.
 - **Invitation arrays have no foreign keys.** Stale ids are filtered on accept rather than
   prevented.

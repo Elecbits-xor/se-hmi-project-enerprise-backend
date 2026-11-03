@@ -20,7 +20,7 @@ import { env } from '../config/env.js';
  * Three kinds of script live in `src/scripts/`, and only two of them belong here:
  *
  *   SEEDS      load platform master data that the application cannot work without — units,
- *              packagings, categories, the permission catalogue, the platform's own orgs. Every
+ *              packagings, categories, the platform's own orgs. Every
  *              one is idempotent by design, so this is safe to re-run.
  *   BACKFILLS  repair rows that already exist. On an empty database they are no-ops by
  *              definition — there is nothing to backfill. They are listed at the bottom of this
@@ -30,10 +30,9 @@ import { env } from '../config/env.js';
  *
  * ── Why this order ───────────────────────────────────────────────────────────
  *
- * Only two hard dependencies exist, and both are stated by the scripts themselves:
+ * Only one hard dependency exists, and the script states it itself:
  *   - `seed-distributor-categories` refuses to run unless `seed-material-categories` has loaded
- *     the shared categories its mapping points at;
- *   - `backfill-permissions` needs the `standard-access` group that `seed-permissions` creates.
+ *     the shared categories its mapping points at.
  *
  * Everything else is ordered for a reason that is cheaper to keep than to rediscover:
  *   - migrations first, because nothing below has a table to write to;
@@ -140,22 +139,6 @@ const STEPS: Step[] = [
     needsFile: 'data/hsn-seed.json.gz',
     what: 'the HSN classifier corpus — descriptions, search text, 1024-dim embeddings',
     why: 'fills vectors into the rows the rate loader created; needs pgvector and the artifact',
-  },
-
-  // --- Permissions. The catalogue is source; the backfill is its companion.
-  {
-    id: 'permissions',
-    script: 'db:seed-permissions',
-    what: 'the system permission catalogue, groups and dependencies',
-    why: 'every authorised route resolves against these rows; the app is unusable without them',
-  },
-  {
-    id: 'permissions-backfill',
-    script: 'db:backfill-permissions',
-    what: 'give pre-existing non-owner memberships the standard-access group',
-    why:
-      'needs the group the step above creates. A NO-OP on a fresh database — kept so the same ' +
-      'command also brings an existing one forward',
   },
 
   // --- Platform orgs. The only steps that touch Cognito, so the only ones that fail for a
@@ -355,7 +338,7 @@ const main = async (): Promise<void> => {
       '\npgvector is not available on this server, and the plan includes a step that needs it.',
     );
     console.error(
-      'Enable it on the parameter group, or run with --from permissions to skip.\n',
+      'Enable it on the parameter group, or run with --from elecbits to skip.\n',
     );
     if (apply) process.exit(1);
   }

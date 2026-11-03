@@ -20,7 +20,7 @@ import type { UomCategory } from '../shared/constants/constants.js';
  *   - a unit in the list is inserted, or its name, symbol, category and description are brought
  *     back in line with it. Its STATUS is not touched: retiring a unit is a decision staff made on
  *     the platform, and a deploy step must not quietly switch it back on;
- *   - a unit NOT in the list is deleted — the same promise `db:seed-permissions` makes — but only
+ *   - a unit NOT in the list is deleted, but only
  *     if the SEED created it (`created_by_membership_id IS NULL`). A unit staff added through the
  *     platform is theirs, not this file's, and is left in place and reported. So is one that an
  *     org's REQUEST points at: that request records what it became and must stay readable.

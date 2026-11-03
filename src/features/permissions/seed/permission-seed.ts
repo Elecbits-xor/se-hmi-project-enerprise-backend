@@ -12,9 +12,8 @@ import type { PermissionSeed } from '../permissions.types.js';
  * path fails the build, not the deploy) and `tsc` copies it into `dist/` beside this module —
  * the Docker image ships `dist/` only, so a file read from the repo root wouldn't be there.
  *
- * Validation runs at import time, not inside the seed script, because importing the catalogue
- * is what proves it coherent — every consumer gets that guarantee, not just
- * `npm run db:seed-permissions`. A malformed catalogue is a build-time mistake, so it fails as
+ * Validation runs at import time, not inside whatever loads it, because importing the catalogue
+ * is what proves it coherent — every consumer gets that guarantee. A malformed catalogue is a build-time mistake, so it fails as
  * loudly and as early as possible rather than mid-deploy.
  *
  * Only system rows live here — `orgId` is always null. Custom, org-owned groups are created

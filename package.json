@@ -28,8 +28,6 @@
     "db:backfill-origin-line-components": "tsx src/scripts/backfill-origin-line-components.ts",
     "db:backfill-component-category": "tsx src/scripts/backfill-component-category.ts",
     "db:renumber-material-codes": "tsx src/scripts/renumber-material-codes.ts",
-    "db:seed-permissions": "tsx src/scripts/seed-permissions.ts",
-    "db:backfill-permissions": "tsx src/scripts/backfill-permissions.ts",
     "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",
     "db:publish-iqc-checklists": "tsx src/scripts/publish-iqc-checklists.ts",
     "db:repair-default-aql-plan": "tsx src/scripts/repair-default-aql-plan.ts",
