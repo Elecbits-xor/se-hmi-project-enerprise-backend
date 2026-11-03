@@ -518,7 +518,10 @@ the editor shows the real folders ticked.
 5. The response echoes the validated ids.
 
 A role template is applied the same way: the client fills the editor from the template and
-sends the result with **PUT**. The role label is not changed.
+sends the result with **PUT**. The role label is not changed. The PUT carries the template's
+ticks, not its id, so a member given a template this way holds a **copy** and does not follow
+later edits to it. A member holds a template **by reference** only when an invitation picked it
+([7.2](#72-inviting-a-member)).
 
 ### 4.3 Role templates — owner only
 
@@ -623,7 +626,7 @@ import graph.
 
 | Router | Mounted at | Auth | Routes |
 |---|---|---|---|
-| `permissionsRoutes` | `/permissions` | `authenticate`, `loadMembership` on the router | `GET /hierarchy`, `GET /me` |
+| `permissionsRoutes` | `/permissions` | `authenticate`, `loadMembership` on the router | `GET /hierarchy` |
 | `memberAccessRoutes` | `/members` (before `membersRoutes`) | per route: `authenticate`, `loadMembership`, `requireOwner` | `GET`/`PUT /:membershipId/access` |
 | `permissionGroupsRoutes` | `/permission-groups` | `authenticate`, `loadMembership`, `requireOwner` on the router | `GET /`, `POST /`, `PATCH`/`DELETE /:groupId` |
 
@@ -689,7 +692,7 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | Method | Tables | Does | Used by |
 |---|---|---|---|
 | `resolveKeys(membershipId, face)` | all seven | The effective key set ([3.3](#33-resolvekeysmembershipid-portaltype-the-effective-set)) | `checkPermission`, `loadFaceMemberships` |
-| `listMembershipsWithPermission(orgId, face, key)` | all seven + `users` | Who holds a key, member-first, in three rounds: (1) in parallel, the key's permission id, the org face's memberships, the tree links and the dependency links; in memory, the key plus every permission that depends on it; (2) in parallel and batched over the members, their users (active only, with name and email), their inline grants of those permissions, and their groups; in memory, each member's groups expanded down the tree; (3) batched, which of those groups hold one of those permissions. Returns the active members who hold such a group or inline grant, or are the owner of the org face who hold such a group, hold an implying permission inline, or are the owner | Notifications processor |
+| `listMembershipsWithPermission(orgId, face, key)` | all seven + `users` | Who holds a key, member-first, in three rounds: (1) in parallel, the key's permission id, the org face's memberships, the tree links and the dependency links; in memory, the key plus every permission that depends on it; (2) in parallel and batched over the members, their users (active only, with name and email), their inline grants of those permissions, and their groups; in memory, each member's groups expanded down the tree; (3) batched, which of those groups hold one of those permissions. Returns the active members who hold such a group, hold an implying permission inline, or are the owner of the org face | Notifications processor |
 | `listPermissions(face)` | `permissions` | Every permission on the face, by key | Hierarchy |
 | `listGroups(orgId, face)` | `permission_groups` | System groups plus this org's templates on the face, by name | Hierarchy |
 | `listGroupChildren(groupIds)` | `permission_group_children` | Edges whose parent is in the set | Hierarchy, templates |
@@ -700,7 +703,7 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | `filterAssignableGroupIds(ids, orgId, face)` | `permission_groups` | The ids that are system groups or this org's templates on the face | Every selection check |
 | `filterExistingPermissionIds(ids, face)` | `permissions` | The ids that exist on the face | Every selection check |
 | `findStandardAccessGroupId(key, face)` | `permission_groups` | The system group with that key on the face | Standard Access default and expansion |
-| `countMembershipsWithGroup(groupId)` | `membership_groups` | Holder count | Available for delete explanations |
+| `countMembershipsWithGroup(groupId)` | `membership_groups` | Holder count | Nothing calls it today; `deleteCustomGroup` counts holders inside its own transaction |
 | `listCustomGroups(orgId, face)` | `permission_groups` | This org's templates, by name | `GET /permission-groups` |
 | `findCustomGroup(orgId, face, groupId)` | `permission_groups` | One template, or undefined | Template get/update |
 | `isCustomGroupNameTaken(orgId, face, name, exceptId?)` | `permission_groups` | Case-insensitive exact name match (`ILIKE` with `exactPattern`) | Template create/rename |
@@ -793,7 +796,7 @@ null), `permissionGroupChildren`, `permissionGroupPermissions`, `permissionDepen
 | `src/scripts/seed-permissions.ts` | `npm run db:seed-permissions` ([8.2](#82-loading-it-into-the-database)) |
 | `src/scripts/backfill-permissions.ts` | `npm run db:backfill-permissions` |
 | `src/scripts/bootstrap.ts` | `npm run db:bootstrap`, runs migrate then the seeds in order |
-| `src/routes/customer/index.ts`, `src/routes/vendor/index.ts` | Mount the four permission routers under each face's `orgs/:orgId` tree |
+| `src/routes/customer/index.ts`, `src/routes/vendor/index.ts` | Mount the three permission routers under each face's `orgs/:orgId` tree |
 
 ---
 
@@ -845,11 +848,14 @@ The editor sends the **smallest** selection (`checkedToSelection` in the fronten
 Owner   POST  /permission-groups { name: "IQC Manager", groupIds: [grp_customer_iqc], permissionIds: [] }
 Owner   PUT   /members/M/access { groupIds: [...], permissionIds: [...] }
           → the client filled the editor from the template; M holds a copy of its access
+Owner   POST  /orgs/O/invitations { email, role: "IQC Manager", groupIds: [<template>] }
+          → on accept, the invitee holds the template by reference (membership_groups)
 Owner   PATCH /permission-groups/<template> { groupIds: [...], permissionIds: [...] }
-          → everyone holding it gets the new contents on their next request
+          → everyone holding it by reference gets the new contents on their next request;
+            copies made through the access editor (M above) are unchanged
 Owner   PATCH /permission-groups/<template> { name: "Quality Lead" }
-          → members still labelled "IQC Manager" who hold it are relabelled
-Owner   DELETE /permission-groups/<template>   → 409 while anyone holds it
+          → members still labelled "IQC Manager" who hold it by reference are relabelled
+Owner   DELETE /permission-groups/<template>   → 409 while anyone holds it by reference
 ```
 
 ### 7.5 Ownership transfer

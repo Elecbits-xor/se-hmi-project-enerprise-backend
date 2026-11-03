@@ -89,7 +89,7 @@ direct permissions, and the dependencies of all of those.
 | `permission_group_children` | Catalogue | The group tree | Seed, template API |
 | `permission_group_permissions` | Catalogue | Which permissions each group holds directly | Seed, template API |
 | `permission_dependencies` | Catalogue | Which permission needs which | Seed |
-| `membership_groups` | Grant | Which groups each member holds | Access editor, invitations, templates, ownership transfer, backfill |
+| `membership_groups` | Grant | Which groups each member holds | Access editor, invitations, ownership transfer, backfill |
 | `membership_permissions` | Grant | Single permissions given directly to a member | Access editor, invitations |
 | `memberships` | Identity | One person in one org on one face; holds the role label | Members and invitations features |
 | `users` | Identity | The person: email, name, active flag | Auth |
@@ -244,9 +244,11 @@ request.
 
 ### 5.1 `membership_groups`
 
-**Purpose:** the groups a member holds. Usually the top-most fully ticked groups, a single role
-template, or Standard Access. Because it stores a reference, editing a group changes the access
-of everyone who holds it.
+**Purpose:** the groups a member holds. Usually the top-most fully ticked groups, Standard
+Access, or a single role template given through an invitation. Because it stores a reference,
+editing a group changes the access of everyone who holds it. Applying a template from the access
+editor does not add a row for the template: it saves a copy of the template's ticks, which does
+not follow later edits to it.
 
 | Column | Type | Null | Key | Notes |
 |---|---|---|---|---|
@@ -383,7 +385,8 @@ file on purpose, and their grants go with them.
 
 ## 9. Example: one member's access, row by row
 
-Ravi is a member of org O on the customer face, and holds the org's "IQC Manager" template.
+Ravi is a member of org O on the customer face. He was invited with the org's "IQC Manager"
+template, so he holds it by reference.
 
 ```text
 memberships                 m1   user=Ravi   org=O   customer   role='IQC Manager'
