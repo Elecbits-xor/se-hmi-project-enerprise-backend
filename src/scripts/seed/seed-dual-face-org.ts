@@ -5,7 +5,7 @@ import { cognitoAdminCreateConfirmedUser } from '../../shared/cognito.js';
 import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
 
 /**
- * Shared body of the per-company account seeds (seed-jlcpcb / seed-mouser / seed-digikey).
+ * Shared body of EVERY per-company account seed: elecbits, GHP, JLCPCB, Mouser and DigiKey.
  *
  * Seeds one org that holds BOTH faces, with a single admin login that owns each:
  *
@@ -20,7 +20,12 @@ import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
  *
  * Owners bypass permission checks, so no permission groups are granted. Idempotent: the Cognito
  * user and every row upsert, so re-running is safe. Raw `pg` for the DB half, matching
- * seed-elecbits.ts / migrate.ts.
+ * migrate.ts.
+ *
+ * Elecbits used to have its own 173-line copy of all of this. The two things that justified the
+ * copy are now options on the seed — `adminPortalEnabled`, and skipping the elecbits links when
+ * the org being seeded IS elecbits — which leaves one body to fix when any of this is wrong,
+ * rather than two that had already drifted once.
  */
 
 export type DualFaceOrgSeed = {
@@ -31,6 +36,15 @@ export type DualFaceOrgSeed = {
   adminPassword: string | undefined;
   // Names the env vars in the fail-fast message, so the operator knows exactly what to set.
   envPrefix: string;
+  /**
+   * Opens ONE front door over both of the org's faces. Off by default and turned on per org by
+   * the platform: it is for the org the platform is OPERATED from, which is elecbits and nothing
+   * else. The other seeds hold both faces too, but nobody runs the platform from them.
+   *
+   * It grants no access by itself — the caller still needs both memberships, which this helper
+   * creates either way.
+   */
+  adminPortalEnabled?: boolean;
 };
 
 export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
@@ -41,9 +55,19 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
     adminEmail: email,
     adminPassword: password,
   } = seed;
+  /*
+   * Name only what is actually missing. "Set X and Y" when Y is already set sends the operator
+   * to check a variable that was never the problem — and these two are usually set together, so
+   * the one that is missing is the one that was mistyped.
+   */
   if (!email || !password) {
+    const missing = [
+      email ? null : `${seed.envPrefix}_ADMIN_EMAIL`,
+      password ? null : `${seed.envPrefix}_ADMIN_PASSWORD`,
+    ].filter((name): name is string => name !== null);
     throw new Error(
-      `Set ${seed.envPrefix}_ADMIN_EMAIL and ${seed.envPrefix}_ADMIN_PASSWORD before running the ${orgName} seed`,
+      `Cannot seed ${orgName}: set ${missing.join(' and ')} in the environment. ` +
+        `(The Cognito variables this also needs are checked by config/env.ts at import.)`,
     );
   }
 
@@ -70,13 +94,22 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
     await client.query('BEGIN');
 
     // 2. The org. DO UPDATE (not DO NOTHING) so RETURNING always yields the id on re-run.
+    //
+    //    `admin_portal_enabled` is OR-ed rather than overwritten: a seed that does not ask for it
+    //    must never turn OFF a flag the platform switched on for that org by hand, and a seed
+    //    that does ask re-asserts it on every run. Passing false is therefore "I have no opinion",
+    //    not "off" — which is the only reading that makes re-running any of these seeds safe.
     const { id: orgId } = (
       await client.query<{ id: string }>(
-        `INSERT INTO organizations (name, slug)
-           VALUES ($1, $2)
-         ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, updated_at = now()
+        `INSERT INTO organizations (name, slug, admin_portal_enabled)
+           VALUES ($1, $2, $3)
+         ON CONFLICT (slug) DO UPDATE
+           SET name = EXCLUDED.name,
+               admin_portal_enabled = organizations.admin_portal_enabled
+                                      OR EXCLUDED.admin_portal_enabled,
+               updated_at = now()
          RETURNING id`,
-        [orgName, orgSlug],
+        [orgName, orgSlug, seed.adminPortalEnabled === true],
       )
     ).rows[0];
 
@@ -109,12 +142,22 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
 
     // Linked to elecbits in BOTH directions. Skipped (not failed) when elecbits isn't seeded yet.
     // DO NOTHING so a link someone has since removed stays removed.
+    // Whether THIS run wrote the pair of links below — not merely whether elecbits exists.
+    // Seeding elecbits itself finds its own id here and deliberately links nothing, so reporting
+    // `Boolean(elecbitsId)` would claim links that were never written.
     const elecbitsId = (
       await client.query<{ id: string }>('SELECT id FROM organizations WHERE slug = $1', [
         ELECBITS_ORG_SLUG,
       ])
     ).rows[0]?.id;
-    if (elecbitsId) {
+    /*
+     * Skipped when this org IS elecbits: both links would be elecbits-to-elecbits, which
+     * `org_relationships_no_self_link` rejects outright (`customer_org_id <> vendor_org_id`).
+     * The application makes the same exception — `connectDefaultVendor` returns early when the
+     * customer org is elecbits. Elecbits' own vendors arrive from the other side, as each org
+     * seeded here writes its reverse link.
+     */
+    if (elecbitsId && elecbitsId !== orgId) {
       const linkVendor = (customerOrgId: string, vendorOrgId: string) =>
         client.query(
           `INSERT INTO org_relationships (customer_org_id, vendor_org_id, status)
@@ -128,7 +171,7 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
       // And this org as one of elecbits' OWN vendors, so elecbits' customer portal lists it and
       // can send it an RFQ — the share gate needs this active link plus the verified profile below.
       await linkVendor(elecbitsId, orgId);
-    } else {
+    } else if (!elecbitsId) {
       logger.warn(
         { orgSlug },
         'elecbits not seeded; org created without its elecbits links in either direction',
@@ -160,9 +203,9 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
         email,
         customerMembershipId,
         vendorMembershipId,
-        elecbitsLinked: Boolean(elecbitsId),
+        elecbitsLinked: elecbitsId !== undefined && elecbitsId !== orgId,
       },
-      'Org seeded (customer + verified vendor face + admin login + elecbits links)',
+      'Org seeded (customer + verified vendor face + admin login)',
     );
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

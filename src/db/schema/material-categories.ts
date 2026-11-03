@@ -21,7 +21,7 @@ import { memberships, organizations } from './identity.js';
  *
  * TWO KINDS OF ROW in one table:
  *   - SHARED defaults (`org_id` null): the one list every org sees, managed by the platform team
- *     and loaded from `features/material-categories/seed/category-mapping.json`. Distributor
+ *     and loaded from `data/category-mapping.json`. Distributor
  *     categories map only to these, which is why that mapping can be shared too.
  *   - An org's OWN categories (`org_id` set): extra groups an org adds for things it makes itself
  *     (a "Soundbox" assembly). Visible to that org only, and never a target of auto-filing.

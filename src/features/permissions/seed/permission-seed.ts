@@ -10,10 +10,14 @@ import seedJson from './permission-seed.json' with { type: 'json' };
  * path fails the build, not the deploy) and `tsc` copies it into `dist/` beside this module —
  * the Docker image ships `dist/` only, so a file read from the repo root wouldn't be there.
  *
- * Validation runs at import time, not inside the seed script, because importing the catalogue
- * is what proves it coherent — every consumer gets that guarantee, not just
- * `npm run db:seed-permissions`. A malformed catalogue is a build-time mistake, so it fails as
- * loudly and as early as possible rather than mid-deploy.
+ * Validation runs at import time rather than inside a loader, because importing the catalogue is
+ * what proves it coherent — every consumer gets that guarantee. A malformed catalogue is a
+ * build-time mistake, so it fails as loudly and as early as possible rather than mid-deploy.
+ *
+ * **Nothing imports this today.** `db:seed-permissions`, which loaded it into the catalogue
+ * tables, has been removed and not replaced. The file stays because it IS the catalogue — the
+ * source of truth a replacement loader will read — and because the validation above is the only
+ * thing still checking that the JSON is coherent.
  *
  * Only system rows live here — `orgId` is always null. Custom, org-owned groups are created
  * through the API and the seed must never touch them.

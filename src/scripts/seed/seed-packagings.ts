@@ -1,10 +1,10 @@
 import pg from 'pg';
-import { env } from '../config/env.js';
-import { logger } from '../config/logger.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import {
   packagingCodeOf,
   packagingSymbolOf,
-} from '../features/packaging/packaging.code.js';
+} from '../../features/packaging/packaging.code.js';
 
 /**
  * CLI: load the platform's packaging list into `packagings`.
