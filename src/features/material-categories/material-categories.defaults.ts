@@ -15,10 +15,18 @@ import {
  * Checked on load: a bad code or item type in the file throws here rather than failing later on
  * the first insert.
  *
- * **Seed-time only, despite being exported from the feature's index.** The sole consumer of the
- * value is `scripts/seed/seed-material-categories.ts`; the repository imports only the TYPE,
- * which is erased. Nothing in the running server reads this file, which is why it lives in
- * `data/` with the other seed inputs and why the Docker image does not ship `data/` at all.
+ * **Seed-time only, and a FUNCTION rather than a constant so that stays true.**
+ *
+ * This read used to run at module scope. Nothing in the server USED the value — the repository
+ * imports only the TYPE, which is erased — but the feature's `index.ts` re-exported it, and an
+ * ES re-export EVALUATES the source module. So importing the feature's routes pulled this file
+ * in, the top-level read fired, and the container crash-looped on boot:
+ *
+ *   Error: Could not read /app/data/category-mapping.json: ENOENT
+ *
+ * `data/` is seed input and the Docker image deliberately does not ship it. Making this a
+ * function means the file is opened when a seed asks for it and at no other time, so the fix
+ * holds even if someone imports this module from application code again.
  *
  * It used to be a JSON module import, which compiled the file into `dist/` and made it look like
  * application surface. Read from disk now, so the data sits where data sits — at the cost that a
@@ -54,7 +62,7 @@ const readMapping = (): CategoryMappingFile => {
   }
 };
 
-export const SHARED_MATERIAL_CATEGORIES: ReadonlyArray<SharedMaterialCategory> =
+export const loadSharedMaterialCategories = (): ReadonlyArray<SharedMaterialCategory> =>
   readMapping().categories.map((category) => {
     if (!CODE.test(category.code)) {
       throw new Error(`category-mapping.json: invalid category code "${category.code}"`);
