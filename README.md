@@ -170,9 +170,9 @@ empty database instead leaves a history that matches nothing, and a migration re
 fresh timestamp — which happens whenever one has to clear a high-water mark — then re-runs
 against a schema where it has already happened and dies.
 
-> **Alternative: `npm run db:bootstrap -- --apply`** writes platform master data only. Fine for
-> a first look at the API, useless for testing a backfill — an empty database has nothing to
-> backfill.
+> **Alternative: `npm run db:seed-all -- --apply`** writes platform master data only. Fine for
+> a first look at the API, useless for reproducing anything that depends on real rows — an empty
+> database has none.
 
 **The dump holds real customer data.** It is written inside the container and deleted at the end
 of the run, so nothing lands on your filesystem; if you copy one out by hand, keep it off shared
@@ -288,13 +288,25 @@ and org-scoped routes resolve the caller's role for the org in the path.
 | `npm run db:migrate`       | Apply pending migrations                                                                |
 | `npm run db:status`        | Report drift the other two cannot — read-only                                           |
 | `npm run db:refresh-local` | Rebuild the LOCAL database from the shared one, then migrate. Dry run without `--apply` |
-| `npm run db:bootstrap`     | Bring an EMPTY database to a usable state                                               |
+| `npm run db:seed-all`      | Bring an EMPTY database to a usable state — migrations, masters, platform orgs          |
 | `npm run db:studio`        | Browse tables in Drizzle Studio                                                         |
 | `npm run db:trial`         | RDS connectivity check through the wrapper                                              |
 
-There are also `db:seed-*` and `db:backfill-*` scripts; `db:bootstrap` documents which a fresh
-database needs and in what order. Every one of them reads `.env.local` first, so they run
-against your local database without a prefix.
+The individual seeds no longer have their own `npm` entries: `db:seed-all` is the only way in,
+and it holds the order a fresh database needs — migrations, then the data that belongs to no org,
+then elecbits, then the other platform orgs. To run one of them alone:
+
+```bash
+npm run db:seed-all -- --apply --only ghp     # one step
+npm run db:seed-all -- --apply --from elecbits # resume from a step
+npm run db:seed-all                            # print the plan, touch nothing
+```
+
+The one-off `db:backfill-*` and `db:repair-*` scripts have been deleted. Each repaired rows that
+existed at one moment, and that moment has passed; a backfill is a migration with a flag and
+should have a migration's lifetime.
+
+Every script reads `.env.local` first, so they run against your local database without a prefix.
 
 ---
 

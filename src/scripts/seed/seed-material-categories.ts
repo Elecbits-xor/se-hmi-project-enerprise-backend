@@ -2,7 +2,7 @@
  * Load the shared default material categories, and retire the per-org copies they replace.
  *
  * The defaults live once, with no `org_id` (see `db/schema/material-categories.ts`); the list is
- * `features/material-categories/seed/category-mapping.json`. Before they were shared, every org got
+ * `data/category-mapping.json`. Before they were shared, every org got
  * its own copy of each default, and those copies now duplicate the shared rows. Materials never
  * pointed at a category row (they store the CODE in `specs.category`), so removing a copy changes
  * nothing a part reads: the same code now resolves to the shared row.
@@ -10,10 +10,10 @@
  * Idempotent: a second run inserts and removes nothing. An org's own categories with codes that are
  * NOT shared are left alone. Dry by default — pass `--apply` to write.
  */
-import { logger } from '../config/logger.js';
-import { createDbClient } from '../db/client.js';
-import { SHARED_MATERIAL_CATEGORIES } from '../features/material-categories/index.js';
-import { createMaterialCategoriesRepository } from '../features/material-categories/material-categories.repository.js';
+import { logger } from '../../config/logger.js';
+import { createDbClient } from '../../db/client.js';
+import { SHARED_MATERIAL_CATEGORIES } from '../../features/material-categories/index.js';
+import { createMaterialCategoriesRepository } from '../../features/material-categories/material-categories.repository.js';
 
 const apply = process.argv.includes('--apply');
 

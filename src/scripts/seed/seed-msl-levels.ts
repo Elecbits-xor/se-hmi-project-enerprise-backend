@@ -1,7 +1,7 @@
 import pg from 'pg';
-import { env } from '../config/env.js';
-import { logger } from '../config/logger.js';
-import { mslCodeOf } from '../features/msl/msl.code.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { mslCodeOf } from '../../features/msl/msl.code.js';
 
 /**
  * CLI: load the moisture sensitivity levels into `global_msl_levels`.

@@ -218,7 +218,13 @@ export const GHP_ORG_SLUG = 'ghp';
  * JLCPCB is not here: it is a board fab, not a parts distributor, and `offer_source` has no
  * value for it.
  */
-export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
+export const DIGIKEY_ORG_SLUG = 'digikey';
+export const MOUSER_ORG_SLUG = 'mouser';
+
+// Named individually above so each seed can say which org it is seeding, and composed here so
+// the list and the names cannot drift apart. Still a tuple of literals: `as const` over two
+// `const` strings types identically to the inline array this replaced.
+export const DISTRIBUTOR_ORG_SLUGS = [DIGIKEY_ORG_SLUG, MOUSER_ORG_SLUG] as const;
 
 /*
  * The recipients the platform adds to a project itself, which an RFQ cannot be withdrawn from:

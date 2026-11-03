@@ -142,6 +142,9 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
 
     // Linked to elecbits in BOTH directions. Skipped (not failed) when elecbits isn't seeded yet.
     // DO NOTHING so a link someone has since removed stays removed.
+    // Whether THIS run wrote the pair of links below — not merely whether elecbits exists.
+    // Seeding elecbits itself finds its own id here and deliberately links nothing, so reporting
+    // `Boolean(elecbitsId)` would claim links that were never written.
     const elecbitsId = (
       await client.query<{ id: string }>('SELECT id FROM organizations WHERE slug = $1', [
         ELECBITS_ORG_SLUG,
@@ -200,9 +203,9 @@ export const seedDualFaceOrg = async (seed: DualFaceOrgSeed): Promise<void> => {
         email,
         customerMembershipId,
         vendorMembershipId,
-        elecbitsLinked: Boolean(elecbitsId),
+        elecbitsLinked: elecbitsId !== undefined && elecbitsId !== orgId,
       },
-      'Org seeded (customer + verified vendor face + admin login + elecbits links)',
+      'Org seeded (customer + verified vendor face + admin login)',
     );
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

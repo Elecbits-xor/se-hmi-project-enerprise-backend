@@ -1,14 +1,14 @@
-import { env } from '../config/env.js';
-import { logger } from '../config/logger.js';
-import { ELECBITS_ORG_SLUG } from '../shared/constants/constants.js';
-import { seedDualFaceOrg } from './lib/seed-dual-face-org.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { ELECBITS_ORG_SLUG } from '../../shared/constants/constants.js';
+import { seedDualFaceOrg } from './seed-dual-face-org.js';
 
 /**
  * CLI: seed the platform's default vendor, **elecbits**, end to end.
  *   npm run db:seed-elecbits
  *
  * Requires `ELECBITS_ADMIN_EMAIL` / `ELECBITS_ADMIN_PASSWORD` (the admin login). Idempotent —
- * see lib/seed-dual-face-org.ts for exactly what is created.
+ * see seed-dual-face-org.ts for exactly what is created.
  *
  * elecbits is looked up by its slug for two things the platform cannot work without: the customer
  * auto-connect at signup (every new customer org gets elecbits as a vendor) and the author of

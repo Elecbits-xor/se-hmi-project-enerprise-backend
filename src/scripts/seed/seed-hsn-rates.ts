@@ -2,38 +2,37 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { env } from '../config/env.js';
-import { logger } from '../config/logger.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 
 /**
  * CLI: load the Indian HSN tariff DUTY RATES into `hsn_import_rules`.
  *   npm run db:seed-hsn-rates
  *
- * The sibling of `seed-hsn.ts`, and deliberately not the same thing. That one loads the
- * classifier corpus — composed descriptions, enriched search text, 1024-dim embeddings and
- * exclusion terms — from a build artifact that costs ~1,900 Bedrock calls to produce. This one
- * loads only what MCMA needs: given a code a component already carries, what duty does it
- * attract?
+ * Loads only what MCMA needs: given a code a component already carries, what duty does it
+ * attract? The rate columns are the source of truth for component sourcing's uplift defaults.
  *
- * Splitting them is what lets an environment price imports correctly without the corpus. The
- * rate columns are the source of truth for component sourcing's uplift defaults, so they have to
- * be loadable on their own — and they are just numbers, so they can be.
+ * This was once one half of a pair. The other, `seed-hsn.ts`, loaded the classifier corpus —
+ * composed descriptions, enriched search text, 1024-dim embeddings and exclusion terms — from a
+ * build artifact that cost ~1,900 Bedrock calls to produce and was never committed. It has been
+ * deleted; this half survives because duty rates are just numbers and load on their own, which
+ * is what let an environment price imports correctly without ever having the corpus.
  *
- * A row seeded here has no vector, which is the right failure: it is reachable BY CODE, which is
- * how duty is looked up, and invisible TO SEARCH, which is how classification works. Running the
- * corpus seeder afterwards fills the vectors in on the same rows.
+ * A row seeded here therefore has no vector, which is the right shape rather than a gap: it is
+ * reachable BY CODE, which is how duty is looked up, and invisible TO SEARCH, which is how
+ * classification works. Whatever loads the corpus next fills the vectors in on these same rows.
  *
  * Idempotent: upserts on the code and NEVER touches `embed_text` / `embedding`, so re-running
  * after the corpus load does not wipe the vectors it put there.
  *
- * Raw `pg` on purpose, matching migrate.ts and seed-hsn.ts — a data load must not depend on the
- * ORM it may outlive.
+ * Raw `pg` on purpose, matching migrate.ts — a data load must not depend on the ORM it may
+ * outlive.
  */
 
-// dist/scripts/seed-hsn-rates.js -> ../../data/... === <app root>/data/...
+// dist/scripts/seed/seed-hsn-rates.js -> ../../../data/... === <app root>/data/...
 const RATES_FILE = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../data/hsn-tariff-rates.json',
+  '../../../data/hsn-tariff-rates.json',
 );
 
 /** One tariff line's duty, as the rates file carries it. Percentages are strings so the decimal
