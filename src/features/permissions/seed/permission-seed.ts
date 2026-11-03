@@ -76,7 +76,7 @@ export const seedSchema = z.object({
  * Depth-first cycle search over `edges`. Returns the offending path (`a -> b -> a`) or null.
  *
  * Both the hierarchy and the dependency graph need this and neither may contain a cycle: the
- * resolver's recursive CTE terminates on one (UNION dedupes), but the hierarchy BUILDER
+ * resolver visits each id once so it ends on one, but the hierarchy BUILDER
  * recurses, so a cycle in the seed would be an infinite descent at request time.
  */
 const findCycle = (edges: readonly [string, string][]): string[] | null => {
@@ -222,7 +222,7 @@ const collectSeedProblems = (seed: PermissionSeed): string[] => {
  * Parses and fully validates the catalogue. Throws with every problem listed at once, so a
  * bad file is fixed in one pass rather than one error per run.
  */
-export const parsePermissionSeed = (raw: unknown): PermissionSeed => {
+const parsePermissionSeed = (raw: unknown): PermissionSeed => {
   const parsed = seedSchema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues.map(

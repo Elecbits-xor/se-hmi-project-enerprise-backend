@@ -59,9 +59,9 @@ export const createPermissionsService = (deps: PermissionsServiceDeps) => {
   /**
    * The catalogue as a nested forest: the portal's system groups plus this org's custom ones.
    *
-   * Five loads then one pure build, rather than a query per node — the tree is ~80 groups deep
-   * in places and a recursive fetch would be hundreds of round trips for data that changes
-   * about once a release.
+   * Five loads then one pure build, rather than a query per node — a face has dozens of groups
+   * and a fetch per group would be dozens of round trips for data that changes about once a
+   * release.
    */
   const getHierarchy = async (
     orgId: string,

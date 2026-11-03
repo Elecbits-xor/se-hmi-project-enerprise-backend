@@ -48,7 +48,7 @@ const titleCase = (slug: string): string =>
  * show it under every parent that includes it.
  *
  * `seen` guards the descent rather than trusting the data: the seed validator rejects cycles
- * and the resolver's CTE terminates on one, but this function recurses, so a cycle introduced
+ * and the resolver visits each group once so it ends on one, but this function recurses, so a cycle introduced
  * through the custom-group API would otherwise be an infinite descent at request time.
  */
 export const buildHierarchy = (input: HierarchyInput): GroupNode[] => {

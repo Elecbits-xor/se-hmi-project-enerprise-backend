@@ -512,15 +512,6 @@ export const createPermissionsRepository = (db: DbClient) => ({
     return rows[0]?.id;
   },
 
-  /** Count of memberships holding a group — lets a delete explain what it would affect. */
-  countMembershipsWithGroup: async (groupId: string): Promise<number> => {
-    const rows = await db.orm
-      .select({ count: count() })
-      .from(membershipGroups)
-      .where(eq(membershipGroups.groupId, groupId));
-    return rows[0]?.count ?? 0;
-  },
-
   /**
    * This org's custom groups on one portal — its role templates. Never a system group and never
    * another org's: both halves of the `and` are the tenant boundary for the template routes.

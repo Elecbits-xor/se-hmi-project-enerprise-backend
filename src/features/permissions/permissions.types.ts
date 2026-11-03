@@ -175,8 +175,6 @@ export type HierarchyInput = {
 // ── Seed (seed/permission-seed.ts) ────────────────────────────────────────────────────────
 
 export type PermissionSeed = z.infer<typeof seedSchema>;
-export type SeedPermission = PermissionSeed['permissions'][number];
-export type SeedPermissionGroup = PermissionSeed['permissionGroups'][number];
 
 // ── Factories ─────────────────────────────────────────────────────────────────────────────
 

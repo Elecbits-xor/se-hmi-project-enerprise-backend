@@ -43,7 +43,7 @@ export const accessSelectionSchema = z
   .object({
     // The smallest set of fully selected groups. The client sends roots only: nothing is
     // expanded here, because resolution walks the hierarchy on every read (see the
-    // repository's CTE), so storing descendants would duplicate a fact that can change.
+    // repository's `resolveKeys`), so storing descendants would duplicate a fact that can change.
     groupIds: z.array(z.string().min(1)).default([]),
     // Individually ticked permissions the chosen groups don't already cover. Dependencies are
     // never sent — they are implied at resolve time, not stored.

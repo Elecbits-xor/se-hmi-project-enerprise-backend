@@ -703,7 +703,6 @@ Built by `createPermissionsRepository(db)`. Every query uses the Drizzle query b
 | `filterAssignableGroupIds(ids, orgId, face)` | `permission_groups` | The ids that are system groups or this org's templates on the face | Every selection check |
 | `filterExistingPermissionIds(ids, face)` | `permissions` | The ids that exist on the face | Every selection check |
 | `findStandardAccessGroupId(key, face)` | `permission_groups` | The system group with that key on the face | Standard Access default and expansion |
-| `countMembershipsWithGroup(groupId)` | `membership_groups` | Holder count | Nothing calls it today; `deleteCustomGroup` counts holders inside its own transaction |
 | `listCustomGroups(orgId, face)` | `permission_groups` | This org's templates, by name | `GET /permission-groups` |
 | `findCustomGroup(orgId, face, groupId)` | `permission_groups` | One template, or undefined | Template get/update |
 | `isCustomGroupNameTaken(orgId, face, name, exceptId?)` | `permission_groups` | Case-insensitive exact name match (`ILIKE` with `exactPattern`) | Template create/rename |
@@ -750,7 +749,7 @@ No database access.
 | Rows | `PermissionDetailRow`, `GroupRow`, `PermissionHolderRow`, `GroupChildEdge`, `GroupPermissionEdge`, `DependencyEdge` |
 | Repository | `EdgeMap`, `CreateCustomGroupInput`, `CreateCustomGroupOutcome`, `UpdateCustomGroupInput`, `CustomGroupChanges`, `UpdateCustomGroupOutcome`, `DeleteCustomGroupOutcome` |
 | Tree building | `HierarchyInput` |
-| Seed | `PermissionSeed`, `SeedPermission`, `SeedPermissionGroup` |
+| Seed | `PermissionSeed` |
 | Factories | `PermissionsRepository`, `PermissionsService`, `PermissionsServiceDeps` |
 
 ### 5.10 `permissions.constants.ts` — every constant
