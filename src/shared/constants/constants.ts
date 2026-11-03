@@ -1175,8 +1175,71 @@ export const SHIPMENT_DOCUMENT_KINDS = [
   'delivery_challan',
   'e_way_bill',
   'tax_invoice',
+  // The carton sticker we print and put on the boxes (docs/46). The second kind we ISSUE
+  // rather than receive, which is why `shipment_documents_generated_kind` had to stop naming
+  // the challan as the only one we are allowed to produce.
+  'shipping_label',
 ] as const;
 export type ShipmentDocumentKind = (typeof SHIPMENT_DOCUMENT_KINDS)[number];
+
+/**
+ * The kinds we produce ourselves, as opposed to the ones that can only arrive as a file.
+ *
+ * The code half of the `shipment_documents_generated_kind` CHECK: a generated row is one of
+ * the kinds we issue. Kept beside the list it filters so adding a fourth role makes the
+ * question "do we issue this?" unavoidable.
+ */
+export const GENERATED_SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'shipping_label',
+] as const;
+
+/**
+ * The kinds a vendor may ATTACH a file for.
+ *
+ * Everything the platform does not produce itself, which today is everything except the
+ * shipping label: the label is rendered, filed and re-rendered by the server, so an upload into
+ * that slot would be a second answer to a question the server already answers — and it would be
+ * replaced by the next `ready` or `dispatch` anyway.
+ *
+ * A challan IS here despite being one we can issue, because a challan cut OUTSIDE this system is
+ * an ordinary attachment.
+ */
+export const UPLOADABLE_SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'e_way_bill',
+  'tax_invoice',
+] as const;
+
+/**
+ * Is this consignment leaving the country? A DECLARATION, not a derivation (docs/46 decision 6).
+ *
+ * `shipTo.country !== shipFrom.country` looks free, but international changes which documents
+ * are legally required — a commercial invoice and a shipping bill rather than an e-way bill —
+ * and a customs officer may act on it. Something an officer acts on is not inferred from the
+ * casing of a free-text field, which live data already has four spellings of.
+ */
+export const SHIPMENT_TYPES = ['national', 'international'] as const;
+export type ShipmentType = (typeof SHIPMENT_TYPES)[number];
+
+/**
+ * How the goods travel, in the e-way bill portal's own vocabulary.
+ *
+ * Aligned to the government's master codes list (road 1, rail 2, air 3, sea 4) because the
+ * portal is the one place this is legally consumed, and a value that merely looks sensible to
+ * us would need translating at the boundary — which is a place for the two to disagree.
+ * `courier` has no code of its own; it travels as road.
+ *
+ * Source: https://docs.ewaybillgst.gov.in/apidocs/master-codes-list.html
+ */
+export const SHIPMENT_TRANSPORT_MODES = [
+  'road',
+  'rail',
+  'air',
+  'sea',
+  'courier',
+] as const;
+export type ShipmentTransportMode = (typeof SHIPMENT_TRANSPORT_MODES)[number];
 
 /*
  * Where the file came from. Only the challan is ours to issue — an e-way bill is numbered by the

@@ -33,7 +33,7 @@ import type { QuotePackagingSnapshot } from '../../db/schema/index.js';
 import type { PackagingRepository } from '../packaging/packaging.repository.js';
 import type { ShipmentDocumentService } from './orders.documents.service.js';
 import type { OrdersShipmentRepository } from './orders.shipment.repository.js';
-import { toStoredAddress } from './orders.util.js';
+import { toStoredAddress, toWeightParam } from './orders.util.js';
 
 /**
  * Who is acting, for the writes. The reads need only the scope — which side of the order the
@@ -299,7 +299,16 @@ export const createOrdersService = (deps: {
       // Both addresses are required by the schema, so neither falls back to anything here.
       shipToSnapshot: toStoredAddress(input.shipTo),
       shipFromSnapshot: toStoredAddress(input.shipFrom),
-      packages: input.packages ?? null,
+      /*
+       * Undefined where the client said nothing, so the column defaults decide (1 box,
+       * `national`) rather than this layer repeating them. `totalWeightKg` goes to the driver as
+       * a STRING: `numeric` has no exact double, and handing it a number is how a weight starts
+       * rounding on its way in.
+       */
+      boxCount: input.boxCount,
+      totalWeightKg: toWeightParam(input.totalWeightKg),
+      shipmentType: input.shipmentType,
+      transportMode: input.transportMode ?? undefined,
       note: input.note ?? null,
       items: input.items.map((item) => ({
         orderItemId: item.orderItemId,
@@ -376,7 +385,10 @@ export const createOrdersService = (deps: {
       input.items !== undefined ||
       input.shipTo !== undefined ||
       input.shipFrom !== undefined ||
-      input.packages !== undefined ||
+      input.boxCount !== undefined ||
+      input.totalWeightKg !== undefined ||
+      input.shipmentType !== undefined ||
+      input.transportMode !== undefined ||
       input.note !== undefined;
     if (!touched) throw createError(400, 'Send at least one field to update');
 
@@ -414,7 +426,14 @@ export const createOrdersService = (deps: {
         input.shipTo === undefined ? undefined : toStoredAddress(input.shipTo),
       shipFromSnapshot:
         input.shipFrom === undefined ? undefined : toStoredAddress(input.shipFrom),
-      packages: input.packages === undefined ? undefined : (input.packages ?? null),
+      boxCount: input.boxCount,
+      shipmentType: input.shipmentType,
+      totalWeightKg:
+        input.totalWeightKg === undefined
+          ? undefined
+          : toWeightParam(input.totalWeightKg),
+      transportMode:
+        input.transportMode === undefined ? undefined : (input.transportMode ?? null),
       note: input.note === undefined ? undefined : (input.note ?? null),
     });
 
@@ -464,7 +483,14 @@ export const createOrdersService = (deps: {
       orderId,
       membershipId,
       action: input.action,
-      packages: input.action === 'ready' ? input.packages : undefined,
+      boxCount: input.action === 'ready' ? input.boxCount : undefined,
+      totalWeightKg:
+        input.action === 'ready' ? toWeightParam(input.totalWeightKg) : undefined,
+      shipmentType: input.action === 'ready' ? input.shipmentType : undefined,
+      transportMode:
+        input.action === 'ready' && input.transportMode !== undefined
+          ? (input.transportMode ?? null)
+          : undefined,
       carrier: input.action === 'dispatch' ? input.carrier : undefined,
       trackingNumber: input.action === 'dispatch' ? input.trackingNumber : undefined,
       trackingUrl: input.action === 'dispatch' ? (input.trackingUrl ?? null) : undefined,
@@ -492,6 +518,30 @@ export const createOrdersService = (deps: {
               ? input.returnedAt
               : undefined) ?? undefined,
     });
+
+    /*
+     * The shipping label is produced on `ready` and produced AGAIN on `dispatch` (docs/46
+     * decision 5 / 5a).
+     *
+     * `ready` is the first render: the boxes are packed, so `box_count` is settled and
+     * `Box n of N` has an N. `dispatch` is the second, and it has to come AFTER the transition
+     * above, because that is the statement that writes `carrier`, `trackingNumber`, `eWayBill`,
+     * `challanNumber`, `challanDate` and `vehicleNumber` — the few things a courier label exists
+     * to carry. Rendering before it would file a label permanently missing all of them.
+     *
+     * A TRIGGER, not a gate: dispatch is not held up by the label, and a render that fails is
+     * logged inside `renderLabelsForTransition` rather than failing the move.
+     */
+    if (documentsService && (input.action === 'ready' || input.action === 'dispatch')) {
+      // `scope.orgId` is the SELLER's: the guard at the top of this function refused any other
+      // side, and the label is filed in the vendor's own documents.
+      await documentsService.renderLabelsForTransition(
+        scope.orgId,
+        orderId,
+        shipmentId,
+        membershipId,
+      );
+    }
 
     return getShipment(scope, orderId, shipmentId);
   };

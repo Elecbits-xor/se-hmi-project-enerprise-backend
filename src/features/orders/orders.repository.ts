@@ -29,6 +29,8 @@ import type {
   BomType,
   OrderStatus,
   ProjectType,
+  ShipmentTransportMode,
+  ShipmentType,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -253,7 +255,11 @@ export type ShipmentDetailRow = {
   challanNumber: string | null;
   vehicleNumber: string | null;
   challanDate: Date | null;
-  packages: unknown;
+  // `numeric` arrives as a string from the driver; the DTO parses it (docs/46 phase 0).
+  boxCount: number;
+  totalWeightKg: string | null;
+  shipmentType: ShipmentType;
+  transportMode: ShipmentTransportMode | null;
   readyAt: Date | null;
   expectedDeliveryAt: Date | null;
   dispatchedAt: Date | null;
@@ -822,7 +828,10 @@ export const createOrdersRepository = (db: DbClient) => ({
         challanNumber: shipments.challanNumber,
         vehicleNumber: shipments.vehicleNumber,
         challanDate: shipments.challanDate,
-        packages: shipments.packages,
+        boxCount: shipments.boxCount,
+        totalWeightKg: shipments.totalWeightKg,
+        shipmentType: shipments.shipmentType,
+        transportMode: shipments.transportMode,
         readyAt: shipments.readyAt,
         expectedDeliveryAt: shipments.expectedDeliveryAt,
         dispatchedAt: shipments.dispatchedAt,

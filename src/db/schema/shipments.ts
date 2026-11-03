@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -22,6 +23,8 @@ import {
   shipmentItemResolution,
   shipmentStatus,
   shipmentTrackingStatus,
+  shipmentTransportMode,
+  shipmentType,
 } from './enums.js';
 import { documents } from './documents.js';
 import { memberships, organizations } from './identity.js';
@@ -138,9 +141,76 @@ export const shipments = pgTable(
     challanNumber: text('challan_number'),
     challanDate: timestamp('challan_date', { withTimezone: true }),
 
-    // { count, totalWeightKg, boxes: [{ lengthCm, widthCm, heightCm, weightKg }] } — jsonb
-    // because a consignment's packing list is descriptive, and nothing queries inside it.
+    /**
+     * The challan's TYPE and its printed note, moved off `delivery_challans` (docs/46 decision
+     * 10). One consignment, one challan intent, read beside `ship_to` / `ship_from`.
+     *
+     * `challan_purpose` is printed as "Challan Type" and is the field an auditor reads first:
+     * why goods are on a truck when nobody has bought them. It cannot be derived — five samples
+     * for testing and five thousand against a purchase order are identical in the data, and the
+     * difference is intent.
+     *
+     * `challan_notes` carries "NOT FOR SALE, FOR SAMPLE TESTING ONLY" and the like. Load-bearing
+     * rather than decorative: it is what a non-sale movement relies on, which is exactly the
+     * movement that carries no value on the paper at all.
+     *
+     * KNOWN CONSEQUENCE, ACCEPTED: the void trail lives on `shipment_documents` while these live
+     * here, so a cancelled challan's ROW survives but its purpose and notes do not — the
+     * consignment carries only the latest. Reissuing `job_work` as `supply` leaves no record that
+     * the voided one said `job_work`. The rendered PDF of the voided challan still says it, which
+     * is the record that matters; the database's account is lossy here by choice.
+     *
+     * Nullable: a consignment that has never had a challan has no intent to state.
+     */
+    challanPurpose: deliveryChallanPurpose('challan_purpose'),
+    challanNotes: text('challan_notes'),
+
+    /**
+     * SUPERSEDED by `box_count` / `total_weight_kg` (docs/46). Still here only so the pods of
+     * the previous release keep reading it through the rollout; migration B drops it.
+     *
+     * { count, totalWeightKg, boxes: [{ lengthCm, widthCm, heightCm, weightKg }] } — jsonb
+     * because a consignment's packing list was descriptive, and nothing queried inside it. The
+     * label queries inside it, so that reason expired.
+     */
     packages: jsonb('packages'),
+
+    /**
+     * How many boxes this consignment is, and what the lot weighs.
+     *
+     * Two plain columns rather than the jsonb above, because once per-box dimensions are gone
+     * the content IS one number and one weight. The jsonb held the same fact twice (`count` and
+     * `boxes.length`) with nothing making them agree; with no array left to contradict a count,
+     * the inconsistency is unrepresentable rather than merely checked.
+     *
+     * NOT NULL DEFAULT 1 is what lets the shipping label print `Box n of N` for every
+     * consignment — there is no shipment without an N — and is also why `PACKAGES_REQUIRED` at
+     * the `ready` transition could go.
+     *
+     * Deliberately NO per-box weight, even a nullable one: it would rebuild the contradiction
+     * this replaced. When per-box data is genuinely wanted it becomes a `shipment_packages`
+     * child table, and both of these become derived (COUNT(*), SUM(weight_kg)).
+     */
+    boxCount: integer('box_count').notNull().default(1),
+    // The CONSIGNMENT's weight, printed on every box so one box tells a reader the whole.
+    // Nullable: carriers charge by it and an LR records it, but it is not always known when the
+    // consignment is planned.
+    totalWeightKg: numeric('total_weight_kg', { precision: 12, scale: 3 }),
+
+    /**
+     * Whether the goods leave the country, and how they travel (docs/46 decision 6, ticket
+     * item 3).
+     *
+     * `shipment_type` is NOT NULL with a default because every existing consignment genuinely
+     * is domestic — the backfill is a fact rather than a guess. It is a DECLARATION the vendor
+     * confirms rather than `shipTo.country !== shipFrom.country`, which international changes
+     * the required documents on and which a customs officer may act on.
+     *
+     * `transport_mode` is nullable for the same reason the carrier fields are: it is often
+     * unknown until the carrier is booked.
+     */
+    shipmentType: shipmentType('shipment_type').notNull().default('national'),
+    transportMode: shipmentTransportMode('transport_mode'),
 
     // Why it was cancelled or came back. Separate columns, not one `reason`, so a shipment
     // that was cancelled and later returned cannot overwrite its own history.
@@ -253,6 +323,9 @@ export const shipments = pgTable(
     index('idx_shipments_tracking_active')
       .on(t.trackingStatus, t.lastTrackedAt)
       .where(sql`${t.status} = 'dispatched'`),
+    // A consignment of zero boxes is not a consignment, and the shipping label renders
+    // `1..box_count` — so a non-positive count would produce a PDF with no pages.
+    check('shipments_box_count_positive', sql`${t.boxCount} > 0`),
   ],
 );
 
@@ -695,6 +768,18 @@ export const shipmentDocuments = pgTable(
     docNumber: text('doc_number'),
     docDate: date('doc_date'),
 
+    /**
+     * The void trail of a numbered document we issued (docs/46 decision 10).
+     *
+     * Cancelling used to DELETE this row and leave the voided challan behind in
+     * `delivery_challans`, so the trail lived only in the table that is now going. Five of the
+     * twelve live challans are cancelled, three of those had a rendered PDF that went out, and
+     * two consignments have three challans each — cancel-and-reissue is exercised, not
+     * theoretical.
+     */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
+
     createdByMembershipId: uuid('created_by_membership_id').references(
       () => memberships.id,
       {
@@ -705,7 +790,17 @@ export const shipmentDocuments = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('uq_shipment_documents_shipment_kind').on(t.shipmentId, t.kind),
+    /*
+     * One LIVE paper per role, not one ever.
+     *
+     * Partial, and for the reason `uq_delivery_challans_live_shipment` was: cancel-and-reissue
+     * is the only honest correction for a numbered document, so voided rows have to be allowed
+     * to pile up beside the live one. The plain unique this replaces is why cancelling had to
+     * delete the row at all.
+     */
+    uniqueIndex('uq_shipment_documents_live_shipment_kind')
+      .on(t.shipmentId, t.kind)
+      .where(sql`${t.cancelledAt} IS NULL`),
     index('idx_shipment_documents_shipment').on(t.shipmentId),
     // Both tenant guards, exactly as inward_documents has them: the consignment must be ours to
     // sell, and the file ours to attach.
@@ -719,17 +814,36 @@ export const shipmentDocuments = pgTable(
       foreignColumns: [documents.id, documents.orgId],
       name: 'shipment_documents_document_fk',
     }).onDelete('restrict'),
-    // An uploaded row IS its file; a generated row names the challan it was printed from, and
-    // gains its file once rendered.
+    /*
+     * An uploaded row IS its file. A generated row is written the moment the document is
+     * numbered and gains its file only when the renderer hands one back, so it is allowed to
+     * have none.
+     *
+     * It used to say `generated => delivery_challan_id IS NOT NULL`, which a generated shipping
+     * label has no answer for. Deliberately names NO column that migration B2 drops, so the
+     * table can lose `delivery_challan_id` without this needing a third rewrite.
+     */
     check(
       'shipment_documents_source_shape',
-      sql`(${t.source} = 'uploaded' AND ${t.documentId} IS NOT NULL AND ${t.deliveryChallanId} IS NULL)
-          OR (${t.source} = 'generated' AND ${t.deliveryChallanId} IS NOT NULL)`,
+      sql`${t.source} = 'generated' OR ${t.documentId} IS NOT NULL`,
     ),
-    // Only the challan is ours to issue. An e-way bill or a tax invoice can only arrive as a file.
+    /*
+     * A generated row is one of the kinds we ISSUE. An e-way bill is numbered by the government
+     * portal and a tax invoice by the accounting system, so generating either here would put a
+     * second source of truth under a legal number — they can only arrive as a file.
+     *
+     * Was `kind = 'delivery_challan'`, which made the shipping label — the second thing we
+     * actually print — fail the row it needs.
+     */
     check(
       'shipment_documents_generated_kind',
-      sql`${t.source} = 'uploaded' OR ${t.kind} = 'delivery_challan'`,
+      sql`${t.source} = 'uploaded' OR ${t.kind} IN ('delivery_challan', 'shipping_label')`,
+    ),
+    // A void has a reason and a reason means a void. Neither half is meaningful alone, and the
+    // same pair `delivery_challans` carried.
+    check(
+      'shipment_documents_cancel_pair',
+      sql`(${t.cancelledAt} IS NULL) = (${t.cancelReason} IS NULL)`,
     ),
   ],
 );

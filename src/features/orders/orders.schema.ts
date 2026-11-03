@@ -8,10 +8,13 @@ import {
   ORDER_STATUSES,
   PROJECT_TYPES,
   SHIPMENT_DOCUMENT_KINDS,
+  SHIPMENT_TRANSPORT_MODES,
+  SHIPMENT_TYPES,
   SHIPMENT_DOCUMENT_SOURCES,
   SHIPMENT_EVENT_SOURCES,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
+  UPLOADABLE_SHIPMENT_DOCUMENT_KINDS,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
@@ -494,8 +497,17 @@ export const deliveryChallanSchema = z
     challanDate: z.string(),
     purpose: z.enum(DELIVERY_CHALLAN_PURPOSES),
     notes: z.string().nullable(),
-    // Null until the renderer hands a file back: a challan is numbered before it is drawn.
-    documentGeneratedAt: z.string().datetime().nullable(),
+    /*
+     * The filed PDF. Null until the renderer hands one back — a challan is numbered before it is
+     * drawn — which is also what `renderChallanDocument` tests to decide whether a render is
+     * still owed.
+     *
+     * Replaces `documentGeneratedAt`, which lived on `delivery_challans` beside a second pointer
+     * at the same file (docs/46 decision 10). `documents` is where every other generated PDF
+     * lives, and one pointer cannot disagree with itself.
+     */
+    documentId: z.string().uuid().nullable(),
+    // The row's `created_at`. The challan's own `issued_at` was already the same instant.
     issuedAt: z.string().datetime(),
     cancelledAt: z.string().datetime().nullable(),
     cancelReason: z.string().nullable(),
@@ -504,10 +516,33 @@ export const deliveryChallanSchema = z
 
 export type DeliveryChallanDto = z.infer<typeof deliveryChallanSchema>;
 
-/** Attach a file that someone else issued — an e-way bill, a tax invoice, a challan cut elsewhere. */
+/**
+ * Which stock to print the shipping labels on.
+ *
+ * Inches, because label stock is sold and loaded in inches. 4x6in is the shipping standard and
+ * the default; it is also the MINIMUM, so the bound here is the one the service enforces against
+ * the short and long sides rather than a free range. Larger stock gets the same arrangement with
+ * more room, and only the default size is filed as the consignment's label (docs/46 decision 8).
+ */
+export const shipmentLabelsQuerySchema = z
+  .object({
+    widthIn: z.coerce.number().min(4).max(12).default(4),
+    heightIn: z.coerce.number().min(4).max(12).default(6),
+  })
+  .strict();
+
+export type ShipmentLabelsQuery = z.infer<typeof shipmentLabelsQuerySchema>;
+
+/**
+ * Attach a file that someone else issued — an e-way bill, a tax invoice, a challan cut elsewhere.
+ *
+ * NOT every role: the shipping label is rendered and filed by the server, so an upload into that
+ * slot would be a second answer to a question the server already answers, and the next `ready` or
+ * `dispatch` would overwrite it regardless.
+ */
 export const attachShipmentDocumentSchema = z
   .object({
-    kind: z.enum(SHIPMENT_DOCUMENT_KINDS),
+    kind: z.enum(UPLOADABLE_SHIPMENT_DOCUMENT_KINDS),
     // From an upload of type `document`. The file must already belong to this org.
     documentId: z.string().uuid(),
     // What is printed on it. Optional because a scan of a challan may be filed before anyone
@@ -565,20 +600,18 @@ export const shipmentDetailSchema = shipmentSummarySchema
     challanNumber: z.string().nullable(),
     vehicleNumber: z.string().nullable(),
     challanDate: z.string().datetime().nullable(),
-    packages: z
-      .object({
-        count: z.number().int().nullable(),
-        totalWeightKg: z.number().nullable(),
-        boxes: z.array(
-          z.object({
-            lengthCm: z.number().nullable(),
-            widthCm: z.number().nullable(),
-            heightCm: z.number().nullable(),
-            weightKg: z.number().nullable(),
-          }),
-        ),
-      })
-      .nullable(),
+    /*
+     * How the consignment is packed (docs/46 phase 0). Replaces the `packages` jsonb, which held
+     * the box count twice — as `count` and as `boxes.length` — with nothing making them agree.
+     *
+     * BREAKING: per-box dimensions are gone rather than migrated. Nothing collected them, nothing
+     * read them, and keeping an array nobody fills beside an authoritative total is how the
+     * contradiction got there.
+     */
+    boxCount: z.number().int().positive(),
+    totalWeightKg: z.number().nullable(),
+    shipmentType: z.enum(SHIPMENT_TYPES),
+    transportMode: z.enum(SHIPMENT_TRANSPORT_MODES).nullable(),
     readyAt: z.string().datetime().nullable(),
     lastTrackedAt: z.string().datetime().nullable(),
     items: z.array(shipmentItemSchema),
@@ -710,33 +743,25 @@ export const createShipmentItemSchema = z
  * instead of a sentence explaining the problem.
  */
 /**
- * The packing list a vendor sends when packing a consignment (docs/29 V6, and V7's `ready`).
+ * How a consignment is packed, and how it travels (docs/46 phase 0 and decision 6).
  *
- * The first schema to validate this shape INBOUND — `toPackages` in the DTO only parses what is
- * already stored, leniently, because a read must not fail over one odd row. A write has the
- * opposite duty: the column is untyped jsonb, so this is the only thing standing between a client
- * and whatever it feels like putting in there.
+ * Four plain fields where there was one jsonb object. The column is a real integer with a
+ * `> 0` CHECK now, so the shape the old schema was the last line of defence for is enforced by
+ * the database rather than only at the boundary.
  *
- * Dimensions and weights are plain numbers rather than integers: 14.5 kg and 2.5 cm are ordinary.
- * `count` is a whole number of boxes.
+ * `totalWeightKg` is a plain number rather than an integer: 14.5 kg is ordinary. `boxCount` is a
+ * whole number of boxes, and `1` is its default everywhere, which is what lets the shipping
+ * label always have an N to print in "Box n of N".
+ *
+ * `shipmentType` is a DECLARATION the vendor confirms, not `shipTo.country !== shipFrom.country`:
+ * it decides which documents are legally required and a customs officer may act on it.
  */
-export const shipmentPackagesInputSchema = z
-  .object({
-    count: z.number().int().positive().nullish(),
-    totalWeightKg: z.number().nonnegative().nullish(),
-    boxes: z
-      .array(
-        z.object({
-          lengthCm: z.number().positive().nullish(),
-          widthCm: z.number().positive().nullish(),
-          heightCm: z.number().positive().nullish(),
-          weightKg: z.number().nonnegative().nullish(),
-        }),
-      )
-      .max(500)
-      .optional(),
-  })
-  .openapi('ShipmentPackagesInput');
+export const shipmentPackagingFields = {
+  boxCount: z.number().int().positive().max(100_000),
+  totalWeightKg: z.number().nonnegative(),
+  shipmentType: z.enum(SHIPMENT_TYPES),
+  transportMode: z.enum(SHIPMENT_TRANSPORT_MODES),
+};
 
 export const createShipmentSchema = z
   .object({
@@ -748,7 +773,7 @@ export const createShipmentSchema = z
     shipTo: shipmentAddressInputSchema,
     shipFrom: shipmentAddressInputSchema,
     /*
-     * The packing list, stated when the consignment is PLANNED rather than when it is marked
+     * How it is packed, stated when the consignment is PLANNED rather than when it is marked
      * ready.
      *
      * It used to be collected only by the `ready` transition, which made marking a consignment
@@ -756,12 +781,15 @@ export const createShipmentSchema = z
      * paperwork is done" asked how many boxes there were. Counting them belongs with deciding
      * what goes in them, so it is asked here, beside the lines.
      *
-     * Optional, and the `ready` transition still accepts it, because the two have to keep
-     * working together: `ready` reads `input.packages ?? shipment.packages` and refuses when
-     * neither describes packaging, so a consignment created without one is still correctable
-     * through the edit endpoint or by sending it at `ready`, exactly as before.
+     * All optional, and the `ready` transition still accepts them, so a consignment created
+     * without a count is still correctable through the edit endpoint or at `ready`. The column's
+     * `NOT NULL DEFAULT 1` is what makes the old `PACKAGES_REQUIRED` refusal unnecessary: there
+     * is no consignment without a box count to refuse.
      */
-    packages: shipmentPackagesInputSchema.nullish(),
+    boxCount: shipmentPackagingFields.boxCount.optional(),
+    totalWeightKg: shipmentPackagingFields.totalWeightKg.nullish(),
+    shipmentType: shipmentPackagingFields.shipmentType.optional(),
+    transportMode: shipmentPackagingFields.transportMode.nullish(),
     note: z.string().trim().min(1).max(2000).nullish(),
   })
   .openapi('CreateShipmentRequest');
@@ -780,8 +808,9 @@ export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
  * Which is why `shipTo` and `shipFrom` are `.optional()` and not `.nullish()`: both are required
  * when the consignment is created, so an address can be replaced but never removed. (Only
  * `ship_to_snapshot` is NOT NULL in the database; `ship_from_snapshot` stays nullable for
- * consignments drafted before `shipFrom` became required.) `packages` and `note` are genuinely
- * clearable, and say so.
+ * consignments drafted before `shipFrom` became required.) `totalWeightKg`, `transportMode` and `note`
+ * are genuinely clearable, and say so. `boxCount` and `shipmentType` are NOT: both are NOT NULL
+ * in the database, so there is no cleared state for either to mean.
  *
  * `items` is a WHOLE replacement, not a patch — the allocation is re-derived from what is sent,
  * under the §5.7 lock, with this consignment's own current rows excluded from the ceiling so that
@@ -795,7 +824,10 @@ export const updateShipmentSchema = z
     items: z.array(createShipmentItemSchema).min(1).max(200).optional(),
     shipTo: shipmentAddressInputSchema.optional(),
     shipFrom: shipmentAddressInputSchema.optional(),
-    packages: shipmentPackagesInputSchema.nullish(),
+    boxCount: shipmentPackagingFields.boxCount.optional(),
+    totalWeightKg: shipmentPackagingFields.totalWeightKg.nullish(),
+    shipmentType: shipmentPackagingFields.shipmentType.optional(),
+    transportMode: shipmentPackagingFields.transportMode.nullish(),
     note: z.string().trim().min(1).max(2000).nullish(),
   })
   .openapi('UpdateShipmentRequest');
@@ -1021,8 +1053,18 @@ export const transitionShipmentSchema = z
   .discriminatedUnion('action', [
     z.object({
       action: z.literal('ready'),
-      // Optional only because V6 may have set it already; the endpoint refuses if neither did.
-      packages: shipmentPackagesInputSchema.optional(),
+      /*
+       * Still accepted, because marking ready is the last moment a warehouse can correct what it
+       * actually packed — and the shipping label is rendered on this transition, so a count
+       * corrected here is the count that gets printed.
+       *
+       * No longer REQUIRED. `box_count` is NOT NULL DEFAULT 1, so there is no "said nothing"
+       * state left for `PACKAGES_REQUIRED` to refuse.
+       */
+      boxCount: shipmentPackagingFields.boxCount.optional(),
+      totalWeightKg: shipmentPackagingFields.totalWeightKg.nullish(),
+      shipmentType: shipmentPackagingFields.shipmentType.optional(),
+      transportMode: shipmentPackagingFields.transportMode.nullish(),
     }),
     z.object({
       action: z.literal('dispatch'),

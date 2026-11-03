@@ -1,8 +1,5 @@
-import type {
-  AddressRow,
-  DeliveryChallanRow,
-  OrderInstallmentRow,
-} from '../../db/schema/index.js';
+import type { AddressRow, OrderInstallmentRow } from '../../db/schema/index.js';
+import type { IssuedChallanRow } from './orders.documents.repository.js';
 import type {
   OrderDetailHeaderRow,
   OrderLineFulfilmentRow,
@@ -43,15 +40,15 @@ import type {
  * `challanDate` is a DATE column and stays a plain `2026-09-23`: the document belongs to a day,
  * not to a moment, and rendering it as an instant would shift it across a timezone.
  */
-export const toChallanDto = (row: DeliveryChallanRow): DeliveryChallanDto => ({
+export const toChallanDto = (row: IssuedChallanRow): DeliveryChallanDto => ({
   id: row.id,
   shipmentId: row.shipmentId,
   challanNumber: row.challanNumber,
   challanDate: row.challanDate,
   purpose: row.purpose,
   notes: row.notes,
-  documentGeneratedAt: row.documentGeneratedAt?.toISOString() ?? null,
-  issuedAt: row.issuedAt.toISOString(),
+  documentId: row.documentId,
+  issuedAt: row.createdAt.toISOString(),
   cancelledAt: row.cancelledAt?.toISOString() ?? null,
   cancelReason: row.cancelReason,
 });
@@ -317,27 +314,16 @@ export const toShipmentEvent = (row: ShipmentEventDetailRow): ShipmentEvent => (
 });
 
 /**
- * The packing list, as stored. jsonb with no `$type<>`, so nothing guarantees its shape — parsed
- * leniently for the same reason the address is.
+ * `numeric` comes back from the driver as a STRING, because 12.345 has no exact double.
+ *
+ * Parsed here rather than stored as text: the response schema says `number | null`, and a weight
+ * is read and compared, never summed into money. A value the driver hands back unparseable is a
+ * fault worth seeing as null rather than as NaN in a JSON body.
  */
-const toPackages = (raw: unknown): ShipmentDetail['packages'] => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const p = raw as Record<string, unknown>;
-  const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
-  const boxes = Array.isArray(p.boxes) ? p.boxes : [];
-  return {
-    count: num(p.count) === null ? null : Math.trunc(num(p.count) as number),
-    totalWeightKg: num(p.totalWeightKg),
-    boxes: boxes.map((b) => {
-      const box = (b ?? {}) as Record<string, unknown>;
-      return {
-        lengthCm: num(box.lengthCm),
-        widthCm: num(box.widthCm),
-        heightCm: num(box.heightCm),
-        weightKg: num(box.weightKg),
-      };
-    }),
-  };
+const toWeightKg = (raw: string | null): number | null => {
+  if (raw === null) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
 };
 
 /**
@@ -408,7 +394,10 @@ export const toShipmentDetail = (parts: {
     challanNumber: header.challanNumber,
     vehicleNumber: header.vehicleNumber,
     challanDate: header.challanDate?.toISOString() ?? null,
-    packages: toPackages(header.packages),
+    boxCount: header.boxCount,
+    totalWeightKg: toWeightKg(header.totalWeightKg),
+    shipmentType: header.shipmentType,
+    transportMode: header.transportMode,
     readyAt: header.readyAt?.toISOString() ?? null,
     lastTrackedAt: header.lastTrackedAt?.toISOString() ?? null,
     items: items.map(toShipmentItem),
