@@ -9,7 +9,10 @@ import {
   bomQuoteOffers,
   bomQuoteOrgSelections,
   boxbuildProjects,
+  boxbuildQuoteOffers,
+  boxbuildQuoteOrgSelections,
   boxbuildSections,
+  chatMessages,
   emailDeliveries,
   fabProjects,
   fabQuoteOffers,
@@ -43,6 +46,7 @@ import type {
   OrgSwitch,
   PoPiParticipants,
   ProjectContext,
+  ProjectParties,
   QueuedDelivery,
   RecipientContact,
   RecipientPolicy,
@@ -177,46 +181,88 @@ export const createNotificationsRepository = (db: DbClient) => ({
     projectId: string;
     vendorOrgId: string | null;
     sectionId: string | null;
+    selectionId?: string | null;
   }): Promise<BoxBuildContext | null> => {
-    const [projectRows, vendorRows, sectionRows] = await Promise.all([
-      db.orm
-        .select({
-          projectName: boxbuildProjects.projectName,
-          customerOrgId: organizations.id,
-          customerOrgName: organizations.name,
-          creatorMembershipId: boxbuildProjects.createdByMembershipId,
-        })
-        .from(boxbuildProjects)
-        .innerJoin(organizations, eq(organizations.id, boxbuildProjects.orgId))
-        .where(eq(boxbuildProjects.id, ref.projectId))
-        .limit(1),
-      ref.vendorOrgId
-        ? db.orm
-            .select({ id: organizations.id, name: organizations.name })
-            .from(organizations)
-            .where(eq(organizations.id, ref.vendorOrgId))
-            .limit(1)
-        : [],
-      ref.sectionId
-        ? db.orm
-            .select({
-              key: boxbuildSections.section,
-              boardIndex: boxbuildSections.boardIndex,
-              editorMembershipId: boxbuildSections.updatedByMembershipId,
-            })
-            .from(boxbuildSections)
-            .where(
-              and(
-                eq(boxbuildSections.id, ref.sectionId),
-                eq(boxbuildSections.projectId, ref.projectId),
-              ),
-            )
-            .limit(1)
-        : [],
-    ]);
+    const [projectRows, vendorRows, sectionRows, quoterRows, acceptedRows] =
+      await Promise.all([
+        db.orm
+          .select({
+            projectName: boxbuildProjects.projectName,
+            customerOrgId: organizations.id,
+            customerOrgName: organizations.name,
+            creatorMembershipId: boxbuildProjects.createdByMembershipId,
+          })
+          .from(boxbuildProjects)
+          .innerJoin(organizations, eq(organizations.id, boxbuildProjects.orgId))
+          .where(eq(boxbuildProjects.id, ref.projectId))
+          .limit(1),
+        ref.vendorOrgId
+          ? db.orm
+              .select({ id: organizations.id, name: organizations.name })
+              .from(organizations)
+              .where(eq(organizations.id, ref.vendorOrgId))
+              .limit(1)
+          : [],
+        ref.sectionId
+          ? db.orm
+              .select({
+                key: boxbuildSections.section,
+                boardIndex: boxbuildSections.boardIndex,
+                editorMembershipId: boxbuildSections.updatedByMembershipId,
+              })
+              .from(boxbuildSections)
+              .where(
+                and(
+                  eq(boxbuildSections.id, ref.sectionId),
+                  eq(boxbuildSections.projectId, ref.projectId),
+                ),
+              )
+              .limit(1)
+          : [],
+        ref.vendorOrgId
+          ? db.orm
+              .selectDistinct({ quotedBy: boxbuildQuoteOffers.quotedByMembershipId })
+              .from(boxbuildQuoteOffers)
+              .where(
+                and(
+                  eq(boxbuildQuoteOffers.projectId, ref.projectId),
+                  eq(boxbuildQuoteOffers.quotedByOrgId, ref.vendorOrgId),
+                  isNotNull(boxbuildQuoteOffers.quotedByMembershipId),
+                ),
+              )
+          : [],
+        // The accepted selection's vendor, plus who forwarded it and who priced the offer it
+        // forwards — matched within the project, like the other quote types.
+        ref.selectionId
+          ? db.orm
+              .select({
+                id: organizations.id,
+                name: organizations.name,
+                selectedBy: boxbuildQuoteOrgSelections.selectedByMembershipId,
+                quotedBy: boxbuildQuoteOffers.quotedByMembershipId,
+              })
+              .from(boxbuildQuoteOrgSelections)
+              .innerJoin(
+                organizations,
+                eq(organizations.id, boxbuildQuoteOrgSelections.quotedByOrgId),
+              )
+              .leftJoin(
+                boxbuildQuoteOffers,
+                eq(boxbuildQuoteOffers.id, boxbuildQuoteOrgSelections.selectedOfferId),
+              )
+              .where(
+                and(
+                  eq(boxbuildQuoteOrgSelections.id, ref.selectionId),
+                  eq(boxbuildQuoteOrgSelections.projectId, ref.projectId),
+                ),
+              )
+              .limit(1)
+          : [],
+      ]);
     const project = projectRows[0];
     if (!project) return null;
     const section = sectionRows[0];
+    const accepted = acceptedRows[0];
     return {
       customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
       vendorOrg: vendorRows[0] ?? null,
@@ -224,7 +270,88 @@ export const createNotificationsRepository = (db: DbClient) => ({
       section: section ? { key: section.key, boardIndex: section.boardIndex } : null,
       creatorMembershipId: project.creatorMembershipId,
       sectionEditorMembershipId: section?.editorMembershipId ?? null,
+      vendorQuoterIds: distinctIds(quoterRows.map((r) => r.quotedBy)),
+      accepted: accepted
+        ? {
+            vendorOrg: { id: accepted.id, name: accepted.name },
+            participantIds: distinctIds([accepted.selectedBy, accepted.quotedBy]),
+          }
+        : null,
     };
+  },
+
+  /**
+   * A project's name and customer for any project type — chat and documents serve all four, box
+   * build included — plus one named org. The type decides which detail table holds the name.
+   * Null when the project or its detail row is gone.
+   */
+  findProjectParties: async (ref: {
+    projectId: string;
+    orgId: string | null;
+  }): Promise<ProjectParties | null> => {
+    const [projectRows, orgRows] = await Promise.all([
+      db.orm
+        .select({
+          type: projects.type,
+          customerOrgId: organizations.id,
+          customerOrgName: organizations.name,
+        })
+        .from(projects)
+        .innerJoin(organizations, eq(organizations.id, projects.orgId))
+        .where(eq(projects.id, ref.projectId))
+        .limit(1),
+      ref.orgId
+        ? db.orm
+            .select({ id: organizations.id, name: organizations.name })
+            .from(organizations)
+            .where(eq(organizations.id, ref.orgId))
+            .limit(1)
+        : [],
+    ]);
+    const project = projectRows[0];
+    if (!project) return null;
+    const nameRows =
+      project.type === 'boxbuild'
+        ? await db.orm
+            .select({ name: boxbuildProjects.projectName })
+            .from(boxbuildProjects)
+            .where(eq(boxbuildProjects.id, ref.projectId))
+            .limit(1)
+        : await (() => {
+            const names = {
+              component_sourcing: sourcingProjects,
+              pcb_assembly: assemblyProjects,
+              pcb_fabrication: fabProjects,
+            }[project.type];
+            return db.orm
+              .select({ name: names.name })
+              .from(names)
+              .where(eq(names.id, ref.projectId))
+              .limit(1);
+          })();
+    const name = nameRows[0]?.name;
+    if (name === undefined) return null;
+    return {
+      projectType: project.type,
+      projectName: name,
+      customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
+      org: orgRows[0] ?? null,
+    };
+  },
+
+  /** Everyone who has posted in a chat thread — the participants of a message's other side,
+   *  once the strategy keeps only those on that side's face. */
+  listThreadPosters: async (threadId: string): Promise<string[]> => {
+    const rows = await db.orm
+      .selectDistinct({ id: chatMessages.senderMembershipId })
+      .from(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.threadId, threadId),
+          isNotNull(chatMessages.senderMembershipId),
+        ),
+      );
+    return distinctIds(rows.map((r) => r.id));
   },
 
   /**

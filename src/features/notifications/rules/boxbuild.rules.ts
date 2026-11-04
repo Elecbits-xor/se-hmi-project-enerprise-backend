@@ -14,8 +14,9 @@ import { orgCounterparty, rfqCounterparties } from './counterparty.js';
 import { contextRule, plainRule } from './define.js';
 
 /**
- * Who hears about each box build action, and what they're told. Submission goes to every vendor
- * the RFQ reached; every vendor action goes back to the customer. The rule names that side's org;
+ * Who hears about each box build action, and what they're told. Creating a project and drafting
+ * a quote stay inside the acting org; submission goes to every vendor the RFQ reached; an accept
+ * goes to the accepted vendor; every other vendor action goes back to the customer. The rule names that side's org;
  * which of its members hear it is the event's recipient strategies' choice. The actor is
  * removed by the processor.
  *
@@ -78,6 +79,27 @@ const customerParticipants = (ctx: BoxBuildContext): Participants => ({
   ),
 });
 
+const projectTarget = (projectId: string): NotificationTarget => ({
+  kind: 'project',
+  id: projectId,
+  projectId,
+});
+const quotesTarget = (projectId: string): NotificationTarget => ({
+  kind: 'project_quotes',
+  id: projectId,
+  projectId,
+});
+
+/** The quoting vendor's own participants: its members who have priced the project. */
+const draftParticipants = (ctx: BoxBuildContext): Participants => ({
+  myOrg: ctx.vendorQuoterIds,
+});
+
+/** The customer's participant on a quote: whoever created the project. */
+const creatorParticipants = (ctx: BoxBuildContext): Participants => ({
+  counterparty: ctx.creatorMembershipId ? [ctx.creatorMembershipId] : [],
+});
+
 const reviewTarget = (projectId: string): NotificationTarget => ({
   kind: 'boxbuild_review',
   id: projectId,
@@ -102,6 +124,19 @@ const loadContext = (
   });
 
 export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } = {
+  // No counterparty: a new project concerns only the customer's own team until it is submitted.
+  'boxbuild.project_created': plainRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    counterparties: () => [],
+    render: ({ payload: p }) => ({
+      title: `New box build project: ${p.projectName}`,
+      body: 'Fill in its requirements and submit them to get quotes.',
+      target: projectTarget(p.projectId),
+      email: null,
+    }),
+  }),
+
   'boxbuild.requirements_submitted': plainRule({
     notificationType: 'info',
     hasHyperlink: true,
@@ -292,5 +327,141 @@ export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } 
         email: null,
       };
     },
+  }),
+
+  // No counterparty: a draft stays inside the quoting vendor, reached by the myOrg strategies.
+  'boxbuild.quote_drafted': contextRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: () => [],
+    participants: (_event, ctx) => draftParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title: `A teammate quoted ${ctx.projectName}`,
+      body: `Review it and forward it to ${ctx.customerOrg.name}.`,
+      target: quotesTarget(p.projectId),
+      email: null,
+    }),
+  }),
+
+  'boxbuild.quote_submitted': contextRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => creatorParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title: `${vendorName(ctx)} sent a box build quote for ${ctx.projectName}`,
+      body: 'Compare it with the other quotes and accept the one you want.',
+      target: quotesTarget(p.projectId),
+      email: emailLayout({
+        subject: `New box build quote for ${ctx.projectName} from ${vendorName(ctx)}`,
+        lines: [`${vendorName(ctx)} has sent a box build quote for ${ctx.projectName}.`],
+        action: "open the project's Quotes tab to compare and accept it",
+      }),
+    }),
+  }),
+
+  'boxbuild.quote_withdrawn': contextRule({
+    notificationType: 'warning',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => creatorParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title: `${vendorName(ctx)} withdrew its box build quote for ${ctx.projectName}`,
+      body: 'It no longer appears among the quotes you can accept.',
+      target: quotesTarget(p.projectId),
+      email: null,
+    }),
+  }),
+
+  // The accept names only the selection; a selection from another project loads nothing, which
+  // drops the event.
+  'boxbuild.quote_accepted': contextRule({
+    notificationType: 'success',
+    hasHyperlink: true,
+    load: async ({ payload }, reader) => {
+      const ctx = await reader.findBoxBuildContext({
+        projectId: payload.projectId,
+        vendorOrgId: null,
+        sectionId: null,
+        selectionId: payload.selectionId,
+      });
+      return ctx?.accepted ? { ...ctx, accepted: ctx.accepted } : null;
+    },
+    counterparties: (_event, ctx) => orgCounterparty(ctx.accepted.vendorOrg.id, 'vendor'),
+    participants: (_event, ctx) => ({ counterparty: ctx.accepted.participantIds }),
+    render: ({ payload: p }, ctx) => ({
+      title: `${ctx.customerOrg.name} accepted your box build quote for ${ctx.projectName}`,
+      body: 'They will raise a purchase order next.',
+      target: quotesTarget(p.projectId),
+      email: emailLayout({
+        subject: `Your box build quote for ${ctx.projectName} was accepted by ${ctx.customerOrg.name}`,
+        lines: [
+          `${ctx.customerOrg.name} has accepted your box build quote for ${ctx.projectName}.`,
+          'They will raise a purchase order next.',
+        ],
+        action: 'open the project to follow it',
+      }),
+    }),
+  }),
+
+  'boxbuild.section_reset': contextRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title: `${vendorName(ctx)} reopened ${sectionName(ctx)} on ${ctx.projectName} for review`,
+      body: 'Its earlier verdict was cleared.',
+      target: reviewTarget(p.projectId),
+      email: null,
+    }),
+  }),
+
+  'boxbuild.change_request_withdrawn': contextRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title: `${vendorName(ctx)} withdrew a change request on ${sectionName(ctx)} for ${ctx.projectName}`,
+      body: 'That change is no longer being asked for.',
+      target: reviewTarget(p.projectId),
+      email: null,
+    }),
+  }),
+
+  'boxbuild.run_recorded': contextRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title:
+        `${vendorName(ctx)} recorded a ${p.verdict === 'PASS' ? 'passing' : 'failing'} ` +
+        `${labelOf(p.stage)} run for ${ctx.projectName}`,
+      body: 'Follow it on the production dashboard.',
+      target: productionTarget(p.projectId),
+      email: null,
+    }),
+  }),
+
+  'boxbuild.media_attached': contextRule({
+    notificationType: 'info',
+    hasHyperlink: true,
+    load: ({ payload }, reader) => loadContext(payload, reader),
+    counterparties: (_event, ctx) => customerSide(ctx),
+    participants: (_event, ctx) => customerParticipants(ctx),
+    render: ({ payload: p }, ctx) => ({
+      title: `${vendorName(ctx)} added a ${p.kind} to ${labelOf(p.stage)} for ${ctx.projectName}`,
+      body: 'See it on the production dashboard.',
+      target: productionTarget(p.projectId),
+      email: null,
+    }),
   }),
 };

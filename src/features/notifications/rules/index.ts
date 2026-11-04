@@ -4,11 +4,14 @@ import type {
   RuleEntry,
 } from '../notifications.types.js';
 import { boxbuildRules } from './boxbuild.rules.js';
+import { chatRules } from './chat.rules.js';
+import { documentRules } from './documents.rules.js';
 import { poPiRules } from './po-pi.rules.js';
 import { assemblyRules } from './assembly.rules.js';
 import { fabRules } from './fab.rules.js';
 import { rfqRules } from './rfq.rules.js';
 import { sourcingRules } from './sourcing.rules.js';
+import { termsRules } from './terms.rules.js';
 
 /**
  * Every event type's rule, one spread per domain. Typed as a total map over the catalogue, so an
@@ -22,4 +25,7 @@ export const rules: { [T in NotificationEventType]: RuleEntry<EventOf<T>> } = {
   ...sourcingRules,
   ...assemblyRules,
   ...fabRules,
+  ...termsRules,
+  ...chatRules,
+  ...documentRules,
 };

@@ -1,13 +1,16 @@
 import {
+  BOX_BUILD_MEDIA_KINDS,
   BOX_BUILD_REWORK_STATUSES,
   BOX_BUILD_STATION_STATUSES,
+  BOX_BUILD_VERDICTS,
 } from '../../../shared/constants/constants.js';
 import { z } from '../../../shared/zod.js';
 import { defineEvent, orgRefSchema } from './envelope.js';
 
 /**
- * Box build events — one per service action that announces something: requirements submitted,
- * a vendor's review verdicts, and production progress. Draft saves announce nothing.
+ * Box build events — one per service action that announces something: the project created,
+ * requirements submitted, a vendor's quotes and review verdicts, and production progress. Draft
+ * saves announce nothing.
  *
  * Unlike PO/PI, the vendor-side services return no customer org or names, and the emitter may
  * not read. So these payloads carry ids plus what happened, and the processor loads the rest
@@ -59,8 +62,45 @@ const boxbuildReworkPayloadSchema = vendorActionSchema.extend({
   changedFields: z.array(z.string()),
 });
 
+/** Creating returns the project, so its name is carried; nothing else is needed. */
+const projectCreatedPayloadSchema = z.object({
+  projectId: z.string().uuid(),
+  projectName: z.string(),
+});
+
+/** The customer's accept names only the selection; the processor loads whose it is. */
+const quoteAcceptedPayloadSchema = z.object({
+  projectId: z.string().uuid(),
+  selectionId: z.string().uuid(),
+});
+
+const changeRequestPayloadSchema = boxbuildSectionPayloadSchema.extend({
+  requestId: z.string().uuid(),
+});
+
+const runRecordedPayloadSchema = vendorActionSchema.extend({
+  unitId: z.string().uuid(),
+  stage: z.string(),
+  verdict: z.enum(BOX_BUILD_VERDICTS),
+});
+
+const mediaAttachedPayloadSchema = vendorActionSchema.extend({
+  documentId: z.string().uuid(),
+  stage: z.string(),
+  kind: z.enum(BOX_BUILD_MEDIA_KINDS),
+});
+
 export const boxbuildEvents = [
+  defineEvent('boxbuild.project_created', projectCreatedPayloadSchema),
   defineEvent('boxbuild.requirements_submitted', boxbuildProjectPayloadSchema),
+  defineEvent('boxbuild.quote_drafted', vendorActionSchema),
+  defineEvent('boxbuild.quote_submitted', vendorActionSchema),
+  defineEvent('boxbuild.quote_withdrawn', vendorActionSchema),
+  defineEvent('boxbuild.quote_accepted', quoteAcceptedPayloadSchema),
+  defineEvent('boxbuild.section_reset', boxbuildSectionPayloadSchema),
+  defineEvent('boxbuild.change_request_withdrawn', changeRequestPayloadSchema),
+  defineEvent('boxbuild.run_recorded', runRecordedPayloadSchema),
+  defineEvent('boxbuild.media_attached', mediaAttachedPayloadSchema),
   defineEvent('boxbuild.section_approved', boxbuildSectionPayloadSchema),
   defineEvent('boxbuild.all_sections_approved', allSectionsPayloadSchema),
   defineEvent('boxbuild.section_rejected', sectionNotePayloadSchema),

@@ -21,6 +21,7 @@ const V = '/vendor/orgs/{orgId}';
 const post = (path: string): EmittingEndpoint => ({ method: 'POST', path });
 const put = (path: string): EmittingEndpoint => ({ method: 'PUT', path });
 const patch = (path: string): EmittingEndpoint => ({ method: 'PATCH', path });
+const del = (path: string): EmittingEndpoint => ({ method: 'DELETE', path });
 
 // `/component-sourcing` is the old mount of the same sourcing router, kept until the frontend
 // switches (note 77) — both paths emit, so both are listed.
@@ -49,6 +50,12 @@ const CROSS_ORG_ON_RECORD: CatalogueEntry['recipients'] = {
 const OWN_ORG: CatalogueEntry['recipients'] = {
   supported: ['myOrg.everyone', 'myOrg.owner', 'myOrg.participants'],
   defaults: { inApp: ['myOrg.everyone'], email: ['myOrg.owner'] },
+};
+
+// An own-org event whose record names nobody, so participants are not offered.
+const OWN_ORG_ONLY: CatalogueEntry['recipients'] = {
+  supported: ['myOrg.everyone', 'myOrg.owner'],
+  defaults: OWN_ORG.defaults,
 };
 
 export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
@@ -230,6 +237,107 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     targetKind: 'boxbuild_production',
     recipients: CROSS_ORG_ON_RECORD,
     emittedBy: [patch(boxbuild('/production/rework/{ticketId}'))],
+  },
+
+  'boxbuild.project_created': {
+    category: 'boxbuild',
+    label: 'Box build project created',
+    description: 'A teammate created a box build project.',
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['customer'],
+    targetKind: 'project',
+    recipients: OWN_ORG_ONLY,
+    emittedBy: [post(`${C}/boxbuild/projects`)],
+  },
+  'boxbuild.quote_drafted': {
+    category: 'boxbuild',
+    label: 'Teammate priced a box build',
+    description:
+      'A teammate priced a box build project; it reaches the customer once forwarded.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['vendor'],
+    targetKind: 'project_quotes',
+    recipients: OWN_ORG,
+    emittedBy: [post(boxbuild('/quotes'))],
+  },
+  'boxbuild.quote_submitted': {
+    category: 'boxbuild',
+    label: 'Box build quote received',
+    description: 'A vendor sent a quote on your box build project.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'project_quotes',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [put(boxbuild('/quotes/selection'))],
+  },
+  'boxbuild.quote_withdrawn': {
+    category: 'boxbuild',
+    label: 'Box build quote withdrawn',
+    description: 'A vendor withdrew its quote on your box build project.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'project_quotes',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [put(boxbuild('/quotes/selection'))],
+  },
+  'boxbuild.quote_accepted': {
+    category: 'boxbuild',
+    label: 'Box build quote accepted',
+    description: 'The customer accepted your box build quote.',
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['vendor'],
+    targetKind: 'project_quotes',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [put(`${C}/boxbuild/projects/{projectId}/quotes/selection`)],
+  },
+  'boxbuild.section_reset': {
+    category: 'boxbuild',
+    label: 'Requirement section reopened',
+    description: 'The vendor cleared its verdict on a section and is reviewing it again.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [post(boxbuild('/sections/{sectionId}/reset'))],
+  },
+  'boxbuild.change_request_withdrawn': {
+    category: 'boxbuild',
+    label: 'Change request withdrawn',
+    description: 'The vendor withdrew a change it had asked for on a section.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'boxbuild_review',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [del(boxbuild('/sections/{sectionId}/change-requests/{requestId}'))],
+  },
+  'boxbuild.run_recorded': {
+    category: 'boxbuild',
+    label: 'Unit test run recorded',
+    description: 'The vendor recorded a pass or fail run on a unit.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'boxbuild_production',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [post(boxbuild('/production/units/{unitId}/runs'))],
+  },
+  'boxbuild.media_attached': {
+    category: 'boxbuild',
+    label: 'Production media added',
+    description: 'The vendor added a photo, video or document to a production stage.',
+    mandatory: false,
+    actorPortal: 'vendor',
+    recipientPortals: ['customer'],
+    targetKind: 'boxbuild_production',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [post(boxbuild('/production/media'))],
   },
 
   // --- RFQ ---------------------------------------------------------------------------
@@ -423,5 +531,45 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
     targetKind: 'project_quotes',
     recipients: CROSS_ORG_ON_RECORD,
     emittedBy: [put(`${C}/fab/projects/{projectId}/quotes/selection`)],
+  },
+
+  // --- Terms, chat and documents --------------------------------------------------------
+  // These are emitted from either portal; `actorPortal` holds the usual direction only, as the
+  // catalogue table stores one — recipients come from the rule, switches from `recipientPortals`.
+  'terms.created': {
+    category: 'purchasing',
+    label: 'Terms added',
+    description: 'A teammate saved new purchase or sales terms.',
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['customer', 'vendor'],
+    targetKind: 'org_terms',
+    recipients: OWN_ORG_ONLY,
+    emittedBy: [post(`${C}/terms`), post(`${V}/terms`)],
+  },
+  'chat.message_sent': {
+    category: 'messages',
+    label: 'New project message',
+    description: 'The other side posted in a project chat.',
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['customer', 'vendor'],
+    targetKind: 'project_chat',
+    recipients: CROSS_ORG_ON_RECORD,
+    emittedBy: [
+      post(`${C}/projects/{projectId}/chat/messages`),
+      post(`${V}/projects/{projectId}/chat/messages`),
+    ],
+  },
+  'document.shared': {
+    category: 'documents',
+    label: 'Document shared with you',
+    description: 'Another org shared a document with you on a project.',
+    mandatory: false,
+    actorPortal: 'customer',
+    recipientPortals: ['customer', 'vendor'],
+    targetKind: 'project_documents',
+    recipients: CROSS_ORG,
+    emittedBy: [post(`${C}/documents/{id}/shares`), post(`${V}/documents/{id}/shares`)],
   },
 };

@@ -214,6 +214,8 @@ export type ContextReader = Pick<
   | 'findPoPiParticipants'
   // Elecbits is an ordinary vendor counterparty; a rule sending to it loads its id here.
   | 'findElecbitsOrgId'
+  | 'findProjectParties'
+  | 'listThreadPosters'
 >;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
@@ -242,6 +244,15 @@ export type AssemblyEventType = Extract<NotificationEventType, `assembly.${strin
 /** The PCB fabrication event types — the keys `fab.rules.ts` must cover. */
 export type FabEventType = Extract<NotificationEventType, `fab.${string}`>;
 
+/** The terms event types — the keys `terms.rules.ts` must cover. */
+export type TermsEventType = Extract<NotificationEventType, `terms.${string}`>;
+
+/** The chat event types — the keys `chat.rules.ts` must cover. */
+export type ChatEventType = Extract<NotificationEventType, `chat.${string}`>;
+
+/** The document event types — the keys `documents.rules.ts` must cover. */
+export type DocumentEventType = Extract<NotificationEventType, `document.${string}`>;
+
 /** An org as a notification names it. */
 export interface OrgRef {
   id: string;
@@ -260,6 +271,21 @@ export interface BoxBuildContext {
    *  participants. Null when unknown or gone. */
   creatorMembershipId: string | null;
   sectionEditorMembershipId: string | null;
+  /** Who in the event's vendor has priced this project; empty when it names no vendor. */
+  vendorQuoterIds: string[];
+  /** The accepted selection's vendor, and who forwarded and priced it; null when the event
+   *  names no selection, or it is not this project's. */
+  accepted: { vendorOrg: OrgRef; participantIds: string[] } | null;
+}
+
+/** What a chat or document event loads: the project's name and customer for any project type,
+ *  and one other org by id (the sender or sharer). */
+export interface ProjectParties {
+  projectType: ProjectType;
+  projectName: string;
+  customerOrg: OrgRef;
+  /** The org the event names; null when it names none, or that org is gone. */
+  org: OrgRef | null;
 }
 
 /** Who issued a PO/PI agreement's two documents — each side's participant. */
@@ -384,6 +410,8 @@ export interface ProcessorDeps {
     | 'listActiveContacts'
     | 'findRecipientPolicy'
     | 'findElecbitsOrgId'
+    | 'findProjectParties'
+    | 'listThreadPosters'
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'
