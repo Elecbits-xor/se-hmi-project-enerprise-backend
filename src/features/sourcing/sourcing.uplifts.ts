@@ -1,13 +1,9 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
-import {
-  components,
-  globalMslLevels,
-  globalUoms,
-  hsnImportRules,
-} from '../../db/schema/index.js';
+import { components, globalMslLevels, hsnImportRules } from '../../db/schema/index.js';
 import type { QuoteMslSnapshot } from '../../db/schema/msl.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
+import { DEFAULT_UOM_CODE, createUomRepository } from '../uom/index.js';
 import { percentToBps, priceOffer, type OfferUplifts } from './sourcing.pricing.js';
 
 /**
@@ -52,33 +48,11 @@ export const DEFAULT_MARGIN_BPS = 1500;
  */
 const ZERO_LOGISTICS = { freight: '0', insurance: '0', inland: '0' } as const;
 
-/**
- * The unit a component-sourcing line is priced in when nobody says otherwise.
- *
- * A BOM line is usually pieces — but only usually, which is why the offer stores a real unit
- * rather than assuming one: a BOM carries wire, sleeving and solder, measured in metres or
- * grams. A vendor states theirs; a fetched distributor line takes this.
- */
-export const DEFAULT_UOM_CODE = 'uom-numbers';
-
 /** The count unit's snapshot, for freezing onto a fetched line. Undefined only if the catalogue
- *  has not been seeded, which the caller treats as "no unit" rather than failing the quote. */
-export const findCountUom = async (
-  tx: DbClient,
-): Promise<QuoteUomSnapshot | undefined> => {
-  const rows = await tx.orm
-    .select({
-      id: globalUoms.id,
-      code: globalUoms.code,
-      name: globalUoms.name,
-      symbol: globalUoms.symbol,
-      category: globalUoms.category,
-    })
-    .from(globalUoms)
-    .where(and(eq(globalUoms.code, DEFAULT_UOM_CODE), eq(globalUoms.status, 'active')))
-    .limit(1);
-  return rows[0];
-};
+ *  has not been seeded, which this caller treats as "no unit" rather than failing the quote —
+ *  checkout, which cannot bill an unknown unit, uses `resolveDefaultUom` and throws instead. */
+export const findCountUom = async (tx: DbClient): Promise<QuoteUomSnapshot | undefined> =>
+  createUomRepository(tx).findActiveSnapshotByCode(DEFAULT_UOM_CODE);
 
 /** What a fetched line inherits from the catalogue part itself, rather than from the tariff. */
 export interface PartSupplyDefaults {

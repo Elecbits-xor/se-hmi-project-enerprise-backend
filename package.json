@@ -29,6 +29,7 @@
     "db:backfill-component-category": "tsx src/scripts/backfill-component-category.ts",
     "db:renumber-material-codes": "tsx src/scripts/renumber-material-codes.ts",
     "db:backfill-inward-status": "tsx src/scripts/backfill-inward-status.ts",
+    "db:backfill-order-item-uom": "tsx src/scripts/backfill-order-item-uom.ts",
     "db:publish-iqc-checklists": "tsx src/scripts/publish-iqc-checklists.ts",
     "db:repair-default-aql-plan": "tsx src/scripts/repair-default-aql-plan.ts",
     "db:repair-cancelled-grn-receipts": "tsx src/scripts/repair-cancelled-grn-receipts.ts",

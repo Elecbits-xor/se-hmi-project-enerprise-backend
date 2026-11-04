@@ -10,6 +10,7 @@ import {
   assertBillableCurrency,
   createCheckoutMoney,
 } from '../payments/checkout.money.js';
+import { createUomRepository, resolveDefaultUom } from '../uom/index.js';
 import { createAssemblyRepository } from './assembly.repository.js';
 import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js';
 
@@ -28,6 +29,7 @@ import { createAssemblyQuotesRepository } from './assembly.quotes.repository.js'
 
 export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const quoteRepo = createAssemblyQuotesRepository(db);
+  const uomRepo = createUomRepository(db);
   const repo = createAssemblyRepository(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
@@ -67,6 +69,10 @@ export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContrib
     const money = createCheckoutMoney(db, currency);
     const rate = await money.rateFor(currency);
 
+    // One catalogue read per checkout, through the shared resolver: four contributors writing
+    // the same unit by hand is four places for it to drift (see uom.defaults.ts).
+    const defaultUom = await resolveDefaultUom(uomRepo);
+
     // Converted once each, and the TOTAL derived from them rather than converted separately: a
     // third independent rounding could leave `lineTotal` a paisa off `taxable + tax`, which is a
     // row whose own arithmetic does not hold. Same shape box build's contributor uses.
@@ -105,7 +111,20 @@ export const createAssemblyCheckoutContributor = (db: DbClient): CheckoutContrib
         // one: if the project changed after quoting, what was agreed is what is billed. The line
         // total stays the billed figure, so `unitAmount × quantity` can sit a paisa off it.
         quantity,
-        unit: 'NoS',
+        /*
+         * Counted in whole boards, and the only unit this line can honestly state.
+         *
+         * The quote's own `cost_breakdown` is an array, and its sub-lines carry units of their
+         * own that legitimately disagree — a run priced per board alongside a tooling charge
+         * priced per job. There is no principled way to collapse those into one figure, so the
+         * ORDER line declares what its quantity is counted in and the breakdown keeps the
+         * detail. Same value this line has always written, as a catalogue snapshot instead of
+         * the literal 'NoS'.
+         */
+        uom: defaultUom,
+        // No packaging at order time: a assembly job quotes a job, not a packaged part. The
+        // dispatcher states the form when the consignment is actually packed.
+        packaging: null,
         unitAmount: Math.round(total / quantity),
         grossAmount: total,
         discountAmount: 0,

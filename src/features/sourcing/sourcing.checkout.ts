@@ -14,6 +14,7 @@ import {
   assertBillableCurrency,
   createCheckoutMoney,
 } from '../payments/checkout.money.js';
+import { createUomRepository, resolveDefaultUom } from '../uom/index.js';
 import { createSourcingCheckoutRepository } from './sourcing.checkout.repository.js';
 
 /**
@@ -46,6 +47,7 @@ const sourcingCheckoutPayloadSchema = z.object({
 
 export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const repo = createSourcingCheckoutRepository(db);
+  const uomRepo = createUomRepository(db);
 
   const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
     const { offerIds } = sourcingCheckoutPayloadSchema.parse(ctx.payload);
@@ -104,6 +106,11 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
     const currency = assertBillableCurrency([...currencies][0]);
     const money = createCheckoutMoney(db, currency);
     const rate = await money.rateFor(currency);
+
+    // What a line falls back to when its offer predates the unit column. Resolved ONCE for the
+    // basket rather than per line: a hundred-line BOM must not become a hundred catalogue reads,
+    // and every line in one basket must fall back to the same row.
+    const defaultUom = await resolveDefaultUom(uomRepo);
 
     const items = offerIds.map((offerId) => {
       const offer = byId.get(offerId);
@@ -187,7 +194,21 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
         description: offer.description ?? offer.detailedDescription,
         taxCode: offer.hsnCode ?? null,
         quantity,
-        unit: 'NoS',
+        /*
+         * The unit and the form the OFFER was priced in, carried through rather than retyped.
+         *
+         * This line used to read `unit: 'NoS'` — a literal, on the one service whose offer
+         * carries a real unit snapshot. A BOM is not all pieces: it carries wire, sleeving and
+         * solder, and billing those as "NoS" told the goods-in gate to count metres as items.
+         *
+         * The fallback is the count unit, not null, because a billed line has to state what its
+         * quantity means. It only applies to offers written before `bom_quote_offers.uom`
+         * existed — 376 of 6,092 — and pieces is what those were quoted as.
+         */
+        uom: offer.uom ?? defaultUom,
+        // Null when the supplier's wording matched nothing in the catalogue; `supplierPackaging`
+        // in the metadata below keeps their words either way.
+        packaging: offer.packaging,
         unitAmount,
         grossAmount: gross,
         discountAmount: 0,

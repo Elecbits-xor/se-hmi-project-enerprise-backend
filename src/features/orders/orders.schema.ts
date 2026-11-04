@@ -4,7 +4,9 @@ import {
   ORDER_FULFILMENT_STATUSES,
   ORDER_PAYMENT_STATUSES,
   ORDER_RELEASE_RULES,
+  BOM_TYPES,
   ORDER_STATUSES,
+  PROJECT_TYPES,
   SHIPMENT_DOCUMENT_KINDS,
   SHIPMENT_DOCUMENT_SOURCES,
   SHIPMENT_EVENT_SOURCES,
@@ -61,12 +63,36 @@ export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 const orgRefSchema = z.object({ id: z.string().uuid(), name: z.string() });
 
 /**
+ * The unit a line is counted in, and the form it is supplied in: SNAPSHOTS frozen at checkout,
+ * not live catalogue lookups. An order already billed has to keep reading as it was billed even
+ * after the catalogue row is renamed or retired — the same rule the quote schemas state.
+ *
+ * `uom` replaced a free-text `unit` that every checkout filled with the literal 'NoS'. Clients
+ * that printed that string now print `uom.symbol`, which says the same thing for a counted line
+ * and the truth for one measured in metres.
+ */
+const uomSnapshotSchema = z
+  .object({
+    id: z.string().uuid(),
+    code: z.string(),
+    name: z.string(),
+    symbol: z.string(),
+    category: z.string(),
+  })
+  .openapi('OrderUomSnapshot');
+
+const packagingSnapshotSchema = z
+  .object({ id: z.string().uuid(), code: z.string(), name: z.string() })
+  .openapi('OrderPackagingSnapshot');
+
+/**
  * One order as a list row — the same item shape the vendor's V1 will return, because it is the
  * same commercial document seen from the other side.
  *
- * `projectName` is nullable even though every project kind stores a NOT NULL name: the `projects`
- * supertype has no name of its own, so this is coalesced across the four detail tables, and a row
- * whose detail is somehow missing must read as "unnamed" rather than fail the whole page.
+ * `project.name` is nullable even though every project kind stores a NOT NULL name: the
+ * `projects` supertype has no name of its own, so this is coalesced across the four detail
+ * tables, and a row whose detail is somehow missing must read as "unnamed" rather than fail the
+ * whole page. `project.type` comes from the supertype, which does hold it, so it is not.
  *
  * `shipments` are counts rather than rows. A list needs "3 shipments, 1 in transit" to render;
  * the rows themselves belong to C2 and C4, and inlining them here would make one page of orders
@@ -79,8 +105,28 @@ export const orderSummarySchema = z
     // The buyer's PO for this order, frozen at checkout. Null only on an order whose agreement
     // has no number — every existing one was backfilled and checkout stamps each new one.
     poNumber: z.string().nullable(),
-    projectId: z.string().uuid(),
-    projectName: z.string().nullable(),
+    /*
+     * One object rather than a flat `projectId` + `projectName` pair, and it carries `type`.
+     *
+     * The type is what makes the project reachable: every per-service screen is a different
+     * route, so a link needs the kind as well as the id (`projectDetailRoute(id, type)` on the
+     * frontend). Returning the three together also stops a caller pairing an id with a name
+     * from somewhere else.
+     */
+    project: z.object({
+      id: z.string().uuid(),
+      name: z.string().nullable(),
+      type: z.enum(PROJECT_TYPES),
+      /*
+       * Sourcing only — null on the other three, which have no BOM.
+       *
+       * It says whether a line is a PART or a MATERIAL: electrical and mechanical BOMs are
+       * bought by part number, `other` is bought by name ("Isopropyl alcohol 99%, 5 L"). The
+       * dispatch form asks for the right thing with it, and it is the signal the receipt needs
+       * to stop writing a material's name into a column that means MPN.
+       */
+      bomType: z.enum(BOM_TYPES).nullable(),
+    }),
     buyerOrg: orgRefSchema,
     sellerOrg: orgRefSchema,
     // Which of those two the READING org is: the customer tree is always the buyer, the vendor
@@ -160,7 +206,10 @@ export const orderLineFulfilmentSchema = z
     orderItemId: z.string().uuid(),
     name: z.string(),
     description: z.string().nullable(),
-    unit: z.string().nullable(),
+    uom: uomSnapshotSchema.nullable(),
+    // What the line was ORDERED in. Sourcing knows it from the offer; the other three services
+    // quote a job rather than a packaged part, so it is null and the dispatcher states the form.
+    packaging: packagingSnapshotSchema.nullable(),
     unitAmount: z.number().int(), // minor units (paise), frozen at checkout
     orderedQty: z.number().int(),
     cancelledQty: z.number().int(), // short-closed: agreed never to ship
@@ -296,17 +345,20 @@ export const shipmentItemSchema = z
     id: z.string().uuid(),
     orderItemId: z.string().uuid(),
     name: z.string(), // from the order line it draws down
-    unit: z.string().nullable(),
+    uom: uomSnapshotSchema.nullable(), // from the order line too: what shipped is counted in
     quantity: z.number().int(),
     unitAmount: z.number().int(),
     value: z.number().int(), // quantity × unitAmount
-    shippedMpn: z.string().nullable(),
+    shippedMpnOrName: z.string().nullable(),
     manufacturer: z.string().nullable(),
     dateCode: z.string().nullable(),
+    supplierPartNumber: z.string().nullable(),
     lotNumber: z.string().nullable(),
     manufacturerLotCode: z.string().nullable(),
     countryOfOrigin: z.string().nullable(),
-    packaging: z.string().nullable(),
+    // What this consignment is actually packed in — the order line's form where it prefilled,
+    // the dispatcher's where they changed it.
+    packaging: packagingSnapshotSchema.nullable(),
     receivedQty: z.number().int().nullable(),
     acceptedQty: z.number().int().nullable(),
     rejectedQty: z.number().int().nullable(),
@@ -488,6 +540,23 @@ export type ShipmentDocument = z.infer<typeof shipmentDocumentSchema>;
 
 export const shipmentDetailSchema = shipmentSummarySchema
   .extend({
+    /*
+     * What KIND of project this consignment belongs to.
+     *
+     * The summary carries a bare `projectId`, which is enough to link but not to decide
+     * anything. The dispatch form asks for an MPN only where a line is bought by one — sourcing
+     * on an electrical or mechanical BOM — and the edit modal had no way to make that call, so
+     * it asked everyone for an MPN and got product names back.
+     *
+     * No `name` here, unlike the order's `project`: four joins to resolve a string nothing on a
+     * consignment screen displays. `type` and `bomType` are what the form actually reads.
+     */
+    project: z.object({
+      id: z.string().uuid(),
+      type: z.enum(PROJECT_TYPES),
+      // Sourcing only — null on the other three, which have no BOM.
+      bomType: z.enum(BOM_TYPES).nullable(),
+    }),
     shipFrom: addressSnapshotSchema.nullable(),
     shipTo: addressSnapshotSchema.nullable(),
     eWayBill: z
@@ -596,9 +665,20 @@ export const createShipmentItemSchema = z
   .object({
     orderItemId: z.string().uuid(),
     quantity: z.number().int().positive(),
-    shippedMpn: z.string().trim().min(1).max(120).nullish(),
+    // The MPN where the thing shipped has one, its name where it does not (see the column).
+    shippedMpnOrName: z.string().trim().min(1).max(120).nullish(),
     manufacturer: z.string().trim().min(1).max(120).nullish(),
     dateCode: z.string().trim().min(1).max(16).nullish(),
+    /*
+     * The SELLER's own code for this part, in their catalogue — their SKU, not ours and not the
+     * manufacturer's. Entered beside the date code because it is read off the same paperwork.
+     *
+     * Free text, deliberately: it is the seller's scheme, we do not control its shape, and the
+     * same vendor legitimately ships one part under two SKUs. Optional like its neighbours — a
+     * board, a built product or a service line has no SKU, and a vendor may simply not supply
+     * one.
+     */
+    supplierPartNumber: z.string().trim().min(1).max(100).nullish(),
     // Two lots, not one. `lotNumber` is the VENDOR's own reference for what they picked;
     // `manufacturerLotCode` is what is printed on the reel by whoever made the part, and it is
     // the one a recall names. Both are read off the same label at the same moment, which is why
@@ -606,7 +686,16 @@ export const createShipmentItemSchema = z
     lotNumber: z.string().trim().min(1).max(64).nullish(),
     manufacturerLotCode: z.string().trim().min(1).max(64).nullish(),
     countryOfOrigin: z.string().trim().min(1).max(64).nullish(),
-    packaging: z.string().trim().min(1).max(64).nullish(),
+    /*
+     * The form this line is packed in, as an id from `global_packagings` — the server resolves
+     * it and freezes the snapshot, exactly as the quote write paths do with `packagingId`.
+     *
+     * It was free text with no field on the dispatch form, which is why it was null on 177 of
+     * 186 rows and the nine that were filled held 'cut_tape' and 'Reel': two spellings of two
+     * forms the catalogue already names. An id cannot be spelled two ways, and it is what lets
+     * a receiver compare the form claimed at dispatch with the one read at the gate.
+     */
+    packagingId: z.string().uuid().nullish(),
   })
   .openapi('CreateShipmentItem');
 
@@ -620,22 +709,6 @@ export const createShipmentItemSchema = z
  * unique `(shipment_id, order_item_id)`, so it would otherwise surface as a constraint violation
  * instead of a sentence explaining the problem.
  */
-export const createShipmentSchema = z
-  .object({
-    items: z.array(createShipmentItemSchema).min(1).max(200),
-    // Both addresses are REQUIRED, with no server-side fallback. The client prefills them from the
-    // order detail's `defaultShipTo` / `defaultShipFrom` and sends back what the vendor confirmed,
-    // so the addresses frozen onto the consignment are always ones a person looked at — a silent
-    // copy could ship to, or declare a dispatch from, an address nobody on the vendor side saw.
-    shipTo: shipmentAddressInputSchema,
-    shipFrom: shipmentAddressInputSchema,
-    note: z.string().trim().min(1).max(2000).nullish(),
-  })
-  .openapi('CreateShipmentRequest');
-
-export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
-export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
-
 /**
  * The packing list a vendor sends when packing a consignment (docs/29 V6, and V7's `ready`).
  *
@@ -664,6 +737,37 @@ export const shipmentPackagesInputSchema = z
       .optional(),
   })
   .openapi('ShipmentPackagesInput');
+
+export const createShipmentSchema = z
+  .object({
+    items: z.array(createShipmentItemSchema).min(1).max(200),
+    // Both addresses are REQUIRED, with no server-side fallback. The client prefills them from the
+    // order detail's `defaultShipTo` / `defaultShipFrom` and sends back what the vendor confirmed,
+    // so the addresses frozen onto the consignment are always ones a person looked at — a silent
+    // copy could ship to, or declare a dispatch from, an address nobody on the vendor side saw.
+    shipTo: shipmentAddressInputSchema,
+    shipFrom: shipmentAddressInputSchema,
+    /*
+     * The packing list, stated when the consignment is PLANNED rather than when it is marked
+     * ready.
+     *
+     * It used to be collected only by the `ready` transition, which made marking a consignment
+     * ready a data-entry step: the one moment whose meaning is "the boxes are packed and the
+     * paperwork is done" asked how many boxes there were. Counting them belongs with deciding
+     * what goes in them, so it is asked here, beside the lines.
+     *
+     * Optional, and the `ready` transition still accepts it, because the two have to keep
+     * working together: `ready` reads `input.packages ?? shipment.packages` and refuses when
+     * neither describes packaging, so a consignment created without one is still correctable
+     * through the edit endpoint or by sending it at `ready`, exactly as before.
+     */
+    packages: shipmentPackagesInputSchema.nullish(),
+    note: z.string().trim().min(1).max(2000).nullish(),
+  })
+  .openapi('CreateShipmentRequest');
+
+export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
+export type CreateShipmentItemInput = z.infer<typeof createShipmentItemSchema>;
 
 /**
  * Edit a consignment that has not left yet (docs/29 V6).

@@ -252,7 +252,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'next. `trackingStatus` is where the box physically is: a `dispatched` consignment travels ' +
       'through `picked_up → in_transit → out_for_delivery` without its lifecycle changing at ' +
       'all.\n\n' +
-      '`items` carry what ACTUALLY shipped — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`items` carry what ACTUALLY shipped — `shippedMpnOrName`, `manufacturer`, `dateCode`, ' +
       '`lotNumber` and `manufacturerLotCode` — which can differ from what was ordered when an ' +
       'approved alternate is sent. ' +
       'The inspection quantities (`receivedQty` / `acceptedQty` / `rejectedQty`) are **null until ' +
@@ -300,7 +300,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'request that exceeds it is refused with `SHIPMENT_OVER_ALLOCATED` **listing every ' +
       'offending line** in `details.lines` as `{ orderItemId, requested, remaining }` — all of ' +
       'them, so a twenty-line consignment is corrected in one pass.\n\n' +
-      '`items` carries what ACTUALLY ships — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`items` carries what ACTUALLY ships — `shippedMpnOrName`, `manufacturer`, `dateCode`, ' +
       '`lotNumber` and `manufacturerLotCode` — which may differ from what was ordered when an ' +
       'approved alternate is sent. All optional: only component sourcing has an MPN at all. ' +
       '`dateCode` is free text (YYWW is the common case, not the only one), bounded at 16 ' +
