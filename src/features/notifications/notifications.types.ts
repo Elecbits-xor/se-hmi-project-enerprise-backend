@@ -216,6 +216,8 @@ export type ContextReader = Pick<
   | 'findElecbitsOrgId'
   | 'findProjectParties'
   | 'listThreadPosters'
+  | 'findOrgName'
+  | 'findOrderParties'
 >;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
@@ -253,6 +255,37 @@ export type ChatEventType = Extract<NotificationEventType, `chat.${string}`>;
 /** The document event types — the keys `documents.rules.ts` must cover. */
 export type DocumentEventType = Extract<NotificationEventType, `document.${string}`>;
 
+/** The receiving event types — the keys `receiving.rules.ts` must cover. */
+export type ReceivingEventType = Extract<
+  NotificationEventType,
+  `inward.${string}` | `grn.${string}`
+>;
+
+/** The inventory event types — the keys `inventory.rules.ts` must cover. */
+export type InventoryEventType = Extract<
+  NotificationEventType,
+  | `facility.${string}`
+  | `inventory.${string}`
+  | `stock.${string}`
+  | `storage.${string}`
+  | `catalogue.${string}`
+>;
+
+/** The logistics event types — the keys `logistics.rules.ts` must cover. */
+export type LogisticsEventType = Extract<NotificationEventType, `shipment.${string}`>;
+
+/** The payment and submission event types — the keys `payments.rules.ts` must cover. */
+export type PaymentEventType = Extract<
+  NotificationEventType,
+  `payment.${string}` | `submission.${string}`
+>;
+
+/** The quality event types — the keys `quality.rules.ts` must cover. */
+export type QualityEventType = Extract<
+  NotificationEventType,
+  `iqc.${string}` | `ncr.${string}` | `capa.${string}` | `return_note.${string}`
+>;
+
 /** An org as a notification names it. */
 export interface OrgRef {
   id: string;
@@ -276,6 +309,13 @@ export interface BoxBuildContext {
   /** The accepted selection's vendor, and who forwarded and priced it; null when the event
    *  names no selection, or it is not this project's. */
   accepted: { vendorOrg: OrgRef; participantIds: string[] } | null;
+}
+
+/** An order's number and its two sides — what a payment event loads. */
+export interface OrderParties {
+  orderNumber: string;
+  customerOrg: OrgRef;
+  sellerOrg: OrgRef;
 }
 
 /** What a chat or document event loads: the project's name and customer for any project type,
@@ -412,6 +452,8 @@ export interface ProcessorDeps {
     | 'findElecbitsOrgId'
     | 'findProjectParties'
     | 'listThreadPosters'
+    | 'findOrgName'
+    | 'findOrderParties'
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'

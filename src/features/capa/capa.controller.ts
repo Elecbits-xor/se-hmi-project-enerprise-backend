@@ -3,6 +3,8 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import { createNcrRepository } from '../ncr/ncr.repository.js';
+import { capaEvents } from '../notifications/emitters/quality.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createCapaRepository } from './capa.repository.js';
 import { createCapaService } from './capa.service.js';
 import type { ListCapasQuery, ListEligibleNcrsQuery } from './capa.schema.js';
@@ -11,13 +13,16 @@ import type { ListCapasQuery, ListEligibleNcrsQuery } from './capa.schema.js';
  * Composition root: instantiates request-scoped CAPA service with injected repositories.
  */
 const service = (req: Request) =>
-  createCapaService({
-    repo: createCapaRepository(req.db),
-    ncrRepo: createNcrRepository(req.db),
-    db: req.db,
-    documentKinds: createDocumentKindRepository(req.db),
-    log: req.log,
-  });
+  withNotifications(
+    createCapaService({
+      repo: createCapaRepository(req.db),
+      ncrRepo: createNcrRepository(req.db),
+      db: req.db,
+      documentKinds: createDocumentKindRepository(req.db),
+      log: req.log,
+    }),
+    capaEvents,
+  );
 
 const context = (
   req: Request,
@@ -64,8 +69,8 @@ export const capaController = {
   },
 
   createCapa: async (req: Request, res: Response): Promise<void> => {
-    const { orgId } = context(req);
-    const result = await service(req).createCapa(orgId, req.body);
+    const { orgId, membershipId } = context(req);
+    const result = await service(req).createCapa(orgId, req.body, membershipId);
     req.log.info(
       { orgId, capaId: result.id, capaNumber: result.capaNumber, ncrId: result.ncrId },
       'capa created',
@@ -99,9 +104,9 @@ export const capaController = {
   },
 
   closeCapa: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, userName } = context(req);
+    const { orgId, userName, membershipId } = context(req);
     const id = uuidParam(req, 'id');
-    const result = await service(req).closeCapa(orgId, id, userName);
+    const result = await service(req).closeCapa(orgId, id, userName, membershipId);
     req.log.info({ orgId, capaId: id }, 'capa closed');
     res.json(result);
   },

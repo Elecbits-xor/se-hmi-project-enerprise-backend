@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { submissionEvents } from '../notifications/emitters/payments.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createSubmissionsRepository } from './submissions.repository.js';
 import type {
   CreateSubmissionInput,
@@ -10,8 +12,11 @@ import type {
 import { createSubmissionsService } from './submissions.service.js';
 
 /** Composition root: build the submissions service with a request-scoped repository. */
-const service = (req: Request) =>
+const baseService = (req: Request) =>
   createSubmissionsService({ repo: createSubmissionsRepository(req.db) });
+
+/** The service, announcing what it is told to. */
+const service = (req: Request) => withNotifications(baseService(req), submissionEvents);
 
 /**
  * HTTP layer for submissions. `authenticate` + `loadMembership` ran, so the org is resolved

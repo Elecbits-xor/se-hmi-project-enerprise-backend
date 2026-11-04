@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { storageEvents } from '../notifications/emitters/inventory.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createStorageRepository } from './storage.repository.js';
 import type {
   CreateAisleInput,
@@ -22,8 +24,15 @@ import type {
 import { createStorageService } from './storage.service.js';
 
 /** Composition root: build the storage service with a request-scoped repository. */
-const service = (req: Request) =>
+const baseService = (req: Request) =>
   createStorageService({ repo: createStorageRepository(req.db) });
+
+/** Announcing, from the caller's own face; a request with no membership announces nothing. */
+const service = (req: Request) =>
+  withNotifications(
+    baseService(req),
+    req.membership ? storageEvents(req.membership.portalType) : {},
+  );
 
 /** The caller's resolved org + membership, or a 403. Every handler needs both. */
 const context = (req: Request): { orgId: string; membershipId: string } => {

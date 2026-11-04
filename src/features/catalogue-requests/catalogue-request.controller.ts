@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createUomRepository } from '../uom/uom.repository.js';
+import { catalogueRequestEvents } from '../notifications/emitters/inventory.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createCatalogueRequestRepository } from './catalogue-request.repository.js';
 import type {
   ApproveCatalogueRequestInput,
@@ -12,12 +14,19 @@ import type {
 import { createCatalogueRequestService } from './catalogue-request.service.js';
 
 /** Composition root: the request service needs both catalogues, since an approval writes to one. */
-const service = (req: Request) =>
+const baseService = (req: Request) =>
   createCatalogueRequestService({
     repo: createCatalogueRequestRepository(req.db),
     uomRepo: createUomRepository(req.db),
     packagingRepo: createPackagingRepository(req.db),
   });
+
+/** Announcing, from the caller's own face; a request with no membership announces nothing. */
+const service = (req: Request) =>
+  withNotifications(
+    baseService(req),
+    req.membership ? catalogueRequestEvents(req.membership.portalType) : {},
+  );
 
 /**
  * The caller's resolved membership, or a 403. On the neutral routes it is their membership in the

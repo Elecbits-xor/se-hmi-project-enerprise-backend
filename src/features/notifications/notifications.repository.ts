@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   assemblyProjects,
@@ -19,6 +20,7 @@ import {
   fabQuoteOrgSelections,
   memberships,
   notificationRecipientPolicies,
+  orders,
   notifications,
   orgNotificationSettings,
   orgRelationships,
@@ -43,6 +45,7 @@ import { SETTING_ANY } from './notifications.constants.js';
 import type {
   BoxBuildContext,
   OrgFace,
+  OrderParties,
   OrgSwitch,
   PoPiParticipants,
   ProjectContext,
@@ -337,6 +340,44 @@ export const createNotificationsRepository = (db: DbClient) => ({
       customerOrg: { id: project.customerOrgId, name: project.customerOrgName },
       org: orgRows[0] ?? null,
     };
+  },
+
+  /** An org's name, for a rule that prints who acted; null when the org is gone. */
+  findOrgName: async (orgId: string): Promise<string | null> => {
+    const rows = await db.orm
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return rows[0]?.name ?? null;
+  },
+
+  /** An order's number and both sides — the buyer is `orders.org_id`, the seller
+   *  `seller_org_id`. Null when the order is gone. */
+  findOrderParties: async (orderId: string): Promise<OrderParties | null> => {
+    const buyer = alias(organizations, 'order_buyer');
+    const seller = alias(organizations, 'order_seller');
+    const rows = await db.orm
+      .select({
+        orderNumber: orders.orderNumber,
+        customerId: buyer.id,
+        customerName: buyer.name,
+        sellerId: seller.id,
+        sellerName: seller.name,
+      })
+      .from(orders)
+      .innerJoin(buyer, eq(buyer.id, orders.orgId))
+      .innerJoin(seller, eq(seller.id, orders.sellerOrgId))
+      .where(eq(orders.id, orderId))
+      .limit(1);
+    const row = rows[0];
+    return row
+      ? {
+          orderNumber: row.orderNumber,
+          customerOrg: { id: row.customerId, name: row.customerName },
+          sellerOrg: { id: row.sellerId, name: row.sellerName },
+        }
+      : null;
   },
 
   /** Everyone who has posted in a chat thread — the participants of a message's other side,

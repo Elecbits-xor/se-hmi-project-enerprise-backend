@@ -38,9 +38,11 @@ export const createPaymentService = (deps: {
 }) => {
   const { provider, repo, settlement, orderRepo, invoices, projects } = deps;
 
+  // `_membershipId` names who paid; only the notification wrapper reads it (by position).
   const verifyCallback = async (
     orgId: string,
     input: VerifyPaymentInput,
+    _membershipId?: string,
   ): Promise<PaymentStatusDto> => {
     const ok = provider.verifyCallbackSignature({
       providerOrderId: input.providerOrderId,

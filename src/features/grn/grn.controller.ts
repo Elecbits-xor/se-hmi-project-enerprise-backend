@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { grnEvents } from '../notifications/emitters/receiving.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createGrnRepository } from './grn.repository.js';
 import type {
   AddGrnLineInput,
@@ -46,6 +48,11 @@ export const grnServiceFor = (req: Request) =>
     }),
   });
 
+/** The GRN service as this controller's own create, issue and cancel use it: those announce
+ *  themselves. `grnServiceFor` stays raw for the inward flow, which must not. */
+const announcingGrnService = (req: Request) =>
+  withNotifications(grnServiceFor(req), grnEvents);
+
 const uuidParam = (req: Request, name: string): string => {
   const value = req.params[name];
   if (!isUuid(value)) throw createError(400, `Invalid ${name}`);
@@ -65,7 +72,12 @@ export const grnController = {
     const data: CreateGrnInput = req.body;
     const inwardId = uuidParam(req, 'id');
 
-    const grn = await grnServiceFor(req).create(orgId, inwardId, data, membershipId);
+    const grn = await announcingGrnService(req).create(
+      orgId,
+      inwardId,
+      data,
+      membershipId,
+    );
 
     req.log.info(
       {
@@ -109,7 +121,7 @@ export const grnController = {
     const { orgId, membershipId } = context(req);
     const id = uuidParam(req, 'id');
 
-    const grn = await grnServiceFor(req).issue(orgId, id, membershipId);
+    const grn = await announcingGrnService(req).issue(orgId, id, membershipId);
 
     req.log.info({ orgId, grnId: id, grnNumber: grn.grnNumber }, 'grn issued');
     res.json(grn);
@@ -163,7 +175,7 @@ export const grnController = {
     const data: CancelGrnInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const grn = await grnServiceFor(req).cancel(orgId, id, data, membershipId);
+    const grn = await announcingGrnService(req).cancel(orgId, id, data, membershipId);
 
     req.log.info(
       { orgId, grnId: id, grnNumber: grn.grnNumber, previousStatus: grn.status },

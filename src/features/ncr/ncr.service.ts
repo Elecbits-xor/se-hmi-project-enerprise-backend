@@ -212,10 +212,12 @@ export const createNcrService = ({
    * that named a different lot than the one that failed would be untraceable back to the material
    * it holds. Severity and deficiency accept an override, defaulting to what the inspection implies.
    */
+  // `_membershipId` names who acted; only the notification wrapper reads it (by position).
   const createNcr = async (
     orgId: string,
     input: CreateNcrInput,
     userName: string,
+    _membershipId?: string,
   ): Promise<NcrResponse> => {
     const task = await resolveFailedTask(orgId, input.iqcTaskId);
     const draft = draftNcrFromTask(task);
@@ -249,7 +251,8 @@ export const createNcrService = ({
     orgId: string,
     iqcTaskId: string,
     userName: string,
-  ): Promise<NcrResponse> => createNcr(orgId, { iqcTaskId }, userName);
+    membershipId?: string,
+  ): Promise<NcrResponse> => createNcr(orgId, { iqcTaskId }, userName, membershipId);
 
   const listEligibleIqcTasks = async (
     orgId: string,
@@ -320,6 +323,7 @@ export const createNcrService = ({
     id: string,
     input: ApproveDispositionInput,
     userName: string,
+    _membershipId?: string,
   ): Promise<NcrResponse> => {
     const existing = await repo.findNcrById(orgId, id);
     if (!existing) {

@@ -1,6 +1,11 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import {
+  challanEvents,
+  shipmentEvents,
+} from '../notifications/emitters/logistics.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createOrdersRepository, type OrderScope } from './orders.repository.js';
 import type {
   AddShipmentEventInput,
@@ -61,6 +66,13 @@ const documentsService = (req: Request) =>
     documentKinds: createDocumentKindRepository(req.db),
     log: req.log,
   });
+
+/** The two services as this controller's own shipment and challan calls use them: those
+ *  announce themselves. The raw ones stay silent where other calls use them internally. */
+const announcingOrdersService = (req: Request) =>
+  withNotifications(ordersService(req), shipmentEvents);
+const announcingDocumentsService = (req: Request) =>
+  withNotifications(documentsService(req), challanEvents);
 
 /** The seller org, refused for anyone whose membership is not a vendor one. */
 const sellerOrgOf = (req: Request): { orgId: string; membershipId: string } => {
@@ -230,7 +242,7 @@ export const ordersController = {
     const shipmentId = shipmentIdOf(req);
     const data: IssueChallanInput = req.body;
 
-    const challan = await documentsService(req).issueChallan(
+    const challan = await announcingDocumentsService(req).issueChallan(
       orgId,
       orderId,
       shipmentId,
@@ -287,7 +299,7 @@ export const ordersController = {
     const shipmentId = shipmentIdOf(req);
     const data: CancelChallanInput = req.body;
 
-    const challan = await documentsService(req).cancelChallan(
+    const challan = await announcingDocumentsService(req).cancelChallan(
       orgId,
       shipmentId,
       data,
@@ -305,7 +317,7 @@ export const ordersController = {
 
     const data: TransitionShipmentInput = req.body;
 
-    const shipment = await ordersService(req).transitionShipment(
+    const shipment = await announcingOrdersService(req).transitionShipment(
       { scope: scopeOf(req), membershipId: req.membership.membershipId },
       orderId,
       shipmentId,
@@ -336,7 +348,7 @@ export const ordersController = {
 
     const data: AddShipmentEventInput = req.body;
 
-    const shipment = await ordersService(req).addShipmentEvent(
+    const shipment = await announcingOrdersService(req).addShipmentEvent(
       { scope: scopeOf(req), membershipId: req.membership.membershipId },
       orderId,
       shipmentId,
