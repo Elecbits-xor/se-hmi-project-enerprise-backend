@@ -1,8 +1,8 @@
 /**
  * Load the distributor category tree and the mapping to our shared material categories.
  *
- *   features/material-categories/seed/distributor-categories.json  the DigiKey tree + Mouser names
- *   features/material-categories/seed/category-mapping.json        parents + overrides -> our codes
+ *   data/distributor-categories.json  the DigiKey tree + Mouser names
+ *   data/category-mapping.json        parents + overrides -> our codes
  *
  * Run `db:seed-material-categories` first: the mapping points at the shared material categories,
  * and this refuses to run when one is missing rather than mapping part of the tree.
@@ -12,12 +12,47 @@
  * Categories recorded at MPN lookup and not in the file are left alone. Dry by default — pass
  * `--apply` to write.
  */
-import { logger } from '../config/logger.js';
-import { createDbClient } from '../db/client.js';
-import type { DistributorCategoryRow } from '../db/schema/index.js';
-import { createDistributorCategoriesRepository } from '../features/distributor-categories/index.js';
-import distributorSeed from '../features/material-categories/seed/distributor-categories.json' with { type: 'json' };
-import mappingSeed from '../features/material-categories/seed/category-mapping.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { logger } from '../../config/logger.js';
+import { createDbClient } from '../../db/client.js';
+import type { DistributorCategoryRow } from '../../db/schema/index.js';
+import { createDistributorCategoriesRepository } from '../../features/distributor-categories/index.js';
+
+/*
+ * Read from disk rather than imported as JSON modules: these are seed INPUTS, so they live in
+ * `data/` beside the HSN files rather than compiling into `dist/`. The cast at each use site is
+ * unchanged — the shapes below are what validates them, exactly as before.
+ */
+// dist/scripts/seed/*.js -> ../../../data === <app root>/data
+const DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../data');
+const readJson = <T>(name: string): T => {
+  const path = resolve(DATA_DIR, name);
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T;
+  } catch (err) {
+    throw new Error(
+      `Could not read ${path}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+};
+
+const distributorSeed = readJson<{
+  digikey: { categories: unknown[] };
+  mouser: { categories: unknown[] };
+}>('distributor-categories.json');
+
+/*
+ * Only the two fields this script reads are typed. `parents` and `overrides` carry more —
+ * `parent`/`path`, `itemType`, `categoryName`, a `reason` — which is documentation for whoever
+ * edits the file, not input to the seed.
+ */
+type MappingTarget = { digikeyId: number; categoryCode: string };
+const mappingSeed = readJson<{
+  parents: ReadonlyArray<MappingTarget>;
+  overrides: ReadonlyArray<MappingTarget>;
+}>('category-mapping.json');
 
 const apply = process.argv.includes('--apply');
 

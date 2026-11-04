@@ -299,6 +299,7 @@ export const PERMISSIONS = {
   },
   SOURCING_PROJECT: {
     CREATE: 'sourcing-project:create',
+    UPDATE: 'sourcing-project:update',
     VIEW: 'sourcing-project:view',
   },
   SOURCING_QUOTE: {

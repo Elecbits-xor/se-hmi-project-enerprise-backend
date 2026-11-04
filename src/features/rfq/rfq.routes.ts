@@ -29,6 +29,13 @@ customerRfqRoutes.post(
   rfqController.sendRfq,
 );
 
+// Withdraw the RFQ from one vendor that has not quoted yet. Gated like the send it undoes.
+customerRfqRoutes.delete(
+  '/projects/:projectId/recipients/:vendorOrgId',
+  checkPermission(PERMISSIONS.RFQ.SEND),
+  rfqController.unsendRfq,
+);
+
 customerRfqRoutes.get(
   '/projects/:projectId/recipients',
   checkPermission(PERMISSIONS.RFQ.VIEW),

@@ -1,13 +1,14 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
-import type {
-  ProjectType,
-  RfqRecipientStatus,
+import {
+  DEFAULT_RFQ_RECIPIENT_SLUGS,
+  type ProjectType,
+  type RfqRecipientStatus,
 } from '../../shared/constants/constants.js';
 import { sendEmail } from '../../shared/email.js';
-import type { RfqRecipientWithOrgRow, RfqRepository } from './rfq.repository.js';
 import { toRfqInboxItem, toRfqRecipient } from './rfq.dto.js';
 import { rfqReceivedEmail, rfqSentEmail } from './rfq.emails.js';
+import type { RfqRecipientWithOrgRow, RfqRepository } from './rfq.repository.js';
 import type {
   RfqInbox,
   RfqInboxQuery,
@@ -189,6 +190,52 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
     }
   };
 
+  /**
+   * Withdraw a project's RFQ from one vendor, while that vendor has not quoted yet. Returns the
+   * project's recipient set as it now stands, as a send does.
+   */
+  const unsendRfq = async (
+    ctx: { orgId: string; membershipId: string },
+    projectId: string,
+    vendorOrgId: string,
+  ): Promise<RfqRecipientList> => {
+    // The project must be the caller's — a cross-org id is a 404, as on send.
+    const project = await repo.findProject(ctx.orgId, projectId);
+    if (!project) throw createError(404, 'Project not found');
+
+    const result = await repo.removeRecipient({
+      orgId: ctx.orgId,
+      projectId,
+      vendorOrgId,
+      defaultSlugs: DEFAULT_RFQ_RECIPIENT_SLUGS,
+    });
+    if (result.outcome === 'not_found') {
+      throw createError(404, "This project's RFQ was not sent to this vendor", {
+        code: 'RFQ_NOT_SHARED',
+      });
+    }
+    if (result.outcome === 'default_recipient') {
+      throw createError(409, 'The RFQ cannot be withdrawn from a default vendor', {
+        code: 'RFQ_DEFAULT_RECIPIENT',
+      });
+    }
+    if (result.outcome === 'not_pending') {
+      throw createError(
+        409,
+        'The RFQ can only be withdrawn before the vendor has submitted a quote',
+        { code: 'RFQ_NOT_PENDING', status: result.status },
+      );
+    }
+
+    logger.info(
+      { projectId, orgId: ctx.orgId, vendorOrgId, revokedShares: result.revokedShares },
+      'rfq withdrawn from vendor',
+    );
+
+    const rows = await repo.listRecipientsByProject(ctx.orgId, projectId);
+    return { recipients: rows.map(toRfqRecipient) };
+  };
+
   /** The project's RFQ recipient set (customer-scoped) — who it's been shared with and where
    *  each vendor stands. 404 if the project isn't the caller's. */
   const listRecipients = async (
@@ -315,6 +362,7 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
 
   return {
     sendRfq,
+    unsendRfq,
     listRecipients,
     resolveInvitedVendor,
     resolveSharedVendorRead,

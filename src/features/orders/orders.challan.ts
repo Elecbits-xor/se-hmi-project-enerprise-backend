@@ -1,4 +1,4 @@
-import type { DeliveryChallanRow } from '../../db/schema/shipments.js';
+import type { IssuedChallanRow } from './orders.documents.repository.js';
 import type { DeliveryChallanPurpose } from '../../shared/constants/constants.js';
 import { toAddressSnapshot } from './orders.dto.js';
 import type { ShipmentDetailRow, ShipmentItemDetailRow } from './orders.repository.js';
@@ -66,7 +66,7 @@ const addressLines = (address: AddressSnapshot | null): string[] =>
     : [];
 
 export const buildDeliveryChallan = (
-  challan: DeliveryChallanRow,
+  challan: IssuedChallanRow,
   shipment: ShipmentDetailRow,
   items: ShipmentItemDetailRow[],
 ): DeliveryChallanModel => {
@@ -119,5 +119,5 @@ export const buildDeliveryChallan = (
   };
 };
 
-export const deliveryChallanFilename = (challan: DeliveryChallanRow): string =>
+export const deliveryChallanFilename = (challan: IssuedChallanRow): string =>
   `${challan.challanNumber.replace(/[^\w.-]+/g, '-')}.pdf`;

@@ -1,17 +1,18 @@
-import { env } from '../config/env.js';
-import { logger } from '../config/logger.js';
-import { seedDualFaceOrg } from './lib/seed-dual-face-org.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { JLCPCB_ORG_SLUG } from '../../shared/constants/constants.js';
+import { seedDualFaceOrg } from './seed-dual-face-org.js';
 
 /**
  * CLI: seed the **JLCPCB** org with both a customer and a verified vendor face.
  *   npm run db:seed-jlcpcb
  *
  * Requires `JLCPCB_ADMIN_EMAIL` / `JLCPCB_ADMIN_PASSWORD` (the admin login). Idempotent — see
- * lib/seed-dual-face-org.ts for exactly what is created.
+ * seed-dual-face-org.ts for exactly what is created.
  */
 seedDualFaceOrg({
   orgName: 'JLCPCB',
-  orgSlug: 'jlcpcb',
+  orgSlug: JLCPCB_ORG_SLUG,
   adminName: 'JLCPCB Admin',
   adminEmail: env.jlcpcbSeed.adminEmail,
   adminPassword: env.jlcpcbSeed.adminPassword,

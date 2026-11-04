@@ -9,6 +9,7 @@ import type {
   CreateShipmentInput,
   IssueChallanInput,
   ListOrdersQuery,
+  ShipmentLabelsQuery,
   TransitionShipmentInput,
   UpdateShipmentInput,
   UpdateShipmentTrackingInput,
@@ -252,6 +253,32 @@ export const ordersController = {
       membershipId,
     );
     res.json({ challan: toChallanDto(challan) });
+  },
+
+  /**
+   * The consignment's shipping labels as a PDF: one sticker-sized page per box.
+   *
+   * A GET, because printing a label changes nothing about the consignment — the render is stored
+   * and reused, and the row it is filed under is the same one the `ready` trigger already wrote.
+   */
+  shipmentLabels: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = sellerOrgOf(req);
+    const orderId = orderIdOf(req);
+    const shipmentId = shipmentIdOf(req);
+    const query: ShipmentLabelsQuery = res.locals.query;
+
+    const result = await documentsService(req).getShippingLabels(
+      orgId,
+      orderId,
+      shipmentId,
+      query,
+      membershipId,
+    );
+    req.log?.info(
+      { shipmentId, regenerated: result.regenerated },
+      'shipping labels served',
+    );
+    res.json(result);
   },
 
   /** Void a numbered challan. The number is never reused. */

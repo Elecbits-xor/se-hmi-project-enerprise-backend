@@ -7,17 +7,22 @@ import { env } from '../config/env.js';
 
 /**
  * CLI: bring an EMPTY database to a usable state, in the one order that works.
- *   npm run db:bootstrap              # print the plan, touch nothing
- *   npm run db:bootstrap -- --apply   # actually run it
+ *   npm run db:seed-all              # print the plan, touch nothing
+ *   npm run db:seed-all -- --apply   # actually run it
  *
- * There are thirty-odd `db:*` scripts in package.json and no record anywhere of which of them a
- * new database needs or what has to come first. That knowledge lived in whoever set up the last
- * environment. This file is that knowledge, executable: the ORDER below is the deliverable, the
- * runner around it is incidental.
+ * There is no record anywhere else of which `db:*` scripts a new database needs or what has to
+ * come first. That knowledge lived in whoever set up the last environment. This file is that
+ * knowledge, executable: the ORDER below is the deliverable, the runner around it is incidental.
  *
- * ── What a fresh database actually needs ─────────────────────────────────────
+ * -- The shape of the order --------------------------------------------------
  *
- * Three kinds of script live in `src/scripts/`, and only two of them belong here:
+ *   1. MIGRATIONS      nothing below has a table to write to until these have run
+ *   2. GLOBAL DATA     everything that belongs to no org - units, packagings, MSL levels, the
+ *                      material and distributor category trees, duty rates, the permission
+ *                      catalogue. An org seed writes rows that point at these
+ *   3. ELECBITS        the platform's own org, and the only one that must exist before the rest
+ *   4. THE OTHER ORGS  GHP, JLCPCB, DigiKey, Mouser - order among them does not matter
+ *   5. STATUS          a read, so the run ends by saying what the database now holds
  *
  *   SEEDS      load platform master data that the application cannot work without — units,
  *              packagings, categories, the platform's own orgs. Every
@@ -28,29 +33,27 @@ import { env } from '../config/env.js';
  *   ONE-OFFS   `export-legacy-stock`, `renumber-material-codes`, `trial` — operator tools, never
  *              part of a setup.
  *
- * ── Why this order ───────────────────────────────────────────────────────────
+ * The only other hard dependency is stated by the script itself: `seed-distributor-categories`
+ * refuses to run unless `seed-material-categories` has loaded the shared categories its mapping
+ * points at. Within the global block the order is otherwise free, and is kept stable because a
+ * stable order is cheaper to read than a justified one.
  *
  * Only one hard dependency exists, and the script states it itself:
  *   - `seed-distributor-categories` refuses to run unless `seed-material-categories` has loaded
  *     the shared categories its mapping points at.
  *
- * Everything else is ordered for a reason that is cheaper to keep than to rediscover:
- *   - migrations first, because nothing below has a table to write to;
- *   - the three global masters (units, packagings, MSL levels) before anything that references
- *     them — an org seed creates rows that point at a base unit;
- *   - duty RATES before the HSN corpus, because the corpus seeder fills vectors into rows the
- *     rate loader already created, while the rate loader never touches a vector. Either order
- *     ends in the same place; this one never leaves a row without a duty rate;
- *   - the platform's orgs last, because they are the only steps that reach outside Postgres (they
- *     create Cognito users) and so the only ones that can fail for a reason the database cannot
- *     explain.
+ * **The permission catalogue is the step a fresh environment most easily runs without.** It loads
+ * `data/permission-seed.json` into the five catalogue tables. Skipped, **every non-owner is
+ * refused on every gated route** - and because owners bypass the permission check, the
+ * environment looks healthy until the second person logs in. The file is not committed, so a
+ * checkout without it skips the step and says so in the plan rather than failing.
  *
  * ── Re-running ───────────────────────────────────────────────────────────────
  *
  * Every step is idempotent, so a second full run is safe and is the normal way to pick up a seed
  * list that changed. After a failure, `--from <id>` resumes rather than starting over.
  *
- * Dry by default, like `seed-material-categories` and `backfill-system-bins`: a bootstrap that
+ * Dry by default: a seed run that
  * migrates a database because somebody pressed up-arrow in the wrong terminal is not a tool worth
  * having. Nothing runs without `--apply`.
  *
@@ -63,7 +66,13 @@ const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 type Step = {
   /** Stable handle for `--from` / `--only`. */
   id: string;
-  /** The npm script that does the work — never a reimplementation of it. */
+  /**
+   * The script that does the work, by PATH — never a reimplementation of it.
+   *
+   * A path rather than an `npm run` alias because package.json now carries only the handful of
+   * commands a person types. Every seed is reached through this file, and `--only <id>` is how
+   * you run one of them by hand.
+   */
   script: string;
   args?: string[];
   what: string;
@@ -85,7 +94,7 @@ type Step = {
 const STEPS: Step[] = [
   {
     id: 'migrate',
-    script: 'db:migrate',
+    script: 'src/scripts/migrate.ts',
     what: 'apply every pending migration',
     why: 'nothing below has a table to write to until this has run',
   },
@@ -94,126 +103,117 @@ const STEPS: Step[] = [
   //     anything that points at them.
   {
     id: 'units',
-    script: 'db:seed-units',
+    script: 'src/scripts/seed/seed-units.ts',
     what: 'unit-of-measure catalogue (global_uoms)',
     why: 'an org seed, a BOM line and a receipt all resolve a base unit; "Pieces" must exist',
   },
   {
     id: 'packagings',
-    script: 'db:seed-packagings',
+    script: 'src/scripts/seed/seed-packagings.ts',
     what: 'packaging catalogue (reel, tray, tube, bag, box, strip)',
     why: 'the twin of the unit list — a quantity carries a unit, a shipment carries a packaging',
   },
   {
     id: 'msl-levels',
-    script: 'db:seed-msl-levels',
+    script: 'src/scripts/seed/seed-msl-levels.ts',
     what: 'moisture sensitivity levels (J-STD-020)',
     why: 'a transcription of the standard; nothing references it yet, but goods-in will',
   },
   {
     id: 'material-categories',
-    script: 'db:seed-material-categories',
+    script: 'src/scripts/seed/seed-material-categories.ts',
     args: ['--apply'],
     what: 'the shared default material categories',
     why: 'MUST precede distributor-categories, whose mapping points at these codes',
   },
   {
     id: 'distributor-categories',
-    script: 'db:seed-distributor-categories',
+    script: 'src/scripts/seed/seed-distributor-categories.ts',
     args: ['--apply'],
     what: 'the DigiKey/Mouser category tree and its mapping to our codes',
     why: 'refuses to run if a shared material category is missing — hence the step above',
   },
 
-  // --- Tariff data. Rates are numbers and always loadable; the corpus is a build artifact.
+  // --- Tariff data. Still global: a duty rate belongs to a tariff line, not to an org.
   {
     id: 'hsn-rates',
-    script: 'db:seed-hsn-rates',
+    script: 'src/scripts/seed/seed-hsn-rates.ts',
     needsFile: 'data/hsn-tariff-rates.json',
     what: 'CBIC duty rates into hsn_import_rules',
     why: 'component sourcing prices an import from these; they load without the corpus',
   },
-  {
-    id: 'hsn-corpus',
-    script: 'db:seed-hsn',
-    needsFile: 'data/hsn-seed.json.gz',
-    what: 'the HSN classifier corpus — descriptions, search text, 1024-dim embeddings',
-    why: 'fills vectors into the rows the rate loader created; needs pgvector and the artifact',
-  },
 
-  // --- Platform orgs. The only steps that touch Cognito, so the only ones that fail for a
-  //     reason Postgres cannot explain. Last, deliberately.
+  // --- Permissions. System rows only (org_id NULL), so global like everything above.
+  {
+    id: 'permissions',
+    script: 'src/scripts/seed-permissions.ts',
+    needsFile: 'data/permission-seed.json',
+    what: 'the system permission catalogue, groups and dependencies',
+    why: 'every gated route resolves against these rows; without them only owners get in',
+  },
+  // --- ELECBITS, before every other org. Each of them links to elecbits in both directions and
+  //     only WARNS when it is missing, so the wrong order here produces orgs with no
+  //     relationships and a run that still exits 0.
+  //
+  //     Also the first step that touches Cognito: everything from here down can fail for a
+  //     reason Postgres cannot explain, which is why it is all at the end.
   {
     id: 'elecbits',
-    script: 'db:seed-elecbits',
+    script: 'src/scripts/seed/seed-elecbits.ts',
     needsEnv: ['ELECBITS_ADMIN_EMAIL', 'ELECBITS_ADMIN_PASSWORD'],
     what: 'the default vendor org + its Cognito admin + a verified vendor profile',
     why:
       'every new customer org auto-connects to elecbits at signup, and it authors API fab ' +
       'quotes — signup is broken until this org exists',
   },
+  // --- The other platform orgs. Each links ITSELF to elecbits above; none depends on another,
+  //     so the order here carries no meaning.
+  {
+    id: 'ghp',
+    script: 'src/scripts/seed/seed-ghp.ts',
+    needsEnv: ['GHP_ADMIN_EMAIL', 'GHP_ADMIN_PASSWORD'],
+    what: "GHP, elecbits' assembly factory",
+    why: 'assembly work is forwarded here',
+  },
   {
     id: 'jlcpcb',
-    script: 'db:seed-jlcpcb',
+    script: 'src/scripts/seed/seed-jlcpcb.ts',
     needsEnv: ['JLCPCB_ADMIN_EMAIL', 'JLCPCB_ADMIN_PASSWORD'],
     what: 'JLCPCB, customer + verified vendor face',
     why: 'the fabrication quoting counterparty',
   },
   {
     id: 'mouser',
-    script: 'db:seed-mouser',
+    script: 'src/scripts/seed/seed-mouser.ts',
     needsEnv: ['MOUSER_ADMIN_EMAIL', 'MOUSER_ADMIN_PASSWORD'],
     what: 'Mouser, customer + verified vendor face',
     why: 'distributor offers are forwarded under this org',
   },
   {
     id: 'digikey',
-    script: 'db:seed-digikey',
+    script: 'src/scripts/seed/seed-digikey.ts',
     needsEnv: ['DIGIKEY_ADMIN_EMAIL', 'DIGIKEY_ADMIN_PASSWORD'],
     what: 'DigiKey, customer + verified vendor face',
     why: 'the other distributor the enrichment worker quotes through',
   },
   {
-    id: 'ghp',
-    script: 'db:seed-ghp',
-    needsEnv: ['GHP_ADMIN_EMAIL', 'GHP_ADMIN_PASSWORD'],
-    what: "GHP, elecbits' assembly factory",
-    why: 'assembly work is forwarded here',
-  },
-
-  {
     id: 'status',
-    script: 'db:status',
+    script: 'src/scripts/db-status.ts',
     what: 'report applied migrations against the journal',
     why: 'the only check that catches a migration applied without its snapshot — read it',
   },
 ];
 
 /**
- * Deliberately NOT part of a fresh setup. Each one repairs rows that already exist, so on an
- * empty database it has nothing to do. Listed here so the absence is a decision on record rather
- * than something the next person assumes was an oversight.
+ * Scripts that exist but are NOT part of a setup. Listed so the absence is a decision on record
+ * rather than something the next person assumes was an oversight.
+ *
+ * This list used to hold thirteen backfills, repairs and operator tools. They have been deleted
+ * from the repository: each repaired rows that existed at one moment, and that moment has passed.
  */
 const NOT_FOR_A_FRESH_DATABASE: ReadonlyArray<readonly [string, string]> = [
-  ['db:backfill-component-msl', 'fills MSL onto components already catalogued'],
-  [
-    'db:backfill-component-category',
-    'files already-catalogued components under a category',
-  ],
-  [
-    'db:backfill-origin-line-components',
-    'links quote lines written before the column existed',
-  ],
-  ['db:backfill-inward-status', 'restates status on existing inward rows'],
-  ['db:backfill-system-bins', 'gives warehouses created before system bins theirs'],
-  ['db:backfill-material-catalogue', 'links material rows to catalogue parts'],
-  ['db:publish-iqc-checklists', 'brings orgs seeded before a checklist change forward'],
-  ['db:repair-default-aql-plan', 'repair, for a known bad state'],
-  ['db:repair-cancelled-grn-receipts', 'repair, for a known bad state'],
-  ['db:repair-org-code-sequences', 'repair, for a known bad state'],
-  ['db:renumber-material-codes', 'operator tool — rewrites issued part numbers'],
-  ['db:export-legacy-stock', 'an export, not a setup step'],
-  ['db:trial', 'scratch script'],
+  ['npm run db:trial', 'a connectivity check, not a setup step'],
+  ['npm run db:refresh-local', 'replaces a LOCAL database with a copy of the shared one'],
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -281,15 +281,18 @@ const skipReason = (step: Step): string | null => {
  *
  * Not a style choice: every script in this directory ends in `main().catch(() => process.exit(1))`
  * at the top level, so importing one would run it during module resolution and then kill the
- * bootstrap on its way out. A child process also means a step that crashes cannot leave a half-open
+ * run on its way out. A child process also means a step that crashes cannot leave a half-open
  * pool behind in this one.
  *
- * `shell: true` because `npm` is `npm.cmd` on Windows and this is run from a Windows laptop as
+ * `npx tsx <path>` rather than `npm run <alias>`: package.json no longer carries an entry per
+ * seed, and one indirection fewer is one fewer thing that can point at a file that has moved.
+ *
+ * `shell: true` because `npx` is `npx.cmd` on Windows and this is run from a Windows laptop as
  * often as from CI.
  */
 const runStep = (step: Step): boolean => {
-  const args = step.args?.length ? ` -- ${step.args.join(' ')}` : '';
-  const result = spawnSync(`npm run ${step.script}${args}`, {
+  const args = step.args?.length ? ` ${step.args.join(' ')}` : '';
+  const result = spawnSync(`npx tsx ${step.script}${args}`, {
     cwd: APP_ROOT,
     stdio: 'inherit',
     shell: true,
@@ -321,7 +324,7 @@ const main = async (): Promise<void> => {
     ? STEPS.filter((step) => step.id === only)
     : STEPS.slice(fromIndex);
 
-  console.log('\nDatabase bootstrap\n');
+  console.log('\nSeed all\n');
   const checks = await preflight();
   if (!checks.ok) process.exit(1);
 
@@ -356,7 +359,7 @@ const main = async (): Promise<void> => {
 
   if (!apply) {
     console.log('\nDry run. Nothing was touched — pass --apply to execute.\n');
-    console.log('Not part of a fresh setup (each repairs rows that already exist):');
+    console.log('Scripts that exist but are not part of a setup:');
     for (const [script, reason] of NOT_FOR_A_FRESH_DATABASE) {
       console.log(`  ${script.padEnd(38)} ${reason}`);
     }
@@ -378,7 +381,7 @@ const main = async (): Promise<void> => {
     if (!runStep(step)) {
       console.error(`\nFAILED at "${step.id}". Nothing after it ran.`);
       console.error(
-        `Fix the cause, then resume:  npm run db:bootstrap -- --apply --from ${step.id}`,
+        `Fix the cause, then resume:  npm run db:seed-all -- --apply --from ${step.id}`,
       );
       process.exit(1);
     }

@@ -1,4 +1,5 @@
 import {
+  date,
   foreignKey,
   index,
   jsonb,
@@ -157,6 +158,37 @@ export const poPiAgreements = pgTable(
     // SELLER (vendor) — snapshotted at PI-issue from the vendor's billing profile. Null until then.
     sellerTaxId: text('seller_tax_id'),
     sellerTaxIdType: text('seller_tax_id_type'),
+
+    /*
+     * ── When the goods are wanted, and when they are promised ────────────────────────
+     *
+     * Two columns rather than one, because they are two different claims by two different
+     * parties. The buyer states what they need before the PO is generated; the vendor states
+     * what they commit to before the PI is. A single column would make the second overwrite
+     * the first, and a PI that echoed the buyer's own date back would read as an acceptance
+     * of it without being one.
+     *
+     * `date`, not `timestamp`: a delivery is agreed on a calendar day. A timestamp would carry
+     * a time nobody stated and a zone that would move the day across a border.
+     *
+     * PER AGREEMENT, never per line. An order is delivered on a date; its lines do not each
+     * arrive separately, and a PO carrying two hundred copies of one date is two hundred
+     * chances for one of them to disagree. Staggered delivery, if it ever becomes real, is a
+     * feature with its own shape rather than a column added speculatively.
+     */
+
+    /** What the BUYER asks for, stated before the PO is generated. */
+    requiredDeliveryDate: date('required_delivery_date', { mode: 'string' }),
+
+    /**
+     * What the VENDOR commits to, typed before the PI is generated.
+     *
+     * Typed, never calculated. Deriving it from `bom_quote_offers.lead_time_days` would print
+     * a commitment nobody looked at on a document they sign — and could not be done uniformly
+     * anyway: lead time exists only for component sourcing, so fab, assembly and box build
+     * would have nothing to compute from.
+     */
+    committedDeliveryDate: date('committed_delivery_date', { mode: 'string' }),
 
     // Actor + timestamp per transition — the audit trail of the handshake. Memberships set null on
     // delete so a departed member doesn't take the agreement's history with them.

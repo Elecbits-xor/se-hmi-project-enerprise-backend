@@ -1,11 +1,11 @@
 import createError from 'http-errors';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import type { Logger } from 'pino';
-import type { DeliveryChallanRow } from '../../db/schema/shipments.js';
 import { presignGetUrl } from '../../shared/s3.js';
 import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
 import { ensureFiledPdf } from '../documents/documents.generated.js';
+import type { FiledReportDownload } from '../../shared/pdf/report.schema.js';
 import type { DbClient } from '../../db/client.js';
 import {
   buildDeliveryChallan,
@@ -13,6 +13,17 @@ import {
   deliveryChallanFilename,
 } from './orders.challan.js';
 import { renderDeliveryChallanHtml } from './orders.challan.html.js';
+import {
+  SHIPPING_LABEL_DEFAULT_HEIGHT_IN,
+  SHIPPING_LABEL_DEFAULT_WIDTH_IN,
+  SHIPPING_LABEL_MIN_IN,
+  SHIPPING_LABEL_MIN_LONG_IN,
+  SHIPPING_LABEL_TEMPLATE_VERSION,
+  shippingLabelFieldsOf,
+  shippingLabelFilename,
+  shippingLabelLayoutFor,
+} from './orders.shipment.label.js';
+import { renderShippingLabelsHtml } from './orders.shipment.label.html.js';
 import type { OrdersRepository } from './orders.repository.js';
 import { isShipmentEditable } from './orders.schema.js';
 import type {
@@ -20,8 +31,10 @@ import type {
   CancelChallanInput,
   IssueChallanInput,
   ShipmentDocument,
+  ShipmentLabelsQuery,
 } from './orders.schema.js';
 import type {
+  IssuedChallanRow,
   ShipmentDocumentRepository,
   ShipmentDocumentRowWithFile,
 } from './orders.documents.repository.js';
@@ -34,8 +47,14 @@ import type {
  * generating either here would put a second source of truth under a legal number. The delivery
  * challan is ours to issue, so it is the only thing this service numbers.
  */
-/** The partial unique index that allows one LIVE challan per consignment (migration 0164). */
-const LIVE_CHALLAN_CONSTRAINT = 'uq_delivery_challans_live_shipment';
+/**
+ * The partial unique index that allows one LIVE paper per consignment and role (migration 0203).
+ *
+ * It replaces `uq_delivery_challans_live_shipment`, which guarded the same rule on the table
+ * decision 10 retires. Same shape, same reason: cancel-and-reissue is the only honest correction
+ * for a numbered document, so voided rows pile up beside the live one.
+ */
+const LIVE_CHALLAN_CONSTRAINT = 'uq_shipment_documents_live_shipment_kind';
 
 export const createShipmentDocumentService = (deps: {
   repo: ShipmentDocumentRepository;
@@ -64,15 +83,25 @@ export const createShipmentDocumentService = (deps: {
     documentId: row.documentId,
     filename: row.filename,
     downloadUrl: row.fileKey ? await presignGetUrl(row.fileKey) : null,
-    challan: row.challanId
-      ? {
-          id: row.challanId,
-          purpose: row.challanPurpose!,
-          notes: row.challanNotes,
-          cancelledAt: row.challanCancelledAt?.toISOString() ?? null,
-          cancelReason: row.challanCancelReason,
-        }
-      : null,
+    /*
+     * Present only on a challan WE issued, so a screen can show its type and note without a
+     * second read.
+     *
+     * `id` is the paper row's own id now, which is the thing cancelling stamps —
+     * `delivery_challans` no longer has a row to point at (docs/46 decision 10). The purpose and
+     * the note come off the CONSIGNMENT, which is where one challan intent per consignment
+     * belongs; the void stamp comes off this row, which is where the trail now lives.
+     */
+    challan:
+      row.kind === 'delivery_challan' && row.source === 'generated'
+        ? {
+            id: row.id,
+            purpose: row.challanPurpose ?? 'others',
+            notes: row.challanNotes,
+            cancelledAt: row.cancelledAt?.toISOString() ?? null,
+            cancelReason: row.cancelReason,
+          }
+        : null,
     createdAt: row.createdAt.toISOString(),
   });
 
@@ -179,9 +208,18 @@ export const createShipmentDocumentService = (deps: {
       });
     }
     if (existing.source === 'generated') {
-      throw createError(409, 'Cancel the challan instead of removing it', {
-        code: 'CHALLAN_NOT_REMOVABLE',
-      });
+      // Two generated kinds now, and they are refused for different reasons: a challan's number
+      // is in a series an auditor reads end to end, while a label is simply re-rendered by the
+      // next transition and would come straight back.
+      throw existing.kind === 'shipping_label'
+        ? createError(
+            409,
+            'The shipping label is produced by the system and cannot be removed',
+            { code: 'SHIPMENT_LABEL_NOT_REMOVABLE' },
+          )
+        : createError(409, 'Cancel the challan instead of removing it', {
+            code: 'CHALLAN_NOT_REMOVABLE',
+          });
     }
 
     await repo.removeDocument(orgId, shipmentId, id);
@@ -201,9 +239,9 @@ export const createShipmentDocumentService = (deps: {
   const renderChallan = async (
     orgId: string,
     orderId: string,
-    challan: DeliveryChallanRow,
+    challan: IssuedChallanRow,
     membershipId: string | null,
-  ): Promise<DeliveryChallanRow> => {
+  ): Promise<IssuedChallanRow> => {
     const shipment = await shipments.findShipmentDetail(
       { side: 'seller', orgId },
       orderId,
@@ -244,7 +282,7 @@ export const createShipmentDocumentService = (deps: {
       { shipmentId: challan.shipmentId, challanNumber: challan.challanNumber },
       'challan document stored',
     );
-    return stored ?? challan;
+    return stored ? { ...challan, ...stored } : challan;
   };
 
   /**
@@ -433,6 +471,195 @@ export const createShipmentDocumentService = (deps: {
   };
 
   /**
+   * The shipping labels for one consignment: one sticker-sized page per box, in ONE PDF
+   * (docs/46).
+   *
+   * RENDERED TWICE, AND ONLY THE READ FREEZES — the one place in this codebase where `frozen` is
+   * not a constant, which is worth saying out loud because it reads like a mistake to anyone who
+   * has seen the PO and PI pass a fixed value.
+   *
+   *   the `ready` trigger      frozen: false   first render; no courier details yet
+   *   the `dispatch` trigger   frozen: false   re-render AFTER the transition writes them
+   *   this endpoint            frozen: dispatched
+   *
+   * A rule of `frozen: dispatchedAt !== null` on the WRITE side would freeze the label at the
+   * precise moment the carrier, AWB, challan number and e-way bill arrive — the dispatch
+   * transition sets all of them — and freeze it WITHOUT them, leaving every dispatched label
+   * permanently missing the few things a courier label exists to carry.
+   *
+   * Before dispatch a corrected address reaches a reprint, because the label is an instruction to
+   * a courier and a stale one sends the box to the wrong place. After dispatch the sticker is
+   * physically on the carton and cannot change, so a reprint must match what went out.
+   *
+   * Only the DEFAULT size is filed as a `shipment_documents` row; a reprint on other stock is
+   * stored and reused in `documents` under its own key but not filed (decision 8).
+   */
+  const getShippingLabels = async (
+    orgId: string,
+    orderId: string,
+    shipmentId: string,
+    query: ShipmentLabelsQuery,
+    membershipId: string | null,
+    /*
+     * The WRITE side passes `forceRender`, because it runs AFTER the transition has stamped
+     * `dispatched_at` and would otherwise freeze the label against the state it was in a moment
+     * earlier - which is the exact failure the note above says this design avoids.
+     */
+    options?: { forceRender?: boolean },
+  ): Promise<FiledReportDownload> => {
+    const shipment = await shipments.findShipmentDetail(
+      { side: 'seller', orgId },
+      orderId,
+      shipmentId,
+    );
+    if (!shipment) {
+      throw createError(404, 'Consignment not found', { code: 'SHIPMENT_NOT_FOUND' });
+    }
+    /*
+     * A cancelled consignment's labels would identify goods that are not going anywhere, and a
+     * sticker is the one artefact that leaves the building. Refused as the GRN labels are.
+     */
+    if (shipment.status === 'cancelled') {
+      throw createError(
+        409,
+        `${shipment.shipmentNumber} was cancelled, so its labels are no longer valid`,
+        { code: 'SHIPMENT_CANCELLED' },
+      );
+    }
+
+    // To the hundredth of an inch, finer than any label printer feeds: each size is its own
+    // stored file, and 4 and 4.0001 are the same sticker.
+    const widthIn = Math.round(query.widthIn * 100) / 100;
+    const heightIn = Math.round(query.heightIn * 100) / 100;
+    /*
+     * 4x6in is the MINIMUM, and anything smaller is refused rather than rendered. A code128 needs
+     * a minimum module width or the sticker silently stops scanning, and every tier of this
+     * layout only fits from 4x6 up. Compact arrangements for smaller stock are a different
+     * layout, not a smaller version of this one.
+     */
+    const shortSide = Math.min(widthIn, heightIn);
+    const longSide = Math.max(widthIn, heightIn);
+    if (shortSide < SHIPPING_LABEL_MIN_IN || longSide < SHIPPING_LABEL_MIN_LONG_IN) {
+      throw createError(
+        400,
+        `A shipping label needs at least ${SHIPPING_LABEL_DEFAULT_WIDTH_IN}x${SHIPPING_LABEL_DEFAULT_HEIGHT_IN}in of stock`,
+        { code: 'LABEL_STOCK_TOO_SMALL' },
+      );
+    }
+
+    const layout = shippingLabelLayoutFor(widthIn, heightIn);
+    const size = `${widthIn}x${heightIn}in`;
+    const isDefaultSize =
+      widthIn === SHIPPING_LABEL_DEFAULT_WIDTH_IN &&
+      heightIn === SHIPPING_LABEL_DEFAULT_HEIGHT_IN;
+
+    const commercialInvoiceRef =
+      shipment.shipmentType === 'international'
+        ? await repo.findTaxInvoiceNumber(shipmentId)
+        : null;
+    // `1..boxCount`, which is the whole reason the label is per box: `Box 2 of 5` makes a missing
+    // box visible at the gate instead of after everything else has been opened.
+    const labels = Array.from({ length: shipment.boxCount }, (_, index) =>
+      shippingLabelFieldsOf(shipment, index + 1, commercialInvoiceRef),
+    );
+    const filename = shippingLabelFilename(shipment.shipmentNumber);
+
+    const filed = await ensureFiledPdf(
+      { db, documentKinds },
+      {
+        // Dispatch is the vendor's side of the order, so the file lands in the vendor's
+        // documents — the same face the challan is filed under.
+        owner: { orgId, portalType: 'vendor', membershipId },
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.shippingLabel,
+        // A label is the seller's operational paper, not something the buyer's file room needs.
+        share: null,
+        key: `shipment-labels/${orgId}/${shipmentId}-${size}.pdf`,
+        model: { labels, layout, size },
+        templateVersion: SHIPPING_LABEL_TEMPLATE_VERSION,
+        /*
+         * Frozen only for the DEFAULT size, and only on a read.
+         *
+         * `isDefaultSize` is what makes this correct rather than merely convenient. That size is
+         * the one filed as the consignment's `shipment_documents` row - the document that went
+         * out - so after dispatch it must keep matching the sticker on the carton. Every other
+         * size is a reprint on other stock: "an operational act, not a second document", in the
+         * dialog's own words. A reprint is not a record, so it is drawn from what is true now.
+         *
+         * Without the `isDefaultSize` half, any stock printed BEFORE dispatch stayed frozen in
+         * its pre-dispatch state for ever, because the dispatch re-render only refreshes the
+         * default size - so a 6x8 reprint of a dispatched consignment came back with no AWB.
+         */
+        frozen:
+          options?.forceRender !== true &&
+          isDefaultSize &&
+          shipment.dispatchedAt !== null,
+        filename,
+        renderHtml: () =>
+          renderShippingLabelsHtml({
+            labels,
+            layout,
+            widthIn,
+            heightIn,
+            documentTitle: filename.replace(/\.pdf$/, ''),
+          }),
+        log,
+        logContext: { orgId, shipmentId, size, boxes: labels.length },
+      },
+    );
+
+    if (isDefaultSize) {
+      await repo.fileShippingLabel({
+        orgId,
+        shipmentId,
+        documentId: filed.documentId,
+        membershipId,
+      });
+    }
+    return filed;
+  };
+
+  /**
+   * Render and file the label because the consignment MOVED, not because anyone asked for it.
+   *
+   * A TRIGGER, not a gate: `ready` means the boxes are packed and the paperwork is done, which
+   * is when a warehouse prints labels, and `box_count` guarantees an N to print. Dispatch is NOT
+   * separately gated on the label existing — generating it here means it never is absent, so a
+   * gate would buy nothing, and a second gate means a second error code and a second place to
+   * look when dispatch will not go.
+   *
+   * Always the DEFAULT size, which is the one that gets filed. Failures are logged and
+   * swallowed: a consignment that is genuinely ready must not be held back because a PDF
+   * renderer was unavailable, and the download endpoint renders on demand anyway.
+   */
+  const renderLabelsForTransition = async (
+    orgId: string,
+    orderId: string,
+    shipmentId: string,
+    membershipId: string | null,
+  ): Promise<void> => {
+    try {
+      await getShippingLabels(
+        orgId,
+        orderId,
+        shipmentId,
+        {
+          widthIn: SHIPPING_LABEL_DEFAULT_WIDTH_IN,
+          heightIn: SHIPPING_LABEL_DEFAULT_HEIGHT_IN,
+        },
+        membershipId,
+        // The whole point of the second trigger: redraw with the courier details the transition
+        // has just written. Without this it reuses the `ready` render and the AWB never appears.
+        { forceRender: true },
+      );
+    } catch (error) {
+      log?.error(
+        { err: error, shipmentId },
+        'shipping labels could not be rendered on a transition',
+      );
+    }
+  };
+
+  /**
    * Whether a live challan pins this consignment.
    *
    * Read by the edit path: a consignment whose challan is in a driver's hand may not have its
@@ -448,6 +675,8 @@ export const createShipmentDocumentService = (deps: {
     issueChallan,
     renderChallanDocument,
     cancelChallan,
+    getShippingLabels,
+    renderLabelsForTransition,
     isChallanIssued,
   };
 };

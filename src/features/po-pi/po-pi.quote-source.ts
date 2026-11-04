@@ -32,6 +32,14 @@ const SERVICE_LINE_DEFAULTS = {
    */
   materialCode: null,
   materialId: null,
+  // Only box build groups its rows; the other three print a flat list.
+  costGroup: null,
+  // And no buyer conditions: those are stated per BOM line, and these three kinds have no BOM.
+  // `cocRequired` is false rather than null because the question is binary — nobody demanded a
+  // certificate — while a null month count means no limit was stated, not a limit of zero.
+  dateCodeMaxAgeMonths: null,
+  minShelfLifeRemainingPct: null,
+  cocRequired: false,
 } as const;
 
 /**
@@ -95,6 +103,14 @@ export interface AcceptedQuoteResolver {
  * where a reviewer can see which figure is being published. A helper that made passing the whole
  * row through the easy default is exactly what let the leak in.
  */
+
+/** `pcb_assembly` -> `Pcb Assembly`. Only for the label of a group quoted with no breakdown;
+ *  the published `costGroup` stays raw. */
+const titleCase = (lineKind: string): string =>
+  lineKind
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 
 const RESOLVER_FACTORIES: {
   [T in ProjectType]: ((db: DbClient) => AcceptedQuoteResolver) | null;
@@ -175,7 +191,6 @@ const RESOLVER_FACTORIES: {
         // table: `quantity × unitCost` is the line's amount in all of them. (Fabrication still
         // returns its keyed cost object — the client handles both.)
         const costBreakdown: PoPiCostLine[] = lines.map((l, index) => ({
-          unitType: 'component',
           label: l.mpn,
           quantity: l.quantity,
           unitCost: Number(l.quotedUnitPrice),
@@ -200,8 +215,14 @@ const RESOLVER_FACTORIES: {
           // keeps saying what it said; and the part's id beside it, because re-filing rewrites a
           // code's family and anything resolving the part has to follow something that does not
           // move. Null where the buyer has no part for this line yet.
+          costGroup: null,
           materialCode: l.materialCode,
           materialId: l.materialId,
+          // What the buyer required of the part, as against `msl` above which is what the seller
+          // claims about it.
+          dateCodeMaxAgeMonths: l.dateCodeMaxAgeMonths,
+          minShelfLifeRemainingPct: l.minShelfLifeRemainingPct,
+          cocRequired: l.cocRequired,
         }));
 
         return {
@@ -239,8 +260,6 @@ const RESOLVER_FACTORIES: {
         costBreakdown: offer.costBreakdown.map(
           (l): PoPiCostLine => ({
             ...SERVICE_LINE_DEFAULTS,
-            // The unit's symbol, kept as the row's kind; the full frozen unit is `uom`.
-            unitType: l.uom.symbol,
             label: l.label,
             quantity: l.quantity,
             // The QUOTED unit price: a PO is raised on what the customer was charged, never on
@@ -284,8 +303,6 @@ const RESOLVER_FACTORIES: {
         costBreakdown: offer.costBreakdown.map(
           (l): PoPiCostLine => ({
             ...SERVICE_LINE_DEFAULTS,
-            // The unit's symbol, kept as the row's kind; the full frozen unit is `uom`.
-            unitType: l.uom.symbol,
             label: l.label,
             quantity: l.quantity,
             // The QUOTED unit price: a PO is raised on what the customer was charged, never on
@@ -343,28 +360,67 @@ const RESOLVER_FACTORIES: {
         const offer = await repo.findAcceptedOffer(orgId, projectId);
         if (!offer || offer.quotedByOrgId !== vendorOrgId) return null;
         const lines = await repo.listLinesByOfferIds([offer.id]);
-        // One row per cost CATEGORY — its sub-lines each have their own unit and packaging, so the
-        // category itself has none to state.
-        const costBreakdown = lines.map(
-          (l): PoPiCostLine => ({
+
+        /*
+         * One row per SUB-LINE, carrying the cost group it was quoted under.
+         *
+         * It used to be one row per GROUP, carrying `quantity: 1`, no unit, no packaging and
+         * the group's total as a unit price — so a box build PO stated `Pcb Assembly — 1 —
+         * ₹15,181.92` and nothing about what was in it, while the sub-lines underneath held a
+         * real unit, a real packaging and a real per-unit price all along.
+         *
+         * The collapse was there because box build is one level deeper than the other three:
+         * its offer holds group rows and each holds its own breakdown. But those sub-lines
+         * are `QuoteCostLine`, which is field-for-field the same shape assembly uses, so there
+         * was never a reason the paper could not print them.
+         *
+         * The arithmetic is unchanged: every group's sub-lines sum exactly to its own total
+         * (checked across all 172 group rows, worst difference 0.00), and the subtotal and
+         * total still come from the offer rather than from these rows.
+         */
+        const costBreakdown = lines.flatMap((l): PoPiCostLine[] => {
+          // A group quoted without a breakdown keeps the old single row: its total is still
+          // owed, and dropping it would make the printed lines stop adding up to the total.
+          // Live on 4 of 176 group rows, so this is a path that runs, not a guard.
+          const subLines = l.costBreakdown ?? [];
+          if (subLines.length === 0) {
+            return [
+              {
+                ...SERVICE_LINE_DEFAULTS,
+                // The only row the group gets, so it has to name itself: a reader who sees the
+                // sheet without its headings must still know what the charge was for.
+                label: titleCase(l.lineKind),
+                quantity: 1,
+                // The QUOTED amount: a PO is raised on what the customer was charged, never on
+                // the seller's cost.
+                unitCost: Number(l.totalQuotedAmount),
+                amount: round2(Number(l.totalQuotedAmount)),
+                amortization: false,
+                uom: null,
+                packaging: null,
+                taxCode: null,
+                description: l.note,
+                costGroup: l.lineKind,
+              },
+            ];
+          }
+
+          return subLines.map((sub) => ({
             ...SERVICE_LINE_DEFAULTS,
-            unitType: l.lineKind,
-            label: l.lineKind
-              .split('_')
-              .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-              .join(' '),
-            quantity: 1,
-            // The QUOTED amount: a PO is raised on what the customer was charged, never on
-            // the seller's cost.
-            unitCost: Number(l.totalQuotedAmount),
-            amount: round2(Number(l.totalQuotedAmount)),
-            amortization: false,
-            uom: null,
-            packaging: null,
-            taxCode: null,
-            description: l.note,
-          }),
-        );
+            label: sub.label,
+            quantity: sub.quantity,
+            unitCost: Number(sub.quotedUnitPrice),
+            amount: round2(sub.quantity * Number(sub.quotedUnitPrice)),
+            amortization: sub.amortization,
+            uom: sub.uom,
+            packaging: sub.packaging,
+            taxCode: sub.taxCode ?? null,
+            description: sub.description ?? null,
+            // The RAW kind, not a display string: a reader has to be able to group and filter
+            // on it without matching English. The renderers title-case it for the heading.
+            costGroup: l.lineKind,
+          }));
+        });
         return {
           offerId: offer.id,
           vendorOrgId: offer.quotedByOrgId,

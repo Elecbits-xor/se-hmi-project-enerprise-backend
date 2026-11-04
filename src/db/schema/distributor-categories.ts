@@ -28,7 +28,7 @@ import { materialCategories } from './material-categories.js';
  * mapped one, so every subcategory inherits its parent's mapping. It points at SHARED material
  * categories only, which is why it can live here rather than per org.
  *
- * Seeded from `features/material-categories/seed/distributor-categories.json` and
+ * Seeded from `data/distributor-categories.json` and
  * `category-mapping.json`; extended at MPN lookup when a distributor reports a category not yet
  * here.
  */
