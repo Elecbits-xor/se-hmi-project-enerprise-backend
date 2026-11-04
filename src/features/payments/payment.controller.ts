@@ -10,6 +10,7 @@ import { createOrderRepository } from './payment.order.repository.js';
 import { createPaymentRepository } from './payment.repository.js';
 import type {
   CheckoutInput,
+  CheckoutPreviewInput,
   PayInstallmentInput,
   VerifyPaymentInput,
 } from './payment.schema.js';
@@ -57,6 +58,21 @@ export const paymentController = {
     );
 
     res.status(201).json(result);
+  },
+
+  /**
+   * What a checkout would cost, without starting one.
+   *
+   * 200 rather than 201: nothing is created. A POST all the same, because the basket is a body —
+   * the segments and their payloads — not something that fits in a query string.
+   */
+  checkoutPreview: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const data: CheckoutPreviewInput = req.body;
+    res.json(
+      await checkoutService(req).previewCheckout({ orgId: req.membership.orgId }, data),
+    );
   },
 
   /** Open a provider order for a specific pending installment (installments 2..N of a split). */

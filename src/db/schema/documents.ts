@@ -72,6 +72,11 @@ export const documents = pgTable(
     // file says it is. The Documents filter matches its `code`. NULL on files no person files
     // under: box build and chat attachments, inward photos, production media.
     kindSnapshot: jsonb('kind_snapshot').$type<DocumentKindSnapshot>(),
+    // For a PDF the server generates (an NCR or CAPA report, GRN labels, a delivery challan): the
+    // fingerprint of what it was rendered from, so the next request can tell whether the stored
+    // file is still current without rendering it. The PO and PI keep theirs on the agreement
+    // instead. NULL on every uploaded file, which is never re-rendered.
+    contentHash: text('content_hash'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

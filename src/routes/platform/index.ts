@@ -73,16 +73,15 @@ platformRoutes.use('/me', meRoutes);
 platformRoutes.use('/organizations/:orgId/projects/:projectId/chat', platformChatRoutes);
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
 /*
- * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
- * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
- * its own release instead of ours.
+ * `/sourcing` — the name since the feature began sourcing mechanical and other materials,
+ * not components alone.
  *
- * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
- * which live on the routes and therefore apply to both paths. Remove the old mount once the
- * frontend confirms it has switched (note 77).
+ * It was mounted a second time at `/component-sourcing` so the frontend could migrate on its
+ * own release rather than ours. That alias is gone: the frontend builds every sourcing URL
+ * from `/sourcing` and calls the old path nowhere, which is the condition the alias was
+ * kept for.
  */
 platformRoutes.use('/organizations/:orgId/sourcing', platformSourcingRoutes);
-platformRoutes.use('/organizations/:orgId/component-sourcing', platformSourcingRoutes);
 platformRoutes.use('/organizations/:orgId/assembly', platformAssemblyRoutes);
 platformRoutes.use('/organizations/:orgId/fab', platformFabRoutes);
 platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);

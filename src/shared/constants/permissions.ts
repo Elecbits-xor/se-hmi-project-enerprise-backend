@@ -235,6 +235,18 @@ export const PERMISSIONS = {
   NCR_SUMMARY: {
     VIEW: 'ncr-summary:view',
   },
+  NOTIFICATION: {
+    VIEW: 'notification:view',
+  },
+  NOTIFICATION_READ: {
+    CREATE: 'notification-read:create',
+  },
+  NOTIFICATION_READ_ALL: {
+    CREATE: 'notification-read-all:create',
+  },
+  NOTIFICATION_UNREAD_COUNT: {
+    VIEW: 'notification-unread-count:view',
+  },
   ORDER: {
     VIEW: 'order:view',
   },
@@ -273,6 +285,11 @@ export const PERMISSIONS = {
   PROJECT: {
     VIEW: 'project:view',
   },
+  PROJECT_REFERENCE: {
+    CREATE: 'project-reference:create',
+    DELETE: 'project-reference:delete',
+    VIEW: 'project-reference:view',
+  },
   RECEIPT: {
     VIEW: 'receipt:view',
   },
@@ -288,6 +305,7 @@ export const PERMISSIONS = {
   },
   SOURCING_PROJECT: {
     CREATE: 'sourcing-project:create',
+    UPDATE: 'sourcing-project:update',
     VIEW: 'sourcing-project:view',
   },
   SOURCING_QUOTE: {
@@ -306,9 +324,6 @@ export const PERMISSIONS = {
   STORAGE_RULE: {
     UPDATE: 'storage-rule:update',
     VIEW: 'storage-rule:view',
-  },
-  SUBMISSION: {
-    CREATE: 'submission:create',
   },
   UPLOAD: {
     DELETE: 'upload:delete',

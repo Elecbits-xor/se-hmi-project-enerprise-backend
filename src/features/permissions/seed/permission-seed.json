@@ -705,14 +705,6 @@
       "description": "Search the manufacturer part-number catalogue."
     },
     {
-      "id": "perm_customer_submission_create",
-      "key": "submission:create",
-      "resource": "submission",
-      "action": "create",
-      "portalType": "customer",
-      "description": "Send an enquiry to the platform team."
-    },
-    {
       "id": "perm_vendor_sourcing_quote_view",
       "key": "sourcing-quote:view",
       "resource": "sourcing-quote",
@@ -2215,6 +2207,102 @@
       "action": "update",
       "portalType": "vendor",
       "description": "Set what each storage location may hold."
+    },
+    {
+      "id": "perm_customer_notification_view",
+      "key": "notification:view",
+      "resource": "notification",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View notifications."
+    },
+    {
+      "id": "perm_vendor_notification_view",
+      "key": "notification:view",
+      "resource": "notification",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View notifications."
+    },
+    {
+      "id": "perm_customer_notification_unread_count_view",
+      "key": "notification-unread-count:view",
+      "resource": "notification-unread-count",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View notification unread counts."
+    },
+    {
+      "id": "perm_vendor_notification_unread_count_view",
+      "key": "notification-unread-count:view",
+      "resource": "notification-unread-count",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View notification unread counts."
+    },
+    {
+      "id": "perm_customer_notification_read_create",
+      "key": "notification-read:create",
+      "resource": "notification-read",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create notification reads."
+    },
+    {
+      "id": "perm_vendor_notification_read_create",
+      "key": "notification-read:create",
+      "resource": "notification-read",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create notification reads."
+    },
+    {
+      "id": "perm_customer_notification_read_all_create",
+      "key": "notification-read-all:create",
+      "resource": "notification-read-all",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create notification read alls."
+    },
+    {
+      "id": "perm_vendor_notification_read_all_create",
+      "key": "notification-read-all:create",
+      "resource": "notification-read-all",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Create notification read alls."
+    },
+    {
+      "id": "perm_customer_project_reference_view",
+      "key": "project-reference:view",
+      "resource": "project-reference",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View project references."
+    },
+    {
+      "id": "perm_customer_project_reference_create",
+      "key": "project-reference:create",
+      "resource": "project-reference",
+      "action": "create",
+      "portalType": "customer",
+      "description": "Create project references."
+    },
+    {
+      "id": "perm_customer_project_reference_delete",
+      "key": "project-reference:delete",
+      "resource": "project-reference",
+      "action": "delete",
+      "portalType": "customer",
+      "description": "Delete project references."
+    },
+    {
+      "id": "perm_customer_sourcing_project_update",
+      "key": "sourcing-project:update",
+      "resource": "sourcing-project",
+      "action": "update",
+      "portalType": "customer",
+      "description": "Rename a component-sourcing project or edit its description."
     }
   ],
   "permissionGroups": [
@@ -2577,14 +2665,6 @@
       "portalType": "customer",
       "orgId": null,
       "description": "Read-only catalogue lookups."
-    },
-    {
-      "id": "grp_customer_support",
-      "key": "customer-support",
-      "name": "Support",
-      "portalType": "customer",
-      "orgId": null,
-      "description": "Raise an enquiry with the platform team."
     },
     {
       "id": "grp_vendor_component_sourcing",
@@ -3177,6 +3257,94 @@
       "portalType": "vendor",
       "orgId": null,
       "description": "View and set what racks, shelves and bins may hold."
+    },
+    {
+      "id": "grp_customer_notification",
+      "key": "customer-notification",
+      "name": "Notifications",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View notifications."
+    },
+    {
+      "id": "grp_vendor_notification",
+      "key": "vendor-notification",
+      "name": "Notifications",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "View notifications."
+    },
+    {
+      "id": "grp_customer_notifications",
+      "key": "customer-notifications",
+      "name": "Notifications",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Everything in Notifications."
+    },
+    {
+      "id": "grp_customer_notification_unread_count",
+      "key": "customer-notification-unread-count",
+      "name": "Unread Counts",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View notification unread counts."
+    },
+    {
+      "id": "grp_vendor_notifications",
+      "key": "vendor-notifications",
+      "name": "Notifications",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Everything in Notifications."
+    },
+    {
+      "id": "grp_vendor_notification_unread_count",
+      "key": "vendor-notification-unread-count",
+      "name": "Unread Counts",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "View notification unread counts."
+    },
+    {
+      "id": "grp_customer_notification_read",
+      "key": "customer-notification-read",
+      "name": "Reads",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create notification reads."
+    },
+    {
+      "id": "grp_vendor_notification_read",
+      "key": "vendor-notification-read",
+      "name": "Reads",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create notification reads."
+    },
+    {
+      "id": "grp_customer_notification_read_all",
+      "key": "customer-notification-read-all",
+      "name": "Read Alls",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "Create notification read alls."
+    },
+    {
+      "id": "grp_vendor_notification_read_all",
+      "key": "vendor-notification-read-all",
+      "name": "Read Alls",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Create notification read alls."
+    },
+    {
+      "id": "grp_customer_project_reference",
+      "key": "customer-project-reference",
+      "name": "Project References",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View, create and delete project references."
     }
   ],
   "permissionGroupChildren": [
@@ -3471,6 +3639,30 @@
     {
       "parentGroupId": "grp_vendor_facilities",
       "childGroupId": "grp_vendor_storage_rule"
+    },
+    {
+      "parentGroupId": "grp_customer_notifications",
+      "childGroupId": "grp_customer_notification_unread_count"
+    },
+    {
+      "parentGroupId": "grp_vendor_notifications",
+      "childGroupId": "grp_vendor_notification_unread_count"
+    },
+    {
+      "parentGroupId": "grp_customer_notifications",
+      "childGroupId": "grp_customer_notification_read"
+    },
+    {
+      "parentGroupId": "grp_vendor_notifications",
+      "childGroupId": "grp_vendor_notification_read"
+    },
+    {
+      "parentGroupId": "grp_customer_notifications",
+      "childGroupId": "grp_customer_notification_read_all"
+    },
+    {
+      "parentGroupId": "grp_vendor_notifications",
+      "childGroupId": "grp_vendor_notification_read_all"
     }
   ],
   "permissionGroupPermissions": [
@@ -3825,10 +4017,6 @@
     {
       "groupId": "grp_customer_reference_data",
       "permissionId": "perm_customer_mpn_lookup"
-    },
-    {
-      "groupId": "grp_customer_support",
-      "permissionId": "perm_customer_submission_create"
     },
     {
       "groupId": "grp_vendor_sourcing_quotes",
@@ -4401,10 +4589,6 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_mpn_lookup"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_submission_create"
     },
     {
       "groupId": "grp_vendor_standard_access",
@@ -5517,6 +5701,102 @@
     {
       "groupId": "grp_vendor_standard_access",
       "permissionId": "perm_vendor_storage_rule_update"
+    },
+    {
+      "groupId": "grp_customer_notification",
+      "permissionId": "perm_customer_notification_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_notification_view"
+    },
+    {
+      "groupId": "grp_vendor_notification",
+      "permissionId": "perm_vendor_notification_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_notification_view"
+    },
+    {
+      "groupId": "grp_customer_notification_unread_count",
+      "permissionId": "perm_customer_notification_unread_count_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_notification_unread_count_view"
+    },
+    {
+      "groupId": "grp_vendor_notification_unread_count",
+      "permissionId": "perm_vendor_notification_unread_count_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_notification_unread_count_view"
+    },
+    {
+      "groupId": "grp_customer_notification_read",
+      "permissionId": "perm_customer_notification_read_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_notification_read_create"
+    },
+    {
+      "groupId": "grp_vendor_notification_read",
+      "permissionId": "perm_vendor_notification_read_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_notification_read_create"
+    },
+    {
+      "groupId": "grp_customer_notification_read_all",
+      "permissionId": "perm_customer_notification_read_all_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_notification_read_all_create"
+    },
+    {
+      "groupId": "grp_vendor_notification_read_all",
+      "permissionId": "perm_vendor_notification_read_all_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_notification_read_all_create"
+    },
+    {
+      "groupId": "grp_customer_project_reference",
+      "permissionId": "perm_customer_project_reference_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_project_reference_view"
+    },
+    {
+      "groupId": "grp_customer_project_reference",
+      "permissionId": "perm_customer_project_reference_create"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_project_reference_create"
+    },
+    {
+      "groupId": "grp_customer_project_reference",
+      "permissionId": "perm_customer_project_reference_delete"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_project_reference_delete"
+    },
+    {
+      "groupId": "grp_customer_sourcing_projects",
+      "permissionId": "perm_customer_sourcing_project_update"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_sourcing_project_update"
     }
   ],
   "permissionDependencies": [
@@ -6207,6 +6487,18 @@
     {
       "permissionId": "perm_vendor_stock_reserve",
       "dependsOnPermissionId": "perm_vendor_stock_view"
+    },
+    {
+      "permissionId": "perm_customer_project_reference_create",
+      "dependsOnPermissionId": "perm_customer_project_reference_view"
+    },
+    {
+      "permissionId": "perm_customer_project_reference_delete",
+      "dependsOnPermissionId": "perm_customer_project_reference_view"
+    },
+    {
+      "permissionId": "perm_customer_sourcing_project_update",
+      "dependsOnPermissionId": "perm_customer_sourcing_project_view"
     }
   ]
 }

@@ -25,6 +25,11 @@ import { findTariffDefaults, mcmaFor } from './sourcing.uplifts.js';
  * **The markup happens here and only here.** The supplier leg is deliberately pass-through, so
  * this is the single place a margin is added; doing it on both legs would compound two of them
  * into a price nobody chose.
+ *
+ * **Only FORWARDED prices cross.** A price typed on the copy but not forwarded is not on offer
+ * to the platform vendor, so it is not the platform vendor's to resell — the query below joins
+ * `bom_quote_org_selections` to say so. Called on the vendor's forward and on an enrichment
+ * line settling, never on a bare save: fabrication and assembly mirror on the forward too.
  */
 
 export interface MirrorOutcome {
@@ -110,8 +115,24 @@ export const createMirrorRepository = (db: DbClient) => ({
         .limit(1);
       if (accepted) return { mirrored: 0, skipped: 'ACCEPTED_LOCKED' as const };
 
-      // What the suppliers actually quoted. Rows carrying only a `reason` (out of stock, not
-      // found) are real records on the copy but there is nothing to sell on from them.
+      /*
+       * What the suppliers actually FORWARDED. Two filters, and they answer different
+       * questions.
+       *
+       * `quotedUnitPrice IS NOT NULL` — rows carrying only a `reason` (out of stock, not
+       * found) are real records on the copy, but there is nothing to sell on from them.
+       *
+       * The join to `bom_quote_org_selections` — an offer only passes if it is the one its
+       * quoting org has forwarded on this line. A price typed but not forwarded is not on
+       * offer to the platform vendor, so it is not the platform vendor's to resell. This is
+       * uniform across supplier kinds: a distributor's best offer gets a selection written for
+       * it automatically ("automated forward, not a person"), so API prices still mirror
+       * exactly as they did.
+       *
+       * One offer per quoting org per line, which is what the selection grain already
+       * guarantees — so a line still mirrors one price from each supplier, and `pickBestOffer`
+       * below still ranks them on the origin.
+       */
       const copyOffers = await tx.orm
         .select({
           id: bomQuoteOffers.id,
@@ -135,6 +156,13 @@ export const createMirrorRepository = (db: DbClient) => ({
         })
         .from(bomQuoteOffers)
         .innerJoin(bomQuoteLines, eq(bomQuoteLines.id, bomQuoteOffers.quoteLineId))
+        .innerJoin(
+          bomQuoteOrgSelections,
+          and(
+            eq(bomQuoteOrgSelections.bomLineItemId, copyLine.id),
+            eq(bomQuoteOrgSelections.selectedOfferId, bomQuoteOffers.id),
+          ),
+        )
         .where(
           and(
             eq(bomQuoteLines.bomLineItemId, copyLine.id),
@@ -241,7 +269,9 @@ export const createMirrorRepository = (db: DbClient) => ({
         }
       }
 
-      // Mirrors whose supplier offer no longer exists.
+      /* Mirrors whose supplier offer is no longer forwarded — withdrawn, repointed at a
+         different offer, or gone. This is how a withdrawal reaches the customer: the offer
+         drops out of the query above, so its mirror is not in `liveMirrorIds` and is deleted. */
       const stale = existing
         .filter((o) => !liveMirrorIds.includes(o.id))
         .map((o) => o.id);

@@ -53,6 +53,7 @@ import { registerProjectsDocs } from "../features/projects/projects.docs.js";
 import { registerPoPiDocs } from "../features/po-pi/index.js";
 import { registerRelationshipsDocs } from "../features/relationships/index.js";
 import { registerProjectCopyDocs } from "../features/project-copy/index.js";
+import { registerProjectReferenceDocs } from "../features/project-references/index.js";
 import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
 import { registerCatalogueRequestDocs } from "../features/catalogue-requests/index.js";
@@ -141,6 +142,7 @@ export const buildOpenApiDocument = () => {
   registerRelationshipsDocs(registry);
   registerRfqDocs(registry);
   registerProjectCopyDocs(registry);
+  registerProjectReferenceDocs(registry);
   registerPoPiDocs(registry);
   registerChatDocs(registry);
   registerVendorProfileDocs(registry);

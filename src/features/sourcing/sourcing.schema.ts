@@ -20,6 +20,7 @@ import {
   SOURCING_TIMELINE_STAGES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import { bomRowsSchema } from '../bom/bom.schema.js';
 import {
   projectCustomerSchema,
   withProjectOrigin,
@@ -234,6 +235,30 @@ export const setLineCategoryResponseSchema = z
   })
   .openapi('SetLineCategoryResponse');
 
+/** One line in a generate-codes result, named by where it sits on the BOM. */
+const materialCodeLineSchema = z
+  .object({ lineId: z.string().uuid(), position: z.number().int() })
+  .openapi('MaterialCodeLine');
+
+/**
+ * What a generate-codes run did, line by line rather than as one total.
+ *
+ * The three ways a line can be left alone are separate arrays rather than one `skipped` count,
+ * because each asks something different of whoever reads it: a line that already had a code
+ * needs nothing, a line with no MPN cannot be minted at all until name-only identity exists,
+ * and a line awaiting a category is waiting on them.
+ */
+export const generateMaterialCodesResponseSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    total: z.number().int(),
+    minted: z.array(materialCodeLineSchema.extend({ materialCode: z.string() })),
+    alreadyHadCode: z.number().int(),
+    skippedNoMpn: z.array(materialCodeLineSchema),
+    needsCategory: z.array(materialCodeLineSchema),
+  })
+  .openapi('GenerateMaterialCodesResponse');
+
 /*
  * Exported because the VENDOR quoting lines reuse it: a part has to read the same on both sides
  * of one quote. Only the shape is shared — the buyer's own line-level category and material code
@@ -328,6 +353,63 @@ export const quotationsResponseSchema = z
   })
   .openapi('Quotations');
 
+// --- Project edit ----------------------------------------------------------
+
+/**
+ * What may change on a project before it goes to a vendor: its name and its description.
+ *
+ * Neither is something a vendor prices, so changing them cannot leave a quote describing a
+ * different order. The lines are deliberately not here.
+ *
+ * Both optional, at least one required — a PATCH that changes nothing is almost always a client
+ * bug, and answering 200 would hide it. `description: null` clears it.
+ */
+export const updateProjectSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+  })
+  .refine((v) => v.name !== undefined || v.description !== undefined, {
+    message: 'Nothing to update',
+  });
+
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+
+/**
+ * Body of the BOM edit: the board count, and the edited BOM of each file that changed.
+ *
+ * The files travel in this call rather than through `PATCH /bom-files/:id` first, so the save and
+ * the rebuild are one transaction: a refusal — a vendor send, a PO/PI, lines still sourcing —
+ * leaves every file as it was, instead of saved over with a BOM the project's lines never got.
+ *
+ * Each `updatedBom` takes the same rows the per-file save does. Who must carry a part number or
+ * an item name depends on the project's own kind, so that rule is checked once the project is
+ * read (`bomRowIssues`), not here. A file of the project left out keeps the BOM it has.
+ */
+export const editBomSchema = z
+  .object({
+    boardsCount: z.number().int().positive(),
+    files: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            updatedBom: bomRowsSchema,
+          })
+          .strict(),
+      )
+      .min(1)
+      // A project takes at most five BOM files, as at creation.
+      .max(5)
+      .refine((files) => new Set(files.map((file) => file.id)).size === files.length, {
+        message: 'Each BOM file may appear only once',
+      }),
+  })
+  .strict()
+  .openapi('EditProjectBom');
+
+export type EditBomInput = z.infer<typeof editBomSchema>;
+
 // --- Quote acceptance ------------------------------------------------------
 
 /**
@@ -338,62 +420,6 @@ export const quotationsResponseSchema = z
  * N transactions, and a failure partway leaves the project accepted across two vendors, which v1
  * has no PO, order or checkout for. One line is simply an array of one.
  */
-/**
- * What a customer may change on a project that has not been sent out yet.
- *
- * One body, one transaction, because that is how the change is actually made: open the project,
- * strike what you are not buying, fix the quantities, rename it, then share. Applying that in
- * pieces leaves a project half-shaped, and the window it sits in half-shaped is exactly the
- * window it might be shared in.
- *
- * Files are NOT here. A BOM is added with the upload endpoint and attached to the project, and
- * removed with the upload delete — which takes its line items with it, because
- * `documents -> bom_files -> bom_line_items` cascade. Managing them from two places would mean
- * two sets of rules for the same rows.
- *
- * Every field is optional and at least one must be present — a PATCH that changes nothing is
- * almost always a client bug, and answering 200 would hide it.
- */
-export const updateProjectSchema = z
-  .object({
-    name: z.string().trim().min(1).max(200).optional(),
-    description: z.string().trim().max(2000).nullable().optional(),
-    /** Per-board quantities, matching what `bom_line_items.quantity` stores. */
-    lines: z
-      .array(
-        z.object({
-          lineId: z.string().uuid(),
-          quantity: z.number().int().min(1).max(1_000_000),
-        }),
-      )
-      .max(2000)
-      .optional(),
-    removeLineIds: z.array(z.string().uuid()).max(2000).optional(),
-    /**
-     * BOMs to attach, by id — uploaded already through the BOM upload endpoint, and not on
-     * any project yet. Their `updated_bom` rows become line items.
-     *
-     * Here rather than on an endpoint of its own because it is part of the same sitting:
-     * strike the old file's lines, delete it, attach the new one. Two calls would leave a
-     * window in which the project has neither.
-     */
-    bomFileIds: z.array(z.string().uuid()).min(1).max(20).optional(),
-  })
-  .refine((v) => Object.values(v).some((field) => field !== undefined), {
-    message: 'Nothing to update',
-  })
-  .refine(
-    (v) => {
-      // Editing and removing the same line in one call has no defensible meaning, and the answer
-      // would depend on the order the repository happened to apply them in.
-      const edited = new Set((v.lines ?? []).map((l) => l.lineId));
-      return !(v.removeLineIds ?? []).some((id) => edited.has(id));
-    },
-    { message: 'A line cannot be updated and removed in the same request' },
-  );
-
-export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
-
 export const setSelectionsSchema = z
   .object({
     selections: z

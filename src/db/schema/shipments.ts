@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -22,10 +23,13 @@ import {
   shipmentItemResolution,
   shipmentStatus,
   shipmentTrackingStatus,
+  shipmentTransportMode,
+  shipmentType,
 } from './enums.js';
 import { documents } from './documents.js';
 import { memberships, organizations } from './identity.js';
 import { orderItems, orders } from './orders.js';
+import type { QuotePackagingSnapshot } from './packaging.js';
 import { projects } from './projects.js';
 
 /**
@@ -137,9 +141,66 @@ export const shipments = pgTable(
     challanNumber: text('challan_number'),
     challanDate: timestamp('challan_date', { withTimezone: true }),
 
-    // { count, totalWeightKg, boxes: [{ lengthCm, widthCm, heightCm, weightKg }] } — jsonb
-    // because a consignment's packing list is descriptive, and nothing queries inside it.
-    packages: jsonb('packages'),
+    /**
+     * The challan's TYPE and its printed note, moved off `delivery_challans` (docs/46 decision
+     * 10). One consignment, one challan intent, read beside `ship_to` / `ship_from`.
+     *
+     * `challan_purpose` is printed as "Challan Type" and is the field an auditor reads first:
+     * why goods are on a truck when nobody has bought them. It cannot be derived — five samples
+     * for testing and five thousand against a purchase order are identical in the data, and the
+     * difference is intent.
+     *
+     * `challan_notes` carries "NOT FOR SALE, FOR SAMPLE TESTING ONLY" and the like. Load-bearing
+     * rather than decorative: it is what a non-sale movement relies on, which is exactly the
+     * movement that carries no value on the paper at all.
+     *
+     * KNOWN CONSEQUENCE, ACCEPTED: the void trail lives on `shipment_documents` while these live
+     * here, so a cancelled challan's ROW survives but its purpose and notes do not — the
+     * consignment carries only the latest. Reissuing `job_work` as `supply` leaves no record that
+     * the voided one said `job_work`. The rendered PDF of the voided challan still says it, which
+     * is the record that matters; the database's account is lossy here by choice.
+     *
+     * Nullable: a consignment that has never had a challan has no intent to state.
+     */
+    challanPurpose: deliveryChallanPurpose('challan_purpose'),
+    challanNotes: text('challan_notes'),
+
+    /**
+     * How many boxes this consignment is, and what the lot weighs.
+     *
+     * Two plain columns rather than the jsonb above, because once per-box dimensions are gone
+     * the content IS one number and one weight. The jsonb held the same fact twice (`count` and
+     * `boxes.length`) with nothing making them agree; with no array left to contradict a count,
+     * the inconsistency is unrepresentable rather than merely checked.
+     *
+     * NOT NULL DEFAULT 1 is what lets the shipping label print `Box n of N` for every
+     * consignment — there is no shipment without an N — and is also why `PACKAGES_REQUIRED` at
+     * the `ready` transition could go.
+     *
+     * Deliberately NO per-box weight, even a nullable one: it would rebuild the contradiction
+     * this replaced. When per-box data is genuinely wanted it becomes a `shipment_packages`
+     * child table, and both of these become derived (COUNT(*), SUM(weight_kg)).
+     */
+    boxCount: integer('box_count').notNull().default(1),
+    // The CONSIGNMENT's weight, printed on every box so one box tells a reader the whole.
+    // Nullable: carriers charge by it and an LR records it, but it is not always known when the
+    // consignment is planned.
+    totalWeightKg: numeric('total_weight_kg', { precision: 12, scale: 3 }),
+
+    /**
+     * Whether the goods leave the country, and how they travel (docs/46 decision 6, ticket
+     * item 3).
+     *
+     * `shipment_type` is NOT NULL with a default because every existing consignment genuinely
+     * is domestic — the backfill is a fact rather than a guess. It is a DECLARATION the vendor
+     * confirms rather than `shipTo.country !== shipFrom.country`, which international changes
+     * the required documents on and which a customs officer may act on.
+     *
+     * `transport_mode` is nullable for the same reason the carrier fields are: it is often
+     * unknown until the carrier is booked.
+     */
+    shipmentType: shipmentType('shipment_type').notNull().default('national'),
+    transportMode: shipmentTransportMode('transport_mode'),
 
     // Why it was cancelled or came back. Separate columns, not one `reason`, so a shipment
     // that was cancelled and later returned cannot overwrite its own history.
@@ -252,6 +313,9 @@ export const shipments = pgTable(
     index('idx_shipments_tracking_active')
       .on(t.trackingStatus, t.lastTrackedAt)
       .where(sql`${t.status} = 'dispatched'`),
+    // A consignment of zero boxes is not a consignment, and the shipping label renders
+    // `1..box_count` — so a non-positive count would produce a PDF with no pages.
+    check('shipments_box_count_positive', sql`${t.boxCount} > 0`),
   ],
 );
 
@@ -268,7 +332,7 @@ export const shipments = pgTable(
  * re-shipping a quantity that was already allocated and then rejected, so counting it again
  * would make re-shipment impossible (docs/28 D9).
  *
- * `shipped_mpn` and the traceability columns record what ACTUALLY arrived. An approved
+ * `shipped_mpn_or_name` and the traceability columns record what ACTUALLY arrived. An approved
  * alternate can differ from the part that was ordered, and for electronics the date code, lot
  * and packaging are what an incoming-quality check is done against — they belong to the
  * consignment, not to the order line.
@@ -289,16 +353,30 @@ export const shipmentItems = pgTable(
 
     quantity: integer('quantity').notNull(),
 
-    // What actually shipped, as opposed to what was ordered.
-    // will be null if the order item is not a part (e.g. fab, assembly, box build etc.)
-    shippedMpn: text('shipped_mpn'),
+    /*
+     * What actually shipped, as opposed to what was ordered — an MPN where the thing has one,
+     * its name where it does not.
+     *
+     * Named for both because both are real answers. A sourcing line ships a part and the answer
+     * is a manufacturer part number; an assembly or a box build ships a product and the answer
+     * is its name or model. Either way the question is the same one: the vendor may have
+     * shipped something other than what the line was ordered as, and this is where they say so.
+     *
+     * It was `shipped_mpn`, with a comment claiming it would be null for anything but a part.
+     * It never was — the field was offered on every line, so people filled it — and the name
+     * made every non-sourcing value look like a mistake rather than the product name it was.
+     *
+     * Still nullable, and still not what identifies a BOARD: `inward.dispatch.ts` forces a pcb
+     * line's `mpn` to null regardless, because a board's identity is its description.
+     */
+    shippedMpnOrName: text('shipped_mpn_or_name'),
     manufacturer: text('manufacturer'),
 
     /**
      * The SELLER's own code for this part, in their catalogue — their SKU, not ours and not the
      * manufacturer's.
      *
-     * Three codes can name one line and only two existed. `shipped_mpn` is the manufacturer's,
+     * Three codes can name one line and only two existed. `shipped_mpn_or_name` is the manufacturer's,
      * and the buyer's internal code (`materials.material_code`) is the buyer's. Neither is what
      * the vendor prints on the box: a distributor picks by their own number, so that is what the
      * label and the packing list carry, and a receiver holding the box has nothing to match it
@@ -369,7 +447,22 @@ export const shipmentItems = pgTable(
     manufacturerLotCode: text('manufacturer_lot_number'),
 
     countryOfOrigin: text('country_of_origin'),
-    packaging: text('packaging'),
+
+    /**
+     * The form this consignment is actually packed in, frozen from `global_packagings`.
+     *
+     * On the CONSIGNMENT rather than only on the order line because the two legitimately
+     * differ: a reel was ordered and the vendor ships the balance as cut tape, or splits one
+     * line across a reel and a partial reel. The order says what was bought; this says what
+     * turned up, which is what incoming QC inspects and what the receiver books into stock.
+     *
+     * It was free text with no field on the dispatch form, so it was null on 177 of 186 rows
+     * and the nine that were filled held 'cut_tape' and 'Reel' — two spellings of two forms
+     * that the catalogue already names. A snapshot of a catalogue row instead: the dispatcher
+     * picks, the value prefills from `order_items.packaging` where the order knew one, and a
+     * receiver can match it against the form on the GRN line rather than against prose.
+     */
+    packaging: jsonb('packaging').$type<QuotePackagingSnapshot>(),
 
     /**
      * Filled by the customer at inspection, together or not at all.
@@ -528,106 +621,6 @@ export const shipmentEvents = pgTable(
 );
 
 /**
- * `delivery_challans` — the one dispatch document we ISSUE rather than receive (docs/40).
- *
- * It stores only what exists nowhere else. The instinct is to freeze a copy of everything the
- * paper prints so the document can never change, and that instinct is right for a legal
- * document — but the RENDERED PDF is already the frozen record, and nothing re-renders from
- * data. So the deliver-to block stays on the consignment, the lines stay on `shipment_items`,
- * the place of supply stays on the order, and the issuer's name and tax id stay on the billing
- * profile. What is here is the number, the date, the challan type and the note: four things the
- * act of issuing creates, and that no other table knows.
- *
- * The price of that is a RULE rather than a column: issuing a challan freezes the consignment,
- * because `ship_to`, `ship_from` and the lines are all editable while it is a draft. Without the
- * rule the data behind an issued challan could move under it — the PDF would stay right and the
- * database's account of it would drift. Enforced in the service, not here, because it is about
- * another table's status.
- */
-export const deliveryChallans = pgTable(
-  'delivery_challans',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    // The issuer: the seller org. Not the buyer, who only ever reads this.
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
-    // RESTRICT, not CASCADE: a numbered document outlives the consignment row it describes.
-    shipmentId: uuid('shipment_id')
-      .notNull()
-      .references(() => shipments.id, { onDelete: 'restrict' }),
-
-    // `EL-DC-26-0001` — org letters, the tag, the financial year's first two digits, the counter.
-    // From `allocateDeliveryChallanNumber`; the counter restarts on 1 April.
-    challanNumber: text('challan_number').notNull(),
-    // lower(trim()) of the above. What per-org uniqueness is actually computed from, so a later
-    // change to how the number is composed cannot disagree with the keys already stored.
-    challanNumberKey: text('challan_number_key').notNull(),
-    challanDate: date('challan_date').notNull(),
-    /*
-     * Printed as "Challan Type". Why goods are on a truck when nobody has bought them, and the
-     * field an auditor reads first.
-     *
-     * It cannot be derived: five samples for testing and five thousand against a purchase order
-     * are identical in the data, and the difference is intent.
-     */
-    purpose: deliveryChallanPurpose('purpose').notNull(),
-    /*
-     * Printed under the lines — "NOT FOR SALE, FOR SAMPLE TESTING ONLY" and the like.
-     *
-     * Load-bearing rather than decorative: it is what a non-sale movement relies on, which is
-     * exactly the movement that carries no value on the paper at all.
-     */
-    notes: text('notes'),
-
-    // The rendered PDF. Lazy: the row is written when the number is allocated, the key when the
-    // file comes back. A null key means a challan was numbered and never rendered.
-    documentKey: text('document_key'),
-    documentGeneratedAt: timestamp('document_generated_at', { withTimezone: true }),
-
-    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
-    issuedByMembershipId: uuid('issued_by_membership_id').references(
-      () => memberships.id,
-      {
-        onDelete: 'set null',
-      },
-    ),
-    // A numbered document is never deleted — void it and issue another, so the series stays
-    // gapless and an auditor can see what happened to 0003.
-    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
-    cancelReason: text('cancel_reason'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    unique('uq_delivery_challans_org_number').on(t.orgId, t.challanNumberKey),
-    /*
-     * One LIVE challan per consignment, not one ever.
-     *
-     * Partial on purpose: cancel-and-reissue is the only honest way to correct a numbered
-     * document, so the voided rows have to be allowed to pile up beside the live one. A plain
-     * unique here made the documented correction path fail on its second step.
-     */
-    uniqueIndex('uq_delivery_challans_live_shipment')
-      .on(t.shipmentId)
-      .where(sql`${t.cancelledAt} IS NULL`),
-    unique('uq_delivery_challans_id_org').on(t.id, t.orgId),
-    index('idx_delivery_challans_org_date').on(t.orgId, t.challanDate),
-    // The consignment must be one this org is SELLING. Composite, so the tenant cannot be faked
-    // by sending another org's shipment id.
-    foreignKey({
-      columns: [t.shipmentId, t.orgId],
-      foreignColumns: [shipments.id, shipments.sellerOrgId],
-      name: 'delivery_challans_shipment_fk',
-    }).onDelete('restrict'),
-    check(
-      'delivery_challans_cancel_pair',
-      sql`(${t.cancelledAt} IS NULL) = (${t.cancelReason} IS NULL)`,
-    ),
-  ],
-);
-
-/**
  * `shipment_documents` — which paper belongs to which consignment (docs/40).
  *
  * One row per (consignment, kind), mirroring `inward_documents` on the receiving side: the same
@@ -655,15 +648,20 @@ export const shipmentDocuments = pgTable(
     documentId: uuid('document_id').references(() => documents.id, {
       onDelete: 'restrict',
     }),
-    // Set only on a generated row. Named explicitly rather than as a polymorphic ref_type/ref_id
-    // pair: nothing else in this schema links documents polymorphically, and a second generated
-    // kind later is one more nullable column.
-    deliveryChallanId: uuid('delivery_challan_id').references(() => deliveryChallans.id, {
-      onDelete: 'restrict',
-    }),
-
     docNumber: text('doc_number'),
     docDate: date('doc_date'),
+
+    /**
+     * The void trail of a numbered document we issued (docs/46 decision 10).
+     *
+     * Cancelling used to DELETE this row and leave the voided challan behind in
+     * `delivery_challans`, so the trail lived only in the table that is now going. Five of the
+     * twelve live challans are cancelled, three of those had a rendered PDF that went out, and
+     * two consignments have three challans each — cancel-and-reissue is exercised, not
+     * theoretical.
+     */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
 
     createdByMembershipId: uuid('created_by_membership_id').references(
       () => memberships.id,
@@ -675,7 +673,17 @@ export const shipmentDocuments = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('uq_shipment_documents_shipment_kind').on(t.shipmentId, t.kind),
+    /*
+     * One LIVE paper per role, not one ever.
+     *
+     * Partial, and for the reason `uq_delivery_challans_live_shipment` was: cancel-and-reissue
+     * is the only honest correction for a numbered document, so voided rows have to be allowed
+     * to pile up beside the live one. The plain unique this replaces is why cancelling had to
+     * delete the row at all.
+     */
+    uniqueIndex('uq_shipment_documents_live_shipment_kind')
+      .on(t.shipmentId, t.kind)
+      .where(sql`${t.cancelledAt} IS NULL`),
     index('idx_shipment_documents_shipment').on(t.shipmentId),
     // Both tenant guards, exactly as inward_documents has them: the consignment must be ours to
     // sell, and the file ours to attach.
@@ -689,22 +697,47 @@ export const shipmentDocuments = pgTable(
       foreignColumns: [documents.id, documents.orgId],
       name: 'shipment_documents_document_fk',
     }).onDelete('restrict'),
-    // An uploaded row IS its file; a generated row names the challan it was printed from, and
-    // gains its file once rendered.
+    /*
+     * An uploaded row IS its file. A generated row is written the moment the document is
+     * numbered and gains its file only when the renderer hands one back, so it is allowed to
+     * have none.
+     *
+     * It used to say `generated => delivery_challan_id IS NOT NULL`, which a generated shipping
+     * label has no answer for. Deliberately names NO column that migration B2 drops, so the
+     * table can lose `delivery_challan_id` without this needing a third rewrite.
+     */
     check(
       'shipment_documents_source_shape',
-      sql`(${t.source} = 'uploaded' AND ${t.documentId} IS NOT NULL AND ${t.deliveryChallanId} IS NULL)
-          OR (${t.source} = 'generated' AND ${t.deliveryChallanId} IS NOT NULL)`,
+      sql`${t.source} = 'generated' OR ${t.documentId} IS NOT NULL`,
     ),
-    // Only the challan is ours to issue. An e-way bill or a tax invoice can only arrive as a file.
+    /*
+     * A generated row is one of the kinds we ISSUE. An e-way bill is numbered by the government
+     * portal and a tax invoice by the accounting system, so generating either here would put a
+     * second source of truth under a legal number — they can only arrive as a file.
+     *
+     * Was `kind = 'delivery_challan'`, which made the shipping label — the second thing we
+     * actually print — fail the row it needs.
+     *
+     * CAST TO TEXT, and that is not cosmetic. Postgres refuses to USE a newly added enum value
+     * in the transaction that added it, and drizzle's migrator runs every pending migration in
+     * ONE transaction — so on any database where the `shipping_label` migration and this one are
+     * both outstanding, naming the value directly fails with "unsafe use of new value". That is
+     * every fresh database, and it is what the shared RDS did. Comparing `kind::text` to a text
+     * literal never touches the enum, so the pair applies together or apart.
+     */
     check(
       'shipment_documents_generated_kind',
-      sql`${t.source} = 'uploaded' OR ${t.kind} = 'delivery_challan'`,
+      sql`${t.source} = 'uploaded' OR ${t.kind}::text IN ('delivery_challan', 'shipping_label')`,
+    ),
+    // A void has a reason and a reason means a void. Neither half is meaningful alone, and the
+    // same pair `delivery_challans` carried.
+    check(
+      'shipment_documents_cancel_pair',
+      sql`(${t.cancelledAt} IS NULL) = (${t.cancelReason} IS NULL)`,
     ),
   ],
 );
 
-export type DeliveryChallanRow = typeof deliveryChallans.$inferSelect;
 export type ShipmentDocumentRow = typeof shipmentDocuments.$inferSelect;
 export type ShipmentRow = typeof shipments.$inferSelect;
 export type ShipmentItemRow = typeof shipmentItems.$inferSelect;

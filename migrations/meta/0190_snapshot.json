@@ -1,6 +1,6 @@
 {
-  "id": "5f4b4c20-887b-4e27-a1f7-c932aee45e53",
-  "prevId": "45012e05-1357-414d-a362-d87feac5ae9d",
+  "id": "e09916b5-d7e9-49e9-843b-2304816db1d8",
+  "prevId": "b6769e68-1baf-49c6-8e27-5f3dc8610128",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5150,6 +5150,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -8197,7 +8203,29 @@
             }
           ],
           "isUnique": true,
-          "where": "\"materials\".\"item_type\" = 'component' AND (\"materials\".\"specs\"->>'mpn') IS NOT NULL",
+          "where": "(\"materials\".\"specs\"->>'mpn') IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_materials_org_component": {
+          "name": "uq_materials_org_component",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "component_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"materials\".\"component_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -12609,153 +12637,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.notification_event_types": {
-      "name": "notification_event_types",
-      "schema": "",
-      "columns": {
-        "event_type": {
-          "name": "event_type",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "category": {
-          "name": "category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mandatory": {
-          "name": "mandatory",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_portal": {
-          "name": "actor_portal",
-          "type": "portal_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recipient_portals": {
-          "name": "recipient_portals",
-          "type": "portal_type[]",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notification_type": {
-          "name": "notification_type",
-          "type": "notification_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "has_hyperlink": {
-          "name": "has_hyperlink",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_kind": {
-          "name": "target_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "emitted_by": {
-          "name": "emitted_by",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "synced_at": {
-          "name": "synced_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.notification_recipient_policies": {
-      "name": "notification_recipient_policies",
-      "schema": "",
-      "columns": {
-        "event_type": {
-          "name": "event_type",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "in_app_strategies": {
-          "name": "in_app_strategies",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_strategies": {
-          "name": "email_strategies",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by_membership_id": {
-          "name": "updated_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "notification_recipient_policies_updated_by_membership_id_memberships_id_fk": {
-          "name": "notification_recipient_policies_updated_by_membership_id_memberships_id_fk",
-          "tableFrom": "notification_recipient_policies",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "updated_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.notifications": {
       "name": "notifications",
       "schema": "",
@@ -12932,173 +12813,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.org_notification_settings": {
-      "name": "org_notification_settings",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_type": {
-          "name": "portal_type",
-          "type": "portal_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "in_app_enabled": {
-          "name": "in_app_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email_enabled": {
-          "name": "email_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by_membership_id": {
-          "name": "updated_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "org_notification_settings_org_id_organizations_id_fk": {
-          "name": "org_notification_settings_org_id_organizations_id_fk",
-          "tableFrom": "org_notification_settings",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "org_notification_settings_updated_by_membership_id_memberships_id_fk": {
-          "name": "org_notification_settings_updated_by_membership_id_memberships_id_fk",
-          "tableFrom": "org_notification_settings",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "updated_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "org_notification_settings_org_id_portal_type_pk": {
-          "name": "org_notification_settings_org_id_portal_type_pk",
-          "columns": [
-            "org_id",
-            "portal_type"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.platform_notification_settings": {
-      "name": "platform_notification_settings",
-      "schema": "",
-      "columns": {
-        "portal_type": {
-          "name": "portal_type",
-          "type": "portal_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "category": {
-          "name": "category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_type": {
-          "name": "event_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'*'"
-        },
-        "in_app_enabled": {
-          "name": "in_app_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email_enabled": {
-          "name": "email_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by_membership_id": {
-          "name": "updated_by_membership_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "platform_notification_settings_updated_by_membership_id_memberships_id_fk": {
-          "name": "platform_notification_settings_updated_by_membership_id_memberships_id_fk",
-          "tableFrom": "platform_notification_settings",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "updated_by_membership_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "platform_notification_settings_portal_type_category_event_type_pk": {
-          "name": "platform_notification_settings_portal_type_category_event_type_pk",
-          "columns": [
-            "portal_type",
-            "category",
-            "event_type"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -15554,18 +15268,6 @@
         "pi_document_id": {
           "name": "pi_document_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "po_document_hash": {
-          "name": "po_document_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pi_document_hash": {
-          "name": "pi_document_hash",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

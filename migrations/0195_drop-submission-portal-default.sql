@@ -1,0 +1,1 @@
+ALTER TABLE "submissions" ALTER COLUMN "portal_type" DROP DEFAULT;

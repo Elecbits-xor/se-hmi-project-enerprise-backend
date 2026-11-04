@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from '../../shared/zod.js';
+import { filedReportDownloadSchema } from '../../shared/pdf/report.schema.js';
 import { registerNcrReturnNoteDocs } from './ncr.return-note.docs.js';
 import {
   approveDispositionSchema,
@@ -125,6 +126,27 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
       200: {
         description: 'NCR details',
         content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/ncrs/{id}/report',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Download the NCR as a PDF',
+    description:
+      'Renders the NCR report on the server (the same content as the detail endpoint) and ' +
+      'returns a short-lived download link. The PDF is stored and only rendered again when what ' +
+      'it says changes; once the NCR is `closed` the stored report is frozen. `regenerated` says ' +
+      'whether this call rendered it. 503 `PDF_RENDERER_UNAVAILABLE` where PDF rendering is not ' +
+      'configured.',
+    security: [{ bearerAuth: [] }],
+    request: { params: itemParam },
+    responses: {
+      200: {
+        description: 'A link to the NCR report PDF',
+        content: { 'application/json': { schema: filedReportDownloadSchema } },
       },
     },
   });

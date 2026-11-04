@@ -1,11 +1,13 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
 import { createGrnRepository } from './grn.repository.js';
 import type {
   AddGrnLineInput,
   CancelGrnInput,
   CreateGrnInput,
+  GrnLabelsQuery,
   ListGrnsQuery,
   UpdateGrnLineInput,
 } from './grn.schema.js';
@@ -34,6 +36,7 @@ export const grnServiceFor = (req: Request) =>
       log: req.log,
     }),
     log: req.log,
+    documentKinds: createDocumentKindRepository(req.db),
     lineCategories: createInwardLineCategoriesService({
       inwardRepo: createInwardRepository(req.db),
       distributorCategories: createDistributorCategoriesService({
@@ -87,6 +90,19 @@ export const grnController = {
   get: async (req: Request, res: Response): Promise<void> => {
     const { orgId } = context(req);
     res.json(await grnServiceFor(req).get(orgId, uuidParam(req, 'id')));
+  },
+
+  labels: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const id = uuidParam(req, 'id');
+    // From `res.locals`, where validateQuery leaves the parsed value: `req.query` is read-only.
+    const query: GrnLabelsQuery = res.locals.query;
+    const result = await grnServiceFor(req).getLabels(orgId, id, query, membershipId);
+    req.log.info(
+      { orgId, grnId: id, scope: query.scope, regenerated: result.regenerated },
+      'grn labels served',
+    );
+    res.json(result);
   },
 
   issue: async (req: Request, res: Response): Promise<void> => {

@@ -37,6 +37,9 @@ export const rfqRecipientSchema = z
     projectId: z.string().uuid(),
     vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     status: z.enum(RFQ_RECIPIENT_STATUSES),
+    // A recipient the platform added itself (elecbits, the distributors, JLCPCB, GHP), which the
+    // RFQ cannot be withdrawn from — so a client knows not to offer it.
+    isDefaultRecipient: z.boolean(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })

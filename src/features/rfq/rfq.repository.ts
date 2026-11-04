@@ -8,6 +8,7 @@ import {
   isNotNull,
   isNull,
   notExists,
+  or,
   sql,
 } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
@@ -20,6 +21,7 @@ import {
   bomQuoteOffers,
   boxbuildProjects,
   boxbuildQuotes,
+  documentShares,
   sourcingProjects,
   fabProjects,
   fabQuotes,
@@ -447,7 +449,11 @@ export interface RfqInboxRow {
  */
 
 /** A recipient row joined to its vendor org's name, for the customer's recipient list. */
-export type RfqRecipientWithOrgRow = RfqRecipientRow & { vendorName: string };
+// The vendor's slug rides along so the DTO can say whether this is a default recipient.
+export type RfqRecipientWithOrgRow = RfqRecipientRow & {
+  vendorName: string;
+  vendorSlug: string;
+};
 
 export const createRfqRepository = (db: DbClient) => ({
   /** The shared `projects` row IF it belongs to this org — the share's target check (a clean
@@ -652,11 +658,89 @@ export const createRfqRepository = (db: DbClient) => ({
         createdAt: rfqRecipients.createdAt,
         updatedAt: rfqRecipients.updatedAt,
         vendorName: organizations.name,
+        vendorSlug: organizations.slug,
       })
       .from(rfqRecipients)
       .innerJoin(organizations, eq(organizations.id, rfqRecipients.vendorOrgId))
       .where(and(eq(rfqRecipients.orgId, orgId), eq(rfqRecipients.projectId, projectId)))
       .orderBy(rfqRecipients.createdAt),
+
+  /**
+   * Withdraw a project's RFQ from one vendor — the unsend.
+   *
+   * One transaction, with the recipient row locked, so the checks and the delete see the same
+   * row: a vendor forwarding its quote at that moment flips the status to `submitted` either
+   * before the lock (and this refuses) or after the row is gone (and has nothing to flip).
+   *
+   * Refused for a vendor the platform added itself (`DEFAULT_RFQ_RECIPIENT_SLUGS`), and for any
+   * vendor no longer `pending` — one that has quoted is part of the decision, so withdrawing it
+   * would pull a price out from under the customer.
+   *
+   * Every file share on the project that involves the vendor goes with it, in both directions.
+   * A share row is a grant on its own — `findSharedById` does not ask the RFQ — so the files the
+   * project gave the vendor are deleted, or it could still download the build it was told it is no
+   * longer quoting; and so are the files the vendor put on the project, its own self-share and
+   * what it shared with the customer, since a withdrawn vendor is no longer part of the project.
+   * The file records themselves stay, unreachable once nothing shares them.
+   */
+  removeRecipient: async (input: {
+    orgId: string;
+    projectId: string;
+    vendorOrgId: string;
+    defaultSlugs: readonly string[];
+  }): Promise<
+    | { outcome: 'removed'; revokedShares: number }
+    | { outcome: 'not_found' }
+    | { outcome: 'default_recipient' }
+    | { outcome: 'not_pending'; status: RfqRecipientStatus }
+  > =>
+    db.transaction(async (tx) => {
+      const [recipient] = await tx.orm
+        .select({
+          id: rfqRecipients.id,
+          status: rfqRecipients.status,
+          vendorSlug: organizations.slug,
+        })
+        .from(rfqRecipients)
+        .innerJoin(organizations, eq(organizations.id, rfqRecipients.vendorOrgId))
+        .where(
+          and(
+            eq(rfqRecipients.projectId, input.projectId),
+            eq(rfqRecipients.orgId, input.orgId),
+            eq(rfqRecipients.vendorOrgId, input.vendorOrgId),
+          ),
+        )
+        .for('update', { of: rfqRecipients });
+      if (!recipient) return { outcome: 'not_found' };
+      if (input.defaultSlugs.includes(recipient.vendorSlug)) {
+        return { outcome: 'default_recipient' };
+      }
+      if (recipient.status !== 'pending') {
+        return { outcome: 'not_pending', status: recipient.status };
+      }
+
+      // Both directions on this project: what was shared WITH the vendor (the design files, and
+      // its own uploads, which it holds through a share to itself), and what the vendor shared
+      // with anyone else — the customer above all. Shares on other projects are untouched.
+      const revoked = await tx.orm
+        .delete(documentShares)
+        .where(
+          and(
+            eq(documentShares.projectId, input.projectId),
+            or(
+              and(
+                eq(documentShares.sharedWithOrgId, input.vendorOrgId),
+                eq(documentShares.sharedWithPortal, 'vendor'),
+              ),
+              eq(documentShares.sharedByOrgId, input.vendorOrgId),
+            ),
+          ),
+        )
+        .returning({ id: documentShares.id });
+      await tx.orm.delete(rfqRecipients).where(eq(rfqRecipients.id, recipient.id));
+
+      return { outcome: 'removed', revokedShares: revoked.length };
+    }),
 
   /** One recipient row by (project, vendor) — the vendor gate's first half ("was I shared
    *  this project"). Carries the customer `orgId` so the caller can then check the live

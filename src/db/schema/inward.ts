@@ -597,9 +597,11 @@ export const inwardLines = pgTable(
      * shortage discovered on the line. NULL says "nobody stated it", which is a question the
      * store can answer; `pcs` says something false with total confidence.
      *
-     * On the dispatch path this is NOT copied from `order_items.unit`: that is loose text which
-     * checkout always fills with `'NoS'`, outside this enum, so `createDispatchReceipt` writes
-     * `pcs` explicitly and says why. Replacing it with the order line's real unit is UoM step 5.
+     * On the dispatch path this is NOT copied from the order line: `order_items.uom` is now a
+     * snapshot of the UOM catalogue, which is a far wider set than this enum, so
+     * `createDispatchReceipt` writes `pcs` explicitly and says why. Repointing this column at
+     * the catalogue — so a line ordered in metres is received in metres — is the receiving step
+     * of the UOM migration, and is not done.
      */
     unit: unitOfMeasure('unit'),
 

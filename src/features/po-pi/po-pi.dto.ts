@@ -22,6 +22,8 @@ export const toPoPiAgreement = (
   piRejectionNote: row.piRejectionNote,
   poDocumentKey: row.poDocumentKey,
   piDocumentKey: row.piDocumentKey,
+  requiredDeliveryDate: row.requiredDeliveryDate ?? null,
+  committedDeliveryDate: row.committedDeliveryDate ?? null,
   billingSnapshot: row.billingSnapshot ?? null,
   shippingSnapshot: row.shippingSnapshot ?? null,
   sellerBillingSnapshot: row.sellerBillingSnapshot ?? null,

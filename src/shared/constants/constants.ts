@@ -218,7 +218,29 @@ export const GHP_ORG_SLUG = 'ghp';
  * JLCPCB is not here: it is a board fab, not a parts distributor, and `offer_source` has no
  * value for it.
  */
-export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
+export const DIGIKEY_ORG_SLUG = 'digikey';
+export const MOUSER_ORG_SLUG = 'mouser';
+
+// Named individually above so each seed can say which org it is seeding, and composed here so
+// the list and the names cannot drift apart. Still a tuple of literals: `as const` over two
+// `const` strings types identically to the inline array this replaced.
+export const DISTRIBUTOR_ORG_SLUGS = [DIGIKEY_ORG_SLUG, MOUSER_ORG_SLUG] as const;
+
+/*
+ * The recipients the platform adds to a project itself, which an RFQ cannot be withdrawn from:
+ * elecbits (on every project, at creation), the parts distributors (on a sourcing copy), and the
+ * board house and assembly factory elecbits sources through (on its fab and assembly copies).
+ *
+ * None of them was sent the RFQ by a person, and each is load-bearing: the distributors and the
+ * board house price the copy by API, and elecbits' share is what auto-sourcing copies from.
+ * Withdrawing one would leave a project half-sourced, so the unsend refuses them by slug.
+ */
+export const DEFAULT_RFQ_RECIPIENT_SLUGS: readonly string[] = [
+  ELECBITS_ORG_SLUG,
+  ...DISTRIBUTOR_ORG_SLUGS,
+  JLCPCB_ORG_SLUG,
+  GHP_ORG_SLUG,
+];
 
 /*
  * What KIND of bill of materials a sourcing project holds, and therefore who prices it.
@@ -1159,8 +1181,71 @@ export const SHIPMENT_DOCUMENT_KINDS = [
   'delivery_challan',
   'e_way_bill',
   'tax_invoice',
+  // The carton sticker we print and put on the boxes (docs/46). The second kind we ISSUE
+  // rather than receive, which is why `shipment_documents_generated_kind` had to stop naming
+  // the challan as the only one we are allowed to produce.
+  'shipping_label',
 ] as const;
 export type ShipmentDocumentKind = (typeof SHIPMENT_DOCUMENT_KINDS)[number];
+
+/**
+ * The kinds we produce ourselves, as opposed to the ones that can only arrive as a file.
+ *
+ * The code half of the `shipment_documents_generated_kind` CHECK: a generated row is one of
+ * the kinds we issue. Kept beside the list it filters so adding a fourth role makes the
+ * question "do we issue this?" unavoidable.
+ */
+export const GENERATED_SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'shipping_label',
+] as const;
+
+/**
+ * The kinds a vendor may ATTACH a file for.
+ *
+ * Everything the platform does not produce itself, which today is everything except the
+ * shipping label: the label is rendered, filed and re-rendered by the server, so an upload into
+ * that slot would be a second answer to a question the server already answers — and it would be
+ * replaced by the next `ready` or `dispatch` anyway.
+ *
+ * A challan IS here despite being one we can issue, because a challan cut OUTSIDE this system is
+ * an ordinary attachment.
+ */
+export const UPLOADABLE_SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'e_way_bill',
+  'tax_invoice',
+] as const;
+
+/**
+ * Is this consignment leaving the country? A DECLARATION, not a derivation (docs/46 decision 6).
+ *
+ * `shipTo.country !== shipFrom.country` looks free, but international changes which documents
+ * are legally required — a commercial invoice and a shipping bill rather than an e-way bill —
+ * and a customs officer may act on it. Something an officer acts on is not inferred from the
+ * casing of a free-text field, which live data already has four spellings of.
+ */
+export const SHIPMENT_TYPES = ['national', 'international'] as const;
+export type ShipmentType = (typeof SHIPMENT_TYPES)[number];
+
+/**
+ * How the goods travel, in the e-way bill portal's own vocabulary.
+ *
+ * Aligned to the government's master codes list (road 1, rail 2, air 3, sea 4) because the
+ * portal is the one place this is legally consumed, and a value that merely looks sensible to
+ * us would need translating at the boundary — which is a place for the two to disagree.
+ * `courier` has no code of its own; it travels as road.
+ *
+ * Source: https://docs.ewaybillgst.gov.in/apidocs/master-codes-list.html
+ */
+export const SHIPMENT_TRANSPORT_MODES = [
+  'road',
+  'rail',
+  'air',
+  'sea',
+  'courier',
+] as const;
+export type ShipmentTransportMode = (typeof SHIPMENT_TRANSPORT_MODES)[number];
 
 /*
  * Where the file came from. Only the challan is ours to issue — an e-way bill is numbered by the
@@ -1381,8 +1466,8 @@ export type MaterialType = (typeof MATERIAL_TYPES)[number];
  * receipt line, a GRN line and an issue slip, and the moment two of them spell pieces differently
  * ('pcs' vs 'PCS' vs 'nos') no report can add them up.
  *
- * An enum rather than the loose `text` that `order_items.unit` and `invoice_items.unit` carry.
- * Those two are BILLING labels printed on a document, where an odd value is cosmetic; a receiving
+ * An enum rather than the loose `text` that `invoice_items.unit` still carries. That one is a
+ * BILLING label printed on a document, where an odd value is cosmetic; a receiving
  * unit is arithmetic — it decides whether 500 received against 500 ordered is a match — so an
  * unrecognised one has to be impossible rather than storable.
  *
@@ -1672,8 +1757,8 @@ export const DEFAULT_CONTAINER_STATUS: ContainerStatus = 'active';
  * business already sells in. Bare fabrication is priced per square decimetre or square inch, and
  * laminate, stencil foil and solder mask are bought by area — without the dimension those units
  * would have to file themselves under `length`, which is exactly the pairing a conversion must
- * never make. `time` covers the hours that `order_items.unit` and `invoice_items.unit` already
- * name in their own comments (engineering, NRE, rework, machine time) and the days or months
+ * never make. `time` covers the hours that `invoice_items.unit` already names in its own
+ * comment (engineering, NRE, rework, machine time) and the days or months
  * `grn_packages.shelf_life_unit` records as free text.
  *
  * Deliberately NOT members: `currency` (money is its own system — integer minor units plus a
@@ -1844,10 +1929,21 @@ export const DEFAULT_PAYMENT_CURRENCY = 'INR';
 // our distributors (DigiKey/Mouser) quote in USD by default.
 export const DEFAULT_OFFER_CURRENCY = 'USD';
 
-// Smallest chargeable order/installment amount, in minor units. Below this the provider
-// rejects the charge (Razorpay's INR floor is 100 paise = ₹1). Currency-specific — revisit
-// with the deferred multi-currency/FX work; INR-only for now. See docs/12.
-export const MIN_CHARGE_AMOUNT_MINOR = 100;
+// Smallest chargeable order/installment amount, in minor units of the ORDER's currency. Below
+// this the provider rejects the charge (Razorpay's INR floor is 100 paise = ₹1).
+//
+// Total over `Currency` on purpose: orders are billed in the currency they were quoted in, so a
+// new currency must state its own floor rather than inherit the rupee one — the map fails to
+// compile until it does. See docs/12.
+export const MIN_CHARGE_AMOUNT_MINOR: Record<Currency, number> = {
+  INR: 100, // ₹1
+  USD: 100, // $1 — above Razorpay's international floor, and a sane smallest instalment.
+};
+
+// Most parts a single order may be split into. Bounds the installment rows one checkout can
+// create, and is the SAME number the preview reports as `maxInstallments` — a preview that
+// advertised more than the request schema accepts would be offering a split that 400s.
+export const MAX_INSTALLMENTS = 12;
 
 // Upper bound on billable lines in a single checkout — a DoS guard on request size, not a
 // domain limit. Generous for real electronics BOMs; bump if a legitimate BOM exceeds it.
@@ -1897,27 +1993,10 @@ export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
 // ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
 // classifyHeaderCell in pnp.parser.ts.
 
-// --- Submissions (the "consult" section; feedback later) --------------------
-// A single polymorphic table; `kind` is the discriminator. Both are listed now so adding
-// feedback needs no `ALTER TYPE`.
-export const SUBMISSION_KINDS = ['consult', 'feedback'] as const;
-export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
-
+// --- Submissions (feedback to the Elecbits team) ----------------------------
 export const SUBMISSION_STATUSES = ['open', 'closed'] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 export const DEFAULT_SUBMISSION_STATUS: SubmissionStatus = 'open';
-
-// The categories a customer can consult about (the chips in the UI). Stored as slugs on
-// `submissions.category`; validated by Zod at the boundary, not a DB enum (feedback and future
-// kinds won't share this set).
-export const CONSULT_CATEGORIES = [
-  'procurement',
-  'research_and_development',
-  'finance',
-  'dfma',
-  'engineering',
-] as const;
-export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];
 
 // --- Incoming Quality Control (IQC) -----------------------------------------
 export const IQC_INSPECTION_METHODS = ['sample_based', '100_percent'] as const;
@@ -2198,12 +2277,19 @@ export const STORAGE_RULE_MAX_TARGETS = 500;
 
 /**
  * Where a line's category came from, so a screen can tell a person's choice from the automatic
- * one: `manual` chosen by hand on the line, `default` set from the BOM's kind when the project was
- * created (a mechanical or other-material line has no catalogue part to file it by), `mapped` its
- * distributor category maps to it, `keyword` the catalogue's own words placed it, `none` nothing
- * did and it is `Oth`.
+ * one: `inventory` the org's own part says so, `manual` chosen by hand on the line, `default` set
+ * from the BOM's kind when the project was created (a mechanical or other-material line has no
+ * catalogue part to file it by), `mapped` its distributor category maps to it, `keyword` the
+ * catalogue's own words placed it, `none` nothing did and it is `Oth`.
+ *
+ * `inventory` outranks even `manual`, which looks backwards and is not: once a part is in the
+ * org's material master its category belongs to the PART, and `setLineCategory` already refuses
+ * to let a project override it (409 COMPONENT_CATEGORY_IN_INVENTORY). The read simply says what
+ * the write has enforced all along — without it a screen shows a category it will not let you
+ * change, and refuses with a message naming a different one.
  */
 export const COMPONENT_CATEGORY_SOURCES = [
+  'inventory',
   'manual',
   'default',
   'mapped',

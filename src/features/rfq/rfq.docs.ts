@@ -44,6 +44,43 @@ export const registerRfqDocs = (registry: OpenAPIRegistry): void => {
   });
 
   registry.registerPath({
+    method: 'delete',
+    path: '/customer/orgs/{orgId}/rfq/projects/{projectId}/recipients/{vendorOrgId}',
+    tags: ['RFQ'],
+    summary: "Withdraw a project's RFQ from one vendor",
+    description:
+      'The unsend. Removes the vendor from the project, so it leaves their RFQ inbox, and ' +
+      'revokes every file share on the project to or from them — the design files they were ' +
+      'sent, their own uploads, and what they shared with you. Only while that vendor is still ' +
+      '`pending` — once it has submitted a quote the RFQ cannot be withdrawn from it ' +
+      '(RFQ_NOT_PENDING). Never for a vendor the platform added itself: elecbits, the ' +
+      'distributors, JLCPCB or GHP (RFQ_DEFAULT_RECIPIENT). Returns the recipient set as it ' +
+      'now stands.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        orgId: z.string().uuid(),
+        projectId: z.string().uuid(),
+        vendorOrgId: z.string().uuid(),
+      }),
+    },
+    responses: {
+      200: jsonResponse('The project RFQ recipient set', rfqRecipientListSchema),
+      400: errorResponse('Invalid project or vendor org id'),
+      401: errorResponse('Not authenticated'),
+      403: errorResponse('Missing rfq:send'),
+      404: errorResponse(
+        'Project not found, or not sent to this vendor (RFQ_NOT_SHARED)',
+      ),
+      409: errorResponse(
+        'The vendor has already quoted (RFQ_NOT_PENDING), or is a default vendor ' +
+          '(RFQ_DEFAULT_RECIPIENT)',
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
     method: 'get',
     path: '/customer/orgs/{orgId}/rfq/projects/{projectId}/recipients',
     tags: ['RFQ'],

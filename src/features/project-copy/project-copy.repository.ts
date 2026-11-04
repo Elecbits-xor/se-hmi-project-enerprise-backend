@@ -542,6 +542,18 @@ export const createProjectCopyRepository = (db: DbClient) => ({
             // The line's category travels with it (who chose it does not: that is the origin
             // org's member), so the copy's vendor sees the part filed the same way.
             materialCategoryId: line.materialCategoryId,
+            /*
+             * The buyer's conditions on the part travel too, for the reason the unit does: the
+             * vendor prices the COPY. A supplier quoting blind to "this needs a certificate" or
+             * "nothing older than twelve months" returns a price against conditions they never
+             * saw — and the buyer cannot accept it without re-asking.
+             *
+             * They are the ORIGIN buyer's requirements, not the copy org's, and they stay that
+             * way: the copy is quoted against them, never allowed to edit them back.
+             */
+            dateCodeMaxAgeMonths: line.dateCodeMaxAgeMonths,
+            minShelfLifeRemainingPct: line.minShelfLifeRemainingPct,
+            cocRequired: line.cocRequired,
             quantity: line.quantity,
             position: line.position,
             /*

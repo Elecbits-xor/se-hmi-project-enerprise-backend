@@ -1,32 +1,23 @@
-import {
-  CONSULT_CATEGORIES,
-  SUBMISSION_KINDS,
-  SUBMISSION_STATUSES,
-} from '../../shared/constants/constants.js';
+import { ORG_FACES, SUBMISSION_STATUSES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 
 /**
- * Submissions request/response schemas. Create is a DISCRIMINATED UNION on `kind`, so each
- * kind carries exactly its own fields and a new kind slots in as another member — no change to
- * the ones before it.
+ * Submissions request/response schemas — feedback a member sends the Elecbits team, and the
+ * platform's view of it.
  */
 
-/** The "consult" section: pick a category, type a query. */
-const consultSubmissionSchema = z.object({
-  kind: z.literal('consult'),
-  category: z.enum(CONSULT_CATEGORIES),
-  message: z.string().trim().min(1).max(5000),
-});
-
-/** Feedback: a message and an optional 1–5 rating (stored in `metadata`). */
-const feedbackSubmissionSchema = z.object({
-  kind: z.literal('feedback'),
-  message: z.string().trim().min(1).max(5000),
-  rating: z.number().int().min(1).max(5).optional(),
-});
-
+/**
+ * Feedback: a message and an optional 1–5 rating (stored in `metadata`).
+ *
+ * No `kind` and no `category`: submissions are feedback only. No portal either — the face it
+ * came from is the membership's, read server-side.
+ */
 export const createSubmissionSchema = z
-  .discriminatedUnion('kind', [consultSubmissionSchema, feedbackSubmissionSchema])
+  .object({
+    message: z.string().trim().min(1).max(5000),
+    rating: z.number().int().min(1).max(5).optional(),
+  })
+  .strict()
   .openapi('CreateSubmission');
 
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
@@ -35,8 +26,8 @@ export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
 export const submissionSchema = z
   .object({
     id: z.string().uuid(),
-    kind: z.enum(SUBMISSION_KINDS),
-    category: z.string().nullable(),
+    // The face it was sent from: `customer` (the admin console writes as customer) or `vendor`.
+    portalType: z.enum(ORG_FACES),
     message: z.string(),
     metadata: z.unknown().nullable(),
     status: z.enum(SUBMISSION_STATUSES),
@@ -48,12 +39,13 @@ export const submissionSchema = z
 export type Submission = z.infer<typeof submissionSchema>;
 
 /**
- * Platform (god-mode) list: submissions across ALL orgs, for the staff inbox. Filter by kind
- * and status; paged newest-first. Each row carries the customer org (id + name) since the
- * inbox spans tenants.
+ * Platform (god-mode) list: submissions across ALL orgs, for the staff inbox. Filter by portal
+ * and status; paged newest-first. Each row carries its org (id + name) since the inbox spans
+ * tenants.
  */
 export const listSubmissionsQuerySchema = z.object({
-  kind: z.enum(SUBMISSION_KINDS).optional(),
+  // Narrow to one face's feedback.
+  portalType: z.enum(ORG_FACES).optional(),
   status: z.enum(SUBMISSION_STATUSES).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
@@ -61,15 +53,15 @@ export const listSubmissionsQuerySchema = z.object({
 
 export type ListSubmissionsQuery = z.infer<typeof listSubmissionsQuerySchema>;
 
-/** A submission in the platform inbox — the base fields plus the customer org it came from and
+/** A submission in the platform inbox — the base fields plus the org it came from and
  *  the member who submitted it, each as a nested { id, name }. `createdBy` is null once the
  *  submitting membership has been removed. */
 export const platformSubmissionSchema = z
   .object({
     id: z.string().uuid(),
     org: z.object({ id: z.string().uuid(), name: z.string() }),
-    kind: z.enum(SUBMISSION_KINDS),
-    category: z.string().nullable(),
+    // The face it was sent from: `customer` (the admin console writes as customer) or `vendor`.
+    portalType: z.enum(ORG_FACES),
     message: z.string(),
     metadata: z.unknown().nullable(),
     status: z.enum(SUBMISSION_STATUSES),

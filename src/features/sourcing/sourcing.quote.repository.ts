@@ -7,6 +7,7 @@ import {
   bomQuoteOrgSelections,
   components,
   globalMslLevels,
+  materials,
   organizations,
 } from '../../db/schema/index.js';
 import type { QuoteUomSnapshot } from '../../db/schema/uom.js';
@@ -149,6 +150,14 @@ export const createQuoteRepository = (db: DbClient) => ({
       reachStatus: string | null;
       msl: string | null;
       make: string | null;
+      /** The buyer's own code for this part, and the part it names — null if they have neither. */
+      materialCode: string | null;
+      materialId: string | null;
+      /** What the buyer REQUIRED of the part, stated on the BOM line. Null means they stated no
+       *  condition, which is not a condition of zero. */
+      dateCodeMaxAgeMonths: number | null;
+      minShelfLifeRemainingPct: number | null;
+      cocRequired: boolean;
     }[]
   > => {
     const rows = await db.orm
@@ -215,6 +224,24 @@ export const createQuoteRepository = (db: DbClient) => ({
         msl: sql<
           string | null
         >`coalesce(${bomQuoteOffers.msl} ->> 'name', ${globalMslLevels.name})`,
+        /*
+         * The BUYER's own part, matched the way the quotations screen matches it — on the MPN
+         * they typed, not on `component_id`. Most material rows were created by hand with no
+         * catalogue link, so the link route finds a strict subset of them.
+         *
+         * The code is what the PO prints; the id is what anything resolving the part should
+         * follow, because re-filing rewrites a code's family segment. See `poPiCostLineSchema`.
+         */
+        materialCode: materials.materialCode,
+        materialId: materials.id,
+        /*
+         * The buyer's conditions on the part, from the BOM line rather than the offer: they are
+         * what the customer ASKED for, not what the vendor answered. The offer's own `msl` beside
+         * them is the opposite — the seller's claim about their stock.
+         */
+        dateCodeMaxAgeMonths: bomLineItems.dateCodeMaxAgeMonths,
+        minShelfLifeRemainingPct: bomLineItems.minShelfLifeRemainingPct,
+        cocRequired: bomLineItems.cocRequired,
       })
       .from(bomLineItems)
       .innerJoin(bomQuoteLines, eq(bomQuoteLines.bomLineItemId, bomLineItems.id))
@@ -236,6 +263,23 @@ export const createQuoteRepository = (db: DbClient) => ({
       // Chained off the LEFT join above, so a line with no catalogue part — or a part with no
       // classified level — still comes back with its price and a null `msl`.
       .leftJoin(globalMslLevels, eq(globalMslLevels.id, components.mslLevelId))
+      /*
+       * The buyer's own part master. Shaped to hit `uq_materials_org_spec_mpn` —
+       * `lower(trim(...))` on the LINE side only, matching the index expression exactly, since
+       * trimming the stored side would turn this into a sequential scan. Unique is what makes
+       * this safe to add here: it cannot multiply the rows the PO is built from.
+       *
+       * LEFT, like its neighbours: a part the buyer does not yet recognise must still appear on
+       * the PO with its price.
+       */
+      .leftJoin(
+        materials,
+        and(
+          eq(materials.orgId, bomLineItems.orgId),
+          isNotNull(bomLineItems.rawMpn),
+          sql`lower(${materials.specs} ->> 'mpn') = lower(trim(${bomLineItems.rawMpn}))`,
+        ),
+      )
       .where(
         and(
           eq(bomLineItems.projectId, projectId),
@@ -262,6 +306,11 @@ export const createQuoteRepository = (db: DbClient) => ({
       reachStatus: r.reachStatus,
       msl: r.msl,
       make: r.make,
+      materialCode: r.materialCode,
+      materialId: r.materialId,
+      dateCodeMaxAgeMonths: r.dateCodeMaxAgeMonths,
+      minShelfLifeRemainingPct: r.minShelfLifeRemainingPct,
+      cocRequired: r.cocRequired,
     }));
   },
 

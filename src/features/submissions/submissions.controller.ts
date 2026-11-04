@@ -22,8 +22,21 @@ export const submissionsController = {
     if (!req.membership) throw createError(403, 'No organization membership');
 
     const data: CreateSubmissionInput = req.body;
+    // From the membership, never the body: the tree decides which face is writing. Only the
+    // customer and vendor trees mount this route, so a platform face here is a mounting bug.
+    const { portalType } = req.membership;
+    if (portalType === 'platform') {
+      throw createError(
+        500,
+        'Feedback submission is not available on the Platform Portal.',
+      );
+    }
     const submission = await service(req).create(
-      { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
+      {
+        orgId: req.membership.orgId,
+        membershipId: req.membership.membershipId,
+        portalType,
+      },
       data,
     );
 

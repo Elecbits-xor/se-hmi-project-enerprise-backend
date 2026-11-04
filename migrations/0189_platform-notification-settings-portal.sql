@@ -1,3 +1,0 @@
-ALTER TABLE "platform_notification_settings" ADD COLUMN "portal_type" "portal_type" NOT NULL;--> statement-breakpoint
-ALTER TABLE "platform_notification_settings" DROP CONSTRAINT "platform_notification_settings_category_event_type_pk";--> statement-breakpoint
-ALTER TABLE "platform_notification_settings" ADD CONSTRAINT "platform_notification_settings_portal_type_category_event_type_pk" PRIMARY KEY("portal_type","category","event_type");

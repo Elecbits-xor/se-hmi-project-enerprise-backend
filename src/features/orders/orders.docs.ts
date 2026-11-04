@@ -1,15 +1,16 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { filedReportDownloadSchema } from '../../shared/pdf/report.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   addShipmentEventSchema,
-  attachChallanDocumentSchema,
   attachShipmentDocumentSchema,
   cancelChallanSchema,
   createShipmentSchema,
   deliveryChallanSchema,
   issueChallanSchema,
   shipmentDocumentSchema,
+  shipmentLabelsQuerySchema,
   listOrdersQuerySchema,
   orderFulfilmentDetailSchema,
   orderListSchema,
@@ -253,7 +254,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'next. `trackingStatus` is where the box physically is: a `dispatched` consignment travels ' +
       'through `picked_up → in_transit → out_for_delivery` without its lifecycle changing at ' +
       'all.\n\n' +
-      '`items` carry what ACTUALLY shipped — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`items` carry what ACTUALLY shipped — `shippedMpnOrName`, `manufacturer`, `dateCode`, ' +
       '`lotNumber` and `manufacturerLotCode` — which can differ from what was ordered when an ' +
       'approved alternate is sent. ' +
       'The inspection quantities (`receivedQty` / `acceptedQty` / `rejectedQty`) are **null until ' +
@@ -301,7 +302,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'request that exceeds it is refused with `SHIPMENT_OVER_ALLOCATED` **listing every ' +
       'offending line** in `details.lines` as `{ orderItemId, requested, remaining }` — all of ' +
       'them, so a twenty-line consignment is corrected in one pass.\n\n' +
-      '`items` carries what ACTUALLY ships — `shippedMpn`, `manufacturer`, `dateCode`, ' +
+      '`items` carries what ACTUALLY ships — `shippedMpnOrName`, `manufacturer`, `dateCode`, ' +
       '`lotNumber` and `manufacturerLotCode` — which may differ from what was ordered when an ' +
       'approved alternate is sent. All optional: only component sourcing has an MPN at all. ' +
       '`dateCode` is free text (YYWW is the common case, not the only one), bounded at 16 ' +
@@ -400,7 +401,7 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'against, so anything advertised will be accepted, and anything absent would be refused.\n\n' +
       '| `action` | From | To | Body |\n' +
       '| --- | --- | --- | --- |\n' +
-      '| `ready` | `draft` | `ready_to_dispatch` | `packages`, unless already set by an edit |\n' +
+      '| `ready` | `draft` | `ready_to_dispatch` | optional `boxCount` / `totalWeightKg` / `shipmentType` / `transportMode` — the last chance to correct what was actually packed |\n' +
       '| `dispatch` | `ready_to_dispatch` | `dispatched` | `carrier`, `trackingNumber`, optional `trackingUrl` / `eWayBill` / `challanNumber` / `challanDate` / `expectedDeliveryAt` |\n' +
       '| `deliver` | `dispatched` | `delivered` | optional `deliveredAt`, `receivedByName` |\n' +
       '| `return` | `dispatched` | `returned` | `reason` |\n' +
@@ -668,8 +669,10 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       'because the challan prints them by reading them back. Cancelling releases it.\n\n' +
       '`purpose` is printed as "Challan Type" and cannot be derived — five samples for testing ' +
       'and five thousand against a purchase order are identical in the data.\n\n' +
-      'The response carries the number and the date; the PDF is rendered by the client and ' +
-      'handed back to `…/challan/document`.',
+      'The PDF is **rendered by the server** in the same request, stored, and filed in your ' +
+      "organization's documents (Commercial). It is not shared with the customer. If the " +
+      'render fails the challan is still issued, with `documentGeneratedAt` null, and ' +
+      '`…/challan/render` completes it: the number stands either way, since it is never reused.',
     security: [{ bearerAuth: [] }],
     request: { params: shipmentParam, body: jsonBody(issueChallanSchema) },
     responses: {
@@ -685,24 +688,23 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
 
   registry.registerPath({
     method: 'post',
-    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/document',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/render',
     tags: ['Orders'],
-    summary: 'Store the rendered challan PDF',
+    summary: 'Render a challan left without its PDF',
     description:
-      'Hands the rendered file back, so a numbered challan gains its document.\n\n' +
-      'Two calls rather than one because the number and the drawing are produced in different ' +
-      'places: the server owns the series, the client renders the page. Upload the PDF first ' +
-      '(`POST /uploads/document`) and send its `documentId`.\n\n' +
-      'A challan numbered but never rendered is a visible state, not a broken one — it is what ' +
-      'a failed render leaves behind, and posting here afterwards completes it.',
+      "Draws the live challan's PDF on the server, for a challan that was numbered but never " +
+      'rendered: what a failed render at issue leaves behind.\n\n' +
+      '**Idempotent.** A challan that already has its file is returned as it is; an issued ' +
+      'challan is never drawn twice, because the PDF is the record.',
     security: [{ bearerAuth: [] }],
-    request: { params: shipmentParam, body: jsonBody(attachChallanDocumentSchema) },
+    request: { params: shipmentParam },
     responses: {
-      200: jsonResponse('The challan, now with its file', challanResponse),
-      400: errorResponse('Invalid shipment id or body'),
+      200: jsonResponse('The challan, with its file', challanResponse),
+      400: errorResponse('Invalid order or shipment id'),
       401: errorResponse('Missing, invalid, or expired token'),
       403: errorResponse('Not the vendor on this order'),
-      404: errorResponse('No challan on this consignment, or file not found'),
+      404: errorResponse('Consignment not found on this order, or no live challan on it'),
+      503: errorResponse('PDF rendering is not configured (PDF_RENDERER_UNAVAILABLE)'),
       default: errorResponse('Unexpected error'),
     },
   });
@@ -726,6 +728,44 @@ export const registerOrdersDocs = (registry: OpenAPIRegistry): void => {
       403: errorResponse('Not the vendor on this order'),
       404: errorResponse('No live challan on this consignment'),
       409: errorResponse('That challan has already been cancelled'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/labels',
+    tags: ['Orders'],
+    summary: 'Shipping labels as a PDF',
+    description:
+      "Renders the consignment's shipping labels on the server and returns a short-lived " +
+      'download link. **One sticker-sized page per box** — `Box 1 of N` … `Box N of N`, from ' +
+      '`boxCount` — in ONE PDF, because a warehouse prints the set in one go.\n\n' +
+      'Each label carries a Code 128 of the shipment number, and a second one of the AWB **only ' +
+      'when a booking exists**: a placeholder is the one thing that must never be printed, since ' +
+      'a scanner cannot tell one from a real value.\n\n' +
+      '`widthIn` × `heightIn` are inches, defaulting to the 4×6in shipping standard, which is ' +
+      'also the **minimum** — smaller stock is refused with **400** `LABEL_STOCK_TOO_SMALL` ' +
+      'rather than rendered, because a Code 128 below a minimum module width silently stops ' +
+      'scanning. Larger stock gets the same arrangement with more room; whichever side is longer ' +
+      'picks portrait or landscape. **The arrangement may change with the size; the facts never ' +
+      'do.**\n\n' +
+      'The PDF is stored and only rendered again when what the labels say changes — and once the ' +
+      'consignment is dispatched the stored bytes are served unchanged, because by then the ' +
+      'sticker is physically on the carton. Labels are generated automatically on `ready` and ' +
+      'again on `dispatch`, so this endpoint is normally a reprint.\n\n' +
+      'An `international` consignment prints its commercial invoice reference and its ' +
+      'destination country where a domestic one prints the e-way bill. 409 `SHIPMENT_CANCELLED` ' +
+      'for a cancelled consignment; 503 `PDF_RENDERER_UNAVAILABLE` where PDF rendering is not ' +
+      'configured.',
+    security: [{ bearerAuth: [] }],
+    request: { params: shipmentParam, query: shipmentLabelsQuerySchema },
+    responses: {
+      200: jsonResponse('A link to the labels PDF', filedReportDownloadSchema),
+      400: errorResponse('Invalid id or query, or stock below 4x6in'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not the vendor on this order'),
+      404: errorResponse('Consignment not found on this order'),
+      409: errorResponse('SHIPMENT_CANCELLED'),
       default: errorResponse('Unexpected error'),
     },
   });

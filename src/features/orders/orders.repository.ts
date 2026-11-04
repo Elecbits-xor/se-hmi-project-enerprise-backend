@@ -12,6 +12,7 @@ import {
   orderItems,
   orders,
   organizations,
+  projects,
   shipmentEvents,
   shipmentItems,
   shipments,
@@ -20,11 +21,16 @@ import {
   type OrderInstallmentRow,
   type ShipmentRow,
 } from '../../db/schema/index.js';
+import type { QuotePackagingSnapshot, QuoteUomSnapshot } from '../../db/schema/index.js';
 import type {
   OrderFulfilmentStatus,
   OrderPaymentStatus,
   OrderReleaseRule,
+  BomType,
   OrderStatus,
+  ProjectType,
+  ShipmentTransportMode,
+  ShipmentType,
 } from '../../shared/constants/constants.js';
 
 /**
@@ -113,6 +119,10 @@ export type OrderSummaryRow = {
   poNumber: string | null;
   projectId: string;
   projectName: string | null;
+  /** From the `projects` supertype, which is the only place the kind lives. */
+  projectType: ProjectType;
+  /** Sourcing only — null for the other three, which have no BOM. */
+  projectBomType: BomType | null;
   buyerOrgId: string;
   buyerOrgName: string;
   sellerOrgId: string;
@@ -174,7 +184,8 @@ export type OrderLineFulfilmentRow = {
   orderItemId: string;
   name: string;
   description: string | null;
-  unit: string | null;
+  uom: QuoteUomSnapshot | null;
+  packaging: QuotePackagingSnapshot | null;
   unitAmount: number;
   orderedQty: number;
   cancelledQty: number;
@@ -223,6 +234,8 @@ export type ShipmentDetailRow = {
   orderId: string;
   orderNumber: string;
   projectId: string;
+  projectType: ProjectType;
+  projectBomType: BomType | null;
   buyerOrgId: string;
   buyerOrgName: string;
   sellerOrgId: string;
@@ -242,7 +255,11 @@ export type ShipmentDetailRow = {
   challanNumber: string | null;
   vehicleNumber: string | null;
   challanDate: Date | null;
-  packages: unknown;
+  // `numeric` arrives as a string from the driver; the DTO parses it (docs/46 phase 0).
+  boxCount: number;
+  totalWeightKg: string | null;
+  shipmentType: ShipmentType;
+  transportMode: ShipmentTransportMode | null;
   readyAt: Date | null;
   expectedDeliveryAt: Date | null;
   dispatchedAt: Date | null;
@@ -258,16 +275,18 @@ export type ShipmentItemDetailRow = {
   id: string;
   orderItemId: string;
   name: string;
-  unit: string | null;
+  /** From the ORDER line, not the consignment: what shipped is counted in what was ordered. */
+  uom: QuoteUomSnapshot | null;
   quantity: number;
   unitAmount: number;
-  shippedMpn: string | null;
+  shippedMpnOrName: string | null;
   manufacturer: string | null;
   dateCode: string | null;
+  supplierPartNumber: string | null;
   lotNumber: string | null;
   manufacturerLotCode: string | null;
   countryOfOrigin: string | null;
-  packaging: string | null;
+  packaging: QuotePackagingSnapshot | null;
   receivedQty: number | null;
   acceptedQty: number | null;
   rejectedQty: number | null;
@@ -451,6 +470,10 @@ export const createOrdersRepository = (db: DbClient) => ({
             ${fabProjects.name},
             ${boxbuildProjects.projectName}
           )`,
+          // The kind, from the supertype. Unlike the name it is stored there, so no coalesce.
+          projectType: projects.type,
+          // Sourcing only; the left join leaves it null for the other three.
+          projectBomType: sourcingProjects.bomType,
           buyerOrgId: orders.orgId,
           buyerOrgName: buyerOrg.name,
           sellerOrgId: orders.sellerOrgId,
@@ -474,6 +497,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         .from(orders)
         .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
         .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+        // `orders.project_id` is NOT NULL with an FK, so this can never drop a row.
+        .innerJoin(projects, eq(projects.id, orders.projectId))
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, orders.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
         .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
@@ -517,6 +542,10 @@ export const createOrdersRepository = (db: DbClient) => ({
           ${fabProjects.name},
           ${boxbuildProjects.projectName}
         )`,
+        // The kind, from the supertype. Unlike the name it is stored there, so no coalesce.
+        projectType: projects.type,
+        // Sourcing only; the left join leaves it null for the other three.
+        projectBomType: sourcingProjects.bomType,
         buyerOrgId: orders.orgId,
         buyerOrgName: buyerOrg.name,
         sellerOrgId: orders.sellerOrgId,
@@ -535,6 +564,8 @@ export const createOrdersRepository = (db: DbClient) => ({
       .from(orders)
       .innerJoin(buyerOrg, eq(buyerOrg.id, orders.orgId))
       .innerJoin(sellerOrg, eq(sellerOrg.id, orders.sellerOrgId))
+      // `orders.project_id` is NOT NULL with an FK, so this can never drop a row.
+      .innerJoin(projects, eq(projects.id, orders.projectId))
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, orders.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, orders.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, orders.projectId))
@@ -640,7 +671,8 @@ export const createOrdersRepository = (db: DbClient) => ({
         orderItemId: orderItems.id,
         name: orderItems.name,
         description: orderItems.description,
-        unit: orderItems.unit,
+        uom: orderItems.uom,
+        packaging: orderItems.packaging,
         unitAmount: orderItems.unitAmount,
         orderedQty: orderItems.quantity,
         cancelledQty: orderItems.cancelledQuantity,
@@ -743,6 +775,9 @@ export const createOrdersRepository = (db: DbClient) => ({
         orderNumber: orders.orderNumber,
         poNumber: orders.poNumber,
         projectId: shipments.projectId,
+        projectType: projects.type,
+        // Only a sourcing project has a BOM, so this is null for the other three.
+        projectBomType: sourcingProjects.bomType,
         buyerOrgId: shipments.orgId,
         buyerOrgName: buyerOrg.name,
         sellerOrgId: shipments.sellerOrgId,
@@ -793,7 +828,10 @@ export const createOrdersRepository = (db: DbClient) => ({
         challanNumber: shipments.challanNumber,
         vehicleNumber: shipments.vehicleNumber,
         challanDate: shipments.challanDate,
-        packages: shipments.packages,
+        boxCount: shipments.boxCount,
+        totalWeightKg: shipments.totalWeightKg,
+        shipmentType: shipments.shipmentType,
+        transportMode: shipments.transportMode,
         readyAt: shipments.readyAt,
         expectedDeliveryAt: shipments.expectedDeliveryAt,
         dispatchedAt: shipments.dispatchedAt,
@@ -805,6 +843,10 @@ export const createOrdersRepository = (db: DbClient) => ({
       })
       .from(shipments)
       .innerJoin(orders, eq(orders.id, shipments.orderId))
+      // Every shipment has a project, so this is an inner join; the BOM type is a left one
+      // because only component sourcing has a row to find.
+      .innerJoin(projects, eq(projects.id, shipments.projectId))
+      .leftJoin(sourcingProjects, eq(sourcingProjects.id, shipments.projectId))
       .innerJoin(buyerOrg, eq(buyerOrg.id, shipments.orgId))
       .innerJoin(sellerOrg, eq(sellerOrg.id, shipments.sellerOrgId))
       .where(
@@ -841,12 +883,13 @@ export const createOrdersRepository = (db: DbClient) => ({
         id: shipmentItems.id,
         orderItemId: shipmentItems.orderItemId,
         name: orderItems.name,
-        unit: orderItems.unit,
+        uom: orderItems.uom,
         quantity: shipmentItems.quantity,
         unitAmount: orderItems.unitAmount,
-        shippedMpn: shipmentItems.shippedMpn,
+        shippedMpnOrName: shipmentItems.shippedMpnOrName,
         manufacturer: shipmentItems.manufacturer,
         dateCode: shipmentItems.dateCode,
+        supplierPartNumber: shipmentItems.supplierPartNumber,
         lotNumber: shipmentItems.lotNumber,
         manufacturerLotCode: shipmentItems.manufacturerLotCode,
         countryOfOrigin: shipmentItems.countryOfOrigin,

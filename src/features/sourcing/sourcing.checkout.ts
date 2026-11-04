@@ -4,12 +4,17 @@ import type { DbClient } from '../../db/client.js';
 import type {
   CheckoutContext,
   CheckoutContributor,
+  CheckoutItems,
   // FulfilmentHandler, // PHASE 2 (fulfilment)
   OrderItemDraft,
 } from '../payments/checkout.types.js';
 import { MAX_CHECKOUT_LINES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
-import { createCheckoutMoney } from '../payments/checkout.money.js';
+import {
+  assertBillableCurrency,
+  createCheckoutMoney,
+} from '../payments/checkout.money.js';
+import { createUomRepository, resolveDefaultUom } from '../uom/index.js';
 import { createSourcingCheckoutRepository } from './sourcing.checkout.repository.js';
 
 /**
@@ -42,9 +47,9 @@ const sourcingCheckoutPayloadSchema = z.object({
 
 export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContributor => {
   const repo = createSourcingCheckoutRepository(db);
-  const money = createCheckoutMoney(db);
+  const uomRepo = createUomRepository(db);
 
-  const buildItems = async (ctx: CheckoutContext): Promise<OrderItemDraft[]> => {
+  const buildItems = async (ctx: CheckoutContext): Promise<CheckoutItems> => {
     const { offerIds } = sourcingCheckoutPayloadSchema.parse(ctx.payload);
 
     const offers = await repo.findOffers(ctx.orgId, ctx.vendorOrgId, offerIds);
@@ -93,9 +98,21 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
     // One currency, so one rate, resolved once — the converter caches per checkout, so every line
     // is billed on the same number and the basket costs one rate query rather than one per line.
     // It refuses a currency we cannot bill and a rate too old to bill on.
-    const rate = await money.rateFor([...currencies][0]);
+    //
+    // The basket settles in its OWN currency: a dollar quote is charged in dollars, so the rate
+    // below is an identity and the customer pays the figure the quote states. The converter is
+    // built here rather than at contributor construction because the currency it settles in is
+    // not known until the basket has been read.
+    const currency = assertBillableCurrency([...currencies][0]);
+    const money = createCheckoutMoney(db, currency);
+    const rate = await money.rateFor(currency);
 
-    return offerIds.map((offerId) => {
+    // What a line falls back to when its offer predates the unit column. Resolved ONCE for the
+    // basket rather than per line: a hundred-line BOM must not become a hundred catalogue reads,
+    // and every line in one basket must fall back to the same row.
+    const defaultUom = await resolveDefaultUom(uomRepo);
+
+    const items = offerIds.map((offerId) => {
       const offer = byId.get(offerId);
       if (!offer) {
         // Also the answer when the offer exists but belongs to a DIFFERENT vendor than the one
@@ -125,8 +142,8 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
       }
 
       const quantity = offer.adjustedQty ?? offer.quantity; // qty actually ordered/priced
-      // Convert the offer's QUOTED price from its own currency (a DigiKey line is priced in USD)
-      // into the settlement currency before billing — never charge a USD amount as INR.
+      // The offer's QUOTED price, billed in the currency it was quoted in — a DigiKey line priced
+      // in USD is charged in USD, never as the same number of rupees.
       // The LINE is the billed figure and is rounded once; the unit amount is derived from it for
       // display, so `unitAmount × quantity` can be a paisa or two off `lineTotal` by design.
       const taxable = money.toMinorUnits(offer.quotedUnitPrice, rate, quantity);
@@ -177,7 +194,21 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
         description: offer.description ?? offer.detailedDescription,
         taxCode: offer.hsnCode ?? null,
         quantity,
-        unit: 'NoS',
+        /*
+         * The unit and the form the OFFER was priced in, carried through rather than retyped.
+         *
+         * This line used to read `unit: 'NoS'` — a literal, on the one service whose offer
+         * carries a real unit snapshot. A BOM is not all pieces: it carries wire, sleeving and
+         * solder, and billing those as "NoS" told the goods-in gate to count metres as items.
+         *
+         * The fallback is the count unit, not null, because a billed line has to state what its
+         * quantity means. It only applies to offers written before `bom_quote_offers.uom`
+         * existed — 376 of 6,092 — and pieces is what those were quoted as.
+         */
+        uom: offer.uom ?? defaultUom,
+        // Null when the supplier's wording matched nothing in the catalogue; `supplierPackaging`
+        // in the metadata below keeps their words either way.
+        packaging: offer.packaging,
         unitAmount,
         grossAmount: gross,
         discountAmount: 0,
@@ -187,13 +218,13 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
         taxComponents: null,
         lineTotal: gross,
         // Frozen provenance — which offer/source/packaging this line was billed from, plus
-        // the original currency/price and the FX rate applied, so the INR amount is
+        // the original currency/price and the FX rate applied, so the billed amount is
         // reproducible/auditable.
         metadata: {
           offerId,
           source: offer.source,
           packaging: offer.supplierPackaging,
-          // The original price and how it became a rupee figure: currency, amount, rate, the day
+          // The original price and how it became the billed figure: currency, amount, rate, the day
           // that rate belongs to and who published it. Same block on every service's lines.
           ...money.provenance(offer.quotedUnitPrice, rate, 'unit'),
           // The QUOTED unit, under a name that says which side of the boundary it is on.
@@ -208,6 +239,8 @@ export const createSourcingCheckoutContributor = (db: DbClient): CheckoutContrib
         },
       } satisfies OrderItemDraft;
     });
+
+    return { items, currency };
   };
 
   return { buildItems };

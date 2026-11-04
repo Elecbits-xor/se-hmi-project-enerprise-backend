@@ -8,6 +8,7 @@ import { grnController } from './grn.controller.js';
 import {
   addGrnLineSchema,
   cancelGrnSchema,
+  grnLabelsQuerySchema,
   issueGrnSchema,
   listGrnsQuerySchema,
   updateGrnLineSchema,
@@ -42,6 +43,13 @@ grnRoutes.get(
   grnController.list,
 );
 grnRoutes.get('/:id', checkPermission(PERMISSIONS.GRN.VIEW), grnController.get);
+// Printing a label reads the GRN, so it needs no more than seeing it.
+grnRoutes.get(
+  '/:id/labels',
+  checkPermission(PERMISSIONS.GRN.VIEW),
+  validateQuery(grnLabelsQuerySchema),
+  grnController.labels,
+);
 grnRoutes.post(
   '/:id/issue',
   checkPermission(PERMISSIONS.GRN.ISSUE),

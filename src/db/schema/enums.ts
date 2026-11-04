@@ -60,7 +60,8 @@ import {
   SHIPMENT_ITEM_RESOLUTIONS,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
-  SUBMISSION_KINDS,
+  SHIPMENT_TRANSPORT_MODES,
+  SHIPMENT_TYPES,
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
@@ -206,6 +207,15 @@ export const deliveryChallanPurpose = pgEnum(
   'delivery_challan_purpose',
   DELIVERY_CHALLAN_PURPOSES,
 );
+// National or international (docs/46). A declaration the vendor confirms, not a comparison of
+// the two address snapshots' country codes — it decides which documents are legally required.
+export const shipmentType = pgEnum('shipment_type', SHIPMENT_TYPES);
+// How the goods travel, in the e-way bill portal's vocabulary, because that is where the value
+// is legally consumed.
+export const shipmentTransportMode = pgEnum(
+  'shipment_transport_mode',
+  SHIPMENT_TRANSPORT_MODES,
+);
 
 // What became of a rejected quantity (docs/28 D9). Closed on purpose: each value decides
 // whether money still has to move, so an unrecognised one would be a liability nobody tracks.
@@ -252,7 +262,7 @@ export const inwardDiscrepancyStatus = pgEnum(
 export const materialKind = pgEnum('material_kind', MATERIAL_KINDS);
 // What a quantity counts. Unprefixed for the same reason and more strongly: every table in the
 // material chain measures in these, so a second vocabulary would make quantities unaddable. An
-// enum, unlike the loose `order_items.unit` text beside it, because a billing label can be odd
+// enum, unlike the loose `invoice_items.unit` text beside it, because a billing label can be odd
 // while a receiving unit is arithmetic — see UNITS_OF_MEASURE.
 export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
 
@@ -261,8 +271,7 @@ export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
 // the point printed labels exist in the world, after which the row stops being editable.
 export const grnStatus = pgEnum('grn_status', GRN_STATUSES);
 
-// --- Submissions (consult / feedback) ---
-export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
+// --- Submissions (feedback) ---
 export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);
 
 // --- Facilities (plants, warehouses) ---

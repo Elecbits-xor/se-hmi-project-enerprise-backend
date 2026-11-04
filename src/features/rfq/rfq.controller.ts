@@ -56,6 +56,31 @@ export const rfqController = {
     res.status(201).json(result);
   },
 
+  /** Withdraw the project's RFQ from one vendor that has not quoted yet. */
+  unsendRfq: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const projectId = projectIdOf(req);
+    const { vendorOrgId } = req.params;
+    if (!isUuid(vendorOrgId)) throw createError(400, 'Invalid vendor org id');
+
+    const result = await service(req).unsendRfq(
+      { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
+      projectId,
+      vendorOrgId,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId,
+        vendorOrgId,
+        membershipId: req.membership.membershipId,
+      },
+      'rfq unsent',
+    );
+    res.json(result);
+  },
+
   /** The project's current RFQ recipient set. */
   listRecipients: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');

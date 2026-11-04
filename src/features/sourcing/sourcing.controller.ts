@@ -14,12 +14,15 @@ import {
 } from '../distributor-categories/index.js';
 import { createLineCategoryRepository } from './sourcing.line-category.repository.js';
 import { createLineCategoryService } from './sourcing.line-category.service.js';
+import { createMaterialCodeRepository } from './sourcing.material-codes.repository.js';
+import { createMaterialCodeService } from './sourcing.material-codes.service.js';
 import { createQuotationRepository } from './sourcing.quotation.repository.js';
 import { createQuotationService } from './sourcing.quotation.service.js';
 import { createQuoteRepository } from './sourcing.quote.repository.js';
 import { createSourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
+  EditBomInput,
   SetLineCategoryInput,
   SetSelectionsInput,
   UpdateProjectInput,
@@ -64,6 +67,18 @@ const quotationService = (req: Request) =>
 const lineCategoryService = (req: Request) =>
   createLineCategoryService({
     repo: createLineCategoryRepository(req.db),
+    log: req.log,
+  });
+
+/** Composition root for minting the org's own part codes from a project's BOM. */
+const materialCodeService = (req: Request) =>
+  createMaterialCodeService({
+    repo: createMaterialCodeRepository(req.db),
+    // The same service the quotations read files a part with, so a code minted here and the
+    // category shown there cannot be reached by two different ladders.
+    distributorCategories: createDistributorCategoriesService({
+      repo: createDistributorCategoriesRepository(req.db),
+    }),
     log: req.log,
   });
 
@@ -139,6 +154,22 @@ export const sourcingController = {
         req.membership.orgId,
         lineId,
         data,
+        req.membership.membershipId,
+      ),
+    );
+  },
+
+  /** Mint the org's own part codes for every line of the project that has an MPN and no part. */
+  generateMaterialCodes: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    res.json(
+      await materialCodeService(req).generateForProject(
+        req.membership.orgId,
+        projectId,
         req.membership.membershipId,
       ),
     );
@@ -237,8 +268,32 @@ export const sourcingController = {
     const data: SetSelectionsInput = req.body;
     res.json(await customerService(req).setSelections(req.membership, projectId, data));
   },
-  /** Reshape a project before it goes out: rename, restrike quantities, drop lines, attach
-   *  more uploaded BOMs — one body, one transaction. */
+
+  /** Rename a project or rewrite its description, before an ordinary vendor has its RFQ. */
+  /** Replace a project's lines with its edited BOM; the lines go back to sourcing. */
+  editBom: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+
+    const { projectId } = req.params;
+    if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
+
+    const data: EditBomInput = req.body;
+    const project = await service(req).editBom(req.membership.orgId, projectId, data);
+
+    // Every line of the project is replaced, so it is worth being able to say who and when.
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId,
+        boardsCount: data.boardsCount,
+        bomFileIds: data.files.map((file) => file.id),
+        membershipId: req.membership.membershipId,
+      },
+      'sourcing project bom edited',
+    );
+    res.json(project);
+  },
+
   updateProject: async (req: Request, res: Response): Promise<void> => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
@@ -250,19 +305,16 @@ export const sourcingController = {
       req.membership.orgId,
       projectId,
       data,
-      req.membership.membershipId,
     );
 
     req.log.info(
       {
         orgId: req.membership.orgId,
         projectId,
-        linesUpdated: data.lines?.length ?? 0,
-        linesRemoved: data.removeLineIds?.length ?? 0,
-        bomsAttached: data.bomFileIds?.length ?? 0,
         renamed: data.name !== undefined,
+        descriptionChanged: data.description !== undefined,
       },
-      'project reshaped before sharing',
+      'sourcing project details updated',
     );
 
     res.json(project);

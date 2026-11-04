@@ -1,9 +1,6 @@
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
-import {
-  CURRENCIES,
-  DEFAULT_PAYMENT_CURRENCY,
-} from '../../shared/constants/constants.js';
+import { CURRENCIES, type Currency } from '../../shared/constants/constants.js';
 import { createFxRepository, createFxService, type FxRate } from '../fx/index.js';
 
 /**
@@ -44,7 +41,40 @@ export type FxProvenance = {
   settlementCurrency: string;
 };
 
-export const createCheckoutMoney = (db: DbClient) => {
+/**
+ * An offer's currency code, normalised and checked against what we can bill.
+ *
+ * Split out of `rateFor` because the settlement currency is now DERIVED from the basket: a
+ * contributor has to know the code before it can build the converter that bills in it, and the
+ * two must refuse identically — one validation, called twice, rather than two that can drift.
+ *
+ * A missing currency is refused, not assumed. An unmarked offer billed on a guessed code is the
+ * ninety-fivefold error this module exists to prevent.
+ */
+export const assertBillableCurrency = (currency: string | null | undefined): Currency => {
+  const code = currency?.trim().toUpperCase();
+  if (!code) {
+    throw createError(422, 'This quote has no currency, so it cannot be billed', {
+      code: 'OFFER_CURRENCY_MISSING',
+    });
+  }
+  if (!(CURRENCIES as readonly string[]).includes(code)) {
+    throw createError(422, `Cannot bill a quote priced in ${code}`, {
+      code: 'CURRENCY_NOT_SUPPORTED',
+      details: { currency: code, supported: CURRENCIES },
+    });
+  }
+  return code as Currency;
+};
+
+/**
+ * @param settlementCurrency what the order will be DENOMINATED in — normally the basket's own
+ * currency, so the conversion below is an identity and the customer is charged the figure their
+ * quote states. It stays a parameter rather than a constant because the seam is the whole point:
+ * settling a dollar basket in rupees is one argument away, and the provenance frozen on every
+ * line records which way it went.
+ */
+export const createCheckoutMoney = (db: DbClient, settlementCurrency: Currency) => {
   const fx = createFxService({ repo: createFxRepository(db) });
   // Per-checkout cache: one resolution per currency, so every line agrees and the basket costs one
   // query rather than one per line.
@@ -56,25 +86,16 @@ export const createCheckoutMoney = (db: DbClient) => {
    * an invoice may not.
    */
   const rateFor = async (currency: string | null | undefined): Promise<FxRate> => {
-    const code = currency?.trim().toUpperCase();
-    if (!code) {
-      throw createError(422, 'This quote has no currency, so it cannot be billed', {
-        code: 'OFFER_CURRENCY_MISSING',
-      });
-    }
-    if (!(CURRENCIES as readonly string[]).includes(code)) {
-      throw createError(422, `Cannot bill a quote priced in ${code}`, {
-        code: 'CURRENCY_NOT_SUPPORTED',
-        details: { currency: code, supported: CURRENCIES },
-      });
-    }
+    const code = assertBillableCurrency(currency);
 
     const cached = rates.get(code);
     if (cached) return cached;
 
     // Throws 422 FX_RATE_MISSING / FX_RATE_STALE — the refusals belong to the FX service, so every
-    // caller gets the same answer to "can this be converted today".
-    const rate = await fx.getRateForCharge(code, DEFAULT_PAYMENT_CURRENCY);
+    // caller gets the same answer to "can this be converted today". When the basket settles in its
+    // own currency the service short-circuits to an identity rate and never reads the table, which
+    // is why billing a dollar quote in dollars needs no USD->USD row to exist.
+    const rate = await fx.getRateForCharge(code, settlementCurrency);
     rates.set(code, rate);
     return rate;
   };
@@ -114,7 +135,7 @@ export const createCheckoutMoney = (db: DbClient) => {
     fxRate: rate.rate,
     fxAsOf: rate.asOf,
     fxSource: rate.source,
-    settlementCurrency: DEFAULT_PAYMENT_CURRENCY,
+    settlementCurrency,
   });
 
   return { rateFor, toMinorUnits, provenance };
