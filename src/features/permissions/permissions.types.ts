@@ -13,7 +13,6 @@ import type {
   updatePermissionGroupSchema,
 } from './permissions.schema.js';
 import type { createPermissionsService } from './permissions.service.js';
-import type { seedSchema } from './seed/permission-seed.js';
 
 /**
  * Every type in the permissions module, in one place. Request and response types are inferred
@@ -171,10 +170,6 @@ export type HierarchyInput = {
    */
   hiddenGroupKeys: ReadonlySet<string>;
 };
-
-// ── Seed (seed/permission-seed.ts) ────────────────────────────────────────────────────────
-
-export type PermissionSeed = z.infer<typeof seedSchema>;
 
 // ── Factories ─────────────────────────────────────────────────────────────────────────────
 

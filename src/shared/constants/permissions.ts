@@ -2,8 +2,7 @@
  * Every permission key in the catalogue, as `PERMISSIONS.<RESOURCE>.<ACTION>`.
  *
  * Route files gate on these rather than string literals, so a typo is a compile error and not
- * a key that silently grants nothing. Mirrors `features/permissions/seed/permission-seed.json`,
- * and the two must be kept in step by hand.
+ * a key that silently grants nothing.
  */
 export const PERMISSIONS = {
   ADDRESS: {
