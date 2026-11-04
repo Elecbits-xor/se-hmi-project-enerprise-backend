@@ -8,7 +8,7 @@ import type { UomCategory } from '../../shared/constants/constants.js';
  * CLI: load the platform's unit-of-measure list into `global_uoms`.
  *   npm run db:seed-units
  *
- * The list below is the source of truth, the same way `permission-seed.json` is for permissions.
+ * The list below is the source of truth for units.
  * It lives in a script rather than in a migration because a catalogue changes: a migration is
  * frozen history that cannot be corrected, cannot be re-run, and would hand a fresh database
  * whatever the list happened to be on the day it was written. (Migration `0108` did seed an earlier

@@ -45,7 +45,7 @@ vendorSourcingRoutes.post(
 // Registered BEFORE /quotes/:offerId so the literal isn't captured as an offer id.
 vendorSourcingRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.SOURCING_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.SOURCING_QUOTE.FORWARD),
   validateBody(setSourcingForwardedOffersSchema),
   sourcingVendorQuotesController.setForwardedOffersAsVendor,
 );

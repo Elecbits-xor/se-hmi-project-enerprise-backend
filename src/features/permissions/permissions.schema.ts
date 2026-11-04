@@ -6,6 +6,7 @@ import {
   normaliseRoleName,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
+import type { GroupNode } from './permissions.types.js';
 
 /**
  * Request + response schemas for the permissions routes, and the shared role-name validator
@@ -42,15 +43,13 @@ export const accessSelectionSchema = z
   .object({
     // The smallest set of fully selected groups. The client sends roots only: nothing is
     // expanded here, because resolution walks the hierarchy on every read (see the
-    // repository's CTE), so storing descendants would duplicate a fact that can change.
+    // repository's `resolveKeys`), so storing descendants would duplicate a fact that can change.
     groupIds: z.array(z.string().min(1)).default([]),
     // Individually ticked permissions the chosen groups don't already cover. Dependencies are
     // never sent — they are implied at resolve time, not stored.
     permissionIds: z.array(z.string().min(1)).default([]),
   })
   .strict();
-
-export type AccessSelectionInput = z.infer<typeof accessSelectionSchema>;
 
 /** A permission leaf in the hierarchy tree. */
 export const permissionNodeSchema = z
@@ -62,16 +61,11 @@ export const permissionNodeSchema = z
     resource: z.string(),
     action: z.string(),
     description: z.string(),
-    // Informational: the routes this permission gates, for the admin UI's tooltip. The
-    // authoritative mapping is the `checkPermission` call in the route file, not this list.
-    routes: z.array(z.string()),
     // Permission KEYS this one cannot work without. The UI shows them ticked and locked; the
     // resolver adds them regardless of what was stored.
     dependsOn: z.array(z.string()),
   })
   .openapi('PermissionNode');
-
-export type PermissionNode = z.infer<typeof permissionNodeSchema>;
 
 /**
  * A group in the hierarchy tree. `children` mixes groups and permissions in one array,
@@ -97,18 +91,6 @@ export const groupNodeSchema: z.ZodType<GroupNode> = z
   })
   .openapi('PermissionGroupNode');
 
-/** Hand-written because the schema is recursive — `z.infer` cannot tie its own knot. */
-export interface GroupNode {
-  id: string;
-  key: string;
-  name: string;
-  type: 'group';
-  description: string;
-  scope: 'system' | 'custom';
-  orgId: string | null;
-  children: (GroupNode | PermissionNode)[];
-}
-
 /**
  * The catalogue an owner picks access from: the portal's system groups plus this org's custom
  * ones, as a forest of top-level groups.
@@ -120,21 +102,6 @@ export const permissionHierarchySchema = z
   })
   .openapi('PermissionHierarchy');
 
-export type PermissionHierarchy = z.infer<typeof permissionHierarchySchema>;
-
-/** What the caller themselves can do — the client's `useCan` source. */
-export const myPermissionsSchema = z
-  .object({
-    // Owners bypass every check, so their `permissions` list is empty rather than the whole
-    // catalogue. A client must read this flag first; an empty list alone means nothing.
-    isOwner: z.boolean(),
-    role: z.string(),
-    permissions: z.array(z.string()),
-  })
-  .openapi('MyPermissions');
-
-export type MyPermissions = z.infer<typeof myPermissionsSchema>;
-
 /** A membership's STORED access — what was ticked, echoing what a PUT would send. */
 export const memberAccessSchema = z
   .object({
@@ -145,15 +112,6 @@ export const memberAccessSchema = z
     permissionIds: z.array(z.string()),
   })
   .openapi('MemberAccess');
-
-export type MemberAccess = z.infer<typeof memberAccessSchema>;
-
-/** The role names already in use on this (org, portal), for the invite dialog's suggestions. */
-export const roleNamesSchema = z
-  .object({ roles: z.array(z.string()) })
-  .openapi('RoleNames');
-
-export type RoleNames = z.infer<typeof roleNamesSchema>;
 
 /**
  * Create a role template: an org-scoped custom group, assigned to nobody yet.
@@ -169,8 +127,6 @@ export const createPermissionGroupSchema = accessSelectionSchema
     description: z.string().trim().max(500).optional(),
   })
   .strict();
-
-export type CreatePermissionGroupInput = z.infer<typeof createPermissionGroupSchema>;
 
 /**
  * Edit a role template. Every field is optional, but the two selection arrays travel together:
@@ -192,13 +148,6 @@ export const updatePermissionGroupSchema = z
     },
   );
 
-export type UpdatePermissionGroupInput = z.infer<typeof updatePermissionGroupSchema>;
-
-/** Apply a role template to a member: their access becomes exactly that group, by reference. */
-export const assignFromGroupSchema = z.object({ groupId: z.string().min(1) }).strict();
-
-export type AssignFromGroupInput = z.infer<typeof assignFromGroupSchema>;
-
 /**
  * A role template as an owner edits it: the group plus its STORED selection (ticked roots only,
  * the same shape a member's access reads back in).
@@ -214,10 +163,13 @@ export const permissionGroupSchema = z
   })
   .openapi('PermissionGroup');
 
-export type PermissionGroup = z.infer<typeof permissionGroupSchema>;
-
 export const permissionGroupListSchema = z
   .object({ groups: z.array(permissionGroupSchema) })
   .openapi('PermissionGroupList');
 
-export type PermissionGroupList = z.infer<typeof permissionGroupListSchema>;
+// Path parameters, for the OpenAPI docs.
+export const orgIdParamSchema = z.object({ orgId: z.string().uuid() });
+export const memberParamSchema = orgIdParamSchema.extend({
+  membershipId: z.string().uuid(),
+});
+export const groupParamSchema = orgIdParamSchema.extend({ groupId: z.string() });

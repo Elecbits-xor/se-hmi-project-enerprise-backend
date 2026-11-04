@@ -929,6 +929,22 @@
       "description": "Raise a proforma invoice against a purchase order."
     },
     {
+      "id": "perm_vendor_payment_view",
+      "key": "payment:view",
+      "resource": "payment",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "Read the buyer's payments against a project this vendor sells."
+    },
+    {
+      "id": "perm_vendor_receipt_view",
+      "key": "receipt:view",
+      "resource": "receipt",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "Read the receipt issued for a payment on an order this vendor sells."
+    },
+    {
       "id": "perm_vendor_billing_profile_view",
       "key": "billing-profile:view",
       "resource": "billing-profile",
@@ -1905,30 +1921,6 @@
       "description": "Issue a return or replacement note for NCRs going back to their vendor."
     },
     {
-      "id": "perm_customer_item_type_view",
-      "key": "item-type:view",
-      "resource": "item-type",
-      "action": "view",
-      "portalType": "customer",
-      "description": "Read the kinds of item an org stocks."
-    },
-    {
-      "id": "perm_customer_item_type_create",
-      "key": "item-type:create",
-      "resource": "item-type",
-      "action": "create",
-      "portalType": "customer",
-      "description": "Add a kind of item, with the defaults its items inherit."
-    },
-    {
-      "id": "perm_customer_item_type_update",
-      "key": "item-type:update",
-      "resource": "item-type",
-      "action": "update",
-      "portalType": "customer",
-      "description": "Change a kind of item, or retire it."
-    },
-    {
       "id": "perm_customer_stock_view",
       "key": "stock:view",
       "resource": "stock",
@@ -1951,30 +1943,6 @@
       "action": "adjust",
       "portalType": "customer",
       "description": "Change a stock quantity outside the receiving flow. Privileged: an adjustment has no vendor, invoice or inspection behind it."
-    },
-    {
-      "id": "perm_vendor_item_type_view",
-      "key": "item-type:view",
-      "resource": "item-type",
-      "action": "view",
-      "portalType": "vendor",
-      "description": "Read the kinds of item an org stocks."
-    },
-    {
-      "id": "perm_vendor_item_type_create",
-      "key": "item-type:create",
-      "resource": "item-type",
-      "action": "create",
-      "portalType": "vendor",
-      "description": "Add a kind of item, with the defaults its items inherit."
-    },
-    {
-      "id": "perm_vendor_item_type_update",
-      "key": "item-type:update",
-      "resource": "item-type",
-      "action": "update",
-      "portalType": "vendor",
-      "description": "Change a kind of item, or retire it."
     },
     {
       "id": "perm_vendor_stock_view",
@@ -2295,14 +2263,6 @@
       "action": "delete",
       "portalType": "customer",
       "description": "Delete project references."
-    },
-    {
-      "id": "perm_customer_sourcing_project_update",
-      "key": "sourcing-project:update",
-      "resource": "sourcing-project",
-      "action": "update",
-      "portalType": "customer",
-      "description": "Rename a component-sourcing project or edit its description."
     }
   ],
   "permissionGroups": [
@@ -2776,7 +2736,15 @@
       "name": "Finance",
       "portalType": "vendor",
       "orgId": null,
-      "description": "Billing identity, addresses and FX reference rates."
+      "description": "Payments received, billing identity, addresses and FX reference rates."
+    },
+    {
+      "id": "grp_vendor_payments",
+      "key": "vendor-payments",
+      "name": "Payments",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "Read the buyer's payments and receipts for orders this vendor sells."
     },
     {
       "id": "grp_vendor_billing_profiles",
@@ -3497,6 +3465,10 @@
       "childGroupId": "grp_vendor_fx"
     },
     {
+      "parentGroupId": "grp_vendor_finance",
+      "childGroupId": "grp_vendor_payments"
+    },
+    {
       "parentGroupId": "grp_vendor_orders",
       "childGroupId": "grp_vendor_shipments"
     },
@@ -4129,6 +4101,22 @@
     {
       "groupId": "grp_vendor_purchase_orders",
       "permissionId": "perm_vendor_pi_create"
+    },
+    {
+      "groupId": "grp_vendor_payments",
+      "permissionId": "perm_vendor_payment_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_payment_view"
+    },
+    {
+      "groupId": "grp_vendor_payments",
+      "permissionId": "perm_vendor_receipt_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_receipt_view"
     },
     {
       "groupId": "grp_vendor_billing_profiles",
@@ -5411,30 +5399,6 @@
       "permissionId": "perm_customer_vendor_return_note_create"
     },
     {
-      "groupId": "grp_customer_inventory_items",
-      "permissionId": "perm_customer_item_type_view"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_item_type_view"
-    },
-    {
-      "groupId": "grp_customer_inventory_items",
-      "permissionId": "perm_customer_item_type_create"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_item_type_create"
-    },
-    {
-      "groupId": "grp_customer_inventory_items",
-      "permissionId": "perm_customer_item_type_update"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_item_type_update"
-    },
-    {
       "groupId": "grp_customer_stock",
       "permissionId": "perm_customer_stock_view"
     },
@@ -5453,30 +5417,6 @@
     {
       "groupId": "grp_customer_stock",
       "permissionId": "perm_customer_stock_adjust"
-    },
-    {
-      "groupId": "grp_vendor_inventory_items",
-      "permissionId": "perm_vendor_item_type_view"
-    },
-    {
-      "groupId": "grp_vendor_standard_access",
-      "permissionId": "perm_vendor_item_type_view"
-    },
-    {
-      "groupId": "grp_vendor_inventory_items",
-      "permissionId": "perm_vendor_item_type_create"
-    },
-    {
-      "groupId": "grp_vendor_standard_access",
-      "permissionId": "perm_vendor_item_type_create"
-    },
-    {
-      "groupId": "grp_vendor_inventory_items",
-      "permissionId": "perm_vendor_item_type_update"
-    },
-    {
-      "groupId": "grp_vendor_standard_access",
-      "permissionId": "perm_vendor_item_type_update"
     },
     {
       "groupId": "grp_vendor_stock",
@@ -5789,14 +5729,6 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_project_reference_delete"
-    },
-    {
-      "groupId": "grp_customer_sourcing_projects",
-      "permissionId": "perm_customer_sourcing_project_update"
-    },
-    {
-      "groupId": "grp_customer_standard_access",
-      "permissionId": "perm_customer_sourcing_project_update"
     }
   ],
   "permissionDependencies": [
@@ -6497,8 +6429,8 @@
       "dependsOnPermissionId": "perm_customer_project_reference_view"
     },
     {
-      "permissionId": "perm_customer_sourcing_project_update",
-      "dependsOnPermissionId": "perm_customer_sourcing_project_view"
+      "permissionId": "perm_vendor_receipt_view",
+      "dependsOnPermissionId": "perm_vendor_payment_view"
     }
   ]
 }

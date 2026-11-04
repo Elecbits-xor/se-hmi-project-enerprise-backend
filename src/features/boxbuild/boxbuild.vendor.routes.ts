@@ -95,7 +95,7 @@ vendorBoxbuildRoutes.post(
 // `:offerId` routes so "selection" can never be matched as an offer id.
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   validateBody(setBoxBuildForwardedOfferSchema),
   boxbuildQuotesController.setForwardedOfferAsVendor,
 );

@@ -61,7 +61,7 @@ assemblyRoutes.get(
 // checkout charges.
 assemblyRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ASSEMBLY_QUOTE.ACCEPT),
   validateBody(setAcceptedQuoteSchema),
   assemblyQuotesController.setAcceptedQuoteForCustomer,
 );
