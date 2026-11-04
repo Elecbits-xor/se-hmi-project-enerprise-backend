@@ -86,6 +86,8 @@ export const RECIPIENT_STRATEGIES = [
   'myOrg.everyone',
   'myOrg.owner',
   'myOrg.participants',
+  'subject',
+  'self',
 ] as const;
 
 /** What each strategy is called on the platform's recipient screen. */
@@ -121,6 +123,17 @@ export const RECIPIENT_STRATEGY_LABELS: Record<
     label: 'People on the record (own org)',
     description:
       'Members of the acting org who worked on this record. Reaches nobody when none did.',
+  },
+  subject: {
+    label: 'The member it is about',
+    description:
+      'The one member the notification concerns, e.g. the inspector a task was assigned to.',
+  },
+  self: {
+    label: 'The person who acted',
+    description:
+      'Whoever did it, e.g. a confirmation that their password changed. The only strategy ' +
+      'that can reach the actor.',
   },
 };
 

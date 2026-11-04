@@ -30,6 +30,7 @@ import {
   type NewNotificationRow,
 } from '../../db/schema/index.js';
 import {
+  ELECBITS_ORG_SLUG,
   OWNER_ROLE,
   isTimelineProjectType,
   type PortalType,
@@ -333,6 +334,16 @@ export const createNotificationsRepository = (db: DbClient) => ({
       ),
       vendorQuoterIds: distinctIds(quoterRows.map((r) => r.quotedBy)),
     };
+  },
+
+  /** Elecbits' org id, for events sent to Elecbits itself; null where an environment has none. */
+  findElecbitsOrgId: async (): Promise<string | null> => {
+    const rows = await db.orm
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.slug, ELECBITS_ORG_SLUG))
+      .limit(1);
+    return rows[0]?.id ?? null;
   },
 
   /** Who issued a PO/PI agreement's PO and PI. Both null when the agreement is gone — the

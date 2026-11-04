@@ -29,12 +29,14 @@ type StrategyRepo = Pick<
   'listOrgMembers' | 'listOrgOwners' | 'listActiveContacts'
 >;
 
-/** What a strategy can pick from: the orgs, once the counterparties are resolved to faces, and
- *  the people the rule recorded on the event's record. */
+/** What a strategy can pick from: the orgs, once the counterparties are resolved to faces, the
+ *  people the rule recorded on the event's record, the member it is about, and the actor. */
 interface Parties {
   myOrg: OrgFace;
   counterparties: OrgFace[];
   participants: Participants;
+  subject: string | null;
+  actorMembershipId: string;
 }
 
 const everyone = (faces: OrgFace[], repo: StrategyRepo) =>
@@ -59,6 +61,15 @@ const STRATEGIES: {
   ],
   'myOrg.participants': async (p, repo) => [
     await repo.listActiveContacts(p.participants.myOrg ?? [], [p.myOrg]),
+  ],
+  // The member an event is about belongs to the org that acted on them — an assignee, a member
+  // whose access changed — so the subject is checked against the actor's own face.
+  subject: async (p, repo) => [
+    await repo.listActiveContacts(p.subject ? [p.subject] : [], [p.myOrg]),
+  ],
+  // The only strategy that reaches the actor; the processor keeps them on a channel that uses it.
+  self: async (p, repo) => [
+    await repo.listActiveContacts([p.actorMembershipId], [p.myOrg]),
   ],
 };
 
@@ -97,36 +108,35 @@ const byMembership = (contacts: RecipientContact[]): RecipientContact[] => [
 ];
 
 /**
- * Turn an event's counterparties into the people each channel reaches: an RFQ counterparty
- * becomes the vendor face of every vendor the RFQ still reaches, then each channel runs its
- * strategies and combines what they pick, deduplicated by membership. The actor is not removed
- * here — the processor does that for every event.
+ * Turn an event's facts into the people each channel reaches: an RFQ counterparty becomes the
+ * vendor face of every vendor the RFQ still reaches, then each channel runs its strategies and
+ * combines what they pick, deduplicated by membership. The actor is not removed here — the
+ * processor does that, except on a channel that uses `self`.
  */
 export const selectRecipients = async (
   actor: EventActor,
   counterparties: Counterparty[],
   participants: Participants,
+  subject: string | null,
   strategies: ChannelStrategies,
   deps: ProcessorDeps,
 ): Promise<{ [C in Channel]: RecipientContact[] }> => {
-  const rfqFaces = (
-    await Promise.all(
-      counterparties.flatMap((c) =>
-        c.kind === 'rfqRecipients' ? [deps.repo.listRfqVendorOrgIds(c.projectId)] : [],
-      ),
-    )
-  )
-    .flat()
-    .map((orgId): OrgFace => ({ orgId, portalType: 'vendor' }));
+  const rfqOrgIds = await Promise.all(
+    counterparties.flatMap((c) =>
+      c.kind === 'rfqRecipients' ? [deps.repo.listRfqVendorOrgIds(c.projectId)] : [],
+    ),
+  );
   const parties: Parties = {
     myOrg: { orgId: actor.orgId, portalType: actor.portalType },
     counterparties: [
       ...counterparties.flatMap((c) =>
         c.kind === 'org' ? [{ orgId: c.orgId, portalType: c.portalType }] : [],
       ),
-      ...rfqFaces,
+      ...rfqOrgIds.flat().map((orgId): OrgFace => ({ orgId, portalType: 'vendor' })),
     ],
     participants,
+    subject,
+    actorMembershipId: actor.membershipId,
   };
 
   const forChannel = async (channel: Channel) => {

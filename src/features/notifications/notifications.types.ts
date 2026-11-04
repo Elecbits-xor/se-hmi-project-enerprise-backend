@@ -173,6 +173,9 @@ export interface Rule<E, C = undefined> extends RuleFlags {
   counterparties: (event: E, ctx: C) => Counterparty[];
   /** Omitted = the event has no participants, so the participants strategies pick nobody. */
   participants?: (event: E, ctx: C) => Participants;
+  /** The member the event is about (an assignee, a removed member); omitted = none, so the
+   *  `subject` strategy picks nobody. */
+  subject?: (event: E, ctx: C) => string | null;
   render: (event: E, ctx: C) => RenderedNotification;
 }
 
@@ -190,6 +193,7 @@ export interface ContextRule<E, C> extends Rule<E, C> {
 export interface PreparedNotification {
   counterparties: Counterparty[];
   participants: Participants;
+  subject: string | null;
   render: () => RenderedNotification;
 }
 
@@ -205,7 +209,11 @@ export interface RuleEntry<E> extends RuleFlags {
 /** The lookups a `ContextRule` may make. */
 export type ContextReader = Pick<
   NotificationsRepository,
-  'findBoxBuildContext' | 'findProjectContext' | 'findPoPiParticipants'
+  | 'findBoxBuildContext'
+  | 'findProjectContext'
+  | 'findPoPiParticipants'
+  // Elecbits is an ordinary vendor counterparty; a rule sending to it loads its id here.
+  | 'findElecbitsOrgId'
 >;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
@@ -375,6 +383,7 @@ export interface ProcessorDeps {
     | 'findPoPiParticipants'
     | 'listActiveContacts'
     | 'findRecipientPolicy'
+    | 'findElecbitsOrgId'
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'

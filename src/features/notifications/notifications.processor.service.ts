@@ -95,7 +95,7 @@ export const processEvent = async (
   const prepared = await rule.prepare(event, deps.repo);
   if (!prepared) return [];
   // The event's recipient strategies — Elecbits' choice, else the catalogue default — pick who
-  // each channel reaches. The actor is never notified of their own action.
+  // each channel reaches.
   const policy = await deps.repo.findRecipientPolicy(event.type);
   const { strategies, stale } = strategiesFor(catalogue[event.type].recipients, policy);
   if (stale.length > 0) {
@@ -108,13 +108,17 @@ export const processEvent = async (
     event.actor,
     prepared.counterparties,
     prepared.participants,
+    prepared.subject,
     strategies,
     deps,
   );
+  // The actor is never told of their own action — unless the channel asked for them with `self`
+  // (e.g. "your password was changed").
+  const keepActor = (channel: 'inApp' | 'email') => strategies[channel].includes('self');
   const notActor = (r: RecipientContact) => r.membershipId !== event.actor.membershipId;
   const candidates = {
-    inApp: picked.inApp.filter(notActor),
-    email: picked.email.filter(notActor),
+    inApp: keepActor('inApp') ? picked.inApp : picked.inApp.filter(notActor),
+    email: keepActor('email') ? picked.email : picked.email.filter(notActor),
   };
   if (candidates.inApp.length === 0 && candidates.email.length === 0) return [];
 
