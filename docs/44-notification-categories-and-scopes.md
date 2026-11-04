@@ -374,10 +374,10 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 **Done:**
 - All 16 categories of §3 are in `NOTIFICATION_CATEGORIES`, with their labels; those without events yet are listed (empty) on the platform settings screen and can already be switched.
 - The shared project module is split into `sourcing.*`, `assembly.*` and `fab.*` events, rules and emitters, with per-service categories (`0077075`).
-- Recipients come from a recipient policy instead of permissions (`9245f39`).
+- Recipients come from a recipient policy instead of permissions (`9245f39`), since replaced by recipient strategies: rules name counterparties and participants (`6f36146`, `c66d3c6`), and Elecbits chooses each notification's strategies (`b63b499`, `c3b0245`; docs/45 #9–#10).
 - Scope is removed everywhere (`f3a080a`).
 - The settings model and endpoints of §1: `org_notification_settings` is one row per org face; the settings policy combines Elecbits' switches with the org switch; `notifications.settings.*` holds the API.
 
 **Not yet:**
-- **Migration:** the settings and catalogue tables still have none. It waits on merging `main` into this branch, then `npm run db:generate -- --name add-notification-catalogue-and-settings`.
-- **The frontend** settings screens.
+- **Migration:** the settings, catalogue and recipient policy tables still have none. It is generated and applied when the branch is merged.
+- **The frontend** settings and recipient policy screens.

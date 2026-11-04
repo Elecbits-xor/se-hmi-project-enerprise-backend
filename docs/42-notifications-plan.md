@@ -25,7 +25,8 @@ API: service method succeeds
   → notify(): stamp eventId/version/occurredAt → validate (Zod catalogue) → SQS SendMessage
                                                               │   notif-events  (+ DLQ, 5 receives)
 λ notification-processor  (SQS trigger, ReportBatchItemFailures)
-    rules[type].recipients → resolve members (− actor, − inactive, deduped) → rules[type].render
+    rules[type]: counterparties + participants → recipient strategies per channel
+      (Elecbits' choice, else the catalogue default; − actor, − inactive, deduped) → render
     → ONE transaction: INSERT notifications + email_deliveries  ON CONFLICT DO NOTHING
     → SendMessageBatch every still-'queued' delivery of the event
                                                               │   notif-email   (+ DLQ, 5 receives)
@@ -65,19 +66,21 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 
 | File | Holds |
 |---|---|
-| `notifications.types.ts` | `Audience` (`org` / `membership` / `rfqRecipients`), `RenderedNotification`, `Rule<E>` |
-| `rules/<domain>.rules.ts` | Which org each event is for (its audience), and what they're told — in-app text, and optionally a bespoke email. Pure: no DB access |
+| `notifications.types.ts` | `Counterparty` (`org` / `rfqRecipients`), `Participants`, `RenderedNotification`, `Rule<E>` |
+| `rules/<domain>.rules.ts` | The event's facts — its counterparties (the org(s) across from the actor) and participants (who worked on the record) — and what they're told: in-app text, and optionally a bespoke email. Pure: no DB access |
 | `rules/index.ts` | The registry, typed as a total map over the catalogue. An event without a rule fails to compile |
 | `notifications.email.ts` | `emailLayout()`, the single email layout. Escapes every line |
 | `notifications.processor.service.ts` | `processEvent(event, deps)` and `emailJobSchema` |
 | `notifications.email.service.ts` | `deliverEmail(job, deps)`: claim, send, classify the outcome |
-| `notifications.repository.ts` | `saveForEvent`, `listQueuedDeliveries`, `findMembershipContacts`, `claimDelivery`, `markSent`, `markFailed`, `releaseDelivery` |
+| `notifications.recipients.ts` | The recipient strategies, `strategiesFor` (Elecbits' choice or the default) and `selectRecipients` |
+| `notifications.repository.ts` | `saveForEvent`, `listQueuedDeliveries`, the context loaders, `findRecipientPolicy`, `listOrgMembers` / `listOrgOwners` / `listActiveContacts`, `claimDelivery`, `markSent`, `markFailed`, `releaseDelivery` |
 
 **Recipient lookup:**
-- A rule names only the **audience**: an org's portal, a named member, or every vendor on a project's RFQ.
-- `notifications.recipients.ts` (the recipient policy) decides which members of that audience each channel reaches, through a strategy: `allMembers` (`listOrgMembers`) or `owners` (`listOrgOwners`).
-- `RECIPIENT_POLICY` holds a default, plus per-category and per-event overrides. **v1 default:** in-app → all active members, email → owners. Who should receive what isn't decided yet; changing it touches only this file.
-- Permissions play no part in choosing recipients.
+- A rule states only facts: its **counterparties** (the org(s) on the other side from the actor: one org, or every vendor on a project's RFQ) and its **participants** (membership ids of who worked on the record, per side).
+- Each channel then runs one or more **recipient strategies** (`notifications.recipients.ts`), relative to the actor: `counterparty.*` or `myOrg.*` × `everyone` / `owner` / `participants`. Their results are combined and deduplicated by membership.
+- Which strategies a notification uses: Elecbits' choice in `notification_recipient_policies` (set through `PATCH /platform/notification-recipient-policies`, docs/45 #9–#10), else the catalogue's default. **Default:** in-app → `counterparty.everyone`, email → `counterparty.owner`; the three drafts use `myOrg.*`. A stored strategy the event doesn't support falls back to the default for that channel, with a warning.
+- Participants are checked against the receiving org's portal (`listActiveContacts`), so they never reach past the event's parties. A participants strategy that finds nobody picks nobody; there's no owner fallback.
+- Permissions and role names play no part: an owner can't be trusted to grant a permission, and role names are free text each org invents.
 
 **The Lambdas:**
 
@@ -105,13 +108,13 @@ Code that has no service method to hang an event on (webhooks, crons) calls `not
 | `pi.issued` | `issuePi` | customer org | yes | `info` | true |
 | `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org | yes | `success` / `warning` | true |
 
-**Email works exactly like the inbox.** Every event emails, to whoever the recipient policy's email strategy picks, unless Elecbits (a category or event switch) or the org (its whole-system switch) turns email off. There is no per-event "does it email" flag in code or in the database. A rule may write its own email; one that doesn't sends its in-app title and body through `emailLayout`. When every email recipient is switched off, no `email_deliveries` rows or email jobs are created.
+**Email works exactly like the inbox.** Every event emails, to whoever its email strategies pick, unless Elecbits (a category or event switch) or the org (its whole-system switch) turns email off. There is no per-event "does it email" flag in code or in the database. A rule may write its own email; one that doesn't sends its in-app title and body through `emailLayout`. When every email recipient is switched off, no `email_deliveries` rows or email jobs are created.
 
 **Display fields, also set per rule:**
 - **`notificationType`** (`success` / `warning` / `info`; omitted means `info`): the inbox picks the icon and colour from it.
 - **`hasHyperlink`** (omitted means `false`): the client renders `target` as a link only when it's `true` (see 4a).
 
-"Notifies" is the audience; the recipient policy picks its members. The actor is never notified. The org names and numbers in the payload are frozen at the moment of the action.
+"Notifies" is the counterparty; the event's recipient strategies pick its members. The actor is never notified. The org names and numbers in the payload are frozen at the moment of the action.
 
 Project copies need no special handling: the payload names the org that owns the project the action happened on, so a vendor action on an Elecbits copy notifies Elecbits, never the original customer.
 

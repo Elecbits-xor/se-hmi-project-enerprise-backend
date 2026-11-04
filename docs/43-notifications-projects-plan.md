@@ -8,11 +8,11 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 |---|---|
 | `notifications/events/rfq.events.ts`, `rules/rfq.rules.ts`, `emitters/rfq.emitter.ts` | `rfq.sent`: its event, rule and `rfqEvents` map |
 | `notifications/events/{sourcing,assembly,fab}.events.ts` | each service's 5 events (`<service>.project_received`, `quote_drafted`, `quote_submitted`, `quote_withdrawn`, `quote_accepted`) |
-| `notifications/rules/{sourcing,assembly,fab}.rules.ts` | each service's audiences, display flags and copy |
-| `notifications/rules/project.helpers.ts`, `rules/audience.ts` | shared pure helpers: context loader, link targets, wording, audiences |
+| `notifications/rules/{sourcing,assembly,fab}.rules.ts` | each service's counterparties, participants, display flags and copy |
+| `notifications/rules/project.helpers.ts`, `rules/counterparty.ts` | shared pure helpers: context loader, link targets, wording, counterparties, participants |
 | `notifications/emitters/{sourcing,assembly,fab}.emitter.ts` | one `EventMap` per service: `sourcingEvents`, `sourcingQuoteEvents`, `assemblyEvents`, `assemblyQuoteEvents`, `fabEvents`, `fabQuoteEvents` |
-| `notifications/notifications.recipients.ts` | the recipient policy: which members of an audience each channel reaches |
-| `notifications/notifications.repository.ts` | `findProjectContext` (the context every rule loads), `listOrgMembers`, `listOrgOwners` |
+| `notifications/notifications.recipients.ts` | the recipient strategies: which members each channel reaches |
+| `notifications/notifications.repository.ts` | `findProjectContext` (the context every rule loads, participants included), `listOrgMembers`, `listOrgOwners`, `listActiveContacts` |
 
 **Where the services are wrapped:**
 
@@ -40,33 +40,34 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 | **RET** | the method's return value |
 | **CTX** | loaded in the processor by `findProjectContext` (current at processing time, not frozen) |
 | **RFQ** | the existing `listRfqVendorOrgIds` |
-| **POLICY** | the recipient policy (`notifications.recipients.ts`): which members of the audience get it in-app and by email |
+| **STRATEGY** | the recipient strategies (`notifications.recipients.ts`): which members get it in-app and by email — Elecbits' choice per notification, else the catalogue default |
 
 `findProjectContext` returns:
 - `projectType` (`projects.type`);
 - `projectName` (the `name` column of `sourcing_projects` / `assembly_projects` / `fab_projects`);
 - `customerOrg` (`projects.org_id` → `organizations`);
 - `vendorOrg` (`organizations`, by `payload.vendorOrgId`);
-- `acceptedVendorOrgs` (the type's `*_quote_org_selections.quoted_by_org_id`, for the payload's `selectionIds` within this project).
+- `acceptedVendorOrgs` (the type's `*_quote_org_selections.quoted_by_org_id`, for the payload's `selectionIds` within this project);
+- the participants: `creatorMembershipId` (`projects.created_by_membership_id`), `acceptedParticipantIds` (each accepted selection's `selected_by_membership_id` and its offer's `quoted_by_membership_id`), `vendorQuoterIds` (the payload vendor's `*_quote_offers.quoted_by_membership_id` on this project; sourcing joins offer → quote line → BOM line item).
 
 It returns null, which drops the event, when the project is gone or is not one of these three types.
 
-**Recipients:** a rule names the **audience**, the org whose portal an event is for. The recipient policy then picks which members of that audience get it, per channel. v1 default: in-app → all active members, email → owners, with per-category and per-event overrides in `RECIPIENT_POLICY`. Permissions play no part. The actor is always removed, and settings filter afterwards.
+**Recipients:** a rule names the **counterparties** (the org(s) on the other side from the actor) and the **participants** (who worked on the record). The event's recipient strategies then pick the members, per channel. Default: in-app → `counterparty.everyone`, email → `counterparty.owner` (drafts: `myOrg.*`); Elecbits can choose others per notification (docs/45 #9–#10). Permissions play no part. The actor is always removed, and settings filter afterwards.
 
 ## Events and rules
 
 `<service>` is `sourcing`, `assembly` or `fab`. Each service's events are in its own category.
 
-| Event | Endpoint → method | Emits when | Payload (source) | Audience | Email | Type | Link |
+| Event | Endpoint → method | Emits when | Payload (source) | Counterparty | Email | Type | Link |
 |---|---|---|---|---|---|---|---|
 | `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | yes, generic text (the only RFQ email) | info | `project` |
 | `<service>.project_received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | every vendor on the RFQ (RFQ): in practice Elecbits, added in the create transaction | yes, generic text | info | `project` |
-| `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | the quoting vendor's own org | yes, generic text | info | `project_quotes` |
+| `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | none: the quoting vendor's own org, through `myOrg.*` | yes, generic text | info | `project_quotes` |
 | `<service>.quote_submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` | the customer org (CTX) | yes, bespoke text | info | `project_quotes` |
 | `<service>.quote_withdrawn` | the same as `quote_submitted` | fab/assembly: `input.offerId` null; sourcing: `withdrawn > 0` (RET) | the same | the customer org (CTX) | yes, generic text | warning | `project_quotes` |
 | `<service>.quote_accepted` | customer `PUT …/fab\|assembly/projects/:id/quotes/selection` → `setAcceptedQuote`; `PATCH …/sourcing/projects/:id/selections` → `setSelections` | at least one accepted selection id (RET) | `projectId` (ARG), `selectionIds` (RET) | each accepted vendor org (CTX) | yes, bespoke text | success | `project_quotes` |
 
-Which members of each audience receive it comes from the recipient policy (POLICY). Email works like the inbox: every event emails unless switched off; "generic text" is the in-app title and body.
+Which members receive it comes from the recipient strategies (STRATEGY). The participants each event offers: `quote_submitted` / `quote_withdrawn` → the project's creator; `quote_accepted` → whoever forwarded the accepted quote and whoever priced it; `quote_drafted` → the vendor's members who priced the project (its own org; it has no counterparty); `rfq.sent` and `project_received` → none. Email works like the inbox: every event emails unless switched off; "generic text" is the in-app title and body.
 
 The processor always removes the actor from the recipients.
 
