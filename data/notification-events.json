@@ -1,0 +1,1492 @@
+[
+  {
+    "event_type": "po.issued",
+    "category": "purchasing",
+    "label": "Purchase order received",
+    "description": "A customer issued a purchase order to you.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "po_pi_agreement",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/po/projects/{projectId}"
+      }
+    ]
+  },
+  {
+    "event_type": "po.accepted",
+    "category": "purchasing",
+    "label": "Purchase order accepted",
+    "description": "The vendor accepted your purchase order.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "po_pi_agreement",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/po/projects/{projectId}/po-response"
+      }
+    ]
+  },
+  {
+    "event_type": "po.rejected",
+    "category": "purchasing",
+    "label": "Purchase order rejected",
+    "description": "The vendor rejected your purchase order.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "po_pi_agreement",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/po/projects/{projectId}/po-response"
+      }
+    ]
+  },
+  {
+    "event_type": "pi.issued",
+    "category": "purchasing",
+    "label": "Proforma invoice received",
+    "description": "The vendor issued a proforma invoice against your purchase order.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "po_pi_agreement",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/po/projects/{projectId}/pi"
+      }
+    ]
+  },
+  {
+    "event_type": "pi.accepted",
+    "category": "purchasing",
+    "label": "Proforma invoice accepted",
+    "description": "The customer accepted your proforma invoice.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "po_pi_agreement",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/po/projects/{projectId}/pi-response"
+      }
+    ]
+  },
+  {
+    "event_type": "pi.rejected",
+    "category": "purchasing",
+    "label": "Proforma invoice rejected",
+    "description": "The customer rejected your proforma invoice.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "po_pi_agreement",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/po/projects/{projectId}/pi-response"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.requirements_submitted",
+    "category": "boxbuild",
+    "label": "Box build requirements submitted",
+    "description": "A customer submitted box build requirements for your review.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/boxbuild/projects/{projectId}/submit-requirements"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.section_approved",
+    "category": "boxbuild",
+    "label": "Requirement section approved",
+    "description": "The vendor approved one section of your requirements.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/sections/{sectionId}/approve"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.all_sections_approved",
+    "category": "boxbuild",
+    "label": "All requirement sections approved",
+    "description": "The vendor approved every section of your requirements.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/review/approve-all"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.section_rejected",
+    "category": "boxbuild",
+    "label": "Requirement section rejected",
+    "description": "The vendor rejected one section of your requirements.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/sections/{sectionId}/reject"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.section_changes_requested",
+    "category": "boxbuild",
+    "label": "Changes requested on a section",
+    "description": "The vendor asked for changes to one section of your requirements.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/sections/{sectionId}/request-changes"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.all_sections_sent_back",
+    "category": "boxbuild",
+    "label": "All requirement sections sent back",
+    "description": "The vendor sent every section of your requirements back for changes.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/review/send-all-back"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.stage_started",
+    "category": "boxbuild",
+    "label": "Production stage started",
+    "description": "The vendor started a production stage.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_production",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/production/stages/{stage}/start"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.stage_completed",
+    "category": "boxbuild",
+    "label": "Production stage completed",
+    "description": "The vendor completed a production stage.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_production",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/production/stages/{stage}/complete"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.stage_status_set",
+    "category": "boxbuild",
+    "label": "Production stage status changed",
+    "description": "The vendor changed the status of a production stage.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_production",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/production/stages/{stage}/status"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.rework_updated",
+    "category": "boxbuild",
+    "label": "Rework ticket updated",
+    "description": "The vendor updated a rework ticket on a unit.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_production",
+    "emitted_by": [
+      {
+        "method": "PATCH",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/production/rework/{ticketId}"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.project_created",
+    "category": "boxbuild",
+    "label": "Box build project created",
+    "description": "A teammate created a box build project.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/boxbuild/projects"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.quote_drafted",
+    "category": "boxbuild",
+    "label": "Teammate priced a box build",
+    "description": "A teammate priced a box build project; it reaches the customer once forwarded.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/quotes"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.quote_submitted",
+    "category": "boxbuild",
+    "label": "Box build quote received",
+    "description": "A vendor sent a quote on your box build project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.quote_withdrawn",
+    "category": "boxbuild",
+    "label": "Box build quote withdrawn",
+    "description": "A vendor withdrew its quote on your box build project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.quote_accepted",
+    "category": "boxbuild",
+    "label": "Box build quote accepted",
+    "description": "The customer accepted your box build quote.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/customer/orgs/{orgId}/boxbuild/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.section_reset",
+    "category": "boxbuild",
+    "label": "Requirement section reopened",
+    "description": "The vendor cleared its verdict on a section and is reviewing it again.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/sections/{sectionId}/reset"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.change_request_withdrawn",
+    "category": "boxbuild",
+    "label": "Change request withdrawn",
+    "description": "The vendor withdrew a change it had asked for on a section.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_review",
+    "emitted_by": [
+      {
+        "method": "DELETE",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/sections/{sectionId}/change-requests/{requestId}"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.run_recorded",
+    "category": "boxbuild",
+    "label": "Unit test run recorded",
+    "description": "The vendor recorded a pass or fail run on a unit.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_production",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/production/units/{unitId}/runs"
+      }
+    ]
+  },
+  {
+    "event_type": "boxbuild.media_attached",
+    "category": "boxbuild",
+    "label": "Production media added",
+    "description": "The vendor added a photo, video or document to a production stage.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "boxbuild_production",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/boxbuild/projects/{projectId}/production/media"
+      }
+    ]
+  },
+  {
+    "event_type": "rfq.sent",
+    "category": "rfq",
+    "label": "RFQ received",
+    "description": "A customer shared a project with you for a quote.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/rfq/projects/{projectId}/recipients"
+      }
+    ]
+  },
+  {
+    "event_type": "sourcing.project_received",
+    "category": "sourcing",
+    "label": "New project to source",
+    "description": "A customer created a Component Sourcing project that was shared with you to source.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/sourcing/projects"
+      },
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/component-sourcing/projects"
+      }
+    ]
+  },
+  {
+    "event_type": "sourcing.quote_drafted",
+    "category": "sourcing",
+    "label": "Teammate priced a project",
+    "description": "A teammate priced a project; it reaches the customer once forwarded.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/sourcing/projects/{projectId}/quotes"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes"
+      }
+    ]
+  },
+  {
+    "event_type": "sourcing.quote_submitted",
+    "category": "sourcing",
+    "label": "Quote received",
+    "description": "A vendor sent a quote on your project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/sourcing/projects/{projectId}/quotes/selection"
+      },
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "sourcing.quote_withdrawn",
+    "category": "sourcing",
+    "label": "Quote withdrawn",
+    "description": "A vendor withdrew a quote it had sent on your project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/sourcing/projects/{projectId}/quotes/selection"
+      },
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/component-sourcing/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "sourcing.quote_accepted",
+    "category": "sourcing",
+    "label": "Quote accepted",
+    "description": "The customer accepted your quote.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PATCH",
+        "path": "/customer/orgs/{orgId}/sourcing/projects/{projectId}/selections"
+      },
+      {
+        "method": "PATCH",
+        "path": "/customer/orgs/{orgId}/component-sourcing/projects/{projectId}/selections"
+      }
+    ]
+  },
+  {
+    "event_type": "assembly.project_received",
+    "category": "assembly",
+    "label": "New project to source",
+    "description": "A customer created a PCB Assembly project that was shared with you to source.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/assembly/projects"
+      }
+    ]
+  },
+  {
+    "event_type": "assembly.quote_drafted",
+    "category": "assembly",
+    "label": "Teammate priced a project",
+    "description": "A teammate priced a project; it reaches the customer once forwarded.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes"
+      }
+    ]
+  },
+  {
+    "event_type": "assembly.quote_submitted",
+    "category": "assembly",
+    "label": "Quote received",
+    "description": "A vendor sent a quote on your project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "assembly.quote_withdrawn",
+    "category": "assembly",
+    "label": "Quote withdrawn",
+    "description": "A vendor withdrew a quote it had sent on your project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/assembly/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "assembly.quote_accepted",
+    "category": "assembly",
+    "label": "Quote accepted",
+    "description": "The customer accepted your quote.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/customer/orgs/{orgId}/assembly/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "fab.project_received",
+    "category": "fab",
+    "label": "New project to source",
+    "description": "A customer created a PCB Fabrication project that was shared with you to source.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/fab/projects"
+      }
+    ]
+  },
+  {
+    "event_type": "fab.quote_drafted",
+    "category": "fab",
+    "label": "Teammate priced a project",
+    "description": "A teammate priced a project; it reaches the customer once forwarded.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/fab/projects/{projectId}/quotes"
+      }
+    ]
+  },
+  {
+    "event_type": "fab.quote_submitted",
+    "category": "fab",
+    "label": "Quote received",
+    "description": "A vendor sent a quote on your project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/fab/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "fab.quote_withdrawn",
+    "category": "fab",
+    "label": "Quote withdrawn",
+    "description": "A vendor withdrew a quote it had sent on your project.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/vendor/orgs/{orgId}/fab/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "fab.quote_accepted",
+    "category": "fab",
+    "label": "Quote accepted",
+    "description": "The customer accepted your quote.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "project_quotes",
+    "emitted_by": [
+      {
+        "method": "PUT",
+        "path": "/customer/orgs/{orgId}/fab/projects/{projectId}/quotes/selection"
+      }
+    ]
+  },
+  {
+    "event_type": "terms.created",
+    "category": "purchasing",
+    "label": "Terms added",
+    "description": "A teammate saved new purchase or sales terms.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "org_terms",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/terms"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/terms"
+      }
+    ]
+  },
+  {
+    "event_type": "chat.message_sent",
+    "category": "messages",
+    "label": "New project message",
+    "description": "The other side posted in a project chat.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_chat",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/projects/{projectId}/chat/messages"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/projects/{projectId}/chat/messages"
+      }
+    ]
+  },
+  {
+    "event_type": "document.shared",
+    "category": "documents",
+    "label": "Document shared with you",
+    "description": "Another org shared a document with you on a project.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "project_documents",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/documents/{id}/shares"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/documents/{id}/shares"
+      }
+    ]
+  },
+  {
+    "event_type": "inward.created",
+    "category": "receiving",
+    "label": "Inward booked",
+    "description": "A teammate booked goods in on an inward.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "inward",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/inwards"
+      },
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/inwards/from-order/{orderId}"
+      }
+    ]
+  },
+  {
+    "event_type": "inward.discrepancy_recorded",
+    "category": "receiving",
+    "label": "Inward discrepancy recorded",
+    "description": "A discrepancy was recorded on an inward.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "inward",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/inwards/{id}/discrepancies"
+      }
+    ]
+  },
+  {
+    "event_type": "grn.created",
+    "category": "receiving",
+    "label": "GRN created",
+    "description": "A GRN was created from an inward.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "grn",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/inwards/{id}/grns"
+      }
+    ]
+  },
+  {
+    "event_type": "grn.issued",
+    "category": "receiving",
+    "label": "GRN issued",
+    "description": "A GRN was issued; its goods go to inspection.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "grn",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/grns/{id}/issue"
+      }
+    ]
+  },
+  {
+    "event_type": "grn.cancelled",
+    "category": "receiving",
+    "label": "GRN cancelled",
+    "description": "A GRN was cancelled.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "grn",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/grns/{id}/cancel"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.tasks_generated",
+    "category": "quality",
+    "label": "Inspection tasks created",
+    "description": "Inspection tasks were created from a GRN.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "grn",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/generate-from-grn"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.task_assigned",
+    "category": "quality",
+    "label": "Inspection task assigned",
+    "description": "An inspection task was assigned to you.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/assign"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.inspection_started",
+    "category": "quality",
+    "label": "Inspection started",
+    "description": "An inspection task was started.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/start"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.results_submitted",
+    "category": "quality",
+    "label": "Inspection results submitted",
+    "description": "Results were submitted on an inspection task.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/submit"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.reinspection_requested",
+    "category": "quality",
+    "label": "Re-inspection requested",
+    "description": "A re-inspection was requested on a task.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/request-reinspection"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.task_approved",
+    "category": "quality",
+    "label": "Inspection approved",
+    "description": "An inspection task was approved.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/approve"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.task_rejected",
+    "category": "quality",
+    "label": "Inspection rejected",
+    "description": "An inspection task was rejected.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/reject"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.lot_putaway",
+    "category": "quality",
+    "label": "Inspected lot put away",
+    "description": "An inspected lot was put away.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "iqc_task",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/tasks/{id}/putaway"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.aql_plan_created",
+    "category": "quality",
+    "label": "AQL plan created",
+    "description": "A new AQL sampling plan was created.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "aql_plan",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/aql-plans"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.checklist_published",
+    "category": "quality",
+    "label": "Inspection checklist published",
+    "description": "An inspection checklist version was published.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "iqc_checklist",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/iqc/checklists/{id}/publish"
+      }
+    ]
+  },
+  {
+    "event_type": "iqc.checklist_deleted",
+    "category": "quality",
+    "label": "Inspection checklist deleted",
+    "description": "An inspection checklist was deleted.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": false,
+    "target_kind": "iqc_checklist",
+    "emitted_by": [
+      {
+        "method": "DELETE",
+        "path": "/customer/orgs/{orgId}/iqc/checklists/{id}"
+      }
+    ]
+  },
+  {
+    "event_type": "ncr.raised",
+    "category": "quality",
+    "label": "NCR raised",
+    "description": "A non-conformance report was raised.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "ncr",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/ncrs"
+      },
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/ncrs/from-iqc/{iqcTaskId}"
+      }
+    ]
+  },
+  {
+    "event_type": "ncr.disposition_set",
+    "category": "quality",
+    "label": "NCR disposition set",
+    "description": "A disposition was set on an NCR.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "ncr",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/ncrs/{id}/disposition"
+      }
+    ]
+  },
+  {
+    "event_type": "ncr.closed",
+    "category": "quality",
+    "label": "NCR closed",
+    "description": "An NCR was closed.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "ncr",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/ncrs/{id}/close"
+      }
+    ]
+  },
+  {
+    "event_type": "capa.raised",
+    "category": "quality",
+    "label": "CAPA raised",
+    "description": "A corrective and preventive action was raised.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "capa",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/capas"
+      }
+    ]
+  },
+  {
+    "event_type": "capa.closed",
+    "category": "quality",
+    "label": "CAPA closed",
+    "description": "A CAPA was closed.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "capa",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/capas/{id}/close"
+      }
+    ]
+  },
+  {
+    "event_type": "return_note.created",
+    "category": "quality",
+    "label": "Vendor return note raised",
+    "description": "Goods are being returned to the vendor.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "vendor_return_note",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/ncrs/return-notes"
+      }
+    ]
+  },
+  {
+    "event_type": "facility.plant_created",
+    "category": "inventory",
+    "label": "Plant added",
+    "description": "A teammate added a plant.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "plant",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/facilities/plants"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/facilities/plants"
+      }
+    ]
+  },
+  {
+    "event_type": "facility.warehouse_created",
+    "category": "inventory",
+    "label": "Warehouse added",
+    "description": "A teammate added a warehouse.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "warehouse",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/facilities/warehouses"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/facilities/warehouses"
+      }
+    ]
+  },
+  {
+    "event_type": "inventory.item_created",
+    "category": "inventory",
+    "label": "Inventory item added",
+    "description": "A teammate added an inventory item.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "inventory_item",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/inventory/items"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/inventory/items"
+      }
+    ]
+  },
+  {
+    "event_type": "stock.added",
+    "category": "inventory",
+    "label": "Stock added",
+    "description": "A teammate added stock.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "stock_transaction",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/stock/add"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/stock/add"
+      }
+    ]
+  },
+  {
+    "event_type": "stock.putaway",
+    "category": "inventory",
+    "label": "Stock put away",
+    "description": "A teammate put stock away.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "stock_transaction",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/stock/putaway"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/stock/putaway"
+      }
+    ]
+  },
+  {
+    "event_type": "storage.bin_created",
+    "category": "inventory",
+    "label": "Storage bin added",
+    "description": "A teammate added a storage bin.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "storage_bin",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/storage/bins"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/storage/bins"
+      }
+    ]
+  },
+  {
+    "event_type": "catalogue.request_created",
+    "category": "inventory",
+    "label": "Catalogue request received",
+    "description": "An org asked Elecbits to add a unit or packaging to the catalogue.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "catalogue_request",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/orgs/{orgId}/catalogue-requests"
+      }
+    ]
+  },
+  {
+    "event_type": "shipment.challan_issued",
+    "category": "logistics",
+    "label": "Delivery challan issued",
+    "description": "A teammate issued a delivery challan.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "shipment",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan"
+      }
+    ]
+  },
+  {
+    "event_type": "shipment.challan_cancelled",
+    "category": "logistics",
+    "label": "Delivery challan cancelled",
+    "description": "A teammate cancelled a delivery challan.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["vendor"],
+    "notification_type": "warning",
+    "has_hyperlink": true,
+    "target_kind": "shipment",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/challan/cancel"
+      }
+    ]
+  },
+  {
+    "event_type": "shipment.tracking_updated",
+    "category": "logistics",
+    "label": "Shipment tracking updated",
+    "description": "The vendor added a tracking update to a shipment.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "shipment",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/events"
+      }
+    ]
+  },
+  {
+    "event_type": "shipment.status_changed",
+    "category": "logistics",
+    "label": "Shipment status changed",
+    "description": "A shipment moved to a new status.",
+    "mandatory": false,
+    "actor_portal": "vendor",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "shipment",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/orders/{orderId}/shipments/{shipmentId}/transition"
+      }
+    ]
+  },
+  {
+    "event_type": "payment.verified",
+    "category": "payments",
+    "label": "Payment received",
+    "description": "A customer payment on an order was captured.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "success",
+    "has_hyperlink": true,
+    "target_kind": "order",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/payments/verify"
+      }
+    ]
+  },
+  {
+    "event_type": "submission.created",
+    "category": "messages",
+    "label": "Feedback received",
+    "description": "An org sent feedback to Elecbits.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["vendor"],
+    "notification_type": "info",
+    "has_hyperlink": true,
+    "target_kind": "submission",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/orgs/{orgId}/submissions"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/orgs/{orgId}/submissions"
+      }
+    ]
+  }
+]

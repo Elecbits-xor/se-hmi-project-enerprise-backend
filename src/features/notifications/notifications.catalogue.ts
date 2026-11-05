@@ -10,8 +10,9 @@ import type {
  * acts and who hears, which recipient strategies it supports and uses by default, where it links
  * and which endpoints emit it (docs/44).
  *
- * Code is the source of truth; `db:seed-notification-events` mirrors it into
- * `notification_event_types` for reference. Typed as a total map over the event catalogue, so an
+ * Code is the source of truth; `db:seed-notification-events -- --export` writes it to
+ * `data/notification-events.json`, and the seed loads that into `notification_event_types` for
+ * reference. Typed as a total map over the event catalogue, so an
  * event added without its entry here fails to compile. Values only, so the Lambdas can import it.
  */
 

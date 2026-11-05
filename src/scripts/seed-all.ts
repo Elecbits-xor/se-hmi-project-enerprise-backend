@@ -18,8 +18,8 @@ import { env } from '../config/env.js';
  *
  *   1. MIGRATIONS      nothing below has a table to write to until these have run
  *   2. GLOBAL DATA     everything that belongs to no org - units, packagings, MSL levels, the
- *                      material and distributor category trees, duty rates. An org seed writes
- *                      rows that point at these
+ *                      material and distributor category trees, duty rates, the notification
+ *                      catalogue. An org seed writes rows that point at these
  *   3. ELECBITS        the platform's own org, and the only one that must exist before the rest
  *   4. THE OTHER ORGS  GHP, JLCPCB, DigiKey, Mouser - order among them does not matter
  *   5. STATUS          a read, so the run ends by saying what the database now holds
@@ -146,6 +146,17 @@ const STEPS: Step[] = [
     needsFile: 'data/hsn-tariff-rates.json',
     what: 'CBIC duty rates into hsn_import_rules',
     why: 'component sourcing prices an import from these; they load without the corpus',
+  },
+
+  // --- Notifications. One row per event type, owned by no org, so global like the above.
+  {
+    id: 'notification-events',
+    script: 'src/scripts/seed-notification-events.ts',
+    needsFile: 'data/notification-events.json',
+    what: 'the notification catalogue into notification_event_types',
+    why:
+      'the readable mirror of the code catalogue; notifications send without it, but the ' +
+      'table stays empty or stale. Regenerate the file with `-- --export` when events change',
   },
   // --- ELECBITS, before every other org. Each of them links to elecbits in both directions and
   //     only WARNS when it is missing, so the wrong order here produces orgs with no
