@@ -64,6 +64,7 @@ import { registerPackagingDocs } from "../features/packaging/index.js";
 import { registerMaterialCategoriesDocs } from "../features/material-categories/index.js";
 import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
+import { registerUsersDocs } from "../features/users/index.js";
 import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
 import { apiErrorSchema } from "./helpers.js";
 
@@ -138,6 +139,7 @@ export const buildOpenApiDocument = () => {
   registerPaymentDocs(registry);
   registerOrdersDocs(registry);
   registerOrganizationsDocs(registry);
+  registerUsersDocs(registry);
   registerSubmissionsDocs(registry);
   registerRelationshipsDocs(registry);
   registerRfqDocs(registry);
