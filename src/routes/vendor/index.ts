@@ -23,7 +23,10 @@ import {
 } from '../../features/invitations/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
-import { notificationInboxRoutes } from '../../features/notifications/index.js';
+import {
+  notificationInboxRoutes,
+  notificationSettingsRoutes,
+} from '../../features/notifications/index.js';
 import {
   memberAccessRoutes,
   permissionGroupsRoutes,
@@ -138,6 +141,7 @@ orgScoped.use('/members', membersRoutes);
 orgScoped.use('/permissions', permissionsRoutes);
 // The caller's own notification inbox in this org (docs/42). Any member; rows are per membership.
 orgScoped.use('/notifications', notificationInboxRoutes);
+orgScoped.use('/notification-settings', notificationSettingsRoutes);
 // Role templates: this org's custom permission groups, built once and assigned by reference.
 orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A vendor owner can enable the customer face on their own org (POST /enable-customer-face).

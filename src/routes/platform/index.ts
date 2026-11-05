@@ -11,6 +11,10 @@ import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
+import {
+  platformNotificationSettingsRoutes,
+  platformRecipientPoliciesRoutes,
+} from '../../features/notifications/index.js';
 import { platformCatalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
 import { platformMslRoutes } from '../../features/msl/index.js';
 import { platformDocumentKindRoutes } from '../../features/document-kind/index.js';
@@ -100,6 +104,10 @@ platformRoutes.use('/vendor-profiles', platformVendorProfilesRoutes);
 
 // The staff inbox — submissions across all orgs (no org in the path).
 platformRoutes.use('/submissions', platformSubmissionsRoutes);
+// The platform-wide notification switches: categories and single events, for every org.
+platformRoutes.use('/notification-settings', platformNotificationSettingsRoutes);
+// Who receives each notification: the recipient strategies Elecbits chose, for every org.
+platformRoutes.use('/notification-recipient-policies', platformRecipientPoliciesRoutes);
 
 // The platform-wide catalogues — the units and the packagings — and the one queue of every org's
 // requests for entries they lack. The platform is their only writer (no `:orgId`: they belong to

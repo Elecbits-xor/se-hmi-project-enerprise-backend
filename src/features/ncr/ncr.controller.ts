@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { ncrEvents } from '../notifications/emitters/quality.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createNcrRepository } from './ncr.repository.js';
 import { createNcrService } from './ncr.service.js';
 import type {
@@ -14,12 +16,15 @@ import type {
  * Composition root: instantiates request-scoped NCR service with injected repository.
  */
 const service = (req: Request) =>
-  createNcrService({
-    repo: createNcrRepository(req.db),
-    db: req.db,
-    documentKinds: createDocumentKindRepository(req.db),
-    log: req.log,
-  });
+  withNotifications(
+    createNcrService({
+      repo: createNcrRepository(req.db),
+      db: req.db,
+      documentKinds: createDocumentKindRepository(req.db),
+      log: req.log,
+    }),
+    ncrEvents,
+  );
 
 const context = (
   req: Request,
@@ -77,16 +82,21 @@ export const ncrController = {
   },
 
   createNcr: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, userName } = context(req);
-    const result = await service(req).createNcr(orgId, req.body, userName);
+    const { orgId, userName, membershipId } = context(req);
+    const result = await service(req).createNcr(orgId, req.body, userName, membershipId);
     req.log.info({ orgId, ncrId: result.id, ncrNumber: result.ncrNumber }, 'ncr created');
     res.status(201).json(result);
   },
 
   createNcrFromIqc: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, userName } = context(req);
+    const { orgId, userName, membershipId } = context(req);
     const iqcTaskId = uuidParam(req, 'iqcTaskId');
-    const result = await service(req).createNcrFromIqc(orgId, iqcTaskId, userName);
+    const result = await service(req).createNcrFromIqc(
+      orgId,
+      iqcTaskId,
+      userName,
+      membershipId,
+    );
     req.log.info(
       { orgId, ncrId: result.id, ncrNumber: result.ncrNumber, iqcTaskId },
       'ncr prefilled from iqc task',
@@ -120,9 +130,15 @@ export const ncrController = {
   },
 
   approveDisposition: async (req: Request, res: Response): Promise<void> => {
-    const { orgId, userName } = context(req);
+    const { orgId, userName, membershipId } = context(req);
     const id = uuidParam(req, 'id');
-    const result = await service(req).approveDisposition(orgId, id, req.body, userName);
+    const result = await service(req).approveDisposition(
+      orgId,
+      id,
+      req.body,
+      userName,
+      membershipId,
+    );
     req.log.info(
       { orgId, ncrId: id, disposition: result.disposition },
       'ncr disposition approved',

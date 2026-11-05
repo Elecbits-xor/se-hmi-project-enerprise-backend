@@ -3,6 +3,8 @@ import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
+import { paymentEvents } from '../notifications/emitters/payments.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { getCheckoutContributor } from './checkout.registry.js';
 import { createCheckoutService } from './payment.checkout.service.js';
 import { createInvoiceRepository } from './payment.invoice.repository.js';
@@ -36,7 +38,7 @@ const checkoutService = (req: Request) =>
     paymentRepo: createPaymentRepository(req.db),
   });
 
-const paymentService = (req: Request) =>
+const basePaymentService = (req: Request) =>
   createPaymentService({
     provider,
     repo: createPaymentRepository(req.db),
@@ -45,6 +47,10 @@ const paymentService = (req: Request) =>
     invoices: createInvoiceRepository(req.db),
     projects: createProjectsRepository(req.db),
   });
+
+/** The service, announcing a captured payment. */
+const paymentService = (req: Request) =>
+  withNotifications(basePaymentService(req), paymentEvents);
 
 export const paymentController = {
   /** Start a checkout: create the order and the provider order for the first part. */
@@ -97,7 +103,13 @@ export const paymentController = {
     if (!req.membership) throw createError(403, 'No organization membership');
 
     const data: VerifyPaymentInput = req.body;
-    res.json(await paymentService(req).verifyCallback(req.membership.orgId, data));
+    res.json(
+      await paymentService(req).verifyCallback(
+        req.membership.orgId,
+        data,
+        req.membership.membershipId,
+      ),
+    );
   },
 
   /** Poll a payment's current status. */

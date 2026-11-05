@@ -1,5 +1,7 @@
 import createError from 'http-errors';
 import type { Request, Response } from 'express';
+import { stockEvents } from '../notifications/emitters/inventory.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createStockRepository } from './stock.repository.js';
 import { createStockService } from './stock.service.js';
 import type {
@@ -12,12 +14,19 @@ import type {
 } from './stock.schema.js';
 
 /** Composition root: the stock service needs the request-scoped client for its transactions. */
-const service = (req: Request) =>
+const baseService = (req: Request) =>
   createStockService({
     repo: createStockRepository(req.db),
     db: req.db,
     log: req.log,
   });
+
+/** Announcing, from the caller's own face; a request with no membership announces nothing. */
+const service = (req: Request) =>
+  withNotifications(
+    baseService(req),
+    req.membership ? stockEvents(req.membership.portalType) : {},
+  );
 
 /** The org and actor resolved server-side from the caller's membership, never from the path. */
 const context = (req: Request): { orgId: string; membershipId: string } => {

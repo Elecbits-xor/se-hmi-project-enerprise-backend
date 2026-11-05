@@ -1443,6 +1443,20 @@
       "when": 1793690925316,
       "tag": "0204_drop-shipment-packages-and-delivery-challans",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1793770541973,
+      "tag": "0205_add-notification-catalogue-settings-and-recipient-policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1793864095317,
+      "tag": "0206_add-fixed-emails-to-recipient-policies",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,8 @@ import { isUuid } from '../../shared/helpers/helpers.js';
 import { createIdentityRepository } from '../auth/identity.repository.js';
 import { createDocumentsRepository } from '../documents/documents.repository.js';
 import { createDocumentsService } from '../documents/documents.service.js';
+import { chatEvents } from '../notifications/emitters/chat.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createProjectsRepository } from '../projects/projects.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
@@ -24,14 +26,19 @@ const service = (req: Request) => {
   // One repo instance, handed to both: the service's share gate reads the same rows the
   // attachment lookup does, and two would only be two pools of the same thing.
   const documents = createDocumentsRepository(req.db);
-  return createChatService({
-    repo: createChatRepository(req.db),
-    documents,
-    documentSharing: createDocumentsService({ repo: documents }),
-    projects: createProjectsRepository(req.db),
-    identity: createIdentityRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-  });
+  // Attachments are shared through an unwrapped documents service, so a message announces itself
+  // once, as a message, not again as a document share.
+  return withNotifications(
+    createChatService({
+      repo: createChatRepository(req.db),
+      documents,
+      documentSharing: createDocumentsService({ repo: documents }),
+      projects: createProjectsRepository(req.db),
+      identity: createIdentityRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+    }),
+    chatEvents,
+  );
 };
 
 /** The project id from the path, validated — a non-uuid would reach Postgres as a cast error

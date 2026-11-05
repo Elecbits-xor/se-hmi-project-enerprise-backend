@@ -2,6 +2,8 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import { INBOX_PORTALS } from './notifications.constants.js';
+import { registerRecipientPoliciesDocs } from './notifications.recipient-policies.docs.js';
+import { registerNotificationSettingsDocs } from './notifications.settings.docs.js';
 import {
   inboxListQuerySchema,
   markReadResultSchema,
@@ -12,8 +14,11 @@ import {
 
 const orgIdParam = z.object({ orgId: z.string().uuid() });
 
-/** OpenAPI registration for the notification inbox, per portal that mounts it. */
+/** OpenAPI registration for the notification inbox, per portal that mounts it, the
+ *  notification settings and the platform's recipient policies. */
 export const registerNotificationsDocs = (registry: OpenAPIRegistry): void => {
+  registerNotificationSettingsDocs(registry);
+  registerRecipientPoliciesDocs(registry);
   for (const portal of INBOX_PORTALS) {
     const tags = [`Notifications (${portal})`];
     const base = `/${portal}/orgs/{orgId}/notifications`;
@@ -28,7 +33,13 @@ export const registerNotificationsDocs = (registry: OpenAPIRegistry): void => {
       path: base,
       tags,
       summary: 'List my notifications in this org',
-      description: 'Newest first. `unread=true` limits the page to unread ones.',
+      description:
+        'Newest first, or oldest first with `sort=oldest`. `unread=true` limits the page to ' +
+        'unread ones. `search` matches words in ' +
+        'the title or body (a PO number, a company, a reason). `from` and `to` (`YYYY-MM-DD`, ' +
+        'either may be left out) keep notifications from the start of `from` to the end of `to`, ' +
+        'each a whole day in India (IST); `from` after `to` is a 400. Filters combine, and ' +
+        '`pagination.total` counts what they match.',
       security: [{ bearerAuth: [] }],
       request: { params: orgIdParam, query: inboxListQuerySchema },
       responses: {

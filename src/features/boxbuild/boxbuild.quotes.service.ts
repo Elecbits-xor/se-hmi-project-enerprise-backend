@@ -581,7 +581,8 @@ export const createBoxBuildQuotesService = (deps: {
    * Returns the compare list, as GET does.
    */
   const setAcceptedQuoteForCustomer = async (
-    ctx: { customerOrgId: string; projectId: string },
+    // `membershipId` names who accepted, for the notification the accept announces.
+    ctx: { customerOrgId: string; projectId: string; membershipId: string },
     input: SetBoxBuildAcceptedQuoteInput,
   ): Promise<BoxBuildCustomerQuoteList> => {
     const project = await resolveCustomerProject(ctx.customerOrgId, ctx.projectId);

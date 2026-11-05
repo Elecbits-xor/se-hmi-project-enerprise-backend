@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { boxbuildReviewEvents } from '../notifications/emitters/boxbuild.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildRepository } from './boxbuild.repository.js';
@@ -14,12 +16,15 @@ import { createBoxBuildReviewsService } from './boxbuild.reviews.service.js';
 /** Composition root: the review service over request-scoped repositories, with the RFQ service
  *  that decides whether this vendor may see the project at all. */
 const service = (req: Request) =>
-  createBoxBuildReviewsService({
-    repo: createBoxBuildRepository(req.db),
-    reviews: createBoxBuildReviewsRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    log: req.log,
-  });
+  withNotifications(
+    createBoxBuildReviewsService({
+      repo: createBoxBuildRepository(req.db),
+      reviews: createBoxBuildReviewsRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      log: req.log,
+    }),
+    boxbuildReviewEvents,
+  );
 
 /**
  * HTTP layer for the per-vendor requirement review.

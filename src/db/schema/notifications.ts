@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -105,6 +106,120 @@ export const emailDeliveries = pgTable(
   },
   (t) => [unique('uq_email_deliveries_event_membership').on(t.eventId, t.membershipId)],
 );
+
+/**
+ * notification_event_types — the notification catalogue, one row per event type: its category,
+ * whether settings can switch it off, who acts and who hears, its display flags, where it
+ * links and which endpoints emit it.
+ *
+ * A MIRROR, never edited by hand: `notifications.catalogue.ts` and the rules are the source, and
+ * `db:seed-notification-events` upserts every row and deletes the ones code no longer has. The API
+ * and the processor read the code, so this table is for reference, reporting and joins.
+ */
+export const notificationEventTypes = pgTable('notification_event_types', {
+  eventType: text('event_type').primaryKey(),
+  // Text, not an enum: a new category is a code change, never a migration.
+  category: text('category').notNull(),
+  label: text('label').notNull(),
+  description: text('description').notNull(),
+  mandatory: boolean('mandatory').notNull(),
+  actorPortal: portalType('actor_portal').notNull(),
+  recipientPortals: portalType('recipient_portals').array().notNull(),
+  notificationType: notificationType('notification_type').notNull(),
+  hasHyperlink: boolean('has_hyperlink').notNull(),
+  targetKind: text('target_kind').notNull(),
+  // [{ method, path }] as the OpenAPI document names them.
+  emittedBy: jsonb('emitted_by').notNull(),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/*
+ * Notification settings — which notifications are switched off. Only Elecbits switches categories
+ * and single events (`platform_notification_settings`); an org has one switch per channel for its
+ * whole notification system (`org_notification_settings`).
+ *
+ * Rows only ever switch OFF: a missing row is on, so everything is on until someone switches it
+ * off, and a notification goes out on a channel only if every switch that applies to it —
+ * platform and org — allows that channel. Mandatory events ignore them.
+ */
+
+/**
+ * platform_notification_settings — the platform-wide switches, per recipient portal, for a whole
+ * category (`event_type` '*') or one event type; no org can turn one back on. '*' rather than NULL, so both levels sit in
+ * a plain primary key. No FK to `notification_event_types`: `event_type` may be '*', and the
+ * catalogue is a mirror the seed rewrites — the seed deletes the rows of an event type code no
+ * longer has.
+ */
+export const platformNotificationSettings = pgTable(
+  'platform_notification_settings',
+  {
+    // The portal whose recipients the switch applies to — a category can be off for customers
+    // and on for vendors.
+    portalType: portalType('portal_type').notNull(),
+    category: text('category').notNull(),
+    eventType: text('event_type').notNull().default('*'),
+    inAppEnabled: boolean('in_app_enabled').notNull(),
+    emailEnabled: boolean('email_enabled').notNull(),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.portalType, t.category, t.eventType] })],
+);
+
+/**
+ * org_notification_settings — an org's switch for its whole notification system, per channel and
+ * per face: an org that is both a customer and a vendor sets each side on its own, as each side
+ * has its own inbox. Org users never switch single notifications or categories — Elecbits does.
+ */
+export const orgNotificationSettings = pgTable(
+  'org_notification_settings',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    portalType: portalType('portal_type').notNull(),
+    inAppEnabled: boolean('in_app_enabled').notNull(),
+    emailEnabled: boolean('email_enabled').notNull(),
+    updatedByMembershipId: uuid('updated_by_membership_id').references(
+      () => memberships.id,
+      {
+        onDelete: 'set null',
+      },
+    ),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.portalType] })],
+);
+
+/**
+ * notification_recipient_policies — which recipient strategies Elecbits chose for one notification,
+ * per channel (docs/46). Only overrides are stored: a null channel, or no row, means the
+ * catalogue's default for that event. No portal column — the strategies are already relative to
+ * the actor ("counterparty", "my org"). Strategy names are text, checked against the code's list
+ * on write, so adding a strategy needs no migration; no FK to `notification_event_types`, which
+ * the seed rewrites.
+ */
+export const notificationRecipientPolicies = pgTable('notification_recipient_policies', {
+  eventType: text('event_type').primaryKey(),
+  inAppStrategies: text('in_app_strategies').array(),
+  emailStrategies: text('email_strategies').array(),
+  // Addresses outside any org (e.g. the team a new-project alert goes to) that get the rule's
+  // fixed-address email on top of the picked members. Seeded by hand in the db; the API never
+  // writes it. Null or empty = none.
+  fixedEmails: text('fixed_emails').array(),
+  updatedByMembershipId: uuid('updated_by_membership_id').references(
+    () => memberships.id,
+    {
+      onDelete: 'set null',
+    },
+  ),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export type NotificationRow = typeof notifications.$inferSelect;
 export type NewNotificationRow = typeof notifications.$inferInsert;

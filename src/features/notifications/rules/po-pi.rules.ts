@@ -1,38 +1,37 @@
-import type { PortalType } from '../../../shared/constants/constants.js';
-import {
-  PERMISSIONS,
-  type PermissionKey,
-} from '../../../shared/constants/permissions.js';
 import { emailLayout } from '../notifications.email.js';
 import type {
   EventOf,
   NotificationTarget,
   PoPiEventPayload,
   PoPiEventType,
-  RecipientSpec,
-  Rule,
+  PoPiParticipants,
+  RuleEntry,
 } from '../notifications.types.js';
+import { orgCounterparty } from './counterparty.js';
+import { contextRule, plainRule } from './define.js';
 
 /**
  * Who hears about each PO/PI transition, and what they're told. Each goes to the OTHER side —
- * the party that now has to act, or that is waiting on the outcome — gated by the permission
- * that side's own routes use for it, so a notification never points someone at a page they
- * can't open. The actor is removed by the processor, not here.
+ * the party that now has to act, or that is waiting on the outcome. The rule names that side's
+ * org; which of its members hear it is the event's recipient strategies' choice. The actor is
+ * removed by the processor, not here.
  *
- * Email is opt-in (`sendEmail`), and every PO/PI transition opts in: each one is a commercial
- * step the other side should hear about outside the app, not only the ones they must act on.
+ * Email works exactly like the inbox: every event emails unless the platform or the org switches
+ * email off. Where a rule has no email of its own, the processor sends its title and body.
  */
 
-const holders = (
-  orgId: string,
-  portalType: PortalType,
-  key: PermissionKey,
-): RecipientSpec[] => [{ kind: 'permission', orgId, portalType, key }];
+const customerSide = (p: PoPiEventPayload) =>
+  orgCounterparty(p.customerOrg.id, 'customer');
+const vendorSide = (p: PoPiEventPayload) => orgCounterparty(p.vendorOrg.id, 'vendor');
 
-const customerSide = (p: PoPiEventPayload, key: PermissionKey) =>
-  holders(p.customerOrg.id, 'customer', key);
-const vendorSide = (p: PoPiEventPayload, key: PermissionKey) =>
-  holders(p.vendorOrg.id, 'vendor', key);
+// A response goes back to whoever issued the document it answers. The issuers are looked up
+// rather than carried in the payload; the event still goes out if the agreement is gone.
+const poIssuer = (ctx: PoPiParticipants) => ({
+  counterparty: ctx.poIssuedBy ? [ctx.poIssuedBy] : [],
+});
+const piIssuer = (ctx: PoPiParticipants) => ({
+  counterparty: ctx.piIssuedBy ? [ctx.piIssuedBy] : [],
+});
 
 const target = (p: PoPiEventPayload): NotificationTarget => ({
   kind: 'po_pi_agreement',
@@ -45,12 +44,11 @@ const target = (p: PoPiEventPayload): NotificationTarget => ({
 const poLabel = (p: PoPiEventPayload) => p.poNumber ?? 'PO';
 const piLabel = (p: PoPiEventPayload) => p.piNumber ?? 'PI';
 
-export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
-  'po.issued': {
-    sendEmail: true,
+export const poPiRules: { [T in PoPiEventType]: RuleEntry<EventOf<T>> } = {
+  'po.issued': plainRule({
     notificationType: 'info',
     hasHyperlink: true,
-    recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.RESPOND),
+    counterparties: ({ payload }) => vendorSide(payload),
     render: ({ payload: p }) => ({
       title: `New purchase order ${poLabel(p)} from ${p.customerOrg.name}`,
       body: 'Review it and accept or reject it.',
@@ -61,13 +59,14 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to accept or reject it',
       }),
     }),
-  },
+  }),
 
-  'po.accepted': {
-    sendEmail: true,
+  'po.accepted': contextRule({
     notificationType: 'success',
     hasHyperlink: true,
-    recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
+    counterparties: ({ payload }) => customerSide(payload),
+    participants: (_event, ctx) => poIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} accepted purchase order ${poLabel(p)}`,
       body: 'The vendor will issue a proforma invoice next.',
@@ -81,13 +80,14 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to follow it',
       }),
     }),
-  },
+  }),
 
-  'po.rejected': {
-    sendEmail: true,
+  'po.rejected': contextRule({
     notificationType: 'warning',
     hasHyperlink: true,
-    recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PO.VIEW),
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
+    counterparties: ({ payload }) => customerSide(payload),
+    participants: (_event, ctx) => poIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} rejected purchase order ${poLabel(p)}`,
       body: `Reason: ${p.rejectionNote}`,
@@ -101,13 +101,14 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to revise and raise it again',
       }),
     }),
-  },
+  }),
 
-  'pi.issued': {
-    sendEmail: true,
+  'pi.issued': contextRule({
     notificationType: 'info',
     hasHyperlink: true,
-    recipients: ({ payload }) => customerSide(payload, PERMISSIONS.PI.RESPOND),
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
+    counterparties: ({ payload }) => customerSide(payload),
+    participants: (_event, ctx) => poIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.vendorOrg.name} issued proforma invoice ${piLabel(p)}`,
       body: `Against purchase order ${poLabel(p)}. Review it and accept or reject it.`,
@@ -121,13 +122,14 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to accept or reject it',
       }),
     }),
-  },
+  }),
 
-  'pi.accepted': {
-    sendEmail: true,
+  'pi.accepted': contextRule({
     notificationType: 'success',
     hasHyperlink: true,
-    recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
+    counterparties: ({ payload }) => vendorSide(payload),
+    participants: (_event, ctx) => piIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} accepted proforma invoice ${piLabel(p)}`,
       body: 'The order is confirmed.',
@@ -141,13 +143,14 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to follow it',
       }),
     }),
-  },
+  }),
 
-  'pi.rejected': {
-    sendEmail: true,
+  'pi.rejected': contextRule({
     notificationType: 'warning',
     hasHyperlink: true,
-    recipients: ({ payload }) => vendorSide(payload, PERMISSIONS.PO.VIEW),
+    load: ({ payload }, reader) => reader.findPoPiParticipants(payload.agreementId),
+    counterparties: ({ payload }) => vendorSide(payload),
+    participants: (_event, ctx) => piIssuer(ctx),
     render: ({ payload: p }) => ({
       title: `${p.customerOrg.name} rejected proforma invoice ${piLabel(p)}`,
       body: `Reason: ${p.rejectionNote}`,
@@ -161,5 +164,5 @@ export const poPiRules: { [T in PoPiEventType]: Rule<EventOf<T>> } = {
         action: 'open Purchase Orders to revise and issue it again',
       }),
     }),
-  },
+  }),
 };

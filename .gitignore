@@ -159,6 +159,12 @@ data/*
 # build output. `db:seed-hsn-rates` is useless without them and component sourcing prices every
 # import off them, so they are tracked — an environment can compute duty with no embedding corpus.
 !data/hsn-tariff-rates.json
+# The notification catalogue is small, and `db:seed-notification-events` loads it — exported from
+# code with `-- --export`, so a change to the event catalogue shows up here in review.
+!data/notification-events.json
+# The fixed addresses events email on top of their members — data the code can't hold, loaded by
+# `db:seed-notification-recipient-policies`.
+!data/notification-recipient-policies.json
 
 # Editor / OS
 .DS_Store

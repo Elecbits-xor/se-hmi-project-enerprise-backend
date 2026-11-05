@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { assemblyEvents } from '../notifications/emitters/assembly.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createPackagingRepository } from '../packaging/packaging.repository.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
@@ -42,6 +44,10 @@ const service = (req: Request) => {
   });
 };
 
+/** The service for the customer's own routes. The platform create shares `createProject`, so
+ *  only the customer handlers take the wrapped service — god-mode creates stay silent. */
+const customerService = (req: Request) => withNotifications(service(req), assemblyEvents);
+
 /**
  * HTTP layer for assembly projects. The route chain has already authenticated the
  * caller, loaded their membership, and validated the body — so here we read the
@@ -52,7 +58,7 @@ export const assemblyController = {
     if (!req.membership) throw createError(403, 'No organization membership');
 
     const data: CreateAssemblyProjectInput = req.body;
-    const project = await service(req).createProject(data, {
+    const project = await customerService(req).createProject(data, {
       orgId: req.membership.orgId,
       membershipId: req.membership.membershipId,
     });

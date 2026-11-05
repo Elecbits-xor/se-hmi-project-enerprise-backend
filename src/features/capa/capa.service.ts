@@ -55,9 +55,11 @@ export const createCapaService = ({
    * The NCR is re-read in the caller's org rather than trusted from the body, so a UUID lifted
    * from another tenant resolves to a 404 instead of a cross-org link.
    */
+  // `_membershipId` names who acted; only the notification wrapper reads it (by position).
   const createCapa = async (
     orgId: string,
     input: CreateCapaInput,
+    _membershipId?: string,
   ): Promise<CapaResponse> => {
     const ncr = await ncrRepo.findNcrById(orgId, input.ncrId);
     if (!ncr) {
@@ -147,6 +149,7 @@ export const createCapaService = ({
     orgId: string,
     id: string,
     userName: string,
+    _membershipId?: string,
   ): Promise<CapaResponse> => {
     const existing = await repo.findCapaById(orgId, id);
     if (!existing) {

@@ -8,6 +8,8 @@ import {
 import { getConfiguredProviders } from '../sourcing/providers/index.js';
 import { createCatalogRepository } from '../sourcing/sourcing.catalog.repository.js';
 import { createCatalogueLookup } from '../sourcing/sourcing.catalogue-lookup.js';
+import { inventoryItemEvents } from '../notifications/emitters/inventory.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createInventoryRepository } from './inventory.repository.js';
 import type {
   CreateInventoryItemInput,
@@ -20,7 +22,7 @@ import type {
 import { createInventoryService } from './inventory.service.js';
 
 /** Composition root: build the inventory service with request-scoped repositories. */
-const service = (req: Request) => {
+const baseService = (req: Request) => {
   const distributorCategories = createDistributorCategoriesService({
     repo: createDistributorCategoriesRepository(req.db),
     log: req.log,
@@ -38,6 +40,13 @@ const service = (req: Request) => {
     distributorCategories,
   });
 };
+
+/** Announcing, from the caller's own face; a request with no membership announces nothing. */
+const service = (req: Request) =>
+  withNotifications(
+    baseService(req),
+    req.membership ? inventoryItemEvents(req.membership.portalType) : {},
+  );
 
 /** The caller's resolved org + membership, or a 403. Every handler needs both, so the
  *  check lives in one place rather than at the top of each. */

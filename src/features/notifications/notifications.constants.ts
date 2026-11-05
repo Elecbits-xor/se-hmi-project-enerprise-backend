@@ -14,6 +14,129 @@
  */
 export const EVENT_ENVELOPE_VERSION = 1;
 
+// --- Catalogue & settings ------------------------------------------------------
+
+/**
+ * The areas notifications are grouped into — what a settings screen lists, and the widest level
+ * a setting can switch off. Text in the DB rather than a pg enum, so a new area is a line here
+ * and never a migration. Every event names exactly one (`notifications.catalogue.ts`).
+ *
+ * The full set from docs/44 §3, in its section order (services, commercial, operations,
+ * collaboration, network & account) — the order the platform's settings screen lists them in.
+ * Most areas have no events yet; each fills as its first event is added.
+ */
+export const NOTIFICATION_CATEGORIES = [
+  'sourcing',
+  'assembly',
+  'fab',
+  'boxbuild',
+  'rfq',
+  'purchasing',
+  'payments',
+  'logistics',
+  'receiving',
+  'quality',
+  'inventory',
+  'messages',
+  'documents',
+  'network',
+  'team',
+  'account',
+] as const;
+
+/** What each category is called on the platform's settings screen. */
+export const NOTIFICATION_CATEGORY_LABELS: Record<
+  (typeof NOTIFICATION_CATEGORIES)[number],
+  string
+> = {
+  sourcing: 'Component Sourcing',
+  assembly: 'PCB Assembly',
+  fab: 'PCB Fabrication',
+  boxbuild: 'Box Build',
+  rfq: 'RFQs',
+  purchasing: 'Purchase Orders & Proforma Invoices',
+  payments: 'Payments',
+  logistics: 'Shipments & Dispatch',
+  receiving: 'Receiving & GRNs',
+  quality: 'Quality (IQC, NCR, CAPA)',
+  inventory: 'Inventory & Storage',
+  messages: 'Project Messages',
+  documents: 'Shared Documents',
+  network: 'Partners & Invites',
+  team: 'Team & Access',
+  account: 'Account & Security',
+};
+
+/** A setting's `event_type` when it applies to every event in its category. */
+export const SETTING_ANY = '*';
+
+// --- Recipients ----------------------------------------------------------------
+
+/**
+ * The ways a notification can pick its recipients, relative to the actor: their own org, or the
+ * org(s) on the other side of the record — everyone, the owner, or the participants (the members
+ * the rule records as having worked on the event's record). Each is implemented in
+ * `notifications.recipients.ts`; the catalogue says which ones an event supports and which it
+ * uses by default.
+ */
+export const RECIPIENT_STRATEGIES = [
+  'counterparty.everyone',
+  'counterparty.owner',
+  'counterparty.participants',
+  'myOrg.everyone',
+  'myOrg.owner',
+  'myOrg.participants',
+  'subject',
+  'self',
+] as const;
+
+/** What each strategy is called on the platform's recipient screen. */
+export const RECIPIENT_STRATEGY_LABELS: Record<
+  (typeof RECIPIENT_STRATEGIES)[number],
+  { label: string; description: string }
+> = {
+  'counterparty.everyone': {
+    label: 'Everyone at the other party',
+    description:
+      'Every active member of the org(s) on the other side from whoever acted.',
+  },
+  'counterparty.owner': {
+    label: "The other party's owner",
+    description: 'The owner of the org(s) on the other side from whoever acted.',
+  },
+  'counterparty.participants': {
+    label: 'People on the record (other party)',
+    description:
+      'Members of the other side who worked on this record, e.g. whoever issued the PO. ' +
+      'Reaches nobody when none did.',
+  },
+  'myOrg.everyone': {
+    label: 'Everyone in the acting org',
+    description:
+      'Every active member of the org that acted, except the person who acted.',
+  },
+  'myOrg.owner': {
+    label: "The acting org's owner",
+    description: 'The owner of the org that acted, unless they acted themselves.',
+  },
+  'myOrg.participants': {
+    label: 'People on the record (own org)',
+    description:
+      'Members of the acting org who worked on this record. Reaches nobody when none did.',
+  },
+  subject: {
+    label: 'The member it is about',
+    description:
+      'The one member the notification concerns, e.g. the inspector a task was assigned to.',
+  },
+  self: {
+    label: 'The person who acted',
+    description:
+      'Whoever did it, e.g. a confirmation that their password changed. The only strategy ' +
+      'that can reach the actor.',
+  },
+};
+
 // --- Email delivery (email Lambda) ---------------------------------------------
 
 // Outlives the Lambda's timeout, so a row is never claimed twice while one invocation is still
