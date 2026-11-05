@@ -54,7 +54,7 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 
 | Portal | Method | Endpoint | Event | Category | Email | From → To | Status |
 |---|---|---|---|---|---|---|---|
-| Customer | POST | `/customer/orgs/:orgId/sourcing/projects` | `sourcing.project_received` | `sourcing` | No | Customer → Vendor | Built, rename from `project.received` |
+| Customer | POST | `/customer/orgs/:orgId/sourcing/projects` | `sourcing.project_created` | `sourcing` | Yes | Customer → own org (+ fixed addresses) | Built, renamed from `sourcing.project_received` |
 | Customer | PATCH | `/customer/orgs/:orgId/sourcing/projects/:projectId/selections` | `sourcing.quote_accepted` | `sourcing` | Yes | Customer → Vendor | Built, rename from `quote.accepted` |
 | Vendor | POST | `/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes` | `sourcing.quote_drafted` | `sourcing` | No | Vendor → Vendor + Customer | Built, rename from `quote.drafted` |
 | Vendor | PUT | `/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes/selection` | `sourcing.quote_submitted` | `sourcing` | Yes | Vendor → Customer | Built, rename from `quote.submitted` |
@@ -64,7 +64,7 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 
 | Portal | Method | Endpoint | Event | Category | Email | From → To | Status |
 |---|---|---|---|---|---|---|---|
-| Customer | POST | `/customer/orgs/:orgId/assembly/projects` | `assembly.project_received` | `assembly` | No | Customer → Vendor | Built, rename from `project.received` |
+| Customer | POST | `/customer/orgs/:orgId/assembly/projects` | `assembly.project_created` | `assembly` | Yes | Customer → own org (+ fixed addresses) | Built, renamed from `assembly.project_received` |
 | Customer | PUT | `/customer/orgs/:orgId/assembly/projects/:projectId/quotes/selection` | `assembly.quote_accepted` | `assembly` | Yes | Customer → Vendor | Built, rename from `quote.accepted` |
 | Vendor | POST | `/vendor/orgs/:orgId/assembly/projects/:projectId/quotes` | `assembly.quote_drafted` | `assembly` | No | Vendor → Vendor | Built, rename from `quote.drafted` |
 | Vendor | PUT | `/vendor/orgs/:orgId/assembly/projects/:projectId/quotes/selection` | `assembly.quote_submitted` | `assembly` | Yes | Vendor → Customer | Built, rename from `quote.submitted` |
@@ -74,7 +74,7 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 
 | Portal | Method | Endpoint | Event | Category | Email | From → To | Status |
 |---|---|---|---|---|---|---|---|
-| Customer | POST | `/customer/orgs/:orgId/fab/projects` | `fab.project_received` | `fab` | No | Customer → Vendor | Built, rename from `project.received` |
+| Customer | POST | `/customer/orgs/:orgId/fab/projects` | `fab.project_created` | `fab` | Yes | Customer → own org (+ fixed addresses) | Built, renamed from `fab.project_received` |
 | Customer | PUT | `/customer/orgs/:orgId/fab/projects/:projectId/quotes/selection` | `fab.quote_accepted` | `fab` | Yes | Customer → Vendor | Built, rename from `quote.accepted` |
 | Vendor | POST | `/vendor/orgs/:orgId/fab/projects/:projectId/quotes` | `fab.quote_drafted` | `fab` | No | Vendor → Vendor | Built, rename from `quote.drafted` |
 | Vendor | PUT | `/vendor/orgs/:orgId/fab/projects/:projectId/quotes/selection` | `fab.quote_submitted` | `fab` | Yes | Vendor → Customer | Built, rename from `quote.submitted` |
@@ -325,9 +325,9 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 
 | Category | Events |
 |---|---|
-| `sourcing` | `sourcing.project_received` ✅, `sourcing.quote_accepted` ✅, `sourcing.quote_drafted` ✅, `sourcing.quote_submitted` ✅, `sourcing.quote_withdrawn` ✅ |
-| `assembly` | `assembly.project_received` ✅, `assembly.quote_accepted` ✅, `assembly.quote_drafted` ✅, `assembly.quote_submitted` ✅, `assembly.quote_withdrawn` ✅ |
-| `fab` | `fab.project_received` ✅, `fab.quote_accepted` ✅, `fab.quote_drafted` ✅, `fab.quote_submitted` ✅, `fab.quote_withdrawn` ✅ |
+| `sourcing` | `sourcing.project_created` ✅, `sourcing.quote_accepted` ✅, `sourcing.quote_drafted` ✅, `sourcing.quote_submitted` ✅, `sourcing.quote_withdrawn` ✅ |
+| `assembly` | `assembly.project_created` ✅, `assembly.quote_accepted` ✅, `assembly.quote_drafted` ✅, `assembly.quote_submitted` ✅, `assembly.quote_withdrawn` ✅ |
+| `fab` | `fab.project_created` ✅, `fab.quote_accepted` ✅, `fab.quote_drafted` ✅, `fab.quote_submitted` ✅, `fab.quote_withdrawn` ✅ |
 | `boxbuild` | `boxbuild.all_sections_approved` ✅, `boxbuild.all_sections_sent_back` ✅, `boxbuild.change_request_withdrawn`, `boxbuild.media_attached`, `boxbuild.project_created`, `boxbuild.quote_accepted`, `boxbuild.quote_drafted`, `boxbuild.quote_submitted`, `boxbuild.quote_withdrawn`, `boxbuild.requirements_submitted` ✅, `boxbuild.rework_updated` ✅, `boxbuild.run_recorded`, `boxbuild.section_approved` ✅, `boxbuild.section_changes_requested` ✅, `boxbuild.section_rejected` ✅, `boxbuild.section_reset`, `boxbuild.stage_completed` ✅, `boxbuild.stage_started` ✅, `boxbuild.stage_status_set` ✅ |
 
 **Commercial**

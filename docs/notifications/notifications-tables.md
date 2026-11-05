@@ -206,7 +206,7 @@ later does not rewrite what someone was already told.
 | `po_pi_agreement` | the agreement id | yes | all PO/PI events |
 | `boxbuild_review` | the project id | yes | box build requirements and review events |
 | `boxbuild_production` | the project id | yes | box build production and rework events |
-| `project` | the project id | yes | `rfq.sent`, `*.project_received`, `boxbuild.project_created` |
+| `project` | the project id | yes | `rfq.sent`, `*.project_created` |
 | `project_quotes` | the project id | yes | `*.quote_drafted / submitted / withdrawn / accepted` (box build included) |
 | `project_chat` | the thread id | yes | `chat.message_sent` |
 | `project_documents` | the document id | yes | `document.shared` |
@@ -390,6 +390,7 @@ a channel's list is never empty.
 | `event_type` | text | not null | | **PK** | One row per notification, e.g. `po.accepted` |
 | `in_app_strategies` | text[] | null | | | The in-app strategies. NULL = the catalogue default |
 | `email_strategies` | text[] | null | | | The email strategies. NULL = the catalogue default |
+| `fixed_emails` | text[] | null | | | Addresses outside any org that get the rule's fixed-address email (e.g. the new-project alert). Seeded by hand in the db; the API never writes it, and a reset keeps a row that still has them. NULL = none |
 | `updated_by_membership_id` | uuid | null | | **FK** → `memberships.id`, on delete set null | The platform owner who changed it |
 | `updated_at` | timestamptz | not null | `now()` | | |
 

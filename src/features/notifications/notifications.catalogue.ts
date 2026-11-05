@@ -59,6 +59,13 @@ const OWN_ORG_ONLY: CatalogueEntry['recipients'] = {
   defaults: OWN_ORG.defaults,
 };
 
+// A new project: its creator gets the confirmation email (`self`) and the teammates hear in-app;
+// the actor is dropped from a channel that doesn't name `self`.
+const PROJECT_CREATED: CatalogueEntry['recipients'] = {
+  supported: ['self', 'myOrg.everyone', 'myOrg.owner'],
+  defaults: { inApp: ['myOrg.everyone'], email: ['self'] },
+};
+
 // An event about one member of the actor's org (an assignee): that member, and the owner in-app.
 const SUBJECT_IN_ORG: CatalogueEntry['recipients'] = {
   supported: ['subject', 'myOrg.everyone', 'myOrg.owner', 'myOrg.participants'],
@@ -256,13 +263,14 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
 
   'boxbuild.project_created': {
     category: 'boxbuild',
-    label: 'Box build project created',
-    description: 'A teammate created a box build project.',
+    label: 'Box Build project created',
+    description:
+      'A Box Build project was created: its creator gets a confirmation, and the fixed addresses an alert.',
     mandatory: false,
     actorPortal: 'customer',
     recipientPortals: ['customer'],
     targetKind: 'project',
-    recipients: OWN_ORG_ONLY,
+    recipients: PROJECT_CREATED,
     emittedBy: [post(`${C}/boxbuild/projects`)],
   },
   'boxbuild.quote_drafted': {
@@ -369,16 +377,16 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
   },
 
   // --- Component Sourcing --------------------------------------------------------
-  'sourcing.project_received': {
+  'sourcing.project_created': {
     category: 'sourcing',
-    label: 'New project to source',
+    label: 'Component Sourcing project created',
     description:
-      'A customer created a Component Sourcing project that was shared with you to source.',
+      'A Component Sourcing project was created: its creator gets a confirmation, and the fixed addresses an alert.',
     mandatory: false,
     actorPortal: 'customer',
-    recipientPortals: ['vendor'],
+    recipientPortals: ['customer'],
     targetKind: 'project',
-    recipients: CROSS_ORG,
+    recipients: PROJECT_CREATED,
     emittedBy: SOURCING_MOUNTS.map((m) => post(`${C}/${m}/projects`)),
   },
   'sourcing.quote_drafted': {
@@ -433,16 +441,16 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
   },
 
   // --- PCB Assembly --------------------------------------------------------------
-  'assembly.project_received': {
+  'assembly.project_created': {
     category: 'assembly',
-    label: 'New project to source',
+    label: 'PCB Assembly project created',
     description:
-      'A customer created a PCB Assembly project that was shared with you to source.',
+      'A PCB Assembly project was created: its creator gets a confirmation, and the fixed addresses an alert.',
     mandatory: false,
     actorPortal: 'customer',
-    recipientPortals: ['vendor'],
+    recipientPortals: ['customer'],
     targetKind: 'project',
-    recipients: CROSS_ORG,
+    recipients: PROJECT_CREATED,
     emittedBy: [post(`${C}/assembly/projects`)],
   },
   'assembly.quote_drafted': {
@@ -491,16 +499,16 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
   },
 
   // --- PCB Fabrication -----------------------------------------------------------
-  'fab.project_received': {
+  'fab.project_created': {
     category: 'fab',
-    label: 'New project to source',
+    label: 'PCB Fabrication project created',
     description:
-      'A customer created a PCB Fabrication project that was shared with you to source.',
+      'A PCB Fabrication project was created: its creator gets a confirmation, and the fixed addresses an alert.',
     mandatory: false,
     actorPortal: 'customer',
-    recipientPortals: ['vendor'],
+    recipientPortals: ['customer'],
     targetKind: 'project',
-    recipients: CROSS_ORG,
+    recipients: PROJECT_CREATED,
     emittedBy: [post(`${C}/fab/projects`)],
   },
   'fab.quote_drafted': {

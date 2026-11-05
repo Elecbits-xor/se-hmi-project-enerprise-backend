@@ -21,7 +21,7 @@ const acceptedPayloadSchema = projectPayloadSchema.extend({
 });
 
 export const assemblyEvents = [
-  defineEvent('assembly.project_received', projectPayloadSchema),
+  defineEvent('assembly.project_created', projectPayloadSchema),
   defineEvent('assembly.quote_drafted', vendorPayloadSchema),
   defineEvent('assembly.quote_submitted', vendorPayloadSchema),
   defineEvent('assembly.quote_withdrawn', vendorPayloadSchema),

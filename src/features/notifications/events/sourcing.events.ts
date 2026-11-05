@@ -23,7 +23,7 @@ const acceptedPayloadSchema = projectPayloadSchema.extend({
 });
 
 export const sourcingEvents = [
-  defineEvent('sourcing.project_received', projectPayloadSchema),
+  defineEvent('sourcing.project_created', projectPayloadSchema),
   defineEvent('sourcing.quote_drafted', linesPayloadSchema),
   defineEvent('sourcing.quote_submitted', linesPayloadSchema),
   defineEvent('sourcing.quote_withdrawn', linesPayloadSchema),

@@ -12,6 +12,7 @@ import type {
 } from '../notifications.types.js';
 import { orgCounterparty, rfqCounterparties } from './counterparty.js';
 import { contextRule, plainRule } from './define.js';
+import { projectCreatedRule } from './project-created.js';
 
 /**
  * Who hears about each box build action, and what they're told. Creating a project and drafting
@@ -79,11 +80,6 @@ const customerParticipants = (ctx: BoxBuildContext): Participants => ({
   ),
 });
 
-const projectTarget = (projectId: string): NotificationTarget => ({
-  kind: 'project',
-  id: projectId,
-  projectId,
-});
 const quotesTarget = (projectId: string): NotificationTarget => ({
   kind: 'project_quotes',
   id: projectId,
@@ -125,17 +121,7 @@ const loadContext = (
 
 export const boxbuildRules: { [T in BoxBuildEventType]: RuleEntry<EventOf<T>> } = {
   // No counterparty: a new project concerns only the customer's own team until it is submitted.
-  'boxbuild.project_created': plainRule({
-    notificationType: 'info',
-    hasHyperlink: true,
-    counterparties: () => [],
-    render: ({ payload: p }) => ({
-      title: `New box build project: ${p.projectName}`,
-      body: 'Fill in its requirements and submit them to get quotes.',
-      target: projectTarget(p.projectId),
-      email: null,
-    }),
-  }),
+  'boxbuild.project_created': projectCreatedRule(),
 
   'boxbuild.requirements_submitted': plainRule({
     notificationType: 'info',

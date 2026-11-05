@@ -17,7 +17,7 @@ export const sourcingEvents: EventMap<SourcingService> = {
   createProject: ([, ctx], project) => {
     const actor = customerActor(ctx);
     return actor
-      ? { type: 'sourcing.project_received', actor, payload: { projectId: project.id } }
+      ? { type: 'sourcing.project_created', actor, payload: { projectId: project.id } }
       : null;
   },
 

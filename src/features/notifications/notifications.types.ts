@@ -128,6 +128,12 @@ export interface RecipientPolicy {
   emailStrategies: string[] | null;
 }
 
+/** What the processor reads for one event: the strategies, plus the fixed addresses seeded by
+ *  hand in the db (never through the API). */
+export interface EventRecipientPolicy extends RecipientPolicy {
+  fixedEmails: string[] | null;
+}
+
 /** A stored policy row with the notification it belongs to. */
 export interface StoredRecipientPolicy extends RecipientPolicy {
   eventType: string;
@@ -157,6 +163,8 @@ export interface RenderedNotification {
   target: NotificationTarget;
   /** null = in-app only. */
   email: EmailContent | null;
+  /** What the event's fixed addresses get. Omitted or null = they get nothing. */
+  fixedEmail?: EmailContent | null;
 }
 
 /** How an event type is delivered and shown — the same for every event of that type. */
@@ -218,6 +226,7 @@ export type ContextReader = Pick<
   | 'listThreadPosters'
   | 'findOrgName'
   | 'findOrderParties'
+  | 'findMemberContact'
 >;
 
 /** The PO/PI event types — the keys `po-pi.rules.ts` must cover. */
@@ -454,6 +463,7 @@ export interface ProcessorDeps {
     | 'listThreadPosters'
     | 'findOrgName'
     | 'findOrderParties'
+    | 'findMemberContact'
     | 'listRfqVendorOrgIds'
     | 'listPlatformSettings'
     | 'listOrgSettings'

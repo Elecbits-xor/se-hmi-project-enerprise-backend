@@ -52,7 +52,7 @@ Every event is one of these. Defaults are what happens until the platform choose
 
 | Event | Endpoint | Actor → | Shape | Participants |
 |---|---|---|---|---|
-| `boxbuild.project_created` | C `POST /boxbuild/projects` | customer → own org | OWN | — |
+| `boxbuild.project_created` | C `POST /boxbuild/projects` | customer → own org (+ fixed addresses) | PROJECT_CREATED | — |
 | `boxbuild.quote_drafted` | V `POST …/quotes` | vendor → own org | OWN | `boxbuild_quote_offers.quoted_by` |
 | `boxbuild.quote_submitted` / `quote_withdrawn` | V `PUT …/quotes/selection` | vendor → customer | CROSS + record | project creator |
 | `boxbuild.quote_accepted` | C `PUT …/quotes/selection` | customer → accepted vendor | CROSS + record | `selected_by` + `quoted_by` |
@@ -175,9 +175,9 @@ Per event, a phase adds: the event schema (`events/<area>.events.ts`), the rule 
 
 The platform switches these off with platform settings after each phase ships:
 
-`boxbuild.project_created`, `boxbuild.quote_drafted`, `boxbuild.section_reset`, `boxbuild.change_request_withdrawn`, `boxbuild.media_attached`, `boxbuild.run_recorded`, `terms.created`, `shipment.challan_issued`, `shipment.challan_cancelled`, `shipment.tracking_updated`, every `receiving` event, every `quality` event except `return_note.created`, every `inventory` event, `chat.message_sent`, `document.shared`, `partner.invite_declined`, `org.face_enabled`, `member.invitation_accepted`, `member.joined`, `org.created`, `vendor_profile.submitted`, `catalogue.request_created`.
+`boxbuild.quote_drafted`, `boxbuild.section_reset`, `boxbuild.change_request_withdrawn`, `boxbuild.media_attached`, `boxbuild.run_recorded`, `terms.created`, `shipment.challan_issued`, `shipment.challan_cancelled`, `shipment.tracking_updated`, every `receiving` event, every `quality` event except `return_note.created`, every `inventory` event, `chat.message_sent`, `document.shared`, `partner.invite_declined`, `org.face_enabled`, `member.invitation_accepted`, `member.joined`, `org.created`, `vendor_profile.submitted`, `catalogue.request_created`.
 
-The live events the tracker marks Email: No (`*.project_received`, `*.quote_drafted`, `boxbuild.section_approved`, `boxbuild.stage_*`, `boxbuild.rework_updated`) can be switched off the same way today.
+The live events the tracker marks Email: No (`*.quote_drafted`, `boxbuild.section_approved`, `boxbuild.stage_*`, `boxbuild.rework_updated`) can be switched off the same way today.
 
 
 ## Appendix: every endpoint in scope
@@ -188,7 +188,7 @@ The live events the tracker marks Email: No (`*.project_received`, `*.quote_draf
 
 | Portal | Method | Endpoint | Event(s) | Email | Status |
 |---|---|---|---|---|---|
-| Customer | POST | `/customer/orgs/:orgId/sourcing/projects` | `sourcing.project_received` | No | Built |
+| Customer | POST | `/customer/orgs/:orgId/sourcing/projects` | `sourcing.project_created` | Yes | Built |
 | Customer | PATCH | `/customer/orgs/:orgId/sourcing/projects/:projectId/selections` | `sourcing.quote_accepted` | Yes | Built |
 | Vendor | POST | `/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes` | `sourcing.quote_drafted` | No | Built |
 | Vendor | PUT | `/vendor/orgs/:orgId/sourcing/projects/:projectId/quotes/selection` | `sourcing.quote_submitted`, `sourcing.quote_withdrawn` | Yes | Built |
@@ -197,7 +197,7 @@ The live events the tracker marks Email: No (`*.project_received`, `*.quote_draf
 
 | Portal | Method | Endpoint | Event(s) | Email | Status |
 |---|---|---|---|---|---|
-| Customer | POST | `/customer/orgs/:orgId/assembly/projects` | `assembly.project_received` | No | Built |
+| Customer | POST | `/customer/orgs/:orgId/assembly/projects` | `assembly.project_created` | Yes | Built |
 | Customer | PUT | `/customer/orgs/:orgId/assembly/projects/:projectId/quotes/selection` | `assembly.quote_accepted` | Yes | Built |
 | Vendor | POST | `/vendor/orgs/:orgId/assembly/projects/:projectId/quotes` | `assembly.quote_drafted` | No | Built |
 | Vendor | PUT | `/vendor/orgs/:orgId/assembly/projects/:projectId/quotes/selection` | `assembly.quote_submitted`, `assembly.quote_withdrawn` | Yes | Built |
@@ -206,7 +206,7 @@ The live events the tracker marks Email: No (`*.project_received`, `*.quote_draf
 
 | Portal | Method | Endpoint | Event(s) | Email | Status |
 |---|---|---|---|---|---|
-| Customer | POST | `/customer/orgs/:orgId/fab/projects` | `fab.project_received` | No | Built |
+| Customer | POST | `/customer/orgs/:orgId/fab/projects` | `fab.project_created` | Yes | Built |
 | Customer | PUT | `/customer/orgs/:orgId/fab/projects/:projectId/quotes/selection` | `fab.quote_accepted` | Yes | Built |
 | Vendor | POST | `/vendor/orgs/:orgId/fab/projects/:projectId/quotes` | `fab.quote_drafted` | No | Built |
 | Vendor | PUT | `/vendor/orgs/:orgId/fab/projects/:projectId/quotes/selection` | `fab.quote_submitted`, `fab.quote_withdrawn` | Yes | Built |
@@ -219,7 +219,7 @@ The live events the tracker marks Email: No (`*.project_received`, `*.quote_draf
 | Vendor | POST | `/vendor/orgs/:orgId/boxbuild/projects/:projectId/review/send-all-back` | `boxbuild.all_sections_sent_back` | Yes | Built |
 | Vendor | DELETE | `/vendor/orgs/:orgId/boxbuild/projects/:projectId/sections/:sectionId/change-requests/:requestId` | `boxbuild.change_request_withdrawn` | No | To build |
 | Vendor | POST | `/vendor/orgs/:orgId/boxbuild/projects/:projectId/production/media` | `boxbuild.media_attached` | No | To build |
-| Customer | POST | `/customer/orgs/:orgId/boxbuild/projects` | `boxbuild.project_created` | No | To build |
+| Customer | POST | `/customer/orgs/:orgId/boxbuild/projects` | `boxbuild.project_created` | Yes | Built |
 | Customer | PUT | `/customer/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection` | `boxbuild.quote_accepted` | Yes | To build |
 | Vendor | POST | `/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes` | `boxbuild.quote_drafted` | No | To build |
 | Vendor | PUT | `/vendor/orgs/:orgId/boxbuild/projects/:projectId/quotes/selection` | `boxbuild.quote_submitted`, `boxbuild.quote_withdrawn` | Yes | To build |

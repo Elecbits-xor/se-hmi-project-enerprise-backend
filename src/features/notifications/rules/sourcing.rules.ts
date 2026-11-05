@@ -1,7 +1,7 @@
 import { emailLayout } from '../notifications.email.js';
 import type { EventOf, RuleEntry, SourcingEventType } from '../notifications.types.js';
-import { rfqCounterparties } from './counterparty.js';
 import { contextRule } from './define.js';
+import { projectCreatedRule } from './project-created.js';
 import {
   acceptedVendorCounterparties,
   acceptedVendorParticipants,
@@ -10,7 +10,6 @@ import {
   draftParticipants,
   lines,
   loadProjectContext,
-  projectTarget,
   quotesTarget,
   vendorName,
 } from './project.helpers.js';
@@ -26,20 +25,7 @@ import {
  */
 
 export const sourcingRules: { [T in SourcingEventType]: RuleEntry<EventOf<T>> } = {
-  // Every new project is shared with the sourcing vendor in the creating transaction, so at this
-  // point its RFQ recipients are exactly that vendor.
-  'sourcing.project_received': contextRule({
-    notificationType: 'info',
-    hasHyperlink: true,
-    load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    counterparties: ({ payload }) => rfqCounterparties(payload.projectId),
-    render: ({ payload: p }, ctx) => ({
-      title: `New Component Sourcing project from ${ctx.customerOrg.name}: ${ctx.projectName}`,
-      body: 'It has been shared with you to source.',
-      target: projectTarget(p.projectId),
-      email: null,
-    }),
-  }),
+  'sourcing.project_created': projectCreatedRule(),
 
   'sourcing.quote_drafted': contextRule({
     notificationType: 'info',

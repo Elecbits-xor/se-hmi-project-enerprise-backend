@@ -84,7 +84,7 @@ Elecbits is an **ordinary vendor org** here: events meant for Elecbits name the 
 | `po.issued`, `pi.accepted`, `pi.rejected` | customer | the vendor org |
 | `po.accepted`, `po.rejected`, `pi.issued` | vendor | the customer org |
 | `rfq.sent` | customer | the vendor it was sent to |
-| `{sourcing,assembly,fab}.project_received`, `boxbuild.requirements_submitted` | customer | every vendor on the project's RFQ (active relationships only) |
+| `boxbuild.requirements_submitted` | customer | every vendor on the project's RFQ (active relationships only) |
 | `*.quote_submitted`, `*.quote_withdrawn` (sourcing, assembly, fab, boxbuild) | vendor | the customer org |
 | `*.quote_accepted` | customer | each vendor whose quote was accepted (box build: the one accepted vendor) |
 | box build section, change-request, stage, run, media and rework events (13) | vendor | the customer org |
@@ -164,7 +164,7 @@ Results are combined with the channel's other strategies and deduplicated, then 
 
 | Catalogue set | Events | Supported | Default |
 |---|---|---|---|
-| `CROSS_ORG` | 10: `po.issued`, `rfq.sent`, `{sourcing,assembly,fab}.project_received`, `boxbuild.requirements_submitted`, `document.shared`, `catalogue.request_created`, `shipment.tracking_updated`, `submission.created` | counterparty and myOrg × everyone, owner | in-app `counterparty.everyone`, email `counterparty.owner` |
+| `CROSS_ORG` | 7: `po.issued`, `rfq.sent`, `boxbuild.requirements_submitted`, `document.shared`, `catalogue.request_created`, `shipment.tracking_updated`, `submission.created` | counterparty and myOrg × everyone, owner | in-app `counterparty.everyone`, email `counterparty.owner` |
 | `CROSS_ORG_ON_RECORD` | 31: PO/PI responses, quote submitted/withdrawn/accepted (×4 project types), box build reviews, resets, change-request withdrawals and production, `chat.message_sent` | the above + `counterparty.participants` | same |
 | `BOTH_SIDES` | 3: `return_note.created`, `shipment.status_changed`, `payment.verified` | same as `CROSS_ORG` | in-app `counterparty.everyone` + `myOrg.everyone`, email `counterparty.owner` + `myOrg.owner` |
 | `OWN_ORG` | 14: `*.quote_drafted` (×4), `grn.issued`, `grn.cancelled`, IQC task events after assignment (6), `facility.plant_created`, `facility.warehouse_created` | myOrg × everyone, owner, participants | in-app `myOrg.everyone`, email `myOrg.owner` |

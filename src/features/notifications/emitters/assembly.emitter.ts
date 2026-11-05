@@ -17,7 +17,7 @@ export const assemblyEvents: EventMap<AssemblyService> = {
   createProject: ([, ctx], project) => {
     const actor = customerActor(ctx);
     return actor
-      ? { type: 'assembly.project_received', actor, payload: { projectId: project.id } }
+      ? { type: 'assembly.project_created', actor, payload: { projectId: project.id } }
       : null;
   },
 };

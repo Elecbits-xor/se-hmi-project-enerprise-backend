@@ -178,7 +178,7 @@ The platform switches a **whole category** or **one event**, separately for **cu
       "label": "PCB Fabrication",
       "enabled": { "inApp": true, "email": true },
       "events": [
-        { "eventType": "fab.project_received", "label": "New project to source", "description": "…", "mandatory": false,
+        { "eventType": "fab.project_created", "label": "PCB Fabrication project created", "description": "…", "mandatory": false,
           "enabled": { "inApp": true, "email": true } },
         { "eventType": "fab.quote_drafted", "...": "…" },
         { "eventType": "fab.quote_accepted", "...": "…" }

@@ -27,12 +27,14 @@ import { rules } from './rules/index.js';
  * any change made since the event was published are applied here.
  *
  * Safe to run twice for the same event (SQS delivers at least once): the save is keyed by
- * (event_id, membership_id), and the jobs are read back from what is still unsent.
+ * (event_id, membership_id), and the jobs are read back from what is still unsent. The event's
+ * fixed addresses are the exception — see `fixedAddresses`.
  */
 
 /** One email to send, as the processor queues it and the email Lambda receives it. */
 export const emailJobSchema = z.object({
-  deliveryId: z.string().uuid(),
+  // Absent for a fixed address: it has no delivery row, so its job is sent without a claim.
+  deliveryId: z.string().uuid().optional(),
   to: z.string(),
   subject: z.string(),
   html: z.string(),
@@ -85,6 +87,49 @@ const applySettings = async (
   };
 };
 
+const emailAddress = z.string().email();
+
+/**
+ * The event's fixed addresses (`notification_recipient_policies.fixed_emails`, seeded by hand)
+ * that get its fixed-address email: normalised and deduplicated, invalid ones skipped with a
+ * warning, and any address already getting the members' email left out. They belong to no org,
+ * so the platform's switch for the event is the only one that applies — on when email is on for
+ * any of the event's recipient portals — and a mandatory event bypasses it.
+ *
+ * shortcut: no delivery row is written for these, so if the processor fails after queueing and SQS
+ * redelivers the event, they are mailed again; give them a keyed table if that ever matters.
+ */
+const fixedAddresses = async (
+  event: NotificationEvent,
+  fixedEmails: readonly string[],
+  memberEmails: readonly string[],
+  deps: ProcessorDeps,
+): Promise<string[]> => {
+  if (fixedEmails.length === 0) return [];
+  const entry = catalogue[event.type];
+  if (!entry.mandatory) {
+    const key = { category: entry.category, eventType: event.type };
+    const platformRows = await deps.repo.listPlatformSettings(key);
+    const emailOn = entry.recipientPortals.some(
+      (portalType) =>
+        effectiveChannels(platformRows, { ...key, portalType }, { mandatory: false })
+          .email,
+    );
+    if (!emailOn) return [];
+  }
+
+  const taken = new Set(memberEmails.map((e) => e.toLowerCase()));
+  const addresses = [...new Set(fixedEmails.map((e) => e.trim().toLowerCase()))];
+  const invalid = addresses.filter((a) => !emailAddress.safeParse(a).success);
+  if (invalid.length > 0) {
+    deps.log.warn(
+      { eventType: event.type, invalid },
+      'fixed email addresses skipped as invalid',
+    );
+  }
+  return addresses.filter((a) => !invalid.includes(a) && !taken.has(a));
+};
+
 export const processEvent = async (
   event: NotificationEvent,
   deps: ProcessorDeps,
@@ -120,7 +165,14 @@ export const processEvent = async (
     inApp: keepActor('inApp') ? picked.inApp : picked.inApp.filter(notActor),
     email: keepActor('email') ? picked.email : picked.email.filter(notActor),
   };
-  if (candidates.inApp.length === 0 && candidates.email.length === 0) return [];
+  const fixedEmails = policy?.fixedEmails ?? [];
+  if (
+    candidates.inApp.length === 0 &&
+    candidates.email.length === 0 &&
+    fixedEmails.length === 0
+  ) {
+    return [];
+  }
 
   const content = prepared.render();
   // Rules describe the target from the payload alone; the project's type isn't in any payload,
@@ -134,7 +186,18 @@ export const processEvent = async (
       }
     : content.target;
   const { inApp, email: emailTo } = await applySettings(event, candidates, deps);
-  if (inApp.length === 0 && emailTo.length === 0) return [];
+  // A rule without a fixed-address email sends its fixed addresses nothing.
+  const fixedEmail = content.fixedEmail ?? null;
+  const fixedTo = fixedEmail
+    ? await fixedAddresses(
+        event,
+        fixedEmails,
+        emailTo.map((r) => r.email),
+        deps,
+      )
+    : [];
+  const fixedJobs = fixedEmail ? fixedTo.map((to) => ({ to, ...fixedEmail })) : [];
+  if (inApp.length === 0 && emailTo.length === 0) return fixedJobs;
 
   // Email works exactly like the inbox: every event emails whoever its settings leave email on.
   // A rule without an email of its own sends its in-app title and body.
@@ -171,7 +234,10 @@ export const processEvent = async (
       : [],
   });
 
-  if (!email) return [];
+  if (!email) return fixedJobs;
   const queued = await deps.repo.listQueuedDeliveries(event.eventId);
-  return queued.map((d) => ({ deliveryId: d.id, to: d.toEmail, ...email }));
+  return [
+    ...queued.map((d) => ({ deliveryId: d.id, to: d.toEmail, ...email })),
+    ...fixedJobs,
+  ];
 };

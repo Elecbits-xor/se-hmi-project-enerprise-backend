@@ -16,7 +16,7 @@ export const fabEvents: EventMap<FabService> = {
   createProject: ([, ctx], project) => {
     const actor = customerActor(ctx);
     return actor
-      ? { type: 'fab.project_received', actor, payload: { projectId: project.id } }
+      ? { type: 'fab.project_created', actor, payload: { projectId: project.id } }
       : null;
   },
 };

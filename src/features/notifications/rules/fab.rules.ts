@@ -1,7 +1,7 @@
 import { emailLayout } from '../notifications.email.js';
 import type { EventOf, FabEventType, RuleEntry } from '../notifications.types.js';
-import { rfqCounterparties } from './counterparty.js';
 import { contextRule } from './define.js';
+import { projectCreatedRule } from './project-created.js';
 import {
   acceptedVendorCounterparties,
   acceptedVendorParticipants,
@@ -9,7 +9,6 @@ import {
   customerParticipants,
   draftParticipants,
   loadProjectContext,
-  projectTarget,
   quotesTarget,
   vendorName,
 } from './project.helpers.js';
@@ -25,20 +24,7 @@ import {
  */
 
 export const fabRules: { [T in FabEventType]: RuleEntry<EventOf<T>> } = {
-  // Every new project is shared with the sourcing vendor in the creating transaction, so at this
-  // point its RFQ recipients are exactly that vendor.
-  'fab.project_received': contextRule({
-    notificationType: 'info',
-    hasHyperlink: true,
-    load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    counterparties: ({ payload }) => rfqCounterparties(payload.projectId),
-    render: ({ payload: p }, ctx) => ({
-      title: `New PCB Fabrication project from ${ctx.customerOrg.name}: ${ctx.projectName}`,
-      body: 'It has been shared with you to source.',
-      target: projectTarget(p.projectId),
-      email: null,
-    }),
-  }),
+  'fab.project_created': projectCreatedRule(),
 
   'fab.quote_drafted': contextRule({
     notificationType: 'info',

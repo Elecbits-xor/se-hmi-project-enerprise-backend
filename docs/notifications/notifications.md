@@ -128,7 +128,7 @@ participants from.
 | `notification_event_types` | Catalogue mirror | PK `event_type` | Every event type, written only by the seed; nothing at runtime reads it |
 | `platform_notification_settings` | Settings | PK `(portal_type, category, event_type)` | Elecbits' off-switches; `event_type = '*'` means the whole category |
 | `org_notification_settings` | Settings | PK `(org_id, portal_type)` | An org face's off-switch per channel |
-| `notification_recipient_policies` | Recipient choice | PK `event_type` | Elecbits' recipient strategies per notification, `in_app_strategies` / `email_strategies` (`text[]`, NULL = default). Only overrides are stored |
+| `notification_recipient_policies` | Recipient choice | PK `event_type` | Elecbits' recipient strategies per notification, `in_app_strategies` / `email_strategies` (`text[]`, NULL = default). Only overrides are stored. `fixed_emails` (`text[]`, seeded by hand, never by the API) are addresses outside any org that get the rule's fixed-address email |
 
 ### 2.2 Enums
 
@@ -320,14 +320,15 @@ throws so the record is retried).
 
 | Set | Events | Supported | Default |
 |---|---|---|---|
-| `CROSS_ORG` | 10: `po.issued`, `rfq.sent`, `*.project_received` (sourcing, assembly, fab), `boxbuild.requirements_submitted`, `document.shared`, `catalogue.request_created`, `shipment.tracking_updated`, `submission.created` | counterparty and myOrg × everyone, owner | in-app `counterparty.everyone`, email `counterparty.owner` |
+| `CROSS_ORG` | 7: `po.issued`, `rfq.sent`, `boxbuild.requirements_submitted`, `document.shared`, `catalogue.request_created`, `shipment.tracking_updated`, `submission.created` | counterparty and myOrg × everyone, owner | in-app `counterparty.everyone`, email `counterparty.owner` |
 | `CROSS_ORG_ON_RECORD` | 31: PO/PI responses; quote submitted/withdrawn/accepted (all four project types); box build reviews, change-request withdrawals, section resets and production; `chat.message_sent` | the above + `counterparty.participants` | same |
 | `BOTH_SIDES` | 3: `return_note.created`, `shipment.status_changed`, `payment.verified` | same as `CROSS_ORG` | in-app `counterparty.everyone` + `myOrg.everyone`, email `counterparty.owner` + `myOrg.owner` |
 | `OWN_ORG` | 14: `*.quote_drafted` (4), `grn.issued`, `grn.cancelled`, the IQC task events after assignment (6), `facility.plant_created`, `facility.warehouse_created` | myOrg × everyone, owner, participants | in-app `myOrg.everyone`, email `myOrg.owner` |
-| `OWN_ORG_ONLY` | 20: `boxbuild.project_created`, `terms.created`, `inward.*`, `grn.created`, `iqc.tasks_generated`, `iqc.aql_plan_created`, `iqc.checklist_*`, `ncr.*`, `capa.*`, `inventory.item_created`, `stock.*`, `storage.bin_created`, `shipment.challan_*` | myOrg × everyone, owner | same as `OWN_ORG` |
+| `OWN_ORG_ONLY` | 19: `terms.created`, `inward.*`, `grn.created`, `iqc.tasks_generated`, `iqc.aql_plan_created`, `iqc.checklist_*`, `ncr.*`, `capa.*`, `inventory.item_created`, `stock.*`, `storage.bin_created`, `shipment.challan_*` | myOrg × everyone, owner | same as `OWN_ORG` |
 | `SUBJECT_IN_ORG` | 1: `iqc.task_assigned` | `subject`, myOrg × everyone, owner, participants | in-app `subject` + `myOrg.owner`, email `subject` |
+| `PROJECT_CREATED` | 4: `*.project_created` (sourcing, assembly, fab, boxbuild) | `self`, myOrg × everyone, owner | in-app `myOrg.everyone`, email `self` |
 
-`self` is a strategy but no set offers it yet, so the PATCH refuses it on every event today.
+`self` is offered only by `PROJECT_CREATED`, whose email goes to the project's creator; the PATCH refuses it on every other event.
 
 The cross-org defaults keep the behaviour from before strategies existed: **every member of the
 counterparty face gets the in-app notification, and only its owner gets the email**. Elecbits
@@ -372,6 +373,19 @@ otherwise, for one recipient:
    - otherwise `releaseDelivery` (clear the lease, keep the error) → `retry`.
 4. On success `markSent(deliveryId, sesMessageId)` → `sent`. If that write fails, the outcome is
    `unrecorded`: SES has accepted the email, so it is **not** retried (that would mail twice).
+
+A job **without** a `deliveryId` is for one of the event's fixed addresses
+(`notification_recipient_policies.fixed_emails`). It has no row, so steps 1 and 4 are skipped: it
+is sent, a temporary SES error is `retry` (SQS's redelivery limit bounds it) and a permanent one
+`failed`, and the outcome is only logged.
+
+**Fixed addresses.** After the member recipients are settled, the processor sends the rule's
+`fixedEmail` (only rules that define one, today `*.project_created`) to the event's
+`fixed_emails`: trimmed, lower-cased and deduplicated, invalid ones skipped with a warning, any
+address already getting the members' email left out, and only while the platform's email switch
+is on for one of the event's recipient portals (a mandatory event bypasses it). They go even when
+no member is notified. No `email_deliveries` row is written for them, so an event SQS redelivers
+after the jobs were queued can mail them twice.
 
 | Outcome | Handler tells SQS |
 |---|---|
@@ -640,7 +654,7 @@ side only from `src/lambdas/`.
 | `po-pi.events.ts` | `poPiPayloadSchema` (agreement, project, both orgs, PO/PI numbers); rejections add `rejectionNote`. Six events |
 | `boxbuild.events.ts` | Project created (`projectId`, `projectName`), requirements (project + names), quotes (`vendorOrgId`; accept names `selectionId`), section verdicts and resets (`sectionId`, `note`), change-request withdrawn (`requestId`), bulk verdicts (`sections`), stages (`stage`, `note`, `status`), rework (`ticketId`, `serialNumber`, `station`, `status`, `changedFields`), runs (`unitId`, `stage`, `verdict`), media (`documentId`, `stage`, `kind`). Nineteen events |
 | `rfq.events.ts` | `rfq.sent` with `projectId`, `vendorOrgId` |
-| `sourcing.events.ts` | `project_received` (`projectId`), drafted/submitted/withdrawn (`vendorOrgId`, `lineCount`), accepted (`selectionIds`) |
+| `sourcing.events.ts` | `project_created` (`projectId`), drafted/submitted/withdrawn (`vendorOrgId`, `lineCount`), accepted (`selectionIds`) |
 | `assembly.events.ts`, `fab.events.ts` | Same as sourcing without `lineCount` (a quote covers the whole project) |
 | `terms.events.ts` | `terms.created` (`termsId`, `kind`, `title`) |
 | `chat.events.ts` | `chat.message_sent` (`projectId`, `threadId`, `messageId`, `toPortal`, `toOrgId` — null when a vendor writes to the customer) |
@@ -676,8 +690,8 @@ input. `deps.notifier` is injectable for tests.
 | `po-pi.emitter.ts` | `PoPiService`: `issuePo` → `po.issued`; `respondToPo` → `po.accepted` / `po.rejected`; `issuePi` → `pi.issued`; `respondToPi` → `pi.accepted` / `pi.rejected` | Payload from the re-read agreement |
 | `boxbuild.emitter.ts` | `boxbuildProjectEvents` (`createProject`, `submitRequirements`), `boxbuildReviewEvents` (`approveSection`, `rejectSection`, `requestChanges`, `resetSection`, `deleteChangeRequest`, `setStatusForEverySection` → all approved / all sent back), `boxbuildProductionEvents` (`recordRun`, `attachMedia`, `startStage`, `completeStage`, `setStageStatus`, `updateRework`), `boxbuildQuoteEvents` (`createOfferAsVendor` → drafted; `setForwardedOfferAsVendor` → submitted, or withdrawn for a null offer; `setAcceptedQuoteForCustomer` → accepted) | `updateRework` reads the ticket's serial and station from the returned dashboard; `changedFields` is every input key except `status`. Clearing an acceptance emits nothing |
 | `rfq.emitter.ts` | `RfqService.sendRfq` → one `rfq.sent` per distinct vendor | A null sender (the automatic share) emits nothing |
-| `sourcing.emitter.ts` | `sourcingEvents` (`createProject` → `project_received`; `setSelections` → `quote_accepted`), `sourcingQuoteEvents` (`addQuotesAsVendor` → `quote_drafted`; `setForwardedOffersAsVendor` → `quote_submitted` and/or `quote_withdrawn`) | A save that priced nothing emits nothing; one bulk call can emit both submitted and withdrawn |
-| `assembly.emitter.ts`, `fab.emitter.ts` | `createProject` → `project_received`; `addOfferAsVendor` → `quote_drafted`; `setForwardedOfferAsVendor` → submitted (`offerId` set) / withdrawn (`offerId` null); `setAcceptedQuote` → `quote_accepted` | |
+| `sourcing.emitter.ts` | `sourcingEvents` (`createProject` → `project_created`; `setSelections` → `quote_accepted`), `sourcingQuoteEvents` (`addQuotesAsVendor` → `quote_drafted`; `setForwardedOffersAsVendor` → `quote_submitted` and/or `quote_withdrawn`) | A save that priced nothing emits nothing; one bulk call can emit both submitted and withdrawn |
+| `assembly.emitter.ts`, `fab.emitter.ts` | `createProject` → `project_created`; `addOfferAsVendor` → `quote_drafted`; `setForwardedOfferAsVendor` → submitted (`offerId` set) / withdrawn (`offerId` null); `setAcceptedQuote` → `quote_accepted` | |
 | `terms.emitter.ts` | `OrgTermsService.create` → `terms.created` | The actor's face follows the terms kind: purchase → customer, sales → vendor |
 | `chat.emitter.ts` | `ChatService.sendAsCustomer` / `sendAsVendor` → `chat.message_sent` | Only customer↔vendor threads. Messages on Elecbits' platform thread, and the platform's own sends, emit nothing |
 | `documents.emitter.ts` | `DocumentsService.shareDocument` → `document.shared` | Picks the orgs this call added out of the returned audience. A platform-face share, or one that added nobody, emits nothing |
@@ -732,7 +746,7 @@ face it can land on.
 
 | Item | Does |
 |---|---|
-| `emailJobSchema` | `{ deliveryId, to, subject, html, text }` — the email queue's message |
+| `emailJobSchema` | `{ deliveryId?, to, subject, html, text }` — the email queue's message; no `deliveryId` = a fixed address |
 | `ruleFor(event)` | Typed lookup into `rules` |
 | `applySettings(event, candidates, deps)` | Step 7 of [3.3](#33-processing-processeventevent-deps) |
 | `processEvent(event, deps)` | The whole pipeline: reads the event's recipient policy, logs a stale one at warn, runs the strategies, removes the actor on every channel that doesn't use `self`; returns the email jobs |
@@ -915,10 +929,12 @@ to the customer org. Submitted has its own email; withdrawn emails the fallback 
 ### 7.3 A customer creates a sourcing project
 
 `POST /customer/orgs/C/sourcing/projects` → `createProject` →
-`sourcing.project_received`. The project is shared with the sourcing vendor in the same
-transaction (internally, so no `rfq.sent`). The rule's counterparty is `rfqRecipients(P)`, which
-at that moment is exactly that vendor. A create with no human creator (`membershipId` null) emits
-nothing.
+`sourcing.project_created` (the same for assembly, fab and box build, through one shared rule in
+`rules/project-created.ts`). It has no counterparty: the creator gets the confirmation email
+(`self`), their teammates hear in-app, and the event's `fixed_emails` get the new-project alert.
+The project is shared with the sourcing vendor in the same transaction (internally, so no
+`rfq.sent`), and the vendor is not notified of it. A create with no human creator
+(`membershipId` null) emits nothing.
 
 ### 7.4 An inspection task is assigned
 
@@ -1052,7 +1068,7 @@ one has `hasHyperlink: true` except `iqc.checklist_deleted` (the checklist is go
 | `boxbuild.stage_completed` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | success | own | `POST V/boxbuild/projects/{projectId}/production/stages/{stage}/complete` |
 | `boxbuild.stage_status_set` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `PUT V/boxbuild/projects/{projectId}/production/stages/{stage}/status` |
 | `boxbuild.rework_updated` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `PATCH V/boxbuild/projects/{projectId}/production/rework/{ticketId}` |
-| `boxbuild.project_created` | customer → none (own team) | `OWN_ORG_ONLY` | `project` | info | fallback | `POST C/boxbuild/projects` |
+| `boxbuild.project_created` | customer → none (own team) | `PROJECT_CREATED` | `project` | info | own (confirmation; alert to fixed addresses) | `POST C/boxbuild/projects` |
 | `boxbuild.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/boxbuild/projects/{projectId}/quotes` |
 | `boxbuild.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/boxbuild/projects/{projectId}/quotes/selection` |
 | `boxbuild.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/boxbuild/projects/{projectId}/quotes/selection` |
@@ -1072,7 +1088,7 @@ one has `hasHyperlink: true` except `iqc.checklist_deleted` (the checklist is go
 
 | Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
 |---|---|---|---|---|---|---|
-| `sourcing.project_received` | customer → the project's RFQ vendors | `CROSS_ORG` | `project` | info | fallback | `POST C/sourcing/projects`<br>`POST C/component-sourcing/projects` |
+| `sourcing.project_created` | customer → none (own team) | `PROJECT_CREATED` | `project` | info | own (confirmation; alert to fixed addresses) | `POST C/sourcing/projects`<br>`POST C/component-sourcing/projects` |
 | `sourcing.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/sourcing/projects/{projectId}/quotes`<br>`POST V/component-sourcing/projects/{projectId}/quotes` |
 | `sourcing.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/sourcing/projects/{projectId}/quotes/selection`<br>`PUT V/component-sourcing/projects/{projectId}/quotes/selection` |
 | `sourcing.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/sourcing/projects/{projectId}/quotes/selection`<br>`PUT V/component-sourcing/projects/{projectId}/quotes/selection` |
@@ -1082,7 +1098,7 @@ one has `hasHyperlink: true` except `iqc.checklist_deleted` (the checklist is go
 
 | Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
 |---|---|---|---|---|---|---|
-| `assembly.project_received` | customer → the project's RFQ vendors | `CROSS_ORG` | `project` | info | fallback | `POST C/assembly/projects` |
+| `assembly.project_created` | customer → none (own team) | `PROJECT_CREATED` | `project` | info | own (confirmation; alert to fixed addresses) | `POST C/assembly/projects` |
 | `assembly.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/assembly/projects/{projectId}/quotes` |
 | `assembly.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/assembly/projects/{projectId}/quotes/selection` |
 | `assembly.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/assembly/projects/{projectId}/quotes/selection` |
@@ -1092,7 +1108,7 @@ one has `hasHyperlink: true` except `iqc.checklist_deleted` (the checklist is go
 
 | Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
 |---|---|---|---|---|---|---|
-| `fab.project_received` | customer → the project's RFQ vendors | `CROSS_ORG` | `project` | info | fallback | `POST C/fab/projects` |
+| `fab.project_created` | customer → none (own team) | `PROJECT_CREATED` | `project` | info | own (confirmation; alert to fixed addresses) | `POST C/fab/projects` |
 | `fab.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/fab/projects/{projectId}/quotes` |
 | `fab.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/fab/projects/{projectId}/quotes/selection` |
 | `fab.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/fab/projects/{projectId}/quotes/selection` |

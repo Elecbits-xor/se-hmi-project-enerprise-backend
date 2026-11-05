@@ -7,7 +7,8 @@ import { db, logger } from '../shared/bootstrap.js';
 
 /**
  * notification-email Lambda — consumes the email queue (docs/42) and sends each job through SES,
- * recording the outcome on its `email_deliveries` row.
+ * recording the outcome on its `email_deliveries` row. A job for one of an event's fixed
+ * addresses has no row, so its outcome is only logged.
  *
  * Only a retryable failure is reported in `batchItemFailures`; sent, skipped (a duplicate) and
  * permanently failed jobs are acknowledged. The trigger's batch size and maximum concurrency are
@@ -41,7 +42,12 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
 
     try {
       const outcome = await deliverEmail(job, deps);
-      const log = { messageId, deliveryId: job.deliveryId, outcome };
+      const log = {
+        messageId,
+        deliveryId: job.deliveryId,
+        fixedAddress: job.deliveryId === undefined,
+        outcome,
+      };
       if (outcome === 'failed')
         logger.error(log, 'notification email failed permanently');
       else if (outcome === 'unrecorded')

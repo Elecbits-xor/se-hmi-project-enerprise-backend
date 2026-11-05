@@ -44,6 +44,7 @@ import {
 import { SETTING_ANY } from './notifications.constants.js';
 import type {
   BoxBuildContext,
+  EventRecipientPolicy,
   OrgFace,
   OrderParties,
   OrgSwitch,
@@ -52,7 +53,6 @@ import type {
   ProjectParties,
   QueuedDelivery,
   RecipientContact,
-  RecipientPolicy,
   SettingSwitch,
 } from './notifications.types.js';
 
@@ -342,6 +342,20 @@ export const createNotificationsRepository = (db: DbClient) => ({
     };
   },
 
+  /** A member's name and sign-in email — the actor a template addresses or describes. Null when
+   *  the membership is gone. */
+  findMemberContact: async (
+    membershipId: string,
+  ): Promise<{ fullName: string | null; email: string } | null> => {
+    const rows = await db.orm
+      .select({ fullName: users.fullName, email: users.email })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(memberships.id, membershipId))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
   /** An org's name, for a rule that prints who acted; null when the org is gone. */
   findOrgName: async (orgId: string): Promise<string | null> => {
     const rows = await db.orm
@@ -557,11 +571,12 @@ export const createNotificationsRepository = (db: DbClient) => ({
   /** The platform's recipient choice for one notification; undefined when it keeps the defaults. */
   findRecipientPolicy: async (
     eventType: string,
-  ): Promise<RecipientPolicy | undefined> => {
+  ): Promise<EventRecipientPolicy | undefined> => {
     const rows = await db.orm
       .select({
         inAppStrategies: notificationRecipientPolicies.inAppStrategies,
         emailStrategies: notificationRecipientPolicies.emailStrategies,
+        fixedEmails: notificationRecipientPolicies.fixedEmails,
       })
       .from(notificationRecipientPolicies)
       .where(eq(notificationRecipientPolicies.eventType, eventType))

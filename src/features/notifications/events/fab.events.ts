@@ -21,7 +21,7 @@ const acceptedPayloadSchema = projectPayloadSchema.extend({
 });
 
 export const fabEvents = [
-  defineEvent('fab.project_received', projectPayloadSchema),
+  defineEvent('fab.project_created', projectPayloadSchema),
   defineEvent('fab.quote_drafted', vendorPayloadSchema),
   defineEvent('fab.quote_submitted', vendorPayloadSchema),
   defineEvent('fab.quote_withdrawn', vendorPayloadSchema),

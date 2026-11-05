@@ -49,15 +49,16 @@ export const createRecipientPoliciesRepository = (db: DbClient) => ({
             target: notificationRecipientPolicies.eventType,
             set: { ...channels, ...audit },
           });
-        await tx.orm
-          .delete(notificationRecipientPolicies)
-          .where(
-            and(
-              eq(notificationRecipientPolicies.eventType, change.eventType),
-              isNull(notificationRecipientPolicies.inAppStrategies),
-              isNull(notificationRecipientPolicies.emailStrategies),
-            ),
-          );
+        await tx.orm.delete(notificationRecipientPolicies).where(
+          and(
+            eq(notificationRecipientPolicies.eventType, change.eventType),
+            isNull(notificationRecipientPolicies.inAppStrategies),
+            isNull(notificationRecipientPolicies.emailStrategies),
+            // Fixed addresses are seeded in the db, not set here: resetting the strategies
+            // must not delete them with the row.
+            isNull(notificationRecipientPolicies.fixedEmails),
+          ),
+        );
       }
     }),
 });

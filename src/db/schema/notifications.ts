@@ -208,6 +208,10 @@ export const notificationRecipientPolicies = pgTable('notification_recipient_pol
   eventType: text('event_type').primaryKey(),
   inAppStrategies: text('in_app_strategies').array(),
   emailStrategies: text('email_strategies').array(),
+  // Addresses outside any org (e.g. the team a new-project alert goes to) that get the rule's
+  // fixed-address email on top of the picked members. Seeded by hand in the db; the API never
+  // writes it. Null or empty = none.
+  fixedEmails: text('fixed_emails').array(),
   updatedByMembershipId: uuid('updated_by_membership_id').references(
     () => memberships.id,
     {

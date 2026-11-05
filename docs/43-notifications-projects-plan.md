@@ -7,7 +7,7 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 | File | What it holds |
 |---|---|
 | `notifications/events/rfq.events.ts`, `rules/rfq.rules.ts`, `emitters/rfq.emitter.ts` | `rfq.sent`: its event, rule and `rfqEvents` map |
-| `notifications/events/{sourcing,assembly,fab}.events.ts` | each service's 5 events (`<service>.project_received`, `quote_drafted`, `quote_submitted`, `quote_withdrawn`, `quote_accepted`) |
+| `notifications/events/{sourcing,assembly,fab}.events.ts` | each service's 5 events (`<service>.project_created`, `quote_drafted`, `quote_submitted`, `quote_withdrawn`, `quote_accepted`) |
 | `notifications/rules/{sourcing,assembly,fab}.rules.ts` | each service's counterparties, participants, display flags and copy |
 | `notifications/rules/project.helpers.ts`, `rules/counterparty.ts` | shared pure helpers: context loader, link targets, wording, counterparties, participants |
 | `notifications/emitters/{sourcing,assembly,fab}.emitter.ts` | one `EventMap` per service: `sourcingEvents`, `sourcingQuoteEvents`, `assemblyEvents`, `assemblyQuoteEvents`, `fabEvents`, `fabQuoteEvents` |
@@ -61,13 +61,13 @@ It returns null, which drops the event, when the project is gone or is not one o
 | Event | Endpoint → method | Emits when | Payload (source) | Counterparty | Email | Type | Link |
 |---|---|---|---|---|---|---|---|
 | `rfq.sent` | `POST /customer/…/rfq/projects/:id/recipients` → `RfqService.sendRfq` | once per distinct `input.vendorOrgIds`; not when `membershipId` is null | `projectId`, `vendorOrgId` (ARG) | that vendor org | yes, generic text (the only RFQ email) | info | `project` |
-| `<service>.project_received` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | every vendor on the RFQ (RFQ): in practice Elecbits, added in the create transaction | yes, generic text | info | `project` |
+| `<service>.project_created` | customer `POST …/{sourcing\|component-sourcing\|assembly\|fab}/projects` → `createProject` | creator membership is not null | `projectId` (RET `id`) | the creator's own org (no counterparty): the creator by email (`self`), teammates in-app; the vendor is not told | yes, the creator confirmation, plus the new-project alert to the event's fixed addresses | info | `project` |
 | `<service>.quote_drafted` | vendor `POST …/quotes` → fab/assembly `addOfferAsVendor`, sourcing `addQuotesAsVendor` | fab/assembly: always; sourcing: `offers.length > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` (RET) | none: the quoting vendor's own org, through `myOrg.*` | yes, generic text | info | `project_quotes` |
 | `<service>.quote_submitted` | vendor `PUT …/quotes/selection` → fab/assembly `setForwardedOfferAsVendor`, sourcing `setForwardedOffersAsVendor` | fab/assembly: `input.offerId` not null (ARG); sourcing: `forwarded > 0` (RET) | `projectId`, `vendorOrgId` (ARG); sourcing also `lineCount` | the customer org (CTX) | yes, bespoke text | info | `project_quotes` |
 | `<service>.quote_withdrawn` | the same as `quote_submitted` | fab/assembly: `input.offerId` null; sourcing: `withdrawn > 0` (RET) | the same | the customer org (CTX) | yes, generic text | warning | `project_quotes` |
 | `<service>.quote_accepted` | customer `PUT …/fab\|assembly/projects/:id/quotes/selection` → `setAcceptedQuote`; `PATCH …/sourcing/projects/:id/selections` → `setSelections` | at least one accepted selection id (RET) | `projectId` (ARG), `selectionIds` (RET) | each accepted vendor org (CTX) | yes, bespoke text | success | `project_quotes` |
 
-Which members receive it comes from the recipient strategies (STRATEGY). The participants each event offers: `quote_submitted` / `quote_withdrawn` → the project's creator; `quote_accepted` → whoever forwarded the accepted quote and whoever priced it; `quote_drafted` → the vendor's members who priced the project (its own org; it has no counterparty); `rfq.sent` and `project_received` → none. Email works like the inbox: every event emails unless switched off; "generic text" is the in-app title and body.
+Which members receive it comes from the recipient strategies (STRATEGY). The participants each event offers: `quote_submitted` / `quote_withdrawn` → the project's creator; `quote_accepted` → whoever forwarded the accepted quote and whoever priced it; `quote_drafted` → the vendor's members who priced the project (its own org; it has no counterparty); `rfq.sent` and `project_created` → none. Email works like the inbox: every event emails unless switched off; "generic text" is the in-app title and body.
 
 The processor always removes the actor from the recipients.
 

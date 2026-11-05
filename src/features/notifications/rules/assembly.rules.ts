@@ -1,7 +1,7 @@
 import { emailLayout } from '../notifications.email.js';
 import type { AssemblyEventType, EventOf, RuleEntry } from '../notifications.types.js';
-import { rfqCounterparties } from './counterparty.js';
 import { contextRule } from './define.js';
+import { projectCreatedRule } from './project-created.js';
 import {
   acceptedVendorCounterparties,
   acceptedVendorParticipants,
@@ -9,7 +9,6 @@ import {
   customerParticipants,
   draftParticipants,
   loadProjectContext,
-  projectTarget,
   quotesTarget,
   vendorName,
 } from './project.helpers.js';
@@ -25,20 +24,7 @@ import {
  */
 
 export const assemblyRules: { [T in AssemblyEventType]: RuleEntry<EventOf<T>> } = {
-  // Every new project is shared with the sourcing vendor in the creating transaction, so at this
-  // point its RFQ recipients are exactly that vendor.
-  'assembly.project_received': contextRule({
-    notificationType: 'info',
-    hasHyperlink: true,
-    load: ({ payload }, reader) => loadProjectContext(payload, reader),
-    counterparties: ({ payload }) => rfqCounterparties(payload.projectId),
-    render: ({ payload: p }, ctx) => ({
-      title: `New PCB Assembly project from ${ctx.customerOrg.name}: ${ctx.projectName}`,
-      body: 'It has been shared with you to source.',
-      target: projectTarget(p.projectId),
-      email: null,
-    }),
-  }),
+  'assembly.project_created': projectCreatedRule(),
 
   'assembly.quote_drafted': contextRule({
     notificationType: 'info',
