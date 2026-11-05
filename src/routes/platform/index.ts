@@ -17,6 +17,7 @@ import { platformDocumentKindRoutes } from '../../features/document-kind/index.j
 import { platformPackagingRoutes } from '../../features/packaging/index.js';
 import { platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
+import { platformUsersRoutes } from '../../features/users/index.js';
 import {
   platformOrgVendorProfileRoutes,
   platformVendorProfilesRoutes,
@@ -89,6 +90,9 @@ platformRoutes.use(
   platformOrgVendorProfileRoutes,
 );
 platformRoutes.use('/organizations', organizationsRoutes);
+
+// The user directory — every user with the orgs and faces they hold (no org in the path).
+platformRoutes.use('/users', platformUsersRoutes);
 
 // The vendor KYC review queue — every vendor org by review stage (no org in the path). Deciding
 // on one is per-org, on `/organizations/:orgId/vendor-profile` above.
