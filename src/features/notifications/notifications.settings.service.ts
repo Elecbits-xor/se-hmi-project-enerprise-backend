@@ -17,7 +17,7 @@ import type {
 
 /**
  * Notification settings (docs/44). An org has one switch per channel for its whole notification
- * system; only Elecbits switches categories and single events. Everything is on until switched
+ * system; only the platform switches categories and single events. Everything is on until switched
  * off, and mandatory events can never be switched off.
  */
 export const createNotificationSettingsService = (deps: {

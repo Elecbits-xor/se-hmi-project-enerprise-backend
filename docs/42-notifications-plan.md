@@ -9,7 +9,7 @@ Scope: backend (this repo), frontend (`xor-enterprise-frontend-demo`), and AWS r
 
 ## 1. Why
 
-Customer, vendor and Elecbits-platform orgs act on each other's work all day (RFQs, quotes, PO/PI, box build, shipments, payments, invites), and nobody is told. This adds one pipeline:
+Customers, vendors and the platform act on each other's work all day (RFQs, quotes, PO/PI, box build, shipments, payments, invites), and nobody is told. This adds one pipeline:
 1. Every action emits a typed event.
 2. A Lambda decides who should hear about it and writes their in-app notifications.
 3. A second Lambda sends the emails.
@@ -26,7 +26,7 @@ API: service method succeeds
                                                               │   notif-events  (+ DLQ, 5 receives)
 λ notification-processor  (SQS trigger, ReportBatchItemFailures)
     rules[type]: counterparties + participants → recipient strategies per channel
-      (Elecbits' choice, else the catalogue default; − actor, − inactive, deduped) → render
+      (the platform's choice, else the catalogue default; − actor, − inactive, deduped) → render
     → ONE transaction: INSERT notifications + email_deliveries  ON CONFLICT DO NOTHING
     → SendMessageBatch every still-'queued' delivery of the event
                                                               │   notif-email   (+ DLQ, 5 receives)
@@ -72,13 +72,13 @@ Frontend → GET …/notifications/unread-count (polled) · GET …/notification
 | `notifications.email.ts` | `emailLayout()`, the single email layout. Escapes every line |
 | `notifications.processor.service.ts` | `processEvent(event, deps)` and `emailJobSchema` |
 | `notifications.email.service.ts` | `deliverEmail(job, deps)`: claim, send, classify the outcome |
-| `notifications.recipients.ts` | The recipient strategies, `strategiesFor` (Elecbits' choice or the default) and `selectRecipients` |
+| `notifications.recipients.ts` | The recipient strategies, `strategiesFor` (the platform's choice or the default) and `selectRecipients` |
 | `notifications.repository.ts` | `saveForEvent`, `listQueuedDeliveries`, the context loaders, `findRecipientPolicy`, `listOrgMembers` / `listOrgOwners` / `listActiveContacts`, `claimDelivery`, `markSent`, `markFailed`, `releaseDelivery` |
 
 **Recipient lookup:**
 - A rule states only facts: its **counterparties** (the org(s) on the other side from the actor: one org, or every vendor on a project's RFQ) and its **participants** (membership ids of who worked on the record, per side).
 - Each channel then runs one or more **recipient strategies** (`notifications.recipients.ts`), relative to the actor: `counterparty.*` or `myOrg.*` × `everyone` / `owner` / `participants`. Their results are combined and deduplicated by membership.
-- Which strategies a notification uses: Elecbits' choice in `notification_recipient_policies` (set through `PATCH /platform/notification-recipient-policies`, docs/45 #9–#10), else the catalogue's default. **Default:** in-app → `counterparty.everyone`, email → `counterparty.owner`; the three drafts use `myOrg.*`. A stored strategy the event doesn't support falls back to the default for that channel, with a warning.
+- Which strategies a notification uses: the platform's choice in `notification_recipient_policies` (set through `PATCH /platform/notification-recipient-policies`, docs/45 #9–#10), else the catalogue's default. **Default:** in-app → `counterparty.everyone`, email → `counterparty.owner`; the three drafts use `myOrg.*`. A stored strategy the event doesn't support falls back to the default for that channel, with a warning.
 - Participants are checked against the receiving org's portal (`listActiveContacts`), so they never reach past the event's parties. A participants strategy that finds nobody picks nobody; there's no owner fallback.
 - Permissions and role names play no part: an owner can't be trusted to grant a permission, and role names are free text each org invents.
 
@@ -108,7 +108,7 @@ Code that has no service method to hang an event on (webhooks, crons) calls `not
 | `pi.issued` | `issuePi` | customer org | yes | `info` | true |
 | `pi.accepted` / `pi.rejected` | `respondToPi` | vendor org | yes | `success` / `warning` | true |
 
-**Email works exactly like the inbox.** Every event emails, to whoever its email strategies pick, unless Elecbits (a category or event switch) or the org (its whole-system switch) turns email off. There is no per-event "does it email" flag in code or in the database. A rule may write its own email; one that doesn't sends its in-app title and body through `emailLayout`. When every email recipient is switched off, no `email_deliveries` rows or email jobs are created.
+**Email works exactly like the inbox.** Every event emails, to whoever its email strategies pick, unless the platform (a category or event switch) or the org (its whole-system switch) turns email off. There is no per-event "does it email" flag in code or in the database. A rule may write its own email; one that doesn't sends its in-app title and body through `emailLayout`. When every email recipient is switched off, no `email_deliveries` rows or email jobs are created.
 
 **Display fields, also set per rule:**
 - **`notificationType`** (`success` / `warning` / `info`; omitted means `info`): the inbox picks the icon and colour from it.

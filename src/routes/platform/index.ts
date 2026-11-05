@@ -100,7 +100,7 @@ platformRoutes.use('/vendor-profiles', platformVendorProfilesRoutes);
 
 // The staff inbox — submissions across all orgs (no org in the path).
 platformRoutes.use('/submissions', platformSubmissionsRoutes);
-// The Elecbits-wide notification switches: categories and single events, for every org.
+// The platform-wide notification switches: categories and single events, for every org.
 platformRoutes.use('/notification-settings', platformNotificationSettingsRoutes);
 // Who receives each notification: the recipient strategies Elecbits chose, for every org.
 platformRoutes.use('/notification-recipient-policies', platformRecipientPoliciesRoutes);

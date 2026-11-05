@@ -40,7 +40,7 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 | **RET** | the method's return value |
 | **CTX** | loaded in the processor by `findProjectContext` (current at processing time, not frozen) |
 | **RFQ** | the existing `listRfqVendorOrgIds` |
-| **STRATEGY** | the recipient strategies (`notifications.recipients.ts`): which members get it in-app and by email — Elecbits' choice per notification, else the catalogue default |
+| **STRATEGY** | the recipient strategies (`notifications.recipients.ts`): which members get it in-app and by email — the platform's choice per notification, else the catalogue default |
 
 `findProjectContext` returns:
 - `projectType` (`projects.type`);
@@ -52,7 +52,7 @@ Status: **v1 built**. It follows the box build pattern (docs/42): payloads carry
 
 It returns null, which drops the event, when the project is gone or is not one of these three types.
 
-**Recipients:** a rule names the **counterparties** (the org(s) on the other side from the actor) and the **participants** (who worked on the record). The event's recipient strategies then pick the members, per channel. Default: in-app → `counterparty.everyone`, email → `counterparty.owner` (drafts: `myOrg.*`); Elecbits can choose others per notification (docs/45 #9–#10). Permissions play no part. The actor is always removed, and settings filter afterwards.
+**Recipients:** a rule names the **counterparties** (the org(s) on the other side from the actor) and the **participants** (who worked on the record). The event's recipient strategies then pick the members, per channel. Default: in-app → `counterparty.everyone`, email → `counterparty.owner` (drafts: `myOrg.*`); the platform can choose others per notification (docs/45 #9–#10). Permissions play no part. The actor is always removed, and settings filter afterwards.
 
 ## Events and rules
 

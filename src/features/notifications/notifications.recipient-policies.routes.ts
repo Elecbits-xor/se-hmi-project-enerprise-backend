@@ -11,7 +11,7 @@ import { updateRecipientPoliciesSchema } from './notifications.recipient-policie
  *   GET   /   -> 200 NotificationRecipientPolicies   platform staff
  *   PATCH /   { policies: [{ eventType, inApp?, email? }] }   platform owner
  *
- * Only Elecbits chooses who receives each notification, from the strategies the code offers for
+ * Only the platform chooses who receives each notification, from the strategies the code offers for
  * it; orgs never do.
  */
 export const platformRecipientPoliciesRoutes = Router();

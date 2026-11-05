@@ -74,7 +74,7 @@ const STRATEGIES: {
 };
 
 /**
- * The strategies each channel actually uses: Elecbits' stored choice where it made one, else the
+ * The strategies each channel actually uses: the platform's stored choice where it made one, else the
  * catalogue default. A stored list naming a strategy the event doesn't support — removed from the
  * code, or no longer offered for this event — falls back to the default for that whole channel
  * rather than running half a choice; `stale` reports it so the caller can log it. The platform

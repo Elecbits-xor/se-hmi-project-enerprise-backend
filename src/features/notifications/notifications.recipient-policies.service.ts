@@ -9,7 +9,7 @@ import type {
 } from './notifications.types.js';
 
 /**
- * Recipient policies (docs/45): Elecbits chooses, per notification and channel, which of the
+ * Recipient policies (docs/45): the platform chooses, per notification and channel, which of the
  * strategies the code offers decide who receives it. Who is switched off is a separate concern —
  * the settings — so a choice here can never be "nobody".
  */

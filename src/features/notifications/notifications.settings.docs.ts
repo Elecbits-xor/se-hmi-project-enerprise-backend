@@ -30,7 +30,7 @@ export const registerNotificationSettingsDocs = (registry: OpenAPIRegistry): voi
       description:
         `Whether this org's ${portal} side receives notifications in-app and by email. Both are ` +
         'on until an owner switches them off. Mandatory notifications go out regardless, and ' +
-        'Elecbits may have switched some off for everyone.',
+        'the platform may have switched some off for everyone.',
       security: [{ bearerAuth: [] }],
       request: { params: orgIdParam },
       responses: {
@@ -47,7 +47,7 @@ export const registerNotificationSettingsDocs = (registry: OpenAPIRegistry): voi
       description:
         `Switches the whole notification system for this org's ${portal} side, per channel. ` +
         'Send `inApp`, `email` or both; a channel left out keeps its state. Single ' +
-        'notifications and categories are switched by Elecbits only.',
+        'notifications and categories are switched by the platform only.',
       security: [{ bearerAuth: [] }],
       request: {
         params: orgIdParam,
@@ -74,7 +74,7 @@ export const registerNotificationSettingsDocs = (registry: OpenAPIRegistry): voi
     method: 'get',
     path,
     tags,
-    summary: 'Get the Elecbits-wide notification switches',
+    summary: 'Get the platform-wide notification switches',
     description:
       'Two lists, `customer` and `vendor`: the switches for notifications received on each ' +
       'portal. Each lists every category with its category-level state and the notifications ' +

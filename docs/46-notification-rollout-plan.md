@@ -1,12 +1,12 @@
 # 46 — Notification rollout: every endpoint in the tracker
 
-Status: **plan**. Source: `xor-personal-docs/API-Notification-Email-Tracker.xlsx` (4 Nov), the code catalogue, and docs/44. Each endpoint the tracker marks "Notification Enable: Yes" gets an event, a category, and a recipient shape, in the model of docs/42 §2 (counterparties, participants, recipient strategies; Elecbits chooses per notification, docs/45 #9–#10).
+Status: **plan**. Source: `xor-personal-docs/API-Notification-Email-Tracker.xlsx` (4 Nov), the code catalogue, and docs/44. Each endpoint the tracker marks "Notification Enable: Yes" gets an event, a category, and a recipient shape, in the model of docs/42 §2 (counterparties, participants, recipient strategies; the platform chooses per notification, docs/45 #9–#10).
 
 ## 1. Scope and decisions
 
 | Decision | Choice |
 |---|---|
-| `/platform/…` routes (11) | **Skipped.** No event has Elecbits on the platform portal as its actor |
+| `/platform/…` routes (11) | **Skipped.** No event has the platform as its actor |
 | Notifications **to** Elecbits (4) | Delivered to **Elecbits' vendor portal** (org `ELECBITS_ORG_SLUG`), its existing inbox. No platform inbox |
 | Categories | **The existing 16.** Every new event fits one |
 | `boxbuild.stage_status_set`, `boxbuild.rework_updated` (tracker now says "No") | **Kept** |
@@ -19,11 +19,11 @@ Status: **plan**. Source: `xor-personal-docs/API-Notification-Email-Tracker.xlsx
 
 ### 1.1 Email
 
-Email works like the inbox: every event emails unless switched off. Where the tracker says **Email: No**, Elecbits switches email off for that event (a `platform_notification_settings` row, docs/45 #8) — that is configuration, not code, so it can change without a deploy. §6 lists them.
+Email works like the inbox: every event emails unless switched off. Where the tracker says **Email: No**, the platform switches email off for that event (a `platform_notification_settings` row, docs/45 #8) — that is configuration, not code, so it can change without a deploy. §6 lists them.
 
 ### 1.2 Recipient shapes
 
-Every event is one of these. Defaults are what happens until Elecbits chooses otherwise (docs/45 #9–#10).
+Every event is one of these. Defaults are what happens until the platform chooses otherwise (docs/45 #9–#10).
 
 | Shape | Who | Default in-app | Default email | Also supported |
 |---|---|---|---|---|
@@ -173,7 +173,7 @@ Per event, a phase adds: the event schema (`events/<area>.events.ts`), the rule 
 
 ## 6. Email off by default (tracker "Email: No")
 
-Elecbits switches these off with platform settings after each phase ships:
+The platform switches these off with platform settings after each phase ships:
 
 `boxbuild.project_created`, `boxbuild.quote_drafted`, `boxbuild.section_reset`, `boxbuild.change_request_withdrawn`, `boxbuild.media_attached`, `boxbuild.run_recorded`, `terms.created`, `shipment.challan_issued`, `shipment.challan_cancelled`, `shipment.tracking_updated`, every `receiving` event, every `quality` event except `return_note.created`, every `inventory` event, `chat.message_sent`, `document.shared`, `partner.invite_declined`, `org.face_enabled`, `member.invitation_accepted`, `member.joined`, `org.created`, `vendor_profile.submitted`, `catalogue.request_created`.
 
