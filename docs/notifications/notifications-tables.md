@@ -38,8 +38,10 @@ Schema code: `src/db/schema/notifications.ts` (the six notification tables), `id
 - **The dashed frame at the top right holds the participant sources**: tables outside the
   notification system that record who worked on a record. Only their id and the membership
   columns the processor reads are shown ([7.4](#74-tables-read-only-to-build-a-notification)).
-  `*_QUOTE_ORG_SELECTIONS` and `*_QUOTE_OFFERS` each stand for three tables, one per
-  `bom_`, `assembly_` and `fab_`.
+  `*_QUOTE_ORG_SELECTIONS` and `*_QUOTE_OFFERS` each stand for four tables, one per
+  `bom_`, `assembly_`, `fab_` and `boxbuild_`. Participants that arrive on the event
+  payload (a GRN's creator, an IQC task's people, a facility's manager) are not drawn: the
+  processor reads no table for them.
 - **`notification_event_types` sits at the bottom**, under the tables that name event types, so
   its dashed lines don't cross the foreign keys.
 - **Each solid line is a foreign key**, labelled with what the relationship means.
@@ -59,7 +61,7 @@ Schema code: `src/db/schema/notifications.ts` (the six notification tables), `id
 
 | Line | From → to | Meaning |
 |---|---|---|
-| `has` | `organizations` 1 → 0..n `memberships` | An org has many memberships (one per person per face) |
+| `has` | `organizations` 1 → 0..n `memberships` | An org has many memberships (one per person per face). `organizations.slug = 'elecbits'` is how the processor finds Elecbits for events sent to it |
 | `belongs_to` | `users` 1 → 0..n `memberships` | A person can be a member of many orgs, on either face |
 
 **Top right: participant sources** (read only, not written by the notification system)
@@ -72,7 +74,8 @@ Schema code: `src/db/schema/notifications.ts` (the six notification tables), `id
 | `issued` | `memberships` 0..1 → 0..n `po_pi_agreements` | `issued_by_membership_id` (PO) and `pi_issued_by_membership_id` (PI) |
 | `forwarded` | `memberships` 0..1 → 0..n `*_quote_org_selections` | `selected_by_membership_id`: who forwarded the accepted quote |
 | `priced` | `memberships` 0..1 → 0..n `*_quote_offers` | `quoted_by_membership_id`: who priced an offer |
-| (dashed) | `*_quote_org_selections` → `*_quote_offers` | `selected_offer_id`, the offer that was forwarded |
+| `posted` | `memberships` 0..1 → 0..n `chat_messages` | `sender_membership_id`: who wrote a message. Everyone who has posted in a thread is a participant of the next message on it |
+| (unlabelled) | `*_quote_org_selections` 0..n → 0..1 `*_quote_offers` | `selected_offer_id` (FK, on delete set null): the offer that was forwarded |
 
 **Left: the inbox**
 
@@ -203,8 +206,21 @@ later does not rewrite what someone was already told.
 | `po_pi_agreement` | the agreement id | yes | all PO/PI events |
 | `boxbuild_review` | the project id | yes | box build requirements and review events |
 | `boxbuild_production` | the project id | yes | box build production and rework events |
-| `project` | the project id | yes | `rfq.sent`, `*.project_received` |
-| `project_quotes` | the project id | yes | `*.quote_drafted / submitted / withdrawn / accepted` |
+| `project` | the project id | yes | `rfq.sent`, `*.project_received`, `boxbuild.project_created` |
+| `project_quotes` | the project id | yes | `*.quote_drafted / submitted / withdrawn / accepted` (box build included) |
+| `project_chat` | the thread id | yes | `chat.message_sent` |
+| `project_documents` | the document id | yes | `document.shared` |
+| `shipment` | the shipment id | when the order has a project (not on challans) | `shipment.*` |
+| `vendor_return_note` | the note id | when the note has a project | `return_note.created` |
+| `order` | the order id | no | `payment.verified` |
+| `org_terms` | the terms id | no | `terms.created` |
+| `inward` | the inward id | no | `inward.*` |
+| `grn` | the GRN id | no | `grn.*`, `iqc.tasks_generated` |
+| `iqc_task` | the task id | no | IQC task events |
+| `aql_plan`, `iqc_checklist` | the plan / checklist id | no | `iqc.aql_plan_created`, `iqc.checklist_*` (`checklist_deleted` has `has_hyperlink = false`) |
+| `ncr`, `capa` | the NCR / CAPA id | no | `ncr.*`, `capa.*` |
+| `plant`, `warehouse`, `inventory_item`, `stock_transaction`, `storage_bin` | that record's id | no | `facility.*`, `inventory.item_created`, `stock.*`, `storage.bin_created` |
+| `catalogue_request`, `submission` | that record's id | no | `catalogue.request_created`, `submission.created` |
 
 `projectType` (`projects.type`) is added by the processor whenever `projectId` is set, because
 the customer portal's project routes differ per type. Rows written before it existed lack it.
@@ -275,7 +291,7 @@ read the code. It exists for reference, reporting and SQL joins.
 | `label` | text | not null | | | Name on the platform settings screen |
 | `description` | text | not null | | | One-line explanation |
 | `mandatory` | boolean | not null | | | Ignores every setting. `false` for every event today |
-| `actor_portal` | `portal_type` | not null | | | Which face acts |
+| `actor_portal` | `portal_type` | not null | | | Which face usually acts. One value even for events either face can cause (terms, chat, documents, inventory, shipments, feedback); descriptive only |
 | `recipient_portals` | `portal_type[]` | not null | | | Which faces receive it |
 | `notification_type` | `notification_type` | not null | | | From the rule (`info` if the rule omits it) |
 | `has_hyperlink` | boolean | not null | | | From the rule |
@@ -287,8 +303,9 @@ read the code. It exists for reference, reporting and SQL joins.
 tables name event types as plain text, because the seed rewrites this table and
 `platform_notification_settings.event_type` can be `'*'`.
 
-**Size today:** 32 rows (6 purchasing, 10 box build, 1 RFQ, 5 each for sourcing, assembly and
-fab).
+**Size today:** 79 rows: 19 box build, 17 quality, 7 purchasing (PO/PI and terms), 7 inventory,
+5 each for sourcing, assembly, fab and receiving, 4 logistics, 2 messages (chat and feedback), 1
+each for RFQ, payments and documents.
 
 Example query, emails sent per category last week:
 
@@ -362,7 +379,8 @@ to its own members, not emails about it to other orgs.
 ### 6.3 `notification_recipient_policies`
 
 **Purpose:** Elecbits' choice of **who** receives one notification, per channel, as a list of
-recipient strategies (`counterparty.everyone`, `myOrg.owner`, `counterparty.participants`, …).
+recipient strategies (`counterparty.everyone`, `myOrg.owner`, `counterparty.participants`,
+`subject`, …; eight in all).
 The strategies themselves are fixed in code (`RECIPIENT_STRATEGIES`); a row only picks among the
 ones the event supports. Orgs never write it. Unlike the switches, it can't stop a notification:
 a channel's list is never empty.
@@ -384,7 +402,7 @@ a channel's list is never empty.
   one row covers the event wherever it is heard. The API groups events by `recipientPortals` for
   display only.
 - **Strategy names are plain text**, not a Postgres enum. The API checks them against the code
-  on write, so adding a strategy needs no migration.
+  on write, so adding a strategy needs no migration (`subject` and `self` were added without one).
 - **No foreign key to `notification_event_types`**, because the seed rewrites that table. The
   seed does not delete rows here either. A row naming a strategy the event no longer supports is
   ignored for that channel: the processor uses the default and logs a warning, and the platform
@@ -411,6 +429,9 @@ What the notification system reads:
 | `org_id`, `portal_type` | Which org face a membership hears for; copied onto each `notifications` row. A participant is kept only if their membership is on one of the faces receiving the event |
 | `role` | The `*.owner` recipient strategies match `lower(trim(role)) = 'owner'`, the same test as the owner gate. No strategy reads any other role name or a permission |
 
+The `subject` and `self` strategies also go through `listActiveContacts`, checked against the
+actor's own org face.
+
 ### 7.2 `users`
 
 | Column | Used for |
@@ -421,16 +442,21 @@ What the notification system reads:
 
 ### 7.3 `organizations`
 
-Owns memberships, inbox rows (`notifications.org_id`) and org switches. Its `name` is read by the
-processor to print the parties' names in sourcing, assembly, fab, RFQ and box build notifications.
+Owns memberships, inbox rows (`notifications.org_id`) and org switches. The processor reads:
+
+| Column | Used for |
+|---|---|
+| `name` | The parties' names in sourcing, assembly, fab, RFQ, box build, chat, document, payment, catalogue-request and feedback notifications |
+| `slug` | `findElecbitsOrgId` finds Elecbits by `slug = 'elecbits'` (`ELECBITS_ORG_SLUG`), the counterparty of feedback and catalogue requests |
 
 ### 7.4 Tables read only to build a notification
 
 The processor also reads, never writes: `projects` (type and customer org), `sourcing_projects` /
-`assembly_projects` / `fab_projects` / `boxbuild_projects` (the project name),
-`bom_quote_org_selections` / `assembly_quote_org_selections` / `fab_quote_org_selections` (which
-vendor a quote acceptance belongs to), `boxbuild_sections` (the section name), `rfq_recipients`
-joined to `org_relationships` (which vendors an RFQ still reaches). Those reads are not in the
+`assembly_projects` / `fab_projects` / `boxbuild_projects` (the project name), the
+`bom_` / `assembly_` / `fab_` / `boxbuild_quote_org_selections` tables (which vendor a quote
+acceptance belongs to), `boxbuild_sections` (the section name), `rfq_recipients` joined to
+`org_relationships` (which vendors an RFQ still reaches), and `orders` (`order_number`, the buyer
+`org_id` and the seller `seller_org_id`, for `payment.verified`). Those reads are not in the
 diagram.
 
 Some of the same tables, plus a few more, also give each rule its **participants**, the members
@@ -444,7 +470,15 @@ who worked on the record. These columns are the ones the diagram's top-right fra
 | same offer tables | `quoted_by_membership_id` where `quoted_by_org_id` = the vendor | The vendor's quoters on the project. Sourcing joins offer → `bom_quote_lines` → `bom_line_items` | `findProjectContext` |
 | `boxbuild_projects` | `created_by_membership_id` | The box build project's creator | `findBoxBuildContext` |
 | `boxbuild_sections` | `updated_by_membership_id` | The section's last editor | `findBoxBuildContext` |
+| `boxbuild_quote_offers` | `quoted_by_membership_id` where `quoted_by_org_id` = the vendor | The vendor's quoters on the project | `findBoxBuildContext` |
+| `boxbuild_quote_org_selections` ⟕ `boxbuild_quote_offers` | `selected_by_membership_id`, the offer's `quoted_by_membership_id` | The accepted quote's forwarder and quoter | `findBoxBuildContext` |
 | `po_pi_agreements` | `issued_by_membership_id`, `pi_issued_by_membership_id` | The PO issuer and the PI issuer | `findPoPiParticipants` |
+| `chat_messages` | `sender_membership_id`, distinct per thread | Everyone who has posted in the thread | `listThreadPosters` |
+
+Three more kinds of participant come on the event payload, because the service already returned
+them, so no table is read: a GRN's creator (`grn.issued`, `grn.cancelled`), an IQC task's
+inspector, inspected-by and approved-by (IQC task events; the inspector is also the `subject` of
+`iqc.task_assigned`), and a facility's manager (`facility.*`).
 
 Every one of these columns is nullable and set to NULL when the membership is deleted. A NULL is
 left out, and a participant whose user is inactive, or whose membership isn't on a receiving
@@ -518,8 +552,12 @@ would have reached nobody: the participants strategy has no fallback.
 | Migration | Tables affected |
 |---|---|
 | `0187_add-notifications` | Created the `email_delivery_status` and `notification_type` enums, `notifications` (with `uq_notifications_event_membership` and `idx_notifications_inbox`) and `email_deliveries` (with `uq_email_deliveries_event_membership`), and their foreign keys |
-| `0188_add-notification-settings` | Created `notification_event_types`, `org_notification_settings` and `platform_notification_settings` (then keyed on `(category, event_type)`) |
-| `0189_platform-notification-settings-portal` | Added `platform_notification_settings.portal_type` and re-keyed the table on `(portal_type, category, event_type)`, so a switch can differ between customer and vendor recipients |
-| `0190_add-notification-recipient-policies` | Created `notification_recipient_policies` and its foreign key to `memberships` (on delete set null) |
+| `0205_add-notification-catalogue-settings-and-recipient-policies` | Created `notification_event_types`, `org_notification_settings` (FK to `organizations`, cascade), `platform_notification_settings` (keyed on `(portal_type, category, event_type)`, so a switch can differ between customer and vendor recipients) and `notification_recipient_policies`, and the `updated_by_membership_id` foreign keys to `memberships` (on delete set null) |
+
+On this branch these tables first came as `0188_add-notification-settings`,
+`0189_platform-notification-settings-portal` and `0190_add-notification-recipient-policies`.
+Merging `main` in (`e91e41d`) replaced the three with `0205`, numbered above `main`'s own
+migrations; the final schema is the same. Run `npm run db:status` on an environment that applied
+the old three before applying `0205` there.
 
 `notification_event_types` rows change through the seed, never through migrations.

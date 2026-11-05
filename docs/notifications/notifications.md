@@ -28,9 +28,9 @@ recipient strategies, participants and the platform API that chooses them), see
 
 ### 1.1 The idea
 
-When something happens that another party has to know about (a PO is issued, a quote is sent,
-a box build section is rejected), the API announces it as an **event**. Everything after that
-runs in the background, outside the request:
+When something happens that someone else has to know about (a PO is issued, a quote is sent, a
+GRN is issued, an inspection task is assigned), the API announces it as an **event**. Everything
+after that runs in the background, outside the request:
 
 ```text
 API request
@@ -39,7 +39,7 @@ API request
       → notify(): stamp + validate + platform check → SQS  notif-events
                                                             │
 λ notification-processor                                    ▼
-  rule (counterparties + participants) → recipient strategies → minus actor → render
+  rule (counterparties + participants + subject) → recipient strategies → minus actor → render
   → settings (platform ∧ org, per channel)
   → ONE transaction: notifications + email_deliveries rows
   → SQS  notif-email  (one job per queued email)
@@ -55,10 +55,15 @@ Five pieces:
 | Piece | What it is | Example |
 |---|---|---|
 | **Event** | A business fact, validated by Zod. Says what happened and who did it, never who should hear | `po.accepted` by membership `m-42` of Volt Circuits |
-| **Rule** | Per event type, facts only: the **counterparties** (the org(s) on the other side of the actor), the **participants** (who worked on the record, per side) and what they are told (title, body, link, email) | `po.accepted` → counterparty: the customer org; participant: the PO issuer; "Volt accepted purchase order PO-0042" |
-| **Recipient strategies** | Per channel, which members are eligible: everyone, the owner or the participants, of the counterparty or of the actor's own org. Fixed in code; Elecbits picks which ones each notification uses | default in-app `counterparty.everyone`; email `counterparty.owner` |
+| **Rule** | Per event type, facts only: the **counterparties** (the org(s) on the other side of the actor), the **participants** (who worked on the record, per side), the **subject** (the one member the event is about, if any) and what they are told (title, body, link, email) | `po.accepted` → counterparty: the customer org; participant: the PO issuer; "Volt accepted purchase order PO-0042" |
+| **Recipient strategies** | Per channel, which members are eligible: everyone, the owner or the participants of the counterparty or of the actor's own org, the subject, or the actor. Fixed in code; Elecbits picks which ones each notification uses | default in-app `counterparty.everyone`; email `counterparty.owner` |
 | **Settings** | Switches that turn channels off: Elecbits per category/event and portal, an org per face | Email off for `purchasing` on the customer portal |
 | **Channels** | In-app (a `notifications` row) and email (an `email_deliveries` row sent through SES) | |
+
+There are 79 events across 13 categories ([8.2](#82-every-event)). Some go to the other side of a
+deal (PO/PI, quotes, box build reviews, shipments), some stay inside the acting org (receiving,
+quality, inventory, terms), and two go to Elecbits itself as a normal vendor org (feedback and
+catalogue requests).
 
 ### 1.2 Rules that shape everything
 
@@ -68,7 +73,7 @@ Five pieces:
 - **Services don't know about notifications.** A controller wraps its service with
   `withNotifications(service, eventMap)`. The event map (`emitters/<module>.emitter.ts`) turns a
   method's arguments and result into events. A method that throws emits nothing.
-- **Events describe facts; rules decide who hears.** Recipients are never put on the event.
+- **Events describe facts; rules decide who is involved.** Recipients are never put on the event.
 - **Rules state facts; strategies pick people.** A rule says "the customer org on its customer
   face is the counterparty, and the PO issuer is a participant there"; the event's recipient
   strategies (`notifications.recipients.ts`) decide which members get it. Changing who gets what
@@ -78,8 +83,12 @@ Five pieces:
   choice stored, the catalogue default applies. Orgs can't change it.
 - **Permissions and role names don't pick recipients.** An owner can't be trusted to grant a
   permission and role names are free text, so only recorded facts decide: membership, the one
-  owner per face, and who worked on the record.
-- **The actor is never notified of their own action.**
+  owner per face, who worked on the record, and who the event is about.
+- **The actor is not notified of their own action**, unless a channel uses the `self` strategy,
+  which exists for exactly that ("your password was changed"). No event offers `self` yet.
+- **Elecbits is an ordinary vendor counterparty.** Events meant for Elecbits (feedback, catalogue
+  requests) name the Elecbits org (slug `elecbits`) on its vendor face. There is no platform
+  inbox.
 - **Inboxes are per membership.** One person who is a customer member of one org and a vendor
   member of another has two separate inboxes.
 - **Everything is on until switched off.** Settings rows only switch off; a missing row is on. A
@@ -105,7 +114,8 @@ Five pieces:
 Schema: `src/db/schema/notifications.ts` (six tables), `identity.ts` (`users`, `memberships`,
 `organizations`), `enums.ts` (`notification_type`, `email_delivery_status`, `portal_type`).
 Full column-by-column reference: [notifications-tables.md](notifications-tables.md). The
-diagram also shows, in a dashed frame, the tables outside the module that record participants.
+diagram also shows, in a dashed frame, the tables outside the module that the processor reads
+participants from.
 
 ![Notifications ER diagram](notifications-er-diagram.png)
 
@@ -150,7 +160,7 @@ notification_event_types ┄┄► email_deliveries.event_type
 memberships ──(updated_by, set null)──► both settings tables, notification_recipient_policies
 memberships ◄──(participant columns, set null)── projects, boxbuild_projects, boxbuild_sections,
                                                  po_pi_agreements, *_quote_org_selections,
-                                                 *_quote_offers   (read only)
+                                                 *_quote_offers, chat_messages   (read only)
 ```
 
 | Relationship | Cardinality | Through |
@@ -171,9 +181,12 @@ memberships ◄──(participant columns, set null)── projects, boxbuild_pr
 | Migration | What it did |
 |---|---|
 | `0187_add-notifications` | Enums `email_delivery_status`, `notification_type`; tables `notifications`, `email_deliveries` with their unique keys, FKs and the inbox index |
-| `0188_add-notification-settings` | Tables `notification_event_types`, `org_notification_settings`, `platform_notification_settings` |
-| `0189_platform-notification-settings-portal` | Added `platform_notification_settings.portal_type` and moved its PK to `(portal_type, category, event_type)` |
-| `0190_add-notification-recipient-policies` | Table `notification_recipient_policies` and its FK to `memberships` |
+| `0205_add-notification-catalogue-settings-and-recipient-policies` | Tables `notification_event_types`, `org_notification_settings`, `platform_notification_settings` (keyed on `(portal_type, category, event_type)`) and `notification_recipient_policies`, with their FKs |
+
+The branch first had these as four migrations, `0187`–`0190`. When `main` was merged in
+(`e91e41d`), `0188`–`0190` were regenerated as the single `0205`, above `main`'s own migrations.
+An environment that applied the old `0188`–`0190` already has these tables; check it with
+`npm run db:status` before applying `0205` there.
 
 ---
 
@@ -203,8 +216,16 @@ memberships ◄──(participant columns, set null)── projects, boxbuild_pr
 
 Only calls made **through the wrapped object** emit. A service calling its own methods, or one
 feature's service calling another's (the automatic RFQ share on project create, mirrored quotes,
-god-mode creates), stays silent. Code with no service method to hang an event on can call
-`notifier.notify()` directly; nothing does today.
+god-mode creates, an inward flow that creates a GRN through the raw GRN service), stays silent.
+A mapper returns `null` when there is nothing to say — for example a method called without a
+member (`membershipId` missing), a payment that is only `authorized`, or a platform-face share.
+Code with no service method to hang an event on can call `notifier.notify()` directly; nothing
+does today.
+
+**Mounted on both faces.** Inventory, facilities, storage, stock and catalogue-request routes
+serve customers and vendors with one service that takes no portal. Their event maps are built
+per request (`inventoryItemEvents(portal)` and so on) from `req.membership.portalType`, never from
+the request body, so the actor's face is always the caller's own.
 
 ### 3.2 The event envelope
 
@@ -224,10 +245,16 @@ god-mode creates), stays silent. Code with no service method to hang an event on
 }
 ```
 
-`type` discriminates the union, so `payload` is typed per event. PO/PI and
-`boxbuild.requirements_submitted` payloads carry names (they are frozen as the caller saw them);
-every other payload carries ids only, because those services return no names and emitters may
-not read the database. The processor loads the names.
+`type` discriminates the union, so `payload` is typed per event. Payloads carry what the
+service's arguments and result already hold, because emitters may not read the database:
+
+- **Names and numbers the service returns** are carried and frozen as the caller saw them: PO/PI
+  org names, `boxbuild.project_created` and `requirements_submitted` names, GRN / inward / NCR /
+  CAPA / task / challan / shipment / order numbers, vendor names on receiving and quality.
+- **People the record names** are carried as membership ids when the service returns them: the
+  GRN's creator, an IQC task's inspector / inspected-by / approved-by, a facility's manager.
+- **Everything else is ids only**, and the processor loads names and parties (project names,
+  the customer of a project, an order's seller, the Elecbits org).
 
 ### 3.3 Processing: `processEvent(event, deps)`
 
@@ -236,21 +263,23 @@ not read the database. The processor loads the names.
 1. **Rule.** `rules[event.type].prepare(event, repo)`.
    - A **plain rule** needs only the payload.
    - A **context rule** first loads facts through the repository (`findProjectContext`,
-     `findBoxBuildContext` or `findPoPiParticipants`). If the project is gone it returns null →
-     the event is acknowledged and dropped; no retry can bring it back. (A gone PO/PI agreement
-     only leaves the participants unknown.)
-   - Returns the **counterparties**, the **participants** and a deferred `render`. It never
-     says who receives anything.
+     `findBoxBuildContext`, `findPoPiParticipants`, `findProjectParties`, `listThreadPosters`,
+     `findOrderParties`, `findOrgName`, `findElecbitsOrgId`). If the record is gone, or there is
+     no Elecbits org in this environment for an event meant for Elecbits, it returns null → the
+     event is acknowledged and dropped; no retry can bring it back. (A gone PO/PI agreement only
+     leaves the participants unknown.)
+   - Returns the **counterparties**, the **participants**, the **subject** (or null) and a
+     deferred `render`. It never says who receives anything.
 2. **Strategies.** `findRecipientPolicy(event.type)` reads Elecbits' choice (one read by
    primary key), and `strategiesFor(catalogue entry, row)` turns it into each channel's list:
    no row or a NULL channel → the default; every stored name supported → the stored list; any
    name unsupported → the default for that channel, and a `warn` log.
-3. **Recipients.** `selectRecipients(actor, counterparties, participants, strategies, deps)`:
+3. **Recipients.** `selectRecipients(actor, counterparties, participants, subject, strategies, deps)`:
    - an `org` counterparty is that org face; an `rfqRecipients` counterparty becomes the vendor
      face of every vendor from `listRfqVendorOrgIds(projectId)` (relationship still `active`);
    - each channel runs its strategies ([3.4](#34-who-receives-what-the-recipient-strategies))
      and combines them, deduplicated by membership; only active users are ever returned.
-4. **Minus the actor** on both channels. Nobody left → done.
+4. **Minus the actor** on each channel, **unless that channel uses `self`**. Nobody left → done.
 5. **Render** title, body, target and the rule's own email (or null).
 6. **Project type.** If `target.projectId` is set, `findProjectType` adds `target.projectType`
    (left unset if the project is gone).
@@ -279,20 +308,28 @@ throws so the record is retried).
 | `counterparty.everyone`, `myOrg.everyone` | `listOrgMembers(orgId, face)` | Every membership on that org face whose user is active |
 | `counterparty.owner`, `myOrg.owner` | `listOrgOwners(orgId, face)` | The owner of that face: `lower(trim(role)) = 'owner'`, matched like `isOwnerRole` |
 | `counterparty.participants`, `myOrg.participants` | `listActiveContacts(ids, faces)` | The rule's participant ids for that side, kept only if the user is active and the membership is on one of the receiving faces. **Nobody** when none are left: there is no owner fallback |
+| `subject` | `listActiveContacts([subject], [myOrg])` | The one member the event is about (an IQC task's assignee), kept only if active and on the actor's own face. Nobody when the rule names none |
+| `self` | `listActiveContacts([actor], [myOrg])` | The actor. The only strategy that reaches them: the processor keeps the actor on a channel that uses it |
 
 - A channel can use **several** strategies; their results are combined and deduplicated by
   membership. A channel's list is never empty: to stop a notification, use the settings.
-- The **actor is always removed** afterwards, whichever strategy picked them.
+- The **actor is removed** afterwards, whichever strategy picked them, except on a channel that
+  uses `self`.
 - **Which strategies each event can use, and its defaults**, come from `recipients: { supported,
-  defaults }` on its catalogue entry. There are three sets:
+  defaults }` on its catalogue entry. There are six sets:
 
 | Set | Events | Supported | Default |
 |---|---|---|---|
-| `CROSS_ORG` | 6: `po.issued`, `rfq.sent`, `*.project_received`, `boxbuild.requirements_submitted` | counterparty and myOrg × everyone, owner | in-app `counterparty.everyone`, email `counterparty.owner` |
-| `CROSS_ORG_ON_RECORD` | 23: PO/PI responses, quote submitted/withdrawn/accepted, box build reviews and production | the above + `counterparty.participants` | same |
-| `OWN_ORG` | 3: `*.quote_drafted` | myOrg × everyone, owner, participants | in-app `myOrg.everyone`, email `myOrg.owner` |
+| `CROSS_ORG` | 10: `po.issued`, `rfq.sent`, `*.project_received` (sourcing, assembly, fab), `boxbuild.requirements_submitted`, `document.shared`, `catalogue.request_created`, `shipment.tracking_updated`, `submission.created` | counterparty and myOrg × everyone, owner | in-app `counterparty.everyone`, email `counterparty.owner` |
+| `CROSS_ORG_ON_RECORD` | 31: PO/PI responses; quote submitted/withdrawn/accepted (all four project types); box build reviews, change-request withdrawals, section resets and production; `chat.message_sent` | the above + `counterparty.participants` | same |
+| `BOTH_SIDES` | 3: `return_note.created`, `shipment.status_changed`, `payment.verified` | same as `CROSS_ORG` | in-app `counterparty.everyone` + `myOrg.everyone`, email `counterparty.owner` + `myOrg.owner` |
+| `OWN_ORG` | 14: `*.quote_drafted` (4), `grn.issued`, `grn.cancelled`, the IQC task events after assignment (6), `facility.plant_created`, `facility.warehouse_created` | myOrg × everyone, owner, participants | in-app `myOrg.everyone`, email `myOrg.owner` |
+| `OWN_ORG_ONLY` | 20: `boxbuild.project_created`, `terms.created`, `inward.*`, `grn.created`, `iqc.tasks_generated`, `iqc.aql_plan_created`, `iqc.checklist_*`, `ncr.*`, `capa.*`, `inventory.item_created`, `stock.*`, `storage.bin_created`, `shipment.challan_*` | myOrg × everyone, owner | same as `OWN_ORG` |
+| `SUBJECT_IN_ORG` | 1: `iqc.task_assigned` | `subject`, myOrg × everyone, owner, participants | in-app `subject` + `myOrg.owner`, email `subject` |
 
-The defaults keep the behaviour from before strategies existed: **every member of the
+`self` is a strategy but no set offers it yet, so the PATCH refuses it on every event today.
+
+The cross-org defaults keep the behaviour from before strategies existed: **every member of the
 counterparty face gets the in-app notification, and only its owner gets the email**. Elecbits
 can change that per event through the platform API ([4.4](#44-platform-recipient-policies));
 participants are offered, never on by default. Who counts as a participant for each event is in
@@ -353,7 +390,7 @@ otherwise, for one recipient:
 | SES rejects permanently | Marked `failed` at once and acknowledged |
 | Poison message (bad JSON / fails Zod) | Logged at error and acknowledged (the processor logs the body for replay; the email Lambda doesn't, it holds an address) |
 | Repeated failure | After 5 receives SQS moves the message to the queue's DLQ |
-| The record a context rule needs is gone | Event acknowledged with no rows |
+| The record a context rule needs is gone, or there is no Elecbits org | Event acknowledged with no rows |
 | **The API's SQS send fails after the action committed** | **The event is lost.** Accepted risk; the full event is logged at error for manual replay |
 
 ---
@@ -364,18 +401,23 @@ All request bodies and queries are validated with Zod (`validateBody` / `validat
 one is a 400. Every route is in Swagger at `/docs` (`registerNotificationsDocs`, which also
 registers the settings and recipient policy docs).
 
-### 4.1 Inbox — any member, own inbox only
+### 4.1 Inbox — own inbox only
 
 Mounted at `/api/v1/{customer|vendor}/orgs/:orgId/notifications`. Gate: `authenticate`,
-`loadMembership`. **No permission check**: every member has an inbox and it holds only their own
-rows. Every query is scoped by `membership_id` **and** `org_id`.
+`loadMembership`, then a `checkPermission` per route like every other org route. The data is
+still the caller's own: every query is scoped by `membership_id` **and** `org_id`, so a
+permission only decides whether a member can open their inbox, never whose rows they see.
 
-| Method | Path | Body / query | Response |
-|---|---|---|---|
-| `GET` | `/` | `unread`, `limit`, `offset`, `search`, `from`, `to`, `sort` | `NotificationList` |
-| `GET` | `/unread-count` | | `{ "unreadCount": 3 }` |
-| `POST` | `/read` | `{ "ids": ["uuid", …] }` (1–100) | `{ "updated": 1, "unreadCount": 2 }` |
-| `POST` | `/read-all` | | `{ "updated": 2, "unreadCount": 0 }` |
+| Method | Path | Permission | Body / query | Response |
+|---|---|---|---|---|
+| `GET` | `/` | `notification:view` | `unread`, `limit`, `offset`, `search`, `from`, `to`, `sort` | `NotificationList` |
+| `GET` | `/unread-count` | `notification-unread-count:view` | | `{ "unreadCount": 3 }` |
+| `POST` | `/read` | `notification-read:create` | `{ "ids": ["uuid", …] }` (1–100) | `{ "updated": 1, "unreadCount": 2 }` |
+| `POST` | `/read-all` | `notification-read-all:create` | | `{ "updated": 2, "unreadCount": 0 }` |
+
+The permission keys are `PERMISSIONS.NOTIFICATION`, `NOTIFICATION_UNREAD_COUNT`,
+`NOTIFICATION_READ` and `NOTIFICATION_READ_ALL` in `src/shared/constants/permissions.ts`. A
+member whose role lacks them gets a 403 and no inbox.
 
 **`GET /` query**
 
@@ -471,9 +513,11 @@ the same `effectiveChannels` the processor uses:
 }
 ```
 
-Every one of the 16 categories is listed per portal; `events` holds only events whose recipients
-are on that portal (empty for categories with no events yet). An event's `enabled` is its
-**effective** state, so it shows off when its category is off.
+Every one of the 16 categories is listed per portal; `events` holds only events whose
+`recipientPortals` include that portal (empty for `network`, `team` and `account`, which have no
+events yet). An event that lands on both portals (terms, chat, documents, inventory, return
+notes, shipment status, payments) appears under both and can be switched separately on each. An
+event's `enabled` is its **effective** state, so it shows off when its category is off.
 
 **PATCH rules** — every change is checked before any is written; one bad change refuses the
 batch:
@@ -531,7 +575,7 @@ the same `strategiesFor` the processor uses, so `effective` is what the processo
 
 | Field | Meaning |
 |---|---|
-| `strategies` | All 6 strategies with labels, for the picker |
+| `strategies` | All 8 strategies with labels, for the picker (including `self`, which no event supports yet) |
 | `categories` | All 16 categories in order; `events` is empty when a category has none yet |
 | `recipientPortals` | The portal(s) whose inbox the notification lands in (`customer` / `vendor`), from the catalogue. For grouping a screen only; the stored choice has no portal |
 | `supported` | What this notification can use; the PATCH refuses anything else |
@@ -539,7 +583,7 @@ the same `strategiesFor` the processor uses, so `effective` is what the processo
 | `selected` | What Elecbits stored, per channel; `null` = the default |
 | `effective` | What the processor uses: `selected`, or the default on a channel whose stored list names a strategy that is no longer supported |
 
-**PATCH body** — per channel, a **list** (1–6 strategies, each once) replaces that channel's
+**PATCH body** — per channel, a **list** (1–8 strategies, each once) replaces that channel's
 strategies, **`null`** resets it to the default, **omitted** keeps the current choice. At least
 one channel per change; each `eventType` at most once. The batch is checked in full, then written
 in one transaction; a change that leaves both channels on the default deletes the row. The
@@ -549,7 +593,7 @@ change is logged at info with the membership.
 |---|---|
 | unknown strategy name, empty or duplicate list, same event twice, no channel, an unknown key, empty or oversized batch | 400 `BAD_REQUEST` |
 | `eventType` isn't a notification | 422 `NOTIFICATION_EVENT_UNKNOWN` |
-| the event doesn't support a named strategy (participants on `po.issued`, `counterparty.*` on a draft) | 422 `NOTIFICATION_STRATEGY_UNSUPPORTED` |
+| the event doesn't support a named strategy (participants on `po.issued`, `counterparty.*` on a draft, `subject` on anything but `iqc.task_assigned`, `self` on any event) | 422 `NOTIFICATION_STRATEGY_UNSUPPORTED` |
 
 On any 422, nothing in the batch is saved.
 
@@ -559,6 +603,7 @@ On any 422, nothing in the batch is saved.
 |---|---|---|
 | (none) | 401 | Not authenticated |
 | (none) | 403 `Not a member of this organization` | No membership in the org on this face (or not platform staff) |
+| (none) | 403 | Inbox route: the member's role lacks that route's permission |
 | (none) | 403 `Only an owner can do this` | PATCH settings by a non-owner |
 | (none) | 400 | Invalid query or body |
 | `NOTIFICATION_EVENT_UNKNOWN` | 422 | Platform settings PATCH: unknown event, or not in the named category. Recipient policies PATCH: `eventType` isn't a notification |
@@ -593,10 +638,19 @@ side only from `src/lambdas/`.
 |---|---|
 | `envelope.ts` | `actorSchema` (`membershipId`, `orgId`, `portalType`), `orgRefSchema` (`id`, `name`), `defineEvent(type, payload)` — the envelope `{ eventId, version, type, occurredAt, actor, payload }` |
 | `po-pi.events.ts` | `poPiPayloadSchema` (agreement, project, both orgs, PO/PI numbers); rejections add `rejectionNote`. Six events |
-| `boxbuild.events.ts` | Requirements (project + names), section verdicts (`sectionId`, `note`), bulk verdicts (`sections`), stages (`stage`, `note`, `status`), rework (`ticketId`, `serialNumber`, `station`, `status`, `changedFields`). Ten events |
+| `boxbuild.events.ts` | Project created (`projectId`, `projectName`), requirements (project + names), quotes (`vendorOrgId`; accept names `selectionId`), section verdicts and resets (`sectionId`, `note`), change-request withdrawn (`requestId`), bulk verdicts (`sections`), stages (`stage`, `note`, `status`), rework (`ticketId`, `serialNumber`, `station`, `status`, `changedFields`), runs (`unitId`, `stage`, `verdict`), media (`documentId`, `stage`, `kind`). Nineteen events |
 | `rfq.events.ts` | `rfq.sent` with `projectId`, `vendorOrgId` |
 | `sourcing.events.ts` | `project_received` (`projectId`), drafted/submitted/withdrawn (`vendorOrgId`, `lineCount`), accepted (`selectionIds`) |
 | `assembly.events.ts`, `fab.events.ts` | Same as sourcing without `lineCount` (a quote covers the whole project) |
+| `terms.events.ts` | `terms.created` (`termsId`, `kind`, `title`) |
+| `chat.events.ts` | `chat.message_sent` (`projectId`, `threadId`, `messageId`, `toPortal`, `toOrgId` — null when a vendor writes to the customer) |
+| `documents.events.ts` | `document.shared` (`documentId`, `projectId`, `audiences: [{ orgId, portalType }]`, at least one) |
+| `receiving.events.ts` | Inward (`inwardId`, `inwardNumber`, `vendorName`), discrepancy (`discrepancyId`, `discrepancyNumber`, `category`), GRN (`grnId`, `grnNumber`, `inwardNumber`, `vendorName`, `createdByMembershipId`; cancel adds `reason`). Five events |
+| `quality.events.ts` | IQC tasks (`taskId`, `taskNumber`, `grnNumber`, `people` = inspector / inspected-by / approved-by; reinspection adds `directive`, reject adds `reason`), tasks generated (`grnId`, `taskCount`), AQL plan and checklist (`code`, `name`; delete carries the id only), NCR (`ncrNumber`, `vendorName`, `disposition`), CAPA (`capaNumber`, `title`, `ncrNumber`), return note (`noteNumber`, `vendorOrgId`, `vendorName`, `projectId`). Seventeen events |
+| `inventory.events.ts` | Facilities (`facilityId`, `code`, `name`, `managerMembershipId`), item (`materialCode`, `name`), stock moves (`transactionId`, `transactionNo`), bin (`binCode`, `name`), catalogue request (`kind`, `name`). Seven events |
+| `logistics.events.ts` | Challans (`shipmentId`, `challanId`, `challanNumber`; cancel adds `reason`), shipment updates (shipment and order numbers, `projectId`, `otherOrgId`, `otherPortal`, `status`). Four events |
+| `payments.events.ts` | `payment.verified` (`paymentId`, `orderId`, `amount`, `currency`) |
+| `submissions.events.ts` | `submission.created` (`submissionId`) |
 | `index.ts` | `notificationEventSchema` — `z.discriminatedUnion('type', [...])` over every domain. The contract between API and processor |
 
 ### 5.3 `notify.ts`
@@ -620,37 +674,59 @@ input. `deps.notifier` is injectable for tests.
 | File | Maps | Notes |
 |---|---|---|
 | `po-pi.emitter.ts` | `PoPiService`: `issuePo` → `po.issued`; `respondToPo` → `po.accepted` / `po.rejected`; `issuePi` → `pi.issued`; `respondToPi` → `pi.accepted` / `pi.rejected` | Payload from the re-read agreement |
-| `boxbuild.emitter.ts` | `boxbuildProjectEvents` (`submitRequirements`), `boxbuildReviewEvents` (`approveSection`, `rejectSection`, `requestChanges`, `setStatusForEverySection` → all approved / all sent back), `boxbuildProductionEvents` (`startStage`, `completeStage`, `setStageStatus`, `updateRework`) | `updateRework` reads the ticket's serial and station from the returned dashboard; `changedFields` is every input key except `status` |
+| `boxbuild.emitter.ts` | `boxbuildProjectEvents` (`createProject`, `submitRequirements`), `boxbuildReviewEvents` (`approveSection`, `rejectSection`, `requestChanges`, `resetSection`, `deleteChangeRequest`, `setStatusForEverySection` → all approved / all sent back), `boxbuildProductionEvents` (`recordRun`, `attachMedia`, `startStage`, `completeStage`, `setStageStatus`, `updateRework`), `boxbuildQuoteEvents` (`createOfferAsVendor` → drafted; `setForwardedOfferAsVendor` → submitted, or withdrawn for a null offer; `setAcceptedQuoteForCustomer` → accepted) | `updateRework` reads the ticket's serial and station from the returned dashboard; `changedFields` is every input key except `status`. Clearing an acceptance emits nothing |
 | `rfq.emitter.ts` | `RfqService.sendRfq` → one `rfq.sent` per distinct vendor | A null sender (the automatic share) emits nothing |
 | `sourcing.emitter.ts` | `sourcingEvents` (`createProject` → `project_received`; `setSelections` → `quote_accepted`), `sourcingQuoteEvents` (`addQuotesAsVendor` → `quote_drafted`; `setForwardedOffersAsVendor` → `quote_submitted` and/or `quote_withdrawn`) | A save that priced nothing emits nothing; one bulk call can emit both submitted and withdrawn |
 | `assembly.emitter.ts`, `fab.emitter.ts` | `createProject` → `project_received`; `addOfferAsVendor` → `quote_drafted`; `setForwardedOfferAsVendor` → submitted (`offerId` set) / withdrawn (`offerId` null); `setAcceptedQuote` → `quote_accepted` | |
+| `terms.emitter.ts` | `OrgTermsService.create` → `terms.created` | The actor's face follows the terms kind: purchase → customer, sales → vendor |
+| `chat.emitter.ts` | `ChatService.sendAsCustomer` / `sendAsVendor` → `chat.message_sent` | Only customer↔vendor threads. Messages on Elecbits' platform thread, and the platform's own sends, emit nothing |
+| `documents.emitter.ts` | `DocumentsService.shareDocument` → `document.shared` | Picks the orgs this call added out of the returned audience. A platform-face share, or one that added nobody, emits nothing |
+| `receiving.emitter.ts` | `inwardEvents` (`create`, `createFromOrder` → `inward.created`; `addDiscrepancy` → `inward.discrepancy_recorded`), `grnEvents` (`create`, `issue`, `cancel`) | Customer face only. Only the GRN controller's own calls emit |
+| `quality.emitter.ts` | `iqcEvents` (generate, assign, start, submit, reinspect, approve, reject, put away, AQL plan, checklist publish/delete), `ncrEvents` (`createNcr`, `createNcrFromIqc` → raised; `approveDisposition`; `closeNcr`), `capaEvents` (`createCapa`, `closeCapa`), `returnNoteEvents` (`createNote`) | Customer face only. A call with no `membershipId` emits nothing; generating zero tasks emits nothing |
+| `inventory.emitter.ts` | `facilitiesEvents(portal)`, `inventoryItemEvents(portal)`, `stockEvents(portal)`, `storageEvents(portal)`, `catalogueRequestEvents(portal)` | Built per request from the caller's face ([3.1](#31-emitting-withnotifications--notify)) |
+| `logistics.emitter.ts` | `challanEvents` (`issueChallan`, `cancelChallan`), `shipmentEvents` (`OrdersService.addShipmentEvent` → `tracking_updated`; `transitionShipment` → `status_changed`) | Challans are the seller's (vendor face). Shipment updates come from either side of the order; `otherOrgId` / `otherPortal` name the opposite side |
+| `payments.emitter.ts` | `paymentEvents` (`verifyCallback` → `payment.verified`), `submissionEvents` (`SubmissionsService.create` → `submission.created`) | Only a payment that ended `captured` emits; `authorized` (provider fetch failed) does not |
 | `project.helpers.ts` | `customerActor(ctx)` (null when `membershipId` is null → no event), `vendorActor(ctx)`, `acceptedIds(ids)` (distinct, non-null; empty means the accept only cleared selections → no event) | |
 
 ### 5.6 `rules/` — the event's parties and what they're told
 
 A rule states facts only: its `counterparties`, its optional `participants` (omitted = nobody
-on the record, so the participants strategies pick nobody) and its `render`. It never decides
-who receives anything.
+on the record, so the participants strategies pick nobody), its optional `subject` and its
+`render`. It never decides who receives anything.
 
 | File | Holds |
 |---|---|
-| `define.ts` | `plainRule(rule)` and `contextRule(rule)` — seal a rule's context type inside `prepare` so every rule fits one map |
+| `define.ts` | `plainRule(rule)` and `contextRule(rule)` — seal a rule's context type inside `prepare` so every rule fits one map; both pass `subject` through (null when the rule has none) |
 | `counterparty.ts` | `orgCounterparty(orgId, face)`, `rfqCounterparties(projectId)` |
 | `project.helpers.ts` | Shared by sourcing/assembly/fab: `projectTarget`, `quotesTarget`, `loadProjectContext`, `vendorName` (`'A vendor'` fallback), `lines(n)`, `customerCounterparty`, `vendorCounterparty`, `acceptedVendorCounterparties`, and the participant pickers `customerParticipants` (the project's creator), `acceptedVendorParticipants` (forwarder + quoter), `draftParticipants` (the vendor's quoters) |
-| `po-pi.rules.ts` | Six rules; each goes to the other side. `po.issued` is plain; the other five are context rules. The responses (`po.accepted/rejected`, `pi.issued`, `pi.accepted/rejected`) name the issuer of the answered document as participant, from `findPoPiParticipants`. `poLabel` / `piLabel` fall back to `PO` / `PI` for old agreements |
-| `boxbuild.rules.ts` | `requirements_submitted` is plain (RFQ vendors); the rest are context rules to the customer, with the creator and, when the event names a section, its last editor as participants. Section, status and rework-field labels live here |
+| `po-pi.rules.ts` | Six rules; each goes to the other side. `po.issued` is plain; the other five are context rules. The responses name the issuer of the answered document as participant, from `findPoPiParticipants`. `poLabel` / `piLabel` fall back to `PO` / `PI` for old agreements |
+| `boxbuild.rules.ts` | `project_created` (own team) and `requirements_submitted` (RFQ vendors) are plain. The rest are context rules over `findBoxBuildContext`: drafts stay with the vendor (its quoters as participants); submitted/withdrawn go to the customer (the creator as participant); an accept goes to the accepted vendor (forwarder + quoter); every review and production event goes to the customer with the creator and, when the event names a section, its last editor. Section, status and rework-field labels live here |
 | `rfq.rules.ts` | `rfq.sent` context rule to the vendor org |
 | `sourcing.rules.ts`, `assembly.rules.ts`, `fab.rules.ts` | Five context rules each |
+| `terms.rules.ts` | `terms.created`, own team only |
+| `chat.rules.ts` | `chat.message_sent`: loads the project (`findProjectParties`) and the thread's posters (`listThreadPosters`); counterparty is `toOrgId`, or the project's customer when a vendor writes; participants are the thread's posters. The message body is never copied |
+| `documents.rules.ts` | `document.shared`: each audience org on its face. The file name is never shown |
+| `receiving.rules.ts` | Five plain rules, own team only; `grn.issued` / `grn.cancelled` name the GRN's creator as participant |
+| `quality.rules.ts` | Seventeen plain rules, own team only, except `return_note.created`, which also names the vendor org. IQC task events name the task's people as participants; `iqc.task_assigned` names the inspector as its **subject** |
+| `inventory.rules.ts` | Own team only; facilities name their manager as participant. `catalogue.request_created` is a context rule that loads the Elecbits org (`findElecbitsOrgId`) and the requester's name, and is dropped where there is no Elecbits org |
+| `logistics.rules.ts` | Challans own team only; tracking and status updates to `otherOrgId` on `otherPortal` |
+| `payments.rules.ts` | `payment.verified` loads the order (`findOrderParties`) and goes to its seller; `submission.created` goes to the Elecbits org, like a catalogue request |
 | `index.ts` | `rules` — the total map `{ [T in NotificationEventType]: RuleEntry }` |
 
 ### 5.7 `notifications.catalogue.ts`
 
 `catalogue` — total map of every event type to its `CatalogueEntry`: `category`, `label`,
 `description`, `mandatory`, `actorPortal`, `recipientPortals`, `recipients`, `targetKind`,
-`emittedBy`. `recipients: { supported, defaults }` is one of the three sets `CROSS_ORG`,
-`CROSS_ORG_ON_RECORD` and `OWN_ORG` ([3.4](#34-who-receives-what-the-recipient-strategies)).
-Read by `notify()`, the processor, the settings and recipient policy services/DTOs and the seed.
-Display flags are not repeated here; they come from the rule.
+`emittedBy`. `recipients: { supported, defaults }` is one of the six sets `CROSS_ORG`,
+`CROSS_ORG_ON_RECORD`, `BOTH_SIDES`, `OWN_ORG`, `OWN_ORG_ONLY` and `SUBJECT_IN_ORG`
+([3.4](#34-who-receives-what-the-recipient-strategies)). Read by `notify()`, the processor, the
+settings and recipient policy services/DTOs and the seed. Display flags are not repeated here;
+they come from the rule.
+
+`actorPortal` is a single portal, so an event that either face can cause (terms, chat,
+documents, inventory, catalogue requests, shipment updates, feedback) records the usual one. The
+event's real `actor.portalType` is whatever the caller's face was; `recipientPortals` lists every
+face it can land on.
 
 ### 5.8 `notifications.processor.service.ts`
 
@@ -658,17 +734,17 @@ Display flags are not repeated here; they come from the rule.
 |---|---|
 | `emailJobSchema` | `{ deliveryId, to, subject, html, text }` — the email queue's message |
 | `ruleFor(event)` | Typed lookup into `rules` |
-| `applySettings(event, candidates, deps)` | Step 6 of [3.3](#33-processing-processeventevent-deps) |
-| `processEvent(event, deps)` | The whole pipeline: reads the event's recipient policy, logs a stale one at warn, runs the strategies; returns the email jobs |
+| `applySettings(event, candidates, deps)` | Step 7 of [3.3](#33-processing-processeventevent-deps) |
+| `processEvent(event, deps)` | The whole pipeline: reads the event's recipient policy, logs a stale one at warn, runs the strategies, removes the actor on every channel that doesn't use `self`; returns the email jobs |
 
 ### 5.9 `notifications.recipients.ts`
 
 | Item | Does |
 |---|---|
-| `STRATEGIES` | The six strategies, one function each ([3.4](#34-who-receives-what-the-recipient-strategies)) |
+| `STRATEGIES` | The eight strategies, one function each ([3.4](#34-who-receives-what-the-recipient-strategies)) |
 | `strategiesFor(recipients, policy)` | Elecbits' stored choice per channel, else the default; a stored list with an unsupported name falls back to the default for that channel and is reported in `stale`. Also builds `effective` in the platform GET |
 | `byMembership(contacts)` | Dedupe |
-| `selectRecipients(actor, counterparties, participants, strategies, deps)` | Resolves the counterparties to faces (RFQ → its vendors), runs each channel's strategies → `{ inApp, email }` contact lists. Does not remove the actor; the processor does |
+| `selectRecipients(actor, counterparties, participants, subject, strategies, deps)` | Resolves the counterparties to faces (RFQ → its vendors), runs each channel's strategies → `{ inApp, email }` contact lists. Does not remove the actor; the processor does |
 
 ### 5.10 `notifications.settings.policy.ts`
 
@@ -681,8 +757,13 @@ Display flags are not repeated here; they come from the rule.
 | `saveForEvent({ notifications, deliveries })` | `notifications`, `email_deliveries` (one transaction, `ON CONFLICT DO NOTHING`) | processor |
 | `listQueuedDeliveries(eventId)` | `email_deliveries` | processor |
 | `findProjectType(projectId)` | `projects` | processor |
-| `findBoxBuildContext({ projectId, vendorOrgId, sectionId })` | `boxbuild_projects` ⨝ `organizations`, `organizations`, `boxbuild_sections` (3 reads in parallel; section matched within the project). Also the creator (`created_by_membership_id`) and the section's last editor (`updated_by_membership_id`) | box build rules |
+| `findBoxBuildContext({ projectId, vendorOrgId, sectionId, selectionId? })` | `boxbuild_projects` ⨝ `organizations`, the vendor org, `boxbuild_sections` (matched within the project), the vendor's `boxbuild_quote_offers`, and the accepted `boxbuild_quote_org_selections` ⨝ `organizations` ⟕ `boxbuild_quote_offers` — all in parallel. Returns the creator, the section's last editor, the vendor's quoters and the accepted vendor with its forwarder and quoter. Null when the project is gone | box build rules |
 | `findProjectContext({ projectId, vendorOrgId, selectionIds })` | `projects` ⨝ `organizations`, then the type's detail table, vendor org, and `*_quote_org_selections` ⨝ `organizations` (selections matched within the project). Also the participants: the creator, each accepted quote's forwarder and quoter, and the vendor's quoters on the project. Null for a missing project or a type other than sourcing/assembly/fab | sourcing, assembly, fab, RFQ rules |
+| `findProjectParties({ projectId, orgId })` | `projects` ⨝ `organizations`, the type's name table (box build included), and one named org. Null when the project or its name row is gone | chat, documents rules |
+| `listThreadPosters(threadId)` | `chat_messages.sender_membership_id`, distinct | chat rule |
+| `findOrgName(orgId)` | `organizations` | catalogue request, submission rules |
+| `findOrderParties(orderId)` | `orders` ⨝ `organizations` twice (buyer `org_id`, seller `seller_org_id`). Null when the order is gone | payment rule |
+| `findElecbitsOrgId()` | `organizations` where `slug = 'elecbits'` (`ELECBITS_ORG_SLUG`). Null where an environment has none | catalogue request, submission rules |
 | `findPoPiParticipants(agreementId)` | `po_pi_agreements` (`issued_by_membership_id`, `pi_issued_by_membership_id`); both null when the agreement is gone | PO/PI rules |
 | `findRecipientPolicy(eventType)` | `notification_recipient_policies`, one row by PK | processor |
 | `listPlatformSettings({ category, eventType })` | `platform_notification_settings` (rows for that type or `'*'`, every portal) | `notify()`, processor |
@@ -690,12 +771,17 @@ Display flags are not repeated here; they come from the rule.
 | `listRfqVendorOrgIds(projectId)` | `rfq_recipients` ⨝ `org_relationships` (status `active`) | `selectRecipients` |
 | `listOrgMembers(orgId, face)` | `memberships` ⨝ `users` (active) | `*.everyone` |
 | `listOrgOwners(orgId, face)` | same + owner role | `*.owner` |
-| `listActiveContacts(ids, faces)` | same, by id, kept only on one of `faces` | `*.participants` |
+| `listActiveContacts(ids, faces)` | same, by id, kept only on one of `faces` | `*.participants`, `subject`, `self` |
 | `claimDelivery(id, leaseSeconds)` | `email_deliveries` | email Lambda |
 | `markSent(id, sesMessageId)`, `markFailed(id, error)`, `releaseDelivery(id, error)` | `email_deliveries` | email Lambda |
 
 `activeContacts(db, where)` (module level) is the one select every recipient lookup goes
-through, so "reachable" (active user) is decided once.
+through, so "reachable" (active user) is decided once. `listQuoters` (module level) finds who in
+one vendor priced a project; sourcing offers hang off BOM lines, so that type joins up through
+`bom_quote_lines` → `bom_line_items`.
+
+Some participants never touch this repository: the GRN's creator, an IQC task's people and a
+facility's manager arrive on the event payload, because the service already returned them.
 
 ### 5.12 `notifications.email.ts` and `notifications.email.service.ts`
 
@@ -708,7 +794,7 @@ through, so "reachable" (active user) is decided once.
 
 | File | Holds |
 |---|---|
-| `notifications.inbox.routes.ts` | Router (`mergeParams`), `authenticate` + `loadMembership`, four routes |
+| `notifications.inbox.routes.ts` | Router (`mergeParams`), `authenticate` + `loadMembership`, four routes, each behind its `checkPermission` ([4.1](#41-inbox--own-inbox-only)) |
 | `notifications.inbox.controller.ts` | `service(req)` composition root, `ownerOf(req)` → `{ membershipId, orgId }` from `req.membership`, one handler per route |
 | `notifications.inbox.service.ts` | `list` (IST day bounds, page + count in parallel), `unreadCount`, `markRead`, `markAllRead` |
 | `notifications.inbox.repository.ts` | `list`, `count`, `markRead`, `markAllRead`; helpers `ownedBy`, `likePattern`, `matching` (shared by page and count so they agree) |
@@ -739,7 +825,7 @@ The platform API over `notification_recipient_policies` ([4.4](#44-platform-reci
 | `notifications.recipient-policies.service.ts` | `get`; `update` checks every change against the catalogue (`NOTIFICATION_EVENT_UNKNOWN`, `NOTIFICATION_STRATEGY_UNSUPPORTED`) before writing, then logs the change at info |
 | `notifications.recipient-policies.repository.ts` | `listPolicies`, `applyChanges` (one transaction: upsert the named channels, then delete the row if both are back on the default). API only, so the writes never ship in a Lambda |
 | `notifications.recipient-policies.dto.ts` | `toRecipientPolicies(rows)` — every category and event with `recipientPortals`, `supported`, `default`, `selected` and `effective` (through `strategiesFor`) |
-| `notifications.recipient-policies.schema.ts` | `updateRecipientPoliciesSchema`, `recipientPoliciesSchema` |
+| `notifications.recipient-policies.schema.ts` | `updateRecipientPoliciesSchema` (each list at most `RECIPIENT_STRATEGIES.length`), `recipientPoliciesSchema` |
 | `notifications.recipient-policies.docs.ts` | `registerRecipientPoliciesDocs`, called from `registerNotificationsDocs` |
 
 ### 5.16 `notifications.types.ts` and `notifications.constants.ts`
@@ -750,7 +836,8 @@ The platform API over `notification_recipient_policies` ([4.4](#44-platform-reci
 |---|---|
 | Events | `EventActor`, `PoPiEventPayload`, `NotificationEvent`, `NotificationEventType`, `EventOf<T>`, `NotifyInput` |
 | Emitting | `EventMap<S>`, `AnyAsyncMethod`, `AnyMapper` |
-| Rules | `Counterparty`, `Participants`, `NotificationTarget`, `EmailContent`, `RenderedNotification`, `RuleFlags`, `Rule`, `ContextRule`, `PreparedNotification`, `RuleEntry`, `ContextReader`, `*EventType` per domain, `OrgRef`, `BoxBuildContext`, `ProjectContext` |
+| Rules | `Counterparty`, `Participants`, `NotificationTarget`, `EmailContent`, `RenderedNotification`, `RuleFlags`, `Rule` (with optional `subject`), `ContextRule`, `PreparedNotification` (with `subject`), `RuleEntry`, `ContextReader`, `OrgRef`, `BoxBuildContext`, `ProjectContext`, `ProjectParties`, `OrderParties` |
+| Rule keys per domain | `PoPiEventType`, `BoxBuildEventType`, `RfqEventType`, `SourcingEventType`, `AssemblyEventType`, `FabEventType`, `TermsEventType`, `ChatEventType`, `DocumentEventType`, `ReceivingEventType` (`inward.*`, `grn.*`), `QualityEventType` (`iqc.*`, `ncr.*`, `capa.*`, `return_note.*`), `InventoryEventType` (`facility.*`, `inventory.*`, `stock.*`, `storage.*`, `catalogue.*`), `LogisticsEventType`, `PaymentEventType` (`payment.*`, `submission.*`) |
 | Catalogue | `NotificationCategory`, `EmittingEndpoint`, `CatalogueEntry` |
 | Settings | `SettingKey`, `SettingSwitch`, `OrgSwitch`, `Channels`, `OrgFace`, request/response types |
 | Recipients | `RecipientStrategy`, `ChannelStrategies`, `RecipientPolicy`, `StoredRecipientPolicy`, `RecipientPolicies`, `UpdateRecipientPoliciesInput` |
@@ -765,12 +852,14 @@ The platform API over `notification_recipient_policies` ([4.4](#44-platform-reci
 | `NOTIFICATION_CATEGORIES` | The 16 categories, in settings-screen order |
 | `NOTIFICATION_CATEGORY_LABELS` | Their display names |
 | `SETTING_ANY` | `'*'` |
-| `RECIPIENT_STRATEGIES` | The six strategy names. Adding one means a function in `STRATEGIES` and a label; no migration |
+| `RECIPIENT_STRATEGIES` | The eight strategy names. Adding one means a function in `STRATEGIES` and a label; no migration |
 | `RECIPIENT_STRATEGY_LABELS` | Each strategy's label and description, for the platform screen |
 | `EMAIL_LEASE_SECONDS` | `60` — longer than the email Lambda's timeout, shorter than the redelivery |
 | `EMAIL_MAX_ATTEMPTS` | `5` |
 | `PERMANENT_SES_ERRORS` | SES errors a retry can't fix |
 | `INBOX_PORTALS` | `['customer', 'vendor']` |
+
+`ELECBITS_ORG_SLUG` (`'elecbits'`) lives in `src/shared/constants/constants.ts`.
 
 ---
 
@@ -782,14 +871,14 @@ The platform API over `notification_recipient_policies` ([4.4](#44-platform-reci
 | `src/lambdas/notification-email/handler.ts` | SQS handler for the email queue: parse + Zod, `deliverEmail`, logs the outcome, only `retry` / thrown errors go in `batchItemFailures` |
 | `src/lambdas/shared/bootstrap.ts` | Per-container `db` (`max: 1` connection) and `logger` |
 | `src/shared/sqs.ts` | `sendMessage`, `sendMessageBatch` (chunks of 10, throws on any failed entry). Client with 3 s connect / 5 s request timeouts so `notify()` can't hang a request |
-| `src/shared/email.ts` | `sendEmail` (SES), `escapeHtml` |
+| `src/shared/email.ts` | `sendEmail` (SES); re-exports `escapeHtml` from `src/shared/html.ts` |
 | `src/config/env.ts` | `env.notifications.{ eventsQueueUrl, emailQueueUrl, sqsRegion }`, `env.appUrl` |
 | `src/scripts/seed-notification-events.ts` | `npm run db:seed-notification-events` ([8.3](#83-the-seed)) |
 | `src/routes/customer/index.ts`, `src/routes/vendor/index.ts` | Mount `/notifications` and `/notification-settings` under `orgs/:orgId` |
 | `src/routes/platform/index.ts` | Mounts `/notification-settings` and `/notification-recipient-policies` |
 | `src/docs/openapi.ts` | Calls `registerNotificationsDocs` |
-| Controllers that wrap services | `po-pi.controller.ts`, `boxbuild.controller.ts`, `boxbuild.reviews.controller.ts`, `boxbuild.production.controller.ts`, `rfq.controller.ts`, `sourcing.controller.ts`, `sourcing.vendor-quotes.controller.ts`, `assembly.controller.ts`, `assembly.quotes.controller.ts`, `fab.controller.ts`, `fab.quote.controller.ts` |
-| `src/features/rfq/rfq.service.ts` | `notifyRfqSent` — a separate, older RFQ email to the sender, their owner and each vendor owner. Not part of this module ([11](#11-known-limits)) |
+| `src/shared/constants/permissions.ts` | The four inbox permissions |
+| Controllers that wrap services | Projects and quotes: `po-pi.controller.ts`, `rfq.controller.ts`, `sourcing.controller.ts`, `sourcing.vendor-quotes.controller.ts`, `assembly.controller.ts`, `assembly.quotes.controller.ts`, `fab.controller.ts`, `fab.quote.controller.ts`, `boxbuild.controller.ts`, `boxbuild.quotes.controller.ts`, `boxbuild.reviews.controller.ts`, `boxbuild.production.controller.ts`. Collaboration: `chat.controller.ts`, `documents.controller.ts`, `org-terms.controller.ts`, `submissions.controller.ts`. Receiving and quality: `inward.controller.ts`, `grn.controller.ts`, `iqc.controller.ts`, `ncr.controller.ts`, `ncr.return-note.controller.ts`, `capa.controller.ts`. Inventory: `facilities.controller.ts`, `storage.controller.ts`, `inventory.controller.ts`, `stock.controller.ts`, `catalogue-request.controller.ts`. Orders: `orders.controller.ts` (challans and shipments), `payment.controller.ts` |
 
 ---
 
@@ -831,7 +920,30 @@ transaction (internally, so no `rfq.sent`). The rule's counterparty is `rfqRecip
 at that moment is exactly that vendor. A create with no human creator (`membershipId` null) emits
 nothing.
 
-### 7.4 Elecbits switches a category off
+### 7.4 An inspection task is assigned
+
+```text
+Customer QC lead m-1  POST /customer/orgs/C/iqc/tasks/T/assign { assignedInspectorMembershipId: m-7 }
+  → iqcEvents.assignTask → { type: iqc.task_assigned, actor: m-1,
+                             payload.people: { inspector: m-7, inspectedBy: null, approvedBy: null } }
+λ processor
+    rule: no counterparty; participants (myOrg): m-7; subject: m-7
+    strategies (SUBJECT_IN_ORG default): in-app subject + myOrg.owner, email subject
+    inApp = m-7 and C's owner, email = m-7, minus m-1
+```
+
+The next task events (`inspection_started`, `results_submitted`, `task_approved` …) are
+`OWN_ORG`: they go to the whole customer team in-app by default, and Elecbits can narrow them to
+the task's people with `myOrg.participants`.
+
+### 7.5 A customer sends feedback
+
+`POST /customer/orgs/C/submissions` → `submission.created`. The rule loads the Elecbits org
+(`findElecbitsOrgId`) and C's name, and names Elecbits on its vendor face as counterparty, so the
+default reaches every Elecbits vendor-face member in-app and its owner by email. In an
+environment with no `elecbits` org the event is dropped.
+
+### 7.6 Elecbits switches a category off
 
 ```text
 Platform owner  PATCH /platform/notification-settings
@@ -843,13 +955,13 @@ Next boxbuild.* event to customers: notify() sends it (in-app is still on);
 Switching both channels off: notify() drops customer-only boxbuild events before SQS.
 ```
 
-### 7.5 An org owner turns email off
+### 7.7 An org owner turns email off
 
 `PATCH /customer/orgs/C/notification-settings { email: false }` → row
 `(C, customer, in_app=true, email=false)`. From the next event, C's customer-face members get no
 emails; in-app continues. C's vendor face, if any, is unaffected.
 
-### 7.6 Elecbits changes who receives an event
+### 7.8 Elecbits changes who receives an event
 
 ```text
 Platform owner  PATCH /platform/notification-recipient-policies
@@ -861,7 +973,7 @@ Next po.accepted: in-app goes to whoever issued the PO plus the customer's owner
 { eventType: "po.accepted", inApp: null, email: null } → the row is deleted, defaults again.
 ```
 
-### 7.7 Reading the inbox
+### 7.9 Reading the inbox
 
 ```text
 GET  /customer/orgs/C/notifications/unread-count      → { unreadCount: 2 }   (polled)
@@ -876,72 +988,190 @@ POST /customer/orgs/C/notifications/read-all           → { updated: 1, unreadC
 
 ### 8.1 Categories
 
-`NOTIFICATION_CATEGORIES`, in settings-screen order. Only the first five have events today.
+`NOTIFICATION_CATEGORIES`, in settings-screen order. Thirteen have events; `network`, `team` and
+`account` have none yet.
 
 | Category | Label | Events |
 |---|---|---|
 | `sourcing` | Component Sourcing | 5 |
 | `assembly` | PCB Assembly | 5 |
 | `fab` | PCB Fabrication | 5 |
-| `boxbuild` | Box Build | 10 |
+| `boxbuild` | Box Build | 19 |
 | `rfq` | RFQs | 1 |
-| `purchasing` | Purchase Orders & Proforma Invoices | 6 |
-| `payments`, `logistics`, `receiving`, `quality`, `inventory`, `messages`, `documents`, `network`, `team`, `account` | Payments; Shipments & Dispatch; Receiving & GRNs; Quality (IQC, NCR, CAPA); Inventory & Storage; Project Messages; Shared Documents; Partners & Invites; Team & Access; Account & Security | 0 |
+| `purchasing` | Purchase Orders & Proforma Invoices | 7 (PO/PI and `terms.created`) |
+| `payments` | Payments | 1 |
+| `logistics` | Shipments & Dispatch | 4 |
+| `receiving` | Receiving & GRNs | 5 |
+| `quality` | Quality (IQC, NCR, CAPA) | 17 |
+| `inventory` | Inventory & Storage | 7 (including `catalogue.request_created`) |
+| `messages` | Project Messages | 2 (`chat.message_sent`, `submission.created`) |
+| `documents` | Shared Documents | 1 |
+| `network`, `team`, `account` | Partners & Invites; Team & Access; Account & Security | 0 |
 
 ### 8.2 Every event
 
-32 events. All are `hasHyperlink: true` and none is mandatory. **Email** says whether the rule
-has its own email; "fallback" means the processor emails the in-app title and body. `C` =
-`/customer/orgs/{orgId}`, `V` = `/vendor/orgs/{orgId}`. Sourcing routes are also mounted under
-the old `/component-sourcing` prefix, which emits the same events. "Actor → recipients" names the
-counterparty; the members reached are the event's recipient strategies'
-([3.4](#34-who-receives-what-the-recipient-strategies)).
+79 events, generated from `notifications.catalogue.ts` and `rules/`. None is mandatory, and every
+one has `hasHyperlink: true` except `iqc.checklist_deleted` (the checklist is gone).
 
-**Purchasing** — target `po_pi_agreement`; `po.issued` is a plain rule, the five responses are
-context rules that load the PO/PI issuers as participants
+- **Actor → counterparty** is the face that acts and the org(s) the rule names on the other side.
+  "none (own team)" means the rule names no counterparty, so only the `myOrg.*` and `subject`
+  strategies reach anyone. "+ own team" means the event's default (`BOTH_SIDES`) also reaches the
+  actor's own org.
+- **Recipient set** is the event's supported strategies and defaults ([3.4](#34-who-receives-what-the-recipient-strategies)).
+- **Email** says whether the rule has its own email; "fallback" means the processor emails the
+  in-app title and body.
+- `C` = `/customer/orgs/{orgId}`, `V` = `/vendor/orgs/{orgId}`. `/orgs/{orgId}/catalogue-requests`
+  is mounted on the neutral router, outside both portal trees.
+- The catalogue still lists `/component-sourcing/...` paths for the sourcing events, but that mount
+  was removed from the customer, vendor and platform routers; only `/sourcing/...` emits today
+  ([11](#11-known-limits)).
 
-| Event | Actor → recipients | Tone | Email | Emitted by |
-|---|---|---|---|---|
-| `po.issued` | customer → vendor org | info | own | `POST C/po/projects/{projectId}` |
-| `po.accepted` | vendor → customer org | success | own | `POST V/po/projects/{projectId}/po-response` |
-| `po.rejected` | vendor → customer org | warning | own | same |
-| `pi.issued` | vendor → customer org | info | own | `POST V/po/projects/{projectId}/pi` |
-| `pi.accepted` | customer → vendor org | success | own | `POST C/po/projects/{projectId}/pi-response` |
-| `pi.rejected` | customer → vendor org | warning | own | same |
+**Purchasing** (7)
 
-**Box build** — `B` = `V/boxbuild/projects/{projectId}`
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `po.issued` | customer → vendor org | `CROSS_ORG` | `po_pi_agreement` | info | own | `POST C/po/projects/{projectId}` |
+| `po.accepted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | success | own | `POST V/po/projects/{projectId}/po-response` |
+| `po.rejected` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | warning | own | `POST V/po/projects/{projectId}/po-response` |
+| `pi.issued` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | info | own | `POST V/po/projects/{projectId}/pi` |
+| `pi.accepted` | customer → vendor org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | success | own | `POST C/po/projects/{projectId}/pi-response` |
+| `pi.rejected` | customer → vendor org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | warning | own | `POST C/po/projects/{projectId}/pi-response` |
+| `terms.created` | customer or vendor → none (own team) | `OWN_ORG_ONLY` | `org_terms` | info | fallback | `POST C/terms`<br>`POST V/terms` |
 
-| Event | Actor → recipients | Target | Tone | Email | Emitted by |
-|---|---|---|---|---|---|
-| `boxbuild.requirements_submitted` | customer → every active RFQ vendor | `boxbuild_review` | info | own | `POST C/boxbuild/projects/{projectId}/submit-requirements` |
-| `boxbuild.section_approved` | vendor → customer org | `boxbuild_review` | success | fallback | `POST B/sections/{sectionId}/approve` |
-| `boxbuild.all_sections_approved` | vendor → customer org | `boxbuild_review` | success | own | `POST B/review/approve-all` |
-| `boxbuild.section_rejected` | vendor → customer org | `boxbuild_review` | warning | own | `POST B/sections/{sectionId}/reject` |
-| `boxbuild.section_changes_requested` | vendor → customer org | `boxbuild_review` | warning | own | `POST B/sections/{sectionId}/request-changes` |
-| `boxbuild.all_sections_sent_back` | vendor → customer org | `boxbuild_review` | warning | own | `POST B/review/send-all-back` |
-| `boxbuild.stage_started` | vendor → customer org | `boxbuild_production` | info | fallback | `POST B/production/stages/{stage}/start` |
-| `boxbuild.stage_completed` | vendor → customer org | `boxbuild_production` | success | own | `POST B/production/stages/{stage}/complete` |
-| `boxbuild.stage_status_set` | vendor → customer org | `boxbuild_production` | info | fallback | `PUT B/production/stages/{stage}/status` |
-| `boxbuild.rework_updated` | vendor → customer org | `boxbuild_production` | info | fallback | `PATCH B/production/rework/{ticketId}` |
+**Box build** (19)
 
-**RFQ**
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `boxbuild.requirements_submitted` | customer → every active RFQ vendor | `CROSS_ORG` | `boxbuild_review` | info | own | `POST C/boxbuild/projects/{projectId}/submit-requirements` |
+| `boxbuild.section_approved` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | success | fallback | `POST V/boxbuild/projects/{projectId}/sections/{sectionId}/approve` |
+| `boxbuild.all_sections_approved` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | success | own | `POST V/boxbuild/projects/{projectId}/review/approve-all` |
+| `boxbuild.section_rejected` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | warning | own | `POST V/boxbuild/projects/{projectId}/sections/{sectionId}/reject` |
+| `boxbuild.section_changes_requested` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | warning | own | `POST V/boxbuild/projects/{projectId}/sections/{sectionId}/request-changes` |
+| `boxbuild.all_sections_sent_back` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | warning | own | `POST V/boxbuild/projects/{projectId}/review/send-all-back` |
+| `boxbuild.stage_started` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `POST V/boxbuild/projects/{projectId}/production/stages/{stage}/start` |
+| `boxbuild.stage_completed` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | success | own | `POST V/boxbuild/projects/{projectId}/production/stages/{stage}/complete` |
+| `boxbuild.stage_status_set` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `PUT V/boxbuild/projects/{projectId}/production/stages/{stage}/status` |
+| `boxbuild.rework_updated` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `PATCH V/boxbuild/projects/{projectId}/production/rework/{ticketId}` |
+| `boxbuild.project_created` | customer → none (own team) | `OWN_ORG_ONLY` | `project` | info | fallback | `POST C/boxbuild/projects` |
+| `boxbuild.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/boxbuild/projects/{projectId}/quotes` |
+| `boxbuild.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/boxbuild/projects/{projectId}/quotes/selection` |
+| `boxbuild.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/boxbuild/projects/{projectId}/quotes/selection` |
+| `boxbuild.quote_accepted` | customer → the accepted vendor org | `CROSS_ORG_ON_RECORD` | `project_quotes` | success | own | `PUT C/boxbuild/projects/{projectId}/quotes/selection` |
+| `boxbuild.section_reset` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | info | fallback | `POST V/boxbuild/projects/{projectId}/sections/{sectionId}/reset` |
+| `boxbuild.change_request_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_review` | info | fallback | `DELETE V/boxbuild/projects/{projectId}/sections/{sectionId}/change-requests/{requestId}` |
+| `boxbuild.run_recorded` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `POST V/boxbuild/projects/{projectId}/production/units/{unitId}/runs` |
+| `boxbuild.media_attached` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `boxbuild_production` | info | fallback | `POST V/boxbuild/projects/{projectId}/production/media` |
 
-| Event | Actor → recipients | Target | Tone | Email | Emitted by |
-|---|---|---|---|---|---|
-| `rfq.sent` | customer → the vendor org (one event per vendor) | `project` | info | fallback | `POST C/rfq/projects/{projectId}/recipients` |
+**RFQ** (1)
 
-**Component sourcing, PCB assembly, PCB fabrication** — `<m>` = `sourcing`, `assembly`, `fab`
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `rfq.sent` | customer → the vendor org (one event per vendor) | `CROSS_ORG` | `project` | info | fallback | `POST C/rfq/projects/{projectId}/recipients` |
 
-| Event | Actor → recipients | Target | Tone | Email | Emitted by |
-|---|---|---|---|---|---|
-| `<m>.project_received` | customer → the project's RFQ vendors | `project` | info | fallback | `POST C/<m>/projects` |
-| `<m>.quote_drafted` | vendor → the vendor's own org | `project_quotes` | info | fallback | `POST V/<m>/projects/{projectId}/quotes` |
-| `<m>.quote_submitted` | vendor → customer org | `project_quotes` | info | own | `PUT V/<m>/projects/{projectId}/quotes/selection` |
-| `<m>.quote_withdrawn` | vendor → customer org | `project_quotes` | warning | fallback | same |
-| `<m>.quote_accepted` | customer → each accepted vendor org | `project_quotes` | success | own | sourcing: `PATCH C/sourcing/projects/{projectId}/selections`; assembly/fab: `PUT C/<m>/projects/{projectId}/quotes/selection` |
+**Component sourcing** (5)
 
-`quote_drafted` is the only event that goes to the actor's own org: a teammate priced lines that
-the vendor still has to forward. The actor is removed, so their colleagues hear.
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `sourcing.project_received` | customer → the project's RFQ vendors | `CROSS_ORG` | `project` | info | fallback | `POST C/sourcing/projects`<br>`POST C/component-sourcing/projects` |
+| `sourcing.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/sourcing/projects/{projectId}/quotes`<br>`POST V/component-sourcing/projects/{projectId}/quotes` |
+| `sourcing.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/sourcing/projects/{projectId}/quotes/selection`<br>`PUT V/component-sourcing/projects/{projectId}/quotes/selection` |
+| `sourcing.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/sourcing/projects/{projectId}/quotes/selection`<br>`PUT V/component-sourcing/projects/{projectId}/quotes/selection` |
+| `sourcing.quote_accepted` | customer → each accepted vendor org | `CROSS_ORG_ON_RECORD` | `project_quotes` | success | own | `PATCH C/sourcing/projects/{projectId}/selections`<br>`PATCH C/component-sourcing/projects/{projectId}/selections` |
+
+**PCB assembly** (5)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `assembly.project_received` | customer → the project's RFQ vendors | `CROSS_ORG` | `project` | info | fallback | `POST C/assembly/projects` |
+| `assembly.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/assembly/projects/{projectId}/quotes` |
+| `assembly.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/assembly/projects/{projectId}/quotes/selection` |
+| `assembly.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/assembly/projects/{projectId}/quotes/selection` |
+| `assembly.quote_accepted` | customer → each accepted vendor org | `CROSS_ORG_ON_RECORD` | `project_quotes` | success | own | `PUT C/assembly/projects/{projectId}/quotes/selection` |
+
+**PCB fabrication** (5)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `fab.project_received` | customer → the project's RFQ vendors | `CROSS_ORG` | `project` | info | fallback | `POST C/fab/projects` |
+| `fab.quote_drafted` | vendor → none (own team) | `OWN_ORG` | `project_quotes` | info | fallback | `POST V/fab/projects/{projectId}/quotes` |
+| `fab.quote_submitted` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | info | own | `PUT V/fab/projects/{projectId}/quotes/selection` |
+| `fab.quote_withdrawn` | vendor → customer org | `CROSS_ORG_ON_RECORD` | `project_quotes` | warning | fallback | `PUT V/fab/projects/{projectId}/quotes/selection` |
+| `fab.quote_accepted` | customer → each accepted vendor org | `CROSS_ORG_ON_RECORD` | `project_quotes` | success | own | `PUT C/fab/projects/{projectId}/quotes/selection` |
+
+**Payments** (1)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `payment.verified` | customer → the order's seller (vendor face) + own team | `BOTH_SIDES` | `order` | success | fallback | `POST C/payments/verify` |
+
+**Logistics** (4)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `shipment.challan_issued` | vendor (seller) → none (own team) | `OWN_ORG_ONLY` | `shipment` | info | fallback | `POST V/orders/{orderId}/shipments/{shipmentId}/challan` |
+| `shipment.challan_cancelled` | vendor (seller) → none (own team) | `OWN_ORG_ONLY` | `shipment` | warning | fallback | `POST V/orders/{orderId}/shipments/{shipmentId}/challan/cancel` |
+| `shipment.tracking_updated` | either side of the order → the other side | `CROSS_ORG` | `shipment` | info | fallback | `POST V/orders/{orderId}/shipments/{shipmentId}/events` |
+| `shipment.status_changed` | either side of the order → the other side + own team | `BOTH_SIDES` | `shipment` | info | fallback | `POST V/orders/{orderId}/shipments/{shipmentId}/transition` |
+
+**Receiving** (5)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `inward.created` | customer → none (own team) | `OWN_ORG_ONLY` | `inward` | info | fallback | `POST C/inwards`<br>`POST C/inwards/from-order/{orderId}` |
+| `inward.discrepancy_recorded` | customer → none (own team) | `OWN_ORG_ONLY` | `inward` | warning | fallback | `POST C/inwards/{id}/discrepancies` |
+| `grn.created` | customer → none (own team) | `OWN_ORG_ONLY` | `grn` | info | fallback | `POST C/inwards/{id}/grns` |
+| `grn.issued` | customer → none (own team) | `OWN_ORG` | `grn` | success | fallback | `POST C/grns/{id}/issue` |
+| `grn.cancelled` | customer → none (own team) | `OWN_ORG` | `grn` | warning | fallback | `POST C/grns/{id}/cancel` |
+
+**Quality** (17)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `iqc.tasks_generated` | customer → none (own team) | `OWN_ORG_ONLY` | `grn` | info | fallback | `POST C/iqc/tasks/generate-from-grn` |
+| `iqc.task_assigned` | customer → none (own team) | `SUBJECT_IN_ORG` | `iqc_task` | info | fallback | `POST C/iqc/tasks/{id}/assign` |
+| `iqc.inspection_started` | customer → none (own team) | `OWN_ORG` | `iqc_task` | info | fallback | `POST C/iqc/tasks/{id}/start` |
+| `iqc.results_submitted` | customer → none (own team) | `OWN_ORG` | `iqc_task` | info | fallback | `POST C/iqc/tasks/{id}/submit` |
+| `iqc.reinspection_requested` | customer → none (own team) | `OWN_ORG` | `iqc_task` | warning | fallback | `POST C/iqc/tasks/{id}/request-reinspection` |
+| `iqc.task_approved` | customer → none (own team) | `OWN_ORG` | `iqc_task` | success | fallback | `POST C/iqc/tasks/{id}/approve` |
+| `iqc.task_rejected` | customer → none (own team) | `OWN_ORG` | `iqc_task` | warning | fallback | `POST C/iqc/tasks/{id}/reject` |
+| `iqc.lot_putaway` | customer → none (own team) | `OWN_ORG` | `iqc_task` | success | fallback | `POST C/iqc/tasks/{id}/putaway` |
+| `iqc.aql_plan_created` | customer → none (own team) | `OWN_ORG_ONLY` | `aql_plan` | info | fallback | `POST C/iqc/aql-plans` |
+| `iqc.checklist_published` | customer → none (own team) | `OWN_ORG_ONLY` | `iqc_checklist` | success | fallback | `POST C/iqc/checklists/{id}/publish` |
+| `iqc.checklist_deleted` | customer → none (own team) | `OWN_ORG_ONLY` | `iqc_checklist` (no link) | warning | fallback | `DELETE C/iqc/checklists/{id}` |
+| `ncr.raised` | customer → none (own team) | `OWN_ORG_ONLY` | `ncr` | warning | fallback | `POST C/ncrs`<br>`POST C/ncrs/from-iqc/{iqcTaskId}` |
+| `ncr.disposition_set` | customer → none (own team) | `OWN_ORG_ONLY` | `ncr` | info | fallback | `POST C/ncrs/{id}/disposition` |
+| `ncr.closed` | customer → none (own team) | `OWN_ORG_ONLY` | `ncr` | success | fallback | `POST C/ncrs/{id}/close` |
+| `capa.raised` | customer → none (own team) | `OWN_ORG_ONLY` | `capa` | info | fallback | `POST C/capas` |
+| `capa.closed` | customer → none (own team) | `OWN_ORG_ONLY` | `capa` | success | fallback | `POST C/capas/{id}/close` |
+| `return_note.created` | customer → the vendor org (none if the vendor isn't on the platform) + own team | `BOTH_SIDES` | `vendor_return_note` | warning | fallback | `POST C/ncrs/return-notes` |
+
+**Inventory** (7)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `facility.plant_created` | customer or vendor → none (own team) | `OWN_ORG` | `plant` | info | fallback | `POST C/facilities/plants`<br>`POST V/facilities/plants` |
+| `facility.warehouse_created` | customer or vendor → none (own team) | `OWN_ORG` | `warehouse` | info | fallback | `POST C/facilities/warehouses`<br>`POST V/facilities/warehouses` |
+| `inventory.item_created` | customer or vendor → none (own team) | `OWN_ORG_ONLY` | `inventory_item` | info | fallback | `POST C/inventory/items`<br>`POST V/inventory/items` |
+| `stock.added` | customer or vendor → none (own team) | `OWN_ORG_ONLY` | `stock_transaction` | info | fallback | `POST C/stock/add`<br>`POST V/stock/add` |
+| `stock.putaway` | customer or vendor → none (own team) | `OWN_ORG_ONLY` | `stock_transaction` | info | fallback | `POST C/stock/putaway`<br>`POST V/stock/putaway` |
+| `storage.bin_created` | customer or vendor → none (own team) | `OWN_ORG_ONLY` | `storage_bin` | info | fallback | `POST C/storage/bins`<br>`POST V/storage/bins` |
+| `catalogue.request_created` | either side → Elecbits (vendor face) | `CROSS_ORG` | `catalogue_request` | info | fallback | `POST /orgs/{orgId}/catalogue-requests` |
+
+**Messages** (2)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `chat.message_sent` | either side → the other side of the thread | `CROSS_ORG_ON_RECORD` | `project_chat` | info | fallback | `POST C/projects/{projectId}/chat/messages`<br>`POST V/projects/{projectId}/chat/messages` |
+| `submission.created` | either side → Elecbits (vendor face) | `CROSS_ORG` | `submission` | info | fallback | `POST C/submissions`<br>`POST V/submissions` |
+
+**Documents** (1)
+
+| Event | Actor → counterparty | Recipient set | Target | Tone | Email | Emitted by |
+|---|---|---|---|---|---|---|
+| `document.shared` | either side → each org the share added, on the face it was shared with | `CROSS_ORG` | `project_documents` | info | fallback | `POST C/documents/{id}/shares`<br>`POST V/documents/{id}/shares` |
+
+`quote_drafted` and the other "own team" events go to the actor's own org: a teammate did
+something the rest of the team should know. The actor is removed, so their colleagues hear.
 
 ### 8.3 The seed
 
@@ -955,27 +1185,38 @@ transaction:
    are never touched).
 
 Idempotent; safe on every deploy. Raw `pg` with `jsonb_to_recordset`, like the other seeds.
-Nothing at runtime depends on it, so a stale mirror affects only reporting.
+Nothing at runtime depends on it, so a stale mirror affects only reporting. After this branch
+it writes 79 rows.
 
 ### 8.4 Adding an event
 
 1. **Event.** Add `defineEvent('<domain>.<what>', payloadSchema)` to
    `events/<domain>.events.ts` (new domain: new file, spread it into `events/index.ts`). Carry ids;
-   carry names only when the service already returns them.
+   carry names, numbers and the people on the record only when the service already returns them.
 2. **Catalogue.** Add the entry to `notifications.catalogue.ts` (category, label, description,
    mandatory, portals, recipient set, target kind, emitting endpoints). It won't compile until
-   you do. Pick `CROSS_ORG_ON_RECORD` only if the rule names participants, and `OWN_ORG` for an
-   event with no other side.
+   you do. Pick the set from what the rule will state:
+
+   | The rule names… | Set |
+   |---|---|
+   | another org, nobody there has worked on the record yet | `CROSS_ORG` |
+   | another org, and participants there | `CROSS_ORG_ON_RECORD` |
+   | another org, and the actor's own team should hear by default too | `BOTH_SIDES` |
+   | no other org, and participants in the actor's org | `OWN_ORG` |
+   | no other org and no participants | `OWN_ORG_ONLY` |
+   | the one member it is about | `SUBJECT_IN_ORG` |
+
 3. **Rule.** Add a `plainRule` or `contextRule` in `rules/<domain>.rules.ts` (new domain: new file,
    spread into `rules/index.ts`, add a `*EventType` alias in `notifications.types.ts`). Name its
-   `counterparties` (and `participants`, if anyone on the receiving side has worked on the
-   record). Set `notificationType` and `hasHyperlink`; give it its own `email` or `null` for the
-   fallback. Needs
-   facts the payload lacks → add a reader method to `notifications.repository.ts` and to
-   `ContextReader` / `ProcessorDeps`.
+   `counterparties` (`[]` for none), its `participants` if anyone has worked on the record, and its
+   `subject` if it is about one member. Set `notificationType` and `hasHyperlink`; give it its own
+   `email` or `null` for the fallback. Needs facts the payload lacks → add a reader method to
+   `notifications.repository.ts` and to `ContextReader` / `ProcessorDeps`. To reach Elecbits, load
+   `findElecbitsOrgId()` and name it on the vendor face.
 4. **Emitter.** Map the service method in `emitters/<domain>.emitter.ts` and make sure the
    controller wraps the service with `withNotifications`. Return `null` when nothing should be
-   announced.
+   announced (no member, nothing changed). A route mounted on both faces builds its map per request
+   from `req.membership.portalType`.
 5. **Frontend.** If the `target.kind` is new, map it in the frontend's
    `src/utils/notificationTarget.ts`, or the row renders without a link.
 6. **Deploy.** Build and update both Lambdas (they hold the rules and the Zod union), deploy the
@@ -1020,6 +1261,9 @@ aws lambda update-function-code --function-name notification-processor-dev --zip
 aws lambda update-function-code --function-name notification-email-dev     --zip-file fileb://dist-lambda/notification-email.zip
 ```
 
+The 47 events added on this branch are new `type`s to a processor built before it, so the
+processor must be redeployed with (or before) the API that emits them.
+
 ---
 
 ## 10. Frontend
@@ -1041,9 +1285,22 @@ aws lambda update-function-code --function-name notification-email-dev     --zip
 | Settings | `src/pages/Platform/NotificationSettings/`, `src/components/Platform/NotificationSettings/` | `/platform/notification-settings`, two tabs. **On or off**: Elecbits' category and event switches. **Who gets them** (`?tab=recipients`): per notification, the supported strategies as toggles for in-app and email, grouped by side; each toggle saves that channel straight away, "Use default" sends `null`, and a channel's last strategy can't be turned off. A Customer/Vendor switch above both tabs (`?portal=vendor`) filters by `recipientPortals`. Only the platform owner can edit |
 | Links | `src/utils/notificationTarget.ts` | `getNotificationHref(portal, item, scope)` — maps `target.kind` to a route on the reader's portal |
 
-`getNotificationHref` maps only `po_pi_agreement` today. Every other kind
-(`project`, `project_quotes`, `boxbuild_review`, `boxbuild_production`) renders as plain text
-even though the backend sends `hasHyperlink: true`.
+`getNotificationHref` maps only `po_pi_agreement` today. Every other kind renders as plain text
+even though the backend sends `hasHyperlink: true`. The kinds the backend sends:
+
+| `target.kind` | `id` | `projectId` |
+|---|---|---|
+| `po_pi_agreement` | agreement | yes |
+| `project`, `project_quotes`, `boxbuild_review`, `boxbuild_production` | project | yes |
+| `project_chat` | thread | yes |
+| `project_documents` | document | yes |
+| `shipment` | shipment | on tracking/status updates when the order has a project; not on challans |
+| `vendor_return_note` | return note | when the note has a project |
+| `org_terms`, `inward`, `grn`, `iqc_task`, `aql_plan`, `iqc_checklist`, `ncr`, `capa`, `plant`, `warehouse`, `inventory_item`, `stock_transaction`, `storage_bin`, `catalogue_request`, `order`, `submission` | that record | no |
+
+The frontend has not caught up with the two new strategies: its `RecipientStrategy` type
+(`src/types/services/api/platformNotificationRecipients.api.type.ts`) still lists only the six
+original ones, so `subject` and `self` are missing from it.
 
 The org-level notification switch (`/notification-settings` on the customer and vendor trees) has
 no screen in the frontend yet.
@@ -1055,25 +1312,30 @@ no screen in the frontend yet.
 - **An event can be lost.** If the SQS send fails after the action committed, the notification
   never happens. It is logged at error with the full event for manual replay; there is no outbox.
 - **Email reaches only owners** by default (`counterparty.owner` / `myOrg.owner`), while in-app
-  reaches every member of the face. Elecbits can change both per event; permissions are never
-  used to pick recipients.
-- **Participants can reach nobody.** The `*.participants` strategies have no fallback: if
-  everyone on the record has left, a channel using only them sends nothing.
+  reaches every member of the face. The exception is `iqc.task_assigned`, which emails the
+  assignee. Elecbits can change any of it per event; permissions are never used to pick
+  recipients.
+- **Participants can reach nobody.** The `*.participants` and `subject` strategies have no
+  fallback: if everyone on the record has left, a channel using only them sends nothing.
 - **Participant queries are not tested against a real database yet**, nor is the recipient
   policy upsert-then-delete.
 - **`boxbuild_sections.updated_by_membership_id` is assumed to be the customer's editor.** Vendor
   edits live in `boxbuild_section_vendor_specs`; the box build code that writes the column hasn't
   been traced.
-- **Strategies still to come:** `subject` (the member an event is about: `iqc.task_assigned`,
-  `member.removed`); `self` (`account.*`, which must skip removing the actor); and fixed sides
-  for webhook events (`payment.*`), which have no actor and so no "my org".
-- **`rfq.sent` emails a vendor owner twice:** once from this pipeline (fallback email) and once
-  from `notifyRfqSent` in the RFQ service, until one is retired.
+- **`self` exists but no event offers it.** It waits for `account.*` events. `member.removed`
+  (a `subject` case) and the `network`, `team` and `account` categories have no events yet.
+- **Events for Elecbits need an `elecbits` org.** `submission.created` and
+  `catalogue.request_created` are dropped in an environment without one.
+- **The catalogue lists dead `/component-sourcing` paths.** `SOURCING_MOUNTS` in
+  `notifications.catalogue.ts` still names both mounts, so `emitted_by` in the mirror and the
+  docs above carry a route that no longer exists. The events themselves are unaffected.
+- **`actorPortal` is one value per event**, while several events can be caused from either face
+  ([5.7](#57-notificationscataloguets)). It is only descriptive; nothing routes on it.
 - **Most notifications have no link in the UI.** Only `po_pi_agreement` is mapped in the frontend.
 - **No org settings screen.** The API exists; the frontend doesn't call it.
-- **Names in context rules are read at processing time**, not at action time (PO/PI and
-  box build submission payloads carry their names; the rest don't). A rename between the action
-  and the processing shows the new name.
+- **Names in context rules are read at processing time**, not at action time. Payloads that carry
+  their names (PO/PI, box build creation and submission, receiving, quality, logistics) freeze
+  them; the rest show a rename made before processing.
 - **The catalogue mirror is manual.** `notification_event_types` is current only after
   `db:seed-notification-events` runs.
 - **Deploy order matters.** An API emitting an event type the deployed processor doesn't know is
@@ -1081,4 +1343,5 @@ no screen in the frontend yet.
 - **No retention.** `notifications` and `email_deliveries` grow without a cleanup job.
 - **Offset paging.** A notification arriving while someone reads page 2 shifts rows by one.
 - **No platform inbox.** No rule notifies platform staff; `INBOX_PORTALS` excludes `platform`.
+  Elecbits hears as a vendor org instead.
 - **AWS resources are created by hand**, with no IaC, DLQ alarms or CI deploy yet.
