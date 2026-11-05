@@ -158,6 +158,15 @@ const STEPS: Step[] = [
       'the readable mirror of the code catalogue; notifications send without it, but the ' +
       'table stays empty or stale. Regenerate the file with `-- --export` when events change',
   },
+  {
+    id: 'notification-recipient-policies',
+    script: 'src/scripts/seed-notification-recipient-policies.ts',
+    needsFile: 'data/notification-recipient-policies.json',
+    what: 'the fixed addresses events email on top of their members',
+    why:
+      'without it the new-project alerts reach nobody; strategies stay on the code defaults ' +
+      'and the platform keeps whatever it changed through the API',
+  },
   // --- ELECBITS, before every other org. Each of them links to elecbits in both directions and
   //     only WARNS when it is missing, so the wrong order here produces orgs with no
   //     relationships and a run that still exits 0.

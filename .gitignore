@@ -162,6 +162,9 @@ data/*
 # The notification catalogue is small, and `db:seed-notification-events` loads it — exported from
 # code with `-- --export`, so a change to the event catalogue shows up here in review.
 !data/notification-events.json
+# The fixed addresses events email on top of their members — data the code can't hold, loaded by
+# `db:seed-notification-recipient-policies`.
+!data/notification-recipient-policies.json
 
 # Editor / OS
 .DS_Store

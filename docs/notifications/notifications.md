@@ -128,7 +128,7 @@ participants from.
 | `notification_event_types` | Catalogue mirror | PK `event_type` | Every event type, written only by the seed; nothing at runtime reads it |
 | `platform_notification_settings` | Settings | PK `(portal_type, category, event_type)` | Elecbits' off-switches; `event_type = '*'` means the whole category |
 | `org_notification_settings` | Settings | PK `(org_id, portal_type)` | An org face's off-switch per channel |
-| `notification_recipient_policies` | Recipient choice | PK `event_type` | Elecbits' recipient strategies per notification, `in_app_strategies` / `email_strategies` (`text[]`, NULL = default). Only overrides are stored. `fixed_emails` (`text[]`, seeded by hand, never by the API) are addresses outside any org that get the rule's fixed-address email |
+| `notification_recipient_policies` | Recipient choice | PK `event_type` | Elecbits' recipient strategies per notification, `in_app_strategies` / `email_strategies` (`text[]`, NULL = default). Only overrides are stored. `fixed_emails` (`text[]`, loaded by `db:seed-notification-recipient-policies`, never by the API) are addresses outside any org that get the rule's fixed-address email |
 
 ### 2.2 Enums
 
@@ -1204,6 +1204,16 @@ Idempotent; safe on every deploy. Raw `pg` with `jsonb_to_recordset`, like the o
 Nothing at runtime depends on it, so a stale mirror affects only reporting. After this branch
 it writes 79 rows.
 
+**Fixed addresses.** `npm run db:seed-notification-recipient-policies`
+(`src/scripts/seed-notification-recipient-policies.ts`) loads `data/notification-recipient-policies.json`
+— `{ event_type, fixed_emails }` per row — into `notification_recipient_policies.fixed_emails`.
+A new row gets null strategies (the code defaults); an existing row only has `fixed_emails`
+replaced, so the platform's strategy choices survive every reseed. An empty list is stored as
+NULL. Rows the file doesn't name are left alone. The whole load is refused if the file names an
+event type the code doesn't have, repeats one, or has an invalid address. Today it holds the four
+`*.project_created` events and the team their new-project alert goes to. Without it, those
+alerts reach nobody.
+
 ### 8.4 Adding an event
 
 1. **Event.** Add `defineEvent('<domain>.<what>', payloadSchema)` to
@@ -1236,7 +1246,8 @@ it writes 79 rows.
 5. **Frontend.** If the `target.kind` is new, map it in the frontend's
    `src/utils/notificationTarget.ts`, or the row renders without a link.
 6. **Deploy.** Build and update both Lambdas (they hold the rules and the Zod union), deploy the
-   API, run `npm run db:seed-notification-events`. Deploy the processor **before or with** the
+   API, run `npm run db:seed-notification-events` (and `db:seed-notification-recipient-policies`
+   if the event has fixed addresses in `data/notification-recipient-policies.json`). Deploy the processor **before or with** the
    API: an unknown `type` is a poison message to an old processor and is dropped.
 
 A new category is one line in `NOTIFICATION_CATEGORIES` plus its label.
