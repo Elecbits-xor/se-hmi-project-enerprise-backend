@@ -3,6 +3,7 @@ import type {
   NotificationEventType,
   RuleEntry,
 } from '../notifications.types.js';
+import { accountRules } from './account.rules.js';
 import { boxbuildRules } from './boxbuild.rules.js';
 import { chatRules } from './chat.rules.js';
 import { documentRules } from './documents.rules.js';
@@ -38,4 +39,5 @@ export const rules: { [T in NotificationEventType]: RuleEntry<EventOf<T>> } = {
   ...inventoryRules,
   ...logisticsRules,
   ...paymentRules,
+  ...accountRules,
 };

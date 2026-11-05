@@ -1,4 +1,5 @@
 import { z } from '../../../shared/zod.js';
+import { accountEvents } from './account.events.js';
 import { boxbuildEvents } from './boxbuild.events.js';
 import { chatEvents } from './chat.events.js';
 import { documentEvents } from './documents.events.js';
@@ -39,4 +40,5 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   ...logisticsEvents,
   ...paymentEvents,
   ...submissionEvents,
+  ...accountEvents,
 ]);

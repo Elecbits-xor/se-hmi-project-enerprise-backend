@@ -24,6 +24,7 @@ export const signupWelcomeEmail = (p: {
   });
 
 export const signupAlertEmail = (p: {
+  side: 'client' | 'vendor';
   name: string;
   orgName: string;
   email: string;
@@ -33,7 +34,7 @@ export const signupAlertEmail = (p: {
   brandedEmail({
     subject: `New signup on XOR — ${p.name}`,
     badge: 'NEW SIGNUP',
-    heading: 'A new client just signed up.',
+    heading: `A new ${p.side} just signed up.`,
     paragraphs: [
       'Their account is now active on XOR. Review their profile and follow up within 1 business day to ensure a smooth onboarding.',
     ],

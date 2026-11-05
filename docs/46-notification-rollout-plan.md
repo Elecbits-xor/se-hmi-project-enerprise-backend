@@ -66,6 +66,7 @@ Every event is one of these. Defaults are what happens until the platform choose
 | Event | Endpoint | Shape | Participants |
 |---|---|---|---|
 | `terms.created` | C `POST /terms` | OWN | — |
+| `account.signed_up` | C/V `POST /auth/confirm` | SELF_ONLY (+ fixed addresses) | — |
 
 ### `payments` (1)
 

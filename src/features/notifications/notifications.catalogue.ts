@@ -59,6 +59,12 @@ const OWN_ORG_ONLY: CatalogueEntry['recipients'] = {
   defaults: OWN_ORG.defaults,
 };
 
+// An event only its own actor hears of: email only by default.
+const SELF_ONLY: CatalogueEntry['recipients'] = {
+  supported: ['self'],
+  defaults: { inApp: [], email: ['self'] },
+};
+
 // A new project: its creator gets the confirmation email (`self`) and the teammates hear in-app;
 // the actor is dropped from a channel that doesn't name `self`.
 const PROJECT_CREATED: CatalogueEntry['recipients'] = {
@@ -559,6 +565,19 @@ export const catalogue: { [T in NotificationEventType]: CatalogueEntry } = {
   // --- Terms, chat and documents --------------------------------------------------------
   // These are emitted from either portal; `actorPortal` holds the usual direction only, as the
   // catalogue table stores one — recipients come from the rule, switches from `recipientPortals`.
+  'account.signed_up': {
+    category: 'account',
+    label: 'Signed up',
+    description:
+      'A new account was confirmed: its owner gets a welcome email, and the fixed addresses an alert.',
+    mandatory: false,
+    // Customers and vendors both sign up; `actorPortal` holds the usual one only.
+    actorPortal: 'customer',
+    recipientPortals: ['customer', 'vendor'],
+    targetKind: 'org',
+    recipients: SELF_ONLY,
+    emittedBy: [post('/customer/auth/confirm'), post('/vendor/auth/confirm')],
+  },
   'terms.created': {
     category: 'purchasing',
     label: 'Terms added',

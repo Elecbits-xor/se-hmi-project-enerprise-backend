@@ -758,6 +758,28 @@
     ]
   },
   {
+    "event_type": "account.signed_up",
+    "category": "account",
+    "label": "Signed up",
+    "description": "A new account was confirmed: its owner gets a welcome email, and the fixed addresses an alert.",
+    "mandatory": false,
+    "actor_portal": "customer",
+    "recipient_portals": ["customer", "vendor"],
+    "notification_type": "info",
+    "has_hyperlink": false,
+    "target_kind": "org",
+    "emitted_by": [
+      {
+        "method": "POST",
+        "path": "/customer/auth/confirm"
+      },
+      {
+        "method": "POST",
+        "path": "/vendor/auth/confirm"
+      }
+    ]
+  },
+  {
     "event_type": "terms.created",
     "category": "purchasing",
     "label": "Terms added",

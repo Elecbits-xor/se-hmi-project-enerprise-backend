@@ -34,5 +34,14 @@
       "sudhanshu.purohit@elecbits.in",
       "harsh@elecbits.in"
     ]
+  },
+  {
+    "event_type": "account.signed_up",
+    "fixed_emails": [
+      "elecbits16@gmail.com",
+      "vinay.solanki@elecbits.in",
+      "sudhanshu.purohit@elecbits.in",
+      "harsh@elecbits.in"
+    ]
   }
 ]

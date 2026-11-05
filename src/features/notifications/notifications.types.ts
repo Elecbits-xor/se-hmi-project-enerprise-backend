@@ -255,6 +255,9 @@ export type AssemblyEventType = Extract<NotificationEventType, `assembly.${strin
 /** The PCB fabrication event types — the keys `fab.rules.ts` must cover. */
 export type FabEventType = Extract<NotificationEventType, `fab.${string}`>;
 
+/** The account event types — the keys `account.rules.ts` must cover. */
+export type AccountEventType = Extract<NotificationEventType, `account.${string}`>;
+
 /** The terms event types — the keys `terms.rules.ts` must cover. */
 export type TermsEventType = Extract<NotificationEventType, `terms.${string}`>;
 

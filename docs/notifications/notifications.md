@@ -327,8 +327,9 @@ throws so the record is retried).
 | `OWN_ORG_ONLY` | 19: `terms.created`, `inward.*`, `grn.created`, `iqc.tasks_generated`, `iqc.aql_plan_created`, `iqc.checklist_*`, `ncr.*`, `capa.*`, `inventory.item_created`, `stock.*`, `storage.bin_created`, `shipment.challan_*` | myOrg × everyone, owner | same as `OWN_ORG` |
 | `SUBJECT_IN_ORG` | 1: `iqc.task_assigned` | `subject`, myOrg × everyone, owner, participants | in-app `subject` + `myOrg.owner`, email `subject` |
 | `PROJECT_CREATED` | 4: `*.project_created` (sourcing, assembly, fab, boxbuild) | `self`, myOrg × everyone, owner | in-app `myOrg.everyone`, email `self` |
+| `SELF_ONLY` | 1: `account.signed_up` | `self` | in-app none, email `self` |
 
-`self` is offered only by `PROJECT_CREATED`, whose email goes to the project's creator; the PATCH refuses it on every other event.
+`self` is offered only by `PROJECT_CREATED` (the project's creator) and `SELF_ONLY` (the new owner, on signup); the PATCH refuses it on every other event.
 
 The cross-org defaults keep the behaviour from before strategies existed: **every member of the
 counterparty face gets the in-app notification, and only its owner gets the email**. Elecbits
@@ -380,7 +381,7 @@ is sent, a temporary SES error is `retry` (SQS's redelivery limit bounds it) and
 `failed`, and the outcome is only logged.
 
 **Fixed addresses.** After the member recipients are settled, the processor sends the rule's
-`fixedEmail` (only rules that define one, today `*.project_created`) to the event's
+`fixedEmail` (only rules that define one, today `*.project_created` and `account.signed_up`) to the event's
 `fixed_emails`: trimmed, lower-cased and deduplicated, invalid ones skipped with a warning, any
 address already getting the members' email left out, and only while the platform's email switch
 is on for one of the event's recipient portals (a mandatory event bypasses it). They go even when
@@ -692,6 +693,7 @@ input. `deps.notifier` is injectable for tests.
 | `rfq.emitter.ts` | `RfqService.sendRfq` → one `rfq.sent` per distinct vendor | A null sender (the automatic share) emits nothing |
 | `sourcing.emitter.ts` | `sourcingEvents` (`createProject` → `project_created`; `setSelections` → `quote_accepted`), `sourcingQuoteEvents` (`addQuotesAsVendor` → `quote_drafted`; `setForwardedOffersAsVendor` → `quote_submitted` and/or `quote_withdrawn`) | A save that priced nothing emits nothing; one bulk call can emit both submitted and withdrawn |
 | `assembly.emitter.ts`, `fab.emitter.ts` | `createProject` → `project_created`; `addOfferAsVendor` → `quote_drafted`; `setForwardedOfferAsVendor` → submitted (`offerId` set) / withdrawn (`offerId` null); `setAcceptedQuote` → `quote_accepted` | |
+| `account.emitter.ts` | `AuthService.confirm` → `account.signed_up`, as the owner membership `/signup` created; nothing if none is found | Only self-signups reach `/auth/confirm`; invited members confirm through the invitation |
 | `terms.emitter.ts` | `OrgTermsService.create` → `terms.created` | The actor's face follows the terms kind: purchase → customer, sales → vendor |
 | `chat.emitter.ts` | `ChatService.sendAsCustomer` / `sendAsVendor` → `chat.message_sent` | Only customer↔vendor threads. Messages on Elecbits' platform thread, and the platform's own sends, emit nothing |
 | `documents.emitter.ts` | `DocumentsService.shareDocument` → `document.shared` | Picks the orgs this call added out of the returned audience. A platform-face share, or one that added nobody, emits nothing |
@@ -1053,6 +1055,7 @@ one has `hasHyperlink: true` except `iqc.checklist_deleted` (the checklist is go
 | `pi.accepted` | customer → vendor org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | success | own | `POST C/po/projects/{projectId}/pi-response` |
 | `pi.rejected` | customer → vendor org | `CROSS_ORG_ON_RECORD` | `po_pi_agreement` | warning | own | `POST C/po/projects/{projectId}/pi-response` |
 | `terms.created` | customer or vendor → none (own team) | `OWN_ORG_ONLY` | `org_terms` | info | fallback | `POST C/terms`<br>`POST V/terms` |
+| `account.signed_up` | the new owner → none (themselves) | `SELF_ONLY` | `org` | info | own (welcome; alert to fixed addresses, "client" or "vendor") | `POST /customer/auth/confirm`<br>`POST /vendor/auth/confirm` |
 
 **Box build** (19)
 
@@ -1202,7 +1205,7 @@ transaction:
 
 Idempotent; safe on every deploy. Raw `pg` with `jsonb_to_recordset`, like the other seeds.
 Nothing at runtime depends on it, so a stale mirror affects only reporting. After this branch
-it writes 79 rows.
+it writes 80 rows.
 
 **Fixed addresses.** `npm run db:seed-notification-recipient-policies`
 (`src/scripts/seed-notification-recipient-policies.ts`) loads `data/notification-recipient-policies.json`
@@ -1211,8 +1214,8 @@ A new row gets null strategies (the code defaults); an existing row only has `fi
 replaced, so the platform's strategy choices survive every reseed. An empty list is stored as
 NULL. Rows the file doesn't name are left alone. The whole load is refused if the file names an
 event type the code doesn't have, repeats one, or has an invalid address. Today it holds the four
-`*.project_created` events and the team their new-project alert goes to. Without it, those
-alerts reach nobody.
+`*.project_created` events and `account.signed_up`, with the team their new-project and new-signup
+alerts go to. Without it, those alerts reach nobody.
 
 ### 8.4 Adding an event
 
