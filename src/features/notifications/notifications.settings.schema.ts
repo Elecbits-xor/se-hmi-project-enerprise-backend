@@ -3,7 +3,7 @@ import { INBOX_PORTALS, NOTIFICATION_CATEGORIES } from './notifications.constant
 
 /**
  * Request and response schemas for the notification settings endpoints (docs/44). Two audiences:
- * an org switches its whole notification system per channel; only Elecbits switches categories
+ * an org switches its whole notification system per channel; only the platform switches categories
  * and single events, per recipient portal. Everything is on until someone switches it off.
  */
 

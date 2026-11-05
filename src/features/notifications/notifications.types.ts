@@ -121,7 +121,7 @@ export type RecipientStrategy = (typeof RECIPIENT_STRATEGIES)[number];
 /** Which strategies each channel uses — several are combined, deduplicated by membership. */
 export type ChannelStrategies = { [C in Channel]: readonly RecipientStrategy[] };
 
-/** Elecbits' stored choice for one notification; a null channel keeps the catalogue default.
+/** The platform's stored choice for one notification; a null channel keeps the catalogue default.
  *  Plain strings — a stored name can outlive the strategy it named. */
 export interface RecipientPolicy {
   inAppStrategies: string[] | null;

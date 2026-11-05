@@ -23,7 +23,7 @@ export const registerRecipientPoliciesDocs = (registry: OpenAPIRegistry): void =
     description:
       '`strategies` lists every recipient strategy with its label. `categories` lists every ' +
       'category with its notifications; each gives the `recipientPortals` whose inbox it lands ' +
-      'in, its `supported` strategies, its `default` per channel, what Elecbits `selected` ' +
+      'in, its `supported` strategies, its `default` per channel, what the platform `selected` ' +
       '(null = the default) and the `effective` strategies the processor uses. ' +
       '`recipientPortals` is for grouping only: strategies are relative to whoever acted, so ' +
       'the stored choice has no customer/vendor split.',

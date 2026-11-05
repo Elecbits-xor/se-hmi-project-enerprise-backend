@@ -7,7 +7,7 @@ import {
 
 /**
  * Request and response schemas for the platform's recipient policies (docs/45): which recipient
- * strategies each notification uses, per channel. The strategies themselves are code; Elecbits
+ * strategies each notification uses, per channel. The strategies themselves are code; the platform
  * only chooses among those an event supports. No portal split — strategies are already relative
  * to whoever acted.
  */
@@ -64,7 +64,7 @@ const policyEventSchema = z.object({
   // The strategies this notification can use; the PATCH refuses any other.
   supported: z.array(strategySchema),
   default: channelStrategiesSchema,
-  // What Elecbits stored, as stored; null = the default. A name the code no longer offers for
+  // What the platform stored, as stored; null = the default. A name the code no longer offers for
   // this event is ignored by `effective`.
   selected: z.object({
     inApp: z.array(z.string()).nullable(),

@@ -41,7 +41,7 @@ notificationSettingsRoutes.patch(
  *   GET   /   -> 200 PlatformNotificationSettings   platform staff
  *   PATCH /   { settings: [{ portalType, category, eventType, inApp, email }] }   platform owner
  *
- * Only Elecbits switches categories and single events, per recipient portal; no org can turn
+ * Only the platform switches categories and single events, per recipient portal; no org can turn
  * one back on.
  */
 export const platformNotificationSettingsRoutes = Router();

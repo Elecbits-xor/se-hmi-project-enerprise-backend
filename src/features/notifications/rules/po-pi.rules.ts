@@ -16,7 +16,7 @@ import { contextRule, plainRule } from './define.js';
  * org; which of its members hear it is the event's recipient strategies' choice. The actor is
  * removed by the processor, not here.
  *
- * Email works exactly like the inbox: every event emails unless Elecbits or the org switches
+ * Email works exactly like the inbox: every event emails unless the platform or the org switches
  * email off. Where a rule has no email of its own, the processor sends its title and body.
  */
 

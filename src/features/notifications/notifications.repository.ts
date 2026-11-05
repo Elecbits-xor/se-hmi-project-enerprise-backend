@@ -554,7 +554,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
           ),
         ),
 
-  /** Elecbits' recipient choice for one notification; undefined when it keeps the defaults. */
+  /** The platform's recipient choice for one notification; undefined when it keeps the defaults. */
   findRecipientPolicy: async (
     eventType: string,
   ): Promise<RecipientPolicy | undefined> => {

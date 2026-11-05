@@ -3,7 +3,7 @@ import type { EventMap } from '../notifications.types.js';
 
 /**
  * Chat events: a message between a customer and a vendor announces itself to the other side.
- * Messages on Elecbits' platform thread, and the platform's own sends, announce nothing —
+ * Messages on the platform's thread, and the platform's own sends, announce nothing —
  * platform notifications are out of scope.
  */
 

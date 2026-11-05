@@ -144,7 +144,7 @@ export const notificationEventTypes = pgTable('notification_event_types', {
  */
 
 /**
- * platform_notification_settings — the Elecbits-wide switches, per recipient portal, for a whole
+ * platform_notification_settings — the platform-wide switches, per recipient portal, for a whole
  * category (`event_type` '*') or one event type; no org can turn one back on. '*' rather than NULL, so both levels sit in
  * a plain primary key. No FK to `notification_event_types`: `event_type` may be '*', and the
  * catalogue is a mirror the seed rewrites — the seed deletes the rows of an event type code no

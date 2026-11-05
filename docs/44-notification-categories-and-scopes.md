@@ -11,9 +11,9 @@ Everything is **on** until someone switches it off. There are two kinds of switc
 | Who | What they can switch | Endpoint |
 |---|---|---|
 | **An org** (owner) | its **whole notification system**, per channel (in-app, email), separately for its customer and vendor sides. Org users never switch single notifications or categories | `GET`/`PATCH /{customer\|vendor}/orgs/:orgId/notification-settings` with `{ inApp, email }` |
-| **Elecbits** (platform owner) | a **whole category** (`eventType: '*'`) or **one event**, separately for **customer** and **vendor** recipients, for every org at once; no org can turn it back on | `GET`/`PATCH /platform/notification-settings` with `{ settings: [{ portalType, category, eventType, inApp, email }] }` |
+| **The platform** (its owner) | a **whole category** (`eventType: '*'`) or **one event**, separately for **customer** and **vendor** recipients, for every org at once; no org can turn it back on | `GET`/`PATCH /platform/notification-settings` with `{ settings: [{ portalType, category, eventType, inApp, email }] }` |
 
-Email and in-app behave the same way: there is no per-event "does it email" flag. A notification goes out on a channel only if **every** switch that applies to it allows that channel: Elecbits' category and event switches, and the recipient org's own switch. A missing row means on. Switches only ever turn things off. Mandatory events (🔒) ignore all of them.
+Email and in-app behave the same way: there is no per-event "does it email" flag. A notification goes out on a channel only if **every** switch that applies to it allows that channel: the platform's category and event switches, and the recipient org's own switch. A missing row means on. Switches only ever turn things off. Mandatory events (🔒) ignore all of them.
 
 **The platform screen has one list per portal:** `GET /platform/notification-settings` returns `customer` and `vendor`, each with all 16 categories and, under each, the events received on that portal, with their effective state. The frontend sends the **portal, category and event type**. Request and response shapes are in docs/45.
 
@@ -46,7 +46,7 @@ One row per (endpoint, event). Portal is the tree the endpoint is on. Email and 
 - **Built, rename from `x`** — wired today under the shared event `x`, which this split replaces.
 - **Planned** — to build.
 
-Paths are as the tracker writes them (`/api/v1` dropped). The **Email** column is the tracker's original intent, per endpoint. In the code, email now works exactly like the inbox: every event emails unless Elecbits or the org switches email off, so a tracker "No" is a candidate for Elecbits to switch that event's email off.
+Paths are as the tracker writes them (`/api/v1` dropped). The **Email** column is the tracker's original intent, per endpoint. In the code, email now works exactly like the inbox: every event emails unless the platform or the org switches email off, so a tracker "No" is a candidate for the platform to switch that event's email off.
 
 Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **93 events** in **16 categories**. Wired today: **27 endpoints** (plus the 4 old `/component-sourcing` paths, which are stored under `/sourcing`).
 
@@ -374,9 +374,9 @@ Totals: **31 features**, **104 endpoints**, **112 endpoint → event rows**, **9
 **Done:**
 - All 16 categories of §3 are in `NOTIFICATION_CATEGORIES`, with their labels; those without events yet are listed (empty) on the platform settings screen and can already be switched.
 - The shared project module is split into `sourcing.*`, `assembly.*` and `fab.*` events, rules and emitters, with per-service categories (`0077075`).
-- Recipients come from a recipient policy instead of permissions (`9245f39`), since replaced by recipient strategies: rules name counterparties and participants (`6f36146`, `c66d3c6`), and Elecbits chooses each notification's strategies (`b63b499`, `c3b0245`; docs/45 #9–#10).
+- Recipients come from a recipient policy instead of permissions (`9245f39`), since replaced by recipient strategies: rules name counterparties and participants (`6f36146`, `c66d3c6`), and the platform chooses each notification's strategies (`b63b499`, `c3b0245`; docs/45 #9–#10).
 - Scope is removed everywhere (`f3a080a`).
-- The settings model and endpoints of §1: `org_notification_settings` is one row per org face; the settings policy combines Elecbits' switches with the org switch; `notifications.settings.*` holds the API.
+- The settings model and endpoints of §1: `org_notification_settings` is one row per org face; the settings policy combines the platform's switches with the org switch; `notifications.settings.*` holds the API.
 
 **Not yet:**
 - **Migration:** the settings, catalogue and recipient policy tables still have none. It is generated and applied when the branch is merged.

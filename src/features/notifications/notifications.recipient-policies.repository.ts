@@ -4,12 +4,12 @@ import { notificationRecipientPolicies } from '../../db/schema/index.js';
 import type { RecipientStrategy, StoredRecipientPolicy } from './notifications.types.js';
 
 /**
- * Recipient policy data access for the API — Elecbits' writes. Kept apart from the Lambdas'
+ * Recipient policy data access for the API — the platform's writes. Kept apart from the Lambdas'
  * `notifications.repository.ts`, which only reads one row per event, so these writes never ship
  * in a Lambda bundle.
  *
  * Only overrides are stored: a row whose channels are both back on the default is DELETED, so the
- * table only ever holds what Elecbits changed.
+ * table only ever holds what the platform changed.
  */
 
 /** undefined = leave the channel as it is; null = back to the default. */

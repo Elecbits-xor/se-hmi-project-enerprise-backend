@@ -1,6 +1,6 @@
 # 45 — Notification endpoints: requests and responses
 
-The HTTP contract for every notification endpoint: the **inbox** (a member's own notifications), the **org switch** (an org's whole notification system), the **Elecbits switches** (categories and single events, per portal), and the **recipient policies** (who receives each notification). The schemas are the Zod schemas in `src/features/notifications/notifications.inbox.schema.ts`, `notifications.settings.schema.ts` and `notifications.recipient-policies.schema.ts`. Swagger (`/docs`) is generated from the same schemas. How settings are applied is in docs/44 §1.
+The HTTP contract for every notification endpoint: the **inbox** (a member's own notifications), the **org switch** (an org's whole notification system), the **Platform switches** (categories and single events, per portal), and the **recipient policies** (who receives each notification). The schemas are the Zod schemas in `src/features/notifications/notifications.inbox.schema.ts`, `notifications.settings.schema.ts` and `notifications.recipient-policies.schema.ts`. Swagger (`/docs`) is generated from the same schemas. How settings are applied is in docs/44 §1.
 
 All paths are under `/api/v1`. Every endpoint needs `Authorization: Bearer <token>`.
 
@@ -116,7 +116,7 @@ Every inbox call is the **caller's own** inbox in that org and portal. No reques
 
 ## Org switch: the org's whole notification system
 
-One switch per channel for the org's `{portal}` side; customer and vendor sides are switched separately. **Everything is on until the owner switches it off.** Mandatory notifications go out regardless. Org users can't switch single notifications or categories; only Elecbits can (#7, #8).
+One switch per channel for the org's `{portal}` side; customer and vendor sides are switched separately. **Everything is on until the owner switches it off.** Mandatory notifications go out regardless. Org users can't switch single notifications or categories; only the platform can (#7, #8).
 
 ### 5. `GET /{portal}/orgs/{orgId}/notification-settings`
 
@@ -144,9 +144,9 @@ One switch per channel for the org's `{portal}` side; customer and vendor sides 
 
 ---
 
-## Elecbits switches: categories and single events, per portal
+## Platform switches: categories and single events, per portal
 
-Elecbits switches a **whole category** or **one event**, separately for **customer** and **vendor** recipients, for every org at once. No org can turn a switch back on. **Everything is on until switched off.** A notification goes out on a channel only if Elecbits' category switch, Elecbits' event switch **and** the recipient org's switch (#6) all allow it.
+The platform switches a **whole category** or **one event**, separately for **customer** and **vendor** recipients, for every org at once. No org can turn a switch back on. **Everything is on until switched off.** A notification goes out on a channel only if the platform's category switch, the platform's event switch **and** the recipient org's switch (#6) all allow it.
 
 ### 7. `GET /platform/notification-settings`
 
@@ -234,7 +234,7 @@ On any 422, **nothing** in the batch is saved.
 
 ## Recipient policies: who receives each notification
 
-Elecbits chooses, per notification and per channel, which **recipient strategies** decide who receives it. The strategies are fixed in code and are relative to whoever acted, so there is no customer/vendor split:
+The platform chooses, per notification and per channel, which **recipient strategies** decide who receives it. The strategies are fixed in code and are relative to whoever acted, so there is no customer/vendor split:
 
 | Strategy | Who |
 |---|---|
@@ -281,8 +281,8 @@ Several strategies on one channel are combined; the person who acted is never no
 | `strategies` | every strategy with its display label, for the picker |
 | `categories` | all 16 categories, in the same order as #7; `events` is empty when a category has none yet |
 | `supported` | the strategies this notification can use; the `PATCH` refuses any other |
-| `default` | what it uses when Elecbits chose nothing |
-| `selected` | what Elecbits stored, per channel; `null` = the default |
+| `default` | what it uses when the platform chose nothing |
+| `selected` | what the platform stored, per channel; `null` = the default |
 | `effective` | what is actually used. Equals `selected` unless a stored strategy is no longer supported, in which case that channel falls back to `default` |
 
 ### 10. `PATCH /platform/notification-recipient-policies` (platform owner)

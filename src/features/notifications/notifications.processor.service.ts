@@ -94,7 +94,7 @@ export const processEvent = async (
   // point anyone at, and no retry will bring it back, so the event is acknowledged as done.
   const prepared = await rule.prepare(event, deps.repo);
   if (!prepared) return [];
-  // The event's recipient strategies — Elecbits' choice, else the catalogue default — pick who
+  // The event's recipient strategies — the platform's choice, else the catalogue default — pick who
   // each channel reaches.
   const policy = await deps.repo.findRecipientPolicy(event.type);
   const { strategies, stale } = strategiesFor(catalogue[event.type].recipients, policy);

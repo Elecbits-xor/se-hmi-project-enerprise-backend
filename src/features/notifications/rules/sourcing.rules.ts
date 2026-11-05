@@ -21,7 +21,7 @@ import {
  * and a draft goes to the vendor's own org, which decides what reaches the customer. The rule
  * names the org; which of its members hear it is the event's recipient strategies' choice.
  *
- * Email works exactly like the inbox: every event emails unless Elecbits or the org switches
+ * Email works exactly like the inbox: every event emails unless the platform or the org switches
  * email off. Where a rule has no email of its own, the processor sends its title and body.
  */
 
