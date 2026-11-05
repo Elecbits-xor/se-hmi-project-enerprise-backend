@@ -18,40 +18,35 @@ import { env } from '../config/env.js';
  *
  *   1. MIGRATIONS      nothing below has a table to write to until these have run
  *   2. GLOBAL DATA     everything that belongs to no org - units, packagings, MSL levels, the
- *                      material and distributor category trees, duty rates, the notification
- *                      catalogue. An org seed writes rows that point at these
+ *                      material and distributor category trees, duty rates, the permission and
+ *                      notification catalogues. An org seed writes rows that point at these
  *   3. ELECBITS        the platform's own org, and the only one that must exist before the rest
  *   4. THE OTHER ORGS  GHP, JLCPCB, DigiKey, Mouser - order among them does not matter
  *   5. STATUS          a read, so the run ends by saying what the database now holds
  *
- * **Why elecbits must come before the others, and why nothing will tell you if it does not.**
- * `seed-dual-face-org` links each org to elecbits in BOTH directions - elecbits as that org's
- * vendor, and that org as one of elecbits' own. When elecbits is absent it logs a warning and
- * carries on, which is right for a seed run out of order by hand. In a full run it would leave
- * every org seeded without its relationships and still exit 0.
+ *   SEEDS      load platform master data that the application cannot work without — units,
+ *              packagings, categories, the platform's own orgs. Every
+ *              one is idempotent by design, so this is safe to re-run.
+ *   BACKFILLS  repair rows that already exist. On an empty database they are no-ops by
+ *              definition — there is nothing to backfill. They are listed at the bottom of this
+ *              file so nobody has to wonder whether they were forgotten.
+ *   ONE-OFFS   `export-legacy-stock`, `renumber-material-codes`, `trial` — operator tools, never
+ *              part of a setup.
  *
  * The only other hard dependency is stated by the script itself: `seed-distributor-categories`
  * refuses to run unless `seed-material-categories` has loaded the shared categories its mapping
  * points at. Within the global block the order is otherwise free, and is kept stable because a
  * stable order is cheaper to read than a justified one.
  *
- * **Seeds only now.** The backfills, repairs and one-off operator tools this file used to list as
- * deliberately excluded have been deleted from the repository - each repaired rows that existed
- * at one moment, and a backfill is a migration with a flag, so it should have a migration's
- * lifetime rather than accumulate.
+ * Only one hard dependency exists, and the script states it itself:
+ *   - `seed-distributor-categories` refuses to run unless `seed-material-categories` has loaded
+ *     the shared categories its mapping points at.
  *
- * **MISSING, AND KNOWN: the permission catalogue.** This file used to carry a `permissions` step
- * that loaded `features/permissions/seed/permission-seed.json` into the five catalogue tables,
- * and a `permissions-backfill` step after it. Both are gone, along with the scripts behind them.
- *
- * Nothing has replaced them yet, and the consequence is concrete: **a database bootstrapped by
- * this file has empty permission catalogue tables, so every non-owner is refused on every gated
- * route.** Owners bypass the permission check, which is why a fresh environment can look healthy
- * until the second person logs in.
- *
- * The seed FILE is deliberately still here. It is the catalogue's source of truth and whatever
- * loads it next will want it; only the loader went. Until that exists, a new environment needs
- * the catalogue put in by hand.
+ * **The permission catalogue is the step a fresh environment most easily runs without.** It loads
+ * `data/permission-seed.json` into the five catalogue tables. Skipped, **every non-owner is
+ * refused on every gated route** - and because owners bypass the permission check, the
+ * environment looks healthy until the second person logs in. The file is not committed, so a
+ * checkout without it skips the step and says so in the plan rather than failing.
  *
  * ── Re-running ───────────────────────────────────────────────────────────────
  *
@@ -146,6 +141,15 @@ const STEPS: Step[] = [
     needsFile: 'data/hsn-tariff-rates.json',
     what: 'CBIC duty rates into hsn_import_rules',
     why: 'component sourcing prices an import from these; they load without the corpus',
+  },
+
+  // --- Permissions. System rows only (org_id NULL), so global like everything above.
+  {
+    id: 'permissions',
+    script: 'src/scripts/seed-permissions.ts',
+    needsFile: 'data/permission-seed.json',
+    what: 'the system permission catalogue, groups and dependencies',
+    why: 'every gated route resolves against these rows; without them only owners get in',
   },
 
   // --- Notifications. One row per event type, owned by no org, so global like the above.
@@ -357,7 +361,7 @@ const main = async (): Promise<void> => {
       '\npgvector is not available on this server, and the plan includes a step that needs it.',
     );
     console.error(
-      'Enable it on the parameter group, or run with --from permissions to skip.\n',
+      'Enable it on the parameter group, or run with --from elecbits to skip.\n',
     );
     if (apply) process.exit(1);
   }

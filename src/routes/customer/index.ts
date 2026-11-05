@@ -34,7 +34,6 @@ import {
   memberAccessRoutes,
   permissionGroupsRoutes,
   permissionsRoutes,
-  roleNamesRoutes,
 } from '../../features/permissions/index.js';
 import {
   customerIncomingInviteRoutes,
@@ -131,15 +130,11 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // loadMembership twice on its way through (see permissions.routes.ts).
 orgScoped.use('/members', memberAccessRoutes);
 orgScoped.use('/members', membersRoutes);
-// The catalogue and the caller's own keys. Any member, not owner-only — `/permissions/me` is
-// what the client's useCan reads on every page.
+// The permission catalogue. Any member, not owner-only.
 orgScoped.use('/permissions', permissionsRoutes);
 // The caller's own notification inbox in this org (docs/42). Any member; rows are per membership.
 orgScoped.use('/notifications', notificationInboxRoutes);
 orgScoped.use('/notification-settings', notificationSettingsRoutes);
-// Role names in use, for the invite dialog's suggestions. Its own path because a role label is
-// not a permission.
-orgScoped.use('/roles', roleNamesRoutes);
 // Role templates: this org's custom permission groups, built once and assigned by reference.
 orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).

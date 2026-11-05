@@ -2,8 +2,7 @@
  * Every permission key in the catalogue, as `PERMISSIONS.<RESOURCE>.<ACTION>`.
  *
  * Route files gate on these rather than string literals, so a typo is a compile error and not
- * a key that silently grants nothing. Mirrors `features/permissions/seed/permission-seed.json`;
- * `npm run validate:permissions` fails if the two drift apart.
+ * a key that silently grants nothing.
  */
 export const PERMISSIONS = {
   ADDRESS: {
@@ -198,11 +197,6 @@ export const PERMISSIONS = {
     START: 'iqc-task:start',
     SUBMIT: 'iqc-task:submit',
     VIEW: 'iqc-task:view',
-  },
-  ITEM_TYPE: {
-    CREATE: 'item-type:create',
-    UPDATE: 'item-type:update',
-    VIEW: 'item-type:view',
   },
   MATERIAL_CATEGORY: {
     CREATE: 'material-category:create',

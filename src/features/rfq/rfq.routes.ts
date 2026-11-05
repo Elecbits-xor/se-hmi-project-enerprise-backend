@@ -24,7 +24,7 @@ customerRfqRoutes.use(authenticate, loadMembership);
 
 customerRfqRoutes.post(
   '/projects/:projectId/recipients',
-  checkPermission(PERMISSIONS.RFQ.SEND, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.RFQ.SEND),
   validateBody(sendRfqSchema),
   rfqController.sendRfq,
 );
@@ -32,7 +32,7 @@ customerRfqRoutes.post(
 // Withdraw the RFQ from one vendor that has not quoted yet. Gated like the send it undoes.
 customerRfqRoutes.delete(
   '/projects/:projectId/recipients/:vendorOrgId',
-  checkPermission(PERMISSIONS.RFQ.SEND, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.RFQ.SEND),
   rfqController.unsendRfq,
 );
 

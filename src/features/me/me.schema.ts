@@ -13,8 +13,8 @@ export const membershipSummarySchema = z
     orgId: z.string().uuid(),
     orgName: z.string(),
     portalType: z.enum(PORTAL_TYPES),
-    // The membership's role LABEL, free text. It is not a capability — the client asks
-    // `/permissions/me` what this member may actually do.
+    // The membership's role LABEL, free text. `owner` is the one value that grants anything
+    // by itself (every check is bypassed); other access comes from the permission tables.
     role: z.string(),
     // The org's admin-portal switch — an org-level value, so it repeats on each of the org's
     // faces. Not access on its own: admin also needs both faces' memberships.

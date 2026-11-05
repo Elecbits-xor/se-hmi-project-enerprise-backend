@@ -30,20 +30,20 @@ vendorProfileRoutes.use(authenticate, loadMembership);
 
 vendorProfileRoutes.post(
   '/',
-  checkPermission(PERMISSIONS.VENDOR_PROFILE.CREATE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.VENDOR_PROFILE.CREATE),
   validateBody(createVendorProfileSchema),
   vendorProfileController.create,
 );
 
 vendorProfileRoutes.get(
   '/',
-  checkPermission(PERMISSIONS.VENDOR_PROFILE.VIEW, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.VENDOR_PROFILE.VIEW),
   vendorProfileController.get,
 );
 
 vendorProfileRoutes.put(
   '/',
-  checkPermission(PERMISSIONS.VENDOR_PROFILE.UPDATE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.VENDOR_PROFILE.UPDATE),
   validateBody(updateVendorProfileSchema),
   vendorProfileController.update,
 );
