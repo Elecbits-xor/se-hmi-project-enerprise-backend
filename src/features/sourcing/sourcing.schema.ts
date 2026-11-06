@@ -10,14 +10,7 @@ import {
   COMPONENT_CATEGORY_SOURCES,
   OFFER_SOURCES,
   PAYMENT_TERMS,
-  PO_PI_STATUSES,
   PRODUCTION_STAGES,
-  SOURCING_STAGE_STATES,
-  RFQ_RECIPIENT_STATUSES,
-  SOURCING_JOURNEY_EVENT_CODES,
-  SOURCING_JOURNEY_STEPS,
-  SOURCING_SELLER_VIEW_STAGES,
-  SOURCING_TIMELINE_STAGES,
 } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import { bomRowsSchema } from '../bom/bom.schema.js';
@@ -494,92 +487,3 @@ export const vendorTotalsSchema = z
     ),
   })
   .openapi('VendorTotals');
-
-/**
- * One stop on a timeline rail. `at` is when the stage was reached — null while it is pending or
- * skipped, and also when the record that completed it carries no timestamp of its own.
- */
-const timelineStopSchema = <T extends z.ZodTypeAny>(stage: T) =>
-  z.object({
-    stage,
-    state: z.enum(SOURCING_STAGE_STATES),
-    at: z.string().datetime().nullable(),
-  });
-
-/**
- * One thing that happened (or is still to) under a tracker step. `done: false` is a step not
- * reached yet — an awaited quote, an instalment due — so it has no `at`. `amount` is integer
- * paise in `currency`. `reference` is the document number the event is about (PO, PI, order,
- * shipment, inward, GRN, IQC task, NCR or stock posting); `detail` and `location` are free text
- * from the record (carrier and AWB, a tracking line, an instalment's label, a due date).
- */
-const journeyEventSchema = z.object({
-  code: z.enum(SOURCING_JOURNEY_EVENT_CODES),
-  at: z.string().datetime().nullable(),
-  done: z.boolean(),
-  vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
-  reference: z.string().nullable(),
-  amount: z.number().int().nullable(),
-  currency: z.string().nullable(),
-  detail: z.string().nullable(),
-  location: z.string().nullable(),
-});
-
-/**
- * A component-sourcing project's timeline, derived on read from the records each stage belongs
- * to — see SOURCING_TIMELINE_STAGES.
- *
- * `stages` is the project rail, and from PO_PI onward it reports the FURTHEST any seller has got.
- * `vendors` is everyone the RFQ went to (the platform included) plus any seller bought from, each
- * with its own journey — the same one that vendor sees on its own portal.
- * COMPLETED is the exception — it waits for every track, because a project with one vendor's
- * goods still on the road is not complete.
- */
-export const sourcingTimelineSchema = z
-  .object({
-    projectId: z.string().uuid(),
-    currentStage: z.enum(SOURCING_TIMELINE_STAGES),
-    stages: z.array(timelineStopSchema(z.enum(SOURCING_TIMELINE_STAGES))),
-    vendors: z.array(
-      z.object({
-        vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
-        /** The platform vendor rather than one of the customer's own. */
-        isPlatform: z.boolean(),
-        /** Where its quote stands on the RFQ; null for a seller that was never a recipient. */
-        rfqStatus: z.enum(RFQ_RECIPIENT_STATUSES).nullable(),
-        /** When the RFQ reached it; null for a seller that was never a recipient. */
-        sharedAt: z.string().datetime().nullable(),
-        /** Where its agreement stands; null before a PO is raised. */
-        poPiStatus: z.enum(PO_PI_STATUSES).nullable(),
-        /** Null once its journey is complete. */
-        currentStage: z.enum(SOURCING_SELLER_VIEW_STAGES).nullable(),
-        /** RFQ received → quote → PO/PI → paid → shipped → received → quality cleared. */
-        stages: z.array(timelineStopSchema(z.enum(SOURCING_SELLER_VIEW_STAGES))),
-      }),
-    ),
-    /** The order tracker: five steps, each with the events inside it. */
-    journey: z.array(
-      z.object({
-        step: z.enum(SOURCING_JOURNEY_STEPS),
-        state: z.enum(['completed', 'current', 'pending']),
-        at: z.string().datetime().nullable(),
-        events: z.array(journeyEventSchema),
-      }),
-    ),
-  })
-  .openapi('SourcingTimeline');
-
-/**
- * The vendor's own timeline on a project shared with it — see SOURCING_SELLER_VIEW_STAGES. Built
- * from the same records as the customer's, filtered to this one seller before anything leaves.
- */
-export const vendorSourcingTimelineSchema = z
-  .object({
-    projectId: z.string().uuid(),
-    /** Where this vendor's agreement stands; null before a PO is raised. */
-    poPiStatus: z.enum(PO_PI_STATUSES).nullable(),
-    /** Null once the journey is complete. */
-    currentStage: z.enum(SOURCING_SELLER_VIEW_STAGES).nullable(),
-    stages: z.array(timelineStopSchema(z.enum(SOURCING_SELLER_VIEW_STAGES))),
-  })
-  .openapi('VendorSourcingTimeline');

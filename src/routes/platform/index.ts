@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { authPlatformRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { platformAssemblyRoutes } from '../../features/assembly/index.js';
-import { platformFabRoutes } from '../../features/fab/index.js';
 import { platformBomRoutes } from '../../features/bom/index.js';
 import { platformChatRoutes } from '../../features/chat/index.js';
 import { platformSourcingRoutes } from '../../features/sourcing/index.js';
@@ -84,7 +83,6 @@ platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
  */
 platformRoutes.use('/organizations/:orgId/sourcing', platformSourcingRoutes);
 platformRoutes.use('/organizations/:orgId/assembly', platformAssemblyRoutes);
-platformRoutes.use('/organizations/:orgId/fab', platformFabRoutes);
 platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);
 platformRoutes.use('/organizations/:orgId/gerber-files', platformGerberRoutes);
 platformRoutes.use('/organizations/:orgId/pnp-files', platformPnpRoutes);

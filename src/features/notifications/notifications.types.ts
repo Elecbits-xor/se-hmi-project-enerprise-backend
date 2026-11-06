@@ -2,7 +2,7 @@ import type {
   NotificationType,
   PortalType,
   ProjectType,
-  TimelineProjectType,
+  QuotedProjectType,
 } from '../../shared/constants/constants.js';
 import type { Logger } from '../../config/logger.js';
 import type { EmailMessage } from '../../shared/email.js';
@@ -348,7 +348,7 @@ export interface PoPiParticipants {
 
 /** What the processor loads for a sourcing / assembly / fabrication event. */
 export interface ProjectContext {
-  projectType: TimelineProjectType;
+  projectType: QuotedProjectType;
   projectName: string;
   customerOrg: OrgRef;
   /** null when the event names no vendor, or that org is gone. */

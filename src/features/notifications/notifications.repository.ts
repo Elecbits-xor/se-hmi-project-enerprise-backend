@@ -37,7 +37,7 @@ import {
 import {
   ELECBITS_ORG_SLUG,
   OWNER_ROLE,
-  isTimelineProjectType,
+  isQuotedProjectType,
   type PortalType,
   type ProjectType,
 } from '../../shared/constants/constants.js';
@@ -433,7 +433,7 @@ export const createNotificationsRepository = (db: DbClient) => ({
       .where(eq(projects.id, ref.projectId))
       .limit(1);
     const project = projectRows[0];
-    if (!project || !isTimelineProjectType(project.type)) return null;
+    if (!project || !isQuotedProjectType(project.type)) return null;
 
     const detail = {
       component_sourcing: {

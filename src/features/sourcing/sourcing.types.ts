@@ -6,8 +6,6 @@ import type {
   quotationsResponseSchema,
   selectionsResultSchema,
   setLineCategoryResponseSchema,
-  sourcingTimelineSchema,
-  vendorSourcingTimelineSchema,
   vendorTotalsSchema,
 } from './sourcing.schema.js';
 
@@ -24,5 +22,3 @@ export type GenerateMaterialCodesResult = z.infer<
   typeof generateMaterialCodesResponseSchema
 >;
 export type VendorTotals = z.infer<typeof vendorTotalsSchema>;
-export type SourcingTimeline = z.infer<typeof sourcingTimelineSchema>;
-export type VendorSourcingTimeline = z.infer<typeof vendorSourcingTimelineSchema>;

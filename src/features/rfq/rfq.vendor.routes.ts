@@ -4,7 +4,6 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
 import { projectCopyController } from '../project-copy/project-copy.controller.js';
-import { sourcingController } from '../sourcing/sourcing.controller.js';
 import { rfqController } from './rfq.controller.js';
 import { rfqInboxQuerySchema } from './rfq.schema.js';
 
@@ -14,8 +13,6 @@ import { rfqInboxQuerySchema } from './rfq.schema.js';
  *   GET  /                          the vendor's RFQ inbox (filter ?status, ?search, paged)
  *   GET  /projects/:projectId       a shared project's full spec (gated by resolveInvitedVendor)
  *   POST /projects/:projectId/copy  copy it into one of the platform vendor's own projects
- *   GET  /projects/:projectId/timeline  this vendor's own journey on a shared sourcing, fab or
- *                                       assembly project
  *
  * The copy lives on this router rather than one of its own: the button is on the RFQ screen, and
  * a second router sharing the /rfq mount would make the route table impossible to read. Its
@@ -49,13 +46,4 @@ vendorRfqRoutes.post(
   '/projects/:projectId/copy',
   checkPermission(PERMISSIONS.RFQ.VIEW),
   projectCopyController.copyProject,
-);
-
-// The vendor's own journey on a sourcing, fab or assembly project: RFQ received → quote → PO/PI → paid → shipped →
-// received → inspected. On this router for the same reason as the copy — it is read from the RFQ
-// screen — with its handler in the sourcing feature, which owns the timeline.
-vendorRfqRoutes.get(
-  '/projects/:projectId/timeline',
-  checkPermission(PERMISSIONS.RFQ.VIEW),
-  sourcingController.getVendorTimeline,
 );

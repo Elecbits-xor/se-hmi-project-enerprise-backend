@@ -463,7 +463,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
    * Upsert, not insert: re-sharing the same file to the same audience is the user repeating
    * themselves, not an error, and `uq_document_shares_document_project_audience` is what
    * turns that into one row. Only the note moves — the original `created_at` is kept so the
-   * project timeline does not reshuffle when someone re-shares.
+   * project's file list does not reshuffle when someone re-shares.
    *
    * Takes many documents and many audiences and writes the cross product, because both
    * shapes occur: one file shared with several vendors, and — when a project claims the
